@@ -303,25 +303,118 @@ function createObsBordersRoutes({
             return true;
         }
 
-        // GET or POST /api/obs-borders/standby?profile=<id>&enabled=1|0|toggle
+        // GET or POST /api/obs-borders/standby?profile=<id>&target=<src>&scene=<scn>&enabled=1|0|toggle|inherit&mode=keep|tv-static|person|solid|gradient|none
         if (pathname === '/api/obs-borders/standby' && (req.method === 'GET' || req.method === 'POST')) {
             try {
                 let profileId = url.searchParams.get('profile') || url.searchParams.get('id') || '';
                 let enabled = url.searchParams.get('enabled') ?? 'toggle';
+                let mode = url.searchParams.get('mode') ?? 'keep';
+                let targetName = url.searchParams.get('target') || url.searchParams.get('source') || '';
+                let sceneName = url.searchParams.get('scene') || '';
+                let targetNames = [];
+                let sceneNames = [];
                 if (req.method === 'POST') {
                     const body = JSON.parse(await readRequestBody(req) || '{}');
                     if (body.profileId || body.profile || body.id) profileId = body.profileId || body.profile || body.id;
                     if (body.enabled !== undefined) enabled = body.enabled;
+                    if (body.mode !== undefined) mode = body.mode;
+                    if (body.target || body.sourceName || body.source) targetName = body.target || body.sourceName || body.source;
+                    if (body.sceneName || body.scene) sceneName = body.sceneName || body.scene;
+                    if (Array.isArray(body.sourceNames)) targetNames.push(...body.sourceNames);
+                    if (Array.isArray(body.targets)) targetNames.push(...body.targets);
+                    if (Array.isArray(body.sceneNames)) sceneNames.push(...body.sceneNames);
+                    if (Array.isArray(body.scenes)) sceneNames.push(...body.scenes);
                 }
-                const profile = obsBordersService.setBackgroundStandby({ profileId, enabled });
-                pushSyncToObsSources().catch(() => {});
-                sendJson(res, {
-                    status: 'standby-updated',
-                    profileId: profile.id,
-                    standby: Boolean(profile.background?.standby),
-                    mode: profile.background?.mode || 'none',
-                    state: obsBordersService.getState()
-                });
+                if (targetName) targetNames.push(targetName);
+                if (sceneName) sceneNames.push(sceneName);
+                targetNames = [...new Set(targetNames.map(v => String(v || '').trim()).filter(Boolean))];
+                sceneNames = [...new Set(sceneNames.map(v => String(v || '').trim()).filter(Boolean))];
+
+                if (targetNames.length > 0) {
+                    const result = obsBordersService.setBackgroundStandby({
+                        sourceNames: targetNames,
+                        sceneNames,
+                        enabled,
+                        mode
+                    });
+                    pushSyncToObsSources(targetNames).catch(() => {});
+                    sendJson(res, {
+                        status: 'source-standby-updated',
+                        targets: targetNames,
+                        scenes: sceneNames,
+                        updated: result.updated,
+                        state: result.state
+                    });
+                } else {
+                    const profile = obsBordersService.setBackgroundStandby({ profileId, enabled, mode });
+                    pushSyncToObsSources().catch(() => {});
+                    sendJson(res, {
+                        status: 'standby-updated',
+                        profileId: profile.id,
+                        standby: Boolean(profile.background?.standby),
+                        mode: profile.background?.mode || 'none',
+                        state: obsBordersService.getState()
+                    });
+                }
+            } catch (err) {
+                sendError(res, err, 400);
+            }
+            return true;
+        }
+
+        // GET or POST /api/obs-borders/background?profile=<id>&target=<src>&scene=<scn>&mode=none|solid|gradient|person|tv-static|inherit&standby=keep|1|0|toggle|inherit
+        if (pathname === '/api/obs-borders/background' && (req.method === 'GET' || req.method === 'POST')) {
+            try {
+                let profileId = url.searchParams.get('profile') || url.searchParams.get('id') || '';
+                let mode = url.searchParams.get('mode') || '';
+                let standby = url.searchParams.get('standby') ?? 'keep';
+                let targetName = url.searchParams.get('target') || url.searchParams.get('source') || '';
+                let sceneName = url.searchParams.get('scene') || '';
+                let targetNames = [];
+                let sceneNames = [];
+                if (req.method === 'POST') {
+                    const body = JSON.parse(await readRequestBody(req) || '{}');
+                    if (body.profileId || body.profile || body.id) profileId = body.profileId || body.profile || body.id;
+                    if (body.mode !== undefined) mode = body.mode;
+                    if (body.standby !== undefined) standby = body.standby;
+                    if (body.target || body.sourceName || body.source) targetName = body.target || body.sourceName || body.source;
+                    if (body.sceneName || body.scene) sceneName = body.sceneName || body.scene;
+                    if (Array.isArray(body.sourceNames)) targetNames.push(...body.sourceNames);
+                    if (Array.isArray(body.targets)) targetNames.push(...body.targets);
+                    if (Array.isArray(body.sceneNames)) sceneNames.push(...body.sceneNames);
+                    if (Array.isArray(body.scenes)) sceneNames.push(...body.scenes);
+                }
+                if (targetName) targetNames.push(targetName);
+                if (sceneName) sceneNames.push(sceneName);
+                targetNames = [...new Set(targetNames.map(v => String(v || '').trim()).filter(Boolean))];
+                sceneNames = [...new Set(sceneNames.map(v => String(v || '').trim()).filter(Boolean))];
+
+                if (targetNames.length > 0) {
+                    const result = obsBordersService.setBackgroundMode({
+                        sourceNames: targetNames,
+                        sceneNames,
+                        mode,
+                        standby
+                    });
+                    pushSyncToObsSources(targetNames).catch(() => {});
+                    sendJson(res, {
+                        status: 'source-background-updated',
+                        targets: targetNames,
+                        scenes: sceneNames,
+                        updated: result.updated,
+                        state: result.state
+                    });
+                } else {
+                    const profile = obsBordersService.setBackgroundMode({ profileId, mode, standby });
+                    pushSyncToObsSources().catch(() => {});
+                    sendJson(res, {
+                        status: 'background-updated',
+                        profileId: profile.id,
+                        mode: profile.background?.mode || 'none',
+                        standby: Boolean(profile.background?.standby),
+                        state: obsBordersService.getState()
+                    });
+                }
             } catch (err) {
                 sendError(res, err, 400);
             }

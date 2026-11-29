@@ -881,6 +881,8 @@ local manifest_last_sig = ""
 local profiles_by_id = {}
 local assignment_rules = {}
 local scene_scales = {}
+local source_standby_rules = {}
+local source_bg_mode_rules = {}
 local live_scene_scales = {}
 local default_profile_id = "dual-gradient"
 local active_scene_name = ""
@@ -2623,6 +2625,20 @@ local function reload_manifest(force)
         next_scales[k] = tonumber(v) or 1.0
     end
     scene_scales = next_scales
+
+    local sb_raw = extract_object_raw(text, "sourceStandbyRules") or "{}"
+    local next_sb = {}
+    for k, v in string.gmatch(sb_raw, '"([^"]+)"%s*:%s*([-+]?%d*%.?%d+)') do
+        next_sb[k] = tonumber(v) or 0.0
+    end
+    source_standby_rules = next_sb
+
+    local bgm_raw = extract_object_raw(text, "sourceBgModeRules") or "{}"
+    local next_bgm = {}
+    for k, v in string.gmatch(bgm_raw, '"([^"]+)"%s*:%s*([-+]?%d*%.?%d+)') do
+        next_bgm[k] = tonumber(v) or 0.0
+    end
+    source_bg_mode_rules = next_bgm
     obs.blog(obs.LOG_INFO, "[StreamPulse Borders] Synced manifest rev " .. tostring(rev) .. " (default=" .. tostring(default_profile_id) .. ")")
     return true
 end
@@ -2940,6 +2956,7 @@ filter_def.video_tick = function(data, seconds)
     local parent = obs.obs_filter_get_parent(data.context)
     local name_src = parent or target
     local target_name = name_src and obs.obs_source_get_name(name_src) or ""
+    data.target_name = target_name
     local tx_scale = 1.0
     if active_scene_name ~= "" and target_name ~= "" then
         local live_key = active_scene_name .. "::" .. target_name
@@ -3048,8 +3065,23 @@ filter_def.video_render = function(data)
     set_vec4(v4, p.anim_color2, prof.animation.color2Rgba)
 
     local bg = prof.background or {}
-    obs.gs_effect_set_float(p.bg_mode, bg.modeCode or 0.0)
-    obs.gs_effect_set_float(p.bg_standby, bg.standby or 0.0)
+    local eff_bg_mode = bg.modeCode or 0.0
+    local eff_bg_standby = bg.standby or 0.0
+    local tname = data.target_name or ""
+    if tname ~= "" then
+        local skey = (data.respect_scene_rules and active_scene_name ~= "") and (active_scene_name .. "::" .. tname) or ""
+        local bgm_ov = (skey ~= "" and source_bg_mode_rules[skey]) or source_bg_mode_rules[tname]
+        local sb_ov = (skey ~= "" and source_standby_rules[skey]) or source_standby_rules[tname]
+        if bgm_ov ~= nil then eff_bg_mode = bgm_ov end
+        if sb_ov ~= nil then
+            eff_bg_standby = sb_ov
+            if eff_bg_standby > 0.5 and eff_bg_mode < 0.5 then
+                eff_bg_mode = 4.0
+            end
+        end
+    end
+    obs.gs_effect_set_float(p.bg_mode, eff_bg_mode)
+    obs.gs_effect_set_float(p.bg_standby, eff_bg_standby)
     set_vec4(v4, p.bg_color1, bg.color1Rgba)
     set_vec4(v4, p.bg_color2, bg.color2Rgba)
     obs.gs_effect_set_float(p.bg_angle_rad, (bg.angle or 135.0) * 3.14159265 / 180.0)
@@ -3253,6 +3285,59 @@ function createObsBordersService({
         return out;
     }
 
+    function normalizeSourceBgEntry(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const rawMode = String(raw.mode || '').trim().toLowerCase();
+        const mode = BACKGROUND_FILL_MODES.includes(rawMode) ? rawMode : '';
+        const standby = raw.standby === true ? true : (raw.standby === false ? false : null);
+        if (!mode && standby === null) return null;
+        return { mode, standby };
+    }
+
+    function normalizeSourceBackgrounds(raw) {
+        const out = {};
+        if (!raw || typeof raw !== 'object') return out;
+        for (const [src, val] of Object.entries(raw)) {
+            const cleanSrc = String(src || '').trim();
+            if (!cleanSrc || !val || typeof val !== 'object') continue;
+            const rawMode = String(val.mode || '').trim().toLowerCase();
+            const mode = BACKGROUND_FILL_MODES.includes(rawMode) ? rawMode : '';
+            const standby = val.standby === true ? true : (val.standby === false ? false : null);
+            const sceneOverrides = {};
+            if (val.sceneOverrides && typeof val.sceneOverrides === 'object') {
+                for (const [sc, scVal] of Object.entries(val.sceneOverrides)) {
+                    const cleanSc = String(sc || '').trim();
+                    const norm = normalizeSourceBgEntry(scVal);
+                    if (cleanSc && norm) sceneOverrides[cleanSc] = norm;
+                }
+            }
+            if (!mode && standby === null && Object.keys(sceneOverrides).length === 0) continue;
+            out[cleanSrc] = { mode, standby, sceneOverrides };
+        }
+        return out;
+    }
+
+    function buildSourceBackgroundRules() {
+        const sourceStandbyRules = {};
+        const sourceBgModeRules = {};
+        for (const [src, cfg] of Object.entries(state.sourceBackgrounds || {})) {
+            if (cfg.standby === true) sourceStandbyRules[src] = 1;
+            else if (cfg.standby === false) sourceStandbyRules[src] = 0;
+            if (cfg.mode && BACKGROUND_MODE_MAP[cfg.mode] !== undefined) {
+                sourceBgModeRules[src] = BACKGROUND_MODE_MAP[cfg.mode];
+            }
+            for (const [sc, scCfg] of Object.entries(cfg.sceneOverrides || {})) {
+                const key = `${sc}::${src}`;
+                if (scCfg.standby === true) sourceStandbyRules[key] = 1;
+                else if (scCfg.standby === false) sourceStandbyRules[key] = 0;
+                if (scCfg.mode && BACKGROUND_MODE_MAP[scCfg.mode] !== undefined) {
+                    sourceBgModeRules[key] = BACKGROUND_MODE_MAP[scCfg.mode];
+                }
+            }
+        }
+        return { sourceStandbyRules, sourceBgModeRules };
+    }
+
     function normalizeTransformLock(raw) {
         const src = raw && typeof raw === 'object' ? raw : {};
         return {
@@ -3299,6 +3384,7 @@ function createObsBordersService({
                         sourceKinds: raw.sourceKinds && typeof raw.sourceKinds === 'object' ? raw.sourceKinds : {},
                         sceneScales: raw.sceneScales && typeof raw.sceneScales === 'object' ? raw.sceneScales : {},
                         assignments: normalizeAssignments(raw.assignments),
+                        sourceBackgrounds: normalizeSourceBackgrounds(raw.sourceBackgrounds),
                         transformLock: normalizeTransformLock(raw.transformLock)
                     };
                 }
@@ -3306,6 +3392,7 @@ function createObsBordersService({
         } catch (err) {
             console.error('[ObsBorders] Failed to load state:', err.message);
         }
+        if (!state.sourceBackgrounds) state.sourceBackgrounds = {};
         if (!state.transformLock) state.transformLock = normalizeTransformLock();
         syncResolvedManifest();
         ensureLuaScriptUpToDate();
@@ -3352,10 +3439,13 @@ function createObsBordersService({
             const varValues = isVariableSettingsEnabled() ? (getVariablesValues() || {}) : {};
             const resolvedProfiles = state.profiles.map(p => resolveProfileForManifest(p, varValues, { atlasesDir }));
             const assignmentRules = buildAssignmentRulesMap();
+            const { sourceStandbyRules, sourceBgModeRules } = buildSourceBackgroundRules();
             const sceneScales = state.sceneScales && typeof state.sceneScales === 'object' ? state.sceneScales : {};
             const body = {
                 activeProfileId: state.activeProfileId,
                 assignmentRules,
+                sourceStandbyRules,
+                sourceBgModeRules,
                 sceneScales,
                 profiles: resolvedProfiles
             };
@@ -3398,6 +3488,7 @@ function createObsBordersService({
             resolvedProfiles,
             assignments: state.assignments,
             assignmentRules: buildAssignmentRulesMap(),
+            sourceBackgrounds: state.sourceBackgrounds || {},
             knownScenes: state.knownScenes,
             knownSources: state.knownSources,
             sourceSceneMap: state.sourceSceneMap,
@@ -3481,19 +3572,133 @@ function createObsBordersService({
         return found;
     }
 
-    function setBackgroundStandby({ profileId, enabled } = {}) {
+    function parseStandbyAction(enabled, currentVal) {
+        if (enabled === 'inherit' || enabled === 'clear' || enabled === 'reset') return null;
+        if (enabled === 'keep' || enabled === '') return currentVal;
+        if (enabled === 'toggle' || enabled === undefined) return !Boolean(currentVal);
+        return Boolean(enabled === true || enabled === 1 || enabled === '1' || enabled === 'true' || enabled === 'on');
+    }
+
+    function applySourceBackgroundPatch({ sourceNames = [], sceneNames = [], enabled, mode } = {}) {
+        const cleanSources = [...new Set((Array.isArray(sourceNames) ? sourceNames : []).map(s => String(s || '').trim()).filter(Boolean))];
+        if (!cleanSources.length) throw new Error('At least one sourceName is required');
+        const cleanScenes = [...new Set((Array.isArray(sceneNames) ? sceneNames : []).map(s => String(s || '').trim()).filter(Boolean))];
+        const effectiveScenes = cleanScenes.length ? cleanScenes : [''];
+        const rawMode = mode === undefined || mode === null ? 'keep' : String(mode).trim().toLowerCase();
+        if (!['keep', '', 'inherit', 'clear', 'reset', ...BACKGROUND_FILL_MODES].includes(rawMode)) {
+            throw new Error(`Unsupported background mode: ${mode}`);
+        }
+        if (!state.sourceBackgrounds || typeof state.sourceBackgrounds !== 'object') {
+            state.sourceBackgrounds = {};
+        }
+
+        const updated = [];
+        for (const src of cleanSources) {
+            const entry = state.sourceBackgrounds[src] || { mode: '', standby: null, sceneOverrides: {} };
+            if (!entry.sceneOverrides || typeof entry.sceneOverrides !== 'object') entry.sceneOverrides = {};
+
+            for (const scn of effectiveScenes) {
+                const targetObj = scn ? (entry.sceneOverrides[scn] || { mode: '', standby: null }) : entry;
+                const prevStandby = targetObj.standby === true;
+                if (enabled !== undefined && enabled !== 'keep' && enabled !== '') {
+                    targetObj.standby = parseStandbyAction(enabled, prevStandby);
+                }
+                if (rawMode !== 'keep' && rawMode !== '') {
+                    if (rawMode === 'inherit' || rawMode === 'clear' || rawMode === 'reset') {
+                        targetObj.mode = '';
+                    } else {
+                        targetObj.mode = rawMode;
+                    }
+                }
+                if (scn) {
+                    if (!targetObj.mode && targetObj.standby === null) delete entry.sceneOverrides[scn];
+                    else entry.sceneOverrides[scn] = targetObj;
+                }
+                updated.push({
+                    sourceName: src,
+                    sceneName: scn,
+                    standby: targetObj.standby,
+                    mode: targetObj.mode || ''
+                });
+            }
+
+            if (!entry.mode && entry.standby === null && Object.keys(entry.sceneOverrides).length === 0) {
+                delete state.sourceBackgrounds[src];
+            } else {
+                state.sourceBackgrounds[src] = entry;
+            }
+        }
+        state.sourceBackgrounds = normalizeSourceBackgrounds(state.sourceBackgrounds);
+        saveState();
+        return { updated, state: getPublicState() };
+    }
+
+    function setBackgroundStandby({ profileId, sourceName, sourceNames, sceneName, sceneNames, enabled, mode } = {}) {
+        const srcs = [
+            ...(Array.isArray(sourceNames) ? sourceNames : []),
+            ...(sourceName ? [sourceName] : [])
+        ].map(s => String(s || '').trim()).filter(Boolean);
+        const scns = [
+            ...(Array.isArray(sceneNames) ? sceneNames : []),
+            ...(sceneName ? [sceneName] : [])
+        ].map(s => String(s || '').trim()).filter(Boolean);
+        if (srcs.length > 0) {
+            return applySourceBackgroundPatch({
+                sourceNames: srcs,
+                sceneNames: scns,
+                enabled: enabled === undefined ? 'toggle' : enabled,
+                mode: mode === undefined ? 'keep' : mode
+            });
+        }
         const targetId = profileId || state.activeProfileId;
         const found = state.profiles.find(p => p.id === targetId);
         if (!found) throw new Error('Border profile not found');
         if (!found.background || typeof found.background !== 'object') {
             found.background = normalizeBackground({});
         }
-        const nextVal = enabled === 'toggle' || enabled === undefined
-            ? !Boolean(found.background.standby)
-            : Boolean(enabled === true || enabled === 1 || enabled === '1' || enabled === 'true');
-        found.background.standby = nextVal;
-        if (nextVal && found.background.mode === 'none') {
+        const nextVal = parseStandbyAction(enabled === undefined ? 'toggle' : enabled, Boolean(found.background.standby));
+        found.background.standby = Boolean(nextVal);
+        const rawMode = mode === undefined || mode === null ? 'keep' : String(mode).trim().toLowerCase();
+        if (BACKGROUND_FILL_MODES.includes(rawMode)) {
+            found.background.mode = rawMode;
+        } else if (found.background.standby && found.background.mode === 'none') {
             found.background.mode = 'person';
+        }
+        saveState();
+        return found;
+    }
+
+    function setBackgroundMode({ profileId, sourceName, sourceNames, sceneName, sceneNames, mode, standby = 'keep' } = {}) {
+        const srcs = [
+            ...(Array.isArray(sourceNames) ? sourceNames : []),
+            ...(sourceName ? [sourceName] : [])
+        ].map(s => String(s || '').trim()).filter(Boolean);
+        const scns = [
+            ...(Array.isArray(sceneNames) ? sceneNames : []),
+            ...(sceneName ? [sceneName] : [])
+        ].map(s => String(s || '').trim()).filter(Boolean);
+        if (srcs.length > 0) {
+            return applySourceBackgroundPatch({
+                sourceNames: srcs,
+                sceneNames: scns,
+                mode,
+                enabled: standby
+            });
+        }
+        const targetId = profileId || state.activeProfileId;
+        const found = state.profiles.find(p => p.id === targetId);
+        if (!found) throw new Error('Border profile not found');
+        if (!found.background || typeof found.background !== 'object') {
+            found.background = normalizeBackground({});
+        }
+        const rawMode = String(mode || '').trim().toLowerCase();
+        if (!BACKGROUND_FILL_MODES.includes(rawMode)) {
+            throw new Error(`Unsupported background mode: ${mode}`);
+        }
+        found.background.mode = rawMode;
+        if (standby !== undefined && standby !== 'keep' && standby !== '') {
+            const nextSb = parseStandbyAction(standby, Boolean(found.background.standby));
+            found.background.standby = Boolean(nextSb);
         }
         saveState();
         return found;
@@ -3754,6 +3959,7 @@ function createObsBordersService({
         duplicateProfile,
         setActiveProfile,
         setBackgroundStandby,
+        setBackgroundMode,
         setSourceAssignment,
         clearSourceAssignment,
         updateSettings,

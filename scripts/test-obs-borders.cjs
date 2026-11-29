@@ -710,4 +710,56 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         assert.equal(res.body.state.assignments.Gameplay.sceneOverrides.Main, 'neon-rotator');
         assert.equal(res.body.state.assignments.Gameplay.sceneOverrides['Just Chatting'], 'neon-rotator');
     });
+
+    it('supports per-source standby video blocking and background fill changes via Companion API and Lua manifest', async () => {
+        // 1. Per-source standby + TV Static mode override on Webcam only (does not alter profile)
+        const sbRes = await requestJson(port, 'POST', '/api/obs-borders/standby', {
+            sourceNames: ['Webcam', 'Guest Cam'],
+            enabled: '1',
+            mode: 'tv-static'
+        });
+        assert.equal(sbRes.status, 200);
+        assert.equal(sbRes.body.status, 'source-standby-updated');
+        assert.equal(sbRes.body.state.sourceBackgrounds.Webcam.standby, true);
+        assert.equal(sbRes.body.state.sourceBackgrounds.Webcam.mode, 'tv-static');
+        assert.equal(sbRes.body.state.sourceBackgrounds['Guest Cam'].standby, true);
+
+        const manifest = JSON.parse(fs.readFileSync(service.getState().manifestPath, 'utf8'));
+        assert.equal(manifest.sourceStandbyRules.Webcam, 1);
+        assert.equal(manifest.sourceBgModeRules.Webcam, 4);
+
+        // 2. Toggle Webcam standby off while keeping Guest Cam blocked
+        const toggleRes = await requestJson(port, 'POST', '/api/obs-borders/standby', {
+            sourceNames: ['Webcam'],
+            enabled: 'toggle'
+        });
+        assert.equal(toggleRes.status, 200);
+        assert.equal(toggleRes.body.state.sourceBackgrounds.Webcam.standby, false);
+        assert.equal(toggleRes.body.state.sourceBackgrounds['Guest Cam'].standby, true);
+
+        // 3. Change background mode per-profile and per-source via /api/obs-borders/background
+        const activeId = service.getState().activeProfileId;
+        const bgProfRes = await requestJson(port, 'POST', '/api/obs-borders/background', {
+            profileId: activeId,
+            mode: 'person',
+            standby: '0'
+        });
+        assert.equal(bgProfRes.status, 200);
+        assert.equal(bgProfRes.body.mode, 'person');
+        assert.equal(bgProfRes.body.standby, false);
+
+        const bgSrcRes = await requestJson(port, 'POST', '/api/obs-borders/background', {
+            sourceNames: ['Webcam'],
+            sceneNames: ['Main'],
+            mode: 'gradient',
+            standby: '1'
+        });
+        assert.equal(bgSrcRes.status, 200);
+        assert.equal(bgSrcRes.body.state.sourceBackgrounds.Webcam.sceneOverrides.Main.mode, 'gradient');
+        assert.equal(bgSrcRes.body.state.sourceBackgrounds.Webcam.sceneOverrides.Main.standby, true);
+
+        const lua = fs.readFileSync(service.getState().luaScriptPath, 'utf8');
+        assert.match(lua, /source_standby_rules/);
+        assert.match(lua, /source_bg_mode_rules/);
+    });
 });

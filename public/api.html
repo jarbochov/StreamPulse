@@ -1345,6 +1345,16 @@
                     details: 'Supports GET query triggers and POST JSON with single target/scene or batch arrays { "profileId": "neon-rotator", "sourceNames": ["Webcam", "Gameplay"], "sceneNames": ["Main"] }. Omit sources to switch the default active profile.'
                 },
                 {
+                    method: 'GET', path: '/api/obs-borders/standby?target=SOURCE&enabled=toggle&mode=tv-static',
+                    desc: 'Toggle or set border background standby (video block) per OBS source, per scene, or per profile',
+                    details: 'Supports GET query params or POST JSON { "sourceNames": ["Webcam", "Guest Cam"], "sceneNames": ["Main"], "enabled": "1"|"0"|"toggle"|"inherit", "mode": "keep"|"tv-static"|"person"|"solid"|"gradient"|"none"|"inherit" }. Omit sourceNames to toggle standby on a profileId.'
+                },
+                {
+                    method: 'GET', path: '/api/obs-borders/background?target=SOURCE&mode=tv-static&standby=1',
+                    desc: 'Change the border background fill mode (TV Static, Person Silhouette, Solid, Gradient, None) per source or per profile',
+                    details: 'Supports GET query params or POST JSON { "profileId": "neon-rotator", "sourceNames": ["Webcam"], "sceneNames": ["Main"], "mode": "tv-static"|"person"|"solid"|"gradient"|"none"|"inherit", "standby": "keep"|"1"|"0"|"toggle"|"inherit" }.'
+                },
+                {
                     method: 'POST', path: '/api/obs-borders/profile',
                     desc: 'Create or update a border profile (multi-stop palettes, Icon Borders, glow, Drop Shadow, 17 animations & standby fill)',
                     body: '{ "profile": { "id": "floating-shadow-cam", "name": "Floating Cam", "placement": "outside", "radius": 24, "inner": { "enabled": false }, "outer": { "enabled": false }, "icons": { "enabled": false, "layout": "perimeter", "colorMode": "per-icon", "motion": "none", "items": [] }, "shadow": { "enabled": true, "mode": "layered", "color": "#000000BF", "offsetX": 8, "offsetY": 16, "blur": 28, "spread": 0, "multiply": true } }, "setActive": false }',
