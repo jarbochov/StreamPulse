@@ -1553,7 +1553,7 @@
                     params: [
                         { name: 'name', desc: 'OBS scene name to inspect', values: 'string', default: 'required' }
                     ],
-                    details: 'Returns { sceneName, baseWidth, baseHeight, items: [...] } with live transform geometry, StreamPulse Border / Aspect filter flags, border outer/content rects, saved aspect config, and per-item Show/Hide transitions.'
+                    details: 'Returns { sceneName, baseWidth, baseHeight, items: [...] } with live transform geometry, StreamPulse Border / Aspect filter flags, border outer/content rects, saved aspect config, and per-item Show/Hide transitions. The Studio Distances toggle uses displayed source-box geometry locally to show Left/Top/Right/Bottom canvas-pixel clearance, including rotated bounds; negative values are off-canvas. It follows staged/preview poses, excludes separate Border outlines, persists only in this browser, and adds no API mutations or Companion state.'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/screenshot',

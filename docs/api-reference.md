@@ -1376,6 +1376,8 @@ Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs
 
 ### Canvas-edge layout Show/Hide animations
 
+The Studio's **Distances** toolbar checkbox is a separate, browser-local view aid. It displays the selected source box's Left/Top/Right/Bottom clearance in canvas pixels, including its rotated bounds; negative values are off-canvas. It follows staged/preview poses, not necessarily the live OBS pose. Its preference is stored locally, makes no API mutations, and exposes no new Companion action or variable.
+
 `GET /api/obs-layout` advertises `features.canvasEdgeAnimations:true` when the running backend supports these rules. Native `slide_transition` reveals/conceals within source bounds; **`canvas_slide` moves the entire item beyond the broadcast canvas edge**. It is not an OBS transition kind and is not returned by `/transition-kinds`.
 
 Save rules through `POST /api/obs-layout/layouts`, in the intended item's `itemTransition`:

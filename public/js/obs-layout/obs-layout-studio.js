@@ -4,6 +4,7 @@ import { createMotionPlayback, renderMotionPaths } from './obs-layout-motion-vie
 import { createLiveTransformSync } from './obs-layout-live-sync.js';
 import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
+import { createCanvasDistances } from './obs-layout-distances.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -85,6 +86,18 @@ const layoutEntrances = createLayoutEntrances({
         previewLayoutId = null;
         previewAnimPositions = null;
         renderLayoutsList();
+    }
+});
+const canvasDistances = createCanvasDistances({
+    toggle: $('ol-show-distances'), canvas: $('ol-canvas'),
+    getCanvas: () => ({ width: baseWidth, height: baseHeight, scale: canvasScale }),
+    getSelection: () => {
+        const item = getSelectedItem();
+        if (!item || !previewFocus.visible(item)) return null;
+        const state = sourceStatePreview?.sceneItemId === item.sceneItemId ? sourceStatePreview : null;
+        const observed = sourceStatesStudio?.editing ? { ...item._origRect, rotation: item._origTransform?.rotation || 0 } : null;
+        const preview = state || layoutEntrances.previewFor(item) || previewAnimPositions?.[item.sceneItemId] || observed;
+        return { rect: preview || item.rect, rotation: preview?.rotation ?? item.transform?.rotation ?? 0 };
     }
 });
 
@@ -862,6 +875,7 @@ function updatePreviewItem(item, preview) {
         border.style.width = `${Math.max(4, rect.width * canvasScale)}px`;
         border.style.height = `${Math.max(4, rect.height * canvasScale)}px`;
     }
+    if (item.sceneItemId === selectedItemId) canvasDistances.refresh();
 }
 
 function stopPreviewPlayback() {
@@ -994,6 +1008,7 @@ function renderCanvas(snapGuides = []) {
         else line.style.top = `${g.pos * canvasScale}px`;
         canvas.appendChild(line);
     }
+    canvasDistances.refresh();
 }
 
 function renderLayers() {

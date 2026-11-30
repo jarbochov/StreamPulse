@@ -579,16 +579,43 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.waitForSelector('[data-layer-id="11"]');
     await page.click('[data-layer-id="11"]');
     assert.equal(await page.$eval('#ol-w', input => input.value), '540', 'stage dimensions use native crop, not uncropped OBS width');
+    assert.equal(await page.$('.ol-distance-guides'), null, 'disabled distance guides allocate no overlay');
+    await page.click('#ol-show-distances');
+    await page.waitForSelector('.ol-distance-guides:not([hidden])');
+    const readDistances = () => page.$$eval('.ol-distance-label', labels => Object.fromEntries(labels.map(label => [label.dataset.edge, Number(label.dataset.distance)])));
+    const measured = await readDistances();
+    const renderedDistances = await page.evaluate(() => {
+        const canvas = document.getElementById('ol-canvas').getBoundingClientRect();
+        const source = document.querySelector('.ol-item-box[data-id="11"]').getBoundingClientRect();
+        const scale = canvas.width / 1920;
+        return { left: (source.left - canvas.left) / scale, top: (source.top - canvas.top) / scale,
+            right: (canvas.right - source.right) / scale, bottom: (canvas.bottom - source.bottom) / scale };
+    });
+    const previewPixel = await page.$eval('#ol-canvas', canvas => 1920 / canvas.getBoundingClientRect().width);
+    for (const side of Object.keys(renderedDistances)) assert.ok(Math.abs(measured[side] - renderedDistances[side]) < previewPixel, `${side}: measured ${measured[side]}, rendered ${renderedDistances[side]}; canvas sizing may round by one preview pixel`);
+    const offscreenDistances = await page.evaluate(async () => {
+        const { measureCanvasDistances } = await import('/js/obs-layout/obs-layout-distances.js');
+        const values = measureCanvasDistances({ left: -80, top: 1040, width: 200, height: 100 }, 1920, 1080);
+        return { left: values.left, top: values.top, right: values.right, bottom: values.bottom };
+    });
+    assert.deepEqual(offscreenDistances, { left: -80, top: 1040, right: 1800, bottom: -60 }, 'off-canvas distances remain signed instead of clamping to zero');
+    assert.equal(writes.length, 0, 'distance guides never write to OBS');
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
     const nativeBeforeFocus = JSON.stringify(sources);
     await page.click('[data-preview-toggle="12"]');
     assert.equal(await page.$('.ol-item-box[data-id="12"]'), null, 'preview hiding removes only local layer geometry');
     assert.notEqual(await page.$('.ol-item-box[data-id="11"]'), null);
+    await page.click('[data-preview-toggle="11"]');
+    await page.waitForFunction(() => document.querySelector('.ol-distance-guides')?.hidden);
+    await page.click('[data-preview-toggle="11"]');
+    await page.waitForSelector('.ol-distance-guides:not([hidden])');
     await page.select('#ol-scene-select', 'Other');
     await page.waitForSelector('.ol-item-box[data-id="12"]');
     await page.select('#ol-scene-select', 'Main');
     await page.waitForFunction(() => !document.querySelector('.ol-item-box[data-id="12"]'));
     await page.reload({ waitUntil: 'networkidle0' });
     await page.waitForSelector('[data-layer-id="11"]');
+    assert.equal(await page.$eval('#ol-show-distances', input => input.checked), true, 'distance preference survives reload');
     assert.equal(await page.$('.ol-item-box[data-id="12"]'), null, 'preview preferences persist per scene without leaking across scenes');
     await page.click('[data-layer-id="11"]');
     await page.click('#ol-preview-show-all');
@@ -624,6 +651,13 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
             }
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: stable tabs do not cause horizontal overflow`);
+        assert.equal(await page.evaluate(() => {
+            const canvas = document.getElementById('ol-canvas').getBoundingClientRect();
+            return [...document.querySelectorAll('.ol-distance-label')].every(label => {
+                const bounds = label.getBoundingClientRect();
+                return bounds.left >= canvas.left && bounds.right <= canvas.right && bounds.top >= canvas.top && bounds.bottom <= canvas.bottom;
+            });
+        }), true, `${width}px: distance labels stay within the scaled canvas`);
     }
     await page.setViewport({ width: 1500, height: 1000 });
     await page.click('#ol-state-browse');
@@ -794,7 +828,12 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.mouse.move(waypoint.x + waypoint.width / 2 + 25, waypoint.y + waypoint.height / 2 + 35, { steps: 6 });
     await page.mouse.up();
     assert.equal(await page.evaluate(() => window.__statePreviewBox === document.querySelector('.ol-item-box[data-id="11"]')), true, 'dragging a bend updates only the shared path layer, not the canvas DOM');
+    const distancesBeforeScrub = await readDistances();
+    await page.evaluate(() => { window.__distanceLabel = document.querySelector('.ol-distance-label'); });
     await page.$eval('#ol-state-scrub', input => { input.value = '50'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    assert.notDeepEqual(await readDistances(), distancesBeforeScrub, 'distance readouts follow the preview pose rather than the unchanged live source');
+    assert.equal(await page.evaluate(() => window.__distanceLabel === document.querySelector('.ol-distance-label')), true, 'preview distance updates reuse the same bounded overlay nodes');
     assert.equal(await page.evaluate(() => {
         const canvas = document.getElementById('ol-canvas');
         const scale = canvas.getBoundingClientRect().width / 1920;
@@ -922,6 +961,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('#ol-snap-edges');
     await page.$eval('.ol-item-box[data-id="11"]', node => node.scrollIntoView({ block: 'center' }));
     const liveBox = await (await page.$('.ol-item-box[data-id="11"]')).boundingBox();
+    const distanceBeforeDrag = (await readDistances()).left;
     const liveWrites = writes.length;
     obsReadDelay = 35;
     await page.mouse.move(liveBox.x + liveBox.width / 2, liveBox.y + liveBox.height / 2);
@@ -931,6 +971,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.mouse.up();
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.ok(writes.length > liveWrites, 'normal stage dragging with Live Sync must write to OBS');
+    assert.notEqual((await readDistances()).left, distanceBeforeDrag, 'distances follow source dragging');
     assert.ok(Math.abs(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX - Number(await page.$eval('#ol-x', input => input.value))) <= 0.5, 'OBS receives the final dragged position');
     const synced = sources.find(item => item.sceneItemId === 11).sceneItemTransform;
     const finalX = synced.positionX;

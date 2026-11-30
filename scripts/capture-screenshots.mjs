@@ -2136,6 +2136,7 @@ async function run() {
                 await p.waitForSelector('.ol-box, #ol-stage-wrap');
                 await p.waitForSelector('[data-layer-id="2"]');
                 await p.click('[data-layer-id="2"]');
+                await p.click('#ol-show-distances');
                 await p.click('[data-left-tab="states"]');
                 await p.click('[data-state-row="camera-focus"] [data-state-action="preview"]');
                 await p.select('#ol-state-from', 'camera-corner');
