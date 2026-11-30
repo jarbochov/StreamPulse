@@ -1567,7 +1567,7 @@
                     method: 'POST', path: '/api/obs-layout/transform',
                     desc: 'Live-sync a scene item transform, visibility, lock state, or layer order to OBS (loopback only)',
                     body: '{ "sceneName": "Main", "sceneItemId": 12, "sourceName": "Webcam", "transform": { "positionX": 120, "positionY": 80, "boundsWidth": 640, "boundsHeight": 360 }, "visible": true, "locked": false }',
-                    details: 'Loopback only. Applies live transform edits, visibility toggles, lock states, or z-order sceneItemIndex changes directly to OBS.'
+                    details: 'Loopback only. Applies live transform edits, visibility toggles, lock states, or z-order sceneItemIndex changes directly to OBS. Returns {ok:true}; failures return non-2xx {error}, including 503 when OBS is disconnected. The studio serializes transform requests per item and coalesces queued drag/resize edits to the newest absolute pose, preventing slower OBS reads from starving live updates. Failed UI edits remain staged; motion previews do not call this endpoint.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/aspect',

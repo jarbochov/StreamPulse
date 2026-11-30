@@ -379,7 +379,7 @@ test('motion batches concurrent writes and cancellation wakes a delayed item', a
     assert.equal(completed[1].cancelled, false);
 });
 
-test('real Layout Studio captures cropped instances and previews states without live writes', { timeout: 30000 }, async t => {
+test('real Layout Studio keeps previews local and live-syncs cropped layer edits', { timeout: 30000 }, async t => {
     const puppeteer = require('puppeteer');
     const { createStaticRouter } = require('../server/static-router');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-layout-browser-'));
@@ -403,6 +403,9 @@ test('real Layout Studio captures cropped instances and previews states without 
         items: [{ sceneItemId: 11, sourceName: sources[0].sourceName, visible: true, transform: { ...tx, positionX }, motion: { pathType: 'custom', waypoints: [{ x: 500, y: 450 }] } }]
     });
     const writes = [];
+    let obsReadDelay = 0;
+    let rejectNextTransform = false;
+    let transformReply = null, transformReceived = null, releaseTransform = null;
     const obs = {
         getStatus: () => ({ connected: true }),
         async callRequest(type, data) {
@@ -411,10 +414,21 @@ test('real Layout Studio captures cropped instances and previews states without 
             if (type === 'GetSceneItemList') return { sceneItems: sources };
             if (type === 'GetSourceFilterList') return { filters: [] };
             const item = sources.find(item => item.sceneItemId === data?.sceneItemId);
-            if (type === 'GetSceneItemTransform') return { sceneItemTransform: item.sceneItemTransform };
-            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: item.sceneItemEnabled };
+            if (type === 'GetSceneItemTransform' || type === 'GetSceneItemEnabled') {
+                if (obsReadDelay) await new Promise(resolve => setTimeout(resolve, obsReadDelay));
+                return type === 'GetSceneItemTransform' ? { sceneItemTransform: { ...item.sceneItemTransform } } : { sceneItemEnabled: item.sceneItemEnabled };
+            }
             if (type.startsWith('Set') || type.startsWith('Create')) writes.push({ type, data });
-            if (type === 'SetSceneItemTransform') Object.assign(item.sceneItemTransform, data.sceneItemTransform);
+            if (type === 'SetSceneItemTransform') {
+                if (rejectNextTransform) { rejectNextTransform = false; throw new Error('Fictional OBS write failure'); }
+                Object.assign(item.sceneItemTransform, data.sceneItemTransform);
+                if (transformReply) {
+                    const reply = transformReply;
+                    transformReply = null;
+                    transformReceived();
+                    await reply;
+                }
+            }
             if (type === 'SetSceneItemEnabled') item.sceneItemEnabled = data.sceneItemEnabled;
             if (type === 'SetSceneItemIndex') {
                 sources.splice(sources.indexOf(item), 1);
@@ -428,8 +442,14 @@ test('real Layout Studio captures cropped instances and previews states without 
     const rootDir = path.resolve(__dirname, '..');
     const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
     let helperChecks = 0;
+    let activeLiveWrites = 0, peakLiveWrites = 0;
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://fixture');
+        if (obsReadDelay && url.pathname === '/api/obs-layout/transform') {
+            activeLiveWrites++;
+            peakLiveWrites = Math.max(peakLiveWrites, activeLiveWrites);
+            res.once('finish', () => { activeLiveWrites--; });
+        }
         if (url.pathname === '/api/obs-layout/source-states/status' && url.searchParams.get('checkHelper') === '1') helperChecks++;
         if (await route(req, res, url, url.pathname)) return;
         if (url.pathname.startsWith('/api/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}'); return; }
@@ -438,6 +458,8 @@ test('real Layout Studio captures cropped instances and previews states without 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     let browser;
     t.after(async () => {
+        releaseTransform?.();
+        await service.dispose?.();
         await browser?.close();
         await new Promise(resolve => server.close(resolve));
         fs.rmSync(dir, { recursive: true, force: true });
@@ -608,5 +630,65 @@ test('real Layout Studio captures cropped instances and previews states without 
     await page.click(`${row} [data-state-action="preview"]`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'the inline motion editor and timeline fit mobile');
     await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    await page.click('#ol-state-cancel');
+    await page.setViewport({ width: 1500, height: 1000 });
+    await page.click('[data-left-tab="layers"]');
+    await page.click('#ol-live-sync');
+    await page.click('#ol-snap-edges');
+    await page.$eval('.ol-item-box[data-id="11"]', node => node.scrollIntoView({ block: 'center' }));
+    const liveBox = await (await page.$('.ol-item-box[data-id="11"]')).boundingBox();
+    const liveWrites = writes.length;
+    obsReadDelay = 35;
+    await page.mouse.move(liveBox.x + liveBox.width / 2, liveBox.y + liveBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(liveBox.x + liveBox.width / 2 + 100, liveBox.y + liveBox.height / 2 + 65, { steps: 30 });
+    assert.ok(writes.length > liveWrites, 'Live Sync must update OBS during a drag even when OBS reads take longer than the throttle interval');
+    await page.mouse.up();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.ok(writes.length > liveWrites, 'normal stage dragging with Live Sync must write to OBS');
+    assert.ok(Math.abs(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX - Number(await page.$eval('#ol-x', input => input.value))) <= 0.5, 'OBS receives the final dragged position');
+    const synced = sources.find(item => item.sceneItemId === 11).sceneItemTransform;
+    const finalX = synced.positionX;
+    const resizeHandle = await (await page.$('.ol-item-box[data-id="11"] [data-h="se"]')).boundingBox();
+    const resizeWrites = writes.length;
+    await page.mouse.move(resizeHandle.x + resizeHandle.width / 2, resizeHandle.y + resizeHandle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(resizeHandle.x + resizeHandle.width / 2 + 60, resizeHandle.y + resizeHandle.height / 2 + 35, { steps: 24 });
+    assert.ok(writes.length > resizeWrites, 'resizing also updates OBS before the pointer is released');
+    await page.mouse.up();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Number(await page.$eval('#ol-w', input => input.value))) <= 0.5, 'the final resize reaches OBS without losing native crop or the horizontal flip');
+    assert.equal(synced.cropLeft, 420);
+    assert.ok(synced.scaleX < 0);
+    assert.equal(peakLiveWrites, 1, 'coalesced updates never overlap HTTP writes for the dragged item');
+    await page.$eval('#ol-rot', input => { input.value = '45'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.ok(Math.abs(synced.positionX - finalX) <= 0.5, 'later edits cannot replay a stale drag position');
+    assert.equal(synced.rotation, 45);
+    rejectNextTransform = true;
+    await page.$eval('#ol-x', input => { input.value = '600'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('Fictional OBS write failure'));
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false, 'failed live writes remain visibly staged');
+    await page.$eval('#ol-x', input => { input.value = '650'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(synced.positionX, 650, 'the live queue recovers after an OBS write fails');
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), true);
+    assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemTransform.positionX, 100, 'live edits never change a duplicate occurrence');
+    transformReply = new Promise(resolve => { releaseTransform = resolve; });
+    const received = new Promise(resolve => { transformReceived = resolve; });
+    await page.$eval('#ol-rot', input => { input.value = '90'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await received;
+    await page.click('#ol-live-sync');
+    await page.$eval('#ol-rot', input => { input.value = '45'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    releaseTransform();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(synced.rotation, 90, 'an already submitted write can finish after disabling Live Sync');
+    assert.equal(await page.$eval('#ol-rot', input => input.value), '45', 'its acknowledgement never overwrites newer staged edits');
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false);
+    await page.click('#ol-live-sync');
+    await page.$eval('#ol-x', input => { input.value = '700'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(synced.rotation, 45, 'resuming Live Sync preserves the newer staged rotation');
+    assert.equal(synced.positionX, 700);
     assert.deepEqual(errors, []);
 });

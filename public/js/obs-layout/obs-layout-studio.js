@@ -1,6 +1,7 @@
 import { createSourceStatesStudio } from './obs-layout-states.js';
 import { bindLayerReordering } from './obs-layout-layers.js';
 import { createMotionPlayback, renderMotionPaths } from './obs-layout-motion-view.js';
+import { createLiveTransformSync } from './obs-layout-live-sync.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -284,35 +285,64 @@ function scheduleBackdropRefresh(delayMs = 180) {
     }, delayMs);
 }
 
+const syncTransform = createLiveTransformSync({
+    send: (item, snapshot) => {
+        if (snapshot.sceneName !== currentScene || !items.includes(item) || (!snapshot.force && !$('ol-live-sync').checked)) {
+            return { skipped: true };
+        }
+        return api('/api/obs-layout/transform', {
+            method: 'POST',
+            body: JSON.stringify({
+                sceneName: snapshot.sceneName,
+                containerName: snapshot.containerName,
+                sceneItemId: item.sceneItemId,
+                sourceName: item.sourceName,
+                transform: snapshot.patch
+            })
+        });
+    },
+    acknowledge: (item, snapshot, idle) => {
+        const previous = item._origTransform;
+        item._origRect = { ...snapshot.rect };
+        // Advance the acknowledged base without overwriting newer inspector edits.
+        for (const [key, value] of Object.entries(snapshot.patch)) {
+            if (item.transform[key] === snapshot.transform[key] || (item._syncRevision === snapshot.revision && item.transform[key] === previous?.[key])) item.transform[key] = value;
+        }
+        item._origTransform = { ...snapshot.transform, ...snapshot.patch };
+        if (snapshot.sceneName !== currentScene || !items.includes(item)) return;
+        const unchanged = Object.keys(snapshot.rect).every(key => item.rect[key] === snapshot.rect[key]) &&
+            WRITABLE_TRANSFORM_FIELDS.every(key => item.transform[key] === item._origTransform[key]);
+        if (unchanged) {
+            pendingItemIds.delete(item.sceneItemId);
+            updatePendingBar();
+        }
+        if (snapshot.refreshBackdrop) scheduleBackdropRefresh(160);
+        if (idle && unchanged && snapshot.refreshBackdrop) showNotice(`Live synced ${item.sourceName} to OBS.`);
+    },
+    fail: (item, snapshot, error) => {
+        if (snapshot.sceneName !== currentScene || !items.includes(item)) return;
+        pendingItemIds.add(item.sceneItemId);
+        updatePendingBar();
+        showNotice(`OBS sync error: ${error.message}. Your edit is still staged.`);
+    }
+});
+
 async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false } = {}) {
     if (!item || !currentScene) return;
     sourceStatesStudio?.stopPreview();
     item.transform = { ...item.transform, ...extraPatch };
+    const revision = item._syncRevision = (item._syncRevision || 0) + 1;
     if (!force && !$('ol-live-sync')?.checked) {
         pendingItemIds.add(item.sceneItemId);
         updatePendingBar();
         showNotice(`Staged edit for ${item.sourceName} — click "Apply to OBS" when ready.`);
         return;
     }
-    const patch = { ...getStagedWritableTransform(item), ...extraPatch };
-    try {
-        await api('/api/obs-layout/transform', {
-            method: 'POST',
-            body: JSON.stringify({
-                sceneName: currentScene,
-                containerName: item.containerName || currentScene,
-                sceneItemId: item.sceneItemId,
-                sourceName: item.sourceName,
-                transform: patch
-            })
-        });
-        item._origRect = { ...item.rect };
-        item.transform = { ...item.transform, ...patch };
-        item._origTransform = { ...item.transform };
-        if (refreshBackdrop) scheduleBackdropRefresh(160);
-    } catch (err) {
-        showNotice(`OBS sync error: ${err.message}`);
-    }
+    return syncTransform(item, {
+        sceneName: currentScene, containerName: item.containerName || currentScene,
+        patch: { ...getStagedWritableTransform(item), ...extraPatch },
+        rect: { ...item.rect }, transform: { ...item.transform }, revision, refreshBackdrop, force
+    });
 }
 
 function scheduleLiveSync(item) {
@@ -1737,6 +1767,8 @@ function bindEvents() {
         const live = Boolean($('ol-live-sync')?.checked);
         try { localStorage.setItem(LIVESYNC_STORAGE_KEY, live ? '1' : '0'); } catch { /* ignore */ }
         if ($('ol-confirm-apply')) $('ol-confirm-apply').disabled = live;
+        if (!live && liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
+        showNotice(live ? 'Live Sync enabled. Layer edits update OBS; motion previews stay local-only.' : 'Live Sync disabled. Layer edits are staged until you apply them.');
     });
     $('ol-confirm-apply')?.addEventListener('change', () => {
         const on = Boolean($('ol-confirm-apply')?.checked);
@@ -1996,6 +2028,7 @@ function bindEvents() {
 
     async function onPointerUp() {
         window.removeEventListener('pointermove', onPointerMove);
+        if (liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
         if (!dragState) return;
         const { item, mode } = dragState;
         dragState = null;
@@ -2620,6 +2653,7 @@ function bindEvents() {
             stageObserver?.disconnect();
             if (backdropRefreshTimer) clearTimeout(backdropRefreshTimer);
             if (liveSyncTimer) clearTimeout(liveSyncTimer);
+            liveSyncTimer = null;
             if (cpRenderFrame !== null) cancelAnimationFrame(cpRenderFrame);
             cpRenderFrame = null; cpDragState = null;
             window.removeEventListener('pointermove', onCpPointerMove);
@@ -2660,6 +2694,7 @@ sourceStatesStudio = createSourceStatesStudio({
     easing: evalLocalEasing,
     path: evalLocalPathPoint,
     setPreview: preview => {
+        if (!preview && !sourceStatePreview) return;
         if (preview && !sourceStatePreview) {
             stopPreviewPlayback();
             previewAnimPositions = null;

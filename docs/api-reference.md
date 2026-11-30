@@ -1365,7 +1365,7 @@ Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs
 | `/api/obs-layout/scenes` | `GET` | List live OBS scenes, `currentProgramScene`, and canvas `baseWidth` / `baseHeight` |
 | `/api/obs-layout/scene` | `GET` | Inspect all items, transforms, border reach guides, aspect configs, and item transitions in a scene (`?name=<sceneName>`) |
 | `/api/obs-layout/screenshot` | `GET` | Capture a single on-demand `960×540` JPEG backdrop snapshot (`?scene=<sceneName>`) |
-| `/api/obs-layout/transform` | `POST` | Loopback-only: live-update an item's `transform`, `visible`, `locked`, or `sceneItemIndex` in OBS |
+| `/api/obs-layout/transform` | `POST` | Loopback-only: live-update an item's `transform`, `visible`, `locked`, or `sceneItemIndex` in OBS; returns `{ok:true}` or non-2xx `{error}` (`503` when disconnected). The studio serializes per-item requests and coalesces queued drag/resize edits to the latest absolute pose; failed UI edits stay staged |
 | `/api/obs-layout/aspect/attach` | `POST` | Loopback-only: attach `StreamPulse Aspect` (`streampulse_aspect_filter`) upstream of `StreamPulse Border` on `{ sourceName }` |
 | `/api/obs-layout/aspect` | `GET`, `POST` | Companion trigger to set or cycle (`?action=cycle`) a source's aspect ratio (`?source=<name>&ratio=1:1&panX=0&panY=0&zoom=1&resizeMode=lock-width&anchor=center&durationMs=350`, plus optional `scene`, `transitionType`, `pathType`, `easing`); uses GPU filter when attached or falls back to native OBS crop |
 | `/api/obs-layout/transition-kinds` | `GET` | List installed OBS transition kinds (`fade_transition`, `slide_transition`, `swipe_transition`, `wipe_transition`, `fade_to_color_transition`, `cut_transition`, etc.) |
