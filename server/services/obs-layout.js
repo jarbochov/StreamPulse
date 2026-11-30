@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { normalizeSourceState } = require('./obs-source-states');
+const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const {
     ASPECT_PRESETS,
     RESIZE_MODES,
@@ -376,6 +378,7 @@ function defaultState() {
         revision: 1,
         transitionRevision: 1,
         sources: {},
+        sourceStates: [],
         layouts: [],
         itemTransitions: {}
     };
@@ -424,7 +427,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 } : null;
                 return {
                     sourceName: String(it?.sourceName || '').trim(),
-                    transform: it?.transform && typeof it.transform === 'object' ? { ...it.transform } : null,
+                    sceneItemId: Number.isInteger(it?.sceneItemId) ? it.sceneItemId : null,
+                    containerName: String(it?.containerName || src.sceneName || '').trim(),
+                    transform: it?.transform && typeof it.transform === 'object' ? writableTransform(it.transform) : null,
                     visible: it?.visible !== false,
                     aspect: it?.aspect ? normalizeAspectConfig(it.aspect) : null,
                     motion,
@@ -463,6 +468,13 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             ? raw.layouts.slice(0, 100).map((l, i) => normalizeLayout(l, i))
             : [];
         const itemTransitions = {};
+        const sourceStates = [];
+        for (const rawState of (Array.isArray(raw.sourceStates) ? raw.sourceStates.slice(0, 500) : [])) {
+            try {
+                const normalized = normalizeSourceState(rawState);
+                if (!sourceStates.some(s => s.id === normalized.id)) sourceStates.push(normalized);
+            } catch { /* Keep valid states when a restored entry is malformed. */ }
+        }
         if (raw.itemTransitions && typeof raw.itemTransitions === 'object') {
             for (const [k, v] of Object.entries(raw.itemTransitions)) {
                 if (!k.includes('::') || !v || typeof v !== 'object') continue;
@@ -473,6 +485,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             revision: Math.max(1, Number(raw.revision) || 1),
             transitionRevision: Math.max(1, Number(raw.transitionRevision) || 1),
             sources,
+            sourceStates,
             layouts,
             itemTransitions
         };
@@ -548,6 +561,33 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         RESIZE_MODES,
         ANCHORS,
         getState: getPublicState,
+        saveSourceState(input, id = '') {
+            const previous = id ? state.sourceStates.find(s => s.id === id) : null;
+            if (id && !previous) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
+            const next = normalizeSourceState({ ...previous, ...input, ...(id ? { id } : {}) });
+            const index = state.sourceStates.findIndex(s => s.id === next.id);
+            if (index >= 0) state.sourceStates[index] = next;
+            else {
+                if (state.sourceStates.length >= 500) throw new Error('Source state limit reached (500)');
+                state.sourceStates.push(next);
+            }
+            persist();
+            return { sourceState: copy(next), state: getPublicState() };
+        },
+        deleteSourceState(id) {
+            if (!state.sourceStates.some(s => s.id === id)) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
+            state.sourceStates = state.sourceStates.filter(s => s.id !== id);
+            persist();
+            return getPublicState();
+        },
+        reorderSourceStates(ids) {
+            if (!Array.isArray(ids) || ids.length !== state.sourceStates.length || new Set(ids).size !== ids.length
+                || ids.some(id => !state.sourceStates.some(s => s.id === id))) throw new Error('Provide every state ID exactly once');
+            const byId = new Map(state.sourceStates.map(s => [s.id, s]));
+            state.sourceStates = ids.map(id => byId.get(id));
+            persist();
+            return getPublicState();
+        },
         reload: loadState,
         reset() {
             state = defaultState();

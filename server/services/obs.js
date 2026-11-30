@@ -1154,6 +1154,7 @@ function createObsService({
         disconnect,
         getStatus,
         callRequest,
+        callRequestBatch: requestBatch,
         listScenesAndSources,
         listAudioInputs,
         refreshSubscriptions,

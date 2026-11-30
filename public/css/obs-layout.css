@@ -1,5 +1,67 @@
 /* OBS Layout & Aspect Studio — Aligned with OBS Border & Pattern Studios */
 
+.ol-states-pane {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ol-state-toolbar, .ol-state-context, .ol-state-preview-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ol-state-toolbar select { flex: 1; min-width: 0; font-size: 11px; }
+.ol-state-toolbar .btn { flex: none; font-size: 11px; padding: 5px 8px; }
+.ol-state-context { justify-content: space-between; color: var(--text-muted); font-size: 11px; }
+.ol-state-context > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ol-state-preview-bar:has([hidden]:only-child), .ol-state-preview-bar:has(> [hidden] + [hidden]) { display: none; }
+.ol-state-preview-bar { justify-content: space-between; color: var(--accent); }
+.ol-state-about { color: var(--text-muted); font-size: 11px; }
+.ol-state-about summary { cursor: pointer; }
+.ol-state-about p { margin-top: 6px; }
+.ol-state-shortcut { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 7px; color: var(--text-main); text-align: left; cursor: pointer; font-size: 11px; }
+.ol-state-shortcut > span:first-child { font-weight: 650; }
+.ol-state-shortcut > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--text-muted); }
+.ol-state-shortcut:hover { border-color: var(--accent); }
+.ol-state-help, .ol-state-target {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.ol-state-list { display: flex; flex-direction: column; gap: 5px; max-height: calc(100dvh - 350px); overflow: auto; padding: 2px; }
+.ol-state-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 7px 5px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
+.ol-state-row.is-preview { border-color: var(--accent); background: var(--bg-inset); }
+.ol-state-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ol-state-name { font-size: 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ol-state-motion { color: var(--text-muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ol-state-info .ol-state-target { font-size: 10px; line-height: 1.3; }
+.ol-state-badges { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.ol-state-badges .ol-pill { font-size: 9px; padding: 2px 5px; }
+.ol-state-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.ol-state-actions .btn { font-size: 10px; padding: 3px 6px; }
+.ol-state-grip { display: inline-flex; cursor: grab; background: none; border: 0; color: var(--text-muted); padding: 3px; touch-action: none; }
+.ol-state-menu summary { cursor: pointer; list-style: none; display: flex; padding: 5px; color: var(--text-muted); }
+.ol-state-menu summary::-webkit-details-marker { display: none; }
+.ol-state-row:has(.ol-state-menu[open]) .ol-state-actions { grid-column: 2 / -1; width: 100%; }
+.ol-state-menu[open] { flex: 1; }
+.ol-state-menu[open] summary { justify-content: flex-end; }
+.ol-state-menu > div { display: flex; flex-direction: column; gap: 3px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 5px; }
+.ol-state-menu button { text-align: left; padding: 6px; background: none; border: none; border-radius: 4px; color: var(--text-main); cursor: pointer; font: inherit; font-size: 11px; }
+.ol-state-menu button:hover { background: var(--bg-card); }
+.ol-state-dialog { color: var(--text-main); background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; padding: 20px; box-sizing: border-box; }
+.ol-state-dialog [hidden] { display: none !important; }
+.ol-state-waypoints { display: grid; gap: 6px; margin-top: 8px; }
+.ol-state-waypoint { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
+.ol-state-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+.ol-state-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ol-state-form h2 { font-size: 17px; margin: 0; }
+.ol-state-masks { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; }
+.ol-state-masks legend { color: var(--text-muted); font-size: 11px; }
+.ol-state-form .input { min-width: 0; width: 100%; box-sizing: border-box; }
+.ol-state-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.ol-state-error { color: #f87171; font-size: 12px; margin: 0; }
+.ol-state-grip:focus-visible, .ol-state-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 420px) { .ol-state-form .ol-grid2 { grid-template-columns: minmax(0, 1fr); } }
+
 .ol-wrap [hidden],
 .ol-modal-backdrop[hidden] {
     display: none !important;
@@ -97,6 +159,10 @@
     gap: 0.85rem;
     align-items: start;
 }
+
+.ol-workspace > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.ol-wrap .sub-nav-group { min-width: 0; max-width: 100%; overflow-x: auto; }
+.ol-layers-col > [data-left-pane] { overflow-y: auto; }
 
 .ol-panel {
     background: var(--bg-card);
@@ -405,6 +471,14 @@
     align-items: center;
     gap: 4px;
 }
+.ol-left-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ol-left-tabs button { font-size: 11px; padding-inline: 3px; }
+.ol-left-tabs .ol-pill { font-size: 9px; padding: 1px 3px; }
+.ol-layer-grip { display: inline-flex; align-items: center; justify-content: center; flex: none; background: none; border: 0; color: var(--text-muted); cursor: grab; padding: 3px; touch-action: none; }
+.ol-layer-grip.is-dragging { cursor: grabbing; color: var(--accent); }
+.ol-layer-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ol-layer-row.is-drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.ol-layer-row.is-drop-after { box-shadow: 0 2px 0 var(--accent); }
 
 .ol-layer-name {
     flex: 1;
@@ -647,7 +721,7 @@
 
 @media (max-width: 900px) {
     .ol-workspace {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .ol-inspector-sticky {
         position: static;
@@ -655,6 +729,8 @@
     .ol-stage-wrap {
         height: 420px;
     }
+    .ol-page .header h1 { flex-wrap: wrap; white-space: normal; min-width: 0; max-width: 100%; }
+    .ol-wrap .ol-field, .ol-wrap .input { min-width: 0; max-width: 100%; }
 }
 
 /* Left Sidebar Compact Layout Cards */

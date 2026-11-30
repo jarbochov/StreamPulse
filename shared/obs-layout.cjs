@@ -135,10 +135,14 @@ function sceneItemScreenRect(tx = {}) {
     const rawH = Number(tx.height);
     const width = hasBounds
         ? Number(tx.boundsWidth)
-        : (Number.isFinite(rawW) && rawW > 0 ? rawW : effSrcW * Math.abs(Number(tx.scaleX) || 1));
+        : (Number.isFinite(Number(tx.scaleX)) && Number(tx.sourceWidth) > 0
+            ? effSrcW * Math.abs(Number(tx.scaleX))
+            : Number.isFinite(rawW) && rawW > 0 ? rawW : effSrcW);
     const height = hasBounds
         ? Number(tx.boundsHeight)
-        : (Number.isFinite(rawH) && rawH > 0 ? rawH : effSrcH * Math.abs(Number(tx.scaleY) || 1));
+        : (Number.isFinite(Number(tx.scaleY)) && Number(tx.sourceHeight) > 0
+            ? effSrcH * Math.abs(Number(tx.scaleY))
+            : Number.isFinite(rawH) && rawH > 0 ? rawH : effSrcH);
 
     const posX = Number(tx.positionX) || 0;
     const posY = Number(tx.positionY) || 0;

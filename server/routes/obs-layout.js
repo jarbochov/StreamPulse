@@ -4,17 +4,14 @@ const {
     computeAnchoredTransform,
     sceneItemScreenRect,
     computeBorderScreenRects,
-    computeNativeObsCropPatch,
-    evalEasing,
-    evalPathPoint
+    computeNativeObsCropPatch
 } = require('../../shared/obs-layout.cjs');
+const createLayoutMotion = require('../services/obs-layout-motion');
+const createSourceStateRoutes = require('./obs-layout-states');
+const { writableTransform } = require('../../shared/obs-layout-state.cjs');
+const { resolveTarget } = require('../services/obs-layout-targets');
 
 const CYCLE_ORDER = ['native', '16:9', '4:3', '1:1', '9:16'];
-const FADE_FILTER_NAME = 'StreamPulse Fade';
-
-function lerpNum(a, b, t) {
-    return a + (b - a) * t;
-}
 
 module.exports = function createObsLayoutRoutes({
     obsLayoutService,
@@ -23,51 +20,12 @@ module.exports = function createObsLayoutRoutes({
     isObsLayoutEnabled = () => false,
     isLoopbackRequest = () => true
 } = {}) {
-    let activeAnimToken = 0;
+    const motionEngine = createLayoutMotion({ obsService });
+    const sourceStateRoutes = createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady });
     const lastAppliedLayoutByScene = new Map();
 
     function isObsReady() {
         return Boolean(obsService && typeof obsService.callRequest === 'function' && obsService.getStatus().connected);
-    }
-
-    function sanitizeObsTransformPatch(patch, { includeBoundsType = false } = {}) {
-        const out = {};
-        if (!patch || typeof patch !== 'object') return out;
-        for (const [k, raw] of Object.entries(patch)) {
-            if (k === 'boundsType') {
-                if (includeBoundsType && typeof raw === 'string' && raw) out.boundsType = raw;
-                continue;
-            }
-            const n = Number(raw);
-            if (!Number.isFinite(n)) continue;
-            if (k === 'cropLeft' || k === 'cropRight' || k === 'cropTop' || k === 'cropBottom') {
-                out[k] = Math.max(0, Math.round(n));
-            } else if (k === 'boundsWidth' || k === 'boundsHeight') {
-                out[k] = Number(Math.max(2, n).toFixed(2));
-            } else if (k === 'scaleX' || k === 'scaleY') {
-                const sign = n < 0 ? -1 : 1;
-                out[k] = Number((sign * Math.max(0.001, Math.abs(n))).toFixed(6));
-            } else if (k === 'positionX' || k === 'positionY' || k === 'rotation') {
-                out[k] = Number(n.toFixed(3));
-            }
-        }
-        return out;
-    }
-
-    function hasTransformDelta(fromTx, toPatch) {
-        if (!fromTx || !toPatch) return true;
-        for (const [k, v] of Object.entries(toPatch)) {
-            if (k === 'boundsType') {
-                if (String(fromTx.boundsType || '') !== String(v || '')) return true;
-                continue;
-            }
-            const a = Number(fromTx[k]);
-            const b = Number(v);
-            if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-            const eps = (k === 'scaleX' || k === 'scaleY') ? 0.001 : 0.5;
-            if (Math.abs(a - b) > eps) return true;
-        }
-        return false;
     }
 
     function reverseMotionSpec(motion, fallbackPathType = 'direct') {
@@ -87,215 +45,8 @@ module.exports = function createObsLayoutRoutes({
         };
     }
 
-    async function setSourceOpacity(sourceName, opacity) {
-        if (!isObsReady() || !sourceName) return;
-        const clamped = Math.max(0, Math.min(1, Number(opacity)));
-        try {
-            await obsService.callRequest('SetSourceFilterSettings', {
-                sourceName,
-                filterName: FADE_FILTER_NAME,
-                filterSettings: { opacity: clamped },
-                overlay: true
-            });
-        } catch {
-            try {
-                await obsService.callRequest('CreateSourceFilter', {
-                    sourceName,
-                    filterName: FADE_FILTER_NAME,
-                    filterKind: 'color_filter_v2',
-                    filterSettings: { opacity: clamped }
-                });
-            } catch { /* source may not support video filters */ }
-        }
-    }
-
     async function animateTransforms(entries, options = {}) {
-        const active = (entries || []).filter(e =>
-            hasTransformDelta(e.from, e.to)
-            || (typeof e.targetVisible === 'boolean' && e.targetVisible !== e.fromVisible)
-        );
-        if (!active.length || !isObsReady()) return;
-        const myToken = ++activeAnimToken;
-        const opts = typeof options === 'number' ? { durationMs: options } : (options || {});
-        const defaultTransType = String(opts.transitionType || 'move');
-        const pathType = String(opts.pathType || 'direct');
-        const pathCurve = Number.isFinite(Number(opts.pathCurve)) ? Number(opts.pathCurve) : 0.28;
-        const controlPoint = opts.pathControlPoint || opts.controlPoint || null;
-        const easing = String(opts.easing || 'ease-in-out');
-        const dur = defaultTransType === 'cut' ? 0 : Math.max(0, Math.min(3000, Number(opts.durationMs) || 0));
-
-        // Instant Cut path
-        if (dur < 25 || defaultTransType === 'cut') {
-            for (const e of active) {
-                if (typeof e.targetVisible === 'boolean' && e.targetVisible !== e.fromVisible) {
-                    await obsService.callRequest('SetSceneItemEnabled', {
-                        sceneName: e.sceneName,
-                        sceneItemId: e.sceneItemId,
-                        sceneItemEnabled: e.targetVisible
-                    }).catch(() => {});
-                }
-                if (hasTransformDelta(e.from, e.to)) {
-                    const safe = sanitizeObsTransformPatch(e.to, { includeBoundsType: true });
-                    if (Object.keys(safe).length) {
-                        await obsService.callRequest('SetSceneItemTransform', {
-                            sceneName: e.sceneName,
-                            sceneItemId: e.sceneItemId,
-                            sceneItemTransform: safe
-                        }).catch(() => {});
-                    }
-                }
-            }
-            return;
-        }
-
-        // Prepare Entering (IN) items: set opacity 0 and enable before timeline starts
-        const fadeTouchedSources = new Set();
-        for (const e of active) {
-            const eTrans = e.motion?.transitionType || defaultTransType;
-            e._trans = eTrans;
-            e._hasMove = hasTransformDelta(e.from, e.to);
-            e._entering = e.targetVisible === true && e.fromVisible === false;
-            e._exiting = e.targetVisible === false && e.fromVisible === true;
-            e._swappedMid = false;
-            if (e._entering) {
-                if (eTrans !== 'cut' && e.sourceName) {
-                    await setSourceOpacity(e.sourceName, 0);
-                    fadeTouchedSources.add(e.sourceName);
-                }
-                await obsService.callRequest('SetSceneItemEnabled', {
-                    sceneName: e.sceneName,
-                    sceneItemId: e.sceneItemId,
-                    sceneItemEnabled: true
-                }).catch(() => {});
-            }
-            if ((e._exiting || eTrans === 'fade' || eTrans === 'move-fade') && e.sourceName && eTrans !== 'cut') {
-                fadeTouchedSources.add(e.sourceName);
-            }
-        }
-
-        const maxDelay = Math.max(0, ...active.map(e => Math.max(0, Number(e.motion?.delayMs) || 0)));
-        const totalDur = dur + maxDelay;
-        const steps = Math.max(3, Math.min(54, Math.round(totalDur / 33)));
-        const stepMs = totalDur / steps;
-
-        for (let i = 1; i <= steps; i++) {
-            if (myToken !== activeAnimToken) return;
-            const isFinal = i === steps;
-            const elapsedMs = (i / steps) * totalDur;
-
-            for (const e of active) {
-                if (myToken !== activeAnimToken) return;
-                const delayMs = Math.max(0, Number(e.motion?.delayMs) || 0);
-                if (elapsedMs < delayMs && !isFinal) continue;
-                const localRawT = isFinal ? 1 : Math.min(1, Math.max(0, (elapsedMs - delayMs) / Math.max(1, dur)));
-                const t = isFinal ? 1 : evalEasing(localRawT, easing);
-                const eTrans = e._trans;
-
-                // Handle visibility fades for Entering / Exiting items
-                if (e._entering && eTrans !== 'cut' && e.sourceName) {
-                    await setSourceOpacity(e.sourceName, isFinal ? 1 : Math.min(1, Math.max(0, t)));
-                } else if (e._exiting && eTrans !== 'cut' && e.sourceName) {
-                    await setSourceOpacity(e.sourceName, isFinal ? 0 : Math.min(1, Math.max(0, 1 - t)));
-                } else if (eTrans === 'fade' && e._hasMove && e.sourceName) {
-                    if (localRawT < 0.5 && !isFinal) {
-                        await setSourceOpacity(e.sourceName, 1 - Math.min(1, Math.max(0, evalEasing(localRawT * 2, easing))));
-                    } else {
-                        if (!e._swappedMid) {
-                            e._swappedMid = true;
-                            const safe = sanitizeObsTransformPatch(e.to, { includeBoundsType: true });
-                            if (Object.keys(safe).length) {
-                                await obsService.callRequest('SetSceneItemTransform', {
-                                    sceneName: e.sceneName,
-                                    sceneItemId: e.sceneItemId,
-                                    sceneItemTransform: safe
-                                }).catch(() => {});
-                            }
-                        }
-                        await setSourceOpacity(e.sourceName, isFinal ? 1 : Math.min(1, Math.max(0, evalEasing((localRawT - 0.5) * 2, easing))));
-                    }
-                    continue;
-                } else if (eTrans === 'move-fade' && e.sourceName) {
-                    const dip = isFinal ? 1 : (1 - 0.65 * Math.sin(localRawT * Math.PI));
-                    await setSourceOpacity(e.sourceName, dip);
-                }
-
-                // Apply interpolated transform for moving items (when not pure fade)
-                if (e._hasMove && eTrans !== 'fade') {
-                    if (eTrans === 'cut') {
-                        if (!e._swappedMid) {
-                            e._swappedMid = true;
-                            const safe = sanitizeObsTransformPatch(e.to, { includeBoundsType: true });
-                            if (Object.keys(safe).length) {
-                                await obsService.callRequest('SetSceneItemTransform', {
-                                    sceneName: e.sceneName,
-                                    sceneItemId: e.sceneItemId,
-                                    sceneItemTransform: safe
-                                }).catch(() => {});
-                            }
-                        }
-                        continue;
-                    }
-                    const ePathType = e.motion?.pathType || pathType;
-                    const ePathCurve = e.motion?.pathCurve ?? pathCurve;
-                    const eWaypoints = Array.isArray(e.motion?.waypoints) && e.motion.waypoints.length ? e.motion.waypoints : null;
-                    const rawPatch = {};
-                    for (const key of Object.keys(e.to)) {
-                        if (key === 'positionX' || key === 'positionY') continue;
-                        if (key === 'boundsType') {
-                            if (isFinal) rawPatch.boundsType = e.to.boundsType;
-                            continue;
-                        }
-                        const fromVal = Number(e.from?.[key]);
-                        const toVal = Number(e.to[key]);
-                        if (Number.isFinite(fromVal) && Number.isFinite(toVal)) {
-                            rawPatch[key] = isFinal ? toVal : lerpNum(fromVal, toVal, t);
-                        }
-                    }
-                    const hasPos = e.to.positionX !== undefined || e.to.positionY !== undefined;
-                    if (hasPos) {
-                        const x0 = Number(e.from?.positionX ?? e.to.positionX ?? 0);
-                        const y0 = Number(e.from?.positionY ?? e.to.positionY ?? 0);
-                        const x1 = Number(e.to.positionX ?? x0);
-                        const y1 = Number(e.to.positionY ?? y0);
-                        const pt = isFinal
-                            ? { x: x1, y: y1 }
-                            : evalPathPoint(x0, y0, x1, y1, t, {
-                                pathType: ePathType,
-                                pathCurve: ePathCurve,
-                                controlPoint,
-                                waypoints: eWaypoints
-                            });
-                        if (e.to.positionX !== undefined) rawPatch.positionX = pt.x;
-                        if (e.to.positionY !== undefined) rawPatch.positionY = pt.y;
-                    }
-                    const safePatch = sanitizeObsTransformPatch(rawPatch, { includeBoundsType: isFinal });
-                    if (Object.keys(safePatch).length) {
-                        await obsService.callRequest('SetSceneItemTransform', {
-                            sceneName: e.sceneName,
-                            sceneItemId: e.sceneItemId,
-                            sceneItemTransform: safePatch
-                        }).catch(() => {});
-                    }
-                }
-            }
-            if (!isFinal) {
-                await new Promise(resolve => setTimeout(resolve, stepMs));
-            }
-        }
-
-        // Disable exited items & restore opacity to 1 so sources are clean when re-enabled later
-        for (const e of active) {
-            if (e._exiting) {
-                await obsService.callRequest('SetSceneItemEnabled', {
-                    sceneName: e.sceneName,
-                    sceneItemId: e.sceneItemId,
-                    sceneItemEnabled: false
-                }).catch(() => {});
-            }
-        }
-        for (const sName of fadeTouchedSources) {
-            await setSourceOpacity(sName, 1);
-        }
+        return motionEngine.animate(entries, options);
     }
 
     async function inspectSourceFilters(sourceName) {
@@ -399,6 +150,7 @@ module.exports = function createObsLayoutRoutes({
                 sendError(res, 'OBS Layout & Aspect Studio is disabled in System Config', 403);
                 return true;
             }
+            if (await sourceStateRoutes(req, res, url, pathname)) return true;
 
             // GET /api/obs-layout/scenes — list live OBS scenes + canvas dimensions
             if (pathname === '/api/obs-layout/scenes' && req.method === 'GET') {
@@ -469,6 +221,7 @@ module.exports = function createObsLayoutRoutes({
                         }
                     }
                     items.push({
+                        containerName: sceneName,
                         sceneItemId,
                         sceneItemIndex: it.sceneItemIndex,
                         sourceName,
@@ -532,25 +285,20 @@ module.exports = function createObsLayoutRoutes({
                 const sceneItemId = Number(body.sceneItemId);
                 if (!sceneName || !Number.isFinite(sceneItemId)) throw new Error('Missing sceneName or sceneItemId');
 
+                if (body.transform || typeof body.visible === 'boolean') {
+                    await animateTransforms([{
+                        sceneName, sceneItemId, sourceName: body.sourceName,
+                        to: writableTransform(body.transform),
+                        targetVisible: body.visible
+                    }], { durationMs: 0, transitionType: 'cut', itemLocal: true });
+                }
                 if (body.transform && typeof body.transform === 'object') {
-                    await obsService.callRequest('SetSceneItemTransform', {
-                        sceneName,
-                        sceneItemId,
-                        sceneItemTransform: body.transform
-                    });
                     if (body.sourceName && (body.transform.boundsWidth !== undefined || body.transform.scaleX !== undefined)) {
                         const existingAspect = obsLayoutService.getState().sources?.[body.sourceName];
                         if (existingAspect && (existingAspect.slotW > 0 || existingAspect.slotH > 0)) {
                             obsLayoutService.setSourceAspect(body.sourceName, { slotW: 0, slotH: 0 });
                         }
                     }
-                }
-                if (typeof body.visible === 'boolean') {
-                    await obsService.callRequest('SetSceneItemEnabled', {
-                        sceneName,
-                        sceneItemId,
-                        sceneItemEnabled: body.visible
-                    });
                 }
                 if (typeof body.locked === 'boolean') {
                     await obsService.callRequest('SetSceneItemLocked', {
@@ -632,12 +380,23 @@ module.exports = function createObsLayoutRoutes({
                     ...(url.searchParams.has('durationMs') || body.durationMs !== undefined ? { durationMs: Number(url.searchParams.get('durationMs') ?? body.durationMs) } : {})
                 };
 
-                const saved = obsLayoutService.setSourceAspect(sourceName, patch);
                 const sceneNameFilter = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
                 const transitionType = String(url.searchParams.get('transitionType') ?? body.transitionType ?? 'move');
                 const pathType = String(url.searchParams.get('pathType') ?? body.pathType ?? 'direct');
                 const easing = String(url.searchParams.get('easing') ?? body.easing ?? 'ease-in-out');
-
+                if (isObsReady() && body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1') {
+                    const scenes = sceneNameFilter ? [sceneNameFilter] : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+                    for (const sceneName of scenes) {
+                        const entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+                        for (const item of entries.filter(item => item.sourceName === sourceName)) {
+                            const tx = item.sceneItemTransform || (await obsService.callRequest('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
+                            if (['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(tx?.[key]) > 0)) {
+                                throw Object.assign(new Error('This item has a native OBS crop. Applying Aspect replaces that crop; explicitly confirm replaceCrop to continue.'), { statusCode: 409 });
+                            }
+                        }
+                    }
+                }
+                const saved = obsLayoutService.setSourceAspect(sourceName, patch);
                 let aspectMode = 'saved-only';
                 let filterAttached = false;
                 let hasBorderFilter = false;
@@ -805,11 +564,28 @@ module.exports = function createObsLayoutRoutes({
                     : null;
                 const reverseReturn = url.searchParams.get('reverseReturn') !== '0' && body.reverseReturn !== false;
 
-                const il = await obsService.callRequest('GetSceneItemList', { sceneName: layout.sceneName });
-                const sceneItems = Array.isArray(il?.sceneItems) ? il.sceneItems : [];
                 const animEntries = [];
-
-                for (const savedItem of layout.items) {
+                const tokens = [];
+                const cache = new Map();
+                const reserved = layout.items.map(savedItem => {
+                    const token = savedItem.sceneItemId == null ? null : motionEngine.reserve({ ...savedItem, sceneName: layout.sceneName });
+                    if (token) tokens.push(token);
+                    return { savedItem, token };
+                });
+                try {
+                const resolved = [];
+                for (const reservedItem of reserved) {
+                    if (reservedItem.token?.cancelled) continue;
+                    const match = await resolveTarget(obsService, { ...reservedItem.savedItem, sceneName: layout.sceneName }, cache);
+                    resolved.push({ ...reservedItem, match });
+                }
+                for (const reservedItem of resolved) {
+                    const { savedItem } = reservedItem;
+                    let { token } = reservedItem;
+                    const { match } = reservedItem;
+                    const entryTarget = { ...savedItem, sceneName: layout.sceneName, sceneItemId: match.sceneItemId };
+                    if (!token) { token = motionEngine.reserve(entryTarget); tokens.push(token); }
+                    if (token.cancelled) continue;
                     if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout') {
                         obsLayoutService.setItemTransition(layout.sceneName, savedItem.sourceName, savedItem.itemTransition);
                     }
@@ -817,20 +593,15 @@ module.exports = function createObsLayoutRoutes({
                         obsLayoutService.setSourceAspect(savedItem.sourceName, { ...savedItem.aspect, durationMs });
                         await ensureAndPokeAspectFilter(savedItem.sourceName);
                     }
-                    const match = sceneItems.find(si => si.sourceName === savedItem.sourceName);
-                    if (!match) continue;
                     if (savedItem.transform || typeof savedItem.visible === 'boolean') {
-                        const curRes = await obsService.callRequest('GetSceneItemTransform', {
-                            sceneName: layout.sceneName,
-                            sceneItemId: match.sceneItemId
-                        }).catch(() => null);
                         animEntries.push({
+                            token,
+                            containerName: savedItem.containerName || layout.sceneName,
                             sceneName: layout.sceneName,
                             sceneItemId: match.sceneItemId,
                             sourceName: savedItem.sourceName,
                             fromVisible: match.sceneItemEnabled !== false,
                             targetVisible: typeof savedItem.visible === 'boolean' ? savedItem.visible : (match.sceneItemEnabled !== false),
-                            from: curRes?.sceneItemTransform || savedItem.transform || {},
                             to: savedItem.transform || {},
                             motion: (() => {
                                 const hasOwn = Boolean(savedItem.motion?.pathType || (Array.isArray(savedItem.motion?.waypoints) && savedItem.motion.waypoints.length));
@@ -847,8 +618,7 @@ module.exports = function createObsLayoutRoutes({
                         });
                     }
                 }
-                lastAppliedLayoutByScene.set(layout.sceneName, layout.id);
-                await animateTransforms(animEntries, {
+                const result = await animateTransforms(animEntries, {
                     durationMs,
                     transitionType,
                     pathType,
@@ -856,7 +626,11 @@ module.exports = function createObsLayoutRoutes({
                     pathControlPoint,
                     easing
                 });
-                sendJson(res, { ok: true, applied: layout.id, itemsAnimated: animEntries.length, transitionType, pathType, durationMs });
+                if (!result.cancelled) lastAppliedLayoutByScene.set(layout.sceneName, layout.id);
+                sendJson(res, { ok: true, applied: result.cancelled ? null : layout.id, cancelled: result.cancelled, itemsAnimated: animEntries.length, transitionType, pathType, durationMs });
+                } finally {
+                    for (const token of tokens) motionEngine.release(token);
+                }
                 return true;
             }
 

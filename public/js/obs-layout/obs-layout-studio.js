@@ -1,3 +1,6 @@
+import { createSourceStatesStudio } from './obs-layout-states.js';
+import { bindLayerReordering } from './obs-layout-layers.js';
+
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
     ml: [0, 0.5], c: [0.5, 0.5], mr: [1, 0.5],
@@ -8,8 +11,7 @@ const SVG_EYE_ON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" 
 const SVG_EYE_OFF = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 const SVG_LOCK_ON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 const SVG_LOCK_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
-const SVG_UP = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>';
-const SVG_DOWN = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>';
+const SVG_GRIP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
 
 const TAB_STORAGE_KEY = 'sp_obs_layout_top_tab';
 const INSP_STORAGE_KEY = 'sp_obs_layout_insp_tab';
@@ -48,6 +50,8 @@ let pendingConfirmAction = null;
 let pendingItemIds = new Set();
 let motionPathDirty = false;
 let transformClipboard = null; // sceneItemId -> { left, top, width, height, opacity }
+let sourceStatesStudio = null;
+let sourceStatePreview = null;
 
 const $ = id => document.getElementById(id);
 
@@ -78,8 +82,8 @@ function closeDeleteLayoutModal() {
     if (modal) modal.hidden = true;
 }
 
-function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply", onConfirm }) {
-    if ($('ol-live-sync')?.checked || !$('ol-confirm-apply')?.checked) {
+function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply", onConfirm, forceConfirm = false }) {
+    if (!forceConfirm && ($('ol-live-sync')?.checked || !$('ol-confirm-apply')?.checked)) {
         onConfirm?.();
         return;
     }
@@ -121,14 +125,12 @@ async function applyPendingChangesToObs() {
     if (!pendingItemIds.size || !currentScene) return;
     const toPush = items.filter(it => pendingItemIds.has(it.sceneItemId));
     for (const item of toPush) {
-        const patch = {
-            ...rectToObsPatch(item, item.rect),
-            ...(item.transform?.boundsType ? { boundsType: item.transform.boundsType } : {})
-        };
+        const patch = getStagedWritableTransform(item);
         await api('/api/obs-layout/transform', {
             method: 'POST',
             body: JSON.stringify({
                 sceneName: currentScene,
+                containerName: item.containerName || currentScene,
                 sceneItemId: item.sceneItemId,
                 sourceName: item.sourceName,
                 transform: patch,
@@ -136,7 +138,9 @@ async function applyPendingChangesToObs() {
                 locked: item.locked
             })
         }).catch(() => {});
+        item.transform = { ...item.transform, ...patch };
         item._origRect = { ...item.rect };
+        item._origTransform = { ...item.transform };
         item._origVisible = item.visible;
         item._origLocked = item.locked;
     }
@@ -157,7 +161,7 @@ async function api(url, opts = {}) {
         ...opts
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
     return data;
 }
 
@@ -239,6 +243,34 @@ function rectToObsPatch(item, rect) {
     return patch;
 }
 
+const WRITABLE_TRANSFORM_FIELDS = [
+    'positionX', 'positionY', 'scaleX', 'scaleY', 'rotation', 'alignment',
+    'boundsType', 'boundsAlignment', 'boundsWidth', 'boundsHeight', 'cropToBounds',
+    'cropLeft', 'cropRight', 'cropTop', 'cropBottom'
+];
+
+function getStagedWritableTransform(item) {
+    const transform = Object.fromEntries(WRITABLE_TRANSFORM_FIELDS
+        .filter(key => item.transform?.[key] !== undefined)
+        .map(key => [key, item.transform[key]]));
+    const original = item._origRect;
+    const rect = item.rect;
+    if (!original || !rect) return transform;
+    const moved = rect.left !== original.left || rect.top !== original.top;
+    const resized = rect.width !== original.width || rect.height !== original.height;
+    if (moved || resized) {
+        const patch = rectToObsPatch(item, rect);
+        transform.positionX = patch.positionX;
+        transform.positionY = patch.positionY;
+        if (resized) {
+            for (const key of ['scaleX', 'scaleY', 'boundsWidth', 'boundsHeight']) {
+                if (patch[key] !== undefined) transform[key] = patch[key];
+            }
+        }
+    }
+    return transform;
+}
+
 function scheduleBackdropRefresh(delayMs = 180) {
     if (!$('ol-show-backdrop')?.checked || !currentScene) return;
     if (backdropRefreshTimer) clearTimeout(backdropRefreshTimer);
@@ -250,24 +282,29 @@ function scheduleBackdropRefresh(delayMs = 180) {
 
 async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false } = {}) {
     if (!item || !currentScene) return;
+    sourceStatesStudio?.stopPreview();
+    item.transform = { ...item.transform, ...extraPatch };
     if (!force && !$('ol-live-sync')?.checked) {
         pendingItemIds.add(item.sceneItemId);
         updatePendingBar();
         showNotice(`Staged edit for ${item.sourceName} — click "Apply to OBS" when ready.`);
         return;
     }
-    const patch = { ...rectToObsPatch(item, item.rect), ...extraPatch };
+    const patch = { ...getStagedWritableTransform(item), ...extraPatch };
     try {
         await api('/api/obs-layout/transform', {
             method: 'POST',
             body: JSON.stringify({
                 sceneName: currentScene,
+                containerName: item.containerName || currentScene,
                 sceneItemId: item.sceneItemId,
                 sourceName: item.sourceName,
                 transform: patch
             })
         });
         item._origRect = { ...item.rect };
+        item.transform = { ...item.transform, ...patch };
+        item._origTransform = { ...item.transform };
         if (refreshBackdrop) scheduleBackdropRefresh(160);
     } catch (err) {
         showNotice(`OBS sync error: ${err.message}`);
@@ -393,11 +430,11 @@ function getSavedItemTargetRect(curItem, savedItem) {
     const height = hasBounds
         ? Number(t.boundsHeight)
         : (Number.isFinite(Number(t.scaleY)) ? Math.abs(Number(t.scaleY)) * effH : curItem.rect.height);
-    const bits = Number.isFinite(Number(tx.alignment)) ? Number(tx.alignment) : 5;
+    const bits = Number.isFinite(Number(t.alignment ?? tx.alignment)) ? Number(t.alignment ?? tx.alignment) : 5;
     const ax = (bits & 1) ? 0 : (bits & 2) ? 1 : 0.5;
     const ay = (bits & 4) ? 0 : (bits & 8) ? 1 : 0.5;
-    const left = (Number(t.positionX) ?? (curItem.rect.left + ax * curItem.rect.width)) - ax * width;
-    const top = (Number(t.positionY) ?? (curItem.rect.top + ay * curItem.rect.height)) - ay * height;
+    const left = (Number.isFinite(Number(t.positionX)) ? Number(t.positionX) : curItem.rect.left + ax * curItem.rect.width) - ax * width;
+    const top = (Number.isFinite(Number(t.positionY)) ? Number(t.positionY) : curItem.rect.top + ay * curItem.rect.height) - ay * height;
     return { left, top, width, height };
 }
 
@@ -867,7 +904,7 @@ function renderCanvas(snapGuides = []) {
     if (!canvas) return;
     canvas.innerHTML = '';
 
-    if ($('ol-show-backdrop').checked && backdropDataUrl) {
+    if (!sourceStatePreview && $('ol-show-backdrop').checked && backdropDataUrl) {
         const img = document.createElement('img');
         img.className = 'ol-backdrop-img';
         img.src = backdropDataUrl;
@@ -896,11 +933,12 @@ function renderCanvas(snapGuides = []) {
     const showBorders = $('ol-show-borders')?.checked !== false;
 
     items.forEach((item, idx) => {
-        const sim = previewAnimPositions?.[item.sceneItemId] || null;
+        const stateSim = sourceStatePreview?.sceneItemId === item.sceneItemId ? sourceStatePreview : null;
+        const sim = stateSim || previewAnimPositions?.[item.sceneItemId] || null;
         const r = sim || item.rect;
         const box = document.createElement('div');
         const hasBorder = Boolean(item.hasBorderFilter && item.borderOuterRect);
-        box.className = `ol-item-box${item.sceneItemId === selectedItemId ? ' is-selected' : ''}${!item.visible ? ' is-hidden' : ''}${item.locked ? ' is-locked' : ''}${hasBorder && showBorders ? ' has-border' : ''}`;
+        box.className = `ol-item-box${item.sceneItemId === selectedItemId ? ' is-selected' : ''}${!(stateSim?.visible ?? item.visible) ? ' is-hidden' : ''}${item.locked ? ' is-locked' : ''}${hasBorder && showBorders ? ' has-border' : ''}`;
         box.dataset.id = String(item.sceneItemId);
         box.style.left = `${r.left * canvasScale}px`;
         box.style.top = `${r.top * canvasScale}px`;
@@ -908,8 +946,8 @@ function renderCanvas(snapGuides = []) {
         box.style.height = `${Math.max(4, r.height * canvasScale)}px`;
         box.style.zIndex = String(10 + idx);
         if (sim && sim.opacity !== undefined) box.style.opacity = String(sim.opacity);
-        if (item.transform?.rotation) {
-            box.style.transform = `rotate(${item.transform.rotation}deg)`;
+        if (stateSim?.rotation ?? item.transform?.rotation) {
+            box.style.transform = `rotate(${stateSim?.rotation ?? item.transform.rotation}deg)`;
         }
 
         const label = document.createElement('div');
@@ -985,10 +1023,9 @@ function renderLayers() {
         return `
         <div class="ol-layer-row${it.sceneItemId === selectedItemId ? ' is-selected' : ''}${!it.visible ? ' is-hidden' : ''}" data-layer-id="${it.sceneItemId}">
             <div class="ol-layer-top">
+                <button type="button" class="ol-layer-grip" data-layer-grip aria-label="Drag to reorder ${esc(it.sourceName)}" title="Drag to reorder">${SVG_GRIP}</button>
                 <button type="button" class="ol-icon-btn${it.visible ? ' is-active' : ''}" data-act="vis" title="Toggle Visibility">${it.visible ? SVG_EYE_ON : SVG_EYE_OFF}</button>
                 <span class="ol-layer-name" title="${esc(it.sourceName)}">${esc(it.sourceName)}</span>
-                <button type="button" class="ol-icon-btn" data-act="up" title="Bring Forward">${SVG_UP}</button>
-                <button type="button" class="ol-icon-btn" data-act="down" title="Send Backward">${SVG_DOWN}</button>
                 <button type="button" class="ol-icon-btn${it.locked ? ' is-active' : ''}" data-act="lock" title="Toggle Lock">${it.locked ? SVG_LOCK_ON : SVG_LOCK_OFF}</button>
             </div>
             ${tags.length ? `<div class="ol-layer-tags">${tags.join('')}</div>` : ''}
@@ -997,6 +1034,7 @@ function renderLayers() {
 }
 
 function renderInspector() {
+    sourceStatesStudio?.updateContext();
     const item = getSelectedItem();
     $('ol-sel-title').textContent = item ? item.sourceName : 'No Source Selected';
     $('ol-sel-kind').textContent = item ? (item.inputKind || (item.isGroup ? 'Group' : 'Source')) : '—';
@@ -1352,6 +1390,7 @@ async function restoreHistoryIndex(targetIdx) {
 
 async function loadScene(sceneName, { preserveHistory = false, historyLabel = '' } = {}) {
     if (!sceneName) return;
+    sourceStatesStudio?.stopPreview();
     const sceneChanged = sceneName !== currentScene;
     currentScene = sceneName;
     if (sceneChanged) {
@@ -1362,7 +1401,7 @@ async function loadScene(sceneName, { preserveHistory = false, historyLabel = ''
     const data = await api(`/api/obs-layout/scene?name=${encodeURIComponent(sceneName)}`);
     baseWidth = data.baseWidth || 1920;
     baseHeight = data.baseHeight || 1080;
-    items = (data.items || []).map(it => ({ ...it, _origRect: { ...it.rect }, _borderBaseRect: { ...it.rect }, _origVisible: it.visible, _origLocked: it.locked }));
+    items = (data.items || []).map(it => ({ ...it, _origRect: { ...it.rect }, _origTransform: { ...it.transform }, _borderBaseRect: { ...it.rect }, _origVisible: it.visible, _origLocked: it.locked }));
     pendingItemIds.clear();
     updatePendingBar();
     if (!items.some(i => i.sceneItemId === selectedItemId)) {
@@ -1391,9 +1430,15 @@ async function refreshSnapshot() {
     } catch { /* ignore */ }
 }
 
-async function applyAspectNow(ratioOverride = null) {
+async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}) {
     const sel = getSelectedItem();
     if (!sel) return;
+    const hasNativeCrop = items.some(item => item.sourceName === sel.sourceName
+        && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
+    if (hasNativeCrop && !replaceCrop) {
+        if (!window.confirm(`"${sel.sourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) return;
+        replaceCrop = true;
+    }
     if (ratioOverride) {
         selectedRatio = ratioOverride;
         $('ol-ratio-chips').querySelectorAll('[data-ratio]').forEach(b => {
@@ -1407,6 +1452,7 @@ async function applyAspectNow(ratioOverride = null) {
             body: JSON.stringify({
                 sourceName: sel.sourceName,
                 sceneName: currentScene,
+                ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
                 resizeMode: $('ol-resize-mode').value,
                 anchor: selectedAnchor,
@@ -1428,6 +1474,9 @@ async function applyAspectNow(ratioOverride = null) {
         showNotice(note);
         await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${sel.sourceName})` });
     } catch (err) {
+        if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${sel.sourceName}". Replace that crop and its framing with this aspect preset?`)) {
+            return applyAspectNow(ratioOverride, { replaceCrop: true });
+        }
         showNotice(err.message);
     }
 }
@@ -1435,6 +1484,7 @@ async function applyAspectNow(ratioOverride = null) {
 async function loadAll() {
     try {
         studioState = await api('/api/obs-layout');
+        sourceStatesStudio?.setStates(studioState.sourceStates || []);
         $('ol-disabled-banner').hidden = studioState.enabled === true;
         $('ol-disconnected-banner').hidden = !studioState.enabled || studioState.obsConnected === true;
         if ($('ol-lua-path') && studioState.luaScriptPath) {
@@ -1466,7 +1516,7 @@ async function loadAll() {
 }
 
 function switchLeftTab(tab) {
-    const valid = ['layers', 'layouts', 'history'].includes(tab) ? tab : 'layers';
+    const valid = ['layers', 'states', 'layouts', 'history'].includes(tab) ? tab : 'layers';
     try { localStorage.setItem(LEFT_TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-left-tab]').forEach(b => {
         const on = b.dataset.leftTab === valid;
@@ -1490,6 +1540,7 @@ function switchTopTab(tab) {
         pane.hidden = pane.dataset.olPane !== valid;
     });
     if (valid === 'stage') layoutCanvas();
+    sourceStatesStudio?.setActive(valid === 'stage');
 }
 
 function switchInspectorTab(tab) {
@@ -1516,6 +1567,29 @@ function bindEvents() {
         btn.addEventListener('click', () => switchLeftTab(btn.dataset.leftTab));
     });
     $('ol-btn-open-layouts-tab')?.addEventListener('click', () => switchLeftTab('layouts'));
+    $('ol-state-browse')?.addEventListener('click', () => {
+        switchLeftTab('states');
+        sourceStatesStudio?.showSelected();
+    });
+    bindLayerReordering($('ol-layer-list'), {
+        getItems: () => items,
+        getScene: () => currentScene,
+        notice: showNotice,
+        reorder: async payload => {
+            await api('/api/obs-layout/transform', { method: 'POST', body: JSON.stringify(payload) });
+            if (currentScene !== payload.sceneName) return;
+            const item = items.find(candidate => candidate.sceneItemId === payload.sceneItemId);
+            if (!item) return;
+            sourceStatesStudio?.stopPreview();
+            items = items.filter(candidate => candidate !== item);
+            items.splice(Math.min(payload.sceneItemIndex, items.length), 0, item);
+            items.forEach((candidate, index) => { candidate.sceneItemIndex = index; });
+            recordHistory(`Reorder ${item.sourceName}`);
+            renderLayers();
+            renderCanvas();
+            scheduleBackdropRefresh(140);
+        }
+    });
 
     // Quick Unlock button in Inspector
     $('ol-btn-quick-unlock')?.addEventListener('click', async () => {
@@ -1767,8 +1841,9 @@ function bindEvents() {
         showNotice('Copied Lua script path to clipboard.');
     });
 
-    // Dedicated Left Layers Panel interactions (select, visibility, lock, z-order up/down)
+    // Layer grips own pointer gestures; other controls keep normal selection behavior.
     $('ol-layer-list').addEventListener('click', async e => {
+        if (e.target.closest('[data-layer-grip]')) return;
         const row = e.target.closest('[data-layer-id]');
         if (!row) return;
         const id = Number(row.dataset.layerId);
@@ -1796,16 +1871,6 @@ function bindEvents() {
                 recordHistory(`${item.locked ? 'Lock' : 'Unlock'} ${item.sourceName}`);
                 renderLayers();
                 renderCanvas();
-            } else if (act === 'up' || act === 'down') {
-                const curIdx = Number(item.sceneItemIndex ?? items.indexOf(item));
-                const nextIdx = act === 'up' ? Math.min(items.length - 1, curIdx + 1) : Math.max(0, curIdx - 1);
-                if (nextIdx !== curIdx) {
-                    await api('/api/obs-layout/transform', {
-                        method: 'POST',
-                        body: JSON.stringify({ sceneName: currentScene, sceneItemId: id, sceneItemIndex: nextIdx })
-                    }).catch(() => {});
-                    await loadScene(currentScene, { preserveHistory: true, historyLabel: `Reorder ${item.sourceName}` });
-                }
             }
             return;
         }
@@ -2296,7 +2361,10 @@ function bindEvents() {
         markMotionDirty(true);
     });
 
-    $('ol-btn-play-preview')?.addEventListener('click', () => playOffAirPreview());
+    $('ol-btn-play-preview')?.addEventListener('click', () => {
+        sourceStatesStudio?.stopPreview();
+        playOffAirPreview();
+    });
 
     $('ol-btn-add-wp')?.addEventListener('click', () => {
         const layout = getTargetLayout();
@@ -2400,15 +2468,10 @@ function bindEvents() {
         if (!name || !currentScene) return;
         const layoutItems = items.map(it => ({
             sourceName: it.sourceName,
+            sceneItemId: it.sceneItemId,
+            containerName: it.containerName || currentScene,
             visible: it.visible,
-            transform: {
-                ...rectToObsPatch(it, it.rect),
-                cropLeft: Number(it.transform?.cropLeft) || 0,
-                cropRight: Number(it.transform?.cropRight) || 0,
-                cropTop: Number(it.transform?.cropTop) || 0,
-                cropBottom: Number(it.transform?.cropBottom) || 0,
-                ...(it.transform?.boundsType ? { boundsType: it.transform.boundsType } : {})
-            },
+            transform: getStagedWritableTransform(it),
             aspect: it.aspect || studioState?.sources?.[it.sourceName] || null,
             itemTransition: (() => {
                 const tr = it.itemTransition || studioState?.itemTransitions?.[`${currentScene}::${it.sourceName}`];
@@ -2487,6 +2550,7 @@ function bindEvents() {
         }
         const prevBtn = e.target.closest('[data-preview-layout]');
         if (prevBtn) {
+            sourceStatesStudio?.stopPreview();
             const id = prevBtn.dataset.previewLayout;
             previewLayoutId = previewLayoutId === id ? null : id;
             if (previewLayoutId) switchInspectorTab('motion');
@@ -2565,6 +2629,7 @@ function bindEvents() {
         for (const it of items) {
             if (!pendingItemIds.has(it.sceneItemId)) continue;
             if (it._origRect) it.rect = { ...it._origRect };
+            if (it._origTransform) it.transform = { ...it._origTransform };
             if (it._origVisible !== undefined) it.visible = it._origVisible;
             if (it._origLocked !== undefined) it.locked = it._origLocked;
         }
@@ -2635,6 +2700,48 @@ function bindEvents() {
         if ($('ol-confirm-apply') && $('ol-live-sync')) $('ol-confirm-apply').disabled = $('ol-live-sync').checked;
     } catch { /* ignore */ }
 })();
+sourceStatesStudio = createSourceStatesStudio({
+    api,
+    notice: showNotice,
+    confirm: options => openConfirmModal({ ...options, forceConfirm: true }),
+    getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
+    captureTransform: getStagedWritableTransform,
+    getTargetRect: (item, transform) => getSavedItemTargetRect(item, { transform }),
+    easing: evalLocalEasing,
+    path: evalLocalPathPoint,
+    setPreview: preview => {
+        if (preview && !sourceStatePreview) {
+            if (previewAnimRaf) cancelAnimationFrame(previewAnimRaf);
+            previewAnimRaf = null;
+            previewAnimPositions = null;
+            previewLayoutId = null;
+            renderLayoutsList();
+        }
+        const previous = sourceStatePreview;
+        sourceStatePreview = preview;
+        const box = preview && $('ol-canvas')?.querySelector(`[data-id="${Number(preview.sceneItemId)}"]`);
+        if (!preview || !previous || !box) {
+            renderCanvas();
+            return;
+        }
+        box.style.left = `${preview.left * canvasScale}px`;
+        box.style.top = `${preview.top * canvasScale}px`;
+        box.style.width = `${Math.max(4, preview.width * canvasScale)}px`;
+        box.style.height = `${Math.max(4, preview.height * canvasScale)}px`;
+        box.style.transform = `rotate(${preview.rotation || 0}deg)`;
+        box.classList.toggle('is-hidden', !preview.visible);
+        const item = getSelectedItem();
+        const boxes = computeScaledBorderBoxes(item, preview);
+        for (const [selector, rect] of [['.ol-border-outer-box', boxes.outer], ['.ol-border-content-box', boxes.content]]) {
+            const border = box.querySelector(selector);
+            if (!border || !rect) continue;
+            border.style.left = `${(rect.left - preview.left) * canvasScale}px`;
+            border.style.top = `${(rect.top - preview.top) * canvasScale}px`;
+            border.style.width = `${Math.max(4, rect.width * canvasScale)}px`;
+            border.style.height = `${Math.max(4, rect.height * canvasScale)}px`;
+        }
+    }
+});
 bindEvents();
 switchTopTab((() => { try { return localStorage.getItem(TAB_STORAGE_KEY); } catch { return 'stage'; } })());
 switchInspectorTab((() => { try { return localStorage.getItem(INSP_STORAGE_KEY); } catch { return 'transform'; } })());

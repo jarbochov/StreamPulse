@@ -1,0 +1,132 @@
+const { readRequestBody, sendJson } = require('./helpers');
+const { targetKey, statePatch, matchesState } = require('../../shared/obs-layout-state.cjs');
+const { resolveTarget } = require('../services/obs-layout-targets');
+
+module.exports = function createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady }) {
+    const lastStates = new Map();
+    const errors = new Map();
+    const record = (map, key, value) => {
+        if (!map.has(key) && map.size >= 500) map.delete(map.keys().next().value);
+        map.set(key, value);
+    };
+    const allStates = () => obsLayoutService.getState().sourceStates || [];
+    const find = id => {
+        const state = allStates().find(s => s.id === id);
+        if (!state) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
+        return state;
+    };
+    async function observe(target, cache) {
+        if (!isObsReady()) throw new Error('OBS WebSocket is not connected');
+        const item = await resolveTarget(obsService, target, cache);
+        const data = item.sceneItemTransform ? { sceneItemTransform: item.sceneItemTransform }
+            : await obsService.callRequest('GetSceneItemTransform', {
+                sceneName: target.containerName || target.sceneName, sceneItemId: item.sceneItemId
+            });
+        if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
+        return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false };
+    }
+    async function status() {
+        const states = allStates();
+        const groups = new Map();
+        const targetKeys = new Set(states.map(targetKey));
+        for (const state of states) {
+            const key = JSON.stringify([targetKey(state), state.sourceName]);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(state);
+        }
+        for (const key of lastStates.keys()) if (!targetKeys.has(key)) lastStates.delete(key);
+        for (const key of errors.keys()) if (!targetKeys.has(key)) errors.delete(key);
+        const cache = new Map();
+        const items = [];
+        for (const choices of groups.values()) {
+            const target = choices[0];
+            const key = targetKey(target);
+            const result = {
+                sceneName: target.sceneName, containerName: target.containerName,
+                sceneItemId: target.sceneItemId, sourceName: target.sourceName,
+                activeStateIds: [], lastStateId: lastStates.get(key) || null, error: errors.get(key) || null
+            };
+            try {
+                const live = await observe(target, cache);
+                result.activeStateIds = choices.filter(s => matchesState(s, live.transform, live.visible)).map(s => s.id);
+                result.status = motionEngine.isActive(target) ? 'transitioning' : result.activeStateIds.length ? 'active' : 'modified';
+            } catch (error) {
+                result.status = 'unavailable';
+                result.error = error.message;
+            }
+            items.push(result);
+        }
+        return { states, items, obsConnected: isObsReady(), enabled: true };
+    }
+
+    async function apply(state) {
+        if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
+        const token = motionEngine.reserve(state);
+        const key = targetKey(state);
+        try {
+            const item = await resolveTarget(obsService, state);
+            if (token.cancelled) return { ok: true, cancelled: true };
+            if (item.sceneItemLocked) throw new Error('Item is locked in OBS. Unlock it before applying a state.');
+            const result = await motionEngine.animate([{
+                ...state, token, to: statePatch(state),
+                targetVisible: state.applyMask.visible ? state.visible : undefined,
+                fromVisible: item.sceneItemEnabled !== false,
+                motion: { pathType: state.pathType, pathCurve: state.pathCurve, waypoints: state.waypoints }
+            }], { ...state, itemLocal: true });
+            if (!result.cancelled) {
+                record(lastStates, key, state.id);
+                errors.delete(key);
+            }
+            return { ok: true, applied: result.cancelled ? null : state.id, cancelled: result.cancelled };
+        } catch (error) {
+            if (!token.cancelled) record(errors, key, error.message);
+            throw error;
+        } finally {
+            motionEngine.release(token);
+        }
+    }
+
+    return async (req, res, url, pathname) => {
+        const base = '/api/obs-layout/source-states';
+        if (!pathname.startsWith(base)) return false;
+        const body = ['POST', 'PATCH'].includes(req.method) ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
+        const arg = key => url.searchParams.get(key) ?? body[key];
+        if (pathname === `${base}/status` && req.method === 'GET') {
+            sendJson(res, await status());
+        } else if (pathname === base && req.method === 'GET') {
+            sendJson(res, { states: allStates() });
+        } else if (pathname === base && req.method === 'POST') {
+            sendJson(res, { ok: true, ...obsLayoutService.saveSourceState(body) });
+        } else if (pathname === `${base}/reorder` && req.method === 'POST') {
+            sendJson(res, { ok: true, state: obsLayoutService.reorderSourceStates(body.ids) });
+        } else if ([`${base}/apply`, `${base}/cycle`, `${base}/toggle`].includes(pathname) && ['GET', 'POST'].includes(req.method)) {
+            let state;
+            if (pathname.endsWith('/toggle')) {
+                const a = find(arg('a')), b = find(arg('b'));
+                if (a.id === b.id || targetKey(a) !== targetKey(b) || a.sourceName !== b.sourceName) throw new Error('Toggle needs two different states for the same scene item');
+                const live = await observe(a);
+                state = matchesState(a, live.transform, live.visible) ? b : a;
+            } else {
+                state = find(arg('id'));
+                if (pathname.endsWith('/cycle')) {
+                    if (!['next', 'prev', undefined, null].includes(arg('dir'))) throw new Error('dir must be next or prev');
+                    const choices = allStates().filter(s => targetKey(s) === targetKey(state) && s.sourceName === state.sourceName);
+                    const live = await observe(state);
+                    const active = choices.findIndex(s => matchesState(s, live.transform, live.visible));
+                    const index = active < 0 ? (arg('dir') === 'prev' ? 0 : -1) : active;
+                    state = choices[(index + (arg('dir') === 'prev' ? -1 : 1) + choices.length) % choices.length];
+                }
+            }
+            sendJson(res, await apply(state));
+        } else {
+            const match = pathname.match(/^\/api\/obs-layout\/source-states\/([a-z0-9_-]{1,60})$/i);
+            if (!match) return false;
+            if (req.method === 'PATCH') {
+                sendJson(res, { ok: true, ...obsLayoutService.saveSourceState(body, match[1]) });
+            } else if (req.method === 'DELETE') {
+                sendJson(res, { ok: true, state: obsLayoutService.deleteSourceState(match[1]) });
+            } else return false;
+        }
+        return true;
+    };
+};

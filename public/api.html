@@ -1583,10 +1583,11 @@
                         { name: 'panY', desc: 'Vertical crop pan (-1..1)', values: 'number', default: '0' },
                         { name: 'zoom', desc: 'Crop zoom factor', values: 'number', default: '1' },
                         { name: 'durationMs', desc: 'Animation duration in milliseconds (0–3000)', values: 'number', default: 'saved' },
-                        { name: 'scene', desc: 'Optional scene name filter', values: 'string', default: 'all scenes' }
+                        { name: 'scene', desc: 'Optional scene name filter', values: 'string', default: 'all scenes' },
+                        { name: 'replaceCrop', desc: 'Explicitly permit replacing existing native OBS crop (JSON boolean true or query 1)', values: '1', default: 'not permitted' }
                     ],
                     body: '{ "sourceName": "Facecam", "ratio": "4:3", "resizeMode": "lock-width", "anchor": "tr", "durationMs": 400 }',
-                    details: 'Saves the source aspect config, automatically uses GPU cropping when StreamPulse Aspect filter is attached (or falls back to native OBS crop), preserves StreamPulse Border padding, and animates anchored scene item transforms smoothly.'
+                    details: 'Saves the source aspect config, uses GPU cropping when available or native OBS crop otherwise, and animates anchored transforms. Existing native crop returns 409 before saving/attaching unless replaceCrop explicitly authorizes replacement. Aspect filters belong to the underlying source and affect its other occurrences; use Source States for instance-local cropping.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/aspect/attach',
@@ -1637,7 +1638,60 @@
                         { name: 'reverseReturn', desc: 'Reverse previous layout\'s custom path when returning (0 disables)', values: '1 | 0', default: '1' }
                     ],
                     body: '{ "id": "talking-focus", "durationMs": 450 }',
-                    details: 'Animates every source captured in the layout preset (position, scale, bounds, crop, aspect ratio, visibility fades, and multi-waypoint motion paths) cleanly via OBS WebSocket. Returns { ok, applied, itemsAnimated, transitionType, pathType, durationMs }.'
+                    details: 'Animates included scene items via OBS WebSocket; unrelated items continue independently. New captures retain item IDs, container names, alignment and native crop. Legacy name-only targets must be unambiguous. Returns { ok, applied, cancelled, itemsAnimated, transitionType, pathType, durationMs }. Shared source filters still affect other occurrences of a source.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-states',
+                    desc: 'Read or save independent scene-item source states',
+                    body: '{ "name":"Corner", "sceneName":"Main", "containerName":"Main", "sceneItemId":11, "sourceName":"Webcam", "applyMask":{"transform":true,"crop":true,"visible":false}, "transform":{"positionX":1400,"positionY":740,"scaleX":0.25,"scaleY":0.25,"cropLeft":420,"cropRight":420,"cropTop":0,"cropBottom":0}, "visible":true, "durationMs":450, "transitionType":"move", "easing":"ease-in-out", "pathType":"direct", "pathCurve":0.28, "waypoints":[] }',
+                    details: 'GET returns {states}; POST returns {ok:true,sourceState,state}. Optional id updates an existing definition. Identity is sceneName/containerName/sceneItemId, with sourceName checked to avoid accidental reassignment. containerName defaults to sceneName; groups use group-local coordinates. Masks leave unchecked groups untouched: transform controls position, signed scale, rotation, alignment, bounds type/alignment/size and cropToBounds; crop controls four native crop edges; visible controls enabled state. Read-only width/height/sourceWidth/sourceHeight are never replayed. Up to 500 states, names 80 characters, IDs 60 characters; duration 0–3000ms, transitionType move|cut, easing ease-in-out|ease-out|ease-in|linear|overshoot, paths direct|arc-up|arc-down|s-curve|elbow-hv|elbow-vh|custom, pathCurve -1..1 and up to six {x,y} waypoints. States never create shared Aspect/Fade filters. Disabled module: 403.'
+                },
+                {
+                    method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',
+                    desc: 'Edit, rename, repair or delete a source state without changing OBS',
+                    body: '{ "name":"Large", "sceneName":"Main", "containerName":"Main", "sceneItemId":12, "sourceName":"Webcam" }',
+                    details: 'PATCH merges any definition fields and returns {ok:true,sourceState,state}. Supply all target identity fields to explicitly rebind an unavailable item. DELETE returns {ok:true,state}; it removes only the saved definition. Missing ID: 404. Same source names never silently resolve ambiguous targets.'
+                },
+                {
+                    method: 'POST', path: '/api/obs-layout/source-states/reorder',
+                    desc: 'Set source state cycling order',
+                    body: '{ "ids":["state-corner","state-large","state-hidden"] }',
+                    details: 'Provide every saved state ID exactly once, including other items. Returns {ok:true,state}; invalid/duplicate/incomplete IDs return 400.'
+                },
+                {
+                    method: 'GET', path: '/api/obs-layout/source-states/status',
+                    desc: 'Observe live source state matching for UI and Companion feedback',
+                    details: 'Returns {enabled,obsConnected,states,items}. Each item has sceneName,containerName,sceneItemId,sourceName,status,activeStateIds,lastStateId,error. Status is active|modified|transitioning|unavailable. activeStateIds compares controlled properties against actual OBS, not the last trigger; multiple partial states may match. Disconnected items are unavailable. Definitions/status can be read offline when enabled; no background OBS polling runs in the server.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-states/apply',
+                    desc: 'Apply one state without disturbing unrelated item animations',
+                    companion: true,
+                    params: [{ name:'id', desc:'Saved source state ID, query or JSON body', values:'string', default:'required' }],
+                    body: '{ "id":"state-corner" }',
+                    details: 'Returns {ok:true,applied:"state-corner",cancelled:false}. A superseded operation returns applied:null,cancelled:true. Starts from live geometry; latest request owns only its target item. Missing/renamed/ambiguous or locked items fail; disconnected OBS returns 503; errors are non-2xx {error}. Native Show/Hide transitions already on the item remain effective.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-states/cycle',
+                    desc: 'Cycle ordered states for a single scene item',
+                    companion: true,
+                    params: [
+                        {name:'id',desc:'Any reference state identifying the scene item',values:'string',default:'required'},
+                        {name:'dir',desc:'Direction; starts at first/last state when OBS is modified',values:'next | prev',default:'next'}
+                    ],
+                    body: '{ "id":"state-corner", "dir":"next" }',
+                    details: 'Query or JSON body. Cycles only states with the same scene/container/item ID and source name. Same response and errors as apply.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-states/toggle',
+                    desc: 'Toggle between two appearances of the same item',
+                    companion: true,
+                    params: [
+                        {name:'a',desc:'State A ID',values:'string',default:'required'},
+                        {name:'b',desc:'State B ID, distinct and on the same item',values:'string',default:'required'}
+                    ],
+                    body: '{ "a":"state-corner", "b":"state-large" }',
+                    details: 'Query or JSON body. If OBS currently matches A, applies B; otherwise applies A. Same response/errors as apply. Companion offers dynamic choices by scene/source/item ID, active-state feedback and obs_source_states_* summary variables.'
                 }
             ]
         },

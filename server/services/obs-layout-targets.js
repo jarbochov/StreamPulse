@@ -1,0 +1,33 @@
+async function resolveTarget(obsService, target, cache = new Map()) {
+    const root = target.sceneName;
+    const container = target.containerName || root;
+    const list = async (name, group) => {
+        const key = `${group}:${name}`;
+        if (!cache.has(key)) cache.set(key, obsService.callRequest(group ? 'GetGroupSceneItemList' : 'GetSceneItemList', { sceneName: name }));
+        return (await cache.get(key))?.sceneItems || [];
+    };
+    let items = await list(root, false);
+    if (container !== root) {
+        const visited = new Set([root]);
+        const find = async (entries, depth = 0) => {
+            if (depth > 12) return null;
+            for (const entry of entries) {
+                if (!entry.isGroup || visited.has(entry.sourceName)) continue;
+                visited.add(entry.sourceName);
+                const children = await list(entry.sourceName, true);
+                if (entry.sourceName === container) return children;
+                const found = await find(children, depth + 1);
+                if (found) return found;
+            }
+            return null;
+        };
+        items = await find(items);
+        if (!items) throw new Error('Saved group is no longer in this scene. Rebind this state.');
+    }
+    const matches = items.filter(item => item.sourceName === target.sourceName
+        && (target.sceneItemId == null || item.sceneItemId === target.sceneItemId));
+    if (matches.length !== 1) throw new Error('Scene item is missing or ambiguous. Rebind this state to the intended item.');
+    return matches[0];
+}
+
+module.exports = { resolveTarget };

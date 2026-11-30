@@ -1374,4 +1374,56 @@ Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs
 | `/api/obs-layout/layouts/:id` | `DELETE` | Delete a saved Scene Layout Preset |
 | `/api/obs-layout/layouts/apply` | `GET`, `POST` | Companion trigger to smoothly morph all items in a saved layout (`?id=<layoutId>`, optional overrides `durationMs`, `transitionType`, `pathType`, `pathCurve`, `easing`, `reverseReturn=0\|1`) |
 
+### Independent source states
+
+Source states affect **one scene-item instance**, not every occurrence of the OBS source. Their identity is `{ sceneName, containerName, sceneItemId, sourceName }`. `containerName` defaults to the scene and may identify a group contained in that scene. Coordinates for group children are group-local. A nested scene can itself be the targeted item. Missing, renamed or ambiguous targets fail rather than silently selecting the first source with that name; rebind explicitly with `PATCH`.
+
+| Endpoint | Methods | Request / response |
+|---|---|---|
+| `/api/obs-layout/source-states` | `GET` | `{ states: [...] }`; the same definitions appear as `sourceStates` in `GET /api/obs-layout` |
+| `/api/obs-layout/source-states` | `POST` | Save a definition below. Returns `{ ok:true, sourceState, state }`; an existing `id` updates that definition |
+| `/api/obs-layout/source-states/:id` | `PATCH` | Partial definition, including name or target identity for explicit repair. Returns `{ ok:true, sourceState, state }` |
+| `/api/obs-layout/source-states/:id` | `DELETE` | Delete definition, not the OBS item. Returns `{ ok:true, state }` |
+| `/api/obs-layout/source-states/reorder` | `POST` | `{ ids:["state-b","state-a",...] }`, every saved ID exactly once. Returns `{ ok:true, state }` |
+| `/api/obs-layout/source-states/status` | `GET` | `{ enabled, obsConnected, states, items }`; item entries contain identity, `status`, `activeStateIds`, `lastStateId`, `error` |
+| `/api/obs-layout/source-states/apply` | `GET`, `POST` | `id`, in query or JSON body |
+| `/api/obs-layout/source-states/cycle` | `GET`, `POST` | `id` identifies any saved state for the target; `dir=next\|prev` defaults to `next`. Cycles the ordered states for that item, starting with the first/last when modified |
+| `/api/obs-layout/source-states/toggle` | `GET`, `POST` | `a` and `b` must be distinct states for the same item. If OBS currently matches A, apply B; otherwise apply A |
+
+Apply/cycle/toggle return `{ ok:true, applied:"state-id", cancelled:false }`. Superseded operations return `applied:null, cancelled:true`; failures are non-2xx `{ error }`. A disconnected apply returns `503`; definitions/status remain readable when disconnected, with items `unavailable`. Disabled-module requests return `403`. Limits: 500 states, names 80 characters, IDs 60 characters, duration 0–3000ms, six waypoints.
+
+Example definition:
+
+```json
+{
+  "name": "Corner",
+  "sceneName": "Gameplay",
+  "containerName": "Gameplay",
+  "sceneItemId": 11,
+  "sourceName": "Webcam",
+  "applyMask": { "transform": true, "crop": true, "visible": false },
+  "transform": {
+    "positionX": 1400, "positionY": 740,
+    "scaleX": 0.25, "scaleY": 0.25,
+    "alignment": 5, "rotation": 0, "boundsType": "OBS_BOUNDS_NONE",
+    "cropLeft": 420, "cropRight": 420, "cropTop": 0, "cropBottom": 0
+  },
+  "visible": true,
+  "durationMs": 450,
+  "transitionType": "move",
+  "easing": "ease-in-out",
+  "pathType": "direct",
+  "pathCurve": 0.28,
+  "waypoints": []
+}
+```
+
+`transform` controls position, signed scale, rotation, alignment, bounds type/alignment/size and `cropToBounds`; `crop` controls the four native crop edges; `visible` controls enabled state. Unchecked groups are never written. Read-only OBS fields such as `width`, `height`, `sourceWidth` and `sourceHeight` are not replayed. Motion uses `move` or `cut`; easing is `ease-in-out`, `ease-out`, `ease-in`, `linear`, or `overshoot`. Paths are `direct`, `arc-up`, `arc-down`, `s-curve`, `elbow-hv`, `elbow-vh`, or `custom`; custom waypoints are `{x,y}` in target-container coordinates, with `pathCurve` between -1 and 1.
+
+Status compares controlled properties with live OBS, rather than trusting the last trigger: `active`, `modified`, `transitioning`, or `unavailable`. Multiple states may match when they control different properties. An item lock prevents state application. Independent states never create global opacity/aspect filters. Existing source filters still affect every occurrence of that source; native OBS Show/Hide transitions already configured on the item remain effective.
+
+Scene layouts remain snapshots, not linked references to source states. New snapshots include item IDs and container names; legacy name-only snapshots require an unambiguous match. Concurrent operations only replace motion on overlapping items, and errors are reported rather than silently acknowledged.
+
+**Existing crops and Aspect:** `GET/POST /api/obs-layout/aspect` returns `409` before changing anything when a target has native crop. Explicit `replaceCrop=1` (query) or `replaceCrop:true` (JSON) authorizes replacement. This operation and source-level fade filters can affect other scenes; use native crop in source states for instance-local framing.
+
 See [OBS Studios](obs-studios.md) for setup instructions and studio workflows.

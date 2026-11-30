@@ -1,0 +1,181 @@
+const { writableTransform } = require('../../shared/obs-layout-state.cjs');
+const { evalEasing, evalPathPoint } = require('../../shared/obs-layout.cjs');
+const { performance } = require('node:perf_hooks');
+
+module.exports = function createLayoutMotion({ obsService }) {
+    const owners = new Map();
+    const sourceOwners = new Map();
+    const call = (type, data) => obsService.callRequest(type, data);
+    let pendingWrites = [];
+    let flushTimer = null;
+    const motionKey = target => JSON.stringify([target.containerName || target.sceneName, target.sceneItemId]);
+    function write(type, data, current) {
+        if (typeof obsService.callRequestBatch !== 'function') return call(type, data);
+        return new Promise((resolve, reject) => {
+            pendingWrites.push({ type, data, current, resolve, reject });
+            if (flushTimer) return;
+            flushTimer = setTimeout(async () => {
+                flushTimer = null;
+                const pending = pendingWrites;
+                pendingWrites = [];
+                const batch = pending.filter(entry => {
+                    if (entry.current()) return true;
+                    entry.resolve();
+                    return false;
+                });
+                if (!batch.length) return;
+                try {
+                    const results = await obsService.callRequestBatch(batch.map(entry => ({ requestType: entry.type, requestData: entry.data })));
+                    batch.forEach((entry, index) => {
+                        if (results[index]?.requestStatus?.result !== true) entry.reject(new Error(results[index]?.requestStatus?.comment || 'OBS batch write failed'));
+                        else entry.resolve();
+                    });
+                } catch (error) {
+                    for (const entry of batch) entry.reject(error);
+                }
+            }, 1);
+        });
+    }
+
+    function reserve(target) {
+        const key = motionKey(target);
+        const previous = owners.get(key);
+        if (previous) { previous.cancelled = true; previous.wake?.(); }
+        const token = { key, cancelled: false, done: previous?.done || Promise.resolve() };
+        owners.set(key, token);
+        return token;
+    }
+
+    function release(token) {
+        if (owners.get(token.key) === token) owners.delete(token.key);
+    }
+
+    async function animateItem(entry, options) {
+        const token = entry.token || reserve(entry);
+        const previousDone = token.done;
+        let finish;
+        token.done = new Promise(resolve => { finish = resolve; });
+        const current = () => !token.cancelled && owners.get(token.key) === token;
+        const pause = ms => new Promise(resolve => {
+            const finishWait = () => { clearTimeout(timer); delete token.wake; resolve(); };
+            const timer = setTimeout(finishWait, ms);
+            token.wake = finishWait;
+        });
+        const sceneName = entry.containerName || entry.sceneName;
+        const itemData = { sceneName, sceneItemId: entry.sceneItemId };
+        const request = async (type, data) => {
+            if (!current()) return false;
+            await write(type, data, current);
+            return current();
+        };
+        let fadeKey = null;
+        let fadeTouched = false;
+        try {
+            await previousDone;
+            if (!current()) return { cancelled: true };
+            const live = await call('GetSceneItemTransform', itemData);
+            if (!current()) return { cancelled: true };
+            if (!live?.sceneItemTransform) throw new Error('OBS did not return a scene item transform');
+            const from = live.sceneItemTransform;
+            const to = writableTransform(entry.to);
+            const visible = await call('GetSceneItemEnabled', itemData);
+            if (!current()) return { cancelled: true };
+            const fromVisible = typeof visible?.sceneItemEnabled === 'boolean' ? visible.sceneItemEnabled : entry.fromVisible !== false;
+            const targetVisible = entry.targetVisible;
+            const transition = entry.motion?.transitionType || options.transitionType || 'move';
+            const duration = transition === 'cut' ? 0 : Math.max(0, Math.min(3000, Number(options.durationMs) || 0));
+            const entering = targetVisible === true && !fromVisible;
+            const exiting = targetVisible === false && fromVisible;
+            // Source filters are global in OBS, never use them for independent item states.
+            const useFade = !options.itemLocal && duration > 0 && (entering || exiting || transition === 'fade' || transition === 'move-fade');
+            if (useFade) {
+                fadeKey = entry.sourceName;
+                if (sourceOwners.has(fadeKey)) throw new Error(`Another transition is using the shared fade filter on "${fadeKey}"`);
+                sourceOwners.set(fadeKey, token);
+            }
+            const opacity = async value => {
+                if (!current()) return;
+                try {
+                    await call('SetSourceFilterSettings', { sourceName: entry.sourceName, filterName: 'StreamPulse Fade', filterSettings: { opacity: value }, overlay: true });
+                } catch {
+                    if (!current()) return;
+                    await call('CreateSourceFilter', { sourceName: entry.sourceName, filterName: 'StreamPulse Fade', filterKind: 'color_filter_v2', filterSettings: { opacity: value } });
+                }
+                fadeTouched = true;
+            };
+            if (entering) {
+                if (useFade) await opacity(0);
+                await request('SetSceneItemEnabled', { ...itemData, sceneItemEnabled: true });
+            }
+            const waitMs = Math.max(0, Math.min(2000, Number(entry.motion?.delayMs) || 0));
+            if (waitMs && current()) await pause(waitMs);
+            const startedAt = performance.now();
+            let swapped = false;
+            for (;;) {
+                if (!current()) return { cancelled: true };
+                const raw = duration ? Math.min(1, (performance.now() - startedAt) / duration) : 1;
+                const t = raw === 1 ? 1 : evalEasing(raw, options.easing);
+                if (useFade) {
+                    const value = entering ? t : exiting ? 1 - t
+                        : transition === 'fade' ? Math.abs(2 * t - 1) : 1 - 0.65 * Math.sin(raw * Math.PI);
+                    await opacity(value);
+                }
+                const patch = {};
+                const isFadeSwap = useFade && transition === 'fade' && !entering && !exiting;
+                if (isFadeSwap) {
+                    if (!swapped && raw >= 0.5) { Object.assign(patch, to); swapped = true; }
+                } else {
+                    for (const [key, value] of Object.entries(to)) {
+                        if (key === 'positionX' || key === 'positionY') continue;
+                        if (typeof value !== 'number' || ['alignment', 'boundsAlignment'].includes(key)) {
+                            if (raw === 1) patch[key] = value;
+                        } else {
+                            const start = Number(from[key]) || 0;
+                            patch[key] = raw === 1 ? value : start + (value - start) * t;
+                        }
+                    }
+                    if (to.positionX !== undefined || to.positionY !== undefined) {
+                        const x0 = Number(from.positionX) || 0, y0 = Number(from.positionY) || 0;
+                        const point = raw === 1 ? { x: to.positionX ?? x0, y: to.positionY ?? y0 }
+                            : evalPathPoint(x0, y0, to.positionX ?? x0, to.positionY ?? y0, t, {
+                                pathType: entry.motion?.pathType || options.pathType,
+                                pathCurve: entry.motion?.pathCurve ?? options.pathCurve,
+                                controlPoint: options.pathControlPoint,
+                                waypoints: entry.motion?.waypoints
+                            });
+                        if (to.positionX !== undefined) patch.positionX = point.x;
+                        if (to.positionY !== undefined) patch.positionY = point.y;
+                    }
+                }
+                if (Object.keys(patch).length) await request('SetSceneItemTransform', { ...itemData, sceneItemTransform: writableTransform(patch) });
+                if (raw === 1) break;
+                await pause(33);
+            }
+            if (typeof targetVisible === 'boolean') await request('SetSceneItemEnabled', { ...itemData, sceneItemEnabled: targetVisible });
+            return { cancelled: !current() };
+        } finally {
+            if (fadeTouched) {
+                await call('SetSourceFilterSettings', { sourceName: entry.sourceName, filterName: 'StreamPulse Fade', filterSettings: { opacity: 1 }, overlay: true }).catch(() => {});
+            }
+            if (fadeKey && sourceOwners.get(fadeKey) === token) sourceOwners.delete(fadeKey);
+            release(token);
+            finish();
+        }
+    }
+
+    return {
+        reserve,
+        release,
+        isActive: target => owners.has(motionKey(target)),
+        cancel(target) {
+            const token = owners.get(motionKey(target));
+            if (token) { token.cancelled = true; token.wake?.(); }
+        },
+        async animate(entries, options = {}) {
+            const results = await Promise.allSettled(entries.map(entry => animateItem(entry, options)));
+            const failed = results.find(result => result.status === 'rejected');
+            if (failed) throw failed.reason;
+            return { cancelled: results.some(result => result.value?.cancelled) };
+        }
+    };
+};

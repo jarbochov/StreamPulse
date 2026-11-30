@@ -55,6 +55,22 @@ StreamPulse includes three dedicated GPU-accelerated studios built directly arou
 
 ## 3. OBS Layout & Aspect Studio (`/tools/obs-layout.html`)
 
+### Independent source states
+
+Use **Scene Layouts** for a coordinated arrangement and **Source States** for one scene item, such as Webcam → Corner / Large / Hidden. The A/B motion designer previews transitions; it does not limit the number of saved states.
+
+1. Connect OBS globally in System Config and enable the Layout module. In OBS, crop a camera or nested scene as desired, then **Sync Live OBS**.
+2. Select the item in **Layers**, then open the adjacent **States** tab (or the compact **Source states** shortcut in the inspector). The default **Selected source** scope shows saved appearances for that scene-item instance; **All sources** opens the complete library.
+3. Choose **Save state**, name it, and select what it controls: transform, native crop, visibility. Save Corner and Large separately; a visibility-only Hidden state need not move anything. Move states support duration, easing, direct/arc/S-curve/elbow paths and up to six custom waypoints in OBS anchor coordinates. Drag waypoint grips to set their order; paths run from the item's live position to its saved position.
+4. Preview locally, then explicitly **Apply to OBS**. Previewing a state never applies it, even with Live Sync enabled. A scene layout can still move its included sources together.
+5. In Companion, select **OBS Studio: Apply source state**, **Cycle source state**, or **Toggle source states**. Choose entries by scene/source/item ID. Add **Source state active** feedback for live OBS matching, not just last-button feedback.
+
+The UI distinguishes observed **Active**, **Modified**, **Transitioning**, and **Unavailable** states. Use **Sync Live OBS** after external edits; unavailable states can be rebound explicitly from their menu under **All sources**. State order determines cycling and is changed by dragging the grip. Layer grips separately change the live OBS stacking order, with the top row drawn in front; neither list uses reorder arrow buttons. Secondary explanations live under **About source states**, not in the inspector.
+
+States are scene-scoped and target instances by ID; sharing a source name does not share state. Nested scenes are treated as scene items; edit a nested scene's own contents by selecting that scene. Group children use group-local coordinates through the API. Aspect and fade filters belong to the underlying source and remain shared across instances; independent states deliberately use native scene-item crop/visibility and move/cut transitions instead. Applying Aspect to a natively cropped item requires explicit permission to replace its crop.
+
+Source state data is backed up in `data/obs-layout.json`. See the in-app API reference or [API reference](api-reference.md#independent-source-states) for masks, responses, repair, and trigger examples.
+
 **OBS Layout & Aspect Studio** is an opt-in visual scene layout editor and real-time GPU aspect ratio controller for rearranging OBS scenes and smoothly morphing cameras or gameplay sources between aspect ratios during a live broadcast.
 
 > [!NOTE]

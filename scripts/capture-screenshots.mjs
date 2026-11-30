@@ -1104,6 +1104,15 @@ const dummyObsLayoutScene = {
         }
     ]
 };
+dummyObsLayoutState.sourceStates = [
+    { id: 'camera-corner', name: 'Corner', sceneName: 'Main Show', containerName: 'Main Show', sceneItemId: 2,
+        sourceName: 'Facecam', applyMask: { transform: true, crop: true, visible: true },
+        transform: { ...dummyObsLayoutScene.items[1].transform }, visible: true, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'direct' },
+    { id: 'camera-focus', name: 'Focus', sceneName: 'Main Show', containerName: 'Main Show', sceneItemId: 2,
+        sourceName: 'Facecam', applyMask: { transform: true, crop: false, visible: true },
+        transform: { ...dummyObsLayoutScene.items[1].transform, positionX: 120, positionY: 100, scaleX: 0.75, scaleY: 0.75 },
+        visible: true, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'arc-up' }
+];
 
 const dummyMpBingoPack = mpBingoShared.defaultPack('default-race');
 const dummyMpBingoOrderA = Array.from({ length: 25 }, (_, i) => i);
@@ -1336,6 +1345,12 @@ async function run() {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(dummyObsLayoutState) });
         } else if (new URL(url).pathname === '/api/obs-layout/scenes') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ scenes: ['Main Show', 'Intermission', 'Starting Soon'], currentProgramSceneName: 'Main Show' }) });
+        } else if (new URL(url).pathname === '/api/obs-layout/source-states/status') {
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
+                states: dummyObsLayoutState.sourceStates, enabled: true, obsConnected: true,
+                items: [{ sceneName: 'Main Show', containerName: 'Main Show', sceneItemId: 2, sourceName: 'Facecam',
+                    status: 'active', activeStateIds: ['camera-corner'], lastStateId: 'camera-corner', error: null }]
+            }) });
         } else if (new URL(url).pathname === '/api/obs-layout/scene') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(dummyObsLayoutScene) });
         } else if (new URL(url).pathname === '/api/obs-layout/transition-kinds') {
@@ -2119,6 +2134,9 @@ async function run() {
             action: async (p) => {
                 await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
                 await p.waitForSelector('.ol-box, #ol-stage-wrap');
+                await p.waitForSelector('[data-layer-id="2"]');
+                await p.click('[data-layer-id="2"]');
+                await p.click('[data-left-tab="states"]');
             }
         },
         {

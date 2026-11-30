@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, computeBorderScreenRects, computeNativeObsCropPatch, evalPathPoint, evalEasing } = require('../shared/obs-layout.cjs');
+const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectToObsTransformPatch, computeBorderScreenRects, computeNativeObsCropPatch, evalPathPoint, evalEasing } = require('../shared/obs-layout.cjs');
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
@@ -186,4 +186,343 @@ test('Border screen rects, native OBS crop fallback, and movement path evaluatio
     const wpMid = evalPathPoint(0, 0, 1000, 0, 0.5, { pathType: 'custom', waypoints: [{ x: 250, y: 400 }, { x: 750, y: 400 }] });
     assert.equal(wpMid.x, 500);
     assert.equal(wpMid.y, 300);
+});
+
+test('cropped nested scenes round-trip without uncropping, scaling or losing flips and rotation', () => {
+    for (const scaleX of [0.5, -0.5]) {
+        const tx = {
+            sourceWidth: 1920, sourceHeight: 1080, width: 960, height: 540,
+            cropLeft: 420, cropRight: 420, cropTop: 40, cropBottom: 40,
+            positionX: 500, positionY: 200, alignment: 5, scaleX, scaleY: 0.5,
+            boundsType: 'OBS_BOUNDS_NONE', rotation: 30
+        };
+        const rect = sceneItemScreenRect(tx);
+        assert.equal(rect.width, 540);
+        assert.equal(rect.height, 500);
+        const patch = rectToObsTransformPatch(tx, { ...rect, rotation: tx.rotation });
+        assert.equal(patch.scaleX, scaleX);
+        assert.equal(patch.scaleY, 0.5);
+        assert.equal(patch.rotation, 30);
+        assert.equal(patch.positionX, 500);
+    }
+});
+
+test('source states isolate item identities, persist masks, cycle and toggle actual OBS state', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-source-states-'));
+    const items = [11, 12].map(sceneItemId => ({
+        sceneItemId, sourceName: 'Shared Camera', sceneItemEnabled: true,
+        sceneItemTransform: {
+            sourceWidth: 1920, sourceHeight: 1080, positionX: 0, positionY: 0, alignment: 5,
+            boundsAlignment: 0, boundsType: 'OBS_BOUNDS_NONE', scaleX: -0.5, scaleY: 0.5,
+            cropLeft: 100, cropRight: 100, cropTop: 0, cropBottom: 0, rotation: 0
+        }
+    }));
+    let connected = true;
+    const calls = [];
+    const mockObs = {
+        getStatus: () => ({ connected }),
+        async callRequest(type, data) {
+            calls.push({ type, data });
+            if (type === 'GetSceneItemList') return { sceneItems: items };
+            const item = items.find(i => i.sceneItemId === data?.sceneItemId);
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { ...item.sceneItemTransform } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: item.sceneItemEnabled };
+            if (type === 'SetSceneItemTransform') Object.assign(item.sceneItemTransform, data.sceneItemTransform);
+            if (type === 'SetSceneItemEnabled') item.sceneItemEnabled = data.sceneItemEnabled;
+            return {};
+        }
+    };
+    const service = createObsLayoutService({ dataDir: dir });
+    const route = createObsLayoutRoutes({ obsLayoutService: service, obsService: mockObs, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const u = new URL(req.url, 'http://fixture');
+        await route(req, res, u, u.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); });
+    const base = `http://127.0.0.1:${server.address().port}/api/obs-layout`;
+    const request = async (endpoint, body, method = 'POST') => {
+        const response = await fetch(base + endpoint, body === undefined ? undefined : { method, body: JSON.stringify(body) });
+        const result = await response.json();
+        assert.equal(response.status, 200, JSON.stringify(result));
+        return result;
+    };
+    const a = (await request('/source-states', { name: 'Corner', sceneName: 'Main', sceneItemId: 11,
+        sourceName: 'Shared Camera', transform: { positionX: 100, scaleX: -0.5, sourceWidth: 1920, cropLeft: 400 },
+        applyMask: { transform: true, crop: false, visible: false }, durationMs: 0 })).sourceState;
+    const b = (await request('/source-states', { ...a, id: undefined, name: 'Large', transform: { positionX: 300 } })).sourceState;
+    const other = (await request('/source-states', { ...a, id: undefined, sceneItemId: 12, name: 'Other', transform: { positionY: 500 } })).sourceState;
+    await request(`/source-states/apply?id=${a.id}`);
+    assert.equal(items[0].sceneItemTransform.positionX, 100);
+    assert.equal(items[0].sceneItemTransform.cropLeft, 100);
+    assert.equal(items[1].sceneItemTransform.positionX, 0);
+    assert.ok(!calls.some(c => c.type.startsWith('SetSourceFilter') || c.type === 'CreateSourceFilter'));
+    assert.ok(!('sourceWidth' in a.transform));
+    const aspectConflict = await fetch(`${base}/aspect`, {
+        method: 'POST', body: JSON.stringify({ sourceName: 'Shared Camera', sceneName: 'Main', ratio: '1:1' })
+    });
+    assert.equal(aspectConflict.status, 409);
+    assert.equal(service.getState().sources['Shared Camera'], undefined, 'crop replacement must fail before changing saved aspect');
+    const cropOnly = (await request('/source-states', { ...a, id: undefined, name: 'Tight crop',
+        applyMask: { transform: false, crop: true, visible: false },
+        transform: { positionX: 999, scaleX: 4, cropLeft: 220, cropRight: 220 } })).sourceState;
+    await request(`/source-states/apply?id=${cropOnly.id}`);
+    assert.equal(items[0].sceneItemTransform.positionX, 100);
+    assert.equal(items[0].sceneItemTransform.scaleX, -0.5);
+    assert.equal(items[0].sceneItemTransform.cropLeft, 220);
+    await request(`/source-states/${cropOnly.id}`, {}, 'DELETE');
+    assert.deepEqual((await request('/source-states/status')).items[0].activeStateIds, [a.id]);
+    items[0].sceneItemTransform.positionX = 180;
+    assert.equal((await request('/source-states/status')).items[0].status, 'modified');
+    await request(`/source-states/cycle?id=${a.id}&dir=next`);
+    assert.equal(items[0].sceneItemTransform.positionX, 100);
+    await request(`/source-states/cycle?id=${a.id}&dir=next`);
+    assert.equal(items[0].sceneItemTransform.positionX, 300);
+    await request(`/source-states/toggle?a=${a.id}&b=${b.id}`);
+    assert.equal(items[0].sceneItemTransform.positionX, 100);
+    await request('/source-states/reorder', { ids: [other.id, b.id, a.id] });
+    const reloaded = createObsLayoutService({ dataDir: dir });
+    assert.deepEqual(reloaded.getState().sourceStates.map(s => s.id), [other.id, b.id, a.id]);
+    const badToggle = await fetch(`${base}/source-states/toggle?a=${a.id}&b=${other.id}`);
+    assert.equal(badToggle.status, 400);
+    items[0].sourceName = 'Renamed in OBS';
+    assert.equal((await request('/source-states/status')).items.find(i => i.sceneItemId === 11).status, 'unavailable');
+    assert.equal((await fetch(`${base}/source-states/apply?id=${a.id}`)).status, 400);
+    await request(`/source-states/${a.id}`, { sourceName: 'Renamed in OBS' }, 'PATCH');
+    await request(`/source-states/apply?id=${a.id}`);
+    const repaired = (await request('/source-states/status')).items.filter(i => i.sceneItemId === 11);
+    assert.deepEqual(repaired.find(i => i.sourceName === 'Renamed in OBS').activeStateIds, [a.id]);
+    assert.equal(repaired.find(i => i.sourceName === 'Shared Camera').status, 'unavailable', 'stale bindings must not hide a repaired binding sharing the item ID');
+    connected = false;
+    assert.equal((await request('/source-states/status')).items[0].status, 'unavailable');
+});
+
+test('group child source states validate container membership and do not target another occurrence', async () => {
+    const { resolveTarget } = require('../server/services/obs-layout-targets');
+    const obs = { async callRequest(type, data) {
+        if (type === 'GetSceneItemList') return { sceneItems: [{ sourceName: 'Cameras', sceneItemId: 10, isGroup: true }] };
+        assert.equal(type, 'GetGroupSceneItemList');
+        assert.equal(data.sceneName, 'Cameras');
+        return { sceneItems: [{ sourceName: 'Camera', sceneItemId: 20 }, { sourceName: 'Camera', sceneItemId: 21 }] };
+    } };
+    assert.equal((await resolveTarget(obs, { sceneName: 'Main', containerName: 'Cameras', sourceName: 'Camera', sceneItemId: 21 })).sceneItemId, 21);
+    await assert.rejects(resolveTarget(obs, { sceneName: 'Main', containerName: 'Other Group', sourceName: 'Camera', sceneItemId: 21 }), /no longer/);
+    await assert.rejects(resolveTarget(obs, { sceneName: 'Main', containerName: 'Cameras', sourceName: 'Camera' }), /ambiguous/);
+});
+
+test('failed OBS writes are reported and motion ownership is released', async () => {
+    const createMotion = require('../server/services/obs-layout-motion');
+    const target = { sceneName: 'Main', sceneItemId: 1, sourceName: 'Camera', to: { positionX: 50 } };
+    const engine = createMotion({ obsService: { async callRequest(type) {
+        if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: 0 } };
+        if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+        throw new Error('fictional OBS failure');
+    } } });
+    await assert.rejects(engine.animate([target], { durationMs: 0, itemLocal: true }), /fictional OBS failure/);
+    assert.equal(engine.isActive(target), false);
+});
+
+test('item motion permits concurrency and supersedes only the same item from live geometry', async () => {
+    const createMotion = require('../server/services/obs-layout-motion');
+    const values = new Map([[1, 0], [2, 0]]);
+    const engine = createMotion({ obsService: {
+        async callRequest(type, data) {
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: values.get(data.sceneItemId), positionY: 0 } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            if (type === 'SetSceneItemTransform') values.set(data.sceneItemId, data.sceneItemTransform.positionX);
+            return {};
+        }
+    } });
+    const entry = (id, x) => ({ sceneName: 'Main', sceneItemId: id, sourceName: `Source ${id}`, to: { positionX: x } });
+    const first = engine.animate([entry(1, 200)], { durationMs: 140, itemLocal: true });
+    const other = engine.animate([entry(2, 400)], { durationMs: 140, itemLocal: true });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.ok(values.get(1) > 0);
+    const replacement = engine.animate([entry(1, 700)], { durationMs: 80, itemLocal: true });
+    assert.equal((await first).cancelled, true);
+    await Promise.all([other, replacement]);
+    assert.equal(values.get(1), 700);
+    assert.equal(values.get(2), 400);
+    assert.equal(engine.isActive(entry(1)), false);
+});
+
+test('motion batches concurrent writes and cancellation wakes a delayed item', async () => {
+    const createMotion = require('../server/services/obs-layout-motion');
+    const batches = [];
+    const obsService = {
+        async callRequest(type) {
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: 0 } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            throw new Error('writes must be batched');
+        },
+        async callRequestBatch(requests) {
+            batches.push(requests);
+            return requests.map(() => ({ requestStatus: { result: true } }));
+        }
+    };
+    const engine = createMotion({ obsService });
+    const target = id => ({ sceneName: 'Main', sceneItemId: id, sourceName: `Source ${id}`, to: { positionX: 100 } });
+    await engine.animate([target(1), target(2)], { durationMs: 0, itemLocal: true });
+    assert.equal(batches.length, 1);
+    assert.equal(batches[0].length, 2);
+    const delayed = engine.animate([{ ...target(1), motion: { delayMs: 2000 } }], { durationMs: 100, itemLocal: true });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const next = engine.animate([target(1)], { durationMs: 0, itemLocal: true });
+    const completed = await Promise.race([
+        Promise.all([delayed, next]),
+        new Promise((_, reject) => {
+            const timer = setTimeout(() => reject(new Error('superseding a delayed item must not wait for its delay')), 500);
+            timer.unref();
+        })
+    ]);
+    assert.equal(completed[0].cancelled, true);
+    assert.equal(completed[1].cancelled, false);
+});
+
+test('real Layout Studio captures cropped instances and previews states without live writes', { timeout: 30000 }, async t => {
+    const puppeteer = require('puppeteer');
+    const { createStaticRouter } = require('../server/static-router');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-layout-browser-'));
+    const service = createObsLayoutService({ dataDir: dir });
+    const tx = {
+        positionX: 100, positionY: 100, sourceWidth: 1920, sourceHeight: 1080,
+        width: 960, height: 540, scaleX: -0.5, scaleY: 0.5, rotation: 30,
+        boundsType: 'OBS_BOUNDS_NONE', alignment: 5, boundsAlignment: 0,
+        cropLeft: 420, cropRight: 420, cropTop: 0, cropBottom: 0
+    };
+    const sources = [11, 12].map(sceneItemId => ({
+        sceneItemId, sceneItemIndex: sceneItemId - 11, sourceName: 'Fictional Nested Scene', inputKind: 'scene',
+        sceneItemEnabled: true, sceneItemLocked: false, sceneItemTransform: { ...tx }
+    }));
+    const { sourceState } = service.saveSourceState({
+        name: 'Large', sceneName: 'Main', sceneItemId: 11, sourceName: sources[0].sourceName,
+        transform: { ...tx, positionX: 800, scaleX: -0.75, scaleY: 0.75 }, durationMs: 0, transitionType: 'cut'
+    });
+    const writes = [];
+    const obs = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, data) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Main' }], currentProgramSceneName: 'Main' };
+            if (type === 'GetVideoSettings') return { baseWidth: 1920, baseHeight: 1080 };
+            if (type === 'GetSceneItemList') return { sceneItems: sources };
+            if (type === 'GetSourceFilterList') return { filters: [] };
+            const item = sources.find(item => item.sceneItemId === data?.sceneItemId);
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: item.sceneItemTransform };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: item.sceneItemEnabled };
+            if (type.startsWith('Set') || type.startsWith('Create')) writes.push({ type, data });
+            if (type === 'SetSceneItemTransform') Object.assign(item.sceneItemTransform, data.sceneItemTransform);
+            if (type === 'SetSceneItemEnabled') item.sceneItemEnabled = data.sceneItemEnabled;
+            if (type === 'SetSceneItemIndex') {
+                sources.splice(sources.indexOf(item), 1);
+                sources.splice(data.sceneItemIndex, 0, item);
+                sources.forEach((source, index) => { source.sceneItemIndex = index; });
+            }
+            return {};
+        }
+    };
+    const route = createObsLayoutRoutes({ obsLayoutService: service, obsService: obs, isObsLayoutEnabled: () => true });
+    const rootDir = path.resolve(__dirname, '..');
+    const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        if (await route(req, res, url, url.pathname)) return;
+        if (url.pathname.startsWith('/api/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}'); return; }
+        if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    let browser;
+    t.after(async () => {
+        await browser?.close();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setRequestInterception(true);
+    page.on('request', request => new URL(request.url()).hostname === '127.0.0.1' ? request.continue() : request.abort());
+    await page.evaluateOnNewDocument(() => {
+        const request = window.requestAnimationFrame.bind(window);
+        const cancel = window.cancelAnimationFrame.bind(window);
+        window.__layoutRafs = new Set();
+        window.requestAnimationFrame = callback => {
+            const id = request(time => { window.__layoutRafs.delete(id); callback(time); });
+            window.__layoutRafs.add(id);
+            return id;
+        };
+        window.cancelAnimationFrame = id => { window.__layoutRafs.delete(id); cancel(id); };
+    });
+    await page.setViewport({ width: 1500, height: 1000 });
+    await page.goto(`http://127.0.0.1:${server.address().port}/tools/obs-layout.html`);
+    await page.waitForSelector('[data-layer-id="11"]');
+    await page.click('[data-layer-id="11"]');
+    assert.equal(await page.$eval('#ol-w', input => input.value), '540', 'stage dimensions use native crop, not uncropped OBS width');
+    await page.click('#ol-state-browse');
+    assert.equal(await page.$eval('[data-left-tab="states"]', button => button.getAttribute('aria-selected')), 'true', 'states have a first-class, directly reachable view');
+    assert.equal(await page.$('.ol-inspector-sticky #ol-state-list'), null, 'the inspector no longer duplicates the state library');
+    await page.click('#ol-state-capture');
+    await page.type('#ol-state-name', 'Cropped Corner');
+    await page.select('#ol-state-pathType', 'custom');
+    await page.click('#ol-state-waypoint-add');
+    await page.$eval('[data-coordinate="x"]', input => { input.value = '500'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.$eval('[data-coordinate="y"]', input => { input.value = '250'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.click('#ol-state-save');
+    await page.waitForFunction(() => !document.getElementById('ol-state-dialog').open);
+    const captured = service.getState().sourceStates.find(s => s.name === 'Cropped Corner');
+    assert.equal(captured.transform.scaleX, -0.5);
+    assert.equal(captured.transform.cropLeft, 420);
+    assert.equal(captured.transform.rotation, 30);
+    assert.equal(captured.sceneItemId, 11);
+    assert.equal(captured.transform.sourceWidth, undefined);
+    assert.equal(captured.pathType, 'custom');
+    assert.deepEqual(captured.waypoints, [{ x: 500, y: 250 }]);
+    assert.equal(writes.length, 0, 'capture must not apply to OBS');
+
+    await page.click('[data-left-tab="layouts"]');
+    await page.type('#ol-layout-name', 'Cropped Scene Layout');
+    await page.click('#ol-btn-save-layout');
+    await page.waitForFunction(() => document.getElementById('ol-layout-name').value === '');
+    const layout = service.getState().layouts.find(l => l.name === 'Cropped Scene Layout');
+    assert.deepEqual(layout.items.map(item => item.sceneItemId), [11, 12]);
+    assert.equal(layout.items[0].transform.scaleX, -0.5);
+    assert.equal(layout.items[0].transform.alignment, 5);
+    assert.equal(layout.items[0].transform.cropLeft, 420);
+
+    await page.click('[data-left-tab="states"]');
+    await page.click('#ol-live-sync');
+    const row = `#ol-state-list [data-state-row="${sourceState.id}"]`;
+    await page.click(`${row} [data-state-action="preview"]`);
+    await page.waitForSelector('#ol-state-stop:not([hidden])');
+    assert.equal(writes.length, 0, 'preview must remain local even with Live Sync enabled');
+    await page.click(`${row} [data-state-action="apply"]`);
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    assert.equal(writes.length, 0, 'apply still requires explicit confirmation');
+    await page.click('#ol-confirm-ok');
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Large"'));
+    assert.equal(sources[0].sceneItemTransform.positionX, 800);
+    assert.equal(sources[1].sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
+    await page.click('#ol-live-sync');
+    await page.$eval('#ol-x', input => { input.value = '150'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForSelector('#ol-pending-bar:not([hidden])');
+    await page.click('[data-left-tab="layers"]');
+    assert.equal(await page.$('[data-act="up"], [data-act="down"]'), null, 'layer order has no arrow buttons');
+    const grip = await page.$('[data-layer-id="11"] [data-layer-grip]');
+    const handleBounds = await grip.boundingBox();
+    const targetBounds = await (await page.$('[data-layer-id="12"]')).boundingBox();
+    await page.mouse.move(handleBounds.x + handleBounds.width / 2, handleBounds.y + handleBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetBounds.x + 30, targetBounds.y + 3, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent === 'Layer order updated in OBS.');
+    assert.equal(writes.filter(write => write.type === 'SetSceneItemIndex').length, 1, 'a drag makes one final OBS order write');
+    assert.equal(sources.at(-1).sceneItemId, 11, 'visual top maps to the highest OBS index');
+    assert.equal(await page.$eval('#ol-x', input => input.value), '150', 'reordering preserves staged geometry');
+    assert.equal(await page.$eval('#ol-pending-bar', bar => bar.hidden), false, 'reordering does not discard the staged draft');
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    await page.setViewport({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'mobile has no horizontal page overflow');
+    await page.click('[data-left-tab="states"]');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'compact states also fit mobile');
+    assert.deepEqual(errors, []);
 });
