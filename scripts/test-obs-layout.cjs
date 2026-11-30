@@ -398,6 +398,10 @@ test('real Layout Studio captures cropped instances and previews states without 
         name: 'Large', sceneName: 'Main', sceneItemId: 11, sourceName: sources[0].sourceName,
         transform: { ...tx, positionX: 800, scaleX: -0.75, scaleY: 0.75 }, durationMs: 0, transitionType: 'cut'
     });
+    for (const [id, positionX] of [['scene-from', 100], ['scene-to', 800]]) service.saveLayout({
+        id, name: id, sceneName: 'Main', durationMs: 450, transitionType: 'move', pathType: 'custom',
+        items: [{ sceneItemId: 11, sourceName: sources[0].sourceName, visible: true, transform: { ...tx, positionX }, motion: { pathType: 'custom', waypoints: [{ x: 500, y: 450 }] } }]
+    });
     const writes = [];
     const obs = {
         getStatus: () => ({ connected: true }),
@@ -423,8 +427,10 @@ test('real Layout Studio captures cropped instances and previews states without 
     const route = createObsLayoutRoutes({ obsLayoutService: service, obsService: obs, isObsLayoutEnabled: () => true });
     const rootDir = path.resolve(__dirname, '..');
     const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
+    let helperChecks = 0;
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://fixture');
+        if (url.pathname === '/api/obs-layout/source-states/status' && url.searchParams.get('checkHelper') === '1') helperChecks++;
         if (await route(req, res, url, url.pathname)) return;
         if (url.pathname.startsWith('/api/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}'); return; }
         if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
@@ -438,6 +444,7 @@ test('real Layout Studio captures cropped instances and previews states without 
     });
     browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setRequestInterception(true);
@@ -468,7 +475,7 @@ test('real Layout Studio captures cropped instances and previews states without 
     await page.$eval('[data-coordinate="x"]', input => { input.value = '500'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.$eval('[data-coordinate="y"]', input => { input.value = '250'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.click('#ol-state-save');
-    await page.waitForFunction(() => !document.getElementById('ol-state-dialog').open);
+    await page.waitForFunction(() => document.getElementById('ol-state-save').textContent === 'Saved');
     const captured = service.getState().sourceStates.find(s => s.name === 'Cropped Corner');
     assert.equal(captured.transform.scaleX, -0.5);
     assert.equal(captured.transform.cropLeft, 420);
@@ -488,13 +495,86 @@ test('real Layout Studio captures cropped instances and previews states without 
     assert.equal(layout.items[0].transform.scaleX, -0.5);
     assert.equal(layout.items[0].transform.alignment, 5);
     assert.equal(layout.items[0].transform.cropLeft, 420);
+    await page.click('[data-preview-layout="scene-to"]');
+    await page.select('#ol-motion-from-select', 'scene-from');
+    await page.$eval('#ol-motion-scrub', input => { input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.notEqual(await page.$('.ol-path-svg[data-motion-owner="layout"]'), null, 'scene layouts use the same path renderer');
+    await page.evaluate(() => { window.__scenePreviewBox = document.querySelector('.ol-item-box[data-id="11"]'); });
+    await page.$eval('#ol-motion-scrub', input => { input.value = '75'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await page.evaluate(() => window.__scenePreviewBox === document.querySelector('.ol-item-box[data-id="11"]')), true, 'scene scrubbing updates geometry without remounting all source boxes');
+    assert.equal(await page.evaluate(() => {
+        const button = document.getElementById('ol-btn-play-preview');
+        button.click();
+        const playing = button.textContent === 'Pause';
+        button.click();
+        return playing && button.textContent === 'Play';
+    }), true, 'the shared scene playback controller supports immediate, explicit pause');
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    assert.equal(writes.length, 0, 'shared scene preview remains off air');
+    await page.click('#ol-btn-exit-path');
 
     await page.click('[data-left-tab="states"]');
     await page.click('#ol-live-sync');
     const row = `#ol-state-list [data-state-row="${sourceState.id}"]`;
     await page.click(`${row} [data-state-action="preview"]`);
-    await page.waitForSelector('#ol-state-stop:not([hidden])');
+    await page.waitForSelector('#ol-state-motion-bar:not([hidden])');
+    await page.select('#ol-state-from', captured.id);
+    await page.click('#ol-state-swap');
+    assert.equal(await page.$eval('#ol-state-to', input => input.value), captured.id, 'Swap makes the previous From state editable');
+    assert.equal(await page.$eval('#ol-state-from', input => input.value), sourceState.id);
+    await page.click('#ol-state-swap');
+    assert.equal(await page.$eval('#ol-state-to', input => input.value), sourceState.id, 'Swap can restore the original incoming motion');
+    await page.select('#ol-state-transitionType', 'move');
+    await page.$eval('#ol-state-durationMs', input => { input.value = '450'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.select('#ol-state-pathType', 'custom');
+    await page.click('#ol-state-waypoint-add');
+    await page.waitForSelector('[data-motion-owner="state"][data-cp-index="0"]');
+    await page.evaluate(() => { window.__statePreviewBox = document.querySelector('.ol-item-box[data-id="11"]'); });
+    const waypoint = await (await page.$('[data-motion-owner="state"][data-cp-index="0"]')).boundingBox();
+    await page.mouse.move(waypoint.x + waypoint.width / 2, waypoint.y + waypoint.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(waypoint.x + waypoint.width / 2 + 25, waypoint.y + waypoint.height / 2 + 35, { steps: 6 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => window.__statePreviewBox === document.querySelector('.ol-item-box[data-id="11"]')), true, 'dragging a bend updates only the shared path layer, not the canvas DOM');
+    await page.$eval('#ol-state-scrub', input => { input.value = '50'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await page.evaluate(() => {
+        const canvas = document.getElementById('ol-canvas');
+        const scale = canvas.getBoundingClientRect().width / 1920;
+        const box = canvas.querySelector('[data-id="11"]');
+        const curve = canvas.querySelector('.ol-path-svg[data-motion-owner="state"] .ol-curve-hit');
+        const point = curve.points.getItem(20);
+        return Math.abs((parseFloat(box.style.left) + parseFloat(box.style.width) / 2) / scale - point.x) < 1;
+    }), true, 'scrubbed motion follows the displayed curve, including anchor-to-center projection');
+    assert.equal(await page.evaluate(() => {
+        const button = document.getElementById('ol-state-play');
+        button.click();
+        const playing = button.textContent === 'Pause';
+        button.click();
+        return playing && button.textContent === 'Play';
+    }), true, 'state playback uses the same explicit pause behavior');
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    await page.select('#ol-state-transitionType', 'fade');
+    assert.equal(await page.$eval('#ol-state-fade-warning', node => node.hidden), false, 'missing helper is explained before live Fade');
+    await page.click('#ol-state-helper-check');
+    await page.waitForFunction(() => !document.getElementById('ol-state-helper-check').disabled);
+    assert.equal(helperChecks, 1, 'Check helper requests a fresh acknowledged capability check');
+    assert.equal(await page.$eval('#ol-state-fade-reason', node => node.textContent.startsWith('Checking')), false, 'manual checks finish with a confirmed result, not a stale pending status');
+    await page.$eval('#ol-state-scrub', input => { input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    const fadeOut = await page.$eval('.ol-item-box[data-id="11"]', node => ({ left: node.style.left, opacity: Number(node.style.opacity) }));
+    await page.$eval('#ol-state-scrub', input => { input.value = '75'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    const fadeIn = await page.$eval('.ol-item-box[data-id="11"]', node => ({ left: node.style.left, opacity: Number(node.style.opacity) }));
+    assert.equal(fadeOut.opacity, 0.5);
+    assert.equal(fadeIn.opacity, 0.5);
+    assert.notEqual(fadeOut.left, fadeIn.left, 'Fade swaps the pose only while fully hidden');
     assert.equal(writes.length, 0, 'preview must remain local even with Live Sync enabled');
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.click('[data-left-tab="layers"]');
+    assert.equal(await page.$eval('[data-left-tab="states"]', node => node.getAttribute('aria-selected')), 'true', 'unsaved motion cannot be silently discarded by switching views');
+    page.once('dialog', dialog => dialog.accept());
+    await page.click('#ol-state-cancel');
+    await page.click(`${row} [data-state-action="preview"]`);
+    assert.deepEqual(errors, [], 'editor interaction has no browser errors');
+    await page.waitForFunction(selector => !document.querySelector(selector)?.disabled, {}, `${row} [data-state-action="apply"]`);
     await page.click(`${row} [data-state-action="apply"]`);
     await page.waitForSelector('#ol-confirm-modal:not([hidden])');
     assert.equal(writes.length, 0, 'apply still requires explicit confirmation');
@@ -502,6 +582,7 @@ test('real Layout Studio captures cropped instances and previews states without 
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Large"'));
     assert.equal(sources[0].sceneItemTransform.positionX, 800);
     assert.equal(sources[1].sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
+    await page.click('#ol-state-cancel');
     await page.click('#ol-live-sync');
     await page.$eval('#ol-x', input => { input.value = '150'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForSelector('#ol-pending-bar:not([hidden])');
@@ -524,5 +605,8 @@ test('real Layout Studio captures cropped instances and previews states without 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'mobile has no horizontal page overflow');
     await page.click('[data-left-tab="states"]');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'compact states also fit mobile');
+    await page.click(`${row} [data-state-action="preview"]`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'the inline motion editor and timeline fit mobile');
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
     assert.deepEqual(errors, []);
 });

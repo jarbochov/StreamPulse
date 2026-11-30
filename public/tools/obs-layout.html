@@ -94,6 +94,7 @@
                     <div class="ol-layer-list" id="ol-layer-list"></div>
                 </div>
                 <div id="ol-left-states" data-left-pane="states" class="ol-states-pane" hidden>
+                    <div id="ol-state-browser" class="ol-states-pane">
                     <div class="ol-state-toolbar">
                         <select id="ol-state-scope" class="input" aria-label="Source state scope"><option value="selected">Selected source</option><option value="all">All sources</option></select>
                         <button type="button" id="ol-state-capture" class="btn btn-primary btn-sm" disabled>Save state</button>
@@ -108,8 +109,9 @@
                         <label id="ol-state-search-wrap" class="ol-field" hidden>Find states<input type="search" class="input" id="ol-state-search" placeholder="Name, source or scene"></label>
                         <div id="ol-state-library-list" class="ol-state-list"></div>
                     </div>
-                    <div class="ol-state-preview-bar"><span class="ol-state-help" id="ol-state-preview-note" hidden>Local preview only</span><button type="button" id="ol-state-stop" class="btn btn-secondary btn-sm" hidden>Stop</button></div>
-                    <details class="ol-state-about"><summary>About source states</summary><p class="ol-state-help">Save this item's staged transform, native crop and visibility. Preview never changes OBS, even with Live Sync. Apply asks for confirmation. Drag grips to set cycle order. Use All sources to repair missing bindings. Source-level Aspect and Fade filters are shared and are not captured.</p></details>
+                    <details class="ol-state-about"><summary>About source states</summary><p class="ol-state-help">Save this item's staged transform, native crop and visibility. Motion opens visual From/To paths, draggable handles, playback and scrubbing. Preview and saving never change OBS, even with Live Sync. Apply asks for confirmation. Drag grips to set cycle order; All sources includes binding repair. Item-local Fade requires the current OBS Lua helper; shared source filters are not captured.</p></details>
+                    </div>
+                    <div id="ol-state-editor-host"></div>
                 </div>
                 <div id="ol-left-layouts" data-left-pane="layouts" hidden style="display:flex;flex-direction:column;gap:8px;min-height:0;">
                     <div style="display:flex;gap:5px;">
@@ -150,6 +152,16 @@
                         <input type="range" id="ol-motion-scrub" min="0" max="100" step="0.5" value="0" aria-label="Scrub motion transition preview">
                         <span class="ol-pill" id="ol-motion-scrub-time" style="min-width:78px;text-align:center;">0 / 450ms</span>
                     </div>
+                </div>
+                <div id="ol-state-motion-bar" class="ol-motion-bar" hidden>
+                    <div class="ol-toolbar-group"><strong>Source state preview</strong><span id="ol-state-motion-label"></span><span class="ol-pill beta">Local only</span></div>
+                    <div class="ol-motion-scrub-row">
+                        <button type="button" class="btn btn-primary btn-sm" id="ol-state-play">Play</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="ol-state-restart">Restart</button>
+                        <input type="range" id="ol-state-scrub" min="0" max="100" step="0.1" value="0" aria-label="Scrub source-state transition preview">
+                        <span class="ol-pill" id="ol-state-time">0 / 450ms</span>
+                    </div>
+                    <span class="ol-state-help" id="ol-state-path-hint">Drag the curve to bend it. Apply always starts from live OBS, not the preview's From state.</span>
                 </div>
                 <div class="ol-stage-wrap" id="ol-stage-wrap" tabindex="0">
                     <div class="ol-canvas" id="ol-canvas"></div>
@@ -584,29 +596,38 @@
     </div>
 </div>
 
-<dialog id="ol-state-dialog" class="ol-state-dialog" aria-labelledby="ol-state-dialog-title" aria-describedby="ol-state-dialog-description">
+<section id="ol-state-dialog" class="ol-state-editor" aria-labelledby="ol-state-dialog-title" hidden>
     <form id="ol-state-form" class="ol-state-form">
-        <h2 id="ol-state-dialog-title">Capture Source State</h2>
-        <p id="ol-state-dialog-description" class="ol-state-help">Save the staged native item properties without applying anything to OBS. Shared Aspect / Fade filters are not captured.</p>
+        <div class="ol-micro-head"><h2 id="ol-state-dialog-title">New source state</h2><button type="button" id="ol-state-cancel" class="btn btn-secondary btn-sm">Back</button></div>
         <p id="ol-state-dialog-target" class="ol-state-target"></p>
+        <div class="ol-grid2">
+            <label class="ol-field" for="ol-state-from">From (preview)<select id="ol-state-from" class="input"><option value="">Current stage</option></select></label>
+            <label class="ol-field" for="ol-state-to">To (saved state)<select id="ol-state-to" class="input"></select></label>
+        </div>
+        <button type="button" id="ol-state-swap" class="btn btn-secondary btn-sm">Swap From / To</button>
+        <details id="ol-state-details" class="ol-state-about">
+        <summary>State details &amp; captured properties</summary>
         <label class="ol-field" for="ol-state-name">Name<input id="ol-state-name" class="input" maxlength="80" required autocomplete="off"></label>
         <fieldset class="ol-state-masks"><legend>Properties to apply</legend>
             <label><input type="checkbox" id="ol-state-mask-transform" checked> Transform</label>
             <label><input type="checkbox" id="ol-state-mask-crop" checked> Native crop</label>
             <label><input type="checkbox" id="ol-state-mask-visible" checked> Visibility</label>
         </fieldset>
+        </details>
         <div class="ol-grid2">
-            <label class="ol-field" for="ol-state-transitionType">Transition<select id="ol-state-transitionType" class="input"><option value="move">Move</option><option value="cut">Cut</option></select></label>
+            <label class="ol-field" for="ol-state-transitionType">Transition<select id="ol-state-transitionType" class="input"><option value="move">Move</option><option value="fade">Fade</option><option value="cut">Cut</option></select></label>
             <label class="ol-field" for="ol-state-durationMs">Duration (ms)<input id="ol-state-durationMs" class="input" type="number" min="0" max="3000" step="1" value="450" required></label>
             <label class="ol-field" for="ol-state-easing">Easing<select id="ol-state-easing" class="input"><option value="ease-in-out">Ease In-Out</option><option value="ease-out">Ease Out</option><option value="ease-in">Ease In</option><option value="linear">Linear</option><option value="overshoot">Overshoot</option></select></label>
             <label class="ol-field" for="ol-state-pathType">Path<select id="ol-state-pathType" class="input"><option value="direct">Direct</option><option value="arc-up">Arc Up</option><option value="arc-down">Arc Down</option><option value="s-curve">S-Curve</option><option value="elbow-hv">Horizontal then Vertical</option><option value="elbow-vh">Vertical then Horizontal</option><option value="custom">Custom waypoints</option></select></label>
             <label class="ol-field" id="ol-state-curve-wrap" for="ol-state-pathCurve">Path curvature<input id="ol-state-pathCurve" class="input" type="number" min="-1" max="1" step="0.01" value="0.28" required></label>
         </div>
-        <div id="ol-state-waypoints-wrap" hidden><div class="ol-micro-head"><span>Path points <span id="ol-state-waypoint-count"></span></span><button type="button" id="ol-state-waypoint-add" class="btn btn-secondary btn-sm">Add point</button></div><p class="ol-state-help">OBS anchor coordinates, in scene pixels. Drag grips to reorder; up to six points.</p><div id="ol-state-waypoints" class="ol-state-waypoints"></div></div>
+        <div id="ol-state-waypoints-wrap" hidden><div class="ol-micro-head"><span>Path points <span id="ol-state-waypoint-count"></span></span><button type="button" id="ol-state-waypoint-add" class="btn btn-secondary btn-sm">Add point</button></div><details class="ol-state-about"><summary>Advanced coordinates</summary><p class="ol-state-help">OBS anchor coordinates, in scene pixels. Drag grips to reorder; up to six points. You can also drag the curve and numbered handles on stage.</p><div id="ol-state-waypoints" class="ol-state-waypoints"></div></details></div>
+        <p class="ol-state-help" id="ol-state-fade-note" hidden>Fade out, change pose while hidden, then fade in. Other occurrences of this source are unaffected.</p>
+        <div class="ol-state-capability-warning" id="ol-state-fade-warning" hidden><strong>OBS helper required for live Fade</strong><p id="ol-state-fade-reason" class="ol-state-help"></p><p class="ol-state-help"><a href="/api/obs-layout/lua?download=1">Download the current Lua script</a>, then reload <code>streampulse-aspect.lua</code> in OBS → Tools → Scripts. Local previews and saving still work.</p><button type="button" class="btn btn-secondary btn-sm" id="ol-state-helper-check">Check helper</button></div>
         <p id="ol-state-form-error" class="ol-state-error" role="alert"></p>
-        <div class="ol-state-dialog-actions"><button type="button" id="ol-state-cancel" class="btn btn-secondary">Cancel</button><button type="submit" id="ol-state-save" class="btn btn-primary">Save State</button></div>
+        <div class="ol-state-dialog-actions"><button type="submit" id="ol-state-save" class="btn btn-primary btn-sm">Save state</button><button type="button" id="ol-state-apply" class="btn btn-secondary btn-sm">Apply to OBS</button></div>
     </form>
-</dialog>
+</section>
 <script type="module" src="/js/obs-layout/obs-layout-studio.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@ const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const { evalEasing, evalPathPoint } = require('../../shared/obs-layout.cjs');
 const { performance } = require('node:perf_hooks');
 
-module.exports = function createLayoutMotion({ obsService }) {
+module.exports = function createLayoutMotion({ obsService, itemFade = null, beforeItemMotion = null }) {
     const owners = new Map();
     const sourceOwners = new Map();
     const call = (type, data) => obsService.callRequest(type, data);
@@ -73,6 +73,8 @@ module.exports = function createLayoutMotion({ obsService }) {
         try {
             await previousDone;
             if (!current()) return { cancelled: true };
+            if (beforeItemMotion) await beforeItemMotion(entry);
+            if (!current()) return { cancelled: true };
             const live = await call('GetSceneItemTransform', itemData);
             if (!current()) return { cancelled: true };
             if (!live?.sceneItemTransform) throw new Error('OBS did not return a scene item transform');
@@ -83,6 +85,13 @@ module.exports = function createLayoutMotion({ obsService }) {
             const fromVisible = typeof visible?.sceneItemEnabled === 'boolean' ? visible.sceneItemEnabled : entry.fromVisible !== false;
             const targetVisible = entry.targetVisible;
             const transition = entry.motion?.transitionType || options.transitionType || 'move';
+            if (options.itemLocal && transition === 'fade') {
+                if (!itemFade) throw new Error('Item Fade requires the current StreamPulse OBS Lua helper. Download and reload streampulse-aspect.lua in OBS Tools → Scripts.');
+                return await itemFade(entry, options, current);
+            }
+            if (options.itemLocal && !['move', 'cut'].includes(transition)) {
+                throw new Error(`Unsupported independent source-state transition: ${transition}`);
+            }
             const duration = transition === 'cut' ? 0 : Math.max(0, Math.min(3000, Number(options.durationMs) || 0));
             const entering = targetVisible === true && !fromVisible;
             const exiting = targetVisible === false && fromVisible;

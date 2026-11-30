@@ -47,20 +47,35 @@
 .ol-state-menu > div { display: flex; flex-direction: column; gap: 3px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 5px; }
 .ol-state-menu button { text-align: left; padding: 6px; background: none; border: none; border-radius: 4px; color: var(--text-main); cursor: pointer; font: inherit; font-size: 11px; }
 .ol-state-menu button:hover { background: var(--bg-card); }
-.ol-state-dialog { color: var(--text-main); background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; padding: 20px; box-sizing: border-box; }
-.ol-state-dialog [hidden] { display: none !important; }
+.ol-state-editor { min-width: 0; color: var(--text-main); }
+.ol-state-editor [hidden], .ol-source-inspector[hidden] { display: none !important; }
+.ol-source-inspector { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ol-inspector-sticky.is-state-editor { max-height: max(360px, calc(100dvh - 280px)); overflow: auto; }
+.ol-state-editor .ol-field { font-size: 11px; }
+.ol-state-editor .ol-state-form h2 { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; letter-spacing: 0; text-transform: none; }
+.ol-state-editor .ol-state-about > label, .ol-state-editor .ol-state-about fieldset { margin-top: 8px; }
+.ol-state-editor .ol-state-form { gap: 10px; }
+.ol-state-editor .ol-state-masks { gap: 8px; font-size: 11px; }
+.ol-state-capability-warning { border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--border)); background: color-mix(in srgb, #f59e0b 8%, var(--bg-inset)); border-radius: 7px; padding: 8px; font-size: 11px; line-height: 1.5; }
+.ol-state-capability-warning p { margin-top: 5px; }
+.ol-state-capability-warning a { color: var(--accent); }
+.ol-cp-handle { padding: 0; touch-action: none; }
+.ol-cp-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#ol-state-scrub { flex: 1; min-width: 60px; accent-color: var(--accent); }
+#ol-state-motion-bar { border-color: rgba(245,158,11,0.35); }
+#ol-state-motion-bar strong { color: #fbbf24; }
 .ol-state-waypoints { display: grid; gap: 6px; margin-top: 8px; }
 .ol-state-waypoint { display: grid; grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
-.ol-state-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
 .ol-state-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .ol-state-form h2 { font-size: 17px; margin: 0; }
 .ol-state-masks { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; }
 .ol-state-masks legend { color: var(--text-muted); font-size: 11px; }
 .ol-state-form .input { min-width: 0; width: 100%; box-sizing: border-box; }
-.ol-state-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.ol-state-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -1px; background: var(--bg-card); padding-top: 8px; }
 .ol-state-error { color: #f87171; font-size: 12px; margin: 0; }
 .ol-state-grip:focus-visible, .ol-state-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 420px) { .ol-state-form .ol-grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .ol-inspector-sticky.is-state-editor { max-height: none; overflow: visible; } }
 
 .ol-wrap [hidden],
 .ol-modal-backdrop[hidden] {

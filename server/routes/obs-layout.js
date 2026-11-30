@@ -20,7 +20,9 @@ module.exports = function createObsLayoutRoutes({
     isObsLayoutEnabled = () => false,
     isLoopbackRequest = () => true
 } = {}) {
-    const motionEngine = createLayoutMotion({ obsService });
+    const motionEngine = createLayoutMotion({
+        obsService, itemFade: obsLayoutService.animateItemFade, beforeItemMotion: obsLayoutService.beforeItemMotion
+    });
     const sourceStateRoutes = createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady });
     const lastAppliedLayoutByScene = new Map();
 

@@ -21,7 +21,7 @@ function normalizeSourceState(raw) {
         transform: writableTransform(raw.transform),
         visible: raw.visible !== false,
         durationMs: Math.max(0, Math.min(3000, Number(raw.durationMs ?? 450) || 0)),
-        transitionType: raw.transitionType === 'cut' ? 'cut' : 'move',
+        transitionType: ['cut', 'fade'].includes(raw.transitionType) ? raw.transitionType : 'move',
         easing: EASINGS.includes(raw.easing) ? raw.easing : 'ease-in-out',
         pathType: PATH_TYPES.includes(raw.pathType) ? raw.pathType : 'direct',
         pathCurve: Math.max(-1, Math.min(1, Number(raw.pathCurve ?? 0.28) || 0)),

@@ -1111,7 +1111,7 @@ dummyObsLayoutState.sourceStates = [
     { id: 'camera-focus', name: 'Focus', sceneName: 'Main Show', containerName: 'Main Show', sceneItemId: 2,
         sourceName: 'Facecam', applyMask: { transform: true, crop: false, visible: true },
         transform: { ...dummyObsLayoutScene.items[1].transform, positionX: 120, positionY: 100, scaleX: 0.75, scaleY: 0.75 },
-        visible: true, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'arc-up' }
+        visible: true, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'custom', pathCurve: 0.28, waypoints: [{ x: 850, y: 420 }] }
 ];
 
 const dummyMpBingoPack = mpBingoShared.defaultPack('default-race');
@@ -2137,6 +2137,9 @@ async function run() {
                 await p.waitForSelector('[data-layer-id="2"]');
                 await p.click('[data-layer-id="2"]');
                 await p.click('[data-left-tab="states"]');
+                await p.click('[data-state-row="camera-focus"] [data-state-action="preview"]');
+                await p.select('#ol-state-from', 'camera-corner');
+                await p.$eval('#ol-state-scrub', input => { input.value = '35'; input.dispatchEvent(new Event('input', { bubbles: true })); });
             }
         },
         {

@@ -25,7 +25,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
         if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
         return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false };
     }
-    async function status() {
+    async function status({ checkHelper = false } = {}) {
         const states = allStates();
         const groups = new Map();
         const targetKeys = new Set(states.map(targetKey));
@@ -56,7 +56,10 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
             }
             items.push(result);
         }
-        return { states, items, obsConnected: isObsReady(), enabled: true };
+        const itemFade = isObsReady() && obsLayoutService.getItemFadeCapability
+            ? await obsLayoutService.getItemFadeCapability({ checkHelper })
+            : { available: false, reason: 'Connect OBS WebSocket and reload the current streampulse-aspect.lua helper in OBS Tools → Scripts.' };
+        return { states, items, obsConnected: isObsReady(), enabled: true, capabilities: { itemFade } };
     }
 
     async function apply(state) {
@@ -68,7 +71,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
             if (token.cancelled) return { ok: true, cancelled: true };
             if (item.sceneItemLocked) throw new Error('Item is locked in OBS. Unlock it before applying a state.');
             const result = await motionEngine.animate([{
-                ...state, token, to: statePatch(state),
+                ...state, token, to: statePatch(state), sourceUuid: item.sourceUuid,
                 targetVisible: state.applyMask.visible ? state.visible : undefined,
                 fromVisible: item.sceneItemEnabled !== false,
                 motion: { pathType: state.pathType, pathCurve: state.pathCurve, waypoints: state.waypoints }
@@ -92,7 +95,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
         const body = ['POST', 'PATCH'].includes(req.method) ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
         const arg = key => url.searchParams.get(key) ?? body[key];
         if (pathname === `${base}/status` && req.method === 'GET') {
-            sendJson(res, await status());
+            sendJson(res, await status({ checkHelper: url.searchParams.get('checkHelper') === '1' }));
         } else if (pathname === base && req.method === 'GET') {
             sendJson(res, { states: allStates() });
         } else if (pathname === base && req.method === 'POST') {

@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState } = require('./obs-source-states');
+const createItemFadeBridge = require('./obs-layout-fades');
+const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const {
     ASPECT_PRESETS,
@@ -30,6 +32,7 @@ function writeAtomic(filePath, content) {
  */
 function buildObsAspectLuaScript({ manifestPath }) {
     const escapedPath = String(manifestPath || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const fadeLua = buildItemFadeLua({ responsePath: manifestPath ? path.join(path.dirname(manifestPath), 'item-fade-response.json') : '' });
     return `-- ============================================================================
 -- StreamPulse OBS Aspect & Frame Filter (macOS Metal / OpenGL / D3D11)
 -- ============================================================================
@@ -45,6 +48,7 @@ local manifest_rev = 0
 local transition_rev = 0
 local source_rules = {}
 local poll_accum = 0.0
+${fadeLua}
 
 local EFFECT_SOURCE = [[
 uniform float4x4 ViewProj;
@@ -101,9 +105,10 @@ local function extract_string(block, key, fallback)
     return v or fallback
 end
 
-local function reload_manifest(force)
+local function reload_manifest(force, apply_fades)
     local raw = read_file_text(MANIFEST_PATH)
     if not raw or raw == "" then return end
+    if apply_fades then fade_manifest(raw) end
     local rev = extract_number(raw, "revision", 0)
     if not force and rev == manifest_rev and rev > 0 then return end
     manifest_rev = rev
@@ -363,12 +368,19 @@ function script_description()
     return "StreamPulse OBS Aspect & Frame Filter — smoothly morph aspect ratios, pan, and zoom on any OBS source."
 end
 
+local function poll_manifest()
+    pcall(reload_manifest, false, true)
+end
+
 function script_load(settings)
     obs.obs_register_source(filter_def)
-    pcall(reload_manifest, true)
-    obs.timer_add(function()
-        pcall(reload_manifest, false)
-    end, 350)
+    pcall(reload_manifest, true, true)
+    obs.timer_add(poll_manifest, 350)
+end
+
+function script_unload()
+    obs.timer_remove(poll_manifest)
+    fade_unload()
 end
 `;
 }
@@ -389,8 +401,20 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
     const assetsDir = dataDir ? path.join(dataDir, 'obs-layout') : null;
     const manifestPath = assetsDir ? path.join(assetsDir, 'manifest.json') : null;
     const luaScriptPath = assetsDir ? path.join(assetsDir, 'streampulse-aspect.lua') : null;
+    const fadeJournalPath = assetsDir ? path.join(assetsDir, 'item-fade-journal.json') : null;
 
     let state = defaultState();
+    let previousManifest = null;
+    try {
+        if (fadeJournalPath && fs.statSync(fadeJournalPath).size <= 128 * 1024) {
+            previousManifest = { itemFadeRecovery: JSON.parse(fs.readFileSync(fadeJournalPath, 'utf8')).pending };
+        }
+    } catch { /* No previous helper commands to recover. */ }
+    const itemFade = createItemFadeBridge({
+        responsePath: assetsDir ? path.join(assetsDir, 'item-fade-response.json') : null,
+        previous: previousManifest,
+        publish: syncManifest
+    });
 
     function normalizeItemTransition(raw) {
         if (!raw || typeof raw !== 'object') return null;
@@ -493,6 +517,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
 
     function syncManifest() {
         if (!manifestPath) return null;
+        const journal = itemFade.journal();
+        if (journal.pending.length) writeAtomic(fadeJournalPath, JSON.stringify(journal));
+        else if (fs.existsSync(fadeJournalPath)) fs.unlinkSync(fadeJournalPath);
         const manifestSources = {};
         for (const [name, cfg] of Object.entries(state.sources || {})) {
             manifestSources[name] = {
@@ -509,6 +536,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             transitionRevision: Number(state.transitionRevision) || 1,
             updatedAt: new Date().toISOString(),
             sources: manifestSources,
+            itemFade: itemFade.snapshot(),
+            itemFadeRecovery: itemFade.recoverySnapshot(),
             itemTransitions: state.itemTransitions || {}
         };
         writeAtomic(manifestPath, JSON.stringify(manifest, null, 2));
@@ -561,6 +590,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         RESIZE_MODES,
         ANCHORS,
         getState: getPublicState,
+        getItemFadeCapability: ({ checkHelper = false } = {}) => checkHelper
+            ? itemFade.capability(true)
+            : itemFade.status({ configured: state.sourceStates.some(item => item.transitionType === 'fade') }),
+        animateItemFade: (entry, options, current) => itemFade.animate(entry, options, current),
+        beforeItemMotion: entry => itemFade.beforeMotion(entry),
+        dispose: () => itemFade.dispose(),
         saveSourceState(input, id = '') {
             const previous = id ? state.sourceStates.find(s => s.id === id) : null;
             if (id && !previous) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });

@@ -1,5 +1,6 @@
 import { createSourceStatesStudio } from './obs-layout-states.js';
 import { bindLayerReordering } from './obs-layout-layers.js';
+import { createMotionPlayback, renderMotionPaths } from './obs-layout-motion-view.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -33,6 +34,7 @@ let selectedAnchor = 'c';
 let backdropDataUrl = '';
 let dragState = null;
 let cpDragState = null;
+let cpRenderFrame = null;
 let liveSyncTimer = null;
 let backdropRefreshTimer = null;
 let stageObserver = null;
@@ -43,7 +45,8 @@ let motionFromLayoutId = "";
 let activeLayoutId = null;
 let customControlPoint = null;
 let itemMotionDrafts = {}; // sourceName -> { pathType, delayMs, waypoints: [{x,y}] }
-let previewAnimRaf = null;
+let motionPathView = null;
+let playbackPlan = null;
 let previewAnimPositions = null;
 let pendingDeleteLayoutId = null;
 let pendingConfirmAction = null;
@@ -116,6 +119,7 @@ function updatePendingBar() {
 }
 
 function markMotionDirty(dirty = true) {
+    stopPreviewPlayback();
     motionPathDirty = Boolean(dirty);
     const btn = $('ol-btn-save-path');
     if (btn) btn.textContent = motionPathDirty ? "Save Path *" : "Save Path";
@@ -626,23 +630,7 @@ function renderMotionPathOverlay(canvas) {
     if (!layout) return;
     const defaultPathType = $("ol-path-type")?.value || layout.pathType || "direct";
     const curve = (Number($("ol-path-curve")?.value) || 28) / 100;
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("class", "ol-path-svg");
-    svg.setAttribute("viewBox", `0 0 ${baseWidth} ${baseHeight}`);
-    const defs = document.createElementNS(svgNS, "defs");
-    defs.innerHTML = `
-        <marker id="ol-arrow-sel" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"></path>
-        </marker>
-        <marker id="ol-arrow-other" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="rgba(56, 189, 248, 0.85)"></path>
-        </marker>
-    `;
-    svg.appendChild(defs);
-
-    const handlesToRender = [];
-
+    const paths = [];
     for (const saved of (layout.items || [])) {
         const cur = items.find(i => i.sourceName === saved.sourceName);
         if (!cur || !saved.transform) continue;
@@ -656,120 +644,12 @@ function renderMotionPathOverlay(canvas) {
         const sizeDiff = Math.abs(targetRect.width - startRect.width) + Math.abs(targetRect.height - startRect.height);
         if (dist < 2 && sizeDiff < 2) continue;
 
-        const isSel = cur.sceneItemId === selectedItemId;
-
-        // Ghost Start Box (State A) when comparing two saved layouts
-        if (getFromLayout()) {
-            const ghostA = document.createElement("div");
-            ghostA.className = "ol-ghost-start-box";
-            ghostA.dataset.ghostId = String(cur.sceneItemId);
-            ghostA.title = `Start (A): ${cur.sourceName} — click to select`;
-            ghostA.style.left = `${startRect.left * canvasScale}px`;
-            ghostA.style.top = `${startRect.top * canvasScale}px`;
-            ghostA.style.width = `${Math.max(4, startRect.width * canvasScale)}px`;
-            ghostA.style.height = `${Math.max(4, startRect.height * canvasScale)}px`;
-            if (!isSel) ghostA.style.opacity = "0.4";
-            const gla = document.createElement("span");
-            gla.className = "ol-ghost-start-label";
-            gla.textContent = `A: ${cur.sourceName}`;
-            ghostA.appendChild(gla);
-            canvas.appendChild(ghostA);
-        }
-
-        // Ghost Destination Box (State B) — click to select this source
-        const ghost = document.createElement("div");
-        ghost.className = "ol-ghost-box";
-        ghost.dataset.ghostId = String(cur.sceneItemId);
-        ghost.title = `Click to select ${cur.sourceName} and edit its motion path`;
-        ghost.style.left = `${targetRect.left * canvasScale}px`;
-        ghost.style.top = `${targetRect.top * canvasScale}px`;
-        ghost.style.width = `${Math.max(4, targetRect.width * canvasScale)}px`;
-        ghost.style.height = `${Math.max(4, targetRect.height * canvasScale)}px`;
-        if (!isSel) ghost.style.opacity = "0.45";
-        const gl = document.createElement("span");
-        gl.className = "ol-ghost-label";
-        gl.textContent = `B: ${cur.sourceName}`;
-        ghost.appendChild(gl);
-        canvas.appendChild(ghost);
-
         const draft = getOrInitItemMotion(cur.sourceName, layout);
-        const effPathType = draft.pathType || defaultPathType;
-
-        const samples = effPathType === "elbow-hv" || effPathType === "elbow-vh" ? 40 : 28;
-        const pts = [];
-        for (let s = 0; s <= samples; s++) {
-            const pt = evalLocalPathPoint(x0, y0, x1, y1, s / samples, {
-                pathType: effPathType,
-                pathCurve: curve,
-                waypoints: draft.waypoints
-            });
-            pts.push(`${pt.x.toFixed(1)},${pt.y.toFixed(1)}`);
-        }
-
-        // Invisible wide direct-bend hit-stroke on EVERY curve (grab anywhere to bend!)
-        const hitEl = document.createElementNS(svgNS, "polyline");
-        hitEl.setAttribute("class", "ol-curve-hit");
-        hitEl.setAttribute("points", pts.join(" "));
-        hitEl.dataset.curveSource = cur.sourceName;
-        hitEl.dataset.curveItemId = String(cur.sceneItemId);
-        svg.appendChild(hitEl);
-
-        if (effPathType === "custom" && draft.waypoints.length) {
-            if (isSel) {
-                const polyPts = [{ x: x0, y: y0 }, ...draft.waypoints, { x: x1, y: y1 }]
-                    .map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-                const guide = document.createElementNS(svgNS, "polyline");
-                guide.setAttribute("points", polyPts);
-                guide.setAttribute("fill", "none");
-                guide.setAttribute("stroke", "rgba(245, 158, 11, 0.42)");
-                guide.setAttribute("stroke-width", "2.5");
-                guide.setAttribute("stroke-dasharray", "6 6");
-                svg.appendChild(guide);
-            }
-            draft.waypoints.forEach((wp, idx) => {
-                handlesToRender.push({ sourceName: cur.sourceName, sceneItemId: cur.sceneItemId, wpIndex: idx, x: wp.x, y: wp.y, isSel });
-            });
-        }
-
-        const curveEl = document.createElementNS(svgNS, "polyline");
-        curveEl.setAttribute("points", pts.join(" "));
-        curveEl.setAttribute("fill", "none");
-        curveEl.setAttribute("stroke", isSel ? "#f59e0b" : "rgba(56, 189, 248, 0.6)");
-        curveEl.setAttribute("stroke-width", isSel ? "5" : "3");
-        curveEl.setAttribute("stroke-dasharray", isSel ? "14 8" : "8 8");
-        curveEl.setAttribute("marker-end", isSel ? "url(#ol-arrow-sel)" : "url(#ol-arrow-other)");
-        svg.appendChild(curveEl);
-
-        // Start dot (A) + Destination dot (B)
-        const startDot = document.createElementNS(svgNS, "circle");
-        startDot.setAttribute("cx", String(x0));
-        startDot.setAttribute("cy", String(y0));
-        startDot.setAttribute("r", isSel ? "7" : "5");
-        startDot.setAttribute("fill", "#38bdf8");
-        svg.appendChild(startDot);
-
-        const endDot = document.createElementNS(svgNS, "circle");
-        endDot.setAttribute("cx", String(x1));
-        endDot.setAttribute("cy", String(y1));
-        endDot.setAttribute("r", isSel ? "9" : "6");
-        endDot.setAttribute("fill", isSel ? "#f59e0b" : "#38bdf8");
-        svg.appendChild(endDot);
+        paths.push({ id: cur.sceneItemId, name: cur.sourceName, from: startRect, to: targetRect,
+            x0, y0, x1, y1, selected: cur.sceneItemId === selectedItemId, showStart: Boolean(getFromLayout()),
+            pathType: draft.pathType || defaultPathType, pathCurve: curve, waypoints: draft.waypoints });
     }
-
-    canvas.appendChild(svg);
-
-    for (const h of handlesToRender) {
-        const handle = document.createElement("div");
-        handle.className = `ol-cp-handle${h.isSel ? "" : " is-inactive"}`;
-        handle.textContent = h.isSel ? String(h.wpIndex + 1) : "";
-        handle.dataset.cpItemId = String(h.sceneItemId);
-        handle.title = `Drag Waypoint ${h.wpIndex + 1} for ${h.sourceName} (Double-click or right-click to remove)`;
-        handle.style.left = `${h.x * canvasScale}px`;
-        handle.style.top = `${h.y * canvasScale}px`;
-        handle.dataset.cpSource = h.sourceName;
-        handle.dataset.cpIndex = String(h.wpIndex);
-        canvas.appendChild(handle);
-    }
+    motionPathView = renderMotionPaths(canvas, { width: baseWidth, height: baseHeight, scale: canvasScale, paths, evaluatePath: evalLocalPathPoint });
 }
 
 function buildPreviewAnimPlan() {
@@ -807,7 +687,7 @@ function buildPreviewAnimPlan() {
 }
 
 function applyScrubPercent(pct) {
-    const plan = buildPreviewAnimPlan();
+    const plan = playbackPlan || buildPreviewAnimPlan();
     if (!plan) return;
     const clamped = Math.min(100, Math.max(0, Number(pct) || 0));
     const elapsed = (clamped / 100) * plan.maxEnd;
@@ -820,6 +700,7 @@ function applyScrubPercent(pct) {
         return;
     }
 
+    const hadPreview = Boolean(previewAnimPositions);
     previewAnimPositions = {};
     for (const a of plan.animItems) {
         const rawT = Math.min(1, Math.max(0, (elapsed - a.delayMs) / plan.dur));
@@ -862,49 +743,55 @@ function applyScrubPercent(pct) {
         }
         previewAnimPositions[a.id] = { left, top, width, height, opacity };
     }
-    renderCanvas();
+    if (hadPreview) {
+        for (const item of items) if (previewAnimPositions[item.sceneItemId]) updatePreviewItem(item, previewAnimPositions[item.sceneItemId]);
+    } else renderCanvas();
+}
+
+function updatePreviewItem(item, preview) {
+    const box = $('ol-canvas')?.querySelector(`[data-id="${Number(item.sceneItemId)}"]`);
+    if (!box) return;
+    box.style.left = `${preview.left * canvasScale}px`;
+    box.style.top = `${preview.top * canvasScale}px`;
+    box.style.width = `${Math.max(4, preview.width * canvasScale)}px`;
+    box.style.height = `${Math.max(4, preview.height * canvasScale)}px`;
+    box.style.opacity = String(preview.opacity ?? 1);
+    if (preview.rotation !== undefined) box.style.transform = `rotate(${preview.rotation}deg)`;
+    if (preview.visible !== undefined) box.classList.toggle('is-hidden', !preview.visible);
+    const boxes = computeScaledBorderBoxes(item, preview);
+    for (const [selector, rect] of [['.ol-border-outer-box', boxes.outer], ['.ol-border-content-box', boxes.content]]) {
+        const border = box.querySelector(selector);
+        if (!border || !rect) continue;
+        border.style.left = `${(rect.left - preview.left) * canvasScale}px`;
+        border.style.top = `${(rect.top - preview.top) * canvasScale}px`;
+        border.style.width = `${Math.max(4, rect.width * canvasScale)}px`;
+        border.style.height = `${Math.max(4, rect.height * canvasScale)}px`;
+    }
 }
 
 function stopPreviewPlayback() {
-    if (previewAnimRaf) {
-        cancelAnimationFrame(previewAnimRaf);
-        previewAnimRaf = null;
-    }
-    if ($("ol-btn-play-preview")) $("ol-btn-play-preview").textContent = "Play";
+    scenePlayback.pause();
 }
 
 function playOffAirPreview() {
-    if (previewAnimRaf) {
-        stopPreviewPlayback();
-        return;
-    }
-    const plan = buildPreviewAnimPlan();
-    if (!plan || !plan.animItems.length) return;
-    if ($("ol-btn-play-preview")) $("ol-btn-play-preview").textContent = "Pause";
-
-    const curPct = Number($("ol-motion-scrub")?.value) || 0;
-    const startOffsetMs = curPct >= 99 ? 0 : (curPct / 100) * plan.maxEnd;
-    const startTime = performance.now() - startOffsetMs;
-
-    const tick = now => {
-        const elapsed = now - startTime;
-        const pct = Math.min(100, (elapsed / Math.max(1, plan.maxEnd)) * 100);
-        applyScrubPercent(pct);
-        if (pct < 100) {
-            previewAnimRaf = requestAnimationFrame(tick);
-        } else {
-            stopPreviewPlayback();
-        }
-    };
-    previewAnimRaf = requestAnimationFrame(tick);
+    if (scenePlayback.playing) { stopPreviewPlayback(); return; }
+    scenePlayback.seek(Number($('ol-motion-scrub')?.value) || 0);
+    playbackPlan = buildPreviewAnimPlan();
+    if (playbackPlan?.animItems.length) scenePlayback.play();
 }
+
+const scenePlayback = createMotionPlayback({
+    duration: () => playbackPlan?.maxEnd || buildPreviewAnimPlan()?.maxEnd || 0,
+    draw: applyScrubPercent,
+    onPlaying: playing => { if (!playing) playbackPlan = null; if ($('ol-btn-play-preview')) $('ol-btn-play-preview').textContent = playing ? 'Pause' : 'Play'; }
+});
 
 function renderCanvas(snapGuides = []) {
     const canvas = $('ol-canvas');
     if (!canvas) return;
     canvas.innerHTML = '';
 
-    if (!sourceStatePreview && $('ol-show-backdrop').checked && backdropDataUrl) {
+    if (!sourceStatePreview && !previewAnimPositions && $('ol-show-backdrop').checked && backdropDataUrl) {
         const img = document.createElement('img');
         img.className = 'ol-backdrop-img';
         img.src = backdropDataUrl;
@@ -998,7 +885,9 @@ function renderCanvas(snapGuides = []) {
         canvas.appendChild(box);
     });
 
-    renderMotionPathOverlay(canvas);
+    motionPathView = null;
+    if (sourceStatesStudio?.editing) sourceStatesStudio.renderOverlay(canvas);
+    else renderMotionPathOverlay(canvas);
 
     for (const g of snapGuides) {
         const line = document.createElement('div');
@@ -1389,7 +1278,12 @@ async function restoreHistoryIndex(targetIdx) {
 }
 
 async function loadScene(sceneName, { preserveHistory = false, historyLabel = '' } = {}) {
+    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) {
+        $('ol-scene-select').value = currentScene;
+        return;
+    }
     if (!sceneName) return;
+    stopPreviewPlayback();
     sourceStatesStudio?.stopPreview();
     const sceneChanged = sceneName !== currentScene;
     currentScene = sceneName;
@@ -1484,6 +1378,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
 async function loadAll() {
     try {
         studioState = await api('/api/obs-layout');
+        sourceStatesStudio?.setActive(studioState.enabled === true && !document.querySelector('[data-ol-pane="stage"]').hidden);
         sourceStatesStudio?.setStates(studioState.sourceStates || []);
         $('ol-disabled-banner').hidden = studioState.enabled === true;
         $('ol-disconnected-banner').hidden = !studioState.enabled || studioState.obsConnected === true;
@@ -1517,6 +1412,7 @@ async function loadAll() {
 
 function switchLeftTab(tab) {
     const valid = ['layers', 'states', 'layouts', 'history'].includes(tab) ? tab : 'layers';
+    if (valid !== 'states' && sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
     try { localStorage.setItem(LEFT_TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-left-tab]').forEach(b => {
         const on = b.dataset.leftTab === valid;
@@ -1540,7 +1436,8 @@ function switchTopTab(tab) {
         pane.hidden = pane.dataset.olPane !== valid;
     });
     if (valid === 'stage') layoutCanvas();
-    sourceStatesStudio?.setActive(valid === 'stage');
+    else stopPreviewPlayback();
+    sourceStatesStudio?.setActive(valid === 'stage' && studioState?.enabled === true);
 }
 
 function switchInspectorTab(tab) {
@@ -1717,6 +1614,30 @@ function bindEvents() {
 
     // Unified Keyboard Shortcuts matching Custom Overlay Editor (editor-main.js)
     document.addEventListener('keydown', async e => {
+        if (sourceStatesStudio?.editing) {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('ol-state-form').requestSubmit(); }
+            if (e.key === 'Escape') { e.preventDefault(); sourceStatesStudio.closeEditor(); }
+            return;
+        }
+        const pointHandle = e.target.closest?.('[data-motion-owner="layout"][data-cp-index]');
+        if (pointHandle && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Delete', 'Backspace'].includes(e.key)) {
+            e.preventDefault();
+            const draft = itemMotionDrafts[pointHandle.dataset.cpSource];
+            const index = Number(pointHandle.dataset.cpIndex);
+            if (!draft?.waypoints[index]) return;
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                draft.waypoints.splice(index, 1);
+                if (!draft.waypoints.length) draft.pathType = 'direct';
+                renderCanvas();
+            } else {
+                const step = e.shiftKey ? 10 : 1;
+                draft.waypoints[index].x += e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+                draft.waypoints[index].y += e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+                motionPathView?.updatePath(Number(pointHandle.dataset.cpItemId), { waypoints: draft.waypoints });
+            }
+            markMotionDirty(true);
+            return;
+        }
         const mod = e.ctrlKey || e.metaKey;
         const key = String(e.key || '').toLowerCase();
         const typing = Boolean(e.target?.matches && e.target.matches('input:not([type="range"]):not([type="checkbox"]):not([type="color"]), textarea, select'));
@@ -1916,6 +1837,7 @@ function bindEvents() {
 
     // Canvas drag, resize & Per-Source Multi-Waypoint Custom Path dragging
     $('ol-canvas').addEventListener('pointerdown', e => {
+        stopPreviewPlayback();
         const cpEl = e.target.closest('[data-cp-source]');
         if (cpEl && e.button === 0) {
             e.preventDefault();
@@ -1932,6 +1854,7 @@ function bindEvents() {
             if (!wp) return;
             cpDragState = {
                 sourceName: sName,
+                sceneItemId: cpItemId,
                 wpIndex,
                 startX: e.clientX,
                 startY: e.clientY,
@@ -1967,6 +1890,7 @@ function bindEvents() {
             renderCanvas();
             cpDragState = {
                 sourceName: sName,
+                sceneItemId: itemId,
                 wpIndex,
                 startX: e.clientX,
                 startY: e.clientY,
@@ -2017,15 +1941,21 @@ function bindEvents() {
                 y: Math.round(Math.max(0, Math.min(baseHeight, cpDragState.orig.y + dy)))
             };
         }
-        renderCanvas();
+        if (cpRenderFrame === null) cpRenderFrame = requestAnimationFrame(() => {
+            cpRenderFrame = null;
+            if (cpDragState && motionPathView) motionPathView.updatePath(cpDragState.sceneItemId, { waypoints: draft?.waypoints || [] });
+        });
     }
 
     function onCpPointerUp() {
         window.removeEventListener('pointermove', onCpPointerMove);
+        if (cpRenderFrame !== null) cancelAnimationFrame(cpRenderFrame);
+        cpRenderFrame = null;
         if (cpDragState) {
             markMotionDirty(true);
             const wp = itemMotionDrafts[cpDragState.sourceName]?.waypoints?.[cpDragState.wpIndex];
             if (wp) showNotice(`Moved ${cpDragState.sourceName} waypoint ${cpDragState.wpIndex + 1} to (${wp.x}, ${wp.y}) — click Save Path to persist.`);
+            motionPathView?.updatePath(cpDragState.sceneItemId, { waypoints: itemMotionDrafts[cpDragState.sourceName]?.waypoints || [] });
         }
         cpDragState = null;
     }
@@ -2255,7 +2185,7 @@ function bindEvents() {
     $('ol-motion-from-select')?.addEventListener('change', () => {
         stopPreviewPlayback();
         motionFromLayoutId = $('ol-motion-from-select').value || "";
-        applyScrubPercent(0);
+        scenePlayback.seek(0);
         updateMotionModeUI();
         renderCanvas();
     });
@@ -2269,7 +2199,7 @@ function bindEvents() {
             previewLayoutId = prevFrom;
             motionFromLayoutId = prevTo;
             itemMotionDrafts = {};
-            applyScrubPercent(0);
+            scenePlayback.seek(0);
             renderLayoutsList();
             renderCanvas();
         } else {
@@ -2279,7 +2209,7 @@ function bindEvents() {
 
     $('ol-motion-scrub')?.addEventListener('input', () => {
         stopPreviewPlayback();
-        applyScrubPercent(Number($('ol-motion-scrub').value) || 0);
+        scenePlayback.seek(Number($('ol-motion-scrub').value) || 0);
     });
 
     $('ol-scene-curve-chips')?.addEventListener('click', e => {
@@ -2317,6 +2247,7 @@ function bindEvents() {
     });
 
     $('ol-motion-target-select')?.addEventListener('change', () => {
+        stopPreviewPlayback();
         previewLayoutId = $('ol-motion-target-select').value || null;
         itemMotionDrafts = {};
         const layout = getTargetLayout();
@@ -2395,6 +2326,7 @@ function bindEvents() {
     });
 
     $('ol-btn-reset-wp')?.addEventListener('click', () => {
+        stopPreviewPlayback();
         const layout = getTargetLayout();
         const sel = getSelectedItem();
         if (!layout || !sel) return;
@@ -2449,7 +2381,6 @@ function bindEvents() {
         motionFromLayoutId = "";
         previewAnimPositions = null;
         itemMotionDrafts = {};
-        if (previewAnimRaf) { cancelAnimationFrame(previewAnimRaf); previewAnimRaf = null; previewAnimPositions = null; }
         renderLayoutsList();
         renderCanvas();
     });
@@ -2463,6 +2394,9 @@ function bindEvents() {
         if ($('ol-curve-wrap')) $('ol-curve-wrap').hidden = pt === 'direct' || pt === 'custom';
         if (previewLayoutId) renderCanvas();
     });
+    for (const id of ['ol-trans-dur', 'ol-trans-type', 'ol-easing', 'ol-path-type', 'ol-path-curve']) {
+        $(id)?.addEventListener('input', stopPreviewPlayback);
+    }
 
     async function saveCurrentLayoutSnapshot(name, existingId = null) {
         if (!name || !currentScene) return;
@@ -2551,6 +2485,7 @@ function bindEvents() {
         const prevBtn = e.target.closest('[data-preview-layout]');
         if (prevBtn) {
             sourceStatesStudio?.stopPreview();
+            stopPreviewPlayback();
             const id = prevBtn.dataset.previewLayout;
             previewLayoutId = previewLayoutId === id ? null : id;
             if (previewLayoutId) switchInspectorTab('motion');
@@ -2681,12 +2616,18 @@ function bindEvents() {
     if (typeof ResizeObserver === 'function' && $('ol-stage-wrap')) {
         stageObserver = new ResizeObserver(() => layoutCanvas());
         stageObserver.observe($('ol-stage-wrap'));
-        window.addEventListener('beforeunload', () => {
+        window.addEventListener('pagehide', event => {
             stageObserver?.disconnect();
             if (backdropRefreshTimer) clearTimeout(backdropRefreshTimer);
             if (liveSyncTimer) clearTimeout(liveSyncTimer);
-            if (previewAnimRaf) cancelAnimationFrame(previewAnimRaf);
-        }, { once: true });
+            if (cpRenderFrame !== null) cancelAnimationFrame(cpRenderFrame);
+            cpRenderFrame = null; cpDragState = null;
+            window.removeEventListener('pointermove', onCpPointerMove);
+            window.removeEventListener('pointerup', onCpPointerUp);
+            scenePlayback.pause();
+            if (!event.persisted) scenePlayback.dispose();
+        });
+        window.addEventListener('pageshow', event => { if (event.persisted) { stageObserver?.observe($('ol-stage-wrap')); layoutCanvas(); } });
     }
 }
 
@@ -2705,14 +2646,22 @@ sourceStatesStudio = createSourceStatesStudio({
     notice: showNotice,
     confirm: options => openConfirmModal({ ...options, forceConfirm: true }),
     getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
+    getCanvas: () => ({ element: $('ol-canvas'), width: baseWidth, height: baseHeight, scale: canvasScale }),
+    refreshCanvas: renderCanvas,
+    onEditorOpen: () => {
+        stopPreviewPlayback();
+        previewAnimPositions = null;
+        previewLayoutId = null;
+        switchLeftTab('states');
+        renderLayoutsList();
+    },
     captureTransform: getStagedWritableTransform,
     getTargetRect: (item, transform) => getSavedItemTargetRect(item, { transform }),
     easing: evalLocalEasing,
     path: evalLocalPathPoint,
     setPreview: preview => {
         if (preview && !sourceStatePreview) {
-            if (previewAnimRaf) cancelAnimationFrame(previewAnimRaf);
-            previewAnimRaf = null;
+            stopPreviewPlayback();
             previewAnimPositions = null;
             previewLayoutId = null;
             renderLayoutsList();
@@ -2724,22 +2673,7 @@ sourceStatesStudio = createSourceStatesStudio({
             renderCanvas();
             return;
         }
-        box.style.left = `${preview.left * canvasScale}px`;
-        box.style.top = `${preview.top * canvasScale}px`;
-        box.style.width = `${Math.max(4, preview.width * canvasScale)}px`;
-        box.style.height = `${Math.max(4, preview.height * canvasScale)}px`;
-        box.style.transform = `rotate(${preview.rotation || 0}deg)`;
-        box.classList.toggle('is-hidden', !preview.visible);
-        const item = getSelectedItem();
-        const boxes = computeScaledBorderBoxes(item, preview);
-        for (const [selector, rect] of [['.ol-border-outer-box', boxes.outer], ['.ol-border-content-box', boxes.content]]) {
-            const border = box.querySelector(selector);
-            if (!border || !rect) continue;
-            border.style.left = `${(rect.left - preview.left) * canvasScale}px`;
-            border.style.top = `${(rect.top - preview.top) * canvasScale}px`;
-            border.style.width = `${Math.max(4, rect.width * canvasScale)}px`;
-            border.style.height = `${Math.max(4, rect.height * canvasScale)}px`;
-        }
+        updatePreviewItem(getSelectedItem(), preview);
     }
 });
 bindEvents();
