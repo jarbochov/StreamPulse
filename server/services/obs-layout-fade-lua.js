@@ -1,4 +1,5 @@
 const { PROTOCOL, HELPER_VERSION } = require('./obs-layout-fades');
+const buildEdgeLua = require('./obs-layout-edge-lua');
 
 module.exports = function buildItemFadeLua({ responsePath }) {
     const literal = JSON.stringify(String(responsePath || '')).replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
@@ -33,7 +34,8 @@ local function fade_check_api()
         "obs_sceneitem_visible", "obs_sceneitem_set_visible", "obs_sceneitem_locked",
         "obs_transform_info", "obs_sceneitem_get_info2", "obs_sceneitem_set_info2",
         "obs_sceneitem_crop", "obs_sceneitem_get_crop", "obs_sceneitem_set_crop",
-        "obs_transition_force_stop", "obs_transition_get_time", "os_gettime_ns"
+        "obs_transition_force_stop", "obs_transition_get_time", "os_gettime_ns",
+        "matrix4", "obs_video_info", "obs_get_video_info", "obs_sceneitem_get_box_transform"
     }
     for _, name in ipairs(required) do
         local value = obs[name]
@@ -140,7 +142,7 @@ local function fade_cleanup(job, rollback)
     return first_error
 end
 local function fade_finish(job, cancelled, err)
-    local cleanup_error = fade_cleanup(job, cancelled or err ~= nil)
+    local cleanup_error = fade_cleanup(job, err ~= nil or (cancelled and not job.edge))
     if cleanup_error then
         fade_available, fade_reason = false, "Could not restore native item transitions: " .. cleanup_error
     end
@@ -175,6 +177,7 @@ local function fade_apply_pose(job)
     end
     obs.obs_sceneitem_set_crop(job.item, crop)
 end
+${buildEdgeLua()}
 local function fade_show_or_finish(job)
     fade_apply_pose(job)
     if job.target_visible then
@@ -194,7 +197,9 @@ fade_tick = function()
             if os.time() * 1000 > job.expires then error("Item Fade command expired; original item state restored") end
             if not fade_valid(job) then error("Scene item was removed or renamed during Item Fade") end
             if obs.obs_sceneitem_locked(job.item) then error("Scene item was locked during Item Fade") end
-            if fade_now() - job.started >= job.duration then
+            if job.visibility_motion then
+                edge_tick(job)
+            elseif fade_now() - job.started >= job.duration then
                 local tr = job.phase == "hide" and job.fades[2] or job.fades[1]
                 if job.duration == 0 or obs.obs_transition_get_time(tr) >= 1 then
                     if job.phase == "hide" then fade_show_or_finish(job)
@@ -300,6 +305,11 @@ local function fade_start(cmd)
         job.show_ms = obs.obs_sceneitem_get_transition_duration(job.item, true)
         job.hide_ms = obs.obs_sceneitem_get_transition_duration(job.item, false)
         local duration = math.max(0, math.min(3000, obs.obs_data_get_int(cmd, "durationMs")))
+        local mode = obs.obs_data_get_string(cmd, "mode")
+        if mode == "canvas_slide" or mode == "native_visibility" then
+            fade_jobs[id] = job
+            edge_start(job, cmd, duration)
+        else
         job.duration = job.original_visible and job.target_visible and math.floor(duration / 2) or duration
         for side = 1, 2 do
             local tr = obs.obs_source_create_private("fade_transition", "StreamPulse Item Fade " .. side, nil)
@@ -318,6 +328,7 @@ local function fade_start(cmd)
             if job.duration == 0 then fade_show_or_finish(job) end
         else
             fade_show_or_finish(job)
+        end
         end
         if next(fade_jobs) and not fade_tick_running then
             obs.timer_add(fade_tick, 16)

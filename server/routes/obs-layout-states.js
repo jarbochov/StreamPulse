@@ -1,6 +1,7 @@
 const { readRequestBody, sendJson } = require('./helpers');
 const { targetKey, statePatch, matchesState } = require('../../shared/obs-layout-state.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
+const { normalizeSourceState, sameSourceTarget, validateSourceTransitions } = require('../services/obs-source-states');
 
 module.exports = function createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady }) {
     const lastStates = new Map();
@@ -62,25 +63,49 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
         return { states, items, obsConnected: isObsReady(), enabled: true, capabilities: { itemFade } };
     }
 
-    async function apply(state) {
+    async function apply(state, draft = false, animationMode = 'auto') {
         if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
+        const interrupted = motionEngine.isActive(state);
         const token = motionEngine.reserve(state);
         const key = targetKey(state);
+        let selected = null;
+        const response = cancelled => ({
+            ok: true, applied: cancelled ? null : draft ? true : state.id, cancelled,
+            animation: { mode: selected ? 'transition' : 'default', fromStateId: selected?.fromStateId || null },
+            ...(draft ? { draft: true } : {})
+        });
         try {
             const item = await resolveTarget(obsService, state);
-            if (token.cancelled) return { ok: true, cancelled: true };
+            if (token.cancelled) return response(true);
             if (item.sceneItemLocked) throw new Error('Item is locked in OBS. Unlock it before applying a state.');
+            if (!interrupted && animationMode === 'auto' && state.transitions.length) {
+                if (obsLayoutService.beforeItemMotion) await obsLayoutService.beforeItemMotion(state);
+                if (token.cancelled) return response(true);
+                const itemData = { sceneName: state.containerName || state.sceneName, sceneItemId: item.sceneItemId };
+                const [data, visibility] = await Promise.all([
+                    obsService.callRequest('GetSceneItemTransform', itemData),
+                    obsService.callRequest('GetSceneItemEnabled', itemData)
+                ]);
+                if (token.cancelled) return response(true);
+                if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
+                const visible = typeof visibility?.sceneItemEnabled === 'boolean' ? visibility.sceneItemEnabled : item.sceneItemEnabled !== false;
+                const matches = allStates().filter(candidate => sameSourceTarget(candidate, state)
+                    && matchesState(candidate, data.sceneItemTransform, visible));
+                if (matches.length === 1) selected = state.transitions.find(rule => rule.fromStateId === matches[0].id) || null;
+            }
+            const motion = selected || state;
             const result = await motionEngine.animate([{
                 ...state, token, to: statePatch(state), sourceUuid: item.sourceUuid,
                 targetVisible: state.applyMask.visible ? state.visible : undefined,
                 fromVisible: item.sceneItemEnabled !== false,
-                motion: { pathType: state.pathType, pathCurve: state.pathCurve, waypoints: state.waypoints }
-            }], { ...state, itemLocal: true });
+                motion: { pathType: motion.pathType, pathCurve: motion.pathCurve, waypoints: motion.waypoints }
+            }], { ...state, ...motion, itemLocal: true });
             if (!result.cancelled) {
-                record(lastStates, key, state.id);
+                if (draft) lastStates.delete(key);
+                else record(lastStates, key, state.id);
                 errors.delete(key);
             }
-            return { ok: true, applied: result.cancelled ? null : state.id, cancelled: result.cancelled };
+            return response(result.cancelled);
         } catch (error) {
             if (!token.cancelled) record(errors, key, error.message);
             throw error;
@@ -92,7 +117,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
     return async (req, res, url, pathname) => {
         const base = '/api/obs-layout/source-states';
         if (!pathname.startsWith(base)) return false;
-        const body = ['POST', 'PATCH'].includes(req.method) ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
+        const body = ['POST', 'PATCH'].includes(req.method) ? JSON.parse(await readRequestBody(req, 512 * 1024) || '{}') : {};
         const arg = key => url.searchParams.get(key) ?? body[key];
         if (pathname === `${base}/status` && req.method === 'GET') {
             sendJson(res, await status({ checkHelper: url.searchParams.get('checkHelper') === '1' }));
@@ -104,7 +129,14 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
             sendJson(res, { ok: true, state: obsLayoutService.reorderSourceStates(body.ids) });
         } else if ([`${base}/apply`, `${base}/cycle`, `${base}/toggle`].includes(pathname) && ['GET', 'POST'].includes(req.method)) {
             let state;
-            if (pathname.endsWith('/toggle')) {
+            const animationMode = arg('animation') ?? 'auto';
+            if (!['auto', 'default'].includes(animationMode)) throw new Error('animation must be auto or default');
+            const draft = pathname === `${base}/apply` && req.method === 'POST' && body.draft !== undefined;
+            if (draft) {
+                if (arg('id') != null) throw new Error('Provide either id or draft, not both');
+                state = normalizeSourceState({ ...body.draft, id: body.draft?.id || 'draft', name: body.draft?.name || 'Unsaved source state' });
+                validateSourceTransitions(state, allStates());
+            } else if (pathname.endsWith('/toggle')) {
                 const a = find(arg('a')), b = find(arg('b'));
                 if (a.id === b.id || targetKey(a) !== targetKey(b) || a.sourceName !== b.sourceName) throw new Error('Toggle needs two different states for the same scene item');
                 const live = await observe(a);
@@ -120,7 +152,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
                     state = choices[(index + (arg('dir') === 'prev' ? -1 : 1) + choices.length) % choices.length];
                 }
             }
-            sendJson(res, await apply(state));
+            sendJson(res, await apply(state, draft, animationMode));
         } else {
             const match = pathname.match(/^\/api\/obs-layout\/source-states\/([a-z0-9_-]{1,60})$/i);
             if (!match) return false;

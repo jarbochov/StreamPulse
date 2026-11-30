@@ -1,4 +1,6 @@
 import { createMotionPlayback, renderMotionPaths } from './obs-layout-motion-view.js';
+import { createStatePoseEditor } from './obs-layout-state-pose.js';
+import { createStateAnimationEditor } from './obs-layout-state-animation.js';
 
 const $ = id => document.getElementById(id);
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -22,17 +24,37 @@ export function createStateMotionEditor(hooks) {
     let editing = null, baseline = '', fromId = '', model = null, pathView = null;
     let capabilities = {}, saving = false, drag = null, dragFrame = null, pointDrag = null;
     let returnFocus = null;
+    let session = {}, origin = null, previewVisible = false, pathEditing = false, tab = 'pose', previewFromId = '';
     const listen = (target, event, handler, options = {}) => target?.addEventListener(event, handler, { ...options, signal: listeners.signal });
     const peers = () => editing ? hooks.getStates().filter(state => identity(state) === identity(editing)) : [];
     const dirty = () => editing && JSON.stringify(editing) !== baseline;
+    const animation = createStateAnimationEditor({
+        getState: () => editing, getPeers: peers, getCapabilities: () => capabilities,
+        selectOrigin: id => { fromId = id || previewFromId; renderChoices(); },
+        changed: () => { renderPoints(); refreshControls(); refreshGeometry(); }
+    });
     const playback = createMotionPlayback({
-        duration: () => editing?.transitionType === 'cut' ? 0 : editing?.durationMs || 0,
+        duration: () => animation.motion?.transitionType === 'cut' ? 0 : animation.motion?.durationMs || 0,
         draw: percent => drawFrame(percent / 100),
-        onPlaying: playing => { $('ol-state-play').textContent = playing ? 'Pause' : 'Play'; },
+        onPlaying: playing => { $('ol-state-play').textContent = playing ? 'Pause' : 'Play'; pose.render(); },
         onProgress: percent => {
             $('ol-state-scrub').value = String(percent);
-            const duration = editing?.transitionType === 'cut' ? 0 : editing?.durationMs || 0;
+            const duration = animation.motion?.transitionType === 'cut' ? 0 : animation.motion?.durationMs || 0;
             $('ol-state-time').textContent = `${Math.round(duration * percent / 100)} / ${duration}ms`;
+        }
+    });
+    const pose = createStatePoseEditor({
+        ...hooks,
+        getState: () => editing, getModel: () => model, getSession: () => session,
+        isPreviewVisible: () => previewVisible,
+        atTarget: () => tab === 'pose' && previewVisible && !playback.playing && playback.percent === 100,
+        showTarget: () => { if (tab !== 'pose') switchTab('pose'); playback.seek(100); },
+        isAnimationView: () => tab === 'animation',
+        changed: () => {
+            model = buildModel();
+            refreshControls();
+            if (pathView && model) pathView.updatePath(model.item.sceneItemId, pathDescriptor());
+            playback.seek(100);
         }
     });
 
@@ -48,24 +70,25 @@ export function createStateMotionEditor(hooks) {
         const { item, sceneName } = hooks.getContext();
         if (!editing || !item || identity({ ...item, sceneName }) !== identity(editing)) return null;
         const fromState = peers().find(state => state.id === fromId);
-        const from = effective(fromState, hooks.captureTransform(item), item.visible);
+        const from = effective(fromState, origin?.transform || hooks.captureTransform(item), origin?.visible ?? item.visible);
         const to = effective(editing, from.transform, from.visible);
         return { item, from, to, a: hooks.getTargetRect(item, from.transform), b: hooks.getTargetRect(item, to.transform) };
     }
 
     function sample(progress, eased = true) {
         const { from, to, a, b } = model;
-        const transition = editing.transitionType;
+        const motion = animation.motion;
+        const transition = motion.transitionType;
         if (transition === 'cut') return { ...(progress > 0 ? b : a), rotation: (progress > 0 ? to : from).transform.rotation || 0, visible: (progress > 0 ? to : from).visible, opacity: (progress > 0 ? to : from).visible ? 1 : 0 };
         if (transition === 'fade') {
             const swap = !from.visible || (to.visible && progress >= 0.5) || progress >= 1;
             const opacity = !from.visible ? (to.visible ? progress : 0) : !to.visible ? 1 - progress : Math.abs(2 * progress - 1);
             return { ...(swap ? b : a), rotation: (swap ? to : from).transform.rotation || 0, visible: true, opacity };
         }
-        const t = eased ? hooks.easing(progress, editing.easing) : progress;
+        const t = eased ? hooks.easing(progress, motion.easing) : progress;
         const x0 = Number(from.transform.positionX) || 0, y0 = Number(from.transform.positionY) || 0;
         const x1 = Number(to.transform.positionX) || 0, y1 = Number(to.transform.positionY) || 0;
-        const point = hooks.path(x0, y0, x1, y1, t, editing.applyMask.transform ? editing : { pathType: 'direct' });
+        const point = hooks.path(x0, y0, x1, y1, t, editing.applyMask.transform ? motion : { pathType: 'direct' });
         return {
             left: a.left + (b.left - a.left) * t + point.x - (x0 + (x1 - x0) * t),
             top: a.top + (b.top - a.top) * t + point.y - (y0 + (y1 - y0) * t),
@@ -77,7 +100,10 @@ export function createStateMotionEditor(hooks) {
     }
 
     function drawFrame(progress) {
+        previewVisible = Boolean(editing && model);
+        $('ol-state-motion-bar').hidden = !previewVisible || tab !== 'animation';
         if (model) hooks.setPreview({ sceneItemId: model.item.sceneItemId, ...sample(progress) });
+        pose.render();
     }
 
     function pointOffset(index, count) {
@@ -91,88 +117,130 @@ export function createStateMotionEditor(hooks) {
 
     function pathDescriptor() {
         const { a, b, item } = model;
+        const motion = animation.motion;
         return {
             id: item.sceneItemId, name: item.sourceName, selected: true, showStart: true, from: a, to: b,
-            drawPath: editing.transitionType === 'move' && editing.applyMask.transform,
+            drawPath: motion.transitionType === 'move' && editing.applyMask.transform,
             x0: a.left + a.width / 2, y0: a.top + a.height / 2, x1: b.left + b.width / 2, y1: b.top + b.height / 2,
-            pathType: editing.pathType, pathCurve: editing.pathCurve,
-            waypoints: editing.waypoints.map((point, index, all) => { const offset = pointOffset(index, all.length); return { x: point.x + offset.x, y: point.y + offset.y }; }),
+            pathType: motion.pathType, pathCurve: motion.pathCurve,
+            waypoints: motion.waypoints.map((point, index, all) => { const offset = pointOffset(index, all.length); return { x: point.x + offset.x, y: point.y + offset.y }; }),
             sample: progress => { const rect = sample(progress, false); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; }
         };
     }
 
     function renderOverlay(canvas) {
         pathView = null;
-        if (!editing || !model) return;
+        if (!editing || !model || !previewVisible || tab !== 'animation' || !pathEditing) { if (editing) pose.render(); return; }
         const { width, height, scale } = hooks.getCanvas();
         pathView = renderMotionPaths(canvas, { width, height, scale, owner: 'state', paths: [pathDescriptor()], evaluatePath: hooks.path });
+        pose.render();
     }
 
-    function refreshGeometry() {
+    function refreshGeometry(percent = tab === 'pose' ? 100 : playback.percent) {
         model = buildModel();
-        $('ol-state-motion-bar').hidden = !editing;
+        $('ol-state-motion-bar').hidden = !editing || !previewVisible || tab !== 'animation';
         $('ol-state-play').disabled = !model;
         $('ol-state-restart').disabled = !model;
         $('ol-state-scrub').disabled = !model;
-        $('ol-state-motion-label').textContent = editing ? `${peers().find(state => state.id === fromId)?.name || 'Current stage'} → ${editing.name || 'New state'}` : '';
-        $('ol-state-path-hint').textContent = !model ? 'Select this state’s source in Layers to preview it. No OBS changes are made.' : editing.transitionType === 'move' ? 'Drag the curve to bend it. Apply starts from live OBS, not the preview’s From state.' : editing.transitionType === 'fade' ? 'Fade out, change pose while hidden, fade in. Apply starts from live OBS.' : 'Cut changes the pose instantly. Preview never changes OBS.';
-        playback.seek(0);
-        hooks.refreshCanvas();
+        $('ol-state-motion-label').textContent = editing ? `${peers().find(state => state.id === fromId)?.name || 'Current OBS pose'} → ${editing.name || 'New state'}` : '';
+        $('ol-state-path-hint').textContent = pathEditing ? 'Drag the curve or its handles. Changes stay local until saved or applied.' : 'Local preview only. Apply starts from the actual OBS pose.';
+        $('ol-state-path-edit').textContent = pathEditing && previewVisible ? 'Done editing path' : 'Edit path';
+        if (previewVisible) { playback.seek(percent); hooks.refreshCanvas(); }
+        else pose.render();
     }
 
     function refreshControls() {
-        const fade = editing?.transitionType === 'fade';
-        const move = editing?.transitionType === 'move';
-        const mask = editing?.applyMask.transform;
-        for (const key of ['durationMs', 'easing', 'pathType', 'pathCurve']) {
-            const show = key === 'durationMs' ? editing?.transitionType !== 'cut' : key === 'easing' ? move : key === 'pathType' ? move && mask : move && mask && ['arc-up', 'arc-down', 's-curve'].includes(editing?.pathType);
-            const input = $('ol-state-' + key);
-            input.closest('label').hidden = !show;
-            input.disabled = !show;
-        }
-        $('ol-state-waypoints-wrap').hidden = !move || !mask || editing?.pathType !== 'custom';
-        $('ol-state-waypoints').querySelectorAll('input').forEach(input => { input.disabled = $('ol-state-waypoints-wrap').hidden; });
-        $('ol-state-fade-note').hidden = !fade;
-        $('ol-state-fade-warning').hidden = !fade || capabilities.itemFade?.available === true;
-        $('ol-state-fade-reason').textContent = capabilities.itemFade?.reason || 'The current OBS helper has not acknowledged item-local fade support.';
+        animation.render();
+        if (animation.motion?.transitionType !== 'move') pathEditing = false;
+        const liveFrom = hooks.getActiveStateId?.(editing);
+        const liveMotion = editing?.transitions?.find(rule => rule.fromStateId === liveFrom) || editing;
+        const fade = liveMotion?.transitionType === 'fade';
         $('ol-state-save').disabled = saving || !dirty();
         $('ol-state-save').textContent = saving ? 'Saving…' : dirty() ? 'Save changes' : 'Saved';
-        $('ol-state-apply').disabled = saving || !editing?.id || dirty() || !hooks.canApply(editing) || (fade && !capabilities.itemFade?.available);
-        $('ol-state-apply').title = dirty() ? 'Save this state before applying it to OBS' : fade && !capabilities.itemFade?.available ? $('ol-state-fade-reason').textContent : 'Explicitly confirm before changing this live OBS item';
-        $('ol-state-swap').hidden = !editing?.id || !fromId || fromId === editing.id;
+        $('ol-state-save-status').hidden = !dirty();
+        $('ol-state-apply').disabled = saving || !model || model.item.locked || !hooks.canApplyDraft() || !Object.values(editing?.applyMask || {}).some(Boolean) || (fade && !capabilities.itemFade?.available);
+        $('ol-state-apply').textContent = dirty() ? 'Apply draft to OBS' : 'Apply to OBS';
+        $('ol-state-apply').title = fade && !capabilities.itemFade?.available ? $('ol-state-fade-reason').textContent : 'Apply this target with its motion, without saving edits';
         $('ol-state-dialog-title').textContent = editing?.name || 'New source state';
+        $('ol-state-visible').checked = editing?.visible !== false;
+        $('ol-state-visible').disabled = !editing?.applyMask.visible || !model || model.item.locked;
+        $('ol-state-preview-motion').disabled = !model;
+        $('ol-state-apply-note').textContent = fade && !capabilities.itemFade?.available ? 'Live Fade needs the OBS helper. Preview and saving are still available.'
+            : liveFrom && editing?.transitions?.some(rule => rule.fromStateId === liveFrom)
+                ? `Observed: ${peers().find(state => state.id === liveFrom)?.name || 'active state'}. Apply rechecks OBS for its specific transition.`
+                : 'Apply checks the actual OBS pose. No unique matching route uses the default entrance.';
     }
 
     function renderPoints() {
-        $('ol-state-waypoint-count').textContent = `${editing.waypoints.length}/6`;
-        $('ol-state-waypoint-add').hidden = editing.waypoints.length >= 6;
-        $('ol-state-waypoints').innerHTML = editing.waypoints.map((point, index) => `<div class="ol-state-waypoint" data-point="${index}"><button type="button" class="ol-state-grip" draggable="true" data-point-grip aria-label="Drag point ${index + 1}">${GRIP}</button><input class="input" type="number" step="any" value="${point.x}" data-coordinate="x" aria-label="Point ${index + 1} X" required><input class="input" type="number" step="any" value="${point.y}" data-coordinate="y" aria-label="Point ${index + 1} Y" required><button type="button" class="ol-icon-btn" data-point-remove aria-label="Remove point ${index + 1}">${REMOVE}</button></div>`).join('');
+        const points = animation.motion?.waypoints || [];
+        $('ol-state-waypoint-count').textContent = `${points.length}/6`;
+        $('ol-state-waypoint-add').hidden = points.length >= 6;
+        $('ol-state-waypoints').innerHTML = points.map((point, index) => `<div class="ol-state-waypoint" data-point="${index}"><button type="button" class="ol-state-grip" draggable="true" data-point-grip aria-label="Drag point ${index + 1}">${GRIP}</button><input class="input" type="number" step="any" value="${point.x}" data-coordinate="x" aria-label="Point ${index + 1} X" required><input class="input" type="number" step="any" value="${point.y}" data-coordinate="y" aria-label="Point ${index + 1} Y" required><button type="button" class="ol-icon-btn" data-point-remove aria-label="Remove point ${index + 1}">${REMOVE}</button></div>`).join('');
     }
 
     function renderChoices() {
         const choices = peers();
         const option = state => `<option value="${esc(state.id)}">${esc(state.name)}</option>`;
-        $('ol-state-from').innerHTML = '<option value="">Current stage</option>' + choices.map(option).join('');
+        $('ol-state-from').innerHTML = '<option value="">Current OBS pose</option>' + choices.map(option).join('');
         if (!choices.some(state => state.id === fromId)) fromId = '';
         $('ol-state-from').value = fromId;
-        $('ol-state-to').innerHTML = (editing?.id ? '' : '<option value="">New state</option>') + choices.map(option).join('');
-        $('ol-state-to').value = editing?.id || '';
+        $('ol-state-from').disabled = Boolean(animation.fromStateId);
     }
 
     function canLeave() {
-        return !saving && (!dirty() || window.confirm('Discard unsaved source-state changes? Your staged scene and live OBS are unchanged.'));
+        return !saving && (!dirty() || window.confirm('Discard unsaved source-state changes? Changes already sent to OBS by Live Sync or Apply are not reverted.'));
     }
-    function stopPreview() {
+    function stopPreview(appliedState = null) {
+        const applied = appliedState?.sceneItemId != null && appliedState?.sourceName ? appliedState : null;
+        previewVisible = false;
+        pathEditing = false;
         playback.pause();
+        pose.suspend();
         finishDrag();
-        hooks.setPreview(null);
+        $('ol-state-motion-bar').hidden = true;
+        if (editing || applied) {
+            origin = hooks.showObservedPose(applied) || origin;
+            model = buildModel();
+        }
+        else hooks.setPreview(null);
+        $('ol-state-path-edit').textContent = 'Edit path';
+        pose.render();
+    }
+    function switchTab(next, persist = true) {
+        stopPreview();
+        tab = next === 'animation' ? 'animation' : 'pose';
+        fromId = tab === 'animation' ? animation.fromStateId || previewFromId : '';
+        for (const name of ['pose', 'animation']) {
+            const button = $('ol-state-tab-' + name), selected = tab === name;
+            button.classList.toggle('active', selected);
+            button.setAttribute('aria-selected', String(selected));
+            button.tabIndex = selected ? 0 : -1;
+            $('ol-state-' + name + '-panel').hidden = !selected;
+        }
+        if (persist) { try { localStorage.setItem('sp_obs_layout_state_tab', tab); } catch { /* Optional storage. */ } }
+        model = buildModel();
+        renderChoices();
+        refreshControls();
+        if (tab === 'pose') playback.seek(100);
+        else refreshGeometry();
+    }
+    function startPreview(play = false, editPath = false) {
+        if (!editing || !model) return;
+        if (tab !== 'animation') switchTab('animation');
+        pathEditing = editPath;
+        previewVisible = true;
+        refreshGeometry(editPath ? 100 : 0);
+        if (play) playback.play();
     }
     function close(force = false) {
         if (!editing || (!force && !canLeave())) return !editing;
         editing = null;
         model = null;
         baseline = '';
+        session = {};
         stopPreview();
+        pose.reset();
+        origin = null;
         panel.hidden = true;
         inspectorFields.hidden = false;
         inspector.classList.remove('is-state-editor');
@@ -182,22 +250,25 @@ export function createStateMotionEditor(hooks) {
         hooks.onClose?.();
         return true;
     }
-    function open(state = null, duplicate = false) {
+    function open(state = null, options = {}) {
         if (editing && !canLeave()) return false;
         const { sceneName, item } = hooks.getContext();
         if (!state && !item) return false;
         stopPreview();
+        pose.reset();
+        session = {};
+        origin = item ? { transform: hooks.captureTransform(item), visible: item.visible } : null;
         editing = state ? copy(state) : {
             name: '', sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
             transform: hooks.captureTransform(item), visible: item.visible, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
         };
-        if (duplicate) { delete editing.id; editing.name += ' (Copy)'; }
         editing.applyMask = { transform: true, crop: true, visible: true, ...editing.applyMask };
         editing.waypoints ||= [];
+        animation.reset();
         baseline = JSON.stringify(editing);
         if (!editing.id) baseline = '';
-        fromId = '';
-        try { const saved = JSON.parse(localStorage.getItem('sp_obs_layout_state_from') || '{}'); if (saved.id === editing.id) fromId = saved.from || ''; } catch { /* Optional storage. */ }
+        fromId = ''; previewFromId = '';
+        try { const saved = JSON.parse(localStorage.getItem('sp_obs_layout_state_from') || '{}'); if (saved.id === editing.id) previewFromId = saved.from || ''; } catch { /* Optional storage. */ }
         $('ol-state-name').value = editing.name;
         for (const key of ['durationMs', 'transitionType', 'easing', 'pathType', 'pathCurve']) $('ol-state-' + key).value = String(editing[key]);
         for (const key of ['transform', 'crop', 'visible']) $('ol-state-mask-' + key).checked = editing.applyMask[key];
@@ -206,13 +277,15 @@ export function createStateMotionEditor(hooks) {
         $('ol-state-details').open = !editing.id;
         returnFocus = document.activeElement;
         panel.hidden = false;
+        previewVisible = false;
         inspectorFields.hidden = true;
         inspector.classList.add('is-state-editor');
         hooks.onOpen();
         renderChoices();
         renderPoints();
-        refreshControls();
-        refreshGeometry();
+        let preferred = 'pose';
+        try { preferred = localStorage.getItem('sp_obs_layout_state_tab') || 'pose'; } catch { /* Optional storage. */ }
+        switchTab(options.tab || preferred, false);
         if (!editing.name) $('ol-state-name').focus();
         return true;
     }
@@ -238,8 +311,8 @@ export function createStateMotionEditor(hooks) {
         if (!drag || !model || !editing) return;
         const { element, scale } = hooks.getCanvas();
         const bounds = element.getBoundingClientRect();
-        const offset = pointOffset(drag.index, editing.waypoints.length);
-        editing.waypoints[drag.index] = { x: Math.round((drag.x - bounds.left) / scale - offset.x), y: Math.round((drag.y - bounds.top) / scale - offset.y) };
+        const offset = pointOffset(drag.index, animation.motion.waypoints.length);
+        animation.motion.waypoints[drag.index] = { x: Math.round((drag.x - bounds.left) / scale - offset.x), y: Math.round((drag.y - bounds.top) / scale - offset.y) };
         if (pathView) pathView.updatePath(model.item.sceneItemId, pathDescriptor());
         drawFrame(playback.percent / 100);
     }
@@ -248,18 +321,23 @@ export function createStateMotionEditor(hooks) {
         if (!editing || !model) return;
         event.stopImmediatePropagation();
         if (event.button !== 0) return;
+        if (!previewVisible) { hooks.notice('Showing the OBS item. Choose Edit target pose to resume editing this state.'); return; }
         const point = event.target.closest('[data-motion-owner="state"][data-cp-index]');
         const curve = event.target.closest('[data-motion-owner="state"].ol-curve-hit');
-        if (!point && !curve) return;
+        if (tab === 'pose' && !point && pose.pointerDown(event)) return;
+        if (tab !== 'animation' || !pathEditing) return;
+        if (!point && !curve) {
+            return;
+        }
         event.preventDefault();
         playback.pause();
         let index = point ? Number(point.dataset.cpIndex) : -1;
         if (index < 0) {
-            if (editing.waypoints.length >= 6) { hooks.notice('Maximum six bend handles. Drag an existing handle instead.'); return; }
-            editing.pathType = 'custom';
+            if (animation.motion.waypoints.length >= 6) { hooks.notice('Maximum six bend handles. Drag an existing handle instead.'); return; }
+            animation.motion.pathType = 'custom';
             $('ol-state-pathType').value = 'custom';
-            index = editing.waypoints.length;
-            editing.waypoints.push({ x: 0, y: 0 });
+            index = animation.motion.waypoints.length;
+            animation.motion.waypoints.push({ x: 0, y: 0 });
         }
         drag = { index, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
@@ -288,7 +366,7 @@ export function createStateMotionEditor(hooks) {
         if (!editing || !point) return;
         if (event.type === 'keydown' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
             event.preventDefault(); event.stopImmediatePropagation();
-            const value = editing.waypoints[Number(point.dataset.cpIndex)], step = event.shiftKey ? 10 : 1;
+            const value = animation.motion.waypoints[Number(point.dataset.cpIndex)], step = event.shiftKey ? 10 : 1;
             value.x += event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
             value.y += event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
             pointChanged();
@@ -296,8 +374,8 @@ export function createStateMotionEditor(hooks) {
         }
         if (event.type === 'keydown' && !['Delete', 'Backspace'].includes(event.key)) return;
         event.preventDefault(); event.stopImmediatePropagation();
-        editing.waypoints.splice(Number(point.dataset.cpIndex), 1);
-        if (!editing.waypoints.length) { editing.pathType = 'direct'; $('ol-state-pathType').value = 'direct'; }
+        animation.motion.waypoints.splice(Number(point.dataset.cpIndex), 1);
+        if (!animation.motion.waypoints.length) { animation.motion.pathType = 'direct'; $('ol-state-pathType').value = 'direct'; }
         pointChanged();
     }
     for (const event of ['dblclick', 'contextmenu', 'keydown']) listen(canvas, event, removePoint, { capture: true });
@@ -306,17 +384,17 @@ export function createStateMotionEditor(hooks) {
         const input = event.target;
         const coordinate = input.dataset.coordinate;
         if (coordinate) {
-            const point = editing.waypoints[Number(input.closest('[data-point]').dataset.point)];
+            const point = animation.motion.waypoints[Number(input.closest('[data-point]').dataset.point)];
             if (point && Number.isFinite(input.valueAsNumber)) { point[coordinate] = input.valueAsNumber; model = buildModel(); if (pathView && model) pathView.updatePath(model.item.sceneItemId, pathDescriptor()); drawFrame(playback.percent / 100); }
         } else if (input.id === 'ol-state-name') editing.name = input.value.trim();
         else if (input.id.startsWith('ol-state-mask-')) editing.applyMask[input.id.slice(14)] = input.checked;
-        else if (['durationMs', 'transitionType', 'easing', 'pathType', 'pathCurve'].includes(input.id.slice(9))) {
-            const key = input.id.slice(9);
-            editing[key] = input.type === 'number' ? (Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : 0) : input.value;
-        } else return;
+        else if (input.id === 'ol-state-visible') editing.visible = input.checked;
+        else if (!animation.input(input)) return;
+        if (animation.motion.transitionType !== 'move') pathEditing = false;
         refreshControls();
         if (!coordinate && input.id !== 'ol-state-name') refreshGeometry();
-        else if (input.id === 'ol-state-name') $('ol-state-motion-label').textContent = `${peers().find(state => state.id === fromId)?.name || 'Current stage'} → ${editing.name || 'New state'}`;
+        else if (input.id === 'ol-state-name') $('ol-state-motion-label').textContent = `${peers().find(state => state.id === fromId)?.name || 'Current OBS pose'} → ${editing.name || 'New state'}`;
+        if (input.id === 'ol-state-visible') pose.syncPose();
     });
     listen($('ol-state-form'), 'submit', async event => {
         event.preventDefault();
@@ -330,12 +408,34 @@ export function createStateMotionEditor(hooks) {
             editing = copy(saved); baseline = JSON.stringify(editing);
             $('ol-state-name').value = editing.name;
             renderChoices(); refreshControls(); refreshGeometry();
-            hooks.notice(`Saved "${editing.name}". No live OBS changes were made.`);
+            hooks.notice(`Saved "${editing.name}". Saving does not apply its motion to OBS.`);
         } else $('ol-state-form-error').textContent = 'Could not save this state. Your edits are preserved; check the studio notice.';
         refreshControls();
     });
     listen($('ol-state-cancel'), 'click', () => close());
-    listen($('ol-state-apply'), 'click', () => { if (!dirty() && editing?.id) { stopPreview(); hooks.apply(editing); } });
+    listen($('ol-state-exit-preview'), 'click', stopPreview);
+    for (const name of ['pose', 'animation']) {
+        const button = $('ol-state-tab-' + name);
+        listen(button, 'click', () => switchTab(name));
+        listen(button, 'keydown', event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === 'Home' ? 'pose' : event.key === 'End' ? 'animation' : name === 'pose' ? 'animation' : 'pose';
+            switchTab(next);
+            $('ol-state-tab-' + next).focus();
+        });
+    }
+    listen($('ol-state-preview-motion'), 'click', () => startPreview(true));
+    listen($('ol-state-path-edit'), 'click', () => {
+        if (pathEditing && previewVisible) stopPreview();
+        else startPreview(false, true);
+    });
+    listen($('ol-state-apply'), 'click', () => {
+        if (!editing || $('ol-state-apply').disabled) return;
+        const draft = copy(editing);
+        playback.pause();
+        hooks.applyDraft(draft);
+    });
     listen($('ol-state-helper-check'), 'click', async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -344,32 +444,23 @@ export function createStateMotionEditor(hooks) {
         finally { button.disabled = false; }
     });
     listen($('ol-state-from'), 'change', event => {
-        fromId = event.target.value;
+        fromId = event.target.value; previewFromId = fromId;
         try { localStorage.setItem('sp_obs_layout_state_from', JSON.stringify({ id: editing.id, from: fromId })); } catch { /* Optional storage. */ }
         refreshControls(); refreshGeometry();
-    });
-    listen($('ol-state-to'), 'change', event => {
-        const state = peers().find(candidate => candidate.id === event.target.value);
-        if (state && open(state)) return;
-        event.target.value = editing?.id || '';
-    });
-    listen($('ol-state-swap'), 'click', () => {
-        const target = peers().find(state => state.id === fromId), previous = editing?.id;
-        if (target && open(target)) { fromId = previous; renderChoices(); refreshControls(); refreshGeometry(); }
     });
     listen($('ol-state-play'), 'click', () => playback.play());
     listen($('ol-state-restart'), 'click', () => { playback.seek(0); playback.play(); });
     listen($('ol-state-scrub'), 'input', event => playback.seek(event.target.value));
     listen($('ol-state-waypoint-add'), 'click', () => {
-        if (!editing || editing.waypoints.length >= 6) return;
-        const last = editing.waypoints.at(-1) || model?.from.transform || editing.transform;
-        editing.waypoints.push({ x: ((last.x ?? last.positionX) + (editing.transform.positionX || 0)) / 2, y: ((last.y ?? last.positionY) + (editing.transform.positionY || 0)) / 2 - 80 });
+        if (!editing || animation.motion.waypoints.length >= 6) return;
+        const last = animation.motion.waypoints.at(-1) || model?.from.transform || editing.transform;
+        animation.motion.waypoints.push({ x: ((last.x ?? last.positionX) + (editing.transform.positionX || 0)) / 2, y: ((last.y ?? last.positionY) + (editing.transform.positionY || 0)) / 2 - 80 });
         pointChanged();
     });
     const points = $('ol-state-waypoints');
     listen(points, 'click', event => {
         if (!editing || !event.target.closest('[data-point-remove]')) return;
-        editing.waypoints.splice(Number(event.target.closest('[data-point]').dataset.point), 1);
+        animation.motion.waypoints.splice(Number(event.target.closest('[data-point]').dataset.point), 1);
         pointChanged();
     });
     listen(points, 'dragstart', event => {
@@ -383,34 +474,49 @@ export function createStateMotionEditor(hooks) {
         const row = event.target.closest('[data-point]');
         if (!row || pointDrag === null || !editing) return;
         event.preventDefault();
-        const [point] = editing.waypoints.splice(pointDrag, 1);
-        editing.waypoints.splice(Number(row.dataset.point), 0, point);
+        const [point] = animation.motion.waypoints.splice(pointDrag, 1);
+        animation.motion.waypoints.splice(Number(row.dataset.point), 0, point);
         pointDrag = null; pointChanged();
     });
     listen(points, 'dragend', () => { pointDrag = null; });
     listen(panel, 'keydown', event => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); $('ol-state-form').requestSubmit(); }
-        if (event.key === 'Escape') { event.preventDefault(); close(); }
+        if (event.key === 'Escape') { event.preventDefault(); if (previewVisible) stopPreview(); else close(); }
         event.stopPropagation();
     });
-    listen($('ol-state-form'), 'invalid', event => { if ($('ol-state-details').contains(event.target)) $('ol-state-details').open = true; }, { capture: true });
+    listen($('ol-state-form'), 'invalid', event => {
+        const next = $('ol-state-animation-panel').contains(event.target) ? 'animation' : 'pose';
+        if (tab !== next) switchTab(next);
+        if ($('ol-state-details').contains(event.target)) $('ol-state-details').open = true;
+    }, { capture: true });
     listen(window, 'beforeunload', event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } });
     listen(document, 'visibilitychange', () => { if (document.hidden) { finishDrag(); playback.pause(); } });
     listen(window, 'pagehide', event => { finishDrag(); playback.pause(); if (!event.persisted) { playback.dispose(); listeners.abort(); } });
     return {
-        open, close, canLeave, stopPreview, renderOverlay, refreshControls, play: playback.play,
+        open, close, canLeave, stopPreview, renderOverlay, refreshControls, play: () => startPreview(true),
+        get previewing() { return previewVisible; },
         get active() { return Boolean(editing); },
         get id() { return editing?.id; },
         updateContext() { if (editing) { playback.pause(); model = buildModel(); refreshGeometry(); } },
         updateStates() {
             if (editing) {
                 const previousFrom = fromId;
+                const saved = hooks.getStates().find(state => state.id === editing.id);
+                const changed = saved && !dirty() && JSON.stringify(saved) !== baseline;
+                if (changed) {
+                    editing = copy(saved); baseline = JSON.stringify(editing);
+                    $('ol-state-name').value = editing.name;
+                    for (const key of ['transform', 'crop', 'visible']) $('ol-state-mask-' + key).checked = editing.applyMask[key];
+                    if (animation.fromStateId && !editing.transitions?.some(rule => rule.fromStateId === animation.fromStateId)) animation.reset();
+                    renderPoints();
+                }
                 renderChoices(); refreshControls();
-                if (previousFrom !== fromId) refreshGeometry();
+                if (changed || previousFrom !== fromId) refreshGeometry();
             }
         },
         setCapabilities(next) { capabilities = next || {}; if (editing) refreshControls(); },
-        suspend() { playback.pause(); finishDrag(); },
-        dispose() { finishDrag(); playback.dispose(); listeners.abort(); }
+        async flushPose() { playback.pause(); await pose.flush(); },
+        suspend() { playback.pause(); finishDrag(); pose.suspend(); },
+        dispose() { finishDrag(); pose.dispose(); animation.dispose(); playback.dispose(); listeners.abort(); }
     };
 }

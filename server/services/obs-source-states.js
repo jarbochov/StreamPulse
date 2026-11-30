@@ -1,8 +1,10 @@
 const crypto = require('crypto');
-const { writableTransform, statePatch } = require('../../shared/obs-layout-state.cjs');
+const { writableTransform, statePatch, targetKey } = require('../../shared/obs-layout-state.cjs');
 const { PATH_TYPES, EASINGS } = require('../../shared/obs-layout.cjs');
 
-function normalizeSourceState(raw) {
+const sameSourceTarget = (a, b) => targetKey(a) === targetKey(b) && a.sourceName === b.sourceName;
+
+function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) {
     if (!raw || typeof raw !== 'object') throw new Error('Missing source state');
     const sceneName = String(raw.sceneName || '').trim().slice(0, 120);
     const containerName = String(raw.containerName || sceneName).trim().slice(0, 120);
@@ -28,8 +30,53 @@ function normalizeSourceState(raw) {
         waypoints: Array.isArray(raw.waypoints) ? raw.waypoints.slice(0, 6)
             .filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map(p => ({ x: p.x, y: p.y })) : []
     };
+    if (raw.transitions != null && !Array.isArray(raw.transitions) && !tolerateInvalidTransitions) throw new Error('Transitions must be an array');
+    const transitions = Array.isArray(raw.transitions) ? raw.transitions : [];
+    if (transitions.length > 499 && !tolerateInvalidTransitions) throw new Error('Source state transition limit reached (499)');
+    const seen = new Set();
+    state.transitions = [];
+    for (const rule of transitions.slice(0, 499)) {
+        const fromStateId = rule?.fromStateId;
+        if (!rule || typeof rule !== 'object' || typeof fromStateId !== 'string'
+            || !/^[a-z0-9_-]{1,60}$/i.test(fromStateId) || fromStateId === id || seen.has(fromStateId)) {
+            if (tolerateInvalidTransitions) continue;
+            throw new Error('Transition origins must be unique, valid and different from the destination');
+        }
+        seen.add(fromStateId);
+        const motion = { ...state, ...rule, transitions: undefined };
+        state.transitions.push({
+            fromStateId,
+            durationMs: Math.max(0, Math.min(3000, Number(motion.durationMs ?? 450) || 0)),
+            transitionType: ['cut', 'fade'].includes(motion.transitionType) ? motion.transitionType : 'move',
+            easing: EASINGS.includes(motion.easing) ? motion.easing : 'ease-in-out',
+            pathType: PATH_TYPES.includes(motion.pathType) ? motion.pathType : 'direct',
+            pathCurve: Math.max(-1, Math.min(1, Number(motion.pathCurve ?? 0.28) || 0)),
+            waypoints: Array.isArray(motion.waypoints) ? motion.waypoints.slice(0, 6)
+                .filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map(p => ({ x: p.x, y: p.y })) : []
+        });
+    }
     if (!applyMask.visible && !Object.keys(statePatch(state)).length) throw new Error('State has no controlled properties');
     return state;
 }
 
-module.exports = { normalizeSourceState };
+function pruneSourceTransitions(states) {
+    const byId = new Map(states.map(state => [state.id, state]));
+    for (const state of states) {
+        state.transitions = state.transitions.filter(rule => {
+            const origin = byId.get(rule.fromStateId);
+            return origin && origin.id !== state.id && sameSourceTarget(origin, state);
+        });
+    }
+}
+
+function validateSourceTransitions(state, states) {
+    const byId = new Map(states.map(item => [item.id, item]));
+    for (const rule of state.transitions) {
+        const origin = byId.get(rule.fromStateId);
+        if (!origin || origin.id === state.id || !sameSourceTarget(origin, state)) {
+            throw new Error('Transition origin must be another saved state for the same scene item and source');
+        }
+    }
+}
+
+module.exports = { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions };

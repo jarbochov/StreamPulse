@@ -284,15 +284,43 @@ module.exports = function createObsLayoutRoutes({
                 }
                 const body = JSON.parse(await readRequestBody(req, 32 * 1024) || '{}');
                 const sceneName = String(body.sceneName || '').trim();
+                const containerName = String(body.containerName || sceneName).trim();
                 const sceneItemId = Number(body.sceneItemId);
                 if (!sceneName || !Number.isFinite(sceneItemId)) throw new Error('Missing sceneName or sceneItemId');
 
                 if (body.transform || typeof body.visible === 'boolean') {
-                    await animateTransforms([{
-                        sceneName, sceneItemId, sourceName: body.sourceName,
+                    let visibilityTransition = null, sourceUuid;
+                    if (body.visibilityLayoutId && typeof body.visible === 'boolean') {
+                        const layout = obsLayoutService.getState().layouts.find(candidate => candidate.id === body.visibilityLayoutId && candidate.sceneName === sceneName);
+                        if (!layout) throw new Error('The selected visibility-animation layout is unavailable. Select a layout in Motion.');
+                        const cache = new Map();
+                        const target = await resolveTarget(obsService, { sceneName, containerName, sceneItemId, sourceName: body.sourceName }, cache);
+                        const matches = layout.items.filter(saved => saved.sourceName === target.sourceName
+                            && (saved.sceneItemId == null || (saved.sceneItemId === sceneItemId && (saved.containerName || sceneName) === containerName)));
+                        if (matches.length !== 1) throw new Error('The selected layout does not identify this exact layer unambiguously.');
+                        const saved = matches[0];
+                        if (saved.sceneItemId == null) {
+                            const identity = await resolveTarget(obsService, { ...saved, sceneName }, cache);
+                            if (identity.sceneItemId !== sceneItemId || (saved.containerName || sceneName) !== containerName) throw new Error('The saved animation targets another layer.');
+                        }
+                        visibilityTransition = saved.itemTransition;
+                        if (![visibilityTransition?.showKind, visibilityTransition?.hideKind].includes('canvas_slide')) throw new Error('This layout no longer has canvas-edge animations for the layer. Refresh its Motion settings.');
+                        if (containerName !== sceneName) throw new Error('Canvas-edge slides require a top-level item. Animate the group itself or select the nested scene.');
+                        sourceUuid = target.sourceUuid;
+                        if (!sourceUuid) throw new Error('Canvas-edge slides require stable OBS source UUIDs.');
+                        const capability = await obsLayoutService.getItemFadeCapability({ checkHelper: true });
+                        if (!capability.available) throw new Error(`Canvas-edge animations require the updated OBS Lua helper. ${capability.reason}`);
+                    }
+                    const result = await animateTransforms([{
+                        sceneName, containerName, sceneItemId, sourceName: body.sourceName,
+                        sourceUuid, visibilityTransition,
                         to: writableTransform(body.transform),
                         targetVisible: body.visible
-                    }], { durationMs: 0, transitionType: 'cut', itemLocal: true });
+                    }], { durationMs: 0, transitionType: visibilityTransition ? 'move' : 'cut', itemLocal: true });
+                    if (result.cancelled) {
+                        sendError(res, 'This OBS edit was superseded by another operation; it was not fully applied.', 409);
+                        return true;
+                    }
                 }
                 if (body.transform && typeof body.transform === 'object') {
                     if (body.sourceName && (body.transform.boundsWidth !== undefined || body.transform.scaleX !== undefined)) {
@@ -304,14 +332,14 @@ module.exports = function createObsLayoutRoutes({
                 }
                 if (typeof body.locked === 'boolean') {
                     await obsService.callRequest('SetSceneItemLocked', {
-                        sceneName,
+                        sceneName: containerName,
                         sceneItemId,
                         sceneItemLocked: body.locked
                     });
                 }
                 if (Number.isInteger(body.sceneItemIndex) && body.sceneItemIndex >= 0) {
                     await obsService.callRequest('SetSceneItemIndex', {
-                        sceneName,
+                        sceneName: containerName,
                         sceneItemId,
                         sceneItemIndex: body.sceneItemIndex
                     });
@@ -581,6 +609,21 @@ module.exports = function createObsLayoutRoutes({
                     const match = await resolveTarget(obsService, { ...reservedItem.savedItem, sceneName: layout.sceneName }, cache);
                     resolved.push({ ...reservedItem, match });
                 }
+                let needsEdgeHelper = false;
+                for (const { savedItem, match } of resolved) {
+                    if (![savedItem.itemTransition?.showKind, savedItem.itemTransition?.hideKind].includes('canvas_slide')) continue;
+                    if ((savedItem.containerName || layout.sceneName) !== layout.sceneName) {
+                        throw new Error('Canvas-edge slides require a top-level item. Animate the group itself or select the nested scene.');
+                    }
+                    if ((match.sceneItemEnabled !== false) !== savedItem.visible) {
+                        if (!match.sourceUuid) throw new Error('Canvas-edge slides require stable OBS source UUIDs. Update OBS before applying this layout.');
+                        needsEdgeHelper = true;
+                    }
+                }
+                if (needsEdgeHelper) {
+                    const capability = await obsLayoutService.getItemFadeCapability({ checkHelper: true });
+                    if (!capability.available) throw new Error(`Canvas-edge animations require the updated OBS Lua helper. ${capability.reason}`);
+                }
                 for (const reservedItem of resolved) {
                     const { savedItem } = reservedItem;
                     let { token } = reservedItem;
@@ -588,7 +631,9 @@ module.exports = function createObsLayoutRoutes({
                     const entryTarget = { ...savedItem, sceneName: layout.sceneName, sceneItemId: match.sceneItemId };
                     if (!token) { token = motionEngine.reserve(entryTarget); tokens.push(token); }
                     if (token.cancelled) continue;
-                    if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout') {
+                    const visibilityTransition = savedItem.itemTransition?.scope === 'layout' ? savedItem.itemTransition : null;
+                    const hasCanvasSlide = visibilityTransition && [visibilityTransition.showKind, visibilityTransition.hideKind].includes('canvas_slide');
+                    if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout' && !hasCanvasSlide) {
                         obsLayoutService.setItemTransition(layout.sceneName, savedItem.sourceName, savedItem.itemTransition);
                     }
                     if (savedItem.aspect) {
@@ -602,6 +647,8 @@ module.exports = function createObsLayoutRoutes({
                             sceneName: layout.sceneName,
                             sceneItemId: match.sceneItemId,
                             sourceName: savedItem.sourceName,
+                            sourceUuid: match.sourceUuid,
+                            visibilityTransition: hasCanvasSlide ? visibilityTransition : null,
                             fromVisible: match.sceneItemEnabled !== false,
                             targetVisible: typeof savedItem.visible === 'boolean' ? savedItem.visible : (match.sceneItemEnabled !== false),
                             to: savedItem.transform || {},

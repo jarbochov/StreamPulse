@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 
 const PROTOCOL = 1;
-const HELPER_VERSION = 'item-fade-1';
+const HELPER_VERSION = 'item-fade-2';
 const HELP = 'Download and reload streampulse-aspect.lua in OBS Tools → Scripts, using this StreamPulse installation’s shared data folder.';
 
 module.exports = function createItemFadeBridge({ responsePath, publish, previous = null, now = Date.now, timeoutMs = 1800, commandTimeoutMs = 12000 } = {}) {
@@ -148,6 +148,7 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
             durationMs: Math.max(0, Math.min(3000, Number(options.durationMs) || 0)),
             expiresAt: now() + 10000, cancel: false
         };
+        if (options.visibilityMotion) Object.assign(command, options.visibilityMotion);
         const pending = { command, key: key(entry), uncertain: false };
         commands.set(id, pending);
         let cancelled = false;

@@ -75,16 +75,45 @@ module.exports = function createLayoutMotion({ obsService, itemFade = null, befo
             if (!current()) return { cancelled: true };
             if (beforeItemMotion) await beforeItemMotion(entry);
             if (!current()) return { cancelled: true };
+            const transition = entry.motion?.transitionType || options.transitionType || 'move';
+            const to = writableTransform(entry.to);
+            if (options.itemLocal && transition === 'cut') {
+                if (Object.keys(to).length) await call('SetSceneItemTransform', { ...itemData, sceneItemTransform: to });
+                if (current() && typeof entry.targetVisible === 'boolean') {
+                    await call('SetSceneItemEnabled', { ...itemData, sceneItemEnabled: entry.targetVisible });
+                }
+                return { cancelled: !current() };
+            }
             const live = await call('GetSceneItemTransform', itemData);
             if (!current()) return { cancelled: true };
             if (!live?.sceneItemTransform) throw new Error('OBS did not return a scene item transform');
             const from = live.sceneItemTransform;
-            const to = writableTransform(entry.to);
             const visible = await call('GetSceneItemEnabled', itemData);
             if (!current()) return { cancelled: true };
             const fromVisible = typeof visible?.sceneItemEnabled === 'boolean' ? visible.sceneItemEnabled : entry.fromVisible !== false;
             const targetVisible = entry.targetVisible;
-            const transition = entry.motion?.transitionType || options.transitionType || 'move';
+            const rule = entry.visibilityTransition;
+            if (rule && [rule.showKind, rule.hideKind].includes('canvas_slide')
+                && typeof targetVisible === 'boolean' && fromVisible !== targetVisible) {
+                if (!itemFade) throw new Error('Canvas-edge slides require the updated StreamPulse OBS Lua helper.');
+                const side = targetVisible ? 'show' : 'hide';
+                const kind = rule[side + 'Kind'];
+                const direction = rule[side + 'Dir'] || (targetVisible ? 'right' : 'left');
+                const edgeDirection = targetVisible
+                    ? ({ right: 'left', left: 'right', up: 'down', down: 'up' }[direction] || 'left')
+                    : direction;
+                const waitMs = Math.max(0, Math.min(2000, Number(entry.motion?.delayMs) || 0));
+                if (waitMs) await pause(waitMs);
+                if (!current()) return { cancelled: true };
+                return await itemFade(entry, {
+                    ...options, durationMs: rule[side + 'DurationMs'],
+                    visibilityMotion: {
+                        mode: kind === 'canvas_slide' ? 'canvas_slide' : 'native_visibility',
+                        nativeKind: kind, direction: kind === 'canvas_slide' ? edgeDirection : direction,
+                        easing: rule[side + 'Easing'] || (targetVisible ? 'ease-out' : 'ease-in')
+                    }
+                }, current);
+            }
             if (options.itemLocal && transition === 'fade') {
                 if (!itemFade) throw new Error('Item Fade requires the current StreamPulse OBS Lua helper. Download and reload streampulse-aspect.lua in OBS Tools → Scripts.');
                 return await itemFade(entry, options, current);

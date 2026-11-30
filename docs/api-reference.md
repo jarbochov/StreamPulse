@@ -1365,7 +1365,7 @@ Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs
 | `/api/obs-layout/scenes` | `GET` | List live OBS scenes, `currentProgramScene`, and canvas `baseWidth` / `baseHeight` |
 | `/api/obs-layout/scene` | `GET` | Inspect all items, transforms, border reach guides, aspect configs, and item transitions in a scene (`?name=<sceneName>`) |
 | `/api/obs-layout/screenshot` | `GET` | Capture a single on-demand `960×540` JPEG backdrop snapshot (`?scene=<sceneName>`) |
-| `/api/obs-layout/transform` | `POST` | Loopback-only: live-update an item's `transform`, `visible`, `locked`, or `sceneItemIndex` in OBS; returns `{ok:true}` or non-2xx `{error}` (`503` when disconnected). The studio serializes per-item requests and coalesces queued drag/resize edits to the latest absolute pose; failed UI edits stay staged |
+| `/api/obs-layout/transform` | `POST` | Loopback-only: live-update an item's `transform`, `visible`, `locked`, or `sceneItemIndex` in OBS; returns `{ok:true}` or non-2xx `{error}` (`503` when disconnected, `409` when superseded before fully applying). Native unused bounds dimensions below 1 are omitted from writes: OBS reports zero bounds for unbounded items but rejects replaying them. Valid bounds, signed scales and native crops are preserved. The studio serializes per-item requests and coalesces queued drag/resize edits to the latest absolute pose; failed UI edits stay staged with the OBS error displayed in the pending bar. Explicit staged Apply sends the reviewed pose and clears only acknowledged items |
 | `/api/obs-layout/aspect/attach` | `POST` | Loopback-only: attach `StreamPulse Aspect` (`streampulse_aspect_filter`) upstream of `StreamPulse Border` on `{ sourceName }` |
 | `/api/obs-layout/aspect` | `GET`, `POST` | Companion trigger to set or cycle (`?action=cycle`) a source's aspect ratio (`?source=<name>&ratio=1:1&panX=0&panY=0&zoom=1&resizeMode=lock-width&anchor=center&durationMs=350`, plus optional `scene`, `transitionType`, `pathType`, `easing`); uses GPU filter when attached or falls back to native OBS crop |
 | `/api/obs-layout/transition-kinds` | `GET` | List installed OBS transition kinds (`fade_transition`, `slide_transition`, `swipe_transition`, `wipe_transition`, `fade_to_color_transition`, `cut_transition`, etc.) |
@@ -1374,23 +1374,71 @@ Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs
 | `/api/obs-layout/layouts/:id` | `DELETE` | Delete a saved Scene Layout Preset |
 | `/api/obs-layout/layouts/apply` | `GET`, `POST` | Companion trigger to smoothly morph all items in a saved layout (`?id=<layoutId>`, optional overrides `durationMs`, `transitionType`, `pathType`, `pathCurve`, `easing`, `reverseReturn=0\|1`) |
 
+### Canvas-edge layout Show/Hide animations
+
+`GET /api/obs-layout` advertises `features.canvasEdgeAnimations:true` when the running backend supports these rules. Native `slide_transition` reveals/conceals within source bounds; **`canvas_slide` moves the entire item beyond the broadcast canvas edge**. It is not an OBS transition kind and is not returned by `/transition-kinds`.
+
+Save rules through `POST /api/obs-layout/layouts`, in the intended item's `itemTransition`:
+
+```json
+{
+  "id": "camera-onscreen",
+  "name": "Camera Onscreen",
+  "sceneName": "Main",
+  "durationMs": 450,
+  "transitionType": "move",
+  "items": [{
+    "sceneItemId": 11,
+    "containerName": "Main",
+    "sourceName": "Fictional Camera",
+    "visible": true,
+    "transform": { "positionX": 1400, "positionY": 740, "scaleX": 0.25, "scaleY": 0.25 },
+    "itemTransition": {
+      "scope": "layout",
+      "showKind": "canvas_slide",
+      "showDir": "left",
+      "showDurationMs": 500,
+      "showEasing": "ease-out",
+      "hideKind": "canvas_slide",
+      "hideDir": "right",
+      "hideDurationMs": 350,
+      "hideEasing": "ease-in"
+    }
+  }]
+}
+```
+
+Save returns `{ok:true,layout,state}` without changing OBS. `scope:"layout"` is required. `showDir` describes movement: `left` means enter **from the right**, `right` from the left, `up` from the bottom and `down` from the top. `hideDir` is the exit direction (`left|right|up|down`). Durations are clamped to 0–3000ms; zero is immediate. Easing is `linear|ease-in|ease-out|ease-in-out`, default Show `ease-out`, Hide `ease-in`. Native kinds such as `fade_transition`, `slide_transition` or `none` can be used on the other side. `/item-transition` is for native scene rules and rejects `canvas_slide`.
+
+`GET /api/obs-layout/layouts/apply?id=camera-onscreen` or `POST /api/obs-layout/layouts/apply` with `{"id":"camera-onscreen"}` honors the saved rule when actual visibility changes. Apply a hidden layout first to trigger an entrance; put the Hide rule on the destination hidden layout for an exit. Items visible in both layouts use normal layout movement. Overall movement overrides do not replace per-side Show/Hide durations/easing. No new Companion action or variable is required: **Apply saved scene layout** honors the same definitions.
+
+For an individual animated visibility change, `POST /api/obs-layout/transform` accepts `{"sceneName":"Main","containerName":"Main","sceneItemId":11,"sourceName":"Fictional Camera","visible":true,"visibilityLayoutId":"camera-onscreen"}`. This loopback-only operation returns `{ok:true}` and uses that layout's saved canvas-edge/mixed rule for the exact item, but preserves its current geometry rather than applying the saved pose. StreamPulse's layer eye sends this option using the layout selected in Motion. Ordinary transforms retain the instant fast path. Missing/ambiguous targets, stale definitions or unavailable helpers fail without instant fallback; the studio restores the eye on failure. `features.canvasEdgeVisibility:true` advertises this behavior. An OBS-native eye click is not intercepted.
+
+Success retains `{ok:true,applied,cancelled,itemsAnimated,transitionType,pathType,durationMs}`; duration describes layout movement, not side-specific animations. Missing/outdated helpers, missing stable UUIDs or unsupported group-child targets return non-2xx `{error}`. Targets must be top-level in the selected scene; groups/nested scenes may be animated as whole items. Save/preview can be used before helper installation. Live motion uses current rotated/cropped/flipped OBS bounds and actual canvas dimensions, preserves final saved geometry and restores original native Show/Hide transitions. Interruptions retain the in-flight pose; helper shutdown/error restores the original pose and transition settings. Existing recovery fences apply if cleanup cannot be confirmed.
+
+Download the current `/api/obs-layout/lua?download=1`, replace/reload the existing script in OBS Tools → Scripts, and check `GET /api/obs-layout/source-states/status?checkHelper=1` → `capabilities.itemFade.{available,reason}`. This shared helper readiness now covers Fade and canvas-edge layout animations.
+
 ### Independent source states
 
 Source states affect **one scene-item instance**, not every occurrence of the OBS source. Their identity is `{ sceneName, containerName, sceneItemId, sourceName }`. `containerName` defaults to the scene and may identify a group contained in that scene. Coordinates for group children are group-local. A nested scene can itself be the targeted item. Missing, renamed or ambiguous targets fail rather than silently selecting the first source with that name; rebind explicitly with `PATCH`.
 
+The Studio's **This source / All scene sources** controls both filter to the selected scene. The collection/status APIs still return definitions across scenes so Companion and API clients can discover their scene-specific targets; this does not make states shared across scenes. Clicking a Studio state name applies its saved ID; the pencil opens local editing, and the inspector can apply an unsaved draft separately. Preview-layer monitor controls are browser-local and never call mutation endpoints.
+
 | Endpoint | Methods | Request / response |
 |---|---|---|
 | `/api/obs-layout/source-states` | `GET` | `{ states: [...] }`; the same definitions appear as `sourceStates` in `GET /api/obs-layout` |
-| `/api/obs-layout/source-states` | `POST` | Save a definition below. Returns `{ ok:true, sourceState, state }`; an existing `id` updates that definition |
+| `/api/obs-layout/source-states` | `POST` | Save a definition below. Returns `{ ok:true, sourceState, state }`; an existing `id` updates that definition. Studio New state creates/names it in the left list; subsequent editor changes require explicit Save changes |
 | `/api/obs-layout/source-states/:id` | `PATCH` | Partial definition, including name or target identity for explicit repair. Returns `{ ok:true, sourceState, state }` |
 | `/api/obs-layout/source-states/:id` | `DELETE` | Delete definition, not the OBS item. Returns `{ ok:true, state }` |
 | `/api/obs-layout/source-states/reorder` | `POST` | `{ ids:["state-b","state-a",...] }`, every saved ID exactly once. Returns `{ ok:true, state }` |
 | `/api/obs-layout/source-states/status` | `GET` | `{ enabled, obsConnected, states, items, capabilities }`; `capabilities.itemFade` contains `{ available, reason }`; optional `checkHelper=1` awaits a fresh helper check; item entries contain identity, `status`, `activeStateIds`, `lastStateId`, `error` |
-| `/api/obs-layout/source-states/apply` | `GET`, `POST` | `id`, in query or JSON body |
-| `/api/obs-layout/source-states/cycle` | `GET`, `POST` | `id` identifies any saved state for the target; `dir=next\|prev` defaults to `next`. Cycles the ordered states for that item, starting with the first/last when modified |
-| `/api/obs-layout/source-states/toggle` | `GET`, `POST` | `a` and `b` must be distinct states for the same item. If OBS currently matches A, apply B; otherwise apply A |
+| `/api/obs-layout/source-states/apply` | `GET`, `POST` | Saved `id`, in query or JSON body; alternatively POST `{draft:{...definition}}` applies an unsaved definition without persisting it. Optional `animation=auto\|default` |
+| `/api/obs-layout/source-states/cycle` | `GET`, `POST` | `id` identifies any saved state for the target; `dir=next\|prev` defaults to `next`. Cycles ordered states, starting first/last when modified. Optional `animation=auto\|default` |
+| `/api/obs-layout/source-states/toggle` | `GET`, `POST` | `a` and `b` must be distinct states for the same item. If OBS matches A, apply B; otherwise A. Optional `animation=auto\|default` |
 
-Apply/cycle/toggle return `{ ok:true, applied:"state-id", cancelled:false }`. Superseded operations return `applied:null, cancelled:true`; failures are non-2xx `{ error }`. A disconnected apply returns `503`; definitions/status remain readable when disconnected, with items `unavailable`. Disabled-module requests return `403`. Limits: 500 states, names 80 characters, IDs 60 characters, duration 0–3000ms, six waypoints.
+Apply/cycle/toggle return `{ ok:true, applied:"state-id", cancelled:false, animation:{mode:"default",fromStateId:null} }`. When a specific transition is selected, `animation` is `{mode:"transition",fromStateId:"origin-id"}`. Superseded operations return `applied:null, cancelled:true`; failures are non-2xx `{ error }`. Disconnected apply returns `503`; definitions/status remain readable with items `unavailable`. Disabled module: `403`. Limits: 500 states, names 80 characters, IDs 60 characters, duration 0–3000ms, six waypoints per animation, 499 unique transition origins per state, 512KiB request bodies.
+
+Draft Apply is POST-only and accepts the definition schema below in `draft`; `name` is optional. Preserve `draft.id` when editing a saved state so self-origin rules can be rejected; an absent ID defaults to `draft`. Providing both the outer `id` and `draft` is an error. Success returns `{ok:true,applied:true,cancelled:false,draft:true,animation:{...}}`; superseded drafts return `applied:null,cancelled:true,draft:true`. The same target validation, locks, masks, rules and Fade safeguards apply. It neither persists a definition nor records a saved-state ID as last applied. For example, POST `{"draft":{"sceneName":"Gameplay","sceneItemId":11,"sourceName":"Webcam","applyMask":{"transform":true,"crop":false,"visible":false},"transform":{"positionX":1200,"positionY":700},"transitionType":"cut"}}` moves only that item's position without saving. Companion continues to apply saved definitions by ID.
 
 Example definition:
 
@@ -1414,15 +1462,31 @@ Example definition:
   "easing": "ease-in-out",
   "pathType": "direct",
   "pathCurve": 0.28,
-  "waypoints": []
+  "waypoints": [],
+  "transitions": []
 }
 ```
 
 `transform` controls position, signed scale, rotation, alignment, bounds type/alignment/size and `cropToBounds`; `crop` controls the four native crop edges; `visible` controls enabled state. Unchecked groups are never written. Read-only OBS fields such as `width`, `height`, `sourceWidth` and `sourceHeight` are not replayed. Motion uses `move`, `fade` or `cut`; Move easing is `ease-in-out`, `ease-out`, `ease-in`, `linear`, or `overshoot`. Paths apply to Move: `direct`, `arc-up`, `arc-down`, `s-curve`, `elbow-hv`, `elbow-vh`, or `custom`; custom waypoints are `{x,y}` in target-container OBS-anchor coordinates, with `pathCurve` between -1 and 1. The visual designer projects those points onto the displayed center path without rewriting their saved coordinate system.
 
+Top-level motion fields remain the **default entrance**, preserving existing states unchanged. Optional `transitions` contains `{fromStateId,durationMs,transitionType,easing,pathType,pathCurve,waypoints}` overrides; omitted motion fields inherit destination defaults when saved. Origins must exist, differ from the destination and target the same scene/container/item/source. Duplicate or invalid origins fail validation. Deleting/rebinding a state prunes incompatible references.
+
+With `animation=auto` (default), exactly one saved origin must match the actual native pose and visibility before its rule can be selected. No match, multiple matches or an interrupted animation uses the default entrance. `animation=default` bypasses rules; both modes start at actual current native geometry. The reverse journey is independent. Preview origin choices never configure live origins.
+
+For example, after creating two states, replace these sample IDs with the IDs returned by POST or shown in the state library:
+
+```http
+PATCH /api/obs-layout/source-states/state-corner
+Content-Type: application/json
+
+{"transitions":[{"fromStateId":"state-large","transitionType":"move","durationMs":700,"pathType":"arc-up","easing":"ease-in-out","pathCurve":0.4,"waypoints":[]}]}
+```
+
+Then `GET /api/obs-layout/source-states/apply?id=state-corner` automatically uses that arc only from a uniquely matched `state-large`. `POST /api/obs-layout/source-states/apply` with `{"id":"state-corner","animation":"default"}` uses Corner's default entrance instead. Cycle/toggle accept the same `animation` query/body option. Companion exposes this as its Animation selector; existing buttons remain automatic.
+
 `fade` uses a native, item-local fade out → hidden pose swap → fade in for two visible states, or a one-way fade when showing/hiding. It never creates a global source opacity filter. Live Fade requires the current generated `streampulse-aspect.lua` loaded/reloaded in OBS Tools → Scripts. Check `capabilities.itemFade.available` and display `reason` when false; an unavailable helper causes a non-2xx trigger failure, not a fallback. Saving a Fade definition and running the local designer preview do not require OBS helper availability.
 
-Normal status reads do not wait for helper discovery: readiness/misses are cached for 10/30 seconds, and no probe starts without a saved Fade state. `?checkHelper=1` bypasses the cache and awaits acknowledgement (approximately 1.8-second timeout), returning HTTP `200` with readiness/reason even when unavailable. Apply always checks fresh readiness. Helper failures return HTTP `400` with `{error}`. If Show/Hide restoration cannot be confirmed after interruption or a restart, only that item is fenced against further state writes; reload the helper and verify its original Show/Hide transitions before retrying. Other items remain usable. This is intentionally not an automatic Cut/Move fallback.
+Normal status reads do not wait for helper discovery: readiness/misses are cached for 10/30 seconds, and no probe starts without a saved Fade default or transition. `?checkHelper=1` bypasses the cache and awaits acknowledgement (approximately 1.8-second timeout), returning HTTP `200` with readiness/reason even when unavailable. Apply always checks fresh readiness. Helper failures return HTTP `400` with `{error}`. If Show/Hide restoration cannot be confirmed after interruption or a restart, only that item is fenced against further state writes; reload the helper and verify its original Show/Hide transitions before retrying. Other items remain usable. This is intentionally not an automatic Cut/Move fallback.
 
 Status compares controlled properties with live OBS, rather than trusting the last trigger: `active`, `modified`, `transitioning`, or `unavailable`. Multiple states may match when they control different properties. An item lock prevents state application. Independent states never create global opacity/aspect filters. Existing source filters still affect every occurrence of that source; native OBS Show/Hide transitions already configured on the item remain effective.
 

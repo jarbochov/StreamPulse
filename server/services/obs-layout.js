@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { normalizeSourceState } = require('./obs-source-states');
+const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -418,6 +418,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
 
     function normalizeItemTransition(raw) {
         if (!raw || typeof raw !== 'object') return null;
+        if ([raw.showKind, raw.hideKind].includes('canvas_slide') && raw.scope !== 'layout') {
+            throw new Error('Canvas-edge slides are saved per layout. Choose Independent for a specific layout.');
+        }
         return {
             scope: raw.scope === 'layout' ? 'layout' : 'shared',
             showKind: String(raw.showKind || 'none').slice(0, 60),
@@ -425,7 +428,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             showDir: String(raw.showDir || 'right').slice(0, 20),
             hideKind: String(raw.hideKind || 'none').slice(0, 60),
             hideDurationMs: Math.max(0, Math.min(3000, Number(raw.hideDurationMs ?? 300) || 0)),
-            hideDir: String(raw.hideDir || 'left').slice(0, 20)
+            hideDir: String(raw.hideDir || 'left').slice(0, 20),
+            showEasing: ['linear', 'ease-in', 'ease-out', 'ease-in-out'].includes(raw.showEasing) ? raw.showEasing : 'ease-out',
+            hideEasing: ['linear', 'ease-in', 'ease-out', 'ease-in-out'].includes(raw.hideEasing) ? raw.hideEasing : 'ease-in'
         };
     }
 
@@ -495,10 +500,11 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         const sourceStates = [];
         for (const rawState of (Array.isArray(raw.sourceStates) ? raw.sourceStates.slice(0, 500) : [])) {
             try {
-                const normalized = normalizeSourceState(rawState);
+                const normalized = normalizeSourceState(rawState, { tolerateInvalidTransitions: true });
                 if (!sourceStates.some(s => s.id === normalized.id)) sourceStates.push(normalized);
             } catch { /* Keep valid states when a restored entry is malformed. */ }
         }
+        pruneSourceTransitions(sourceStates);
         if (raw.itemTransitions && typeof raw.itemTransitions === 'object') {
             for (const [k, v] of Object.entries(raw.itemTransitions)) {
                 if (!k.includes('::') || !v || typeof v !== 'object') continue;
@@ -578,6 +584,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
     function getPublicState() {
         return {
             ...copy(state),
+            features: { canvasEdgeAnimations: true, canvasEdgeVisibility: true },
             manifestPath,
             luaScriptPath
         };
@@ -592,7 +599,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         getState: getPublicState,
         getItemFadeCapability: ({ checkHelper = false } = {}) => checkHelper
             ? itemFade.capability(true)
-            : itemFade.status({ configured: state.sourceStates.some(item => item.transitionType === 'fade') }),
+            : itemFade.status({ configured: state.sourceStates.some(item => item.transitionType === 'fade' || item.transitions.some(rule => rule.transitionType === 'fade'))
+                || state.layouts.some(layout => layout.items.some(item => [item.itemTransition?.showKind, item.itemTransition?.hideKind].includes('canvas_slide'))) }),
         animateItemFade: (entry, options, current) => itemFade.animate(entry, options, current),
         beforeItemMotion: entry => itemFade.beforeMotion(entry),
         dispose: () => itemFade.dispose(),
@@ -600,18 +608,29 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const previous = id ? state.sourceStates.find(s => s.id === id) : null;
             if (id && !previous) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
             const next = normalizeSourceState({ ...previous, ...input, ...(id ? { id } : {}) });
+            if (previous && !sameSourceTarget(previous, next)) {
+                const oldOrigins = new Set(previous.transitions.map(rule => rule.fromStateId));
+                const byId = new Map(state.sourceStates.map(item => [item.id, item]));
+                next.transitions = next.transitions.filter(rule => {
+                    const origin = byId.get(rule.fromStateId);
+                    return !oldOrigins.has(rule.fromStateId) || (origin && sameSourceTarget(origin, next));
+                });
+            }
+            validateSourceTransitions(next, state.sourceStates);
             const index = state.sourceStates.findIndex(s => s.id === next.id);
             if (index >= 0) state.sourceStates[index] = next;
             else {
                 if (state.sourceStates.length >= 500) throw new Error('Source state limit reached (500)');
                 state.sourceStates.push(next);
             }
+            pruneSourceTransitions(state.sourceStates);
             persist();
             return { sourceState: copy(next), state: getPublicState() };
         },
         deleteSourceState(id) {
             if (!state.sourceStates.some(s => s.id === id)) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
             state.sourceStates = state.sourceStates.filter(s => s.id !== id);
+            pruneSourceTransitions(state.sourceStates);
             persist();
             return getPublicState();
         },
@@ -671,6 +690,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const key = `${sc}::${sn}`;
             const prev = state.itemTransitions?.[key] || {};
             const next = normalizeItemTransition({ ...prev, ...cfg });
+            if ([next.showKind, next.hideKind].includes('canvas_slide')) throw new Error('Save canvas-edge animations in a layout itemTransition, not a shared native scene rule.');
             if (!state.itemTransitions) state.itemTransitions = {};
             state.itemTransitions[key] = next;
             state.transitionRevision = Date.now();

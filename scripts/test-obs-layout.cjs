@@ -8,6 +8,44 @@ const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectTo
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
+test('native zero bounds are not replayed in OBS write requests', () => {
+    const { writableTransform } = require('../shared/obs-layout-state.cjs');
+    assert.deepEqual(writableTransform({
+        boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0,
+        positionX: 120, scaleX: -0.5, cropLeft: 420
+    }), { positionX: 120, scaleX: -0.5, boundsType: 'OBS_BOUNDS_NONE', cropLeft: 420 });
+    assert.deepEqual(writableTransform({
+        boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 480, boundsHeight: 270
+    }), { boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 480, boundsHeight: 270 });
+});
+
+test('OBS Layout sync settles each snapshot and accepts an immediate follow-up after acknowledgement', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-live-sync.js'), 'utf8');
+    const { createLiveTransformSync } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const sent = [], acknowledged = [];
+    let releaseFirst;
+    const firstWrite = new Promise(resolve => { releaseFirst = resolve; });
+    const sync = createLiveTransformSync({
+        send: async (_item, snapshot) => {
+            sent.push(snapshot.id);
+            if (snapshot.id === 1) await firstWrite;
+        },
+        acknowledge: (_item, snapshot) => acknowledged.push(snapshot.id),
+        fail: () => assert.fail('Unexpected sync failure')
+    });
+    const item = {};
+    const first = sync(item, { id: 1 });
+    const superseded = sync(item, { id: 2 });
+    const latest = sync(item, { id: 3 });
+    assert.deepEqual(await superseded, { cancelled: true });
+    releaseFirst();
+    assert.deepEqual(await first, { applied: true });
+    assert.deepEqual(await latest, { applied: true });
+    assert.deepEqual(await sync(item, { id: 4 }), { applied: true });
+    assert.deepEqual(sent, [1, 3, 4]);
+    assert.deepEqual(acknowledged, [1, 3, 4]);
+});
+
 test('OBS Layout math computes exact aspect crops and 9-point anchored resize transforms', () => {
     // 1920x1080 -> 4:3 keeps 1080 height and crops width to 1440
     const crop43 = computeAspectCrop(1920, 1080, { ratio: '4:3', panX: 0, panY: 0, zoom: 1 });
@@ -322,6 +360,25 @@ test('failed OBS writes are reported and motion ownership is released', async ()
     assert.equal(engine.isActive(target), false);
 });
 
+test('instant live edits write directly without transform or visibility reads', async () => {
+    const calls = [];
+    const engine = require('../server/services/obs-layout-motion')({
+        obsService: { async callRequest(type, data) {
+            assert.ok(type.startsWith('Set'), 'instant edits must not wait on OBS reads');
+            calls.push({ type, data });
+        } }
+    });
+    const result = await engine.animate([{
+        sceneName: 'Main', containerName: 'Camera Group', sceneItemId: 7,
+        to: { positionX: 120, cropLeft: 40, scaleX: -0.5 }, targetVisible: false
+    }], { transitionType: 'cut', durationMs: 0, itemLocal: true });
+    assert.equal(result.cancelled, false);
+    assert.deepEqual(calls, [
+        { type: 'SetSceneItemTransform', data: { sceneName: 'Camera Group', sceneItemId: 7, sceneItemTransform: { positionX: 120, scaleX: -0.5, cropLeft: 40 } } },
+        { type: 'SetSceneItemEnabled', data: { sceneName: 'Camera Group', sceneItemId: 7, sceneItemEnabled: false } }
+    ]);
+});
+
 test('item motion permits concurrency and supersedes only the same item from live geometry', async () => {
     const createMotion = require('../server/services/obs-layout-motion');
     const values = new Map([[1, 0], [2, 0]]);
@@ -387,16 +444,21 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     const tx = {
         positionX: 100, positionY: 100, sourceWidth: 1920, sourceHeight: 1080,
         width: 960, height: 540, scaleX: -0.5, scaleY: 0.5, rotation: 30,
-        boundsType: 'OBS_BOUNDS_NONE', alignment: 5, boundsAlignment: 0,
+        boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0, alignment: 5, boundsAlignment: 0,
         cropLeft: 420, cropRight: 420, cropTop: 0, cropBottom: 0
     };
     const sources = [11, 12].map(sceneItemId => ({
-        sceneItemId, sceneItemIndex: sceneItemId - 11, sourceName: 'Fictional Nested Scene', inputKind: 'scene',
+        sceneItemId, sceneItemIndex: sceneItemId - 11, sourceName: 'Fictional Nested Scene', sourceUuid: 'fictional-nested-uuid', inputKind: 'scene',
         sceneItemEnabled: true, sceneItemLocked: false, sceneItemTransform: { ...tx }
     }));
+    const otherSources = sources.map(item => ({ ...item, sceneItemTransform: { ...item.sceneItemTransform, positionX: 333 } }));
     const { sourceState } = service.saveSourceState({
         name: 'Large', sceneName: 'Main', sceneItemId: 11, sourceName: sources[0].sourceName,
         transform: { ...tx, positionX: 800, scaleX: -0.75, scaleY: 0.75 }, durationMs: 0, transitionType: 'cut'
+    });
+    const { sourceState: otherSceneState } = service.saveSourceState({
+        name: 'Other scene corner', sceneName: 'Other', sceneItemId: 11, sourceName: sources[0].sourceName,
+        transform: { ...tx }, durationMs: 0, transitionType: 'cut'
     });
     for (const [id, positionX] of [['scene-from', 100], ['scene-to', 800]]) service.saveLayout({
         id, name: id, sceneName: 'Main', durationMs: 450, transitionType: 'move', pathType: 'custom',
@@ -404,16 +466,28 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     });
     const writes = [];
     let obsReadDelay = 0;
+    let sceneReadDelay = 0;
+    let rejectNextScene = false;
+    let screenshotDelay = null, screenshotReceived = null, releaseScreenshot = null;
+    const screenshot = sceneName => `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080"><rect width="1920" height="1080" fill="${sceneName === 'Main' ? '#123456' : '#654321'}"/></svg>`).toString('base64')}`;
     let rejectNextTransform = false;
     let transformReply = null, transformReceived = null, releaseTransform = null;
     const obs = {
         getStatus: () => ({ connected: true }),
         async callRequest(type, data) {
-            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Main' }], currentProgramSceneName: 'Main' };
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Main' }, { sceneName: 'Other' }], currentProgramSceneName: 'Main' };
             if (type === 'GetVideoSettings') return { baseWidth: 1920, baseHeight: 1080 };
-            if (type === 'GetSceneItemList') return { sceneItems: sources };
+            if (type === 'GetSourceScreenshot') {
+                if (data.sourceName === 'Other' && screenshotDelay) { screenshotReceived(); await screenshotDelay; }
+                return { imageData: screenshot(data.sourceName) };
+            }
+            if (type === 'GetSceneItemList') {
+                if (rejectNextScene && data.sceneName === 'Other') { rejectNextScene = false; throw new Error('Fictional scene unavailable'); }
+                if (sceneReadDelay && data.sceneName === 'Other') await new Promise(resolve => setTimeout(resolve, sceneReadDelay));
+                return { sceneItems: data.sceneName === 'Other' ? otherSources : sources };
+            }
             if (type === 'GetSourceFilterList') return { filters: [] };
-            const item = sources.find(item => item.sceneItemId === data?.sceneItemId);
+            const item = (data?.sceneName === 'Other' ? otherSources : sources).find(item => item.sceneItemId === data?.sceneItemId);
             if (type === 'GetSceneItemTransform' || type === 'GetSceneItemEnabled') {
                 if (obsReadDelay) await new Promise(resolve => setTimeout(resolve, obsReadDelay));
                 return type === 'GetSceneItemTransform' ? { sceneItemTransform: { ...item.sceneItemTransform } } : { sceneItemEnabled: item.sceneItemEnabled };
@@ -421,6 +495,11 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
             if (type.startsWith('Set') || type.startsWith('Create')) writes.push({ type, data });
             if (type === 'SetSceneItemTransform') {
                 if (rejectNextTransform) { rejectNextTransform = false; throw new Error('Fictional OBS write failure'); }
+                for (const key of ['boundsWidth', 'boundsHeight']) {
+                    if (data.sceneItemTransform[key] !== undefined && data.sceneItemTransform[key] < 1) {
+                        throw new Error(`${key} must be at least 1, as required by OBS`);
+                    }
+                }
                 Object.assign(item.sceneItemTransform, data.sceneItemTransform);
                 if (transformReply) {
                     const reply = transformReply;
@@ -438,7 +517,19 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
             return {};
         }
     };
-    const route = createObsLayoutRoutes({ obsLayoutService: service, obsService: obs, isObsLayoutEnabled: () => true });
+    const visibilityCommands = [];
+    let visibilityHelperAvailable = false;
+    const browserService = {
+        ...service,
+        getItemFadeCapability: async () => ({ available: visibilityHelperAvailable, reason: 'Fictional helper is unavailable' }),
+        animateItemFade: async (entry, options, current) => {
+            if (!options.visibilityMotion) return service.animateItemFade(entry, options, current);
+            visibilityCommands.push({ entry, options });
+            sources.find(item => item.sceneItemId === entry.sceneItemId).sceneItemEnabled = entry.targetVisible;
+            return { cancelled: false };
+        }
+    };
+    const route = createObsLayoutRoutes({ obsLayoutService: browserService, obsService: obs, isObsLayoutEnabled: () => true });
     const rootDir = path.resolve(__dirname, '..');
     const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
     let helperChecks = 0;
@@ -459,6 +550,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     let browser;
     t.after(async () => {
         releaseTransform?.();
+        releaseScreenshot?.();
         await service.dispose?.();
         await browser?.close();
         await new Promise(resolve => server.close(resolve));
@@ -487,11 +579,107 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.waitForSelector('[data-layer-id="11"]');
     await page.click('[data-layer-id="11"]');
     assert.equal(await page.$eval('#ol-w', input => input.value), '540', 'stage dimensions use native crop, not uncropped OBS width');
+    const nativeBeforeFocus = JSON.stringify(sources);
+    await page.click('[data-preview-toggle="12"]');
+    assert.equal(await page.$('.ol-item-box[data-id="12"]'), null, 'preview hiding removes only local layer geometry');
+    assert.notEqual(await page.$('.ol-item-box[data-id="11"]'), null);
+    await page.select('#ol-scene-select', 'Other');
+    await page.waitForSelector('.ol-item-box[data-id="12"]');
+    await page.select('#ol-scene-select', 'Main');
+    await page.waitForFunction(() => !document.querySelector('.ol-item-box[data-id="12"]'));
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.waitForSelector('[data-layer-id="11"]');
+    assert.equal(await page.$('.ol-item-box[data-id="12"]'), null, 'preview preferences persist per scene without leaking across scenes');
+    await page.click('[data-layer-id="11"]');
+    await page.click('#ol-preview-show-all');
+    await page.click('#ol-live-sync');
+    await page.click('#ol-preview-focus-selected');
+    assert.equal(await page.$('.ol-item-box[data-id="12"]'), null, 'Focus selected isolates one local layer');
+    await page.click('[data-preview-toggle="12"]');
+    assert.notEqual(await page.$('.ol-item-box[data-id="12"]'), null, 'showing another layer adds it to the focus view');
+    assert.equal(writes.length, 0, 'preview hide/focus never writes to OBS, even with Live Sync enabled');
+    assert.equal(JSON.stringify(sources), nativeBeforeFocus);
+    await page.click('#ol-live-sync');
+    const stageGeometry = () => page.evaluate(() => Object.fromEntries(['ol-stage-wrap', 'ol-canvas'].map(id => {
+        const rect = document.getElementById(id).getBoundingClientRect();
+        return [id, { left: rect.left + window.scrollX, top: rect.top + window.scrollY, width: rect.width, height: rect.height }];
+    })));
+    const switchBrowserTab = async tab => {
+        await page.$eval(`[data-left-tab="${tab}"]`, button => button.click());
+        await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
+    };
+    for (const width of [1500, 1100, 390]) {
+        await page.setViewport({ width, height: 1000 });
+        await switchBrowserTab('layers');
+        const originalGeometry = await stageGeometry();
+        for (const tab of ['states', 'layouts', 'history', 'layers']) {
+            await switchBrowserTab(tab);
+            if (tab === 'states') {
+                await page.$eval(`[data-state-row="${sourceState.id}"] [data-state-action="edit"]`, button => button.click());
+                await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
+            }
+            const geometry = await stageGeometry();
+            for (const id of Object.keys(geometry)) for (const key of Object.keys(geometry[id])) {
+                assert.ok(Math.abs(geometry[id][key] - originalGeometry[id][key]) < 1, `${width}px ${tab}: ${id} ${key} shifted from ${originalGeometry[id][key]} to ${geometry[id][key]}`);
+            }
+        }
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${width}px: stable tabs do not cause horizontal overflow`);
+    }
+    await page.setViewport({ width: 1500, height: 1000 });
     await page.click('#ol-state-browse');
     assert.equal(await page.$eval('[data-left-tab="states"]', button => button.getAttribute('aria-selected')), 'true', 'states have a first-class, directly reachable view');
     assert.equal(await page.$('.ol-inspector-sticky #ol-state-list'), null, 'the inspector no longer duplicates the state library');
+    await page.click('[data-state-scope="all"]');
+    assert.notEqual(await page.$(`[data-state-row="${sourceState.id}"]`), null);
+    assert.equal(await page.$(`[data-state-row="${otherSceneState.id}"]`), null, 'All scene sources excludes states belonging to another scene, even for identical item IDs and source names');
+    await page.select('#ol-scene-select', 'Other');
+    await page.waitForFunction(() => !document.querySelector('.ol-workspace').inert);
+    assert.notEqual(await page.$(`[data-state-row="${otherSceneState.id}"]`), null);
+    assert.equal(await page.$(`[data-state-row="${sourceState.id}"]`), null, 'changing scenes removes the previous scene states');
+    await page.click('[data-state-scope="selected"]');
+    await page.click('[data-left-tab="layers"]');
+    await page.click('[data-layer-id="11"]');
+    await page.click('[data-left-tab="states"]');
+    assert.notEqual(await page.$(`[data-state-row="${otherSceneState.id}"]`), null);
+    await page.select('#ol-scene-select', 'Main');
+    await page.waitForFunction(() => !document.querySelector('.ol-workspace').inert);
+    assert.equal(await page.$(`[data-state-row="${otherSceneState.id}"]`), null, 'This source also respects the selected scene');
+    sceneReadDelay = 120;
+    await page.select('#ol-scene-select', 'Other');
+    assert.equal(await page.$(`[data-state-row="${sourceState.id}"]`), null, 'old scene states disappear immediately while the next scene loads');
+    await page.select('#ol-scene-select', 'Main');
+    await page.waitForFunction(() => !document.querySelector('.ol-workspace').inert);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.notEqual(await page.$(`[data-state-row="${sourceState.id}"]`), null, 'a late response cannot restore an older scene selection');
+    assert.equal(await page.$(`[data-state-row="${otherSceneState.id}"]`), null);
+    assert.equal(await page.$eval('#ol-x', input => input.value), '100', 'late scene data cannot replace the selected scene geometry');
+    sceneReadDelay = 0;
+    rejectNextScene = true;
+    await page.select('#ol-scene-select', 'Other');
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('Fictional scene unavailable'));
+    assert.equal(await page.$eval('#ol-scene-select', select => select.value), 'Main', 'failed scene loading restores the actual loaded scene selection');
+    assert.notEqual(await page.$(`[data-state-row="${sourceState.id}"]`), null);
+    assert.equal(await page.$(`[data-state-row="${otherSceneState.id}"]`), null);
+    await page.click('#ol-show-backdrop');
+    await page.waitForSelector('.ol-backdrop-img');
+    screenshotDelay = new Promise(resolve => { releaseScreenshot = resolve; });
+    const screenshotRequested = new Promise(resolve => { screenshotReceived = resolve; });
+    await page.select('#ol-scene-select', 'Other');
+    await screenshotRequested;
+    assert.equal(await page.$('.ol-backdrop-img'), null, 'a scene change clears the previous scene screenshot while its replacement loads');
+    await page.select('#ol-scene-select', 'Main');
+    await page.waitForFunction(src => document.querySelector('.ol-backdrop-img')?.src === src, {}, screenshot('Main'));
+    releaseScreenshot();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(await page.$eval('.ol-backdrop-img', image => image.src), screenshot('Main'), 'a late screenshot cannot show another scene behind the selected scene states');
+    await page.click('#ol-show-backdrop');
+    assert.equal(writes.length, 0, 'browsing scene-scoped states never writes to OBS');
     await page.click('#ol-state-capture');
-    await page.type('#ol-state-name', 'Cropped Corner');
+    await page.type('#ol-state-create-name', 'Cropped Corner');
+    await page.click('#ol-state-create-save');
+    await page.waitForFunction(() => document.getElementById('ol-state-dialog-title').textContent === 'Cropped Corner');
+    assert.ok(service.getState().sourceStates.some(state => state.name === 'Cropped Corner'), 'creation is named and saved entirely in the left list');
+    await page.click('#ol-state-tab-animation');
     await page.select('#ol-state-pathType', 'custom');
     await page.click('#ol-state-waypoint-add');
     await page.$eval('[data-coordinate="x"]', input => { input.value = '500'; input.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -517,6 +705,46 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(layout.items[0].transform.scaleX, -0.5);
     assert.equal(layout.items[0].transform.alignment, 5);
     assert.equal(layout.items[0].transform.cropLeft, 420);
+    await page.click('[data-insp-tab="motion"]');
+    await page.select('#ol-tr-scope', 'layout');
+    await page.select('#ol-tr-target-layout', layout.id);
+    await page.select('#ol-show-tr-kind', 'canvas_slide');
+    await page.select('#ol-hide-tr-kind', 'canvas_slide');
+    await page.select('#ol-show-tr-easing', 'linear');
+    await page.$eval('#ol-show-tr-dur', input => { input.value = '80'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.match(await page.$eval('#ol-show-tr-kind', select => select.selectedOptions[0].textContent), /from canvas edge/, 'canvas-edge options explicitly distinguish whole-item movement');
+    assert.match(await page.$eval('#ol-show-tr-kind [value="slide_transition"]', option => option.textContent), /within source \(OBS\)/, 'existing native Slide retains an explicit distinct label');
+    assert.equal(await page.$eval('#ol-show-tr-dir-wrap', element => element.hidden), false);
+    assert.equal(await page.$eval('#ol-btn-test-showhide', element => element.hidden), true, 'canvas-edge controls expose local previews instead of the native live toggle');
+    const geometryBeforeEntrance = JSON.stringify(sources);
+    await page.click('#ol-btn-apply-showhide');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.match(await page.$eval('#ol-notice', node => node.textContent), /^Saved canvas-edge/, 'saving reports whether the layout animation was persisted');
+    const savedEntrance = service.getState().layouts.find(saved => saved.id === layout.id);
+    assert.equal(savedEntrance.items[0].itemTransition.showKind, 'canvas_slide');
+    assert.equal(savedEntrance.items[0].itemTransition.showEasing, 'linear');
+    assert.equal(savedEntrance.items[1].itemTransition, null, 'saving an entrance does not assign it to another occurrence of the same source');
+    assert.deepEqual(service.getState().itemTransitions, {}, 'saving a layout entrance does not rewrite global native OBS transition rules');
+    await page.click('#ol-btn-preview-show-edge');
+    await page.waitForSelector('#ol-layout-visibility-preview-bar:not([hidden])');
+    await page.evaluate(() => { window.__entranceBox = document.querySelector('.ol-item-box[data-id="11"]'); });
+    await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    assert.equal(await page.evaluate(() => window.__entranceBox === document.querySelector('.ol-item-box[data-id="11"]')), true, 'entrance playback updates the existing box without rebuilding the stage each frame');
+    assert.equal(JSON.stringify(sources), geometryBeforeEntrance);
+    assert.equal(writes.length, 0, 'saving and previewing canvas-edge animations never changes live OBS');
+    await page.click('#ol-btn-exit-visibility-preview');
+    await page.click(`[data-update-layout="${layout.id}"]`);
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Updated layout'));
+    assert.equal(service.getState().layouts.find(saved => saved.id === layout.id).items[0].itemTransition.showKind, 'canvas_slide', 'updating layout positions preserves its saved entrance settings');
+    await page.select('#ol-show-tr-kind', 'slide_transition');
+    await page.select('#ol-hide-tr-kind', 'none');
+    await page.click('#ol-btn-apply-showhide');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(service.getState().layouts.find(saved => saved.id === layout.id).items[0].itemTransition.showKind, 'slide_transition', 'a canvas-edge rule can be replaced with a native effect in the same layout');
+    assert.equal(service.getState().layouts.find(saved => saved.id === layout.id).items[1].itemTransition, null, 'native layout rules also preserve physical item identity');
+    assert.deepEqual(service.getState().itemTransitions, {}, 'saving a replacement native rule stays layout-local until Apply');
+    assert.equal(writes.length, 0, 'changing saved animation types does not change OBS');
+    await page.click('[data-insp-tab="transform"]');
     await page.click('[data-preview-layout="scene-to"]');
     await page.select('#ol-motion-from-select', 'scene-from');
     await page.$eval('#ol-motion-scrub', input => { input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -538,18 +766,26 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('[data-left-tab="states"]');
     await page.click('#ol-live-sync');
     const row = `#ol-state-list [data-state-row="${sourceState.id}"]`;
-    await page.click(`${row} [data-state-action="preview"]`);
-    await page.waitForSelector('#ol-state-motion-bar:not([hidden])');
-    await page.select('#ol-state-from', captured.id);
-    await page.click('#ol-state-swap');
-    assert.equal(await page.$eval('#ol-state-to', input => input.value), captured.id, 'Swap makes the previous From state editable');
-    assert.equal(await page.$eval('#ol-state-from', input => input.value), sourceState.id);
-    await page.click('#ol-state-swap');
-    assert.equal(await page.$eval('#ol-state-to', input => input.value), sourceState.id, 'Swap can restore the original incoming motion');
+    await page.click(`${row} [data-state-action="edit"]`);
+    assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'selection never starts playback or exposes preview controls');
+    assert.notEqual(await page.$(`${row} .ol-state-select[data-state-action="apply"]`), null, 'state names provide a direct saved-state trigger, separate from the edit pencil');
+    await page.click('[data-state-scope="all"]');
+    assert.equal(await page.$eval('[data-state-scope="all"]', node => node.getAttribute('aria-pressed')), 'true', 'scope uses explicit segmented buttons');
+    await page.click('[data-state-scope="selected"]');
+    await page.click('#ol-state-tab-animation');
+    await page.click('#ol-state-routes summary');
+    await page.select('#ol-state-route-from', captured.id);
+    await page.click('#ol-state-route-add');
+    assert.match(await page.$eval('#ol-state-animation-title', node => node.textContent), /Cropped Corner.*Large/, 'specific transition identifies its direction');
+    await page.click(`[data-route-remove="${captured.id}"]`);
+    assert.equal(await page.$eval('#ol-state-save', node => node.disabled), true, 'removing an unsaved override returns to the unchanged default');
+    await page.click('#ol-state-route-add');
     await page.select('#ol-state-transitionType', 'move');
     await page.$eval('#ol-state-durationMs', input => { input.value = '450'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.select('#ol-state-pathType', 'custom');
     await page.click('#ol-state-waypoint-add');
+    await page.click('#ol-state-path-edit');
+    assert.equal(await page.$eval('#ol-state-from', node => node.disabled), true, 'a route preview uses its actual configured origin, not a second destination picker');
     await page.waitForSelector('[data-motion-owner="state"][data-cp-index="0"]');
     await page.evaluate(() => { window.__statePreviewBox = document.querySelector('.ol-item-box[data-id="11"]'); });
     const waypoint = await (await page.$('[data-motion-owner="state"][data-cp-index="0"]')).boundingBox();
@@ -575,6 +811,20 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
         return playing && button.textContent === 'Play';
     }), true, 'state playback uses the same explicit pause behavior');
     await page.waitForFunction(() => window.__layoutRafs.size === 0);
+    await page.click('#ol-state-save');
+    await page.waitForFunction(() => document.getElementById('ol-state-save').textContent === 'Saved');
+    const withRoute = service.getState().sourceStates.find(state => state.id === sourceState.id);
+    assert.equal(withRoute.transitionType, 'cut', 'editing a route preserves the default entrance animation');
+    assert.equal(withRoute.transitions[0].fromStateId, captured.id);
+    assert.equal(withRoute.transitions[0].pathType, 'custom');
+    assert.equal(withRoute.transitions[0].waypoints.length, 1);
+    await page.click('#ol-state-animation-default');
+    assert.equal(await page.$eval('#ol-state-transitionType', input => input.value), 'cut', 'default and specific animations have distinct editors');
+    await page.click('#ol-state-preview-motion');
+    await page.select('#ol-state-from', captured.id);
+    assert.equal(await page.$eval('#ol-state-save', node => node.disabled), true, 'choosing a preview origin never creates or edits a saved transition');
+    await page.click(`[data-route-select="${captured.id}"]`);
+    if (process.env.SP_LAYOUT_ARTIFACTS) await page.screenshot({ path: path.join(process.env.SP_LAYOUT_ARTIFACTS, 'obs-states-animation-desktop.png'), fullPage: true });
     await page.select('#ol-state-transitionType', 'fade');
     assert.equal(await page.$eval('#ol-state-fade-warning', node => node.hidden), false, 'missing helper is explained before live Fade');
     await page.click('#ol-state-helper-check');
@@ -589,25 +839,59 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(fadeIn.opacity, 0.5);
     assert.notEqual(fadeOut.left, fadeIn.left, 'Fade swaps the pose only while fully hidden');
     assert.equal(writes.length, 0, 'preview must remain local even with Live Sync enabled');
+    await page.click('#ol-state-exit-preview');
+    assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'Exit preview dismisses the local-only banner');
+    assert.equal(await page.$eval('#ol-state-save-status', node => node.hidden), false, 'dismissing preview preserves unsaved state edits');
+    assert.equal(await page.$('.ol-path-svg[data-motion-owner="state"]'), null, 'dismissed preview removes its path layer');
+    await page.click('#ol-state-tab-pose');
+    assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'pose editing does not carry an animation toolbar');
+    assert.equal(await page.$eval('#ol-state-save-status', node => node.hidden), false, 'switching back to pose preserves animation edits');
     page.once('dialog', dialog => dialog.dismiss());
     await page.click('[data-left-tab="layers"]');
     assert.equal(await page.$eval('[data-left-tab="states"]', node => node.getAttribute('aria-selected')), 'true', 'unsaved motion cannot be silently discarded by switching views');
     page.once('dialog', dialog => dialog.accept());
     await page.click('#ol-state-cancel');
-    await page.click(`${row} [data-state-action="preview"]`);
+    await page.click(`${row} [data-state-action="edit"]`);
+    await page.click('#ol-state-tab-animation');
+    await page.click('#ol-state-preview-motion');
+    await page.$eval('#ol-state-scrub', input => { input.value = '0'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     assert.deepEqual(errors, [], 'editor interaction has no browser errors');
-    await page.waitForFunction(selector => !document.querySelector(selector)?.disabled, {}, `${row} [data-state-action="apply"]`);
-    await page.click(`${row} [data-state-action="apply"]`);
+    await page.waitForFunction(() => !document.getElementById('ol-state-apply').disabled);
+    await page.click('#ol-live-sync');
+    await page.click('#ol-state-apply');
     await page.waitForSelector('#ol-confirm-modal:not([hidden])');
     assert.equal(writes.length, 0, 'apply still requires explicit confirmation');
     await page.click('#ol-confirm-ok');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Large"'));
     assert.equal(sources[0].sceneItemTransform.positionX, 800);
+    assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'Apply exits local preview instead of masking the live result');
+    assert.equal(await page.evaluate(() => {
+        const canvas = document.getElementById('ol-canvas');
+        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - 800) < 1;
+    }), true, 'Apply displays the applied item rather than the other state being edited');
     assert.equal(sources[1].sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
-    await page.click('#ol-state-cancel');
+    await page.exposeFunction('fixtureNativeX', () => sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX);
     await page.click('#ol-live-sync');
+    await page.click(`#ol-state-list [data-state-row="${captured.id}"] .ol-state-select`);
+    await page.waitForFunction(async () => await window.fixtureNativeX() < 790);
+    await page.click(`${row} .ol-state-select`);
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Large"'));
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX, 800, 'a direct state click can interrupt and retarget in-flight movement');
+    assert.match(await page.$eval('#ol-notice', node => node.textContent), /Default entrance/, 'interruption uses the live pose and cannot be overwritten by an older cancellation notice');
+    await page.click('#ol-live-sync');
+    await page.click('#ol-state-cancel');
     await page.$eval('#ol-x', input => { input.value = '150'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForSelector('#ol-pending-bar:not([hidden])');
+    await page.click(`${row} .ol-state-select`);
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    await page.click('#ol-confirm-ok');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(await page.$eval('#ol-x', input => input.value), '150', 'quick state application preserves the separate staged scene draft');
+    assert.equal(await page.evaluate(() => {
+        const canvas = document.getElementById('ol-canvas');
+        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - 800) < 1;
+    }), true, 'the applied native pose remains visible even when the scene has a different staged pose');
     await page.click('[data-left-tab="layers"]');
     assert.equal(await page.$('[data-act="up"], [data-act="down"]'), null, 'layer order has no arrow buttons');
     const grip = await page.$('[data-layer-id="11"] [data-layer-grip]');
@@ -627,8 +911,9 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'mobile has no horizontal page overflow');
     await page.click('[data-left-tab="states"]');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'compact states also fit mobile');
-    await page.click(`${row} [data-state-action="preview"]`);
+    await page.click(`${row} [data-state-action="edit"]`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'the inline motion editor and timeline fit mobile');
+    if (process.env.SP_LAYOUT_ARTIFACTS) await page.screenshot({ path: path.join(process.env.SP_LAYOUT_ARTIFACTS, 'obs-states-animation-mobile.png'), fullPage: true });
     await page.waitForFunction(() => window.__layoutRafs.size === 0);
     await page.click('#ol-state-cancel');
     await page.setViewport({ width: 1500, height: 1000 });
@@ -669,6 +954,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.$eval('#ol-x', input => { input.value = '600'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('Fictional OBS write failure'));
     assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false, 'failed live writes remain visibly staged');
+    assert.match(await page.$eval('#ol-pending-label', node => node.textContent), /OBS rejected the edit: Fictional OBS write failure/, 'the pending banner shows why OBS rejected the move');
     await page.$eval('#ol-x', input => { input.value = '650'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.equal(synced.positionX, 650, 'the live queue recovers after an OBS write fails');
@@ -690,5 +976,119 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.equal(synced.rotation, 45, 'resuming Live Sync preserves the newer staged rotation');
     assert.equal(synced.positionX, 700);
+    await page.click('#ol-live-sync');
+    await page.$eval('#ol-x', input => { input.value = '750'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    const beforeConfirmation = writes.length;
+    await page.click('#ol-btn-apply-pending');
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.$eval('#ol-x', input => input.value), '750', 'confirmation blocks background pose shortcuts');
+    assert.equal(writes.length, beforeConfirmation);
+    await page.click('#ol-confirm-cancel');
+    assert.equal(writes.length, beforeConfirmation, 'Cancel never applies a staged pose');
+    await page.click('#ol-live-sync');
+    assert.equal(await page.$eval('#ol-confirm-apply', input => input.disabled), true);
+    rejectNextTransform = true;
+    await page.click('#ol-btn-apply-pending');
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('1 failed'));
+    assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'Live Sync bypasses confirmation for Apply');
+    assert.equal(synced.positionX, 700, 'failed confirmation cannot claim the reviewed pose was applied');
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false, 'failed staged Apply preserves its draft');
+    await page.click('#ol-live-sync');
+    await page.click('#ol-btn-apply-pending');
+    await page.click('#ol-confirm-ok');
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent === 'Applied 1 source change to OBS.');
+    assert.equal(synced.positionX, 750);
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), true);
+    await page.click('#ol-confirm-apply');
+    await page.$eval('#ol-x', input => { input.value = '800'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.click('#ol-btn-apply-pending');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'explicit Apply skips the modal only when Confirm Apply is unchecked');
+    assert.equal(synced.positionX, 800);
+    const beforeUndo = writes.length;
+    await page.click('#ol-btn-undo');
+    assert.equal(writes.length, beforeUndo, 'Undo cannot bypass Live Sync-off staging');
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false);
+
+    await page.click('#ol-confirm-apply');
+    await page.click('#ol-state-browse');
+    await page.click('#ol-state-capture');
+    await page.type('#ol-state-create-name', 'Draft target');
+    await page.click('#ol-state-create-save');
+    await page.waitForFunction(() => !document.getElementById('ol-state-apply').disabled);
+    const stateCount = service.getState().sourceStates.length;
+    const beforeStateEdit = writes.length;
+    const poseX = await page.$eval('#ol-state-pose-x', input => Number(input.value));
+    await page.select('#ol-state-transitionType', 'cut');
+    await page.$eval('#ol-state-pose-x', input => { input.value = Number(input.value) + 30; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(writes.length, beforeStateEdit, 'Source State target edits stay local with Live Sync off');
+    await page.click('#ol-state-apply');
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    await page.click('#ol-confirm-cancel');
+    assert.equal(writes.length, beforeStateEdit, 'Cancel cannot apply an unsaved Source State target');
+    await page.click('#ol-state-apply');
+    await page.click('#ol-confirm-ok');
+    await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Draft target"'));
+    assert.equal(synced.positionX, poseX + 30);
+    assert.equal(service.getState().sourceStates.length, stateCount, 'Apply never silently saves a draft');
+    await page.click('#ol-live-sync');
+    await page.click('#ol-state-edit-pose');
+    const poseHandle = await (await page.$('[data-state-pose-handle="e"]')).boundingBox();
+    const poseWidth = await page.$eval('#ol-state-pose-w', input => Number(input.value));
+    await page.mouse.move(poseHandle.x + poseHandle.width / 2, poseHandle.y + poseHandle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(poseHandle.x + poseHandle.width / 2 + 25, poseHandle.y + poseHandle.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.ok(Number(await page.$eval('#ol-state-pose-w', input => input.value)) > poseWidth, 'Source State resize gestures reach target editing');
+    assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'Source State live editing never confirms');
+    assert.ok(synced.scaleX < 0);
+    assert.equal(synced.cropLeft, 420);
+    await page.click('#ol-state-visible');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, false, 'live target visibility edits affect only the selected scene item');
+    assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemEnabled, true);
+    assert.notEqual(await (await page.$('[data-state-pose-handle="e"]')).boundingBox(), null, 'a hidden target remains editable as a local ghost');
+    await page.click('#ol-state-visible');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, true);
+    const beforeStatePreview = writes.length;
+    await page.click('#ol-state-tab-animation');
+    await page.click('#ol-state-preview-motion');
+    await page.$eval('#ol-state-scrub', input => { input.value = '50'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(writes.length, beforeStatePreview, 'Source State scrubbing remains local');
+    visibilityHelperAvailable = true;
+    const eyeLayout = service.getState().layouts.find(saved => saved.id === layout.id);
+    service.saveLayout({ ...eyeLayout, items: eyeLayout.items.map(saved => saved.sceneItemId === 11 ? {
+        ...saved, itemTransition: { scope: 'layout', showKind: 'canvas_slide', hideKind: 'canvas_slide', showDurationMs: 300, hideDurationMs: 300 }
+    } : saved) });
+    page.once('dialog', dialog => dialog.accept());
+    await page.reload();
+    await page.waitForSelector('[data-layer-id="11"]');
+    await page.click('[data-left-tab="layers"]');
+    await page.click('[data-insp-tab="motion"]');
+    await page.select('#ol-tr-scope', 'layout');
+    await page.select('#ol-tr-target-layout', layout.id);
+    const beforeEyePose = JSON.stringify(sources.map(item => item.sceneItemTransform));
+    const eyeSelector = '[data-layer-id="11"] [data-act="vis"]';
+    await page.click(eyeSelector);
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(visibilityCommands.length, 1, 'clicking the actual StreamPulse layer eye dispatches the saved animation');
+    assert.equal(visibilityCommands[0].options.visibilityMotion.mode, 'canvas_slide');
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, false);
+    assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemEnabled, true, 'the other occurrence is untouched');
+    await page.click(eyeSelector);
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(visibilityCommands.length, 2);
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, true);
+    assert.equal(JSON.stringify(sources.map(item => item.sceneItemTransform)), beforeEyePose, 'eye animations never snap to a saved layout position');
+    visibilityHelperAvailable = false;
+    await page.click(eyeSelector);
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.match(await page.$eval('#ol-notice', node => node.textContent), /updated OBS Lua helper/);
+    assert.equal(await page.$eval(eyeSelector, button => button.classList.contains('is-active')), true, 'a rejected toggle restores the eye rather than silently pretending it succeeded');
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, true);
+    assert.equal(visibilityCommands.length, 2);
     assert.deepEqual(errors, []);
 });

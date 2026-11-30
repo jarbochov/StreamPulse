@@ -15,6 +15,8 @@ function writableTransform(raw = {}) {
             if (typeof raw[key] === 'boolean') result[key] = raw[key];
         } else if (Number.isFinite(Number(raw[key]))) {
             const value = Number(raw[key]);
+            // OBS reports zero unused bounds, but rejects bounds below 1 in write requests.
+            if ((key === 'boundsWidth' || key === 'boundsHeight') && value < 1) continue;
             result[key] = CROP_KEYS.includes(key) ? Math.max(0, Math.round(value))
                 : ['alignment', 'boundsAlignment'].includes(key) ? Math.max(0, Math.round(value)) : value;
         }

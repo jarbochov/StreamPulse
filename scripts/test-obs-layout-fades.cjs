@@ -2,12 +2,14 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const { spawnSync } = require('node:child_process');
 const createBridge = require('../server/services/obs-layout-fades');
 const buildFadeLua = require('../server/services/obs-layout-fade-lua');
 const createMotion = require('../server/services/obs-layout-motion');
 const createLayout = require('../server/services/obs-layout');
 const createStateRoutes = require('../server/routes/obs-layout-states');
+const createLayoutRoutes = require('../server/routes/obs-layout');
 const { normalizeSourceState } = require('../server/services/obs-source-states');
 
 const target = { sceneName: 'Fictional Stage', containerName: 'Fictional Stage', sourceName: 'Demo Camera', sourceUuid: 'demo-source-uuid', sceneItemId: 11 };
@@ -59,6 +61,90 @@ test('independent source states persist Fade without enabling Move+Fade', () => 
     const raw = { ...target, name: 'Fictional Closeup', transitionType: 'fade', transform: { positionX: 125, cropLeft: 5 } };
     assert.equal(normalizeSourceState(raw).transitionType, 'fade');
     assert.equal(normalizeSourceState({ ...raw, transitionType: 'move-fade' }).transitionType, 'move');
+});
+
+test('canvas-edge visibility rules dispatch item-local motion only for visibility changes', async () => {
+    const calls = [];
+    let visible = false;
+    const obs = mockObs();
+    const request = obs.callRequest.bind(obs);
+    obs.callRequest = async (type, data) => type === 'GetSceneItemEnabled' ? { sceneItemEnabled: visible } : request(type, data);
+    const engine = createMotion({ obsService: obs, itemFade: async (entry, options) => { calls.push({ entry, options }); return { cancelled: false }; } });
+    const visibilityTransition = { scope: 'layout', showKind: 'canvas_slide', showDir: 'right', showDurationMs: 650, showEasing: 'ease-out', hideKind: 'slide_transition', hideDir: 'down', hideDurationMs: 250 };
+    const entry = { ...target, visibilityTransition, targetVisible: true, to: { positionX: 400 } };
+    await engine.animate([entry], { durationMs: 0 });
+    assert.equal(calls[0].options.visibilityMotion.mode, 'canvas_slide');
+    assert.equal(calls[0].options.visibilityMotion.direction, 'left', 'show directions describe movement; edge direction describes the starting canvas edge');
+    assert.equal(calls[0].options.durationMs, 650, 'visibility duration is independent of normal layout movement');
+    assert.equal(obs.writes.length, 0, 'Lua owns canvas-edge motion; no shared filters or per-frame HTTP writes');
+    visible = true;
+    await engine.animate([{ ...entry, targetVisible: false }], { durationMs: 0 });
+    assert.equal(calls[1].options.visibilityMotion.mode, 'native_visibility', 'mixed native/canvas configurations retain the selected native effect');
+    assert.equal(calls[1].options.visibilityMotion.nativeKind, 'slide_transition');
+    await engine.animate([entry], { durationMs: 0 });
+    assert.equal(calls.length, 2, 'items visible in both layouts move normally without replaying entrances');
+    assert.ok(obs.writes.some(write => write.type === 'SetSceneItemTransform'));
+});
+
+test('layout API persists canvas-edge options, forwards item identity and rejects a missing helper before mutation', async t => {
+    const service = createLayout({ dataDir: fixture(t) });
+    t.after(() => service.dispose());
+    const commands = [];
+    let available = true;
+    const apiService = {
+        ...service,
+        getItemFadeCapability: async () => ({ available, reason: 'Fictional helper is unavailable' }),
+        animateItemFade: async (entry, options) => { commands.push({ entry, options }); return { cancelled: false }; }
+    };
+    const obs = mockObs();
+    const route = createLayoutRoutes({ obsLayoutService: apiService, obsService: obs, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        await route(req, res, url, url.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}/api/obs-layout`;
+    const definition = {
+        id: 'edge-layout', name: 'Fictional Edge Layout', sceneName: target.sceneName,
+        items: [{ ...target, visible: false, transform: { positionX: 400 }, itemTransition: {
+            scope: 'layout', showKind: 'canvas_slide', showDir: 'right', showDurationMs: 650, showEasing: 'linear',
+            hideKind: 'canvas_slide', hideDir: 'right', hideDurationMs: 350, hideEasing: 'ease-in'
+        } }]
+    };
+    const saved = await (await fetch(base + '/layouts', { method: 'POST', body: JSON.stringify(definition) })).json();
+    assert.equal(saved.layout.items[0].itemTransition.hideEasing, 'ease-in');
+    const applied = await (await fetch(base + '/layouts/apply?id=edge-layout')).json();
+    assert.equal(applied.applied, 'edge-layout');
+    assert.equal(commands[0].entry.sourceUuid, target.sourceUuid);
+    assert.equal(commands[0].options.visibilityMotion.mode, 'canvas_slide');
+    assert.equal(commands[0].options.durationMs, 350);
+    assert.deepEqual(service.getState().itemTransitions, {}, 'edge layout application never permanently changes native scene transition rules');
+    const eye = await fetch(base + '/transform', { method: 'POST', body: JSON.stringify({
+        ...target, visible: false, visibilityLayoutId: definition.id
+    }) });
+    assert.equal(eye.status, 200);
+    assert.equal(commands[1].options.visibilityMotion.mode, 'canvas_slide', 'the layer eye uses the saved canvas-edge rule too');
+    assert.equal(commands[1].entry.sceneItemId, target.sceneItemId);
+    assert.deepEqual(commands[1].entry.to, {}, 'the eye preserves current native geometry instead of applying the layout pose');
+    available = false;
+    const rejected = await fetch(base + '/layouts/apply', { method: 'POST', body: JSON.stringify({ id: definition.id }) });
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error, /updated OBS Lua helper/);
+    assert.equal(commands.length, 2);
+    assert.equal(obs.writes.length, 0, 'missing helper fails before native transforms or global filters are touched');
+    const unavailableEye = await fetch(base + '/transform', { method: 'POST', body: JSON.stringify({
+        ...target, visible: false, visibilityLayoutId: definition.id
+    }) });
+    assert.equal(unavailableEye.status, 400);
+    assert.equal(commands.length, 2);
+    assert.equal(obs.writes.length, 0, 'a failed animated eye toggle never falls back to instant visibility');
+    const shared = await fetch(base + '/item-transition', { method: 'POST', body: JSON.stringify({
+        sceneName: definition.sceneName, sourceName: target.sourceName, ...definition.items[0].itemTransition
+    }) });
+    assert.equal(shared.status, 400, 'canvas-edge options cannot become native scene-wide rules');
+    assert.match((await shared.json()).error, /layout itemTransition/);
+    assert.deepEqual(service.getState().itemTransitions, {});
 });
 
 test('missing or stale helper rejects Fade before OBS writes; Move and Cut stay dependency-free', async t => {
@@ -302,6 +388,7 @@ test('explicit checkHelper=1 awaits fresh readiness without saved Fade states; o
 
 const luaMock = String.raw`
 local clock = 1000000
+local canvas_width, canvas_height = 1920, 1080
 local native_refs, mutations, files, registry, timers = {}, {}, {}, {}, {}
 local fail_crop, fail_create = false, false
 local obs = {}
@@ -338,7 +425,7 @@ obs.obs_source_get_uuid=function(s) return s.uuid end
 obs.obs_source_get_name=function(s) return s.name end
 obs.obs_source_get_ref=ref obs.obs_source_release=release
 obs.obs_source_create_private=function(kind,name)
-    assert(kind=="fade_transition", "only native item Fade may be created")
+    assert(kind=="fade_transition" or kind=="cut_transition", "only native item transitions may be created")
     if fail_create then return nil end
     return source(name, name)
 end
@@ -375,6 +462,19 @@ obs.obs_sceneitem_get_crop=function(it,crop) for k,v in pairs(it.crop) do crop[k
 obs.obs_sceneitem_set_crop=function(it,crop)
     if fail_crop then fail_crop=false error("fixture crop failure") end
     it.crop=copy(crop)
+end
+obs.matrix4=function() return {} end
+obs.obs_video_info=function() return {} end
+obs.obs_get_video_info=function(video) video.base_width=canvas_width video.base_height=canvas_height return true end
+obs.obs_sceneitem_get_box_transform=function(it,matrix)
+    local info=it.info
+    local w=(640-it.crop.left-it.crop.right)*info.scale.x
+    local h=(480-it.crop.top-it.crop.bottom)*info.scale.y
+    if info.bounds_type==1 then w=info.bounds.x h=info.bounds.y end
+    local angle=(info.rot or 0)*math.pi/180
+    matrix.x={x=w*math.cos(angle),y=w*math.sin(angle)}
+    matrix.y={x=-h*math.sin(angle),y=h*math.cos(angle)}
+    matrix.t={x=info.pos.x,y=info.pos.y}
 end
 obs.obs_transition_force_stop=function(tr) tr.started=nil end
 obs.obs_transition_get_time=function(tr) return tr.started and math.min(1,(clock-tr.started)/math.max(1,tr.ms)) or 1 end
@@ -414,13 +514,13 @@ local function command(id,it,opts)
     return {id=id,slot=opts.slot or 0,sceneName=opts.sceneName or root.name,containerName=opts.containerName or root.name,
         sceneItemId=it.id,sourceName=it.src.name,sourceUuid=opts.uuid or it.src.uuid,transform=opts.patch or {positionX=125},
         durationMs=opts.duration or 400,applyVisibility=opts.visible~=nil,targetVisible=opts.visible,
-        expiresAt=clock+10000,cancel=opts.cancel==true}
+        expiresAt=clock+10000,cancel=opts.cancel==true,mode=opts.mode,easing=opts.easing,direction=opts.direction,nativeKind=opts.nativeKind}
 end
 local function send(cmds,opts)
     opts=opts or {}
     revision=revision+1
     local raw='"itemFade":manifest'..revision
-    registry[raw]={itemFade={protocol=1,helperVersion="item-fade-1",session=opts.session or "session-one",
+    registry[raw]={itemFade={protocol=1,helperVersion="item-fade-2",session=opts.session or "session-one",
         helperId=opts.helperId or fade_helper_id,expiresAt=clock+12000,probe="p"..revision,commands=cmds,recoveries=opts.recoveries}}
     fade_manifest(raw)
 end
@@ -568,11 +668,56 @@ assert(recovered.id==recovery.id and recovered.session==recovery.session and rec
 -- A duplicate loaded helper is never selected by a command intended for another instance.
 before=#mutations send({command("not-this-helper",primary)},{session="session-two",helperId="other-helper"})
 assert(#mutations==before) no_jobs()
+-- Canvas-edge slides preserve saved geometry and native transitions, including rotated/flipped items.
+primary.visible=false primary.info.pos={x=100,y=80} primary.info.rot=30 primary.info.scale.x=-1
+local crop_before=copy(primary.crop)
+send({command("edge-show",primary,{mode="canvas_slide",direction="left",easing="linear",visible=true,patch={positionX=500,positionY=200}})})
+assert(primary.visible,"entrance must enable only after positioning offscreen")
+local box={} obs.obs_sceneitem_get_box_transform(primary,box)
+local right=box.t.x+math.max(0,box.x.x)+math.max(0,box.y.x)
+assert(right<=-1.9,"rotated/flipped item was not fully outside the left canvas edge")
+local start_x=primary.info.pos.x
+tick(200)
+assert(primary.info.pos.x>start_x and primary.info.pos.x<500,"entrance did not interpolate native position")
+tick(200)
+assert(primary.visible and primary.info.pos.x==500 and primary.info.pos.y==200,"entrance missed exact saved pose")
+assert(primary.info.rot==30 and primary.info.scale.x==-1 and primary.crop.left==crop_before.left,"entrance lost crop/flip/rotation")
+restored(primary) no_jobs()
+primary.visible=false canvas_width=3840 canvas_height=2160
+send({command("edge-4k",primary,{mode="canvas_slide",direction="right",easing="linear",visible=true,patch={positionX=500}})})
+local large_box={} obs.obs_sceneitem_get_box_transform(primary,large_box)
+assert(large_box.t.x+math.min(0,large_box.x.x)+math.min(0,large_box.y.x)>=3841.9,"4K entrance did not start beyond the actual canvas")
+tick(400) restored(primary) no_jobs()
+primary.visible=false canvas_width=1080 canvas_height=1920
+send({command("edge-vertical",primary,{mode="canvas_slide",direction="down",visible=true,duration=0,patch={positionX=300,positionY=600}})})
+assert(primary.visible and primary.info.pos.y==600,"zero-duration vertical entrance did not reach its exact pose")
+restored(primary) no_jobs()
+canvas_width=1920 canvas_height=1080
+send({command("edge-hide",primary,{mode="canvas_slide",direction="right",easing="linear",visible=false,patch={positionX=700}})})
+tick(200)
+assert(primary.visible and primary.info.pos.x>300,"exit hid the source before leaving the canvas")
+tick(200)
+assert(not primary.visible and primary.info.pos.x==700,"exit must restore the saved pose while hidden")
+restored(primary) no_jobs()
+local interrupted=command("edge-interrupt",primary,{mode="canvas_slide",direction="down",visible=true,patch={positionX=500}})
+send({interrupted}) tick(100)
+local mid_x,mid_y=primary.info.pos.x,primary.info.pos.y
+interrupted.cancel=true send({interrupted})
+assert(primary.visible and primary.info.pos.x==mid_x and primary.info.pos.y==mid_y,"interruption jumped back instead of retaining the native in-flight pose")
+restored(primary) no_jobs()
+send({command("native-none-hide",primary,{mode="native_visibility",nativeKind="none",visible=false,patch={positionX=275}})})
+assert(not primary.visible and primary.info.pos.x==275,"mixed None hide must complete immediately")
+restored(primary) no_jobs()
+send({command("native-none-show",primary,{mode="native_visibility",nativeKind="none",visible=true,patch={positionX=300}})})
+assert(primary.visible and primary.info.pos.x==300,"mixed None show must not wait on a Cut transition clock")
+restored(primary) no_jobs()
+primary.info.rot=0 primary.info.scale.x=1
+local before_unload=primary.info.pos.x
 send({command("unload",primary)},{session="session-two"})
 fade_unload()
-assert(primary.visible and primary.info.pos.x==700) restored(primary) no_jobs()
+assert(primary.visible and primary.info.pos.x==before_unload) restored(primary) no_jobs()
 assert(not fade_available)
-print("Lua native Fade lifecycle: swap, visibility, crops, identity, concurrency, failures, cancellation, expiry, restart, unload passed")
+print("Lua native Fade and canvas-edge lifecycle fixtures passed")
 `;
 
 test('generated Lua executes native item-local lifecycle against isolated OBS API fixtures', t => {

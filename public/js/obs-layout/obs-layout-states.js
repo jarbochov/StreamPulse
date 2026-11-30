@@ -4,7 +4,6 @@ const PREFIX = '/api/obs-layout/source-states';
 const SEARCH_KEY = 'sp_obs_layout_state_search';
 const GRIP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
 const MORE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-const PATH_NAMES = { direct: 'Direct', 'arc-up': 'Arc up', 'arc-down': 'Arc down', 's-curve': 'S-curve', 'elbow-hv': 'Horizontal / vertical', 'elbow-vh': 'Vertical / horizontal', custom: 'Custom path' };
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const identity = (sceneName, item) => item ? JSON.stringify([sceneName, item.containerName || sceneName, item.sceneItemId, item.sourceName]) : '';
@@ -14,19 +13,26 @@ export function createSourceStatesStudio(hooks) {
     let states = [], status = null, contextKey = '', query = '', scope = 'selected';
     let pollTimer = null, request = null, disposed = false, suspended = false, active = true;
     let draggedId = null, renderSignature = '', busy = false;
+    let createDraft = null, createContext = '', mutationError = '', applySequence = 0;
+    const applying = new Map();
+    const scopeButtons = [...document.querySelectorAll('[data-state-scope]')];
     const listeners = new AbortController();
     const listen = (target, event, handler) => target?.addEventListener(event, handler, { signal: listeners.signal });
     const editor = createStateMotionEditor({
         ...hooks, getStates: () => states,
         save: state => mutate(state.id ? `${PREFIX}/${encodeURIComponent(state.id)}` : PREFIX, state.id ? 'PATCH' : 'POST', state).then(result => result?.sourceState || null),
-        apply: state => perform('apply', state),
+        applyDraft: state => perform('apply', state, true),
+        getActiveStateId: state => {
+            if (!state) return null;
+            const item = status?.items?.find(candidate => stateIdentity(candidate) === stateIdentity(state));
+            return item?.status === 'active' && item.activeStateIds?.length === 1 ? item.activeStateIds[0] : null;
+        },
         checkHelper: () => refreshStatus(true, true),
-        canApply: state => Boolean(status?.enabled && status?.obsConnected && !busy && states.some(candidate => candidate.id === state?.id) && observed(state).label !== 'Unavailable'),
-        onOpen: () => { hooks.onEditorOpen(); render(true); },
-        onClose: () => render(true)
+        canApplyDraft: () => Boolean(status?.enabled && status?.obsConnected && !busy),
+        onOpen: () => { hooks.onEditorOpen(); render(true); void refreshStatus(true); },
+        onClose: () => { hooks.onEditorClose?.(); render(true); }
     });
     try { query = localStorage.getItem(SEARCH_KEY) || ''; scope = localStorage.getItem('sp_obs_layout_state_scope') === 'all' ? 'all' : 'selected'; } catch { /* Optional storage. */ }
-    $('ol-state-scope').value = scope;
     $('ol-state-search').value = query;
     $('ol-state-context-search').value = query;
 
@@ -39,19 +45,18 @@ export function createSourceStatesStudio(hooks) {
     function row(state, library) {
         const live = observed(state);
         const badge = live.active ? 'Active' : live.label === 'Active' ? 'Modified' : live.label;
-        const fadeUnavailable = state.transitionType === 'fade' && status?.capabilities?.itemFade?.available !== true;
-        const motion = state.transitionType === 'cut' ? 'Cut' : state.transitionType === 'fade' ? `${state.durationMs} ms · Fade` : `${state.durationMs ?? 450} ms · ${PATH_NAMES[state.pathType] || 'Direct'}`;
-        return `<div class="ol-state-row${editor.id === state.id ? ' is-preview' : ''}" data-state-row="${esc(state.id)}">
+        const pending = applying.get(stateIdentity(state))?.id === state.id;
+        const unavailable = !status?.enabled || !status?.obsConnected || badge === 'Unavailable';
+        return `<div class="ol-state-row${editor.id === state.id ? ' is-selected' : ''}" data-state-row="${esc(state.id)}">
             <button type="button" class="ol-state-grip" draggable="true" data-state-drag="${esc(state.id)}" aria-label="Drag to reorder ${esc(state.name)}" title="Drag to reorder">${GRIP}</button>
-            <div class="ol-state-info"><span class="ol-state-name" title="${esc(state.name)}">${esc(state.name)}</span>
+            <button type="button" class="ol-state-select" data-state-action="apply" aria-pressed="${Boolean(live.active)}"${busy || unavailable ? ' disabled' : ''} title="${esc(unavailable ? live.error || 'Waiting for OBS' : `Apply saved "${state.name}" to OBS`)}"><span class="ol-state-info"><span class="ol-state-name">${esc(state.name)}</span>
                 ${library ? `<span class="ol-state-target">${esc(state.sceneName)} / ${esc(state.sourceName)} · #${state.sceneItemId}</span>` : ''}
-                <span class="ol-state-badges"><span class="ol-pill ${live.active ? 'live' : badge === 'Unavailable' ? 'warn' : ''}" title="${esc(live.error)}">${badge}</span><span class="ol-state-motion" title="${esc(motion)}">${esc(motion)}</span></span>
-            </div>
+            </span>${pending ? '<span class="ol-state-active-dot is-applying" title="Applying to OBS; another state can retarget it" aria-label="Applying to OBS"></span>' : live.active ? '<span class="ol-state-active-dot" title="Matches the live OBS pose" aria-label="Active in OBS"></span>' : badge === 'Unavailable' ? `<span class="ol-state-unavailable" title="${esc(live.error)}" aria-label="Unavailable in OBS">!</span>` : ''}</button>
             <div class="ol-state-actions">
-                <button type="button" class="btn btn-secondary btn-sm" data-state-action="preview" title="Visual path editor and local preview" aria-label="Preview and edit motion for ${esc(state.name)}">Motion</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-state-action="apply"${!status || badge === 'Unavailable' || fadeUnavailable || busy ? ' disabled' : ''} title="${esc(fadeUnavailable ? status?.capabilities?.itemFade?.reason || 'Reload the current OBS Lua helper to use item-local Fade' : live.error)}" aria-label="Apply ${esc(state.name)} to OBS">Apply</button>
+                <button type="button" class="ol-icon-btn" data-state-action="edit" title="Edit pose and animation" aria-label="Edit ${esc(state.name)}"${busy ? ' disabled' : ''}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m16 3 5 5M3 21l5-1L21 7a2.1 2.1 0 0 0-5-5L3 15v6Z"/></svg></button>
                 <details class="ol-state-menu"><summary aria-label="More actions for ${esc(state.name)}">${MORE}</summary><div>
-                    <button type="button" data-state-action="edit">Edit state</button>
+                    <button type="button" data-state-action="preview">Preview motion</button>
+                    <button type="button" data-state-action="rename">Rename</button>
                     <button type="button" data-state-action="duplicate">Duplicate</button>
                     ${library ? '<button type="button" data-state-action="rebind">Rebind to selected source</button>' : ''}
                     <button type="button" data-state-action="delete">Delete</button>
@@ -61,26 +66,34 @@ export function createSourceStatesStudio(hooks) {
     }
     function render(force = false) {
         if (disposed) return;
-        const { item } = hooks.getContext();
+        const { item, sceneName } = hooks.getContext();
+        const sceneStates = states.filter(state => state.sceneName === sceneName);
         const matches = state => `${state.name} ${state.sceneName} ${state.containerName || ''} ${state.sourceName} ${state.sceneItemId}`.toLowerCase().includes(query.toLowerCase());
-        const local = states.filter(state => stateIdentity(state) === contextKey);
-        const signature = JSON.stringify([states, status, contextKey, query, busy, scope, editor.id]);
+        const local = sceneStates.filter(state => stateIdentity(state) === identity(sceneName, item));
+        const signature = JSON.stringify([states, status, sceneName, contextKey, query, busy, scope, editor.id, [...applying]]);
         if (!force && signature === renderSignature) return;
         renderSignature = signature;
-        $('ol-state-capture').disabled = !item || busy;
+        $('ol-state-capture').disabled = !item || busy || applying.size > 0;
+        $('ol-state-create-save').disabled = busy || applying.size > 0;
+        $('ol-state-create-cancel').disabled = busy;
         $('ol-state-capture').hidden = !item;
         $('ol-state-count').textContent = String(local.length);
         $('ol-state-count').hidden = scope === 'all';
-        $('ol-state-source-label').textContent = scope === 'all' ? 'All saved source states' : item?.sourceName || 'Select a source in Layers';
+        $('ol-state-source-label').textContent = scope === 'all' ? `${sceneName || 'Selected scene'} sources` : item?.sourceName || 'Select a source in Layers';
         $('ol-state-selected').hidden = scope !== 'selected';
         $('ol-state-all').hidden = scope !== 'all';
-        $('ol-state-list').innerHTML = scope === 'selected' ? local.filter(matches).map(state => row(state, false)).join('') || `<p class="ol-state-help">${item ? local.length ? 'No matching states.' : 'Save your first state for this source.' : 'Select a source in Layers to get started.'}</p>` : '';
-        $('ol-state-library-list').innerHTML = scope === 'all' ? states.filter(matches).map(state => row(state, true)).join('') || '<p class="ol-state-help">No saved source states match.</p>' : '';
+        $('ol-state-list').innerHTML = scope === 'selected' ? local.filter(matches).map(state => row(state, false)).join('') || `<p class="ol-state-help">${item ? local.length ? 'No matching states.' : 'Choose New state to capture this source.' : 'Select a source in Layers to get started.'}</p>` : '';
+        $('ol-state-library-list').innerHTML = scope === 'all' ? sceneStates.filter(matches).map(state => row(state, true)).join('') || '<p class="ol-state-help">No saved states in this scene match.</p>' : '';
         const names = local.filter(state => observed(state).active).map(state => state.name);
         $('ol-state-summary').textContent = !item ? 'Select a source' : names.length ? names.join(', ') : `${local.length} saved`;
-        $('ol-state-search-wrap').hidden = states.length < 7 && !query;
+        $('ol-state-search-wrap').hidden = sceneStates.length < 7 && !query;
         $('ol-state-context-search-wrap').hidden = local.length < 7 && !query;
-        $('ol-state-library-count').textContent = String(states.length);
+        $('ol-state-library-count').textContent = String(sceneStates.length);
+        for (const button of scopeButtons) {
+            const selected = scope === button.dataset.stateScope;
+            button.classList.toggle('active', selected);
+            button.setAttribute('aria-pressed', String(selected));
+        }
     }
     function scheduleStatus() {
         clearTimeout(pollTimer);
@@ -125,6 +138,7 @@ export function createSourceStatesStudio(hooks) {
     }
     async function mutate(url, method, body) {
         if (busy) return null;
+        mutationError = '';
         setBusy(true);
         try {
             const result = await hooks.api(url, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -132,13 +146,22 @@ export function createSourceStatesStudio(hooks) {
             else { const data = await hooks.api('/api/obs-layout'); setStates(data.sourceStates || [], false); }
             await refreshStatus(true, result.sourceState?.transitionType === 'fade');
             return result;
-        } catch (error) { hooks.notice(`Source state: ${error.message}`); return null; }
+        } catch (error) { mutationError = error.message; hooks.notice(`Source state: ${error.message}`); return null; }
         finally { setBusy(false); }
     }
-    async function perform(action, state) {
-        if (action === 'preview' || action === 'edit' || action === 'duplicate') {
-            if (editor.open(state, action === 'duplicate') && action === 'preview') editor.play();
+    async function perform(action, state, draft = false) {
+        if (['preview', 'edit', 'rename'].includes(action)) {
+            if (editor.id !== state.id || !editor.active) {
+                if (stateIdentity(state) !== contextKey) {
+                    if (editor.active && !editor.close()) return;
+                    if (!await hooks.selectTarget(state)) return;
+                }
+                if (!editor.open(state, action === 'preview' ? { tab: 'animation' } : action === 'rename' ? { tab: 'pose' } : {})) return;
+            }
+            if (action === 'preview') editor.play();
+            if (action === 'rename') { $('ol-state-tab-pose').click(); $('ol-state-details').open = true; $('ol-state-name').focus(); $('ol-state-name').select(); }
         }
+        if (action === 'duplicate') startCreate(state);
         if (action === 'delete' && window.confirm(`Delete "${state.name}"? Companion triggers using its ID will stop working.`)) {
             if (editor.id === state.id && !editor.close()) return;
             await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'DELETE');
@@ -152,19 +175,38 @@ export function createSourceStatesStudio(hooks) {
         }
         if (action === 'apply') {
             hooks.confirm({
-                title: `Apply "${state.name}" to live OBS?`,
+                title: `Apply "${state.name || 'Unsaved source state'}" to live OBS?`,
                 desc: `Only ${state.sourceName} (#${state.sceneItemId}) in "${state.sceneName}" changes. Apply starts from actual live OBS, not the preview's From state.`,
-                lines: [`${state.transitionType || 'move'} · ${state.durationMs ?? 450}ms`, 'Other scene items and your staged draft are unchanged.'],
+                lines: [`${state.transitionType || 'move'} · ${state.durationMs ?? 450}ms`, draft ? 'Applies this target draft without saving it. Other scene items and staged scene edits are unchanged.' : 'Other scene items and your staged draft are unchanged.'],
                 okLabel: 'Confirm & Apply to OBS',
                 onConfirm: async () => {
                     if (busy) return;
-                    setBusy(true); editor.stopPreview();
+                    const revision = ++applySequence, key = stateIdentity(state);
+                    applying.set(key, { revision, id: state.id });
+                    render();
                     try {
-                        const result = await hooks.api(`${PREFIX}/apply`, { method: 'POST', body: JSON.stringify({ id: state.id }) });
-                        hooks.notice(result.cancelled || !result.applied ? 'Source state was superseded by another request.' : `Applied "${state.name}". The staged draft is unchanged.`);
+                        await editor.flushPose();
+                        if (applying.get(key)?.revision !== revision) return;
+                        const result = await hooks.api(`${PREFIX}/apply`, { method: 'POST', body: JSON.stringify(draft ? { draft: state } : { id: state.id }) });
+                        if (!result.cancelled && !result.applied) throw new Error('OBS did not acknowledge this source state');
+                        const current = applying.get(key)?.revision === revision;
+                        if (current && !result.cancelled) hooks.acknowledgePose({
+                            ...state,
+                            transform: Object.fromEntries(Object.entries(state.transform).filter(([key]) =>
+                                state.applyMask?.[['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].includes(key) ? 'crop' : 'transform'] !== false)),
+                            visible: state.applyMask?.visible !== false ? state.visible : undefined
+                        });
+                        if (revision === applySequence && !result.cancelled) editor.stopPreview(state);
+                        const entrance = result.animation?.mode === 'transition'
+                            ? `Transition from "${states.find(candidate => candidate.id === result.animation.fromStateId)?.name || 'matched state'}".`
+                            : 'Default entrance.';
+                        if (revision === applySequence) hooks.notice(result.cancelled ? 'Source state was superseded by another request.' : `Applied "${state.name || 'Unsaved source state'}". ${entrance}${draft ? ' Definition unchanged.' : ''}`);
                         await refreshStatus(true);
-                    } catch (error) { hooks.notice(`Source state: ${error.message}`); }
-                    finally { setBusy(false); }
+                    } catch (error) { if (revision === applySequence) hooks.notice(`Source state: ${error.message}`); }
+                    finally {
+                        if (applying.get(key)?.revision === revision) applying.delete(key);
+                        editor.refreshControls(); render();
+                    }
                 }
             });
         }
@@ -196,9 +238,48 @@ export function createSourceStatesStudio(hooks) {
         });
         listen(list, 'dragend', () => { draggedId = null; });
     }
-    listen($('ol-state-capture'), 'click', () => editor.open());
-    listen($('ol-state-scope'), 'change', event => {
-        scope = event.target.value;
+    function startCreate(template = null) {
+        if (busy || applying.size || (editor.active && !editor.close())) return;
+        const { item, sceneName } = hooks.getContext();
+        if (!template && !item) return;
+        createContext = identity(sceneName, item);
+        createDraft = template ? { ...template, id: undefined, name: `${template.name} (Copy)` } : {
+            sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
+            transform: hooks.captureTransform(item), visible: item.visible,
+            applyMask: { transform: true, crop: true, visible: true },
+            transitionType: 'move', durationMs: 450, easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
+        };
+        $('ol-state-create-name').value = createDraft.name || '';
+        $('ol-state-create-error').textContent = '';
+        $('ol-state-create-form').hidden = false;
+        $('ol-state-create-name').focus();
+    }
+    function cancelCreate() {
+        createDraft = null;
+        $('ol-state-create-form').hidden = true;
+        $('ol-state-capture').focus();
+    }
+    listen($('ol-state-capture'), 'click', () => startCreate());
+    listen($('ol-state-create-cancel'), 'click', cancelCreate);
+    listen($('ol-state-create-form'), 'keydown', event => { if (event.key === 'Escape') { event.preventDefault(); cancelCreate(); } });
+    listen($('ol-state-create-form'), 'submit', async event => {
+        event.preventDefault();
+        if (!createDraft || busy) return;
+        const name = $('ol-state-create-name').value.trim();
+        if (!name) { $('ol-state-create-error').textContent = 'Enter a state name.'; return; }
+        const { item, sceneName } = hooks.getContext();
+        if (identity(sceneName, item) !== createContext) { $('ol-state-create-error').textContent = 'Source selection changed. Cancel and choose New state for the intended source.'; return; }
+        const result = await mutate(PREFIX, 'POST', { ...createDraft, name });
+        if (!result?.sourceState) { $('ol-state-create-error').textContent = mutationError || 'Could not create the state. Your name is preserved.'; return; }
+        cancelCreate();
+        query = '';
+        $('ol-state-search').value = ''; $('ol-state-context-search').value = '';
+        try { localStorage.setItem(SEARCH_KEY, ''); } catch { /* Optional storage. */ }
+        editor.open(result.sourceState, { tab: 'pose' });
+        hooks.notice(`Created "${name}" from the stage pose. Edit on the right, then Save changes.`);
+    });
+    for (const button of scopeButtons) listen(button, 'click', () => {
+        scope = button.dataset.stateScope;
         try { localStorage.setItem('sp_obs_layout_state_scope', scope); } catch { /* Optional storage. */ }
         render();
     });
@@ -222,8 +303,9 @@ export function createSourceStatesStudio(hooks) {
         stopPreview: editor.stopPreview,
         renderOverlay: editor.renderOverlay,
         closeEditor: editor.close,
+        dismissPreview() { if (!editor.previewing) return false; editor.stopPreview(); return true; },
         get editing() { return editor.active; },
-        showSelected() { scope = 'selected'; $('ol-state-scope').value = scope; try { localStorage.setItem('sp_obs_layout_state_scope', scope); } catch { /* Optional storage. */ } render(); },
+        showSelected() { scope = 'selected'; try { localStorage.setItem('sp_obs_layout_state_scope', scope); } catch { /* Optional storage. */ } render(); },
         setActive(value) { active = value; if (!active) { clearTimeout(pollTimer); request?.abort(); editor.suspend(); } else if (states.length) void refreshStatus(); },
         updateContext() {
             const { sceneName, item } = hooks.getContext();

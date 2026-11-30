@@ -2,6 +2,8 @@ import { createSourceStatesStudio } from './obs-layout-states.js';
 import { bindLayerReordering } from './obs-layout-layers.js';
 import { createMotionPlayback, renderMotionPaths } from './obs-layout-motion-view.js';
 import { createLiveTransformSync } from './obs-layout-live-sync.js';
+import { createPreviewFocus } from './obs-layout-preview-focus.js';
+import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -25,6 +27,8 @@ const MAX_HISTORY = 40;
 
 let studioState = null;
 let currentScene = '';
+let loadedScene = '';
+let sceneRequest = null;
 let baseWidth = 1920;
 let baseHeight = 1080;
 let canvasScale = 0.5;
@@ -33,6 +37,7 @@ let selectedItemId = null;
 let selectedRatio = 'native';
 let selectedAnchor = 'c';
 let backdropDataUrl = '';
+let snapshotSequence = 0;
 let dragState = null;
 let cpDragState = null;
 let cpRenderFrame = null;
@@ -51,13 +56,37 @@ let playbackPlan = null;
 let previewAnimPositions = null;
 let pendingDeleteLayoutId = null;
 let pendingConfirmAction = null;
+let confirmReturnFocus = null;
+let applyingPending = false;
 let pendingItemIds = new Set();
+const pendingErrors = new Map();
 let motionPathDirty = false;
 let transformClipboard = null; // sceneItemId -> { left, top, width, height, opacity }
 let sourceStatesStudio = null;
 let sourceStatePreview = null;
 
 const $ = id => document.getElementById(id);
+const previewFocus = createPreviewFocus({
+    getScene: () => currentScene, getItems: () => items, getSelected: getSelectedItem,
+    hasBackdrop: () => Boolean($('ol-show-backdrop')?.checked && backdropDataUrl),
+    changed: () => { renderLayers(); renderCanvas(); }
+});
+const layoutEntrances = createLayoutEntrances({
+    api, getState: () => studioState,
+    getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
+    setState: state => { studioState = { ...studioState, ...state }; renderLayoutsList(); renderInspector(); },
+    getCanvas: () => ({ width: baseWidth, height: baseHeight }),
+    targetRect: getSavedItemTargetRect, easing: evalLocalEasing,
+    notice: showNotice, refreshCanvas: renderCanvas, drawFrame: updatePreviewItem,
+    canPreview: item => previewFocus.visible(item),
+    preparePreview: () => {
+        stopPreviewPlayback();
+        sourceStatesStudio?.stopPreview();
+        previewLayoutId = null;
+        previewAnimPositions = null;
+        renderLayoutsList();
+    }
+});
 
 function esc(str) {
     return String(str ?? '').replace(/[&<>"']/g, ch => ({
@@ -86,11 +115,12 @@ function closeDeleteLayoutModal() {
     if (modal) modal.hidden = true;
 }
 
-function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply", onConfirm, forceConfirm = false }) {
-    if (!forceConfirm && ($('ol-live-sync')?.checked || !$('ol-confirm-apply')?.checked)) {
-        onConfirm?.();
+function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply", onConfirm }) {
+    if ($('ol-live-sync')?.checked || !$('ol-confirm-apply')?.checked) {
+        void runConfirmedAction(onConfirm);
         return;
     }
+    confirmReturnFocus = document.activeElement;
     pendingConfirmAction = onConfirm || null;
     if ($('ol-confirm-modal-title')) $('ol-confirm-modal-title').textContent = title || "Confirm Changes to OBS?";
     if ($('ol-confirm-modal-desc')) $('ol-confirm-modal-desc').textContent = desc || "Review the changes below before applying to live OBS.";
@@ -102,6 +132,8 @@ function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply"
     }
     const modal = $('ol-confirm-modal');
     if (modal) modal.hidden = false;
+    $('ol-pane-stage').inert = true;
+    $('ol-pane-setup').inert = true;
     $('ol-confirm-ok')?.focus();
 }
 
@@ -109,14 +141,24 @@ function closeConfirmModal() {
     pendingConfirmAction = null;
     const modal = $('ol-confirm-modal');
     if (modal) modal.hidden = true;
+    $('ol-pane-stage').inert = false;
+    $('ol-pane-setup').inert = false;
+    if (confirmReturnFocus?.isConnected) confirmReturnFocus.focus();
+    confirmReturnFocus = null;
+}
+
+async function runConfirmedAction(action) {
+    try { await action?.(); }
+    catch (error) { showNotice(`OBS apply error: ${error.message}. Your staged edits have not been discarded.`); }
 }
 
 function updatePendingBar() {
     const bar = $('ol-pending-bar');
     const lbl = $('ol-pending-label');
     const count = pendingItemIds.size;
-    if (bar) bar.hidden = count === 0;
-    if (lbl) lbl.textContent = `${count} source${count === 1 ? "" : "s"} modified (not yet pushed to OBS)`;
+    if (bar) bar.hidden = count === 0 || Boolean(sourceStatesStudio?.editing);
+    const error = pendingErrors.values().next().value;
+    if (lbl) lbl.textContent = error ? `OBS rejected the edit: ${error}. Your changes are preserved.` : `${count} source${count === 1 ? "" : "s"} modified (not yet pushed to OBS)`;
 }
 
 function markMotionDirty(dirty = true) {
@@ -126,33 +168,28 @@ function markMotionDirty(dirty = true) {
     if (btn) btn.textContent = motionPathDirty ? "Save Path *" : "Save Path";
 }
 
-async function applyPendingChangesToObs() {
-    if (!pendingItemIds.size || !currentScene) return;
-    const toPush = items.filter(it => pendingItemIds.has(it.sceneItemId));
-    for (const item of toPush) {
-        const patch = getStagedWritableTransform(item);
-        await api('/api/obs-layout/transform', {
-            method: 'POST',
-            body: JSON.stringify({
-                sceneName: currentScene,
-                containerName: item.containerName || currentScene,
-                sceneItemId: item.sceneItemId,
-                sourceName: item.sourceName,
-                transform: patch,
-                visible: item.visible,
-                locked: item.locked
-            })
-        }).catch(() => {});
-        item.transform = { ...item.transform, ...patch };
-        item._origRect = { ...item.rect };
-        item._origTransform = { ...item.transform };
-        item._origVisible = item.visible;
-        item._origLocked = item.locked;
+async function applyPendingChangesToObs(changes) {
+    if (applyingPending || !changes.length) return;
+    applyingPending = true;
+    $('ol-btn-apply-pending').disabled = true;
+    $('ol-btn-discard-pending').disabled = true;
+    let applied = 0, failed = 0, cancelled = 0;
+    const errors = [];
+    try {
+        for (const { item, snapshot } of changes) {
+            const result = await syncTransform(item, snapshot);
+            if (result.applied) applied++;
+            else if (result.error) { failed++; errors.push(`${item.sourceName}: ${result.error.message}`); }
+            else cancelled++;
+        }
+    } finally {
+        applyingPending = false;
+        $('ol-btn-apply-pending').disabled = false;
+        $('ol-btn-discard-pending').disabled = false;
+        updatePendingBar();
     }
-    pendingItemIds.clear();
-    updatePendingBar();
-    scheduleBackdropRefresh(140);
-    showNotice(`Applied ${toPush.length} source change${toPush.length === 1 ? "" : "s"} to live OBS.`);
+    const summary = `Applied ${applied} source change${applied === 1 ? '' : 's'} to OBS.`;
+    showNotice(failed || cancelled ? `${summary} ${failed} failed; ${cancelled} superseded or skipped. Unapplied edits remain staged. ${errors.join(' ')}` : summary);
 }
 
 function showNotice(msg) {
@@ -287,7 +324,10 @@ function scheduleBackdropRefresh(delayMs = 180) {
 
 const syncTransform = createLiveTransformSync({
     send: (item, snapshot) => {
-        if (snapshot.sceneName !== currentScene || !items.includes(item) || (!snapshot.force && !$('ol-live-sync').checked)) {
+        if (snapshot.sceneName !== currentScene || !items.includes(item)) return { skipped: true };
+        if (!snapshot.force && (!$('ol-live-sync').checked || sourceStatesStudio?.editing)) {
+            pendingItemIds.add(item.sceneItemId);
+            updatePendingBar();
             return { skipped: true };
         }
         return api('/api/obs-layout/transform', {
@@ -297,7 +337,9 @@ const syncTransform = createLiveTransformSync({
                 containerName: snapshot.containerName,
                 sceneItemId: item.sceneItemId,
                 sourceName: item.sourceName,
-                transform: snapshot.patch
+                transform: snapshot.patch,
+                ...(typeof snapshot.visible === 'boolean' ? { visible: snapshot.visible } : {}),
+                ...(typeof snapshot.locked === 'boolean' ? { locked: snapshot.locked } : {})
             })
         });
     },
@@ -309,25 +351,28 @@ const syncTransform = createLiveTransformSync({
             if (item.transform[key] === snapshot.transform[key] || (item._syncRevision === snapshot.revision && item.transform[key] === previous?.[key])) item.transform[key] = value;
         }
         item._origTransform = { ...snapshot.transform, ...snapshot.patch };
+        if (typeof snapshot.visible === 'boolean') item._origVisible = snapshot.visible;
+        if (typeof snapshot.locked === 'boolean') item._origLocked = snapshot.locked;
         if (snapshot.sceneName !== currentScene || !items.includes(item)) return;
         const unchanged = Object.keys(snapshot.rect).every(key => item.rect[key] === snapshot.rect[key]) &&
-            WRITABLE_TRANSFORM_FIELDS.every(key => item.transform[key] === item._origTransform[key]);
-        if (unchanged) {
-            pendingItemIds.delete(item.sceneItemId);
-            updatePendingBar();
-        }
+            WRITABLE_TRANSFORM_FIELDS.every(key => item.transform[key] === item._origTransform[key]) &&
+            item.visible === item._origVisible && item.locked === item._origLocked;
+        const hadError = pendingErrors.delete(item.sceneItemId);
+        if (unchanged) pendingItemIds.delete(item.sceneItemId);
+        if (unchanged || hadError) updatePendingBar();
         if (snapshot.refreshBackdrop) scheduleBackdropRefresh(160);
         if (idle && unchanged && snapshot.refreshBackdrop) showNotice(`Live synced ${item.sourceName} to OBS.`);
     },
     fail: (item, snapshot, error) => {
         if (snapshot.sceneName !== currentScene || !items.includes(item)) return;
         pendingItemIds.add(item.sceneItemId);
+        pendingErrors.set(item.sceneItemId, error.message);
         updatePendingBar();
         showNotice(`OBS sync error: ${error.message}. Your edit is still staged.`);
     }
 });
 
-async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false } = {}) {
+async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false, includeItemState = false } = {}) {
     if (!item || !currentScene) return;
     sourceStatesStudio?.stopPreview();
     item.transform = { ...item.transform, ...extraPatch };
@@ -336,12 +381,14 @@ async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false
         pendingItemIds.add(item.sceneItemId);
         updatePendingBar();
         showNotice(`Staged edit for ${item.sourceName} — click "Apply to OBS" when ready.`);
-        return;
+        return { staged: true };
     }
     return syncTransform(item, {
         sceneName: currentScene, containerName: item.containerName || currentScene,
         patch: { ...getStagedWritableTransform(item), ...extraPatch },
-        rect: { ...item.rect }, transform: { ...item.transform }, revision, refreshBackdrop, force
+        rect: { ...item.rect }, transform: { ...item.transform }, revision, refreshBackdrop, force,
+        ...(includeItemState && item.visible !== item._origVisible ? { visible: item.visible } : {}),
+        ...(includeItemState && item.locked !== item._origLocked ? { locked: item.locked } : {})
     });
 }
 
@@ -358,6 +405,8 @@ function layoutCanvas() {
     const wrap = $('ol-stage-wrap');
     const canvas = $('ol-canvas');
     if (!wrap || !canvas) return;
+    const aspect = `${baseWidth} / ${baseHeight}`;
+    if (wrap.style.getPropertyValue('--ol-canvas-aspect') !== aspect) wrap.style.setProperty('--ol-canvas-aspect', aspect);
     const pad = 28;
     const availW = Math.max(260, wrap.clientWidth - pad);
     const availH = Math.max(200, wrap.clientHeight - pad);
@@ -475,7 +524,7 @@ function getSavedItemTargetRect(curItem, savedItem) {
 function getStartRectForItem(curItem) {
     const fromL = getFromLayout();
     if (fromL) {
-        const saved = (fromL.items || []).find(i => i.sourceName === curItem.sourceName);
+        const saved = (fromL.items || []).find(i => matchesLayoutItem(i, curItem, currentScene));
         if (saved?.transform) return getSavedItemTargetRect(curItem, saved);
     }
     return { ...curItem.rect };
@@ -514,8 +563,8 @@ function getOrInitItemMotion(sourceName, layout) {
 
 function classifyLayerMotion(curItem, targetLayout) {
     const fromL = getFromLayout();
-    const fromSaved = fromL ? (fromL.items || []).find(i => i.sourceName === curItem.sourceName) : null;
-    const toSaved = targetLayout ? (targetLayout.items || []).find(i => i.sourceName === curItem.sourceName) : null;
+    const fromSaved = fromL ? (fromL.items || []).find(i => matchesLayoutItem(i, curItem, currentScene)) : null;
+    const toSaved = targetLayout ? (targetLayout.items || []).find(i => matchesLayoutItem(i, curItem, currentScene)) : null;
     const startRect = getStartRectForItem(curItem);
     const targetRect = toSaved?.transform ? getSavedItemTargetRect(curItem, toSaved) : { ...startRect };
     const fromVisible = fromSaved ? (fromSaved.visible !== false) : curItem.visible;
@@ -662,8 +711,10 @@ function renderMotionPathOverlay(canvas) {
     const curve = (Number($("ol-path-curve")?.value) || 28) / 100;
     const paths = [];
     for (const saved of (layout.items || [])) {
-        const cur = items.find(i => i.sourceName === saved.sourceName);
-        if (!cur || !saved.transform) continue;
+        const cur = items.find(i => saved.sceneItemId != null
+            ? i.sceneItemId === saved.sceneItemId && (i.containerName || currentScene) === (saved.containerName || currentScene)
+            : i.sourceName === saved.sourceName);
+        if (!cur || !saved.transform || !previewFocus.visible(cur)) continue;
         const startRect = getStartRectForItem(cur);
         const targetRect = getSavedItemTargetRect(cur, saved);
         const x0 = startRect.left + startRect.width * 0.5;
@@ -694,7 +745,7 @@ function buildPreviewAnimPlan() {
     const animItems = [];
     let maxEnd = dur;
     for (const saved of (layout.items || [])) {
-        const cur = items.find(i => i.sourceName === saved.sourceName);
+        const cur = items.find(i => matchesLayoutItem(saved, i, currentScene));
         if (!cur || !saved.transform) continue;
         const fromRect = getStartRectForItem(cur);
         const toRect = getSavedItemTargetRect(cur, saved);
@@ -702,11 +753,20 @@ function buildPreviewAnimPlan() {
         const delayMs = Math.max(0, Number(draft.delayMs) || 0);
         maxEnd = Math.max(maxEnd, delayMs + dur);
         const cls = classifyLayerMotion(cur, layout);
+        const side = cls.kind === 'in' ? 'show' : cls.kind === 'out' ? 'hide' : null;
+        const entrance = side && saved.itemTransition?.scope === 'layout' && saved.itemTransition[side + 'Kind'] === 'canvas_slide' ? saved.itemTransition : null;
+        const direction = entrance && (side === 'show'
+            ? ({ right: 'left', left: 'right', up: 'down', down: 'up' }[entrance.showDir] || 'left')
+            : entrance.hideDir || 'left');
+        const endpoint = entrance && canvasEdgeRect(side === 'show' ? cls.targetRect : cls.startRect, direction, baseWidth, baseHeight, saved.transform.rotation || 0);
+        const duration = entrance ? entrance[side + 'DurationMs'] ?? 300 : dur;
+        maxEnd = Math.max(maxEnd, delayMs + duration);
         animItems.push({
             id: cur.sceneItemId,
             kind: cls.kind,
-            from: cls.startRect,
-            to: cls.targetRect,
+            from: entrance && side === 'show' ? endpoint : cls.startRect,
+            to: entrance && side === 'hide' ? endpoint : cls.targetRect,
+            entrance: Boolean(entrance), duration, easing: entrance?.[side + 'Easing'] || easing,
             transType: draft.transitionType || transType,
             pathType: draft.pathType || defaultPathType,
             waypoints: draft.waypoints,
@@ -733,15 +793,20 @@ function applyScrubPercent(pct) {
     const hadPreview = Boolean(previewAnimPositions);
     previewAnimPositions = {};
     for (const a of plan.animItems) {
-        const rawT = Math.min(1, Math.max(0, (elapsed - a.delayMs) / plan.dur));
-        const t = evalLocalEasing(rawT, plan.easing);
+        const rawT = a.duration ? Math.min(1, Math.max(0, (elapsed - a.delayMs) / a.duration)) : Number(elapsed >= a.delayMs);
+        const t = evalLocalEasing(rawT, a.easing || plan.easing);
         let left = a.from.left;
         let top = a.from.top;
         let width = a.from.width;
         let height = a.from.height;
         let opacity = 1;
         const eTrans = a.transType || plan.transType;
-        if (a.kind === "in") {
+        if (a.entrance) {
+            left = a.from.left + (a.to.left - a.from.left) * t;
+            top = a.from.top + (a.to.top - a.from.top) * t;
+            width = a.to.width; height = a.to.height;
+            opacity = a.kind === 'out' && rawT >= 1 ? 0 : 1;
+        } else if (a.kind === "in") {
             left = a.to.left; top = a.to.top; width = a.to.width; height = a.to.height;
             opacity = eTrans === "cut" ? (rawT > 0 ? 1 : 0) : Math.min(1, Math.max(0, t));
         } else if (a.kind === "out") {
@@ -819,6 +884,7 @@ const scenePlayback = createMotionPlayback({
 function renderCanvas(snapGuides = []) {
     const canvas = $('ol-canvas');
     if (!canvas) return;
+    previewFocus.render();
     canvas.innerHTML = '';
 
     if (!sourceStatePreview && !previewAnimPositions && $('ol-show-backdrop').checked && backdropDataUrl) {
@@ -850,12 +916,14 @@ function renderCanvas(snapGuides = []) {
     const showBorders = $('ol-show-borders')?.checked !== false;
 
     items.forEach((item, idx) => {
+        if (!previewFocus.visible(item)) return;
         const stateSim = sourceStatePreview?.sceneItemId === item.sceneItemId ? sourceStatePreview : null;
-        const sim = stateSim || previewAnimPositions?.[item.sceneItemId] || null;
+        const observed = sourceStatesStudio?.editing ? { ...item._origRect, visible: item._origVisible, rotation: item._origTransform?.rotation || 0 } : null;
+        const sim = stateSim || layoutEntrances.previewFor(item) || previewAnimPositions?.[item.sceneItemId] || observed;
         const r = sim || item.rect;
         const box = document.createElement('div');
         const hasBorder = Boolean(item.hasBorderFilter && item.borderOuterRect);
-        box.className = `ol-item-box${item.sceneItemId === selectedItemId ? ' is-selected' : ''}${!(stateSim?.visible ?? item.visible) ? ' is-hidden' : ''}${item.locked ? ' is-locked' : ''}${hasBorder && showBorders ? ' has-border' : ''}`;
+        box.className = `ol-item-box${item.sceneItemId === selectedItemId ? ' is-selected' : ''}${!(sim?.visible ?? item.visible) ? ' is-hidden' : ''}${item.locked ? ' is-locked' : ''}${hasBorder && showBorders ? ' has-border' : ''}`;
         box.dataset.id = String(item.sceneItemId);
         box.style.left = `${r.left * canvasScale}px`;
         box.style.top = `${r.top * canvasScale}px`;
@@ -863,8 +931,8 @@ function renderCanvas(snapGuides = []) {
         box.style.height = `${Math.max(4, r.height * canvasScale)}px`;
         box.style.zIndex = String(10 + idx);
         if (sim && sim.opacity !== undefined) box.style.opacity = String(sim.opacity);
-        if (stateSim?.rotation ?? item.transform?.rotation) {
-            box.style.transform = `rotate(${stateSim?.rotation ?? item.transform.rotation}deg)`;
+        if (sim?.rotation ?? item.transform?.rotation) {
+            box.style.transform = `rotate(${sim?.rotation ?? item.transform.rotation}deg)`;
         }
 
         const label = document.createElement('div');
@@ -898,7 +966,7 @@ function renderCanvas(snapGuides = []) {
             }
         }
 
-        if (item.sceneItemId === selectedItemId && !item.locked) {
+        if (item.sceneItemId === selectedItemId && !item.locked && !sourceStatesStudio?.editing && !sourceStatePreview && !previewLayoutId) {
             ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(h => {
                 const hd = document.createElement('div');
                 hd.className = 'ol-handle';
@@ -916,7 +984,7 @@ function renderCanvas(snapGuides = []) {
     });
 
     motionPathView = null;
-    if (sourceStatesStudio?.editing) sourceStatesStudio.renderOverlay(canvas);
+    if (sourceStatesStudio?.editing) { if (previewFocus.visible(getSelectedItem())) sourceStatesStudio.renderOverlay(canvas); }
     else renderMotionPathOverlay(canvas);
 
     for (const g of snapGuides) {
@@ -931,6 +999,7 @@ function renderCanvas(snapGuides = []) {
 function renderLayers() {
     const list = $('ol-layer-list');
     if (!list) return;
+    previewFocus.render();
     if ($('ol-layer-count')) $('ol-layer-count').textContent = String(items.length);
     const ordered = [...items].reverse();
     list.innerHTML = ordered.map(it => {
@@ -943,8 +1012,9 @@ function renderLayers() {
         <div class="ol-layer-row${it.sceneItemId === selectedItemId ? ' is-selected' : ''}${!it.visible ? ' is-hidden' : ''}" data-layer-id="${it.sceneItemId}">
             <div class="ol-layer-top">
                 <button type="button" class="ol-layer-grip" data-layer-grip aria-label="Drag to reorder ${esc(it.sourceName)}" title="Drag to reorder">${SVG_GRIP}</button>
-                <button type="button" class="ol-icon-btn${it.visible ? ' is-active' : ''}" data-act="vis" title="Toggle Visibility">${it.visible ? SVG_EYE_ON : SVG_EYE_OFF}</button>
+                <button type="button" class="ol-icon-btn${it.visible ? ' is-active' : ''}" data-act="vis" title="Toggle visibility in OBS; uses saved canvas-edge rules from the layout selected in Motion" aria-label="Toggle visibility in OBS"${it._visibilityPending ? ' disabled' : ''}>${it.visible ? SVG_EYE_ON : SVG_EYE_OFF}</button>
                 <span class="ol-layer-name" title="${esc(it.sourceName)}">${esc(it.sourceName)}</span>
+                ${previewFocus.button(it)}
                 <button type="button" class="ol-icon-btn${it.locked ? ' is-active' : ''}" data-act="lock" title="Toggle Lock">${it.locked ? SVG_LOCK_ON : SVG_LOCK_OFF}</button>
             </div>
             ${tags.length ? `<div class="ol-layer-tags">${tags.join('')}</div>` : ''}
@@ -1047,7 +1117,7 @@ function renderInspector() {
         if (sceneLayouts.some(l => l.id === preferred)) trLayoutSel.value = preferred;
     }
     const chosenLayout = sceneLayouts.find(l => l.id === (trLayoutSel?.value || previewLayoutId || activeLayoutId));
-    const layoutItr = chosenLayout ? (chosenLayout.items || []).find(i => i.sourceName === item.sourceName)?.itemTransition : null;
+    const layoutItr = chosenLayout ? (chosenLayout.items || []).find(i => matchesLayoutItem(i, item, currentScene))?.itemTransition : null;
     const itr = (layoutItr && layoutItr.scope === "layout")
         ? layoutItr
         : (item.itemTransition || studioState?.itemTransitions?.[`${currentScene}::${item.sourceName}`] || {
@@ -1059,12 +1129,15 @@ function renderInspector() {
     if ($("ol-show-tr-kind")) $("ol-show-tr-kind").value = itr.showKind || "none";
     if ($("ol-show-tr-dur")) $("ol-show-tr-dur").value = String(itr.showDurationMs ?? 300);
     if ($("ol-show-tr-dir")) $("ol-show-tr-dir").value = itr.showDir || "right";
+    $('ol-show-tr-easing').value = itr.showEasing || 'ease-out';
     if ($("ol-show-tr-dir-wrap")) $("ol-show-tr-dir-wrap").hidden = !isDirectional(itr.showKind);
     if ($("ol-hide-tr-kind")) $("ol-hide-tr-kind").value = itr.hideKind || "none";
     if ($("ol-hide-tr-dur")) $("ol-hide-tr-dur").value = String(itr.hideDurationMs ?? 300);
     if ($("ol-hide-tr-dir")) $("ol-hide-tr-dir").value = itr.hideDir || "left";
+    $('ol-hide-tr-easing').value = itr.hideEasing || 'ease-in';
     if ($("ol-hide-tr-dir-wrap")) $("ol-hide-tr-dir-wrap").hidden = !isDirectional(itr.hideKind);
     updateShowHideScopeUI();
+    layoutEntrances.refreshControls();
     updateMotionModeUI();
 }
 
@@ -1106,7 +1179,7 @@ function collectSnapTargets(excludeItemId) {
     const xTargets = [0, baseWidth / 3, baseWidth / 2, (baseWidth * 2) / 3, baseWidth];
     const yTargets = [0, baseHeight / 3, baseHeight / 2, (baseHeight * 2) / 3, baseHeight];
     for (const other of items) {
-        if (other.sceneItemId === excludeItemId || !other.visible) continue;
+        if (other.sceneItemId === excludeItemId || !other.visible || !previewFocus.visible(other)) continue;
         const box = getEffectiveSnapBox(other, other.rect);
         xTargets.push(box.left, (box.left + box.right) / 2, box.right);
         yTargets.push(box.top, (box.top + box.bottom) / 2, box.bottom);
@@ -1257,6 +1330,8 @@ function recordHistory(label) {
 }
 
 async function restoreHistoryIndex(targetIdx) {
+    if (applyingPending) { showNotice('Wait for the reviewed changes to finish applying before restoring history.'); return; }
+    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
     if (targetIdx < 0 || targetIdx >= historyStack.length || targetIdx === historyIndex) return;
     const entry = historyStack[targetIdx];
     if (!entry) return;
@@ -1283,72 +1358,94 @@ async function restoreHistoryIndex(targetIdx) {
     renderInspector();
     renderCanvas();
     updateHistoryUI();
-    for (const item of changed) {
-        const patch = {
-            ...rectToObsPatch(item, item.rect),
-            cropLeft: Number(item.transform?.cropLeft) || 0,
-            cropRight: Number(item.transform?.cropRight) || 0,
-            cropTop: Number(item.transform?.cropTop) || 0,
-            cropBottom: Number(item.transform?.cropBottom) || 0,
-            ...(item.transform?.boundsType ? { boundsType: item.transform.boundsType } : {})
-        };
-        await api('/api/obs-layout/transform', {
-            method: 'POST',
-            body: JSON.stringify({
-                sceneName: currentScene,
-                sceneItemId: item.sceneItemId,
-                transform: patch,
-                visible: item.visible,
-                locked: item.locked
-            })
-        }).catch(() => {});
+    const results = await Promise.all(changed.map(item => pushTransformNow(item, {}, { refreshBackdrop: true, includeItemState: true })));
+    if (results.some(result => result?.error)) {
+        showNotice(`Restored "${entry.label}" in the stage, but OBS writes failed. Unapplied changes remain staged for retry.`);
+    } else {
+        const staged = results.some(result => result?.staged || result?.cancelled);
+        showNotice(`Restored: ${entry.label}${staged ? ' (staged — Apply to OBS when ready)' : ''}`);
     }
-    if (changed.length) scheduleBackdropRefresh(140);
-    showNotice(`Restored: ${entry.label}`);
 }
 
 async function loadScene(sceneName, { preserveHistory = false, historyLabel = '' } = {}) {
+    if (applyingPending) {
+        $('ol-scene-select').value = currentScene;
+        showNotice('Wait for the reviewed changes to finish applying before switching or reloading the scene.');
+        return;
+    }
     if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) {
         $('ol-scene-select').value = currentScene;
         return;
     }
     if (!sceneName) return;
+    layoutEntrances.stopPreview();
+    sceneRequest?.abort();
+    const request = sceneRequest = new AbortController();
     stopPreviewPlayback();
     sourceStatesStudio?.stopPreview();
     const sceneChanged = sceneName !== currentScene;
     currentScene = sceneName;
+    sourceStatesStudio?.updateContext();
+    const workspace = document.querySelector('.ol-workspace');
+    workspace.inert = true;
+    workspace.setAttribute('aria-busy', 'true');
     if (sceneChanged) {
         previewLayoutId = null;
         customControlPoint = null;
+        backdropDataUrl = '';
+        snapshotSequence++;
     }
-    try { localStorage.setItem(SCENE_STORAGE_KEY, sceneName); } catch { /* ignore */ }
-    const data = await api(`/api/obs-layout/scene?name=${encodeURIComponent(sceneName)}`);
-    baseWidth = data.baseWidth || 1920;
-    baseHeight = data.baseHeight || 1080;
-    items = (data.items || []).map(it => ({ ...it, _origRect: { ...it.rect }, _origTransform: { ...it.transform }, _borderBaseRect: { ...it.rect }, _origVisible: it.visible, _origLocked: it.locked }));
-    pendingItemIds.clear();
-    updatePendingBar();
-    if (!items.some(i => i.sceneItemId === selectedItemId)) {
-        selectedItemId = items.length ? items[items.length - 1].sceneItemId : null;
+    try {
+        const data = await api(`/api/obs-layout/scene?name=${encodeURIComponent(sceneName)}`, { signal: request.signal });
+        if (sceneRequest !== request) return false;
+        loadedScene = sceneName;
+        try { localStorage.setItem(SCENE_STORAGE_KEY, sceneName); } catch { /* ignore */ }
+        baseWidth = data.baseWidth || 1920;
+        baseHeight = data.baseHeight || 1080;
+        items = (data.items || []).map(it => ({ ...it, _origRect: { ...it.rect }, _origTransform: { ...it.transform }, _borderBaseRect: { ...it.rect }, _origVisible: it.visible, _origLocked: it.locked }));
+        pendingItemIds.clear();
+        pendingErrors.clear();
+        updatePendingBar();
+        if (!items.some(i => i.sceneItemId === selectedItemId)) {
+            selectedItemId = items.length ? items[items.length - 1].sceneItemId : null;
+        }
+        if (!preserveHistory || sceneChanged || !historyStack.length) {
+            historyStack = [];
+            historyIndex = -1;
+            recordHistory('Initial scene state');
+        } else if (historyLabel) {
+            recordHistory(historyLabel);
+        }
+        renderLayers();
+        renderLayoutsList();
+        renderInspector();
+        layoutCanvas();
+        if ($('ol-show-backdrop')?.checked) refreshSnapshot();
+        return true;
+    } catch (error) {
+        if (sceneRequest === request) {
+            currentScene = loadedScene;
+            $('ol-scene-select').value = currentScene;
+            sourceStatesStudio?.updateContext();
+            showNotice(`Could not load scene: ${error.message}`);
+        }
+        return false;
+    } finally {
+        if (sceneRequest === request) {
+            sceneRequest = null;
+            workspace.inert = false;
+            workspace.removeAttribute('aria-busy');
+        }
     }
-    if (!preserveHistory || sceneChanged || !historyStack.length) {
-        historyStack = [];
-        historyIndex = -1;
-        recordHistory('Initial scene state');
-    } else if (historyLabel) {
-        recordHistory(historyLabel);
-    }
-    renderLayers();
-    renderLayoutsList();
-    renderInspector();
-    layoutCanvas();
-    if ($('ol-show-backdrop')?.checked) refreshSnapshot();
 }
 
 async function refreshSnapshot() {
     if (!currentScene) return;
+    const sceneName = currentScene;
+    const revision = ++snapshotSequence;
     try {
-        const res = await api(`/api/obs-layout/screenshot?scene=${encodeURIComponent(currentScene)}`);
+        const res = await api(`/api/obs-layout/screenshot?scene=${encodeURIComponent(sceneName)}`);
+        if (currentScene !== sceneName || revision !== snapshotSequence) return;
         backdropDataUrl = res.imageData || '';
         renderCanvas();
     } catch { /* ignore */ }
@@ -1443,6 +1540,8 @@ async function loadAll() {
 function switchLeftTab(tab) {
     const valid = ['layers', 'states', 'layouts', 'history'].includes(tab) ? tab : 'layers';
     if (valid !== 'states' && sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
+    layoutEntrances.stopPreview();
+    if (valid !== 'states') sourceStatesStudio?.stopPreview();
     try { localStorage.setItem(LEFT_TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-left-tab]').forEach(b => {
         const on = b.dataset.leftTab === valid;
@@ -1456,6 +1555,7 @@ function switchLeftTab(tab) {
 
 function switchTopTab(tab) {
     const valid = tab === 'setup' ? 'setup' : 'stage';
+    layoutEntrances.stopPreview();
     try { localStorage.setItem(TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-ol-tab]').forEach(btn => {
         const on = btn.dataset.olTab === valid;
@@ -1472,6 +1572,7 @@ function switchTopTab(tab) {
 
 function switchInspectorTab(tab) {
     const valid = ['transform', 'aspect', 'motion', 'scene'].includes(tab) ? tab : 'transform';
+    layoutEntrances.stopPreview();
     try { localStorage.setItem(INSP_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-insp-tab]').forEach(btn => {
         const on = btn.dataset.inspTab === valid;
@@ -1484,6 +1585,10 @@ function switchInspectorTab(tab) {
 }
 
 function bindEvents() {
+    document.querySelector('.ol-source-inspector')?.addEventListener('focusin', event => {
+        if (event.target.matches('input, select')) layoutEntrances.stopPreview();
+        if (sourceStatePreview && !sourceStatesStudio?.editing && event.target.matches('input, select')) switchLeftTab('layers');
+    });
     document.querySelectorAll('[data-ol-tab]').forEach(btn => {
         btn.addEventListener('click', () => switchTopTab(btn.dataset.olTab));
     });
@@ -1535,10 +1640,7 @@ function bindEvents() {
 
     // Per-layer OBS Native Show / Hide Transitions with crystal-clear Scope & Layout ownership
     const syncDirVisibility = () => {
-        const sk = $('ol-show-tr-kind')?.value || 'none';
-        const hk = $('ol-hide-tr-kind')?.value || 'none';
-        if ($('ol-show-tr-dir-wrap')) $('ol-show-tr-dir-wrap').hidden = !(sk === 'slide_transition' || sk === 'swipe_transition');
-        if ($('ol-hide-tr-dir-wrap')) $('ol-hide-tr-dir-wrap').hidden = !(hk === 'slide_transition' || hk === 'swipe_transition');
+        layoutEntrances.refreshControls();
     };
     $('ol-show-tr-kind')?.addEventListener('change', syncDirVisibility);
     $('ol-hide-tr-kind')?.addEventListener('change', syncDirVisibility);
@@ -1547,14 +1649,16 @@ function bindEvents() {
         const sel = getSelectedItem();
         const layoutId = $('ol-tr-target-layout')?.value;
         const layout = (studioState?.layouts || []).find(l => l.id === layoutId);
-        const savedTr = sel && layout ? (layout.items || []).find(i => i.sourceName === sel.sourceName)?.itemTransition : null;
+        const savedTr = sel && layout ? (layout.items || []).find(i => matchesLayoutItem(i, sel, currentScene))?.itemTransition : null;
         if (savedTr) {
             if ($('ol-show-tr-kind')) $('ol-show-tr-kind').value = savedTr.showKind || 'none';
             if ($('ol-show-tr-dur')) $('ol-show-tr-dur').value = String(savedTr.showDurationMs ?? 300);
             if ($('ol-show-tr-dir')) $('ol-show-tr-dir').value = savedTr.showDir || 'right';
+            $('ol-show-tr-easing').value = savedTr.showEasing || 'ease-out';
             if ($('ol-hide-tr-kind')) $('ol-hide-tr-kind').value = savedTr.hideKind || 'none';
             if ($('ol-hide-tr-dur')) $('ol-hide-tr-dur').value = String(savedTr.hideDurationMs ?? 300);
             if ($('ol-hide-tr-dir')) $('ol-hide-tr-dir').value = savedTr.hideDir || 'left';
+            $('ol-hide-tr-easing').value = savedTr.hideEasing || 'ease-in';
             syncDirVisibility();
         }
         updateShowHideScopeUI();
@@ -1576,7 +1680,6 @@ function bindEvents() {
             hideDir: $('ol-hide-tr-dir')?.value || 'left'
         };
         try {
-            // 1. Always push live to OBS manifest right now
             const res = await api('/api/obs-layout/item-transition', {
                 method: 'POST',
                 body: JSON.stringify(payload)
@@ -1584,24 +1687,6 @@ function bindEvents() {
             studioState = { ...studioState, ...res.state };
             sel.itemTransition = res.transition;
 
-            // 2. If Independent per layout, directly persist into the chosen Saved Layout!
-            if (scope === 'layout') {
-                const targetLayoutId = $('ol-tr-target-layout')?.value || previewLayoutId || activeLayoutId;
-                const targetLayout = (studioState?.layouts || []).find(l => l.id === targetLayoutId);
-                if (targetLayout) {
-                    const updatedItems = (targetLayout.items || []).map(it =>
-                        it.sourceName === sel.sourceName ? { ...it, itemTransition: res.transition } : it
-                    );
-                    const lRes = await api('/api/obs-layout/layouts', {
-                        method: 'POST',
-                        body: JSON.stringify({ ...targetLayout, items: updatedItems })
-                    });
-                    studioState = { ...studioState, ...lRes.state };
-                    renderLayoutsList();
-                    showNotice(`Saved ${sel.sourceName} Show/Hide transition to layout "${targetLayout.name}" & synced to OBS.`);
-                    return;
-                }
-            }
             showNotice(`Saved shared Scene Show/Hide transition for ${sel.sourceName} in "${currentScene}".`);
         } catch (err) {
             showNotice(err.message);
@@ -1644,9 +1729,23 @@ function bindEvents() {
 
     // Unified Keyboard Shortcuts matching Custom Overlay Editor (editor-main.js)
     document.addEventListener('keydown', async e => {
+        if (!$('ol-confirm-modal').hidden) {
+            if (e.key === 'Escape') { e.preventDefault(); closeConfirmModal(); }
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const next = document.activeElement === $('ol-confirm-ok') ? $('ol-confirm-cancel') : $('ol-confirm-ok');
+                next.focus();
+            }
+            return;
+        }
         if (sourceStatesStudio?.editing) {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('ol-state-form').requestSubmit(); }
-            if (e.key === 'Escape') { e.preventDefault(); sourceStatesStudio.closeEditor(); }
+            if (e.key === 'Escape') { e.preventDefault(); if (!sourceStatesStudio.dismissPreview()) sourceStatesStudio.closeEditor(); }
+            return;
+        }
+        if (sourceStatePreview && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+            e.preventDefault();
+            showNotice('Use the state pencil to edit its pose, or Layers to resume scene staging.');
             return;
         }
         const pointHandle = e.target.closest?.('[data-motion-owner="layout"][data-cp-index]');
@@ -1766,9 +1865,9 @@ function bindEvents() {
     $('ol-live-sync')?.addEventListener('change', () => {
         const live = Boolean($('ol-live-sync')?.checked);
         try { localStorage.setItem(LIVESYNC_STORAGE_KEY, live ? '1' : '0'); } catch { /* ignore */ }
-        if ($('ol-confirm-apply')) $('ol-confirm-apply').disabled = live;
+        $('ol-confirm-apply').disabled = live;
         if (!live && liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
-        showNotice(live ? 'Live Sync enabled. Layer edits update OBS; motion previews stay local-only.' : 'Live Sync disabled. Layer edits are staged until you apply them.');
+        showNotice(live ? `Live Sync enabled for "${currentScene || 'the selected scene'}". Unlocked layer edits update that scene; motion previews stay local-only.` : 'Live Sync disabled. Layer edits are staged until you apply them.');
     });
     $('ol-confirm-apply')?.addEventListener('change', () => {
         const on = Boolean($('ol-confirm-apply')?.checked);
@@ -1806,15 +1905,33 @@ function bindEvents() {
         if (actBtn) {
             const act = actBtn.dataset.act;
             if (act === 'vis') {
-                item.visible = !item.visible;
-                await api('/api/obs-layout/transform', {
-                    method: 'POST',
-                    body: JSON.stringify({ sceneName: currentScene, sceneItemId: id, visible: item.visible })
-                }).catch(() => {});
-                recordHistory(`${item.visible ? 'Show' : 'Hide'} ${item.sourceName}`);
-                renderLayers();
-                renderCanvas();
-                scheduleBackdropRefresh(140);
+                if (item._visibilityPending) return;
+                const layout = layoutEntrances.visibilityLayoutFor(item);
+                if (layout && !studioState.features?.canvasEdgeVisibility) { showNotice('Restart StreamPulse to enable canvas-edge animations from layer eye buttons.'); return; }
+                const sceneName = currentScene, previous = item.visible, visible = !previous;
+                layoutEntrances.stopPreview();
+                item.visible = visible; item._visibilityPending = true;
+                renderLayers(); renderCanvas();
+                try {
+                    await api('/api/obs-layout/transform', {
+                        method: 'POST',
+                        body: JSON.stringify({ sceneName, containerName: item.containerName || sceneName, sceneItemId: id,
+                            sourceName: item.sourceName, visible, ...(layout ? { visibilityLayoutId: layout.id } : {}) })
+                    });
+                    if (currentScene === sceneName && items.includes(item)) {
+                        item._origVisible = visible;
+                        recordHistory(`${visible ? 'Show' : 'Hide'} ${item.sourceName}`);
+                        scheduleBackdropRefresh(140);
+                    }
+                } catch (error) {
+                    if (currentScene === sceneName && items.includes(item)) {
+                        item.visible = previous;
+                        showNotice(error.message);
+                    }
+                } finally {
+                    item._visibilityPending = false;
+                    if (currentScene === sceneName && items.includes(item)) { renderLayers(); renderCanvas(); }
+                }
             } else if (act === 'lock') {
                 item.locked = !item.locked;
                 await api('/api/obs-layout/transform', {
@@ -1869,6 +1986,11 @@ function bindEvents() {
 
     // Canvas drag, resize & Per-Source Multi-Waypoint Custom Path dragging
     $('ol-canvas').addEventListener('pointerdown', e => {
+        layoutEntrances.stopPreview();
+        if (sourceStatePreview && !sourceStatesStudio?.editing) {
+            showNotice('Showing the applied OBS pose. Use the state pencil to edit it, or Layers to resume scene staging.');
+            return;
+        }
         stopPreviewPlayback();
         const cpEl = e.target.closest('[data-cp-source]');
         if (cpEl && e.button === 0) {
@@ -1949,7 +2071,8 @@ function bindEvents() {
         renderLayers();
         renderInspector();
         renderCanvas();
-        if (item.locked) return;
+        if (item.locked) { showNotice(`${item.sourceName} is locked in OBS. Unlock it in Layers before moving or resizing it.`); return; }
+        if (previewLayoutId) { showNotice('Motion preview is local-only. Choose Exit Path Mode before live layer editing.'); return; }
         const handle = e.target.closest('.ol-handle');
         dragState = {
             item,
@@ -2441,6 +2564,8 @@ function bindEvents() {
             transform: getStagedWritableTransform(it),
             aspect: it.aspect || studioState?.sources?.[it.sourceName] || null,
             itemTransition: (() => {
+                const previous = (studioState?.layouts || []).find(layout => layout.id === existingId)?.items.find(saved => matchesLayoutItem(saved, it, currentScene))?.itemTransition;
+                if (previous?.scope === 'layout') return previous;
                 const tr = it.itemTransition || studioState?.itemTransitions?.[`${currentScene}::${it.sourceName}`];
                 return tr && tr.scope === 'layout' ? tr : null;
             })()
@@ -2462,6 +2587,7 @@ function bindEvents() {
         });
         studioState = { ...studioState, ...res.state };
         renderLayoutsList();
+        renderInspector();
         return res;
     }
 
@@ -2483,6 +2609,10 @@ function bindEvents() {
         if (applyBtn) {
             const id = applyBtn.dataset.applyLayout;
             const layout = (studioState?.layouts || []).find(l => l.id === id);
+            if (layout?.items.some(item => hasCanvasEntrance(item.itemTransition)) && studioState?.features?.canvasEdgeAnimations !== true) {
+                showNotice('Restart StreamPulse to load canvas-edge animation support before applying this layout.');
+                return;
+            }
             const payload = {
                 id,
                 durationMs: Number($('ol-trans-dur')?.value),
@@ -2583,13 +2713,25 @@ function bindEvents() {
 
     // Staged Pending Changes Bar & Confirm Modal handlers
     $('ol-btn-apply-pending')?.addEventListener('click', () => {
-        const names = items.filter(it => pendingItemIds.has(it.sceneItemId)).map(it => `${it.sourceName} (${Math.round(it.rect.left)}, ${Math.round(it.rect.top)} · ${Math.round(it.rect.width)}×${Math.round(it.rect.height)})`);
+        if (applyingPending) return;
+        const changes = items.filter(item => pendingItemIds.has(item.sceneItemId)).map(item => ({
+            item,
+            snapshot: {
+                sceneName: currentScene, containerName: item.containerName || currentScene,
+                patch: getStagedWritableTransform(item), rect: { ...item.rect }, transform: { ...item.transform },
+                revision: item._syncRevision || 0, force: true, refreshBackdrop: true,
+                ...(item.visible !== item._origVisible ? { visible: item.visible } : {}),
+                ...(item.locked !== item._origLocked ? { locked: item.locked } : {})
+            }
+        }));
+        if (!changes.length) return;
+        const names = changes.map(({ item, snapshot }) => `${item.sourceName} (${Math.round(snapshot.rect.left)}, ${Math.round(snapshot.rect.top)} · ${Math.round(snapshot.rect.width)}×${Math.round(snapshot.rect.height)})`);
         openConfirmModal({
             title: `Apply ${names.length} Staged Change${names.length === 1 ? "" : "s"} to OBS?`,
             desc: `Push these staged transforms to live OBS scene "${currentScene}".`,
             lines: names,
             okLabel: "Confirm & Apply to OBS",
-            onConfirm: () => applyPendingChangesToObs()
+            onConfirm: () => applyPendingChangesToObs(changes)
         });
     });
 
@@ -2602,6 +2744,7 @@ function bindEvents() {
             if (it._origLocked !== undefined) it.locked = it._origLocked;
         }
         pendingItemIds.clear();
+        pendingErrors.clear();
         updatePendingBar();
         renderLayers();
         renderInspector();
@@ -2616,7 +2759,7 @@ function bindEvents() {
     $('ol-confirm-ok')?.addEventListener('click', async () => {
         const fn = pendingConfirmAction;
         closeConfirmModal();
-        if (typeof fn === 'function') await fn();
+        await runConfirmedAction(fn);
     });
 
 
@@ -2672,13 +2815,57 @@ function bindEvents() {
         if (savedConfirm !== null && $('ol-confirm-apply')) $('ol-confirm-apply').checked = savedConfirm === '1';
         const savedLive = localStorage.getItem(LIVESYNC_STORAGE_KEY);
         if (savedLive !== null && $('ol-live-sync')) $('ol-live-sync').checked = savedLive === '1';
-        if ($('ol-confirm-apply') && $('ol-live-sync')) $('ol-confirm-apply').disabled = $('ol-live-sync').checked;
+        $('ol-confirm-apply').disabled = Boolean($('ol-live-sync')?.checked);
     } catch { /* ignore */ }
 })();
 sourceStatesStudio = createSourceStatesStudio({
     api,
     notice: showNotice,
-    confirm: options => openConfirmModal({ ...options, forceConfirm: true }),
+    confirm: openConfirmModal,
+    isLive: () => Boolean($('ol-live-sync')?.checked),
+    selectTarget: async state => {
+        if (state.sceneName !== currentScene) {
+            if (pendingItemIds.size) { showNotice('Apply or discard staged scene changes before opening a state in another scene.'); return false; }
+            await loadScene(state.sceneName);
+            $('ol-scene-select').value = currentScene;
+            if (currentScene !== state.sceneName) return false;
+        }
+        const item = items.find(candidate => candidate.sceneItemId === state.sceneItemId && candidate.sourceName === state.sourceName && (candidate.containerName || currentScene) === (state.containerName || state.sceneName));
+        if (!item) { showNotice('This state’s target is unavailable. Use All scene sources to rebind it to an existing layer.'); return false; }
+        selectedItemId = item.sceneItemId;
+        renderLayers(); renderInspector(); renderCanvas();
+        return true;
+    },
+    showObservedPose: applied => {
+        const item = getSelectedItem();
+        const observed = applied?.sceneName === currentScene
+            ? items.find(candidate => candidate.sceneItemId === applied.sceneItemId && candidate.sourceName === applied.sourceName && (candidate.containerName || currentScene) === (applied.containerName || applied.sceneName))
+            : item;
+        sourceStatePreview = observed ? {
+            sceneItemId: observed.sceneItemId, ...observed._origRect,
+            rotation: observed._origTransform?.rotation || 0, visible: observed._origVisible,
+            opacity: observed._origVisible ? 1 : 0
+        } : null;
+        renderCanvas();
+        return item ? { transform: { ...item._origTransform }, visible: item._origVisible } : null;
+    },
+    rectToTransform: (transform, rect) => rectToObsPatch({ transform }, rect),
+    acknowledgePose: body => {
+        if (body.sceneName !== currentScene) return;
+        const item = items.find(candidate => candidate.sceneItemId === body.sceneItemId && candidate.sourceName === body.sourceName && (candidate.containerName || currentScene) === (body.containerName || body.sceneName));
+        if (!item) return;
+        const transform = { ...item._origTransform, ...body.transform };
+        const rect = getSavedItemTargetRect(item, { transform });
+        item._origTransform = transform;
+        item._origRect = rect;
+        if (typeof body.visible === 'boolean') item._origVisible = body.visible;
+        if (!pendingItemIds.has(item.sceneItemId)) {
+            item.transform = { ...transform };
+            item.rect = { ...rect };
+            item.visible = item._origVisible;
+        }
+        if (!sourceStatesStudio?.editing) { renderLayers(); renderInspector(); renderCanvas(); }
+    },
     getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
     getCanvas: () => ({ element: $('ol-canvas'), width: baseWidth, height: baseHeight, scale: canvasScale }),
     refreshCanvas: renderCanvas,
@@ -2688,7 +2875,9 @@ sourceStatesStudio = createSourceStatesStudio({
         previewLayoutId = null;
         switchLeftTab('states');
         renderLayoutsList();
+        updatePendingBar();
     },
+    onEditorClose: updatePendingBar,
     captureTransform: getStagedWritableTransform,
     getTargetRect: (item, transform) => getSavedItemTargetRect(item, { transform }),
     easing: evalLocalEasing,

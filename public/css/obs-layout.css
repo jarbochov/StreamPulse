@@ -1,5 +1,7 @@
 /* OBS Layout & Aspect Studio — Aligned with OBS Border & Pattern Studios */
 
+html:has(> body.ol-page) { scrollbar-gutter: stable; }
+
 .ol-states-pane {
     min-width: 0;
     display: flex;
@@ -9,6 +11,14 @@
 .ol-state-toolbar, .ol-state-context, .ol-state-preview-bar { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ol-state-toolbar select { flex: 1; min-width: 0; font-size: 11px; }
 .ol-state-toolbar .btn { flex: none; font-size: 11px; padding: 5px 8px; }
+.ol-state-toolbar { flex-wrap: wrap; }
+.ol-state-scope { display: flex; flex: 1 1 100%; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-inset); }
+.ol-state-scope button { flex: 1; border: 0; border-radius: 4px; background: none; color: var(--text-muted); padding: 5px 7px; cursor: pointer; font: inherit; font-size: 11px; }
+.ol-state-scope button.active { background: var(--bg-card); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+.ol-state-toolbar #ol-state-refresh { margin-left: auto; }
+.ol-state-create { display: grid; gap: 8px; padding: 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-inset); }
+.ol-state-create .input { min-width: 0; width: 100%; box-sizing: border-box; }
+.ol-state-create .ol-field { font-size: 11px; }
 .ol-state-context { justify-content: space-between; color: var(--text-muted); font-size: 11px; }
 .ol-state-context > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ol-state-preview-bar:has([hidden]:only-child), .ol-state-preview-bar:has(> [hidden] + [hidden]) { display: none; }
@@ -29,7 +39,14 @@
 }
 .ol-state-list { display: flex; flex-direction: column; gap: 5px; max-height: calc(100dvh - 350px); overflow: auto; padding: 2px; }
 .ol-state-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 7px 5px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
-.ol-state-row.is-preview { border-color: var(--accent); background: var(--bg-inset); }
+.ol-state-row.is-selected { border-color: var(--accent); background: var(--bg-inset); }
+.ol-state-select { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; padding: 5px 0; border: 0; background: none; color: var(--text-main); text-align: left; cursor: pointer; font: inherit; }
+.ol-state-select .ol-state-info { flex: 1; }
+.ol-state-select:focus-visible, .ol-state-route:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.ol-state-active-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; }
+.ol-state-active-dot.is-applying { background: var(--accent); }
+.ol-state-unavailable { color: #f59e0b; font-size: 12px; font-weight: 700; }
+.ol-item-box.is-state-hidden-target { border-style: dashed; }
 .ol-state-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ol-state-name { font-size: 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ol-state-motion { color: var(--text-muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -53,6 +70,31 @@
 .ol-inspector-sticky.is-state-editor { max-height: max(360px, calc(100dvh - 280px)); overflow: auto; }
 .ol-state-editor .ol-field { font-size: 11px; }
 .ol-state-editor .ol-state-form h2 { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; letter-spacing: 0; text-transform: none; }
+.ol-state-editor .ol-micro-head { flex-wrap: wrap; }
+.ol-state-editor .ol-micro-head h2 { flex: 1; min-width: 0; }
+.ol-state-pane { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ol-state-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.ol-state-animation-heading { display: flex; flex-direction: column; gap: 5px; }
+.ol-state-animation-heading strong { font-size: 12px; overflow-wrap: anywhere; }
+.ol-state-animation-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ol-state-animation-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
+.ol-state-routes { border-top: 1px solid var(--border); padding-top: 10px; }
+.ol-state-routes summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; color: var(--text-muted); }
+.ol-state-routes[open] > :not(summary) { margin-top: 8px; }
+.ol-state-route-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; }
+.ol-state-route-row, .ol-state-route-create { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.ol-state-route-create .input { flex: 1; width: 0; font-size: 11px; }
+.ol-state-route { flex: 1; width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid transparent; border-radius: 5px; background: var(--bg-inset); color: var(--text-muted); cursor: pointer; text-align: left; font: inherit; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ol-state-route.active { border-color: var(--accent); color: var(--accent); }
+.ol-state-preview-origin { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; font-size: 11px; color: var(--text-muted); }
+.ol-state-preview-origin .input { min-width: 0; width: 150px; max-width: 100%; font-size: 11px; padding: 4px 6px; }
+.ol-preview-focus-tools { display: flex; flex-direction: column; gap: 6px; color: var(--text-muted); font-size: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.ol-preview-focus-tools > span, .ol-preview-focus-tools > div { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.ol-preview-focus-tools .btn { font-size: 10px; padding: 4px 6px; }
+.ol-preview-focus-tools .ol-pill { font-size: 9px; padding: 2px 4px; }
+.ol-preview-focus-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; color: var(--text-muted); background: var(--bg-inset); font-size: 11px; }
+.ol-preview-focus-bar .btn { font-size: 10px; padding: 3px 6px; }
+.ol-preview-layer-toggle.is-preview-hidden { color: var(--accent); }
 .ol-state-editor .ol-state-about > label, .ol-state-editor .ol-state-about fieldset { margin-top: 8px; }
 .ol-state-editor .ol-state-form { gap: 10px; }
 .ol-state-editor .ol-state-masks { gap: 8px; font-size: 11px; }
@@ -71,10 +113,10 @@
 .ol-state-masks { display: flex; flex-wrap: wrap; gap: 12px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; }
 .ol-state-masks legend { color: var(--text-muted); font-size: 11px; }
 .ol-state-form .input { min-width: 0; width: 100%; box-sizing: border-box; }
-.ol-state-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -1px; background: var(--bg-card); padding-top: 8px; }
+.ol-state-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; position: sticky; bottom: -1px; z-index: 2; background: var(--bg-card); border-top: 1px solid var(--border); padding: 10px 0 4px; }
 .ol-state-error { color: #f87171; font-size: 12px; margin: 0; }
 .ol-state-grip:focus-visible, .ol-state-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 420px) { .ol-state-form .ol-grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .ol-state-form .ol-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .ol-inspector-sticky.is-state-editor { max-height: none; overflow: visible; } }
 
 .ol-wrap [hidden],
@@ -211,7 +253,10 @@
 .ol-stage-wrap {
     position: relative;
     width: 100%;
-    height: clamp(500px, calc(100vh - 245px), 840px);
+    height: auto;
+    aspect-ratio: var(--ol-canvas-aspect, 16 / 9);
+    min-height: 240px;
+    max-height: min(65dvh, 640px);
     border-radius: 10px;
     border: 1px solid var(--border);
     background: radial-gradient(circle at 20% 20%, #162033 0%, #090d16 100%);
@@ -729,8 +774,9 @@
     .ol-layers-col {
         position: static;
         grid-column: 1 / -1;
-        order: 3;
-        max-height: 260px;
+        order: -1;
+        height: 280px;
+        max-height: 280px;
     }
 }
 
@@ -742,8 +788,10 @@
         position: static;
     }
     .ol-stage-wrap {
-        height: 420px;
+        min-height: 220px;
+        max-height: 50dvh;
     }
+    .ol-state-dialog-actions { position: static; }
     .ol-page .header h1 { flex-wrap: wrap; white-space: normal; min-width: 0; max-width: 100%; }
     .ol-wrap .ol-field, .ol-wrap .input { min-width: 0; max-width: 100%; }
 }

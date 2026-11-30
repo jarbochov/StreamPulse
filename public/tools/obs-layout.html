@@ -70,8 +70,8 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-revert" disabled title="Revert edits back to initial scene load">Revert</button>
             </div>
             <div class="ol-toolbar-group">
-                <label class="ol-check" title="Push edits to OBS immediately on drag"><input type="checkbox" id="ol-live-sync"> Live Sync</label>
-                <label class="ol-check" title="Ask confirmation before applying staged changes or layouts to OBS"><input type="checkbox" id="ol-confirm-apply" checked> Confirm Apply</label>
+                <label class="ol-check" title="Push layer edits to the selected OBS scene immediately; motion previews remain local-only"><input type="checkbox" id="ol-live-sync"> Live Sync</label>
+                <label class="ol-check" title="Confirm Apply actions when Live Sync is off. Live Sync applies immediately without prompting."><input type="checkbox" id="ol-confirm-apply" checked> Confirm Apply</label>
                 <label class="ol-check"><input type="checkbox" id="ol-snap-edges" checked> Snap</label>
                 <label class="ol-check"><input type="checkbox" id="ol-show-guides" checked> Guides</label>
                 <label class="ol-check"><input type="checkbox" id="ol-show-borders" checked> Borders</label>
@@ -91,15 +91,23 @@
                     <button type="button" data-left-tab="history" role="tab" aria-selected="false">History <span class="ol-pill" id="ol-history-count" style="margin-left:2px;">0</span></button>
                 </div>
                 <div id="ol-left-layers" data-left-pane="layers" style="display:flex;flex-direction:column;gap:6px;min-height:0;">
+                    <div class="ol-preview-focus-tools"><span>Preview focus <span id="ol-preview-focus-count" class="ol-pill">Local only</span></span><div><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-focus-selected" title="Show only the selected layer's boxes and guides; OBS visibility is unchanged">Focus selected</button><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-show-all" hidden>Show all</button></div></div>
                     <div class="ol-layer-list" id="ol-layer-list"></div>
+                    <details class="ol-state-about"><summary>Preview visibility vs OBS</summary><p class="ol-state-help">Monitor icons hide boxes and guides only here. Focus selected isolates one layer; use other monitor icons to add more. Eye icons still control OBS visibility. The Backdrop is a flattened OBS image and is not filtered.</p></details>
                 </div>
                 <div id="ol-left-states" data-left-pane="states" class="ol-states-pane" hidden>
                     <div id="ol-state-browser" class="ol-states-pane">
                     <div class="ol-state-toolbar">
-                        <select id="ol-state-scope" class="input" aria-label="Source state scope"><option value="selected">Selected source</option><option value="all">All sources</option></select>
-                        <button type="button" id="ol-state-capture" class="btn btn-primary btn-sm" disabled>Save state</button>
+                        <div class="ol-state-scope" role="group" aria-label="Source state scope within the selected scene"><button type="button" data-state-scope="selected" aria-pressed="true" class="active">This source</button><button type="button" data-state-scope="all" aria-pressed="false">All scene sources</button></div>
+                        <button type="button" id="ol-state-capture" class="btn btn-primary btn-sm" disabled>New state</button>
                         <button type="button" id="ol-state-refresh" class="ol-icon-btn" title="Refresh states and live status" aria-label="Refresh states and live status"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 11-2l3 3M4 16l3 3a7 7 0 0 0 11-2"/></svg></button>
                     </div>
+                    <form id="ol-state-create-form" class="ol-state-create" hidden>
+                        <label class="ol-field" for="ol-state-create-name">State name<input id="ol-state-create-name" class="input" maxlength="80" required autocomplete="off" placeholder="Corner, Large, Hidden"></label>
+                        <p class="ol-state-help">Creates a saved state from the selected source's current stage pose. No OBS changes.</p>
+                        <p id="ol-state-create-error" class="ol-state-error" role="alert"></p>
+                        <div class="ol-toolbar-group"><button type="submit" id="ol-state-create-save" class="btn btn-primary btn-sm">Create state</button><button type="button" id="ol-state-create-cancel" class="btn btn-secondary btn-sm">Cancel</button></div>
+                    </form>
                     <div class="ol-state-context"><span id="ol-state-source-label">Select a source in Layers</span><span id="ol-state-count" class="ol-pill">0</span></div>
                     <div id="ol-state-selected">
                         <label id="ol-state-context-search-wrap" class="ol-field" hidden>Find states<input type="search" class="input" id="ol-state-context-search" placeholder="State name"></label>
@@ -109,7 +117,7 @@
                         <label id="ol-state-search-wrap" class="ol-field" hidden>Find states<input type="search" class="input" id="ol-state-search" placeholder="Name, source or scene"></label>
                         <div id="ol-state-library-list" class="ol-state-list"></div>
                     </div>
-                    <details class="ol-state-about"><summary>About source states</summary><p class="ol-state-help">Save this item's staged transform, native crop and visibility. Motion opens visual From/To paths, draggable handles, playback and scrubbing. Preview and saving never change OBS, even with Live Sync. Apply asks for confirmation. Drag grips to set cycle order; All sources includes binding repair. Item-local Fade requires the current OBS Lua helper; shared source filters are not captured.</p></details>
+                    <details class="ol-state-about"><summary>How states work</summary><p class="ol-state-help">States belong to source instances in the selected scene. Both scope buttons stay within that scene. Click a state name to apply its saved definition; use its pencil to edit Pose or Animation without applying. Save changes keeps the definition; the inspector Apply sends its visible draft. Default entrance handles any starting pose; Specific transitions override individual journeys. Preview and path editing stay local. Live Sync sends deliberate pose edits immediately. Drag grips to set cycle order.</p></details>
                     </div>
                     <div id="ol-state-editor-host"></div>
                 </div>
@@ -127,9 +135,10 @@
 
             <!-- CENTER COLUMN: LARGE INTERACTIVE STAGE -->
             <div class="ol-panel" style="padding:0.7rem;">
+                <div id="ol-preview-focus-bar" class="ol-preview-focus-bar" hidden><span id="ol-preview-focus-label"></span><span id="ol-preview-backdrop-note" class="ol-state-help" hidden>Backdrop image unchanged</span><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-show-selected" hidden>Show selected</button><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-reset">Show all</button></div>
                 <div class="ol-pending-bar" id="ol-pending-bar" hidden>
                     <div class="ol-toolbar-group">
-                        <strong style="color:#38bdf8;">Staged Draft Changes</strong>
+                        <strong style="color:#38bdf8;">Staged Scene Changes</strong>
                         <span id="ol-pending-label" style="color:var(--text-main);font-weight:600;">0 modified</span>
                     </div>
                     <div class="ol-toolbar-group">
@@ -154,15 +163,17 @@
                     </div>
                 </div>
                 <div id="ol-state-motion-bar" class="ol-motion-bar" hidden>
-                    <div class="ol-toolbar-group"><strong>Source state preview</strong><span id="ol-state-motion-label"></span><span class="ol-pill beta">Local only</span></div>
+                    <div class="ol-toolbar-group"><strong id="ol-state-view-title">Animation preview</strong><span id="ol-state-motion-label"></span><span class="ol-pill beta" id="ol-state-view-badge">Local only</span><button type="button" class="btn btn-secondary btn-sm" id="ol-state-exit-preview">Exit preview</button></div>
                     <div class="ol-motion-scrub-row">
                         <button type="button" class="btn btn-primary btn-sm" id="ol-state-play">Play</button>
                         <button type="button" class="btn btn-secondary btn-sm" id="ol-state-restart">Restart</button>
+                        <label class="ol-state-preview-origin">Preview from<select id="ol-state-from" class="input" aria-label="Preview starting pose"><option value="">Current OBS pose</option></select></label>
                         <input type="range" id="ol-state-scrub" min="0" max="100" step="0.1" value="0" aria-label="Scrub source-state transition preview">
                         <span class="ol-pill" id="ol-state-time">0 / 450ms</span>
                     </div>
-                    <span class="ol-state-help" id="ol-state-path-hint">Drag the curve to bend it. Apply always starts from live OBS, not the preview's From state.</span>
+                    <span class="ol-state-help" id="ol-state-path-hint"></span>
                 </div>
+                <div id="ol-layout-visibility-preview-bar" class="ol-preview-focus-bar" hidden><span id="ol-layout-visibility-preview-label">Canvas-edge animation preview</span><span class="ol-pill beta">Local only</span><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-exit-visibility-preview">Exit preview</button></div>
                 <div class="ol-stage-wrap" id="ol-stage-wrap" tabindex="0">
                     <div class="ol-canvas" id="ol-canvas"></div>
                 </div>
@@ -386,8 +397,8 @@
 
                     <div class="ol-card-section" id="ol-showhide-card">
                         <div class="ol-micro-head">
-                            <span>Show / Hide Transition</span>
-                            <span class="ol-pill">OBS Native</span>
+                            <span>Show / Hide Animation</span>
+                            <span class="ol-pill" id="ol-tr-engine-badge">OBS Native</span>
                         </div>
                         <div class="ol-field">
                             <label for="ol-tr-scope">Apply Scope</label>
@@ -411,7 +422,8 @@
                                 <select id="ol-show-tr-kind" class="input">
                                     <option value="none">None</option>
                                     <option value="fade_transition">Fade</option>
-                                    <option value="slide_transition">Slide</option>
+                                    <option value="slide_transition">Slide within source (OBS)</option>
+                                    <option value="canvas_slide" hidden>Slide from canvas edge</option>
                                     <option value="swipe_transition">Swipe</option>
                                     <option value="fade_to_color_transition">Fade to Color</option>
                                     <option value="wipe_transition">Luma Wipe</option>
@@ -432,13 +444,16 @@
                                 <option value="up">From Bottom (Move Up)</option>
                             </select>
                         </div>
+                        <p id="ol-show-tr-help" class="ol-state-help" hidden></p>
+                        <div class="ol-field" id="ol-show-tr-easing-wrap" hidden><label for="ol-show-tr-easing">Show easing</label><select id="ol-show-tr-easing" class="input"><option value="ease-out">Ease out</option><option value="ease-in-out">Ease in / out</option><option value="ease-in">Ease in</option><option value="linear">Linear</option></select></div>
                         <div class="ol-grid2">
                             <div class="ol-field">
                                 <label for="ol-hide-tr-kind">Hide (Disappear)</label>
                                 <select id="ol-hide-tr-kind" class="input">
                                     <option value="none">None</option>
                                     <option value="fade_transition">Fade</option>
-                                    <option value="slide_transition">Slide</option>
+                                    <option value="slide_transition">Slide within source (OBS)</option>
+                                    <option value="canvas_slide" hidden>Slide to canvas edge</option>
                                     <option value="swipe_transition">Swipe</option>
                                     <option value="fade_to_color_transition">Fade to Color</option>
                                     <option value="wipe_transition">Luma Wipe</option>
@@ -459,9 +474,14 @@
                                 <option value="down">To Bottom</option>
                             </select>
                         </div>
+                        <p id="ol-hide-tr-help" class="ol-state-help" hidden></p>
+                        <div class="ol-field" id="ol-hide-tr-easing-wrap" hidden><label for="ol-hide-tr-easing">Hide easing</label><select id="ol-hide-tr-easing" class="input"><option value="ease-in">Ease in</option><option value="ease-in-out">Ease in / out</option><option value="ease-out">Ease out</option><option value="linear">Linear</option></select></div>
+                        <p class="ol-state-help" id="ol-tr-canvas-availability"></p>
+                        <div id="ol-tr-canvas-help" hidden><p class="ol-state-help">Saved animations run when a layout changes visibility, and from StreamPulse's layer eye using the layout selected above. The eye keeps the current position; applying a layout uses its saved position. None is instant. OBS's own eye is not intercepted. Keep saved poses on-canvas. Items visible in both layouts move normally. Native Show/Hide transitions are restored afterward. Local preview never changes OBS.</p><p class="ol-state-help">Requires the <a href="/api/obs-layout/lua?download=1">updated Lua helper</a>. Replace and reload the existing streampulse-aspect.lua in OBS Tools &rarr; Scripts.</p><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-check-entrance-helper">Check helper</button><p class="ol-state-help" id="ol-entrance-helper-status" role="status"></p></div>
+                        <div class="ol-toolbar-group"><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-show-edge" hidden>Preview show locally</button><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-hide-edge" hidden>Preview hide locally</button></div>
                         <div class="ol-grid2">
                             <button type="button" class="btn btn-primary btn-sm" id="ol-btn-apply-showhide">Apply to OBS</button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-test-showhide" title="Briefly hides then shows this layer in OBS to preview">Test Toggle</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-test-showhide" title="Changes actual OBS visibility; this is not a local preview">Test in OBS</button>
                         </div>
                     </div>
 
@@ -598,13 +618,22 @@
 
 <section id="ol-state-dialog" class="ol-state-editor" aria-labelledby="ol-state-dialog-title" hidden>
     <form id="ol-state-form" class="ol-state-form">
-        <div class="ol-micro-head"><h2 id="ol-state-dialog-title">New source state</h2><button type="button" id="ol-state-cancel" class="btn btn-secondary btn-sm">Back</button></div>
+        <div class="ol-micro-head"><h2 id="ol-state-dialog-title">Source state</h2><span class="ol-pill warn" id="ol-state-save-status" hidden>Unsaved changes</span><button type="button" id="ol-state-cancel" class="ol-icon-btn" title="Close state editor" aria-label="Close state editor"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
         <p id="ol-state-dialog-target" class="ol-state-target"></p>
-        <div class="ol-grid2">
-            <label class="ol-field" for="ol-state-from">From (preview)<select id="ol-state-from" class="input"><option value="">Current stage</option></select></label>
-            <label class="ol-field" for="ol-state-to">To (saved state)<select id="ol-state-to" class="input"></select></label>
+        <div class="ol-inspector-tabs" role="tablist" aria-label="Source state settings">
+            <button type="button" id="ol-state-tab-pose" role="tab" aria-selected="true" aria-controls="ol-state-pose-panel" class="active">Pose</button>
+            <button type="button" id="ol-state-tab-animation" role="tab" aria-selected="false" aria-controls="ol-state-animation-panel" tabindex="-1">Animation</button>
         </div>
-        <button type="button" id="ol-state-swap" class="btn btn-secondary btn-sm">Swap From / To</button>
+        <div id="ol-state-pose-panel" class="ol-state-pane" role="tabpanel" aria-labelledby="ol-state-tab-pose">
+        <div class="ol-micro-head"><span>Target pose</span><button type="button" id="ol-state-edit-pose" class="btn btn-secondary btn-sm">Edit target pose</button></div>
+        <p id="ol-state-pose-status" class="ol-state-help" role="status"></p>
+        <div class="ol-grid2">
+            <label class="ol-field" for="ol-state-pose-x">X<input id="ol-state-pose-x" class="input" type="number" step="any"></label>
+            <label class="ol-field" for="ol-state-pose-y">Y<input id="ol-state-pose-y" class="input" type="number" step="any"></label>
+            <label class="ol-field" for="ol-state-pose-w">Width<input id="ol-state-pose-w" class="input" type="number" min="16" step="any"></label>
+            <label class="ol-field" for="ol-state-pose-h">Height<input id="ol-state-pose-h" class="input" type="number" min="16" step="any"></label>
+        </div>
+        <label class="ol-state-toggle"><span>Visible in OBS</span><input type="checkbox" id="ol-state-visible" checked></label>
         <details id="ol-state-details" class="ol-state-about">
         <summary>State details &amp; captured properties</summary>
         <label class="ol-field" for="ol-state-name">Name<input id="ol-state-name" class="input" maxlength="80" required autocomplete="off"></label>
@@ -614,6 +643,9 @@
             <label><input type="checkbox" id="ol-state-mask-visible" checked> Visibility</label>
         </fieldset>
         </details>
+        </div>
+        <div id="ol-state-animation-panel" class="ol-state-pane" role="tabpanel" aria-labelledby="ol-state-tab-animation" hidden>
+        <div class="ol-state-animation-heading"><strong id="ol-state-animation-title">Default entrance</strong><p id="ol-state-animation-description" class="ol-state-help">Used when entering this state from any starting pose.</p></div>
         <div class="ol-grid2">
             <label class="ol-field" for="ol-state-transitionType">Transition<select id="ol-state-transitionType" class="input"><option value="move">Move</option><option value="fade">Fade</option><option value="cut">Cut</option></select></label>
             <label class="ol-field" for="ol-state-durationMs">Duration (ms)<input id="ol-state-durationMs" class="input" type="number" min="0" max="3000" step="1" value="450" required></label>
@@ -621,11 +653,21 @@
             <label class="ol-field" for="ol-state-pathType">Path<select id="ol-state-pathType" class="input"><option value="direct">Direct</option><option value="arc-up">Arc Up</option><option value="arc-down">Arc Down</option><option value="s-curve">S-Curve</option><option value="elbow-hv">Horizontal then Vertical</option><option value="elbow-vh">Vertical then Horizontal</option><option value="custom">Custom waypoints</option></select></label>
             <label class="ol-field" id="ol-state-curve-wrap" for="ol-state-pathCurve">Path curvature<input id="ol-state-pathCurve" class="input" type="number" min="-1" max="1" step="0.01" value="0.28" required></label>
         </div>
+        <div class="ol-state-animation-actions"><button type="button" class="btn btn-secondary btn-sm" id="ol-state-preview-motion"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m8 5 11 7-11 7Z"/></svg> Preview motion</button><button type="button" class="btn btn-secondary btn-sm" id="ol-state-path-edit">Edit path</button></div>
         <div id="ol-state-waypoints-wrap" hidden><div class="ol-micro-head"><span>Path points <span id="ol-state-waypoint-count"></span></span><button type="button" id="ol-state-waypoint-add" class="btn btn-secondary btn-sm">Add point</button></div><details class="ol-state-about"><summary>Advanced coordinates</summary><p class="ol-state-help">OBS anchor coordinates, in scene pixels. Drag grips to reorder; up to six points. You can also drag the curve and numbered handles on stage.</p><div id="ol-state-waypoints" class="ol-state-waypoints"></div></details></div>
         <p class="ol-state-help" id="ol-state-fade-note" hidden>Fade out, change pose while hidden, then fade in. Other occurrences of this source are unaffected.</p>
         <div class="ol-state-capability-warning" id="ol-state-fade-warning" hidden><strong>OBS helper required for live Fade</strong><p id="ol-state-fade-reason" class="ol-state-help"></p><p class="ol-state-help"><a href="/api/obs-layout/lua?download=1">Download the current Lua script</a>, then reload <code>streampulse-aspect.lua</code> in OBS → Tools → Scripts. Local previews and saving still work.</p><button type="button" class="btn btn-secondary btn-sm" id="ol-state-helper-check">Check helper</button></div>
+        <details id="ol-state-routes" class="ol-state-routes">
+            <summary>Specific transitions <span id="ol-state-route-count" class="ol-pill">0</span></summary>
+            <p class="ol-state-help">Override the entrance animation from a particular state. The reverse journey is independent.</p>
+            <button type="button" id="ol-state-animation-default" class="ol-state-route active">Default entrance</button>
+            <div id="ol-state-route-list" class="ol-state-route-list"></div>
+            <div class="ol-state-route-create"><select id="ol-state-route-from" class="input" aria-label="Starting state for a new transition"></select><button type="button" id="ol-state-route-add" class="btn btn-secondary btn-sm">Add</button></div>
+        </details>
+        </div>
         <p id="ol-state-form-error" class="ol-state-error" role="alert"></p>
-        <div class="ol-state-dialog-actions"><button type="submit" id="ol-state-save" class="btn btn-primary btn-sm">Save state</button><button type="button" id="ol-state-apply" class="btn btn-secondary btn-sm">Apply to OBS</button></div>
+        <div class="ol-state-dialog-actions"><button type="submit" id="ol-state-save" class="btn btn-secondary btn-sm">Saved</button><button type="button" id="ol-state-apply" class="btn btn-primary btn-sm">Apply to OBS</button></div>
+        <p id="ol-state-apply-note" class="ol-state-help">Apply uses the actual OBS pose. Save changes only updates the definition.</p>
     </form>
 </section>
 <script type="module" src="/js/obs-layout/obs-layout-studio.js"></script>
