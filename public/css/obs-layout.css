@@ -1726,6 +1726,105 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     color: #fde68a;
 }
 
+/* Contextual Source Slot Strip on Stage Inspector (only shown when a slot/frame/nested scene is selected) */
+.ol-slot-context {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+    background: color-mix(in srgb, var(--accent) 6%, var(--bg-inset));
+}
+
+.ol-slot-context[hidden],
+.ol-slot-convert-bar[hidden] {
+    display: none;
+}
+
+.ol-slot-convert-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.ol-slot-context-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.ol-slot-context-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+}
+
+.ol-slot-context-title strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-link-btn {
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+    padding: 0;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.ol-link-btn:hover {
+    text-decoration: underline;
+}
+
+.ol-slot-context-switch select {
+    width: 100%;
+    margin-top: 6px;
+}
+
+.ol-slot-border-quick {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ol-slot-border-quick summary {
+    cursor: pointer;
+    font-weight: 600;
+    user-select: none;
+}
+
+.ol-slot-border-quick-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.ol-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 /* Global Source Slots & Pools Manager */
 .ol-slots-help-details {
     margin-bottom: 0.9rem;

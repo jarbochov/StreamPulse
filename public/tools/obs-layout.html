@@ -216,13 +216,46 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-quick-unlock" style="padding:2px 7px;font-size:10.5px;">Unlock</button>
                 </div>
 
+                <!-- CONTEXTUAL SLOT STRIP (ONLY VISIBLE WHEN A SLOT / FRAME / NESTED SCENE IS SELECTED) -->
+                <div class="ol-slot-context" id="ol-slot-context" hidden>
+                    <div id="ol-slot-convert-bar" class="ol-slot-convert-bar" hidden>
+                        <span>Nested scene</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-create">Convert to Slot</button>
+                    </div>
+                    <div id="ol-slot-editor" hidden>
+                        <div class="ol-slot-context-head">
+                            <span class="ol-slot-context-title">
+                                <span class="ol-pill beta" id="ol-slot-type-pill">Slot</span>
+                                <strong id="ol-slot-title">Source Slot</strong>
+                            </span>
+                            <button type="button" class="ol-link-btn" id="ol-slot-open-manager" title="Edit inputs, standby, audio, and transitions in Source Slots & Pools">Manage &rarr;</button>
+                        </div>
+                        <div class="ol-slot-context-switch">
+                            <label class="ol-sr-only" for="ol-slot-selected">Active slot source</label>
+                            <select id="ol-slot-selected" class="input" aria-label="Active source for this slot"></select>
+                        </div>
+                        <details class="ol-slot-border-quick" id="ol-slot-border-quick">
+                            <summary><span id="ol-slot-border-summary">Border: None</span></summary>
+                            <div class="ol-slot-border-quick-body">
+                                <div class="ol-slot-border-apply">
+                                    <select id="ol-slot-border-profile" class="input" aria-label="Border profile for this placement"><option value="none">No Border</option></select>
+                                    <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-border-apply">Apply</button>
+                                </div>
+                                <div class="ol-toolbar-group" style="justify-content:space-between;">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-wrap-border" hidden>Add Reusable Frame</button>
+                                    <a class="ol-link-btn" id="ol-slot-border-link" href="/tools/obs-borders.html">Border Studio &rarr;</a>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                </div>
+
                 <button type="button" id="ol-state-browse" class="ol-state-shortcut" title="Open saved states for this source"><span>Source states</span><span id="ol-state-summary">Select a source</span><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
 
                 <div class="ol-inspector-tabs" role="tablist" aria-label="Inspector Sections">
                     <button type="button" class="active" data-insp-tab="transform" role="tab" aria-selected="true">Transform</button>
                     <button type="button" data-insp-tab="aspect" role="tab" aria-selected="false">Aspect</button>
                     <button type="button" data-insp-tab="motion" role="tab" aria-selected="false">Motion</button>
-                    <button type="button" data-insp-tab="slot" role="tab" aria-selected="false">Slot</button>
                     <button type="button" data-insp-tab="scene" role="tab" aria-selected="false">Scene</button>
                 </div>
 
@@ -507,124 +540,7 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-open-layouts-tab">&larr; Manage Saved Layouts</button>
                 </div>
 
-                <!-- INSPECTOR SUB-TAB 4: SOURCE SLOT -->
-                <div id="ol-insp-slot" data-insp-pane="slot" hidden style="display:flex;flex-direction:column;gap:9px;">
-                    <div class="ol-slot-banner">
-                        <strong id="ol-slot-title">Replaceable Source Slot</strong>
-                        <span id="ol-slot-summary">Select a slot or nested scene layer.</span>
-                    </div>
-                    <div id="ol-slot-empty" class="ol-slot-empty">
-                        <p class="ol-state-help">A global slot keeps position, size and framing normalized across every scene where it is placed. Create a slot from this nested scene, or build one in the Source Slots &amp; Pools tab.</p>
-                        <button type="button" class="btn btn-primary btn-sm" id="ol-slot-create" disabled>Convert Nested Scene to Slot</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-open-manager">Open Source Slots &amp; Pools</button>
-                    </div>
-                    <div id="ol-slot-editor" hidden>
-                        <label class="ol-field" for="ol-slot-selected">Active source<select id="ol-slot-selected" class="input"></select></label>
-                        <div class="ol-slot-meta-row" id="ol-slot-meta-row"></div>
-                        <div class="ol-slot-safety" id="ol-slot-border-status"><span class="ol-status-dot" aria-hidden="true"></span><span></span></div>
-                        <div class="ol-micro-head"><span id="ol-slot-border-heading">Border target</span><span class="ol-pill" id="ol-slot-border-scope-pill">Global slot</span></div>
-                        <div class="ol-slot-border-apply">
-                            <select id="ol-slot-border-profile" class="input" aria-label="Border profile for this placement"><option value="none">No Border</option></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-border-apply">Apply Border</button>
-                        </div>
-                        <div id="ol-slot-wrap-box" class="ol-card-section" hidden>
-                            <p class="ol-state-help" style="margin:0;">Keep fullscreen placements borderless and reuse one frame per slot and border profile across other scenes.</p>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-wrap-border">Add Reusable Border Frame</button>
-                        </div>
-                        <a class="btn btn-secondary btn-sm" id="ol-slot-border-link" href="/tools/obs-borders.html">Edit profiles in Border Studio</a>
-
-                        <details class="ol-inspector-advanced" id="ol-slot-standby-details">
-                            <summary><span>Standby content</span></summary>
-                            <div class="ol-grid2">
-                                <label class="ol-field" for="ol-slot-standby-source">Standby source
-                                    <select id="ol-slot-standby-source" class="input">
-                                        <option value="">Border profile's standby background</option>
-                                    </select>
-                                </label>
-                                <label class="ol-field" id="ol-slot-standby-fit-wrap" for="ol-slot-standby-fit" hidden>Standby fit
-                                    <select id="ol-slot-standby-fit" class="input">
-                                        <option value="fit">Fit (no crop)</option>
-                                        <option value="fill">Fill / Crop</option>
-                                        <option value="stretch">Stretch</option>
-                                    </select>
-                                </label>
-                            </div>
-                        </details>
-
-                        <details class="ol-inspector-advanced" id="ol-slot-transition-box">
-                            <summary><span>Switch transition (Show / Hide)</span><span class="ol-pill">OBS Native</span></summary>
-                            <div class="ol-grid2">
-                                <label class="ol-field" for="ol-slot-show-kind">Show incoming
-                                    <select id="ol-slot-show-kind" class="input">
-                                        <option value="none">None (Instant)</option>
-                                        <option value="fade_transition">Fade</option>
-                                        <option value="slide_transition">Slide</option>
-                                        <option value="swipe_transition">Swipe</option>
-                                        <option value="fade_to_color_transition">Fade to Color</option>
-                                        <option value="wipe_transition">Luma Wipe</option>
-                                        <option value="cut_transition">Cut</option>
-                                    </select>
-                                </label>
-                                <label class="ol-field" for="ol-slot-show-dur">Show (ms)
-                                    <input type="number" id="ol-slot-show-dur" class="input" min="0" max="3000" step="50" value="300">
-                                </label>
-                            </div>
-                            <label class="ol-field" id="ol-slot-show-dir-wrap" for="ol-slot-show-dir" hidden>Show direction
-                                <select id="ol-slot-show-dir" class="input">
-                                    <option value="right">From Left (Move Right)</option>
-                                    <option value="left">From Right (Move Left)</option>
-                                    <option value="down">From Top (Move Down)</option>
-                                    <option value="up">From Bottom (Move Up)</option>
-                                </select>
-                            </label>
-                            <div class="ol-grid2">
-                                <label class="ol-field" for="ol-slot-hide-kind">Hide outgoing
-                                    <select id="ol-slot-hide-kind" class="input">
-                                        <option value="none">None (Instant)</option>
-                                        <option value="fade_transition">Fade</option>
-                                        <option value="slide_transition">Slide</option>
-                                        <option value="swipe_transition">Swipe</option>
-                                        <option value="fade_to_color_transition">Fade to Color</option>
-                                        <option value="wipe_transition">Luma Wipe</option>
-                                        <option value="cut_transition">Cut</option>
-                                    </select>
-                                </label>
-                                <label class="ol-field" for="ol-slot-hide-dur">Hide (ms)
-                                    <input type="number" id="ol-slot-hide-dur" class="input" min="0" max="3000" step="50" value="300">
-                                </label>
-                            </div>
-                            <label class="ol-field" id="ol-slot-hide-dir-wrap" for="ol-slot-hide-dir" hidden>Hide direction
-                                <select id="ol-slot-hide-dir" class="input">
-                                    <option value="left">To Left</option>
-                                    <option value="right">To Right</option>
-                                    <option value="up">To Top</option>
-                                    <option value="down">To Bottom</option>
-                                </select>
-                            </label>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-transition-apply">Apply Show/Hide to Slot</button>
-                        </details>
-
-                        <details class="ol-inspector-advanced" id="ol-slot-inputs-details">
-                            <summary><span>Inputs, framing &amp; size</span><span id="ol-slot-count" class="ol-pill">0</span></summary>
-                            <div id="ol-slot-sources" class="ol-slot-sources"></div>
-                            <div class="ol-grid2">
-                                <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-refresh">Refresh OBS inputs</button>
-                                <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-sync-obs">Sync to OBS</button>
-                            </div>
-                            <div class="ol-grid2">
-                                <div class="ol-field"><label for="ol-slot-width">Slot width<input id="ol-slot-width" class="input" type="number" min="8" step="1"></label></div>
-                                <div class="ol-field"><label for="ol-slot-height">Slot height<input id="ol-slot-height" class="input" type="number" min="8" step="1"></label></div>
-                            </div>
-                        </details>
-
-                        <div class="ol-grid2">
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-slot-save">Save Slot Settings</button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-delete">Remove Slot</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- INSPECTOR SUB-TAB 5: SCENE TRANSITION DEFAULTS -->
+                <!-- INSPECTOR SUB-TAB 4: SCENE TRANSITION DEFAULTS -->
                 <div id="ol-insp-scene" data-insp-pane="scene" hidden style="display:flex;flex-direction:column;gap:9px;">
                     <div class="ol-micro-head">
                         <span>Scene Transition Defaults</span>

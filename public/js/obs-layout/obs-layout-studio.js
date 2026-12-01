@@ -1193,7 +1193,7 @@ function switchTopTab(tab) {
 }
 
 function switchInspectorTab(tab) {
-    const valid = ['transform', 'aspect', 'motion', 'slot', 'scene'].includes(tab) ? tab : 'transform';
+    const valid = ['transform', 'aspect', 'motion', 'scene'].includes(tab) ? tab : 'transform';
     layoutEntrances.stopPreview();
     try { localStorage.setItem(INSP_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-insp-tab]').forEach(btn => {
@@ -1204,7 +1204,6 @@ function switchInspectorTab(tab) {
     document.querySelectorAll('[data-insp-pane]').forEach(pane => {
         pane.hidden = pane.dataset.inspPane !== valid;
     });
-    if (valid === 'slot') void sourceSlotsStudio?.refresh();
 }
 
 function renderLiveSyncState() {
@@ -2553,7 +2552,7 @@ sourceSlotsManager = createSourceSlotsManager({
             renderLayers();
             renderInspector();
             renderCanvas();
-            switchInspectorTab('slot');
+            switchInspectorTab('transform');
         }
     }
 });
