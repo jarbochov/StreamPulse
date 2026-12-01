@@ -304,10 +304,126 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     isAudio: looksLikeAudioKind(inp.inputKind || inp.unversionedInputKind)
                 })).filter(inp => inp.inputName)
                 : [];
+
+            const sceneSet = new Set(scenes);
+            const slotSceneSet = new Set(slots.map(s => s.slotScene));
+            const isHelperScene = name => name === SP_SEPARATOR_SCENE || name.startsWith('Slot: ') || name.startsWith('Frame: ') || slotSceneSet.has(name);
+            const hostScenes = scenes.filter(sc => !isHelperScene(sc));
+            const frameScenes = scenes.filter(sc => sc.startsWith('Frame: '));
+
+            // Inspect slot scenes, frame wrappers, host scenes, and linked audio mutes in parallel
+            const linkedAudioNames = new Set();
+            for (const p of (obsLayoutService.getState().sourcePools || [])) {
+                for (const src of (p.sources || [])) (src.audioSources || []).forEach(a => a && linkedAudioNames.add(a));
+            }
+            for (const sl of slots) {
+                for (const src of (sl.sources || [])) (src.audioSources || []).forEach(a => a && linkedAudioNames.add(a));
+            }
+
+            const [slotItemsList, frameItemsList, hostItemsList, audioMuteEntries] = await Promise.all([
+                Promise.all(slots.map(async sl => {
+                    if (!sceneSet.has(sl.slotScene)) return [sl.id, null];
+                    try {
+                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: sl.slotScene });
+                        return [sl.id, Array.isArray(r?.sceneItems) ? r.sceneItems : []];
+                    } catch {
+                        return [sl.id, null];
+                    }
+                })),
+                Promise.all(frameScenes.map(async fn => {
+                    try {
+                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: fn });
+                        return [fn, (r?.sceneItems || []).map(i => i.sourceName)];
+                    } catch {
+                        return [fn, []];
+                    }
+                })),
+                Promise.all(hostScenes.map(async hs => {
+                    try {
+                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: hs });
+                        return [hs, (r?.sceneItems || []).map(i => i.sourceName)];
+                    } catch {
+                        return [hs, []];
+                    }
+                })),
+                Promise.all([...linkedAudioNames].map(async name => {
+                    try {
+                        const r = await obsService.callRequest('GetInputMute', { inputName: name });
+                        return [name, Boolean(r?.inputMuted)];
+                    } catch {
+                        return [name, null];
+                    }
+                }))
+            ]);
+
+            const slotItemsMap = new Map(slotItemsList);
+            const frameChildrenMap = new Map(frameItemsList);
+            const audioMutes = Object.fromEntries(audioMuteEntries.filter(([, v]) => v !== null));
+            const borderAssignments = obsBordersService?.getState?.()?.assignments || {};
+            const slotSync = {};
+
+            for (const sl of slots) {
+                const rawItems = slotItemsMap.get(sl.id);
+                const sceneExists = sceneSet.has(sl.slotScene) && rawItems !== null;
+                const obsSources = sceneExists ? rawItems.map(i => i.sourceName) : [];
+                const obsSourceSet = new Set(obsSources);
+                const configuredSet = new Set((sl.sources || []).map(s => s.sourceName));
+                const obsVisibleSources = sceneExists
+                    ? rawItems.filter(i => i.sceneItemEnabled !== false && configuredSet.has(i.sourceName)).map(i => i.sourceName)
+                    : [];
+                const missingSources = (sl.sources || []).map(s => s.sourceName).filter(n => !obsSourceSet.has(n));
+
+                const placements = [];
+                for (const [hostScene, hostSources] of hostItemsList) {
+                    if (hostSources.includes(sl.slotScene)) {
+                        placements.push({ sceneName: hostScene, mode: 'bare', sourceName: sl.slotScene });
+                    }
+                    for (const srcName of hostSources) {
+                        if (!srcName.startsWith('Frame: ')) continue;
+                        const children = frameChildrenMap.get(srcName) || [];
+                        if (children.includes(sl.slotScene)) {
+                            const assign = borderAssignments[srcName];
+                            const profileId = assign?.sceneOverrides?.[hostScene] || assign?.defaultProfileId || '';
+                            placements.push({ sceneName: hostScene, mode: 'bordered', sourceName: srcName, borderProfileId: profileId });
+                        }
+                    }
+                }
+
+                let status = 'in_sync';
+                let detail = 'All inputs & active source match OBS';
+                if (!sceneExists) {
+                    status = 'missing_scene';
+                    detail = `OBS scene "${sl.slotScene}" not found`;
+                } else if (missingSources.length) {
+                    status = 'missing_inputs';
+                    detail = `Missing in OBS: ${missingSources.join(', ')}`;
+                } else if (sl.selectedSource && (obsVisibleSources.length !== 1 || obsVisibleSources[0] !== sl.selectedSource)) {
+                    status = 'active_mismatch';
+                    detail = `OBS shows ${obsVisibleSources.length ? obsVisibleSources.join(', ') : 'nothing'} (expected ${sl.selectedSource})`;
+                } else if (!sl.selectedSource && obsVisibleSources.length > 0) {
+                    status = 'active_mismatch';
+                    detail = `OBS shows ${obsVisibleSources.join(', ')} (expected Hidden)`;
+                }
+
+                slotSync[sl.id] = {
+                    status,
+                    detail,
+                    sceneExists,
+                    obsSources,
+                    obsVisibleSources,
+                    missingSources,
+                    placements
+                };
+            }
+
             sendJson(res, {
+                connected: true,
+                checkedAt: Date.now(),
                 scenes,
                 inputs,
-                audioInputs: inputs.filter(i => i.isAudio).map(i => i.inputName)
+                audioInputs: inputs.filter(i => i.isAudio).map(i => i.inputName),
+                slotSync,
+                audioMutes
             });
             return true;
         }

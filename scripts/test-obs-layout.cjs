@@ -1425,6 +1425,13 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         const selAlias = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-1&source=${encodeURIComponent('Cam A')}`).then(r => r.json());
         assert.equal(selAlias.ok, true);
         assert.equal(selAlias.sourceSlot.selectedSource, 'Cam A');
+
+        // 7. GET /source-slots/obs-catalog reports live sync status, placements (bare + bordered), and audio mutes
+        const cat = await fetch(`${base}/api/obs-layout/source-slots/obs-catalog`).then(r => r.json());
+        assert.equal(cat.connected, true);
+        assert.equal(cat.slotSync['slot-1'].status, 'in_sync');
+        assert.equal(cat.slotSync['slot-1'].placements.some(p => p.sceneName === 'Fullscreen' && p.mode === 'bare'), true);
+        assert.equal(cat.slotSync['slot-1'].placements.some(p => p.sceneName === 'Gameplay' && p.mode === 'bordered'), true);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

@@ -13,9 +13,21 @@ const TR_KINDS = [
 ];
 const TR_LABEL = Object.fromEntries(TR_KINDS);
 const HAS_DIR = kind => kind === 'slide_transition' || kind === 'swipe_transition';
+const FIT_LABELS = { fill: 'Fill', fit: 'Fit', stretch: 'Stretch' };
+
+const ICONS = {
+    check: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+    video: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3Z"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>',
+    micOff: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2"/></svg>',
+    frame: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>',
+    bare: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+};
 
 export function createSourceSlotsManager(hooks) {
-    let catalog = { scenes: [], inputs: [], audioInputs: [] };
+    let catalog = { connected: false, checkedAt: 0, scenes: [], inputs: [], audioInputs: [], slotSync: {}, audioMutes: {} };
     let borderState = null;
     let busy = false;
     let editingPoolId = null;
@@ -60,12 +72,79 @@ export function createSourceSlotsManager(hooks) {
                 hooks.api('/api/obs-layout/source-slots/obs-catalog'),
                 fetch('/api/obs-borders', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)
             ]);
-            catalog = cat || { scenes: [], inputs: [], audioInputs: [] };
+            catalog = {
+                connected: true,
+                checkedAt: cat?.checkedAt || Date.now(),
+                scenes: cat?.scenes || [],
+                inputs: cat?.inputs || [],
+                audioInputs: cat?.audioInputs || [],
+                slotSync: cat?.slotSync || {},
+                audioMutes: cat?.audioMutes || {}
+            };
             if (bordersRes) borderState = bordersRes;
         } catch {
-            // Keep previous catalog when OBS is disconnected
+            catalog = { ...catalog, connected: false, slotSync: {}, audioMutes: {} };
         }
         render();
+    }
+
+    function renderAudioBadge(src) {
+        const audioName = (src.audioSources || [])[0];
+        if (!audioName) return '';
+        const muted = catalog.audioMutes?.[audioName];
+        const isAlwaysOn = src.audioMode === 'always-on';
+        if (!catalog.connected || muted === undefined) {
+            return `<span class="ol-audio-badge" title="${esc(audioName)} (${isAlwaysOn ? 'Always on' : 'Follow slot'})">${ICONS.mic}<span>${esc(audioName)}</span></span>`;
+        }
+        const live = !muted;
+        return `<span class="ol-audio-badge ${live ? 'is-live' : 'is-muted'}" title="${esc(audioName)}: ${live ? 'Live (Unmuted in OBS)' : 'Muted in OBS'}${isAlwaysOn ? ' · Always on' : ' · Follows slot'}">${live ? ICONS.mic : ICONS.micOff}<span>${esc(audioName)}</span></span>`;
+    }
+
+    function renderSyncBar() {
+        const obsPill = $('ol-mgr-obs-pill');
+        const summary = $('ol-mgr-sync-summary');
+        const timeEl = $('ol-mgr-sync-time');
+        const syncAllBtn = $('ol-mgr-sync-all');
+        const allSlots = slots();
+        const allPools = pools();
+        const syncMap = catalog.slotSync || {};
+
+        if (!catalog.connected) {
+            if (obsPill) {
+                obsPill.className = 'ol-sync-pill is-off';
+                obsPill.innerHTML = '<span class="ol-sync-dot"></span>OBS Offline';
+            }
+            if (summary) summary.textContent = 'Connect OBS WebSocket to verify live slot scenes, inputs, placements, and linked audio.';
+            if (timeEl) timeEl.textContent = '';
+            if (syncAllBtn) syncAllBtn.hidden = true;
+            return;
+        }
+
+        const drifted = allSlots.filter(s => syncMap[s.id] && syncMap[s.id].status !== 'in_sync');
+        const totalPlacements = allSlots.reduce((acc, s) => acc + (syncMap[s.id]?.placements?.length || 0), 0);
+
+        if (obsPill) {
+            if (!allSlots.length) {
+                obsPill.className = 'ol-sync-pill is-ok';
+                obsPill.innerHTML = '<span class="ol-sync-dot"></span>OBS Connected';
+            } else if (!drifted.length) {
+                obsPill.className = 'ol-sync-pill is-ok';
+                obsPill.innerHTML = `${ICONS.check}All ${allSlots.length} Slot${allSlots.length === 1 ? '' : 's'} in Sync`;
+            } else {
+                obsPill.className = 'ol-sync-pill is-warn';
+                obsPill.innerHTML = `${ICONS.warn}${drifted.length} of ${allSlots.length} Need Sync`;
+            }
+        }
+        if (summary) {
+            summary.textContent = `${allPools.length} pool${allPools.length === 1 ? '' : 's'} · ${allSlots.length} global slot${allSlots.length === 1 ? '' : 's'} · ${totalPlacements} live OBS placement${totalPlacements === 1 ? '' : 's'}`;
+        }
+        if (timeEl && catalog.checkedAt) {
+            timeEl.textContent = `Checked ${new Date(catalog.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        }
+        if (syncAllBtn) {
+            syncAllBtn.hidden = !drifted.length;
+            syncAllBtn.disabled = busy;
+        }
     }
 
     function renderSourceDraftRows(containerId, list, { withAudio = true } = {}) {
@@ -177,15 +256,30 @@ export function createSourceSlotsManager(hooks) {
                 <div class="ol-mgr-card-head">
                     <div class="ol-mgr-card-title">
                         <strong>${esc(pool.name)}</strong>
-                        <span>${pool.sources.length} input${pool.sources.length === 1 ? '' : 's'} · ${linkedSlots.length} slot${linkedSlots.length === 1 ? '' : 's'}</span>
+                        <span>${pool.sources.length} input${pool.sources.length === 1 ? '' : 's'} · ${linkedSlots.length} linked slot${linkedSlots.length === 1 ? '' : 's'}</span>
                     </div>
                     <div class="ol-toolbar-group">
                         <span class="ol-pill">${esc(CONFLICT_LABELS[pool.conflictMode] || pool.conflictMode)}</span>
                         ${audioCount ? `<span class="ol-pill beta">Audio-Follow (${audioCount})</span>` : ''}
                     </div>
                 </div>
-                <div class="ol-slot-meta-row">
-                    ${pool.sources.map(src => `<span class="ol-mini-tag">${esc(src.sourceName)}${(src.audioSources || []).length ? ` + ${esc(src.audioSources[0])}` : ''}</span>`).join('')}
+                <div class="ol-pool-bus">
+                    ${pool.sources.map(src => {
+                        const owners = linkedSlots.filter(sl => sl.selectedSource === src.sourceName);
+                        const routed = owners.length > 0;
+                        return `<div class="ol-pool-node${routed ? ' is-routed' : ''}">
+                            <div class="ol-pool-node-head">
+                                <span style="color:${routed ? '#4ade80' : 'var(--text-muted)'};display:inline-flex;">${ICONS.video}</span>
+                                <span class="ol-pool-node-name" title="${esc(src.sourceName)}">${esc(src.sourceName)}</span>
+                            </div>
+                            <div class="ol-pool-node-meta">
+                                ${routed
+                                    ? owners.map(sl => `<span class="ol-sync-pill is-ok" style="padding:1px 6px;font-size:10px;">${ICONS.check}${esc(sl.name)}</span>`).join('')
+                                    : '<span class="ol-mini-tag">Standby</span>'}
+                                ${renderAudioBadge(src)}
+                            </div>
+                        </div>`;
+                    }).join('')}
                 </div>
                 <div class="ol-toolbar-group">
                     <button type="button" class="btn btn-secondary btn-sm" data-pool-edit="${esc(pool.id)}">Edit Pool</button>
@@ -209,14 +303,30 @@ export function createSourceSlotsManager(hooks) {
         const scenes = hostSceneChoices();
         const currentScene = hooks.getContext().sceneName || '';
         const borderProfiles = borderState?.profiles || [];
+        const profileNameById = new Map(borderProfiles.map(p => [p.id, p.name || p.id]));
 
         list.innerHTML = allSlots.map(slot => {
             const pool = slot.poolId ? allPools.find(p => p.id === slot.poolId) : null;
             const mode = pool?.conflictMode || slot.conflictMode || 'swap';
-            const activeSrc = slot.sources.find(s => s.sourceName === slot.selectedSource);
-            const activeAudio = activeSrc && activeSrc.audioMode === 'follow' && activeSrc.audioSources?.length
-                ? activeSrc.audioSources.join(', ')
-                : '';
+            const sync = catalog.connected ? (catalog.slotSync?.[slot.id] || null) : null;
+            const isInSync = sync?.status === 'in_sync';
+            const isDrift = Boolean(sync && sync.status !== 'in_sync');
+            const missingSet = new Set(sync?.missingSources || []);
+            const placements = sync?.placements || [];
+
+            let syncPill = '<span class="ol-sync-pill is-off"><span class="ol-sync-dot"></span>OBS Offline</span>';
+            if (sync) {
+                if (sync.status === 'in_sync') {
+                    syncPill = `<span class="ol-sync-pill is-ok" title="${esc(sync.detail)}">${ICONS.check}In Sync</span>`;
+                } else if (sync.status === 'missing_scene') {
+                    syncPill = `<span class="ol-sync-pill is-err" title="${esc(sync.detail)}">${ICONS.warn}Not in OBS</span>`;
+                } else if (sync.status === 'missing_inputs') {
+                    syncPill = `<span class="ol-sync-pill is-warn" title="${esc(sync.detail)}">${ICONS.warn}Missing Inputs</span>`;
+                } else {
+                    syncPill = `<span class="ol-sync-pill is-warn" title="${esc(sync.detail)}">${ICONS.warn}OBS Drift</span>`;
+                }
+            }
+
             const tr = slot.transition || {};
             const showKind = tr.showKind || 'none';
             const hideKind = tr.hideKind || 'none';
@@ -224,24 +334,63 @@ export function createSourceSlotsManager(hooks) {
                 ? 'Switch transition: Instant'
                 : `Switch transition: ${TR_LABEL[showKind] || showKind} (${tr.showDurationMs ?? 300}ms) / ${TR_LABEL[hideKind] || hideKind} (${tr.hideDurationMs ?? 300}ms)`;
             const kindOpts = cur => TR_KINDS.map(([val, label]) => `<option value="${val}"${cur === val ? ' selected' : ''}>${label}</option>`).join('');
-            return `<div class="ol-mgr-card" data-mgr-slot-id="${esc(slot.id)}">
+
+            return `<div class="ol-mgr-card${isDrift ? ' is-drift' : ''}" data-mgr-slot-id="${esc(slot.id)}">
                 <div class="ol-mgr-card-head">
                     <div class="ol-mgr-card-title">
                         <strong>${esc(slot.name)}</strong>
-                        <span>OBS nested scene: ${esc(slot.slotScene)} · ${slot.width}&times;${slot.height}</span>
+                        <span>OBS scene: ${esc(slot.slotScene)} · ${slot.width}&times;${slot.height}</span>
                     </div>
                     <div class="ol-toolbar-group">
+                        ${syncPill}
                         ${pool ? `<span class="ol-pill beta">${esc(pool.name)}</span>` : ''}
                         <span class="ol-pill">${esc(CONFLICT_LABELS[mode] || mode)}</span>
                     </div>
                 </div>
-                <label class="ol-field">Active source
-                    <select class="input" data-mgr-slot-select="${esc(slot.id)}"${busy ? ' disabled' : ''}>
-                        <option value=""${slot.selectedSource === '' ? ' selected' : ''}>(None / Hidden)</option>
-                        ${slot.sources.map(src => `<option value="${esc(src.sourceName)}"${slot.selectedSource === src.sourceName ? ' selected' : ''}>${esc(src.sourceName)}</option>`).join('')}
-                    </select>
-                </label>
-                ${activeAudio ? `<div class="ol-state-help" style="margin:0;">Linked audio live: <strong>${esc(activeAudio)}</strong></div>` : ''}
+                ${isDrift ? `<div class="ol-mgr-drift-banner">${ICONS.warn}<span>${esc(sync.detail)}</span></div>` : ''}
+                <div class="ol-slot-bus" role="group" aria-label="Active source switcher for ${esc(slot.name)}">
+                    ${slot.sources.map(src => {
+                        const active = slot.selectedSource === src.sourceName;
+                        const missing = missingSet.has(src.sourceName);
+                        return `<button type="button" class="ol-slot-tile${active ? ' is-active' : ''}${missing ? ' is-missing' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="${esc(src.sourceName)}"${busy ? ' disabled' : ''} aria-pressed="${active ? 'true' : 'false'}" title="${esc(src.sourceName)}${missing ? ' — Missing in OBS (click Sync OBS Inputs)' : ''}">
+                            <div class="ol-slot-tile-top">
+                                <span class="ol-slot-tile-icon">${active ? ICONS.check : ICONS.video}</span>
+                                <span class="ol-mini-tag">${esc(FIT_LABELS[src.fit] || 'Fill')}</span>
+                            </div>
+                            <span class="ol-slot-tile-name">${esc(src.sourceName)}</span>
+                            <div class="ol-slot-tile-sub">
+                                ${missing ? '<span class="ol-mini-tag" style="color:#fbbf24;border-color:rgba(251,191,36,0.45);">Not in OBS</span>' : ''}
+                                ${renderAudioBadge(src)}
+                            </div>
+                        </button>`;
+                    }).join('')}
+                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source=""${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' ? 'true' : 'false'}" title="Hide all inputs in this slot">
+                        <div class="ol-slot-tile-top">
+                            <span class="ol-slot-tile-icon">${ICONS.eyeOff}</span>
+                            <span class="ol-mini-tag">Off</span>
+                        </div>
+                        <span class="ol-slot-tile-name">Hidden</span>
+                    </button>
+                </div>
+                ${catalog.connected ? `
+                <div class="ol-slot-placements">
+                    <div class="ol-micro-head">
+                        <span>Placed in OBS Scenes</span>
+                        <span class="ol-pill">${placements.length}</span>
+                    </div>
+                    ${placements.length ? `<div class="ol-placement-chips">
+                        ${placements.map(pl => {
+                            const profLabel = pl.borderProfileId && pl.borderProfileId !== 'none'
+                                ? ` · ${profileNameById.get(pl.borderProfileId) || pl.borderProfileId}`
+                                : '';
+                            return `<span class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" title="${esc(pl.sourceName)} inside ${esc(pl.sceneName)}">
+                                ${pl.mode === 'bordered' ? ICONS.frame : ICONS.bare}
+                                <span>${esc(pl.sceneName)}</span>
+                                <span style="opacity:0.75;font-weight:500;">${pl.mode === 'bordered' ? `Border${esc(profLabel)}` : 'Bare'}</span>
+                            </span>`;
+                        }).join('')}
+                    </div>` : '<div class="ol-state-help" style="margin:0;">Not placed in any OBS scene yet. Use Place in Scene below.</div>'}
+                </div>` : ''}
                 <details class="ol-mgr-tr-details">
                     <summary>${esc(trSummary)}</summary>
                     <div class="ol-mgr-tr-body">
@@ -285,8 +434,8 @@ export function createSourceSlotsManager(hooks) {
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-place-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Place in Scene</button>
                 </div>
                 <div class="ol-toolbar-group">
+                    <button type="button" class="btn ${isDrift ? 'btn-primary' : 'btn-secondary'} btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>${isInSync ? 'Re-sync OBS' : 'Sync to OBS'}</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-edit-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Edit Slot</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Sync OBS Inputs</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-delete-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Remove</button>
                 </div>
             </div>`;
@@ -294,6 +443,7 @@ export function createSourceSlotsManager(hooks) {
     }
 
     function render() {
+        renderSyncBar();
         renderPoolEditor();
         renderSlotWizard();
         renderPoolsList();
@@ -302,6 +452,29 @@ export function createSourceSlotsManager(hooks) {
 
     // --- POOL EDITOR EVENTS ---
     listen($('ol-mgr-refresh-catalog'), 'click', () => void refreshCatalog());
+    listen($('ol-mgr-sync-all'), 'click', async () => {
+        if (busy) return;
+        const syncMap = catalog.slotSync || {};
+        const drifted = slots().filter(s => syncMap[s.id] && syncMap[s.id].status !== 'in_sync');
+        if (!drifted.length) return;
+        busy = true; render();
+        try {
+            let synced = 0;
+            for (const sl of drifted) {
+                await hooks.api('/api/obs-layout/source-slots/sync-obs', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: sl.id })
+                });
+                synced++;
+            }
+            await refreshCatalog();
+            hooks.notice(`Synced ${synced} global slot${synced === 1 ? '' : 's'} with OBS.`);
+        } catch (err) {
+            hooks.notice(`Sync All: ${err.message}`);
+        } finally {
+            busy = false; render();
+        }
+    });
     listen($('ol-mgr-new-pool'), 'click', () => {
         editingPoolId = null;
         poolDraftSources = [];
@@ -359,6 +532,7 @@ export function createSourceSlotsManager(hooks) {
             });
             hooks.setState(res.state);
             if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = true;
+            await refreshCatalog();
             hooks.notice(`Saved Source Pool "${res.sourcePool.name}"${res.syncedSlots?.length ? ` and synced ${res.syncedSlots.length} linked slot${res.syncedSlots.length === 1 ? '' : 's'} in OBS` : ''}.`);
         } catch (err) {
             hooks.notice(`Source Pool: ${err.message}`);
@@ -561,6 +735,28 @@ export function createSourceSlotsManager(hooks) {
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const tileBtn = e.target.closest('[data-mgr-slot-tile]');
+        if (tileBtn && !busy) {
+            const slotId = tileBtn.dataset.mgrSlotTile;
+            const sourceName = tileBtn.dataset.mgrSlotSource ?? '';
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-slots/select', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: slotId, sourceName })
+                });
+                hooks.setState(res.state);
+                await refreshCatalog();
+                const swapped = (res.updatedSlots || []).length > 1 ? ` (swapped/updated ${res.updatedSlots.length} slots)` : '';
+                const audioNote = (res.audioChanges || []).filter(c => c.ok).length ? ` · synced ${res.audioChanges.filter(c => c.ok).length} audio input(s)` : '';
+                hooks.notice(`Switched "${res.sourceSlot.name}" to ${res.sourceSlot.selectedSource || 'Hidden'}${swapped}${audioNote}.`);
+            } catch (err) {
+                hooks.notice(`Source Slot: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
         const editBtn = e.target.closest('[data-mgr-edit-btn]');
         if (editBtn && !busy) {
             const slot = slots().find(s => s.id === editBtn.dataset.mgrEditBtn);
@@ -651,10 +847,11 @@ export function createSourceSlotsManager(hooks) {
                     method: 'POST',
                     body: JSON.stringify({ id: slotId })
                 });
+                await refreshCatalog();
                 const addedCount = res.obsProvision?.added?.length || 0;
                 hooks.notice(addedCount
                     ? `Synced "${res.slot.name}": added ${addedCount} missing input${addedCount === 1 ? '' : 's'} to OBS scene "${res.slot.slotScene}".`
-                    : `"${res.slot.name}" is already in sync with OBS scene "${res.slot.slotScene}".`);
+                    : `Synced "${res.slot.name}" with OBS scene "${res.slot.slotScene}".`);
             } catch (err) {
                 hooks.notice(`Sync Slot: ${err.message}`);
             } finally {

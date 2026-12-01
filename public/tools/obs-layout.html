@@ -676,6 +676,17 @@
         <span id="ol-tab-notice-text"></span>
     </div>
     <section id="ol-pane-slots" data-ol-pane="slots" hidden>
+        <div class="ol-mgr-sync-bar" id="ol-mgr-sync-bar">
+            <div class="ol-mgr-sync-left">
+                <span class="ol-sync-pill is-off" id="ol-mgr-obs-pill">Checking OBS…</span>
+                <span class="ol-mgr-sync-summary" id="ol-mgr-sync-summary">Inspecting live OBS scenes, slot inputs, and audio states…</span>
+            </div>
+            <div class="ol-toolbar-group">
+                <span class="ol-mgr-sync-time" id="ol-mgr-sync-time"></span>
+                <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-sync-all" hidden>Sync All to OBS</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-refresh-catalog">Refresh OBS Sync</button>
+            </div>
+        </div>
         <div class="ol-slots-grid">
             <!-- LEFT: SOURCE POOLS -->
             <div class="ol-panel">
@@ -683,7 +694,6 @@
                     <span>Source Pools (Shared Inputs &amp; Audio)</span>
                     <div class="ol-toolbar-group">
                         <span class="ol-pill" id="ol-mgr-pool-count">0</span>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-refresh-catalog">Refresh OBS Inputs</button>
                         <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-pool">New Pool</button>
                     </div>
                 </div>
