@@ -470,11 +470,66 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         req.on('end', () => resolve(data));
     });
 
+    const obsLayoutMock = {
+        enabled: true,
+        sourceSlots: [
+            { id: 'slot-main', name: 'Main Camera', poolId: 'pool-cams', selectedSource: 'Cam A', sources: [{ sourceName: 'Cam A' }, { sourceName: 'Cam B' }] }
+        ],
+        sourcePools: [
+            { id: 'pool-cams', name: 'Cameras', conflictMode: 'swap', sources: [{ sourceName: 'Cam A' }, { sourceName: 'Cam B' }] }
+        ],
+        sourceSlotPresets: [],
+        layouts: [
+            { id: 'lay-split', name: 'Split Screen', sceneName: 'Main Scene', transitionType: 'move', durationMs: 350, items: [{ sourceName: 'Cam A' }, { sourceName: 'Game' }] }
+        ],
+        sourceStates: [
+            { id: 'st-corner', name: 'Corner PiP', sceneName: 'Main Scene', sourceName: 'Cam A' }
+        ]
+    };
+    let appliedLayoutId = '';
+
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
         if (url.pathname === '/api/status') {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            return res.end(JSON.stringify({ modules: { alerts: true, timers: true, music: true, versus: true, matchup: true, polls: true, trivia: true, overlays: true, variableSets: true } }));
+            return res.end(JSON.stringify({ modules: { alerts: true, timers: true, music: true, versus: true, matchup: true, polls: true, trivia: true, overlays: true, variableSets: true, obsLayout: true } }));
+        }
+        if (url.pathname === '/api/obs/status') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ connected: true }));
+        }
+        if (url.pathname === '/api/obs-layout' && req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify(obsLayoutMock));
+        }
+        if (url.pathname === '/api/obs-layout/source-slots' && req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({
+                sourceSlots: obsLayoutMock.sourceSlots,
+                sourcePools: obsLayoutMock.sourcePools,
+                sourceSlotPresets: obsLayoutMock.sourceSlotPresets
+            }));
+        }
+        if (url.pathname === '/api/obs-layout/source-slots/select' && req.method === 'POST') {
+            const body = JSON.parse(await readBody(req) || '{}');
+            const slot = obsLayoutMock.sourceSlots.find(s => s.id === (body.slotId || body.id));
+            if (slot) slot.selectedSource = body.sourceName || '';
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ok: true, slot }));
+        }
+        if (url.pathname === '/api/obs-layout/layouts/apply' && req.method === 'POST') {
+            const body = JSON.parse(await readBody(req) || '{}');
+            appliedLayoutId = body.id || '';
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ok: true, applied: appliedLayoutId }));
+        }
+        if (url.pathname === '/api/obs-layout/source-states/status' && req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({
+                obsConnected: true,
+                states: obsLayoutMock.sourceStates,
+                items: [{ sceneName: 'Main Scene', sourceName: 'Cam A', status: 'active', activeStateIds: ['st-corner'] }]
+            }));
         }
         if (url.pathname === '/api/matchup' && req.method === 'GET') {
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -678,6 +733,27 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         assert.equal(rbHtml.includes('↑') || rbHtml.includes('↓'), false, 'Runbook must use drag-and-drop, never arrows');
         assert.ok(await page.$('[data-rb-cols="2"]'), 'Runbook should expose column selector');
         assert.ok(await page.$('[data-rb-kind="note"]'), 'Runbook should expose non-task Note composer');
+
+        // 7. OBS Layout tab unites Source Slots, Scene Layouts, and Source States with sub-navigation
+        await page.click('[data-domain-tab="obs-layout"]');
+        await page.waitForSelector('#op-domain-obs-layout [data-slot-id="slot-main"]', { timeout: 5000 });
+        await page.waitForSelector('#op-domain-obs-layout [data-op-layout-apply="lay-split"]', { timeout: 5000 });
+        await page.waitForSelector('#op-domain-obs-layout [data-op-state-apply="st-corner"]', { timeout: 5000 });
+        const obsTabText = await page.$eval('#op-domain-obs-layout', el => el.textContent);
+        assert.ok(obsTabText.includes('OBS Connected'), 'OBS Layout tab should show live OBS connection status');
+        assert.ok(obsTabText.includes('Main Camera') && obsTabText.includes('Split Screen') && obsTabText.includes('Corner PiP'));
+
+        await page.click('#op-domain-obs-layout [data-slot-id="slot-main"][data-source-name="Cam B"]');
+        await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-slot-id="slot-main"][data-source-name="Cam B"]')?.classList.contains('is-active'), { timeout: 5000 });
+        assert.equal(obsLayoutMock.sourceSlots[0].selectedSource, 'Cam B');
+
+        await page.click('#op-domain-obs-layout [data-op-layout-apply="lay-split"]');
+        await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-op-layout-apply="lay-split"]')?.classList.contains('is-active'), { timeout: 5000 });
+        assert.equal(appliedLayoutId, 'lay-split');
+
+        await page.click('#op-domain-obs-layout [data-obs-subtab="layouts"]');
+        const isSingleGrid = await page.$eval('#op-domain-obs-layout [data-obs-tab-grid]', el => el.classList.contains('is-single'));
+        assert.equal(isSingleGrid, true, 'Focused OBS sub-tab should render single-column grid');
     } finally {
         await browser.close();
         await new Promise(r => server.close(r));

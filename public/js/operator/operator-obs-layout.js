@@ -1,10 +1,12 @@
 'use strict';
 
 import { api, esc, toast } from '../shared/client-core.js';
-import { registerCardType } from './operator-registry.js';
+import { getCardType, registerCardType, registerOperatorModule } from './operator-registry.js';
+import { OP_ICONS } from './operator-icons.js';
 import { isEditLocked } from './operator-state.js';
 
 const THUMBS_STORAGE_KEY = 'sp_op_slot_thumbs';
+const SUBTAB_STORAGE_KEY = 'sp_op_obs_subtab';
 const THUMB_POLL_MS = 3000;
 const THUMB_WIDTH = 200;
 
@@ -29,7 +31,10 @@ const ICONS = {
     eyeOff: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
     check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
     preview: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><circle cx="12" cy="11" r="2.5"/><path d="M8 21h8"/></svg>',
-    refresh: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>'
+    refresh: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+    layouts: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="12" x2="12" y2="21"/></svg>',
+    overview: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    external: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>'
 };
 
 function readThumbsPref() {
@@ -767,5 +772,429 @@ registerCardType({
     },
     unmount(el) {
         el._opCleanup?.();
+    }
+});
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Card 3: OBS Scene Layouts
+   ════════════════════════════════════════════════════════════════════════════ */
+
+function formatTransitionLabel(layout) {
+    const raw = String(layout?.transitionType || 'move').toLowerCase();
+    const label = raw === 'move' ? 'Move'
+        : raw === 'fade' ? 'Fade'
+            : raw === 'cut' ? 'Cut'
+                : raw.charAt(0).toUpperCase() + raw.slice(1);
+    const ms = Number(layout?.durationMs);
+    if (raw === 'cut' || !Number.isFinite(ms) || ms <= 0) return label;
+    return `${label} ${ms}ms`;
+}
+
+registerCardType({
+    type: 'obs-scene-layouts',
+    moduleId: 'OBS Layout',
+    label: 'OBS Scene Layouts',
+    description: 'Recall saved OBS scene layouts with smooth transform transitions and optional slot recall.',
+    iconSvg: ICONS.layouts,
+    isEnabled: status => Boolean(status?.modules?.obsLayout),
+    async getPickerItems() {
+        const data = await api('/api/obs-layout').catch(() => ({}));
+        const layouts = Array.isArray(data?.layouts) ? data.layouts : [];
+        const items = [
+            {
+                title: 'OBS Scene Layouts',
+                subtitle: layouts.length
+                    ? `All ${layouts.length} saved layout${layouts.length === 1 ? '' : 's'}`
+                    : 'All saved OBS scene layouts',
+                config: {}
+            }
+        ];
+        const byScene = new Map();
+        for (const layout of layouts) {
+            const scene = layout.sceneName || 'Scene';
+            byScene.set(scene, (byScene.get(scene) || 0) + 1);
+        }
+        for (const [scene, count] of byScene.entries()) {
+            items.push({
+                title: `${scene} Layouts`,
+                subtitle: `${count} saved layout${count === 1 ? '' : 's'}`,
+                config: { sceneName: scene }
+            });
+        }
+        return items;
+    },
+    mount(el, card) {
+        const sceneFilter = card?.config?.sceneName ? String(card.config.sceneName) : '';
+        let layouts = [];
+        let obsConnected = null;
+        let applyingId = '';
+        let lastAppliedByScene = new Map();
+        let disposed = false;
+        let fetchAbort = null;
+        let refreshTimer = null;
+        let pendingRefresh = false;
+
+        const render = () => {
+            if (disposed) return;
+            const readOnly = isEditLocked();
+            const filtered = sceneFilter
+                ? layouts.filter(l => l.sceneName === sceneFilter)
+                : layouts;
+
+            if (!filtered.length) {
+                el.innerHTML = `<div class="op-obs-empty">
+                    No saved OBS Scene Layouts${sceneFilter ? ` for "${esc(sceneFilter)}"` : ''} yet.<br>
+                    Capture layouts in <a href="/tools/obs-layout.html" style="color:var(--accent);">OBS Layout Studio</a>.
+                </div>`;
+                return;
+            }
+
+            const grouped = new Map();
+            for (const layout of filtered) {
+                const scene = layout.sceneName || 'Scene';
+                if (!grouped.has(scene)) grouped.set(scene, []);
+                grouped.get(scene).push(layout);
+            }
+
+            const obsBadge = obsConnected === false
+                ? '<span class="op-pill is-err">OBS Offline</span>'
+                : obsConnected === true
+                    ? '<span class="op-pill is-ok">OBS Live</span>'
+                    : '';
+
+            const groupsHtml = [...grouped.entries()].map(([scene, sceneLayouts]) => {
+                const activeId = lastAppliedByScene.get(scene) || '';
+                const buttonsHtml = sceneLayouts.map(layout => {
+                    const isActive = activeId === layout.id;
+                    const isApplying = applyingId === layout.id;
+                    const itemCount = Array.isArray(layout.items) ? layout.items.length : 0;
+                    const slotCount = layout.slotSelections && typeof layout.slotSelections === 'object'
+                        ? Object.keys(layout.slotSelections).length
+                        : 0;
+                    const cls = [
+                        'op-obs-layout-btn',
+                        isActive ? 'is-active' : '',
+                        isApplying ? 'is-applying' : ''
+                    ].filter(Boolean).join(' ');
+                    return `<button type="button" class="${cls}"
+                        data-op-layout-apply="${esc(layout.id)}"
+                        data-op-layout-scene="${esc(scene)}"
+                        title="Apply ${esc(layout.name)} (${esc(formatTransitionLabel(layout))})"
+                        ${readOnly || isApplying ? 'disabled' : ''}>
+                        <span class="op-obs-layout-btn-top">
+                            ${isActive ? ICONS.check : ICONS.layouts}
+                            <span class="op-obs-layout-btn-name">${esc(layout.name)}</span>
+                        </span>
+                        <span class="op-obs-layout-btn-meta">
+                            <span>${esc(formatTransitionLabel(layout))}</span>
+                            ${itemCount ? `<span>· ${itemCount} item${itemCount === 1 ? '' : 's'}</span>` : ''}
+                            ${slotCount ? `<span>· ${slotCount} slot${slotCount === 1 ? '' : 's'}</span>` : ''}
+                        </span>
+                    </button>`;
+                }).join('');
+
+                return `<div class="op-obs-state-group">
+                    <div class="op-obs-state-group-head">
+                        <span class="op-obs-state-scene">${esc(scene)}</span>
+                        <span class="op-obs-state-source">${sceneLayouts.length} layout${sceneLayouts.length === 1 ? '' : 's'}</span>
+                    </div>
+                    <div class="op-obs-layout-grid">${buttonsHtml}</div>
+                </div>`;
+            }).join('');
+
+            el.innerHTML = `<div class="op-obs-card">
+                <div class="op-obs-toolbar">
+                    <div class="op-obs-toolbar-left">
+                        ${obsBadge}
+                        <span class="op-obs-muted">${filtered.length} layout${filtered.length === 1 ? '' : 's'}</span>
+                    </div>
+                    <div class="op-obs-toolbar-right">
+                        <button type="button" class="op-btn sm" data-op-layouts-refresh title="Refresh scene layouts">
+                            ${ICONS.refresh}
+                            <span>Refresh</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="op-obs-state-groups">${groupsHtml}</div>
+            </div>`;
+        };
+
+        const refresh = async () => {
+            if (disposed) return;
+            pendingRefresh = false;
+            fetchAbort?.abort();
+            fetchAbort = new AbortController();
+            const { signal } = fetchAbort;
+            try {
+                const [cfg, obsStatus] = await Promise.all([
+                    api('/api/obs-layout', { signal }),
+                    api('/api/obs/status', { signal }).catch(() => null)
+                ]);
+                if (disposed || signal.aborted) return;
+                layouts = Array.isArray(cfg?.layouts) ? cfg.layouts : [];
+                obsConnected = typeof obsStatus?.connected === 'boolean' ? obsStatus.connected : null;
+                render();
+            } catch (err) {
+                if (disposed || err?.name === 'AbortError') return;
+                el.innerHTML = `<div class="op-obs-empty">Failed to load OBS Scene Layouts: ${esc(err.message)}</div>`;
+            }
+        };
+
+        const scheduleRefresh = () => {
+            if (disposed) return;
+            if (document.hidden) {
+                pendingRefresh = true;
+                return;
+            }
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                refreshTimer = null;
+                void refresh();
+            }, 120);
+        };
+
+        const onClick = async e => {
+            if (e.target.closest('[data-op-layouts-refresh]')) {
+                void refresh();
+                return;
+            }
+            if (isEditLocked()) return;
+            const applyBtn = e.target.closest('[data-op-layout-apply]');
+            if (!applyBtn || applyBtn.disabled) return;
+            const id = applyBtn.dataset.opLayoutApply;
+            const scene = applyBtn.dataset.opLayoutScene || '';
+            if (!id) return;
+
+            applyingId = id;
+            render();
+            try {
+                await api('/api/obs-layout/layouts/apply', 'POST', { id });
+                if (!disposed) {
+                    applyingId = '';
+                    if (scene) lastAppliedByScene.set(scene, id);
+                    const applied = layouts.find(l => l.id === id);
+                    toast(`Applied layout: ${applied?.name || id}`, 'ok');
+                    render();
+                }
+            } catch (err) {
+                if (!disposed) {
+                    applyingId = '';
+                    toast(err.message || 'Failed to apply scene layout', 'error');
+                    render();
+                }
+            }
+        };
+
+        const onVisibilityChange = () => {
+            if (!document.hidden && pendingRefresh) {
+                scheduleRefresh();
+            }
+        };
+
+        el.addEventListener('click', onClick);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+
+        el._opRefresh = scheduleRefresh;
+        el._opCleanup = () => {
+            disposed = true;
+            clearTimeout(refreshTimer);
+            refreshTimer = null;
+            fetchAbort?.abort();
+            fetchAbort = null;
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            el.removeEventListener('click', onClick);
+        };
+
+        el.innerHTML = '<div class="op-obs-empty">Loading OBS Scene Layouts…</div>';
+        void refresh();
+    },
+    onSocket(el, card, type) {
+        if (type === 'obs-layout-update') {
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) {
+        el._opCleanup?.();
+    }
+});
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Domain Module: Dedicated Top-Level "OBS Layout" Operator Tab
+   ════════════════════════════════════════════════════════════════════════════ */
+
+function readObsSubtab() {
+    try {
+        const val = localStorage.getItem(SUBTAB_STORAGE_KEY);
+        return ['overview', 'slots', 'layouts', 'states'].includes(val) ? val : 'overview';
+    } catch {
+        return 'overview';
+    }
+}
+
+function writeObsSubtab(tab) {
+    try {
+        localStorage.setItem(SUBTAB_STORAGE_KEY, tab);
+    } catch {}
+}
+
+registerOperatorModule({
+    id: 'obs-layout',
+    label: 'OBS Layout',
+    iconSvg: OP_ICONS.obsLayout,
+    order: 75,
+    isEnabled: status => Boolean(status?.modules?.obsLayout),
+    async mount(container) {
+        let activeSubtab = readObsSubtab();
+        let mountedControllers = [];
+        let disposed = false;
+        let metaAbort = null;
+
+        const unmountControllers = () => {
+            for (const entry of mountedControllers) {
+                try {
+                    entry.def?.unmount?.(entry.el);
+                } catch {}
+            }
+            mountedControllers = [];
+        };
+
+        const refreshHeaderMeta = async () => {
+            if (disposed) return;
+            metaAbort?.abort();
+            metaAbort = new AbortController();
+            const { signal } = metaAbort;
+            try {
+                const [cfg, obsStatus] = await Promise.all([
+                    api('/api/obs-layout', { signal }),
+                    api('/api/obs/status', { signal }).catch(() => null)
+                ]);
+                if (disposed || signal.aborted) return;
+
+                const slotsCount = Array.isArray(cfg?.sourceSlots) ? cfg.sourceSlots.length : 0;
+                const layoutsCount = Array.isArray(cfg?.layouts) ? cfg.layouts.length : 0;
+                const statesCount = Array.isArray(cfg?.sourceStates) ? cfg.sourceStates.length : 0;
+                const connected = obsStatus?.connected === true;
+
+                const statusEl = container.querySelector('[data-obs-tab-status]');
+                if (statusEl) {
+                    statusEl.className = `op-pill ${connected ? 'is-ok' : 'is-err'}`;
+                    statusEl.innerHTML = `<span class="op-badge-dot ${connected ? '' : 'is-offline'}"></span> ${connected ? 'OBS Connected' : 'OBS Offline'}`;
+                }
+                const countsEl = container.querySelector('[data-obs-tab-counts]');
+                if (countsEl) {
+                    countsEl.textContent = `${slotsCount} Slot${slotsCount === 1 ? '' : 's'} · ${layoutsCount} Layout${layoutsCount === 1 ? '' : 's'} · ${statesCount} State${statesCount === 1 ? '' : 's'}`;
+                }
+            } catch {}
+        };
+
+        const SECTIONS = [
+            { id: 'slots', cardType: 'obs-source-slots', title: 'Source Slots', icon: ICONS.slots },
+            { id: 'layouts', cardType: 'obs-scene-layouts', title: 'Scene Layouts', icon: ICONS.layouts },
+            { id: 'states', cardType: 'obs-source-states', title: 'Source States', icon: ICONS.states }
+        ];
+
+        const renderSubtabContent = () => {
+            unmountControllers();
+            const grid = container.querySelector('[data-obs-tab-grid]');
+            if (!grid) return;
+
+            const visibleSections = activeSubtab === 'overview'
+                ? SECTIONS
+                : SECTIONS.filter(s => s.id === activeSubtab);
+
+            grid.className = `op-obs-domain-grid${visibleSections.length === 1 ? ' is-single' : ''}`;
+            grid.innerHTML = visibleSections.map(sec => `
+                <article class="op-card op-obs-domain-card" data-obs-section="${esc(sec.id)}">
+                    <div class="op-obs-domain-card-head">
+                        <span class="op-obs-domain-card-title">${sec.icon} <span>${esc(sec.title)}</span></span>
+                    </div>
+                    <div class="op-obs-domain-card-body" data-obs-host="${esc(sec.id)}"></div>
+                </article>
+            `).join('');
+
+            for (const sec of visibleSections) {
+                const host = grid.querySelector(`[data-obs-host="${sec.id}"]`);
+                const def = getCardType(sec.cardType);
+                if (!host || !def) continue;
+                const pseudoCard = { id: `tab-${sec.id}`, type: sec.cardType, title: sec.title, config: {} };
+                def.mount(host, pseudoCard);
+                mountedControllers.push({ def, el: host, card: pseudoCard });
+            }
+
+            container.querySelectorAll('[data-obs-subtab]').forEach(btn => {
+                const isActive = btn.dataset.obsSubtab === activeSubtab;
+                btn.classList.toggle('active', isActive);
+                btn.setAttribute('aria-selected', String(isActive));
+            });
+        };
+
+        container.innerHTML = `
+            <div class="op-domain-stack">
+                <div class="sub-nav-bar">
+                    <div class="sub-nav-inner">
+                        <div class="sub-nav-group" role="tablist" aria-label="OBS Layout views">
+                            <button type="button" class="sub-nav-btn${activeSubtab === 'overview' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'overview'}" data-obs-subtab="overview">
+                                ${ICONS.overview} Overview
+                            </button>
+                            <button type="button" class="sub-nav-btn${activeSubtab === 'slots' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'slots'}" data-obs-subtab="slots">
+                                ${ICONS.slots} Source Slots
+                            </button>
+                            <button type="button" class="sub-nav-btn${activeSubtab === 'layouts' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'layouts'}" data-obs-subtab="layouts">
+                                ${ICONS.layouts} Scene Layouts
+                            </button>
+                            <button type="button" class="sub-nav-btn${activeSubtab === 'states' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'states'}" data-obs-subtab="states">
+                                ${ICONS.states} Source States
+                            </button>
+                        </div>
+                        <div class="sub-nav-actions">
+                            <span class="op-pill" data-obs-tab-status>Checking OBS…</span>
+                            <span class="op-obs-muted op-hide-dock" data-obs-tab-counts></span>
+                            <a class="op-btn sm" href="/tools/obs-layout.html" title="Open OBS Layout Studio to configure slots, layouts, and source states">
+                                ${ICONS.external}
+                                <span class="op-hide-dock">Layout Studio</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="op-obs-domain-grid" data-obs-tab-grid></div>
+            </div>
+        `;
+
+        const onClick = e => {
+            const subBtn = e.target.closest('[data-obs-subtab]');
+            if (!subBtn) return;
+            const next = subBtn.dataset.obsSubtab;
+            if (!next || next === activeSubtab) return;
+            activeSubtab = next;
+            writeObsSubtab(next);
+            renderSubtabContent();
+        };
+
+        container.addEventListener('click', onClick);
+        renderSubtabContent();
+        void refreshHeaderMeta();
+
+        container._obsTabSocket = (type, data) => {
+            if (type === 'obs-layout-update') {
+                void refreshHeaderMeta();
+            }
+            for (const entry of mountedControllers) {
+                entry.def?.onSocket?.(entry.el, entry.card, type, data);
+            }
+        };
+
+        container._obsTabCleanup = () => {
+            disposed = true;
+            metaAbort?.abort();
+            metaAbort = null;
+            unmountControllers();
+            container.removeEventListener('click', onClick);
+        };
+    },
+    onSocket(type, data, ctx) {
+        ctx?.container?._obsTabSocket?.(type, data);
+    },
+    unmount(ctx) {
+        ctx?.container?._obsTabCleanup?.();
     }
 });

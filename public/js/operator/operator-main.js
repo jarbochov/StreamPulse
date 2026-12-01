@@ -408,7 +408,7 @@ async function init() {
                 }
                 return;
             }
-            if (['variables-update', 'variable-displays-update', 'matchup-update', 'tournament-update', 'poll-update', 'trivia-update', 'alerts-update'].includes(msg.type) || String(msg.type).startsWith('trivia:')) {
+            if (['variables-update', 'variable-displays-update', 'matchup-update', 'tournament-update', 'poll-update', 'trivia-update', 'alerts-update', 'obs-layout-update'].includes(msg.type) || String(msg.type).startsWith('trivia:')) {
                 logActivity(String(msg.type).replace(/-update$/, '').replace(/[:_-]/g, ' '), 'Live state updated');
             }
             const activeMod = getOperatorModule(currentMountedId);
