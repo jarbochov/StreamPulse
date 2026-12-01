@@ -151,6 +151,7 @@ function openConfirmModal({ title, desc, lines = [], okLabel = "Confirm & Apply"
     const modal = $('ol-confirm-modal');
     if (modal) modal.hidden = false;
     $('ol-pane-stage').inert = true;
+    if ($('ol-pane-slots')) $('ol-pane-slots').inert = true;
     $('ol-pane-setup').inert = true;
     $('ol-confirm-ok')?.focus();
 }
@@ -160,6 +161,7 @@ function closeConfirmModal() {
     const modal = $('ol-confirm-modal');
     if (modal) modal.hidden = true;
     $('ol-pane-stage').inert = false;
+    if ($('ol-pane-slots')) $('ol-pane-slots').inert = false;
     $('ol-pane-setup').inert = false;
     if (confirmReturnFocus?.isConnected) confirmReturnFocus.focus();
     confirmReturnFocus = null;
@@ -214,13 +216,26 @@ function showNotice(msg) {
     const el = $('ol-notice');
     if (!el) return;
     el.textContent = msg;
-    const status = $('ol-context-status');
-    if (!status) return;
     const text = String(msg).toLowerCase();
-    status.classList.remove('is-error', 'is-warning', 'is-success');
-    if (/error|failed|could not|cannot|unavailable/.test(text)) status.classList.add('is-error');
-    else if (/staged|warning|local|preview|pending|unchanged|locked/.test(text)) status.classList.add('is-warning');
-    else if (/applied|saved|synced|updated|restored|discarded/.test(text)) status.classList.add('is-success');
+    const cls = /error|failed|could not|cannot|unavailable/.test(text)
+        ? 'is-error'
+        : (/staged|warning|local|preview|pending|unchanged|locked/.test(text)
+            ? 'is-warning'
+            : (/applied|saved|synced|updated|restored|discarded|created|switched|placed|deleted|removed/.test(text) ? 'is-success' : ''));
+    const status = $('ol-context-status');
+    if (status) {
+        status.classList.remove('is-error', 'is-warning', 'is-success');
+        if (cls) status.classList.add(cls);
+    }
+    const tabNotice = $('ol-tab-notice');
+    const tabText = $('ol-tab-notice-text');
+    if (tabNotice && tabText) {
+        tabText.textContent = msg;
+        tabNotice.classList.remove('is-error', 'is-warning', 'is-success');
+        if (cls) tabNotice.classList.add(cls);
+        const stageVisible = !$('ol-pane-stage')?.hidden;
+        tabNotice.hidden = stageVisible || !msg;
+    }
 }
 
 async function api(url, opts = {}) {
@@ -1559,9 +1574,16 @@ async function loadAll() {
         baseWidth = sc.baseWidth || 1920;
         baseHeight = sc.baseHeight || 1080;
         const sel = $('ol-scene-select');
-        sel.innerHTML = (sc.scenes || []).map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+        const slotSceneNames = new Set((studioState?.sourceSlots || []).map(s => s.slotScene));
+        const isHelper = name => name === '--- StreamPulse ---' || name.startsWith('Slot: ') || name.startsWith('Frame: ') || slotSceneNames.has(name);
+        const regularScenes = (sc.scenes || []).filter(n => !isHelper(n));
+        const helperScenes = (sc.scenes || []).filter(n => isHelper(n));
+        sel.innerHTML = regularScenes.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')
+            + (helperScenes.length
+                ? `<optgroup label="StreamPulse Helper Scenes">${helperScenes.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</optgroup>`
+                : '');
         const remembered = (() => { try { return localStorage.getItem(SCENE_STORAGE_KEY); } catch { return ''; } })();
-        const initial = (remembered && sc.scenes.includes(remembered)) ? remembered : (sc.currentProgramScene || sc.scenes[0] || '');
+        const initial = (remembered && sc.scenes.includes(remembered)) ? remembered : (sc.currentProgramScene || regularScenes[0] || sc.scenes[0] || '');
         if (initial) {
             sel.value = initial;
             await loadScene(initial);
@@ -1599,6 +1621,7 @@ function switchTopTab(tab) {
     document.querySelectorAll('[data-ol-pane]').forEach(pane => {
         pane.hidden = pane.dataset.olPane !== valid;
     });
+    if ($('ol-tab-notice')) $('ol-tab-notice').hidden = valid === 'stage' || !$('ol-tab-notice-text')?.textContent;
     if (valid === 'stage') layoutCanvas();
     else stopPreviewPlayback();
     if (valid === 'slots') void sourceSlotsManager?.refreshCatalog();
@@ -2482,17 +2505,6 @@ function bindEvents() {
         renderCanvas();
     });
 
-    $('ol-item-path-type')?.addEventListener('change', () => {
-        const layout = getTargetLayout();
-        const sel = getSelectedItem();
-        if (!layout || !sel) return;
-        const draft = getOrInitItemMotion(sel.sourceName, layout);
-        draft.pathType = $('ol-item-path-type').value || "";
-        markMotionDirty(true);
-        updateMotionModeUI();
-        renderCanvas();
-    });
-
     $('ol-item-trans-type')?.addEventListener('change', () => {
         const layout = getTargetLayout();
         const sel = getSelectedItem();
@@ -2516,34 +2528,6 @@ function bindEvents() {
     $('ol-btn-play-preview')?.addEventListener('click', () => {
         sourceStatesStudio?.stopPreview();
         playOffAirPreview();
-    });
-
-    $('ol-btn-add-wp')?.addEventListener('click', () => {
-        const layout = getTargetLayout();
-        const sel = getSelectedItem();
-        if (!layout || !sel) return;
-        const saved = (layout.items || []).find(i => i.sourceName === sel.sourceName);
-        if (!saved) return;
-        const draft = getOrInitItemMotion(sel.sourceName, layout);
-        draft.pathType = "custom";
-        if (draft.waypoints.length >= 6) {
-            showNotice("Maximum 6 waypoints per source.");
-            return;
-        }
-        const targetRect = getSavedItemTargetRect(sel, saved);
-        const x0 = sel.rect.left + sel.rect.width * 0.5;
-        const y0 = sel.rect.top + sel.rect.height * 0.5;
-        const x1 = targetRect.left + targetRect.width * 0.5;
-        const y1 = targetRect.top + targetRect.height * 0.5;
-        const last = draft.waypoints.length ? draft.waypoints[draft.waypoints.length - 1] : { x: x0, y: y0 };
-        draft.waypoints.push({
-            x: Math.round((last.x + x1) * 0.5),
-            y: Math.round(Math.max(40, (last.y + y1) * 0.5 - 80))
-        });
-        markMotionDirty(true);
-        updateMotionModeUI();
-        renderCanvas();
-        showNotice(`Added waypoint ${draft.waypoints.length} for ${sel.sourceName} — drag it on stage!`);
     });
 
     $('ol-btn-reset-wp')?.addEventListener('click', () => {

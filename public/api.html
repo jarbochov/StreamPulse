@@ -1703,7 +1703,15 @@
                     desc: 'Switch the active input inside a global Source Slot (with Swap/Exclusive & linked audio)',
                     companion: true,
                     body: '{ "id":"slot-camera", "sourceName":"4K Camera" }',
-                    details: 'Applies conflict resolution (swap, exclusive, or allow) across peer slots, updates OBS visibility and normalized framing, and syncs SetInputMute for all follow-mode linked audio sources. Pass sourceName="" to clear/hide a slot. Returns {ok:true,sourceSlot,updatedSlots,audioChanges,state}.'
+                    details: 'Applies conflict resolution (swap, exclusive, or allow) across peer slots, updates OBS visibility and normalized framing, and syncs SetInputMute for all follow-mode linked audio sources. Accepts sourceName or source on GET. Pass "" to clear/hide a slot. Returns {ok:true,sourceSlot,updatedSlots,audioChanges,state}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots/cycle',
+                    desc: 'Cycle a global Source Slot to the next or previous allowed input',
+                    companion: true,
+                    params: [{ name:'id', desc:'Source Slot ID', values:'string', default:'required' }, { name:'dir', desc:'Cycle direction', values:'next | prev', default:'next' }, { name:'includeHidden', desc:'Include empty/hidden state in cycle', values:'0 | 1', default:'0' }],
+                    body: '{ "id":"slot-camera", "dir":"next", "includeHidden":false }',
+                    details: 'Advances or reverses through the slot allowed sources while applying Swap/Exclusive conflict resolution and linked audio mute sync.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-slots/:id',

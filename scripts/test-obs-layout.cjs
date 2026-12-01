@@ -1358,6 +1358,9 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         }).then(r => r.json());
         assert.equal(s1.ok, true);
         assert.equal(s1.obsProvision.created, true);
+        assert.equal(scenes.has('--- StreamPulse ---'), true, 'blank separator scene created before helper scenes');
+        const sceneOrder = [...scenes.keys()];
+        assert.ok(sceneOrder.indexOf('--- StreamPulse ---') < sceneOrder.indexOf('Slot: Main Cam'), 'Slot scene created after --- StreamPulse --- separator');
         assert.equal(scenes.has('Slot: Main Cam'), true);
         assert.equal(scenes.get('Fullscreen').some(i => i.sourceName === 'Slot: Main Cam'), true);
 
@@ -1408,6 +1411,20 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam A'].showDurationMs, 350);
         assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam B'].hideKind, 'slide_transition');
         assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam B'].hideDir, 'left');
+
+        // 6. GET /source-slots/cycle advances active input and GET /select supports `source` alias
+        const cyc1 = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-1&dir=next`).then(r => r.json());
+        assert.equal(cyc1.ok, true);
+        assert.equal(cyc1.sourceSlot.selectedSource, 'Cam A');
+        assert.equal(cyc1.state.sourceSlots.find(s => s.id === 'slot-2').selectedSource, 'Cam B');
+
+        const cycHidden = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-1&dir=prev&includeHidden=1`).then(r => r.json());
+        assert.equal(cycHidden.ok, true);
+        assert.equal(cycHidden.sourceSlot.selectedSource, '');
+
+        const selAlias = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-1&source=${encodeURIComponent('Cam A')}`).then(r => r.json());
+        assert.equal(selAlias.ok, true);
+        assert.equal(selAlias.sourceSlot.selectedSource, 'Cam A');
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

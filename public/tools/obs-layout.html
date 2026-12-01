@@ -671,6 +671,10 @@
     </section>
 
     <!-- TAB 2: GLOBAL SOURCE SLOTS & POOLS -->
+    <div class="ol-context-status ol-tab-notice" id="ol-tab-notice" role="status" aria-live="polite" hidden>
+        <span class="ol-status-dot" aria-hidden="true"></span>
+        <span id="ol-tab-notice-text"></span>
+    </div>
     <section id="ol-pane-slots" data-ol-pane="slots" hidden>
         <div class="ol-slots-grid">
             <!-- LEFT: SOURCE POOLS -->
@@ -714,7 +718,7 @@
                 </div>
                 <p class="ol-state-help" style="margin:0;">Global slots live as OBS nested scenes. Place the same slot bare (fullscreen, borderless) in one scene and wrapped in a scene-local border frame in another.</p>
                 <div id="ol-mgr-slot-wizard" class="ol-card-section" hidden>
-                    <div class="ol-micro-head"><span>Create Global Slot in OBS</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slot-cancel">Cancel</button></div>
+                    <div class="ol-micro-head"><span id="ol-mgr-slot-form-title">Create Global Slot in OBS</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slot-cancel">Cancel</button></div>
                     <div class="ol-grid2">
                         <div class="ol-field"><label for="ol-mgr-slot-name">Slot name</label><input id="ol-mgr-slot-name" class="input" maxlength="80" placeholder="Main Camera"></div>
                         <div class="ol-field"><label for="ol-mgr-slot-scene">OBS nested scene</label><input id="ol-mgr-slot-scene" class="input" maxlength="120" placeholder="Slot: Main Camera"></div>
@@ -776,7 +780,9 @@
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/apply?id=&lt;stateId&gt;&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/cycle?id=&lt;stateId&gt;&amp;dir=next&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/toggle?a=&lt;stateId&gt;&amp;b=&lt;otherStateId&gt;&amp;animation=auto</code></div>
-            <p class="ol-state-help"><strong>Companion actions:</strong> Apply source state, Cycle source state and Toggle source states. Use <code>auto</code> to select a specific origin-to-destination animation when OBS uniquely matches a saved origin; use <code>default</code> to always use the destination's entrance. Choices identify the scene, source and item ID so duplicate source names remain safe.</p>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/select?id=&lt;slotId&gt;&amp;source=&lt;sourceName&gt;</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/cycle?id=&lt;slotId&gt;&amp;dir=next</code></div>
+            <p class="ol-state-help"><strong>Companion actions:</strong> Apply source state, Cycle source state, Toggle source states, Set source slot active source, and Cycle source slot. Use <code>auto</code> on source states to select a specific origin-to-destination animation when OBS uniquely matches a saved origin; use <code>default</code> to always use the destination's entrance. Choices identify the scene, source and item ID so duplicate source names remain safe.</p>
         </div>
     </section>
 </div>

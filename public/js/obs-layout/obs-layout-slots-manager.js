@@ -19,6 +19,7 @@ export function createSourceSlotsManager(hooks) {
     let borderState = null;
     let busy = false;
     let editingPoolId = null;
+    let editingSlotId = null;
     let poolDraftSources = [];
     let slotDraftSources = [];
 
@@ -27,10 +28,22 @@ export function createSourceSlotsManager(hooks) {
     const slots = () => state().sourceSlots || [];
     const listen = (el, ev, fn) => el?.addEventListener(ev, fn);
 
+    function isHelperScene(name) {
+        if (!name) return false;
+        if (name === '--- StreamPulse ---' || name.startsWith('Slot: ') || name.startsWith('Frame: ')) return true;
+        return slots().some(s => s.slotScene === name);
+    }
+
+    function hostSceneChoices() {
+        const all = catalog.scenes || [];
+        const regular = all.filter(sc => !isHelperScene(sc));
+        return regular.length ? regular : all;
+    }
+
     function allObsSourceChoices() {
         const names = [
             ...(catalog.inputs || []).map(i => i.inputName),
-            ...(catalog.scenes || [])
+            ...(catalog.scenes || []).filter(sc => !isHelperScene(sc))
         ];
         return [...new Set(names)].filter(Boolean);
     }
@@ -83,7 +96,7 @@ export function createSourceSlotsManager(hooks) {
                         ${audioOpts.map(name => `<option value="${esc(name)}"${(src.audioSources || [])[0] === name ? ' selected' : ''}>Audio: ${esc(name)}</option>`).join('')}
                         ${(src.audioSources || [])[0] && !audioOpts.includes(src.audioSources[0]) ? `<option value="${esc(src.audioSources[0])}" selected>Audio: ${esc(src.audioSources[0])}</option>` : ''}
                     </select>
-                    <select class="input" data-draft-audio-mode aria-label="Audio behavior for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;">
+                    <select class="input" data-draft-audio-mode aria-label="Audio behavior for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;"${(src.audioSources || []).length ? '' : ' hidden'}>
                         <option value="follow"${src.audioMode !== 'always-on' ? ' selected' : ''}>Follow slot</option>
                         <option value="always-on"${src.audioMode === 'always-on' ? ' selected' : ''}>Always on</option>
                     </select>
@@ -125,15 +138,17 @@ export function createSourceSlotsManager(hooks) {
         renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true });
 
         const placeSel = $('ol-mgr-slot-place-scene');
+        const placeField = placeSel?.closest('.ol-grid2');
+        if (placeField) placeField.hidden = Boolean(editingSlotId);
         if (placeSel) {
             const prev = placeSel.value;
             const currentScene = hooks.getContext().sceneName || '';
-            const scenes = catalog.scenes || [];
+            const scenes = hostSceneChoices();
             placeSel.innerHTML = '<option value="">Do not place yet</option>'
                 + scenes.map(sc => `<option value="${esc(sc)}">${esc(sc)}${sc === currentScene ? ' (current)' : ''}</option>`).join('');
             if (prev && scenes.includes(prev)) placeSel.value = prev;
         }
-        const placing = Boolean(placeSel?.value);
+        const placing = !editingSlotId && Boolean(placeSel?.value);
         if ($('ol-mgr-slot-place-mode-wrap')) $('ol-mgr-slot-place-mode-wrap').hidden = !placing;
         const bordered = placing && $('ol-mgr-slot-place-mode')?.value === 'bordered';
         if ($('ol-mgr-slot-border-wrap')) $('ol-mgr-slot-border-wrap').hidden = !bordered;
@@ -191,7 +206,7 @@ export function createSourceSlotsManager(hooks) {
             list.innerHTML = '<div class="ol-state-help">No global slots yet. Click "Create Slot in OBS" to let StreamPulse create the nested OBS scene and add your inputs automatically.</div>';
             return;
         }
-        const scenes = catalog.scenes || [];
+        const scenes = hostSceneChoices();
         const currentScene = hooks.getContext().sceneName || '';
         const borderProfiles = borderState?.profiles || [];
 
@@ -270,6 +285,7 @@ export function createSourceSlotsManager(hooks) {
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-place-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Place in Scene</button>
                 </div>
                 <div class="ol-toolbar-group">
+                    <button type="button" class="btn btn-secondary btn-sm" data-mgr-edit-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Edit Slot</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Sync OBS Inputs</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-mgr-delete-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Remove</button>
                 </div>
@@ -316,7 +332,11 @@ export function createSourceSlotsManager(hooks) {
         const src = poolDraftSources[Number(row.dataset.draftIdx)];
         if (!src) return;
         if (e.target.dataset.draftFit !== undefined) src.fit = e.target.value;
-        if (e.target.dataset.draftAudio !== undefined) src.audioSources = e.target.value ? [e.target.value] : [];
+        if (e.target.dataset.draftAudio !== undefined) {
+            src.audioSources = e.target.value ? [e.target.value] : [];
+            const modeSel = row.querySelector('[data-draft-audio-mode]');
+            if (modeSel) modeSel.hidden = !e.target.value;
+        }
         if (e.target.dataset.draftAudioMode !== undefined) src.audioMode = e.target.value;
     });
     listen($('ol-mgr-pool-save'), 'click', async () => {
@@ -379,16 +399,25 @@ export function createSourceSlotsManager(hooks) {
 
     // --- SLOT WIZARD EVENTS ---
     listen($('ol-mgr-new-slot'), 'click', () => {
+        editingSlotId = null;
         slotDraftSources = [];
         const canvas = hooks.getCanvasSize();
+        if ($('ol-mgr-slot-form-title')) $('ol-mgr-slot-form-title').textContent = 'Create Global Slot in OBS';
+        if ($('ol-mgr-slot-create-submit')) $('ol-mgr-slot-create-submit').textContent = 'Create Slot in OBS';
         if ($('ol-mgr-slot-name')) $('ol-mgr-slot-name').value = '';
-        if ($('ol-mgr-slot-scene')) $('ol-mgr-slot-scene').value = '';
+        if ($('ol-mgr-slot-scene')) {
+            $('ol-mgr-slot-scene').value = '';
+            delete $('ol-mgr-slot-scene').dataset.touched;
+        }
+        if ($('ol-mgr-slot-pool')) $('ol-mgr-slot-pool').value = '';
+        if ($('ol-mgr-slot-conflict')) $('ol-mgr-slot-conflict').value = 'swap';
         if ($('ol-mgr-slot-width')) $('ol-mgr-slot-width').value = String(canvas.width || 1920);
         if ($('ol-mgr-slot-height')) $('ol-mgr-slot-height').value = String(canvas.height || 1080);
         if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
         renderSlotWizard();
     });
     listen($('ol-mgr-slot-cancel'), 'click', () => {
+        editingSlotId = null;
         if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = true;
     });
     listen($('ol-mgr-slot-name'), 'input', () => {
@@ -422,7 +451,11 @@ export function createSourceSlotsManager(hooks) {
         const src = slotDraftSources[Number(row.dataset.draftIdx)];
         if (!src) return;
         if (e.target.dataset.draftFit !== undefined) src.fit = e.target.value;
-        if (e.target.dataset.draftAudio !== undefined) src.audioSources = e.target.value ? [e.target.value] : [];
+        if (e.target.dataset.draftAudio !== undefined) {
+            src.audioSources = e.target.value ? [e.target.value] : [];
+            const modeSel = row.querySelector('[data-draft-audio-mode]');
+            if (modeSel) modeSel.hidden = !e.target.value;
+        }
         if (e.target.dataset.draftAudioMode !== undefined) src.audioMode = e.target.value;
     });
     listen($('ol-mgr-slot-create-submit'), 'click', async () => {
@@ -433,36 +466,61 @@ export function createSourceSlotsManager(hooks) {
         const conflictMode = $('ol-mgr-slot-conflict')?.value || 'swap';
         const width = Math.max(8, Math.round(Number($('ol-mgr-slot-width')?.value) || 1920));
         const height = Math.max(8, Math.round(Number($('ol-mgr-slot-height')?.value) || 1080));
-        const placeInScene = $('ol-mgr-slot-place-scene')?.value || '';
+        const placeInScene = editingSlotId ? '' : ($('ol-mgr-slot-place-scene')?.value || '');
         const placementMode = $('ol-mgr-slot-place-mode')?.value || 'bare';
         const borderProfileId = $('ol-mgr-slot-border-profile')?.value || '';
         if (!name) { hooks.notice('Enter a Slot name.'); return; }
         if (!poolId && !slotDraftSources.length) { hooks.notice('Pick a Source Pool or add at least one OBS input.'); return; }
         busy = true; render();
         try {
-            const res = await hooks.api('/api/obs-layout/source-slots/provision', {
-                method: 'POST',
-                body: JSON.stringify({
-                    name,
-                    slotScene,
-                    poolId,
-                    conflictMode,
-                    width,
-                    height,
-                    ...(poolId ? {} : { sources: slotDraftSources }),
-                    ...(placeInScene ? { placeInScene, placementMode, borderProfileId } : {})
-                })
-            });
-            hooks.setState(res.state);
-            if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = true;
-            if ($('ol-mgr-slot-scene')) delete $('ol-mgr-slot-scene').dataset.touched;
-            await refreshCatalog();
-            if (placeInScene && placeInScene === hooks.getContext().sceneName) {
-                await hooks.refreshScene();
+            if (editingSlotId) {
+                const existing = slots().find(s => s.id === editingSlotId);
+                const res = await hooks.api('/api/obs-layout/source-slots', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        id: editingSlotId,
+                        name,
+                        slotScene,
+                        poolId,
+                        conflictMode,
+                        width,
+                        height,
+                        selectedSource: existing?.selectedSource ?? '',
+                        transition: existing?.transition,
+                        ...(poolId ? {} : { sources: slotDraftSources }),
+                        syncObs: true
+                    })
+                });
+                hooks.setState(res.state);
+                editingSlotId = null;
+                if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = true;
+                await refreshCatalog();
+                hooks.notice(`Updated global slot "${res.sourceSlot.name}" and synced OBS inputs.`);
+            } else {
+                const res = await hooks.api('/api/obs-layout/source-slots/provision', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name,
+                        slotScene,
+                        poolId,
+                        conflictMode,
+                        width,
+                        height,
+                        ...(poolId ? {} : { sources: slotDraftSources }),
+                        ...(placeInScene ? { placeInScene, placementMode, borderProfileId } : {})
+                    })
+                });
+                hooks.setState(res.state);
+                if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = true;
+                if ($('ol-mgr-slot-scene')) delete $('ol-mgr-slot-scene').dataset.touched;
+                await refreshCatalog();
+                if (placeInScene && placeInScene === hooks.getContext().sceneName) {
+                    await hooks.refreshScene();
+                }
+                hooks.notice(`Created global slot "${res.sourceSlot.name}" in OBS scene "${res.sourceSlot.slotScene}"${res.placement ? ` and placed it in "${res.placement.hostScene}"` : ''}.`);
             }
-            hooks.notice(`Created global slot "${res.sourceSlot.name}" in OBS scene "${res.sourceSlot.slotScene}"${res.placement ? ` and placed it in "${res.placement.hostScene}"` : ''}.`);
         } catch (err) {
-            hooks.notice(`Create Slot: ${err.message}`);
+            hooks.notice(`${editingSlotId ? 'Update' : 'Create'} Slot: ${err.message}`);
         } finally {
             busy = false; render();
         }
@@ -503,6 +561,27 @@ export function createSourceSlotsManager(hooks) {
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const editBtn = e.target.closest('[data-mgr-edit-btn]');
+        if (editBtn && !busy) {
+            const slot = slots().find(s => s.id === editBtn.dataset.mgrEditBtn);
+            if (!slot) return;
+            editingSlotId = slot.id;
+            slotDraftSources = (slot.sources || []).map(s => ({ ...s, audioSources: [...(s.audioSources || [])] }));
+            if ($('ol-mgr-slot-form-title')) $('ol-mgr-slot-form-title').textContent = `Edit Slot: ${slot.name}`;
+            if ($('ol-mgr-slot-create-submit')) $('ol-mgr-slot-create-submit').textContent = 'Save Slot & Sync OBS';
+            if ($('ol-mgr-slot-name')) $('ol-mgr-slot-name').value = slot.name || '';
+            if ($('ol-mgr-slot-scene')) {
+                $('ol-mgr-slot-scene').value = slot.slotScene || '';
+                $('ol-mgr-slot-scene').dataset.touched = '1';
+            }
+            if ($('ol-mgr-slot-pool')) $('ol-mgr-slot-pool').value = slot.poolId || '';
+            if ($('ol-mgr-slot-conflict')) $('ol-mgr-slot-conflict').value = slot.conflictMode || 'swap';
+            if ($('ol-mgr-slot-width')) $('ol-mgr-slot-width').value = String(slot.width || 1920);
+            if ($('ol-mgr-slot-height')) $('ol-mgr-slot-height').value = String(slot.height || 1080);
+            if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
+            renderSlotWizard();
+            return;
+        }
         const trBtn = e.target.closest('[data-mgr-tr-apply]');
         if (trBtn && !busy) {
             const card = trBtn.closest('[data-mgr-slot-id]');

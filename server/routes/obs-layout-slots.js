@@ -10,6 +10,7 @@ const {
 const AUDIO_KIND_HINTS = [
     'wasapi_', 'coreaudio_', 'pulse_', 'alsa_', 'jack_', 'sck_audio', 'mac_sck_audio', 'audio'
 ];
+const SP_SEPARATOR_SCENE = '--- StreamPulse ---';
 
 function looksLikeAudioKind(kind = '') {
     const lower = String(kind || '').toLowerCase();
@@ -22,11 +23,16 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         return Array.isArray(res?.scenes) ? res.scenes.map(s => s.sceneName).filter(Boolean) : [];
     }
 
-    async function ensureSceneExists(sceneName) {
+    async function ensureSceneExists(sceneName, { underSeparator = true } = {}) {
         const scenes = await listObsScenes();
-        if (scenes.includes(sceneName)) return { created: false };
+        if (scenes.includes(sceneName)) return { created: false, separatorCreated: false };
+        let separatorCreated = false;
+        if (underSeparator && sceneName !== SP_SEPARATOR_SCENE && !scenes.includes(SP_SEPARATOR_SCENE)) {
+            await obsService.callRequest('CreateScene', { sceneName: SP_SEPARATOR_SCENE });
+            separatorCreated = true;
+        }
         await obsService.callRequest('CreateScene', { sceneName });
-        return { created: true };
+        return { created: true, separatorCreated };
     }
 
     async function ensureSlotSceneInObs(slot) {
@@ -417,13 +423,39 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
             const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
                 id: url.searchParams.get('id'),
-                sourceName: url.searchParams.get('sourceName') ?? '',
+                sourceName: url.searchParams.get('sourceName') ?? url.searchParams.get('source') ?? '',
                 skipConflict: url.searchParams.get('skipConflict') === '1',
                 skipAudio: url.searchParams.get('skipAudio') === '1'
             };
             const slot = slots.find(candidate => candidate.id === body.id);
             if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
             const result = await selectSlotSource(slot, body.sourceName, {
+                skipConflict: Boolean(body.skipConflict),
+                skipAudio: Boolean(body.skipAudio)
+            });
+            sendJson(res, { ok: true, ...result });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/source-slots/cycle' && ['GET', 'POST'].includes(req.method)) {
+            if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                id: url.searchParams.get('id'),
+                dir: url.searchParams.get('dir') || 'next',
+                includeHidden: url.searchParams.get('includeHidden') === '1' || url.searchParams.get('includeHidden') === 'true',
+                skipConflict: url.searchParams.get('skipConflict') === '1',
+                skipAudio: url.searchParams.get('skipAudio') === '1'
+            };
+            const slot = slots.find(candidate => candidate.id === body.id || candidate.id === body.slotId);
+            if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
+            const order = slot.sources.map(s => s.sourceName);
+            if (body.includeHidden) order.push('');
+            if (!order.length) { sendError(res, 'Slot has no configured sources to cycle', 400); return true; }
+            const curIdx = order.indexOf(slot.selectedSource);
+            const step = String(body.dir || 'next').toLowerCase() === 'prev' ? -1 : 1;
+            const nextIdx = curIdx < 0
+                ? (step > 0 ? 0 : order.length - 1)
+                : (curIdx + step + order.length) % order.length;
+            const result = await selectSlotSource(slot, order[nextIdx], {
                 skipConflict: Boolean(body.skipConflict),
                 skipAudio: Boolean(body.skipAudio)
             });

@@ -738,6 +738,11 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     background: rgba(56, 189, 248, 0.1);
 }
 
+.ol-tab-notice {
+    margin: 0 0 10px 0;
+}
+
+
 .ol-mini-tag.bounds {
     color: #c084fc;
     border-color: rgba(192, 132, 252, 0.35);
