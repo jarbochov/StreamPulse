@@ -374,6 +374,21 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             sendJson(res, { ok: true, placement });
             return true;
         }
+        if (pathname === '/api/obs-layout/source-slots/transition' && req.method === 'POST') {
+            const body = JSON.parse(await readRequestBody(req, 16 * 1024) || '{}');
+            const id = String(body.id || body.slotId || '').trim();
+            if (!id) { sendError(res, 'Missing slot ID', 400); return true; }
+            const result = obsLayoutService.setSourceSlotTransition(id, {
+                showKind: body.showKind,
+                showDurationMs: body.showDurationMs,
+                showDir: body.showDir,
+                hideKind: body.hideKind,
+                hideDurationMs: body.hideDurationMs,
+                hideDir: body.hideDir
+            });
+            sendJson(res, { ok: true, ...result });
+            return true;
+        }
         if (pathname === '/api/obs-layout/source-slots/sync-obs' && req.method === 'POST') {
             const body = JSON.parse(await readRequestBody(req, 16 * 1024) || '{}');
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }

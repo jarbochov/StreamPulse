@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
-const { normalizeSourceSlot, normalizeSourcePool } = require('./obs-source-slots');
+const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -606,6 +606,35 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         broadcastToOverlays('obs-layout-update', getPublicState());
     }
 
+    function syncSlotItemTransitions(slot) {
+        if (!slot || !slot.slotScene || !Array.isArray(slot.sources)) return;
+        const tr = normalizeSlotTransition(slot.transition);
+        if (!state.itemTransitions) state.itemTransitions = {};
+        let changed = false;
+        for (const src of slot.sources) {
+            if (!src?.sourceName) continue;
+            const key = `${slot.slotScene}::${src.sourceName}`;
+            const next = normalizeItemTransition({
+                scope: 'shared',
+                showKind: tr.showKind,
+                showDurationMs: tr.showDurationMs,
+                showDir: tr.showDir,
+                hideKind: tr.hideKind,
+                hideDurationMs: tr.hideDurationMs,
+                hideDir: tr.hideDir
+            });
+            const prev = state.itemTransitions[key];
+            if (!prev || prev.showKind !== next.showKind || prev.showDurationMs !== next.showDurationMs || prev.showDir !== next.showDir
+                || prev.hideKind !== next.hideKind || prev.hideDurationMs !== next.hideDurationMs || prev.hideDir !== next.hideDir) {
+                state.itemTransitions[key] = next;
+                changed = true;
+            }
+        }
+        if (changed) {
+            state.transitionRevision = Date.now();
+        }
+    }
+
     function getPublicState() {
         return {
             ...copy(state),
@@ -704,6 +733,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (slot.selectedSource && !slot.sources.some(s => s.sourceName === slot.selectedSource)) {
                     slot.selectedSource = slot.sources[0]?.sourceName || '';
                 }
+                syncSlotItemTransitions(slot);
             }
             persist();
             return { sourcePool: copy(next), state: getPublicState() };
@@ -733,8 +763,17 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (state.sourceSlots.length >= 100) throw new Error('Source slot limit reached (100)');
                 state.sourceSlots.push(next);
             }
+            syncSlotItemTransitions(next);
             persist();
             return { sourceSlot: copy(next), state: getPublicState() };
+        },
+        setSourceSlotTransition(id, transition = {}) {
+            const slot = (state.sourceSlots || []).find(candidate => candidate.id === id);
+            if (!slot) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            slot.transition = normalizeSlotTransition({ ...slot.transition, ...transition });
+            syncSlotItemTransitions(slot);
+            persist();
+            return { sourceSlot: copy(slot), transition: copy(slot.transition), state: getPublicState() };
         },
         setSourceSlotSelection(id, sourceName) {
             const slot = (state.sourceSlots || []).find(candidate => candidate.id === id);

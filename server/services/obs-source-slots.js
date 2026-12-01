@@ -3,6 +3,39 @@ const crypto = require('crypto');
 const FIT_MODES = ['fill', 'fit', 'stretch'];
 const CONFLICT_MODES = ['swap', 'exclusive', 'allow'];
 const AUDIO_MODES = ['follow', 'always-on'];
+const SLOT_TRANSITION_KINDS = [
+    'none',
+    'fade_transition',
+    'slide_transition',
+    'swipe_transition',
+    'fade_to_color_transition',
+    'wipe_transition',
+    'cut_transition'
+];
+const SLOT_TRANSITION_DIRS = ['left', 'right', 'up', 'down'];
+
+function normalizeSlotTransition(raw) {
+    if (!raw || typeof raw !== 'object') {
+        return {
+            showKind: 'none',
+            showDurationMs: 300,
+            showDir: 'right',
+            hideKind: 'none',
+            hideDurationMs: 300,
+            hideDir: 'left'
+        };
+    }
+    const showKind = SLOT_TRANSITION_KINDS.includes(raw.showKind) ? raw.showKind : 'none';
+    const hideKind = SLOT_TRANSITION_KINDS.includes(raw.hideKind) ? raw.hideKind : 'none';
+    return {
+        showKind,
+        showDurationMs: Math.max(0, Math.min(3000, Math.round(Number(raw.showDurationMs ?? 300) || 0))),
+        showDir: SLOT_TRANSITION_DIRS.includes(raw.showDir) ? raw.showDir : 'right',
+        hideKind,
+        hideDurationMs: Math.max(0, Math.min(3000, Math.round(Number(raw.hideDurationMs ?? 300) || 0))),
+        hideDir: SLOT_TRANSITION_DIRS.includes(raw.hideDir) ? raw.hideDir : 'left'
+    };
+}
 
 function normalizeSlotSource(raw) {
     if (typeof raw === 'string') raw = { sourceName: raw };
@@ -83,6 +116,7 @@ function normalizeSourceSlot(raw) {
         width: Math.max(8, Math.round(Number(raw.width) || 1920)),
         height: Math.max(8, Math.round(Number(raw.height) || 1080)),
         selectedSource,
+        transition: normalizeSlotTransition(raw.transition),
         sources: unique
     };
 }
@@ -193,6 +227,9 @@ module.exports = {
     FIT_MODES,
     CONFLICT_MODES,
     AUDIO_MODES,
+    SLOT_TRANSITION_KINDS,
+    SLOT_TRANSITION_DIRS,
+    normalizeSlotTransition,
     normalizeSlotSource,
     normalizeSourcePool,
     normalizeSourceSlot,

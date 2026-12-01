@@ -523,6 +523,58 @@
                     <div id="ol-slot-editor" hidden>
                         <label class="ol-field" for="ol-slot-selected">Active source<select id="ol-slot-selected" class="input"></select></label>
                         <div class="ol-slot-meta-row" id="ol-slot-meta-row"></div>
+                        <div class="ol-card-section" id="ol-slot-transition-box">
+                            <div class="ol-micro-head"><span>Switch transition (Show / Hide)</span><span class="ol-pill">OBS Native</span></div>
+                            <div class="ol-grid2">
+                                <label class="ol-field" for="ol-slot-show-kind">Show incoming
+                                    <select id="ol-slot-show-kind" class="input">
+                                        <option value="none">None (Instant)</option>
+                                        <option value="fade_transition">Fade</option>
+                                        <option value="slide_transition">Slide</option>
+                                        <option value="swipe_transition">Swipe</option>
+                                        <option value="fade_to_color_transition">Fade to Color</option>
+                                        <option value="wipe_transition">Luma Wipe</option>
+                                        <option value="cut_transition">Cut</option>
+                                    </select>
+                                </label>
+                                <label class="ol-field" for="ol-slot-show-dur">Show (ms)
+                                    <input type="number" id="ol-slot-show-dur" class="input" min="0" max="3000" step="50" value="300">
+                                </label>
+                            </div>
+                            <label class="ol-field" id="ol-slot-show-dir-wrap" for="ol-slot-show-dir" hidden>Show direction
+                                <select id="ol-slot-show-dir" class="input">
+                                    <option value="right">From Left (Move Right)</option>
+                                    <option value="left">From Right (Move Left)</option>
+                                    <option value="down">From Top (Move Down)</option>
+                                    <option value="up">From Bottom (Move Up)</option>
+                                </select>
+                            </label>
+                            <div class="ol-grid2">
+                                <label class="ol-field" for="ol-slot-hide-kind">Hide outgoing
+                                    <select id="ol-slot-hide-kind" class="input">
+                                        <option value="none">None (Instant)</option>
+                                        <option value="fade_transition">Fade</option>
+                                        <option value="slide_transition">Slide</option>
+                                        <option value="swipe_transition">Swipe</option>
+                                        <option value="fade_to_color_transition">Fade to Color</option>
+                                        <option value="wipe_transition">Luma Wipe</option>
+                                        <option value="cut_transition">Cut</option>
+                                    </select>
+                                </label>
+                                <label class="ol-field" for="ol-slot-hide-dur">Hide (ms)
+                                    <input type="number" id="ol-slot-hide-dur" class="input" min="0" max="3000" step="50" value="300">
+                                </label>
+                            </div>
+                            <label class="ol-field" id="ol-slot-hide-dir-wrap" for="ol-slot-hide-dir" hidden>Hide direction
+                                <select id="ol-slot-hide-dir" class="input">
+                                    <option value="left">To Left</option>
+                                    <option value="right">To Right</option>
+                                    <option value="up">To Top</option>
+                                    <option value="down">To Bottom</option>
+                                </select>
+                            </label>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-transition-apply">Apply Show/Hide to Slot</button>
+                        </div>
                         <div class="ol-slot-safety" id="ol-slot-border-status"><span class="ol-status-dot" aria-hidden="true"></span><span></span></div>
                         <div class="ol-micro-head"><span id="ol-slot-border-heading">Border target</span><span class="ol-pill" id="ol-slot-border-scope-pill">Global slot</span></div>
                         <div class="ol-slot-border-apply">

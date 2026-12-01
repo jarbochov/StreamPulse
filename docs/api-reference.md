@@ -1446,6 +1446,7 @@ The Studio's **This source / All scene sources** controls both filter to the sel
 | `/api/obs-layout/source-slots/provision` | `POST` | Create or sync a global Source Slot's nested scene and child items directly in OBS, with optional placement (`placeInScene`, `placementMode`: `bare` / `bordered`, `borderProfileId`) |
 | `/api/obs-layout/source-slots/place` | `POST` | Place a global slot into a host scene either `bare` (fullscreen/borderless) or `bordered` (auto-creates a scene-local border frame wrapper with optional `borderProfileId`) |
 | `/api/obs-layout/source-slots/sync-obs` | `POST` | Ensure a slot's OBS nested scene exists and contains all configured inputs |
+| `/api/obs-layout/source-slots/transition` | `POST` | Set OBS-native Show/Hide switch transitions (`showKind`, `showDurationMs`, `showDir`, `hideKind`, `hideDurationMs`, `hideDir`) for all inputs in a slot |
 | `/api/obs-layout/source-slots/discover` | `GET` | Inspect an existing nested scene for child inputs (`slotScene`; optional `scene`, `sceneItemId`) |
 | `/api/obs-layout/source-slots/select` | `GET`, `POST` | Select an allowed child input (`id`, `sourceName`, optional `skipConflict`, `skipAudio`), applying Swap/Exclusive rules across peer slots and syncing linked `follow` audio mute states |
 | `/api/obs-layout/source-slots/:id` | `DELETE` | Remove the saved slot definition without deleting its OBS scene or sources |

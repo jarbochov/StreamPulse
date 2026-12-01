@@ -2,6 +2,17 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
 const CONFLICT_LABELS = { swap: 'Swap', exclusive: 'Exclusive', allow: 'Allow duplicate' };
+const TR_KINDS = [
+    ['none', 'None (Instant)'],
+    ['fade_transition', 'Fade'],
+    ['slide_transition', 'Slide'],
+    ['swipe_transition', 'Swipe'],
+    ['fade_to_color_transition', 'Fade to Color'],
+    ['wipe_transition', 'Luma Wipe'],
+    ['cut_transition', 'Cut']
+];
+const TR_LABEL = Object.fromEntries(TR_KINDS);
+const HAS_DIR = kind => kind === 'slide_transition' || kind === 'swipe_transition';
 
 export function createSourceSlotsManager(hooks) {
     let catalog = { scenes: [], inputs: [], audioInputs: [] };
@@ -191,6 +202,13 @@ export function createSourceSlotsManager(hooks) {
             const activeAudio = activeSrc && activeSrc.audioMode === 'follow' && activeSrc.audioSources?.length
                 ? activeSrc.audioSources.join(', ')
                 : '';
+            const tr = slot.transition || {};
+            const showKind = tr.showKind || 'none';
+            const hideKind = tr.hideKind || 'none';
+            const trSummary = (showKind === 'none' && hideKind === 'none')
+                ? 'Switch transition: Instant'
+                : `Switch transition: ${TR_LABEL[showKind] || showKind} (${tr.showDurationMs ?? 300}ms) / ${TR_LABEL[hideKind] || hideKind} (${tr.hideDurationMs ?? 300}ms)`;
+            const kindOpts = cur => TR_KINDS.map(([val, label]) => `<option value="${val}"${cur === val ? ' selected' : ''}>${label}</option>`).join('');
             return `<div class="ol-mgr-card" data-mgr-slot-id="${esc(slot.id)}">
                 <div class="ol-mgr-card-head">
                     <div class="ol-mgr-card-title">
@@ -209,6 +227,36 @@ export function createSourceSlotsManager(hooks) {
                     </select>
                 </label>
                 ${activeAudio ? `<div class="ol-state-help" style="margin:0;">Linked audio live: <strong>${esc(activeAudio)}</strong></div>` : ''}
+                <details class="ol-mgr-tr-details">
+                    <summary>${esc(trSummary)}</summary>
+                    <div class="ol-mgr-tr-body">
+                        <div class="ol-grid2">
+                            <label class="ol-field">Show incoming<select class="input" data-mgr-tr-show-kind>${kindOpts(showKind)}</select></label>
+                            <label class="ol-field">Show (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-show-dur value="${Number(tr.showDurationMs ?? 300)}"></label>
+                        </div>
+                        <label class="ol-field" data-mgr-tr-show-dir-wrap${HAS_DIR(showKind) ? '' : ' hidden'}>Show direction
+                            <select class="input" data-mgr-tr-show-dir>
+                                <option value="right"${(tr.showDir || 'right') === 'right' ? ' selected' : ''}>From Left (Move Right)</option>
+                                <option value="left"${tr.showDir === 'left' ? ' selected' : ''}>From Right (Move Left)</option>
+                                <option value="down"${tr.showDir === 'down' ? ' selected' : ''}>From Top (Move Down)</option>
+                                <option value="up"${tr.showDir === 'up' ? ' selected' : ''}>From Bottom (Move Up)</option>
+                            </select>
+                        </label>
+                        <div class="ol-grid2">
+                            <label class="ol-field">Hide outgoing<select class="input" data-mgr-tr-hide-kind>${kindOpts(hideKind)}</select></label>
+                            <label class="ol-field">Hide (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-hide-dur value="${Number(tr.hideDurationMs ?? 300)}"></label>
+                        </div>
+                        <label class="ol-field" data-mgr-tr-hide-dir-wrap${HAS_DIR(hideKind) ? '' : ' hidden'}>Hide direction
+                            <select class="input" data-mgr-tr-hide-dir>
+                                <option value="left"${(tr.hideDir || 'left') === 'left' ? ' selected' : ''}>To Left</option>
+                                <option value="right"${tr.hideDir === 'right' ? ' selected' : ''}>To Right</option>
+                                <option value="up"${tr.hideDir === 'up' ? ' selected' : ''}>To Top</option>
+                                <option value="down"${tr.hideDir === 'down' ? ' selected' : ''}>To Bottom</option>
+                            </select>
+                        </label>
+                        <button type="button" class="btn btn-secondary btn-sm" data-mgr-tr-apply="${esc(slot.id)}"${busy ? ' disabled' : ''}>Apply Show/Hide to Slot</button>
+                    </div>
+                </details>
                 <div class="ol-mgr-place-row">
                     <select class="input" data-mgr-place-scene aria-label="Target scene for ${esc(slot.name)}">
                         ${scenes.filter(sc => sc !== slot.slotScene).map(sc => `<option value="${esc(sc)}"${sc === currentScene ? ' selected' : ''}>${esc(sc)}</option>`).join('') || '<option value="">No host scenes</option>'}
@@ -422,6 +470,17 @@ export function createSourceSlotsManager(hooks) {
 
     // --- GLOBAL SLOT LIST ACTIONS ---
     listen($('ol-mgr-slot-list'), 'change', async e => {
+        const card = e.target.closest('[data-mgr-slot-id]');
+        if (card && e.target.matches('[data-mgr-tr-show-kind]')) {
+            const wrap = card.querySelector('[data-mgr-tr-show-dir-wrap]');
+            if (wrap) wrap.hidden = !HAS_DIR(e.target.value);
+            return;
+        }
+        if (card && e.target.matches('[data-mgr-tr-hide-kind]')) {
+            const wrap = card.querySelector('[data-mgr-tr-hide-dir-wrap]');
+            if (wrap) wrap.hidden = !HAS_DIR(e.target.value);
+            return;
+        }
         const sel = e.target.closest('[data-mgr-slot-select]');
         if (!sel || busy) return;
         const slotId = sel.dataset.mgrSlotSelect;
@@ -444,6 +503,34 @@ export function createSourceSlotsManager(hooks) {
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const trBtn = e.target.closest('[data-mgr-tr-apply]');
+        if (trBtn && !busy) {
+            const card = trBtn.closest('[data-mgr-slot-id]');
+            const slotId = trBtn.dataset.mgrTrApply;
+            const payload = {
+                id: slotId,
+                showKind: card?.querySelector('[data-mgr-tr-show-kind]')?.value || 'none',
+                showDurationMs: Number(card?.querySelector('[data-mgr-tr-show-dur]')?.value) || 0,
+                showDir: card?.querySelector('[data-mgr-tr-show-dir]')?.value || 'right',
+                hideKind: card?.querySelector('[data-mgr-tr-hide-kind]')?.value || 'none',
+                hideDurationMs: Number(card?.querySelector('[data-mgr-tr-hide-dur]')?.value) || 0,
+                hideDir: card?.querySelector('[data-mgr-tr-hide-dir]')?.value || 'left'
+            };
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-slots/transition', {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+                hooks.setState(res.state);
+                hooks.notice(`Applied Show/Hide transition to all sources in "${res.sourceSlot.slotScene}".`);
+            } catch (err) {
+                hooks.notice(`Slot transition: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
         const placeBtn = e.target.closest('[data-mgr-place-btn]');
         if (placeBtn && !busy) {
             const card = placeBtn.closest('[data-mgr-slot-id]');

@@ -1687,6 +1687,12 @@
                     details: 'Adds any missing configured inputs to the slot nested scene and reapplies the active selection.'
                 },
                 {
+                    method: 'POST', path: '/api/obs-layout/source-slots/transition',
+                    desc: 'Set OBS-native Show/Hide transitions for all sources inside a slot',
+                    body: '{ "id":"slot-main", "showKind":"fade_transition", "showDurationMs":300, "hideKind":"fade_transition", "hideDurationMs":300 }',
+                    details: 'Applies the chosen Show and Hide transitions (none, fade_transition, slide_transition, swipe_transition, fade_to_color_transition, wipe_transition, cut_transition) to every input in the slot nested scene via streampulse-aspect.lua.'
+                },
+                {
                     method: 'GET', path: '/api/obs-layout/source-slots/discover',
                     desc: 'Discover child inputs in an existing nested-scene slot',
                     params: [{ name:'slotScene', desc:'Nested OBS scene source name', values:'string', default:'required' }, { name:'scene', desc:'Optional host OBS scene', values:'string', default:'optional' }, { name:'sceneItemId', desc:'Optional top-level slot scene item ID', values:'integer', default:'optional' }],

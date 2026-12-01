@@ -1388,6 +1388,26 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         assert.equal(swapped.state.sourceSlots.find(s => s.id === 'slot-2').selectedSource, 'Cam A');
         assert.equal(mutes.get('Mic A'), false);
         assert.equal(mutes.get('Mic B'), false);
+
+        // 5. Setting Show/Hide switch transition on Slot 1 syncs OBS itemTransitions for every source in the slot
+        const trRes = await fetch(`${base}/api/obs-layout/source-slots/transition`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'slot-1',
+                showKind: 'fade_transition',
+                showDurationMs: 350,
+                hideKind: 'slide_transition',
+                hideDurationMs: 250,
+                hideDir: 'left'
+            })
+        }).then(r => r.json());
+        assert.equal(trRes.ok, true);
+        assert.equal(trRes.transition.showKind, 'fade_transition');
+        assert.equal(trRes.transition.hideKind, 'slide_transition');
+        assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam A'].showKind, 'fade_transition');
+        assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam A'].showDurationMs, 350);
+        assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam B'].hideKind, 'slide_transition');
+        assert.equal(trRes.state.itemTransitions['Slot: Main Cam::Cam B'].hideDir, 'left');
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

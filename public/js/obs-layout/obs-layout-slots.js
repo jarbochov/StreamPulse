@@ -87,6 +87,18 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-selected').innerHTML = '<option value="">(None / Hidden)</option>'
             + slot.sources.map(source => `<option value="${esc(source.sourceName)}">${esc(source.sourceName)}</option>`).join('');
         $('ol-slot-selected').value = slot.selectedSource;
+        const tr = slot.transition || {};
+        const showKind = tr.showKind || 'none';
+        const hideKind = tr.hideKind || 'none';
+        if ($('ol-slot-show-kind')) $('ol-slot-show-kind').value = showKind;
+        if ($('ol-slot-show-dur')) $('ol-slot-show-dur').value = String(tr.showDurationMs ?? 300);
+        if ($('ol-slot-show-dir')) $('ol-slot-show-dir').value = tr.showDir || 'right';
+        if ($('ol-slot-show-dir-wrap')) $('ol-slot-show-dir-wrap').hidden = !['slide_transition', 'swipe_transition'].includes(showKind);
+        if ($('ol-slot-hide-kind')) $('ol-slot-hide-kind').value = hideKind;
+        if ($('ol-slot-hide-dur')) $('ol-slot-hide-dur').value = String(tr.hideDurationMs ?? 300);
+        if ($('ol-slot-hide-dir')) $('ol-slot-hide-dir').value = tr.hideDir || 'left';
+        if ($('ol-slot-hide-dir-wrap')) $('ol-slot-hide-dir-wrap').hidden = !['slide_transition', 'swipe_transition'].includes(hideKind);
+        if ($('ol-slot-transition-apply')) $('ol-slot-transition-apply').disabled = busy;
         $('ol-slot-sources').innerHTML = sourceRows();
         $('ol-slot-count').textContent = String(slot.sources.length);
         $('ol-slot-width').value = String(slot.width);
@@ -158,6 +170,38 @@ export function createSourceSlotsStudio(hooks) {
 
     listen($('ol-slot-create'), 'click', create);
     listen($('ol-slot-open-manager'), 'click', () => hooks.openSlotsManager?.());
+    listen($('ol-slot-show-kind'), 'change', () => {
+        if ($('ol-slot-show-dir-wrap')) {
+            $('ol-slot-show-dir-wrap').hidden = !['slide_transition', 'swipe_transition'].includes($('ol-slot-show-kind').value);
+        }
+    });
+    listen($('ol-slot-hide-kind'), 'change', () => {
+        if ($('ol-slot-hide-dir-wrap')) {
+            $('ol-slot-hide-dir-wrap').hidden = !['slide_transition', 'swipe_transition'].includes($('ol-slot-hide-kind').value);
+        }
+    });
+    listen($('ol-slot-transition-apply'), 'click', async () => {
+        if (!slot || busy) return;
+        busy = true; render();
+        try {
+            const payload = {
+                id: slot.id,
+                showKind: $('ol-slot-show-kind')?.value || 'none',
+                showDurationMs: Number($('ol-slot-show-dur')?.value) || 0,
+                showDir: $('ol-slot-show-dir')?.value || 'right',
+                hideKind: $('ol-slot-hide-kind')?.value || 'none',
+                hideDurationMs: Number($('ol-slot-hide-dur')?.value) || 0,
+                hideDir: $('ol-slot-hide-dir')?.value || 'left'
+            };
+            const res = await hooks.api('/api/obs-layout/source-slots/transition', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+            hooks.setState(res.state);
+            hooks.notice(`Applied Show/Hide transition to all sources in "${slot.slotScene}".`);
+        } catch (error) { hooks.notice(`Slot transition: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
     listen($('ol-slot-refresh'), 'click', refresh);
     listen($('ol-slot-sync-obs'), 'click', async () => {
         if (!slot || busy) return;
