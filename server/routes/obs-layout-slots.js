@@ -179,21 +179,30 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 }
             }
             if (borderProfileId && borderProfileId !== 'none' && obsBordersService) {
-                obsBordersService.setAssignment(wrapperName, '', borderProfileId);
+                obsBordersService.setSourceAssignment({
+                    sourceName: wrapperName,
+                    sceneName: '',
+                    profileId: borderProfileId
+                });
                 const fl = await obsService.callRequest('GetSourceFilterList', { sourceName: wrapperName }).catch(() => ({ filters: [] }));
                 const hasBorder = (fl?.filters || []).some(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');
+                const borderFilterSettings = {
+                    profile_id: 'auto',
+                    respect_scene_rules: true,
+                    sync_revision: Date.now()
+                };
                 if (!hasBorder) {
                     await obsService.callRequest('CreateSourceFilter', {
                         sourceName: wrapperName,
                         filterName: 'StreamPulse Border',
                         filterKind: 'streampulse_border_filter',
-                        filterSettings: { profile_id: borderProfileId, sync_revision: Date.now() }
+                        filterSettings: borderFilterSettings
                     });
                 } else {
                     await obsService.callRequest('SetSourceFilterSettings', {
                         sourceName: wrapperName,
                         filterName: 'StreamPulse Border',
-                        filterSettings: { profile_id: borderProfileId, sync_revision: Date.now() },
+                        filterSettings: borderFilterSettings,
                         overlay: true
                     });
                     await obsService.callRequest('SetSourceFilterEnabled', {

@@ -1329,7 +1329,7 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         }
     };
     const assignments = new Map();
-    const obsBordersService = { setAssignment: (src, sc, prof) => assignments.set(src, prof) };
+    const obsBordersService = { setSourceAssignment: ({ sourceName, profileId }) => assignments.set(sourceName, profileId) };
     const handler = createObsLayoutRoutes({ obsLayoutService, obsService, obsBordersService, isObsLayoutEnabled: () => true });
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
