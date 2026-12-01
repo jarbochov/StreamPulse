@@ -125,11 +125,19 @@ export function createSourceSlotsStudio(hooks) {
             const applied = await fetch('/api/obs-borders/obs-apply', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ targets: [slot.slotScene], action: profileId === 'none' ? 'remove' : 'apply' })
+                body: JSON.stringify({
+                    targets: [slot.slotScene],
+                    action: profileId === 'none' ? 'remove' : 'apply',
+                    ...(profileId !== 'none' ? { profileId } : {})
+                })
             });
             const result = await applied.json();
-            if (!applied.ok) throw new Error(result.error || 'Could not apply slot border');
+            const failure = result.results?.find(item => !item.ok);
+            if (!applied.ok || result.applied !== result.total || failure) {
+                throw new Error(result.error || failure?.error || 'OBS did not attach the slot border');
+            }
             await refreshBorders();
+            await hooks.refreshScene();
             hooks.notice(profileId === 'none'
                 ? `Removed the wrapper border from "${slot.slotScene}".`
                 : `Applied "${borderState.profiles.find(profile => profile.id === profileId)?.name || profileId}" to the stable "${slot.slotScene}" wrapper. Inner sources do not need separate borders.`);

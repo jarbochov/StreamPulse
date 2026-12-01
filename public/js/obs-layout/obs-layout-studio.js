@@ -2974,6 +2974,7 @@ sourceSlotsStudio = createSourceSlotsStudio({
         renderLayoutsList();
         renderInspector();
     },
+    refreshScene: () => loadScene(currentScene, { preserveHistory: true }),
     getCanvasSize: () => ({ width: baseWidth, height: baseHeight })
 });
 bindEvents();
