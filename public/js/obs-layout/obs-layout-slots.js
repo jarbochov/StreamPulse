@@ -1,21 +1,35 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
+const CONFLICT_LABELS = { swap: 'Swap', exclusive: 'Exclusive', allow: 'Allow duplicate' };
+
 export function createSourceSlotsStudio(hooks) {
-    let slot = null, discovered = [], dirty = false, busy = false, borderState = null;
+    let slot = null, isWrappedFrame = false, borderTargetName = '', discovered = [], dirty = false, busy = false, borderState = null;
     const listen = (element, event, handler) => element?.addEventListener(event, handler);
     const selected = () => hooks.getContext().item;
     const state = () => hooks.getState();
-    const sourceFor = sceneItem => (state().sourceSlots || []).find(candidate =>
-        candidate.sceneName === hooks.getContext().sceneName
-        && candidate.slotScene === sceneItem?.sourceName
-        && candidate.sceneItemId === sceneItem?.sceneItemId);
+
+    function resolvePlacement(sceneItem) {
+        if (!sceneItem) return { slot: null, wrapped: false, borderTarget: '' };
+        const allSlots = state().sourceSlots || [];
+        if (sceneItem.slotId) {
+            const direct = allSlots.find(s => s.id === sceneItem.slotId);
+            if (direct) return { slot: direct, wrapped: false, borderTarget: direct.slotScene };
+        }
+        if (sceneItem.wrappedSlotId) {
+            const wrapped = allSlots.find(s => s.id === sceneItem.wrappedSlotId);
+            if (wrapped) return { slot: wrapped, wrapped: true, borderTarget: sceneItem.sourceName };
+        }
+        const byScene = allSlots.find(s => s.slotScene === sceneItem.sourceName);
+        if (byScene) return { slot: byScene, wrapped: false, borderTarget: byScene.slotScene };
+        return { slot: null, wrapped: false, borderTarget: '' };
+    }
 
     function sourceRows() {
         return slot?.sources.map((source, index) => `<div class="ol-slot-source" data-slot-source="${index}">
             <span class="ol-slot-source-name" title="${esc(source.sourceName)}">${esc(source.sourceName)}</span>
             <select class="input" data-slot-fit aria-label="Fit mode for ${esc(source.sourceName)}"><option value="fill"${source.fit === 'fill' ? ' selected' : ''}>Fill / Crop</option><option value="fit"${source.fit === 'fit' ? ' selected' : ''}>Fit</option><option value="stretch"${source.fit === 'stretch' ? ' selected' : ''}>Stretch</option></select>
-            <details><summary>Framing</summary><div class="ol-grid2">
+            <details><summary>Framing${(source.audioSources || []).length ? ` · Audio: ${esc(source.audioSources[0])}` : ''}</summary><div class="ol-grid2">
                 ${[['zoom', 'Zoom', 1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
                     .map(([key, label, min, max, step]) => `<label class="ol-field">${label}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-slot-field="${key}" value="${Number(source[key]) || 0}"></label>`).join('')}
             </div></details>
@@ -24,22 +38,54 @@ export function createSourceSlotsStudio(hooks) {
 
     function render() {
         const item = selected();
-        slot = item ? sourceFor(item) : null;
+        const placement = resolvePlacement(item);
+        slot = placement.slot;
+        isWrappedFrame = placement.wrapped;
+        borderTargetName = placement.borderTarget;
+
         $('ol-slot-title').textContent = slot?.name || item?.sourceName || 'Replaceable Source Slot';
         $('ol-slot-summary').textContent = slot
-            ? `Nested scene "${slot.slotScene}" · outer transform and border stay fixed`
-            : item?.inputKind === 'scene' ? 'This nested scene can contain the selectable camera, capture or media inputs.'
-                : 'Select a nested scene layer first. Direct sources remain unchanged.';
+            ? (isWrappedFrame
+                ? `Scene-local border frame "${borderTargetName}" wrapping global slot "${slot.slotScene}"`
+                : `Global slot "${slot.slotScene}" · shared across scenes`)
+            : item?.inputKind === 'scene'
+                ? 'This nested scene can become a reusable global slot.'
+                : 'Select a slot or nested scene, or create one in Source Slots & Pools.';
         $('ol-slot-empty').hidden = Boolean(slot);
         $('ol-slot-editor').hidden = !slot;
         $('ol-slot-create').disabled = busy || !item || item.inputKind !== 'scene';
         if (!slot) return;
-        $('ol-slot-border-link').href = `/tools/obs-borders.html?source=${encodeURIComponent(slot.slotScene)}&scene=${encodeURIComponent(slot.sceneName)}`;
-        $('ol-slot-border-status').classList.toggle('is-warning', !item.hasBorderFilter);
-        $('ol-slot-border-status').querySelector('span:last-child').textContent = item.hasBorderFilter
-            ? 'Border profile is attached to this stable slot source and will not change with the selected input.'
-            : 'No StreamPulse Border is attached to this slot yet. Assign the border profile to the nested scene source in OBS Border Studio.';
-        $('ol-slot-selected').innerHTML = slot.sources.map(source => `<option value="${esc(source.sourceName)}">${esc(source.sourceName)}</option>`).join('');
+
+        const pool = slot.poolId ? (state().sourcePools || []).find(p => p.id === slot.poolId) : null;
+        const mode = pool?.conflictMode || slot.conflictMode || 'swap';
+        const activeSrc = slot.sources.find(s => s.sourceName === slot.selectedSource);
+        const audioTag = activeSrc && activeSrc.audioMode === 'follow' && activeSrc.audioSources?.length
+            ? `<span class="ol-pill">Audio: ${esc(activeSrc.audioSources[0])}</span>` : '';
+        if ($('ol-slot-meta-row')) {
+            $('ol-slot-meta-row').innerHTML = [
+                pool ? `<span class="ol-pill beta">Pool: ${esc(pool.name)}</span>` : '',
+                `<span class="ol-pill">Rule: ${esc(CONFLICT_LABELS[mode] || mode)}</span>`,
+                audioTag
+            ].filter(Boolean).join('');
+        }
+
+        const sceneName = hooks.getContext().sceneName || '';
+        $('ol-slot-border-link').href = `/tools/obs-borders.html?source=${encodeURIComponent(borderTargetName)}&scene=${encodeURIComponent(sceneName)}`;
+        $('ol-slot-border-status').classList.toggle('is-warning', !item.hasBorderFilter && isWrappedFrame);
+        $('ol-slot-border-status').querySelector('span:last-child').textContent = isWrappedFrame
+            ? (item.hasBorderFilter
+                ? `Scene-local border is attached to "${borderTargetName}". Fullscreen/bare placements of "${slot.slotScene}" stay borderless.`
+                : `This scene-local frame "${borderTargetName}" has no border attached yet. Pick a profile below to style only this scene.`)
+            : (item.hasBorderFilter
+                ? `Border is attached directly to global slot "${slot.slotScene}" (visible on every scene using it).`
+                : `Bare placement (no border). Ideal for fullscreen scenes — or wrap it below for a border on this scene only.`);
+
+        if ($('ol-slot-border-heading')) $('ol-slot-border-heading').textContent = isWrappedFrame ? 'Scene-local frame border' : 'Global slot border';
+        if ($('ol-slot-border-scope-pill')) $('ol-slot-border-scope-pill').textContent = isWrappedFrame ? 'This scene only' : 'All scenes';
+        if ($('ol-slot-wrap-box')) $('ol-slot-wrap-box').hidden = isWrappedFrame;
+
+        $('ol-slot-selected').innerHTML = '<option value="">(None / Hidden)</option>'
+            + slot.sources.map(source => `<option value="${esc(source.sourceName)}">${esc(source.sourceName)}</option>`).join('');
         $('ol-slot-selected').value = slot.selectedSource;
         $('ol-slot-sources').innerHTML = sourceRows();
         $('ol-slot-count').textContent = String(slot.sources.length);
@@ -47,12 +93,13 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-height').value = String(slot.height);
         $('ol-slot-save').disabled = busy || !dirty;
         if (borderState) {
-            const profile = borderState.assignments?.[slot.slotScene]?.defaultProfileId || 'none';
+            const profile = borderState.assignments?.[borderTargetName]?.defaultProfileId || 'none';
             $('ol-slot-border-profile').innerHTML = '<option value="none">No Border</option>' + (borderState.profiles || [])
-                .map(item => `<option value="${esc(item.id)}">${esc(item.name || item.id)}</option>`).join('');
+                .map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join('');
             $('ol-slot-border-profile').value = profile;
         }
         $('ol-slot-border-apply').disabled = busy || !borderState;
+        if ($('ol-slot-wrap-border')) $('ol-slot-wrap-border').disabled = busy;
     }
 
     async function refreshBorders() {
@@ -71,17 +118,18 @@ export function createSourceSlotsStudio(hooks) {
             discovered = data.sources || [];
             const visible = discovered.find(source => source.visible)?.sourceName;
             const draft = {
-                name: `${item.sourceName} Slot`, sceneName: hooks.getContext().sceneName,
-                slotScene: item.sourceName, sceneItemId: item.sceneItemId,
+                name: `${item.sourceName} Slot`,
+                slotScene: item.sourceName,
                 width: hooks.getCanvasSize().width || 1920,
                 height: hooks.getCanvasSize().height || 1080,
-                selectedSource: visible || discovered[0]?.sourceName,
+                selectedSource: visible || discovered[0]?.sourceName || '',
                 sources: discovered.map(source => ({ sourceName: source.sourceName, fit: 'fill', zoom: 1, panX: 0, panY: 0 }))
             };
             const result = await hooks.api('/api/obs-layout/source-slots', { method: 'POST', body: JSON.stringify(draft) });
             hooks.setState(result.state);
             dirty = false;
-            hooks.notice(`Created "${draft.name}". Its outer transform and border now stay fixed while the selected input changes.`);
+            hooks.notice(`Created global slot "${draft.name}". Place "${draft.slotScene}" in any scene to share it.`);
+            await hooks.refreshScene();
             render();
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
@@ -93,14 +141,14 @@ export function createSourceSlotsStudio(hooks) {
         busy = true; render();
         try {
             const [data] = await Promise.all([
-                hooks.api(`/api/obs-layout/source-slots/discover?scene=${encodeURIComponent(hooks.getContext().sceneName)}&sceneItemId=${item.sceneItemId}&slotScene=${encodeURIComponent(item.sourceName)}`),
+                hooks.api(`/api/obs-layout/source-slots/discover?slotScene=${encodeURIComponent(slot.slotScene)}`),
                 refreshBorders()
             ]);
             discovered = data.sources || [];
             const known = new Set(slot.sources.map(source => source.sourceName));
             const added = discovered.filter(source => !known.has(source.sourceName));
             if (added.length) {
-                slot.sources.push(...added.map(source => ({ sourceName: source.sourceName, fit: 'fill', zoom: 1, panX: 0, panY: 0 })));
+                slot.sources.push(...added.map(source => ({ sourceName: source.sourceName, fit: 'fill', zoom: 1, panX: 0, panY: 0, audioSources: [], audioMode: 'follow' })));
                 dirty = true;
                 hooks.notice(`Found ${added.length} new input${added.length === 1 ? '' : 's'} in "${slot.slotScene}". Click Save Slot Settings to keep the updated list.`);
             }
@@ -109,16 +157,52 @@ export function createSourceSlotsStudio(hooks) {
     }
 
     listen($('ol-slot-create'), 'click', create);
+    listen($('ol-slot-open-manager'), 'click', () => hooks.openSlotsManager?.());
     listen($('ol-slot-refresh'), 'click', refresh);
-    listen($('ol-slot-border-apply'), 'click', async () => {
+    listen($('ol-slot-sync-obs'), 'click', async () => {
         if (!slot || busy) return;
+        busy = true; render();
+        try {
+            const res = await hooks.api('/api/obs-layout/source-slots/sync-obs', {
+                method: 'POST',
+                body: JSON.stringify({ id: slot.id })
+            });
+            const added = res.obsProvision?.added?.length || 0;
+            hooks.notice(added ? `Added ${added} missing input${added === 1 ? '' : 's'} to OBS scene "${slot.slotScene}".` : `"${slot.slotScene}" already has all configured inputs in OBS.`);
+        } catch (error) { hooks.notice(`Source Slot sync: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
+    listen($('ol-slot-wrap-border'), 'click', async () => {
+        if (!slot || busy || isWrappedFrame) return;
+        const sceneName = hooks.getContext().sceneName;
+        if (!sceneName) return;
+        const profileId = $('ol-slot-border-profile')?.value || 'none';
+        busy = true; render();
+        try {
+            const res = await hooks.api('/api/obs-layout/source-slots/place', {
+                method: 'POST',
+                body: JSON.stringify({
+                    slotId: slot.id,
+                    sceneName,
+                    mode: 'bordered',
+                    borderProfileId: profileId
+                })
+            });
+            await refreshBorders();
+            await hooks.refreshScene();
+            hooks.notice(`Added scene-local border frame "${res.placement.placedSourceName}" to "${sceneName}". You can hide or remove the bare "${slot.slotScene}" layer on this scene.`);
+        } catch (error) { hooks.notice(`Scene-local border frame: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
+    listen($('ol-slot-border-apply'), 'click', async () => {
+        if (!slot || !borderTargetName || busy) return;
         busy = true; render();
         try {
             const profileId = $('ol-slot-border-profile').value;
             const assigned = await fetch('/api/obs-borders/assign', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ sourceName: slot.slotScene, sceneName: '', profileId })
+                body: JSON.stringify({ sourceName: borderTargetName, sceneName: '', profileId })
             });
             const assignment = await assigned.json();
             if (!assigned.ok) throw new Error(assignment.error || 'Could not assign slot border');
@@ -126,7 +210,7 @@ export function createSourceSlotsStudio(hooks) {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    targets: [slot.slotScene],
+                    targets: [borderTargetName],
                     action: profileId === 'none' ? 'remove' : 'apply',
                     ...(profileId !== 'none' ? { profileId } : {})
                 })
@@ -139,8 +223,8 @@ export function createSourceSlotsStudio(hooks) {
             await refreshBorders();
             await hooks.refreshScene();
             hooks.notice(profileId === 'none'
-                ? `Removed the wrapper border from "${slot.slotScene}".`
-                : `Applied "${borderState.profiles.find(profile => profile.id === profileId)?.name || profileId}" to the stable "${slot.slotScene}" wrapper. Inner sources do not need separate borders.`);
+                ? `Removed the border from "${borderTargetName}".`
+                : `Applied "${borderState.profiles.find(profile => profile.id === profileId)?.name || profileId}" to "${borderTargetName}".`);
         } catch (error) { hooks.notice(`Source Slot border: ${error.message}`); }
         finally { busy = false; render(); }
     });
@@ -150,8 +234,10 @@ export function createSourceSlotsStudio(hooks) {
         busy = true; render();
         try {
             const result = await hooks.api('/api/obs-layout/source-slots/select', { method: 'POST', body: JSON.stringify({ id: slot.id, sourceName }) });
-            hooks.setState({ ...hooks.getState(), sourceSlots: hooks.getState().sourceSlots.map(candidate => candidate.id === slot.id ? result.sourceSlot : candidate) });
-            hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource}. Slot border and outer geometry are unchanged.`);
+            hooks.setState(result.state || { ...hooks.getState(), sourceSlots: hooks.getState().sourceSlots.map(candidate => candidate.id === slot.id ? result.sourceSlot : candidate) });
+            const swapped = (result.updatedSlots || []).length > 1 ? ` · swapped ${result.updatedSlots.length} slots` : '';
+            const audioSynced = (result.audioChanges || []).filter(c => c.ok).length ? ` · synced audio` : '';
+            hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource || 'Hidden'}${swapped}${audioSynced}.`);
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
     });

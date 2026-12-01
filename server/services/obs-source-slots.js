@@ -1,40 +1,85 @@
 const crypto = require('crypto');
 
 const FIT_MODES = ['fill', 'fit', 'stretch'];
+const CONFLICT_MODES = ['swap', 'exclusive', 'allow'];
+const AUDIO_MODES = ['follow', 'always-on'];
+
+function normalizeSlotSource(raw) {
+    if (typeof raw === 'string') raw = { sourceName: raw };
+    const sourceName = String(raw?.sourceName || '').trim().slice(0, 120);
+    if (!sourceName) return null;
+    const rawAudio = Array.isArray(raw.audioSources)
+        ? raw.audioSources
+        : (typeof raw.audioSource === 'string' && raw.audioSource.trim() ? [raw.audioSource] : []);
+    const audioSources = [...new Set(rawAudio
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 16);
+    return {
+        sourceName,
+        fit: FIT_MODES.includes(raw.fit) ? raw.fit : 'fill',
+        zoom: Math.max(0.1, Math.min(5, Number(raw.zoom) || 1)),
+        panX: Math.max(-100, Math.min(100, Number(raw.panX) || 0)),
+        panY: Math.max(-100, Math.min(100, Number(raw.panY) || 0)),
+        cropLeft: Math.max(0, Math.round(Number(raw.cropLeft) || 0)),
+        cropRight: Math.max(0, Math.round(Number(raw.cropRight) || 0)),
+        cropTop: Math.max(0, Math.round(Number(raw.cropTop) || 0)),
+        cropBottom: Math.max(0, Math.round(Number(raw.cropBottom) || 0)),
+        audioSources,
+        audioMode: AUDIO_MODES.includes(raw.audioMode) ? raw.audioMode : 'follow'
+    };
+}
+
+function normalizeSourcePool(raw) {
+    if (!raw || typeof raw !== 'object') throw new Error('Missing source pool');
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('A source pool needs a name');
+    const id = raw.id || `pool-${crypto.randomBytes(6).toString('hex')}`;
+    if (!/^[a-z0-9_-]{1,60}$/i.test(id)) throw new Error('Invalid source pool ID');
+    const sources = Array.isArray(raw.sources)
+        ? raw.sources.slice(0, 40).map(normalizeSlotSource).filter(Boolean)
+        : [];
+    if (!sources.length) throw new Error('Add at least one source to this pool');
+    const unique = [...new Map(sources.map(source => [source.sourceName, source])).values()];
+    return {
+        id,
+        name,
+        conflictMode: CONFLICT_MODES.includes(raw.conflictMode) ? raw.conflictMode : 'swap',
+        sources: unique
+    };
+}
 
 function normalizeSourceSlot(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('Missing source slot');
-    const sceneName = String(raw.sceneName || '').trim().slice(0, 120);
     const slotScene = String(raw.slotScene || '').trim().slice(0, 120);
-    const sceneItemId = Number(raw.sceneItemId);
     const name = String(raw.name || slotScene || '').trim().slice(0, 80);
-    if (!sceneName || !slotScene || !name || !Number.isInteger(sceneItemId) || sceneItemId < 0) {
-        throw new Error('A source slot needs a name, host scene, slot scene and valid scene item ID');
+    if (!slotScene || !name) {
+        throw new Error('A source slot needs a name and an OBS slot scene');
     }
     const id = raw.id || `slot-${crypto.randomBytes(6).toString('hex')}`;
     if (!/^[a-z0-9_-]{1,60}$/i.test(id)) throw new Error('Invalid source slot ID');
-    const sources = Array.isArray(raw.sources) ? raw.sources.slice(0, 40).map(value => {
-        if (typeof value === 'string') value = { sourceName: value };
-        const sourceName = String(value?.sourceName || '').trim().slice(0, 120);
-        if (!sourceName) return null;
-        return {
-            sourceName,
-            fit: FIT_MODES.includes(value.fit) ? value.fit : 'fill',
-            zoom: Math.max(0.1, Math.min(5, Number(value.zoom) || 1)),
-            panX: Math.max(-100, Math.min(100, Number(value.panX) || 0)),
-            panY: Math.max(-100, Math.min(100, Number(value.panY) || 0)),
-            cropLeft: Math.max(0, Math.round(Number(value.cropLeft) || 0)),
-            cropRight: Math.max(0, Math.round(Number(value.cropRight) || 0)),
-            cropTop: Math.max(0, Math.round(Number(value.cropTop) || 0)),
-            cropBottom: Math.max(0, Math.round(Number(value.cropBottom) || 0))
-        };
-    }).filter(Boolean) : [];
+    const poolId = raw.poolId ? String(raw.poolId).trim().slice(0, 60) : null;
+    if (poolId && !/^[a-z0-9_-]{1,60}$/i.test(poolId)) throw new Error('Invalid source pool ID');
+    const sources = Array.isArray(raw.sources)
+        ? raw.sources.slice(0, 40).map(normalizeSlotSource).filter(Boolean)
+        : [];
     if (!sources.length) throw new Error('Add at least one source to this slot');
     const unique = [...new Map(sources.map(source => [source.sourceName, source])).values()];
-    const selectedSource = unique.some(source => source.sourceName === raw.selectedSource)
-        ? raw.selectedSource : unique[0].sourceName;
+    const rawSelected = raw.selectedSource === '' ? '' : String(raw.selectedSource || '').trim();
+    const selectedSource = rawSelected === ''
+        ? ''
+        : (unique.some(source => source.sourceName === rawSelected) ? rawSelected : unique[0].sourceName);
+    const sceneName = String(raw.sceneName || '').trim().slice(0, 120);
+    const sceneItemId = Number.isInteger(Number(raw.sceneItemId)) && raw.sceneItemId !== null && raw.sceneItemId !== '' && Number(raw.sceneItemId) >= 0
+        ? Number(raw.sceneItemId)
+        : null;
     return {
-        id, name, sceneName, slotScene, sceneItemId,
+        id,
+        name,
+        slotScene,
+        poolId,
+        conflictMode: CONFLICT_MODES.includes(raw.conflictMode) ? raw.conflictMode : 'swap',
+        ...(sceneName ? { sceneName } : {}),
+        ...(sceneItemId !== null ? { sceneItemId } : {}),
         width: Math.max(8, Math.round(Number(raw.width) || 1920)),
         height: Math.max(8, Math.round(Number(raw.height) || 1080)),
         selectedSource,
@@ -63,4 +108,96 @@ function slotTransform(slot, source) {
     };
 }
 
-module.exports = { FIT_MODES, normalizeSourceSlot, slotTransform };
+function resolveEffectiveConflictMode(slot, pools = []) {
+    if (slot.poolId) {
+        const pool = pools.find(p => p.id === slot.poolId);
+        if (pool && CONFLICT_MODES.includes(pool.conflictMode)) return pool.conflictMode;
+    }
+    return CONFLICT_MODES.includes(slot.conflictMode) ? slot.conflictMode : 'swap';
+}
+
+/**
+ * Computes the ordered set of slot updates needed when selecting `nextSourceName`
+ * in `targetSlotId`, applying Swap / Exclusive / Allow conflict rules across peer slots.
+ */
+function resolveSlotSelectionPlan(slots, targetSlotId, nextSourceName, { pools = [], skipConflict = false } = {}) {
+    const target = slots.find(s => s.id === targetSlotId);
+    if (!target) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+    const cleanNext = nextSourceName === '' ? '' : String(nextSourceName || '').trim();
+    if (cleanNext !== '' && !target.sources.some(s => s.sourceName === cleanNext)) {
+        throw new Error('Selected source is not allowed in this slot');
+    }
+    const updates = [{ slotId: target.id, sourceName: cleanNext }];
+    if (skipConflict || cleanNext === '') return updates;
+
+    const mode = resolveEffectiveConflictMode(target, pools);
+    if (mode === 'allow') return updates;
+
+    const peers = slots.filter(candidate => {
+        if (candidate.id === target.id) return false;
+        if (candidate.selectedSource !== cleanNext) return false;
+        if (target.poolId) return candidate.poolId === target.poolId;
+        return candidate.sources.some(s => s.sourceName === cleanNext);
+    });
+
+    if (!peers.length) return updates;
+
+    if (mode === 'swap') {
+        const previousSource = target.selectedSource || '';
+        const primaryPeer = peers[0];
+        const canSwap = previousSource !== ''
+            && previousSource !== cleanNext
+            && primaryPeer.sources.some(s => s.sourceName === previousSource);
+        updates.push({ slotId: primaryPeer.id, sourceName: canSwap ? previousSource : '' });
+        for (const extraPeer of peers.slice(1)) {
+            updates.push({ slotId: extraPeer.id, sourceName: '' });
+        }
+    } else if (mode === 'exclusive') {
+        for (const peer of peers) {
+            updates.push({ slotId: peer.id, sourceName: '' });
+        }
+    }
+    return updates;
+}
+
+/**
+ * Computes the desired mute state for all `follow` audio sources linked to slot inputs.
+ * Active selections win over inactive ones; `always-on` or unlinked audio is left untouched.
+ */
+function computeAudioMutePlan(slots, { activeSlotIds = null } = {}) {
+    const activeSet = activeSlotIds ? new Set(activeSlotIds) : null;
+    const managedAudio = new Set();
+    const shouldUnmute = new Set();
+
+    for (const slot of (slots || [])) {
+        const slotIsActive = !activeSet || activeSet.has(slot.id);
+        for (const source of (slot.sources || [])) {
+            if (source.audioMode !== 'follow') continue;
+            for (const audioName of (source.audioSources || [])) {
+                managedAudio.add(audioName);
+                if (slotIsActive && slot.selectedSource === source.sourceName) {
+                    shouldUnmute.add(audioName);
+                }
+            }
+        }
+    }
+
+    const plan = [];
+    for (const audioName of managedAudio) {
+        plan.push({ inputName: audioName, muted: !shouldUnmute.has(audioName) });
+    }
+    return plan;
+}
+
+module.exports = {
+    FIT_MODES,
+    CONFLICT_MODES,
+    AUDIO_MODES,
+    normalizeSlotSource,
+    normalizeSourcePool,
+    normalizeSourceSlot,
+    slotTransform,
+    resolveEffectiveConflictMode,
+    resolveSlotSelectionPlan,
+    computeAudioMutePlan
+};

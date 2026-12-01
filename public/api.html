@@ -1647,23 +1647,57 @@
                     details: 'GET returns {states}; POST returns {ok:true,sourceState,state}. Optional id updates an existing definition. Identity is sceneName/containerName/sceneItemId, with sourceName checked to avoid accidental reassignment. containerName defaults to sceneName; groups use group-local coordinates. Masks leave unchecked groups untouched: transform controls position, signed scale, rotation, alignment, bounds type/alignment/size and cropToBounds; crop controls four native crop edges; visible controls enabled state. Read-only width/height/sourceWidth/sourceHeight are never replayed. Up to 500 states, names 80 characters, IDs 60 characters; duration 0–3000ms, transitionType move|fade|cut. Move uses easing ease-in-out|ease-out|ease-in|linear|overshoot, paths direct|arc-up|arc-down|s-curve|elbow-hv|elbow-vh|custom, pathCurve -1..1 and up to six {x,y} waypoints in OBS-anchor coordinates. Fade is item-local fade out → hidden pose swap → fade in (one-way when showing/hiding), requires the current Lua helper, and never uses a shared source opacity filter. Saving and local previews remain available without that helper. Disabled module: 403.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/source-pools',
+                    desc: 'List or save shared Source Pools (inputs, linked audio, Swap/Exclusive/Allow rules)',
+                    body: '{ "name":"Cameras", "conflictMode":"swap", "sources":[{"sourceName":"Facecam","fit":"fill","audioSources":["Facecam Mic"],"audioMode":"follow"},{"sourceName":"4K Camera","fit":"fill","audioSources":["4K Mic"],"audioMode":"follow"}] }',
+                    details: 'Pools define reusable interchangeable inputs shared by multiple global slots. Saving a pool updates linked slots and automatically adds new pool inputs into linked OBS slot scenes when syncObs is not false. Limits: 60 pools, 40 sources per pool.'
+                },
+                {
+                    method: 'DELETE', path: '/api/obs-layout/source-pools/:id',
+                    desc: 'Delete a Source Pool without deleting linked slots or OBS sources',
+                    details: 'Unlinks poolId from any slots that referenced the pool and returns {ok:true,state}.'
+                },
+                {
                     method: 'GET / POST', path: '/api/obs-layout/source-slots',
-                    desc: 'List or save replaceable nested-scene input slots',
-                    body: '{ "name":"Camera Slot", "sceneName":"Main", "slotScene":"Camera Holder", "sceneItemId":11, "width":1920, "height":1080, "selectedSource":"Facecam", "sources":[{"sourceName":"Facecam","fit":"fill"},{"sourceName":"4K Camera","fit":"fill"}] }',
-                    details: 'A Source Slot keeps one stable outer scene item, border, motion path and Source State identity. Its allowed child sources are mutually exclusive inside the nested scene. Fill uses OBS_BOUNDS_SCALE_OUTER, Fit uses OBS_BOUNDS_SCALE_INNER, and Stretch uses OBS_BOUNDS_STRETCH. Each source can retain separate zoom, pan and native crop. Selecting and switching never changes the outer wrapper transform. Limits: 100 slots, 40 allowed sources.'
+                    desc: 'List or save global nested-scene Source Slots',
+                    body: '{ "name":"Main Camera", "slotScene":"Slot: Main Camera", "poolId":"pool-cams", "conflictMode":"swap", "width":1920, "height":1080, "selectedSource":"Facecam", "sources":[{"sourceName":"Facecam","fit":"fill"},{"sourceName":"4K Camera","fit":"fill"}] }',
+                    details: 'Global Source Slots live as OBS nested scenes reusable across any number of host scenes. Fill uses OBS_BOUNDS_SCALE_OUTER, Fit uses OBS_BOUNDS_SCALE_INNER, and Stretch uses OBS_BOUNDS_STRETCH. Each source supports zoom, pan, native crop, and linked audioSources with follow or always-on mode. Limits: 100 slots, 40 allowed sources.'
+                },
+                {
+                    method: 'GET', path: '/api/obs-layout/source-slots/obs-catalog',
+                    desc: 'List live OBS scenes, inputs, and detected audio inputs',
+                    details: 'Returns {scenes,inputs,audioInputs} for assisted slot and pool creation.'
+                },
+                {
+                    method: 'POST', path: '/api/obs-layout/source-slots/provision',
+                    desc: 'Create a global Source Slot nested scene in OBS and optionally place it',
+                    body: '{ "name":"Main Camera", "poolId":"pool-cams", "placeInScene":"Gameplay", "placementMode":"bordered", "borderProfileId":"neon" }',
+                    details: 'Creates the nested slot scene in OBS if missing, adds configured inputs via CreateSceneItem, applies normalized framing, and optionally places the slot bare or wrapped in a scene-local border frame.'
+                },
+                {
+                    method: 'POST', path: '/api/obs-layout/source-slots/place',
+                    desc: 'Place an existing global slot into a host scene (bare or scene-local bordered frame)',
+                    body: '{ "slotId":"slot-main", "sceneName":"Gameplay", "mode":"bordered", "borderProfileId":"neon" }',
+                    details: 'Bare mode places the global slot directly (ideal for borderless fullscreen). Bordered mode creates a scene-local wrapper nested scene containing the slot and attaches the chosen border profile only to that wrapper.'
+                },
+                {
+                    method: 'POST', path: '/api/obs-layout/source-slots/sync-obs',
+                    desc: 'Ensure a slot scene exists in OBS and contains all configured inputs',
+                    body: '{ "id":"slot-main" }',
+                    details: 'Adds any missing configured inputs to the slot nested scene and reapplies the active selection.'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/source-slots/discover',
                     desc: 'Discover child inputs in an existing nested-scene slot',
-                    params: [{ name:'scene', desc:'Host OBS scene', values:'string', default:'required' }, { name:'slotScene', desc:'Nested OBS scene source name', values:'string', default:'required' }, { name:'sceneItemId', desc:'Top-level slot scene item ID', values:'integer', default:'required' }],
-                    details: 'Verifies the exact top-level nested scene and returns {sceneName,slotScene,sceneItemId,sources:[{sourceName,sceneItemId,visible}]}. Duplicate child source names must be resolved before saving a slot.'
+                    params: [{ name:'slotScene', desc:'Nested OBS scene source name', values:'string', default:'required' }, { name:'scene', desc:'Optional host OBS scene', values:'string', default:'optional' }, { name:'sceneItemId', desc:'Optional top-level slot scene item ID', values:'integer', default:'optional' }],
+                    details: 'Returns {sceneName,slotScene,sceneItemId,sources:[{sourceName,sceneItemId,visible}]}.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-slots/select',
-                    desc: 'Switch the active input inside a saved Source Slot',
+                    desc: 'Switch the active input inside a global Source Slot (with Swap/Exclusive & linked audio)',
                     companion: true,
                     body: '{ "id":"slot-camera", "sourceName":"4K Camera" }',
-                    details: 'Applies the selected source fit settings inside the nested scene, enables it, and disables other allowed sources. Returns {ok:true,sourceSlot}. Outer geometry, border assignment, motion and Source State target remain unchanged. Missing slot, invalid choice, missing/renamed inputs or ambiguous duplicate child names fail without changing the saved selection.'
+                    details: 'Applies conflict resolution (swap, exclusive, or allow) across peer slots, updates OBS visibility and normalized framing, and syncs SetInputMute for all follow-mode linked audio sources. Pass sourceName="" to clear/hide a slot. Returns {ok:true,sourceSlot,updatedSlots,audioChanges,state}.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-slots/:id',

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
-const { normalizeSourceSlot } = require('./obs-source-slots');
+const { normalizeSourceSlot, normalizeSourcePool } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -391,6 +391,7 @@ function defaultState() {
         revision: 1,
         transitionRevision: 1,
         sources: {},
+        sourcePools: [],
         sourceSlots: [],
         sourceStates: [],
         layouts: [],
@@ -503,10 +504,20 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             : [];
         const itemTransitions = {};
         const sourceStates = [];
+        const sourcePools = [];
         const sourceSlots = [];
+        for (const rawPool of (Array.isArray(raw.sourcePools) ? raw.sourcePools.slice(0, 60) : [])) {
+            try {
+                const normalized = normalizeSourcePool(rawPool);
+                if (!sourcePools.some(pool => pool.id === normalized.id)) sourcePools.push(normalized);
+            } catch { /* Keep valid pools when a restored entry is malformed. */ }
+        }
         for (const rawSlot of (Array.isArray(raw.sourceSlots) ? raw.sourceSlots.slice(0, 100) : [])) {
             try {
                 const normalized = normalizeSourceSlot(rawSlot);
+                if (normalized.poolId && !sourcePools.some(pool => pool.id === normalized.poolId)) {
+                    normalized.poolId = null;
+                }
                 if (!sourceSlots.some(slot => slot.id === normalized.id)) sourceSlots.push(normalized);
             } catch { /* Keep valid slots when a restored entry is malformed. */ }
         }
@@ -527,6 +538,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             revision: Math.max(1, Number(raw.revision) || 1),
             transitionRevision: Math.max(1, Number(raw.transitionRevision) || 1),
             sources,
+            sourcePools,
             sourceSlots,
             sourceStates,
             layouts,
@@ -669,11 +681,52 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             persist();
             return { sourceName: clean, aspect: copy(state.sources[clean]), state: getPublicState() };
         },
+        saveSourcePool(input, id = '') {
+            if (!state.sourcePools) state.sourcePools = [];
+            const lookupId = id || input?.id || '';
+            const previous = lookupId ? state.sourcePools.find(pool => pool.id === lookupId) : null;
+            const next = normalizeSourcePool({ ...previous, ...input, ...(id ? { id } : {}) });
+            const index = state.sourcePools.findIndex(pool => pool.id === next.id);
+            if (index >= 0) state.sourcePools[index] = next;
+            else {
+                if (state.sourcePools.length >= 60) throw new Error('Source pool limit reached (60)');
+                state.sourcePools.push(next);
+            }
+            // Propagate pool sources & conflictMode to linked slots while preserving per-slot framing
+            for (const slot of (state.sourceSlots || [])) {
+                if (slot.poolId !== next.id) continue;
+                const existingByName = new Map(slot.sources.map(s => [s.sourceName, s]));
+                slot.conflictMode = next.conflictMode;
+                slot.sources = next.sources.map(poolSource => {
+                    const prev = existingByName.get(poolSource.sourceName);
+                    return prev ? { ...poolSource, fit: prev.fit, zoom: prev.zoom, panX: prev.panX, panY: prev.panY, cropLeft: prev.cropLeft, cropRight: prev.cropRight, cropTop: prev.cropTop, cropBottom: prev.cropBottom } : { ...poolSource };
+                });
+                if (slot.selectedSource && !slot.sources.some(s => s.sourceName === slot.selectedSource)) {
+                    slot.selectedSource = slot.sources[0]?.sourceName || '';
+                }
+            }
+            persist();
+            return { sourcePool: copy(next), state: getPublicState() };
+        },
+        deleteSourcePool(id) {
+            if (!state.sourcePools) state.sourcePools = [];
+            const before = state.sourcePools.length;
+            state.sourcePools = state.sourcePools.filter(pool => pool.id !== id);
+            if (state.sourcePools.length === before) throw Object.assign(new Error('Source pool not found'), { statusCode: 404 });
+            for (const slot of (state.sourceSlots || [])) {
+                if (slot.poolId === id) slot.poolId = null;
+            }
+            persist();
+            return getPublicState();
+        },
         saveSourceSlot(input, id = '') {
-            const previous = id ? state.sourceSlots.find(slot => slot.id === id) : null;
-            if (id && !previous) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
-            const next = normalizeSourceSlot({ ...previous, ...input, ...(id ? { id } : {}) });
             if (!state.sourceSlots) state.sourceSlots = [];
+            const lookupId = id || input?.id || '';
+            const previous = lookupId ? state.sourceSlots.find(slot => slot.id === lookupId) : null;
+            const next = normalizeSourceSlot({ ...previous, ...input, ...(id ? { id } : {}) });
+            if (next.poolId && !(state.sourcePools || []).some(pool => pool.id === next.poolId)) {
+                throw new Error('Referenced source pool does not exist');
+            }
             const index = state.sourceSlots.findIndex(slot => slot.id === next.id);
             if (index >= 0) state.sourceSlots[index] = next;
             else {
@@ -684,12 +737,30 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             return { sourceSlot: copy(next), state: getPublicState() };
         },
         setSourceSlotSelection(id, sourceName) {
-            const slot = state.sourceSlots.find(candidate => candidate.id === id);
+            const slot = (state.sourceSlots || []).find(candidate => candidate.id === id);
             if (!slot) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
-            if (!slot.sources.some(source => source.sourceName === sourceName)) throw new Error('Source is not configured for this slot');
-            slot.selectedSource = sourceName;
+            const clean = sourceName === '' ? '' : String(sourceName || '').trim();
+            if (clean !== '' && !slot.sources.some(source => source.sourceName === clean)) {
+                throw new Error('Source is not configured for this slot');
+            }
+            slot.selectedSource = clean;
             persist();
             return { sourceSlot: copy(slot), state: getPublicState() };
+        },
+        setSourceSlotSelections(updates = []) {
+            const updatedSlots = [];
+            for (const { slotId, sourceName } of updates) {
+                const slot = (state.sourceSlots || []).find(candidate => candidate.id === slotId);
+                if (!slot) throw Object.assign(new Error(`Source slot "${slotId}" not found`), { statusCode: 404 });
+                const clean = sourceName === '' ? '' : String(sourceName || '').trim();
+                if (clean !== '' && !slot.sources.some(source => source.sourceName === clean)) {
+                    throw new Error(`Source "${clean}" is not configured for slot "${slot.name}"`);
+                }
+                slot.selectedSource = clean;
+                updatedSlots.push(copy(slot));
+            }
+            persist();
+            return { updatedSlots, state: getPublicState() };
         },
         deleteSourceSlot(id) {
             const before = state.sourceSlots.length;

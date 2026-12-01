@@ -25,7 +25,7 @@ module.exports = function createObsLayoutRoutes({
         obsService, itemFade: obsLayoutService.animateItemFade, beforeItemMotion: obsLayoutService.beforeItemMotion
     });
     const sourceStateRoutes = createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady });
-    const sourceSlotRoutes = createSourceSlotRoutes({ obsLayoutService, obsService, isObsReady });
+    const sourceSlotRoutes = createSourceSlotRoutes({ obsLayoutService, obsService, obsBordersService, isObsReady });
     const lastAppliedLayoutByScene = new Map();
 
     function isObsReady() {
@@ -131,6 +131,8 @@ module.exports = function createObsLayoutRoutes({
                     obsConnected: isObsReady(),
                     configuredSources: Object.keys(st.sources || {}).length,
                     layoutsCount: (st.layouts || []).length,
+                    sourceSlotsCount: (st.sourceSlots || []).length,
+                    sourcePoolsCount: (st.sourcePools || []).length,
                     revision: st.revision
                 });
                 return true;
@@ -208,9 +210,20 @@ module.exports = function createObsLayoutRoutes({
                     }
                     if (!tx) continue;
                     const rect = sceneItemScreenRect(tx);
-                    const filterInfo = it.isGroup
-                        ? { hasBorderFilter: false, hasAspectFilter: false }
-                        : await inspectSourceFilters(sourceName);
+                    const filterInfo = await inspectSourceFilters(sourceName);
+                    const inputKind = it.inputKind || (it.isGroup ? 'group' : sceneNames.has(sourceName) ? 'scene' : '');
+                    const slotByScene = (layoutState.sourceSlots || []).find(s => s.slotScene === sourceName) || null;
+                    let wrappedSlotId = null;
+                    if (!slotByScene && inputKind === 'scene' && (layoutState.sourceSlots || []).length) {
+                        try {
+                            const nested = await obsService.callRequest('GetSceneItemList', { sceneName: sourceName });
+                            const nestedItems = Array.isArray(nested?.sceneItems) ? nested.sceneItems : [];
+                            if (nestedItems.length === 1) {
+                                const wrapped = (layoutState.sourceSlots || []).find(s => s.slotScene === nestedItems[0].sourceName);
+                                if (wrapped) wrappedSlotId = wrapped.id;
+                            }
+                        } catch { /* ignore unreadable nested scene */ }
+                    }
                     let borderPad = 0;
                     let borderReach = 0;
                     let borderOuterRect = null;
@@ -232,7 +245,9 @@ module.exports = function createObsLayoutRoutes({
                         sceneItemId,
                         sceneItemIndex: it.sceneItemIndex,
                         sourceName,
-                        inputKind: it.inputKind || (it.isGroup ? 'group' : sceneNames.has(sourceName) ? 'scene' : ''),
+                        inputKind,
+                        slotId: slotByScene ? slotByScene.id : null,
+                        wrappedSlotId,
                         isGroup: Boolean(it.isGroup),
                         visible: it.sceneItemEnabled !== false,
                         locked: Boolean(it.sceneItemLocked),
@@ -598,10 +613,13 @@ module.exports = function createObsLayoutRoutes({
                     ? (obsLayoutService.getState().layouts || []).find(l => l.id === prevLayoutId && l.sceneName === layout.sceneName)
                     : null;
                 const reverseReturn = url.searchParams.get('reverseReturn') !== '0' && body.reverseReturn !== false;
-                for (const selection of layout.slotSelections || []) {
-                    const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId && candidate.sceneName === layout.sceneName);
-                    if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
-                    await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName);
+                if ((layout.slotSelections || []).length) {
+                    for (const selection of layout.slotSelections) {
+                        const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId);
+                        if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
+                        await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName, { skipConflict: true, skipAudio: true });
+                    }
+                    await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
                 }
 
                 const animEntries = [];

@@ -1211,3 +1211,185 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(visibilityCommands.length, 2);
     assert.deepEqual(errors, []);
 });
+
+test('source pools and global slots resolve swap/exclusive/allow conflicts and linked audio plans', () => {
+    const {
+        normalizeSourcePool,
+        normalizeSourceSlot,
+        resolveSlotSelectionPlan,
+        computeAudioMutePlan
+    } = require('../server/services/obs-source-slots');
+
+    const pool = normalizeSourcePool({
+        id: 'pool-cams',
+        name: 'Cameras',
+        conflictMode: 'swap',
+        sources: [
+            { sourceName: 'Facecam', audioSources: ['Facecam Mic'], audioMode: 'follow' },
+            { sourceName: 'Overhead', audioSources: ['Overhead Mic'], audioMode: 'follow' },
+            { sourceName: 'Wide', audioSources: ['Desk Mic'], audioMode: 'always-on' }
+        ]
+    });
+
+    const mainSlot = normalizeSourceSlot({
+        id: 'slot-main', name: 'Main Cam', slotScene: 'Slot: Main Cam',
+        poolId: pool.id, selectedSource: 'Facecam', sources: pool.sources
+    });
+    const pipSlot = normalizeSourceSlot({
+        id: 'slot-pip', name: 'PiP Cam', slotScene: 'Slot: PiP Cam',
+        poolId: pool.id, selectedSource: 'Overhead', sources: pool.sources
+    });
+
+    // Swap mode: assigning Overhead to Main moves Main's Facecam to PiP
+    const swapPlan = resolveSlotSelectionPlan([mainSlot, pipSlot], 'slot-main', 'Overhead', { pools: [pool] });
+    assert.deepEqual(swapPlan, [
+        { slotId: 'slot-main', sourceName: 'Overhead' },
+        { slotId: 'slot-pip', sourceName: 'Facecam' }
+    ]);
+
+    // Exclusive mode: assigning Overhead to Main clears PiP
+    const exclusivePool = { ...pool, conflictMode: 'exclusive' };
+    const exclusivePlan = resolveSlotSelectionPlan([mainSlot, pipSlot], 'slot-main', 'Overhead', { pools: [exclusivePool] });
+    assert.deepEqual(exclusivePlan, [
+        { slotId: 'slot-main', sourceName: 'Overhead' },
+        { slotId: 'slot-pip', sourceName: '' }
+    ]);
+
+    // Allow duplicate mode: only updates target slot
+    const allowPool = { ...pool, conflictMode: 'allow' };
+    const allowPlan = resolveSlotSelectionPlan([mainSlot, pipSlot], 'slot-main', 'Overhead', { pools: [allowPool] });
+    assert.deepEqual(allowPlan, [{ slotId: 'slot-main', sourceName: 'Overhead' }]);
+
+    // Audio plan: active follow audio unmuted, inactive follow audio muted, always-on untouched
+    const clearedPip = { ...pipSlot, selectedSource: '' };
+    const mainWide = { ...mainSlot, selectedSource: 'Wide' };
+    const audioPlan = computeAudioMutePlan([mainWide, clearedPip]);
+    assert.deepEqual(
+        audioPlan.sort((a, b) => a.inputName.localeCompare(b.inputName)),
+        [
+            { inputName: 'Facecam Mic', muted: true },
+            { inputName: 'Overhead Mic', muted: true }
+        ]
+    );
+    const activeBoth = computeAudioMutePlan([mainSlot, pipSlot]);
+    assert.deepEqual(
+        activeBoth.sort((a, b) => a.inputName.localeCompare(b.inputName)),
+        [
+            { inputName: 'Facecam Mic', muted: false },
+            { inputName: 'Overhead Mic', muted: false }
+        ]
+    );
+});
+
+test('source slot provisioning creates OBS nested scenes, places scene-local border frames, and runs swap + audio on select', async () => {
+    const http = require('http');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-slot-provision-'));
+    const obsLayoutService = createObsLayoutService({ dataDir: dir });
+    const scenes = new Map([['Gameplay', []], ['Fullscreen', []]]);
+    const mutes = new Map();
+    const filters = new Map();
+    let nextItemId = 100;
+
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [...scenes.keys()].map(sceneName => ({ sceneName })) };
+            if (type === 'GetInputList') return { inputs: [{ inputName: 'Cam A', inputKind: 'av_capture_input_v2' }, { inputName: 'Cam B', inputKind: 'av_capture_input_v2' }, { inputName: 'Mic A', inputKind: 'coreaudio_input_capture' }, { inputName: 'Mic B', inputKind: 'coreaudio_input_capture' }] };
+            if (type === 'CreateScene') {
+                if (!scenes.has(params.sceneName)) scenes.set(params.sceneName, []);
+                return {};
+            }
+            if (type === 'GetSceneItemList') return { sceneItems: scenes.get(params.sceneName) || [] };
+            if (type === 'CreateSceneItem') {
+                const list = scenes.get(params.sceneName) || [];
+                const item = { sceneItemId: nextItemId++, sourceName: params.sourceName, sceneItemEnabled: params.sceneItemEnabled !== false };
+                list.push(item);
+                scenes.set(params.sceneName, list);
+                return { sceneItemId: item.sceneItemId };
+            }
+            if (type === 'SetSceneItemTransform') return {};
+            if (type === 'SetSceneItemEnabled') {
+                const list = scenes.get(params.sceneName) || [];
+                const target = list.find(i => i.sceneItemId === params.sceneItemId);
+                if (target) target.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            if (type === 'SetInputMute') {
+                mutes.set(params.inputName, Boolean(params.inputMuted));
+                return {};
+            }
+            if (type === 'GetSourceFilterList') return { filters: filters.get(params.sourceName) || [] };
+            if (type === 'CreateSourceFilter') {
+                const list = filters.get(params.sourceName) || [];
+                list.push({ filterName: params.filterName, filterKind: params.filterKind, filterEnabled: true });
+                filters.set(params.sourceName, list);
+                return {};
+            }
+            return {};
+        }
+    };
+    const assignments = new Map();
+    const obsBordersService = { setAssignment: (src, sc, prof) => assignments.set(src, prof) };
+    const handler = createObsLayoutRoutes({ obsLayoutService, obsService, obsBordersService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 1. Create a pool with linked audio + swap rule
+        const poolRes = await fetch(`${base}/api/obs-layout/source-pools`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'pool-cams', name: 'Cameras', conflictMode: 'swap',
+                sources: [
+                    { sourceName: 'Cam A', audioSources: ['Mic A'], audioMode: 'follow' },
+                    { sourceName: 'Cam B', audioSources: ['Mic B'], audioMode: 'follow' }
+                ]
+            })
+        }).then(r => r.json());
+        assert.equal(poolRes.ok, true);
+
+        // 2. Provision two global slots from the pool, placing Slot 1 bare in Fullscreen
+        const s1 = await fetch(`${base}/api/obs-layout/source-slots/provision`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-1', name: 'Main Cam', poolId: 'pool-cams', selectedSource: 'Cam A', placeInScene: 'Fullscreen', placementMode: 'bare' })
+        }).then(r => r.json());
+        assert.equal(s1.ok, true);
+        assert.equal(s1.obsProvision.created, true);
+        assert.equal(scenes.has('Slot: Main Cam'), true);
+        assert.equal(scenes.get('Fullscreen').some(i => i.sourceName === 'Slot: Main Cam'), true);
+
+        const s2 = await fetch(`${base}/api/obs-layout/source-slots/provision`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-2', name: 'PiP Cam', poolId: 'pool-cams', selectedSource: 'Cam B' })
+        }).then(r => r.json());
+        assert.equal(s2.ok, true);
+
+        // 3. Place Slot 1 in Gameplay with a scene-local bordered frame (leaves Fullscreen bare!)
+        const placed = await fetch(`${base}/api/obs-layout/source-slots/place`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotId: 'slot-1', sceneName: 'Gameplay', mode: 'bordered', borderProfileId: 'neon' })
+        }).then(r => r.json());
+        assert.equal(placed.ok, true);
+        assert.equal(placed.placement.placedSourceName, 'Frame: Main Cam (Gameplay)');
+        assert.equal(placed.placement.borderApplied, true);
+        assert.equal(assignments.get('Frame: Main Cam (Gameplay)'), 'neon');
+        assert.equal(assignments.has('Slot: Main Cam'), false, 'global slot itself remains borderless for Fullscreen');
+
+        // 4. Selecting Cam B on Slot 1 swaps Cam A onto Slot 2 and keeps both linked mics unmuted
+        const swapped = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-1', sourceName: 'Cam B' })
+        }).then(r => r.json());
+        assert.equal(swapped.ok, true);
+        assert.equal(swapped.sourceSlot.selectedSource, 'Cam B');
+        assert.equal(swapped.state.sourceSlots.find(s => s.id === 'slot-2').selectedSource, 'Cam A');
+        assert.equal(mutes.get('Mic A'), false);
+        assert.equal(mutes.get('Mic B'), false);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

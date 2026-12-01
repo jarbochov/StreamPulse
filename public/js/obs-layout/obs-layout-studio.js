@@ -7,6 +7,7 @@ import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdge
 import { createCanvasDistances } from './obs-layout-distances.js';
 import { snapCanvasRect } from './obs-layout-pixels.js';
 import { createSourceSlotsStudio } from './obs-layout-slots.js';
+import { createSourceSlotsManager } from './obs-layout-slots-manager.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -66,6 +67,7 @@ const pendingErrors = new Map();
 let motionPathDirty = false;
 let transformClipboard = null; // sceneItemId -> { left, top, width, height, opacity }
 let sourceSlotsStudio = null;
+let sourceSlotsManager = null;
 let sourceStatesStudio = null;
 let sourceStatePreview = null;
 
@@ -1537,6 +1539,8 @@ async function loadAll() {
         studioState = await api('/api/obs-layout');
         sourceStatesStudio?.setActive(studioState.enabled === true && !document.querySelector('[data-ol-pane="stage"]').hidden);
         sourceStatesStudio?.setStates(studioState.sourceStates || []);
+        sourceSlotsManager?.render();
+        if (studioState.enabled && studioState.obsConnected) void sourceSlotsManager?.refreshCatalog();
         $('ol-disabled-banner').hidden = studioState.enabled === true;
         $('ol-disconnected-banner').hidden = !studioState.enabled || studioState.obsConnected === true;
         if ($('ol-lua-path') && studioState.luaScriptPath) {
@@ -1584,7 +1588,7 @@ function switchLeftTab(tab) {
 }
 
 function switchTopTab(tab) {
-    const valid = tab === 'setup' ? 'setup' : 'stage';
+    const valid = ['stage', 'slots', 'setup'].includes(tab) ? tab : 'stage';
     layoutEntrances.stopPreview();
     try { localStorage.setItem(TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-ol-tab]').forEach(btn => {
@@ -1597,6 +1601,7 @@ function switchTopTab(tab) {
     });
     if (valid === 'stage') layoutCanvas();
     else stopPreviewPlayback();
+    if (valid === 'slots') void sourceSlotsManager?.refreshCatalog();
     sourceStatesStudio?.setActive(valid === 'stage' && studioState?.enabled === true);
 }
 
@@ -2643,9 +2648,17 @@ function bindEvents() {
                 pathControlPoint: $('ol-path-type')?.value === 'custom' ? customControlPoint : null,
                 easing: $('ol-easing')?.value || 'ease-in-out',
                 items: layoutItems,
-                slotSelections: (studioState?.sourceSlots || [])
-                    .filter(slot => slot.sceneName === currentScene)
-                    .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource }))
+                slotSelections: (() => {
+                    const placedSlotIds = new Set();
+                    for (const it of items) {
+                        if (it.slotId) placedSlotIds.add(it.slotId);
+                        if (it.wrappedSlotId) placedSlotIds.add(it.wrappedSlotId);
+                    }
+                    return (studioState?.sourceSlots || [])
+                        .filter(slot => placedSlotIds.has(slot.id) || items.some(it => it.sourceName === slot.slotScene))
+                        .filter(slot => slot.selectedSource)
+                        .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource }));
+                })()
             })
         });
         studioState = { ...studioState, ...res.state };
@@ -2968,11 +2981,28 @@ sourceSlotsStudio = createSourceSlotsStudio({
     api,
     notice: showNotice,
     getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
-    getState: () => studioState || { sourceSlots: [] },
+    getState: () => studioState || { sourceSlots: [], sourcePools: [] },
     setState: next => {
         studioState = { ...studioState, ...next };
         renderLayoutsList();
         renderInspector();
+        sourceSlotsManager?.render();
+    },
+    refreshScene: () => loadScene(currentScene, { preserveHistory: true }),
+    getCanvasSize: () => ({ width: baseWidth, height: baseHeight }),
+    openSlotsManager: () => switchTopTab('slots')
+});
+sourceSlotsManager = createSourceSlotsManager({
+    api,
+    notice: showNotice,
+    getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
+    getState: () => studioState || { sourceSlots: [], sourcePools: [] },
+    setState: next => {
+        studioState = { ...studioState, ...next };
+        renderLayoutsList();
+        renderInspector();
+        sourceSlotsStudio?.render();
+        sourceSlotsManager?.render();
     },
     refreshScene: () => loadScene(currentScene, { preserveHistory: true }),
     getCanvasSize: () => ({ width: baseWidth, height: baseHeight })

@@ -1719,3 +1719,102 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     font-size: 11px;
     color: #fde68a;
 }
+
+/* Global Source Slots & Pools Manager */
+.ol-slots-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+    align-items: start;
+}
+
+@media (max-width: 980px) {
+    .ol-slots-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.ol-mgr-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ol-mgr-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+
+.ol-mgr-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ol-mgr-card-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.ol-mgr-card-title strong {
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-mgr-card-title span {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ol-slot-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.ol-mgr-place-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+}
+
+@media (max-width: 640px) {
+    .ol-mgr-place-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.ol-mgr-source-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+}
+
+.ol-mgr-source-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.ol-mgr-audio-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 100px;
+    gap: 6px;
+}
+
