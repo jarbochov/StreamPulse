@@ -1682,13 +1682,13 @@
                     method: 'POST', path: '/api/obs-layout/source-slots/provision',
                     desc: 'Create a global Source Slot nested scene in OBS and optionally place it',
                     body: '{ "name":"Main Camera", "poolId":"pool-cams", "placeInScene":"Gameplay", "placementMode":"bordered", "borderProfileId":"neon" }',
-                    details: 'Creates the nested slot scene in OBS if missing, adds configured inputs via CreateSceneItem, applies normalized framing, and optionally places the slot bare or wrapped in a scene-local border frame.'
+                    details: 'Creates the nested slot scene in OBS if missing, adds configured inputs via CreateSceneItem, applies normalized framing, and optionally places the slot bare or inside a reusable slot/border-profile frame.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/source-slots/place',
-                    desc: 'Place an existing global slot into a host scene (bare or scene-local bordered frame)',
+                    desc: 'Place an existing global slot into a host scene (bare or reusable bordered frame)',
                     body: '{ "slotId":"slot-main", "sceneName":"Gameplay", "mode":"bordered", "borderProfileId":"neon" }',
-                    details: 'Bare mode places the global slot directly (ideal for borderless fullscreen). Bordered mode creates a scene-local wrapper nested scene containing the slot and attaches the chosen border profile only to that wrapper.'
+                    details: 'POST JSON: slotId (or id) identifies the slot, sceneName is the destination OBS scene, mode is bare (default) or bordered, and borderProfileId is the border profile ID (default none). Bare mode places the global slot directly. Bordered mode reuses one helper frame per slot and border profile across destination scenes, creating one if needed. Different slots or profiles remain separate. Each host placement keeps its own transform and visibility; changing a frame border affects every scene using that frame. Existing scene-local frames are not migrated or deleted. Optional frameSceneName explicitly selects a custom wrapper instead of automatic sharing. Returns {ok:true,placement:{hostScene,placedSourceName,sceneItemId,alreadyPlaced,wrapperCreated,borderApplied}}. Example: POST the same body with sceneName Talk Show to reuse the Gameplay frame; repeat on the same host without duplicating or resetting its placement.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/source-slots/sync-obs',

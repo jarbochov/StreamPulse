@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const { readRequestBody, sendJson, sendError } = require('./helpers');
 const {
     normalizeSourceSlot,
@@ -176,6 +177,28 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         };
     }
 
+    async function resolveSharedFrame(slot, profileId, scenes) {
+        const assignments = obsBordersService?.getState?.().assignments || {};
+        for (const name of scenes) {
+            if (!/^Frame: .* \(sp-[a-f0-9]{12}(?:-\d+)?\)$/.test(name)) continue;
+            const assignment = assignments[name];
+            if ((assignment?.defaultProfileId || 'none') !== profileId
+                || Object.keys(assignment?.sceneOverrides || {}).length) continue;
+            const items = (await obsService.callRequest('GetSceneItemList', { sceneName: name }))?.sceneItems || [];
+            if (items.length === 1 && items[0].sourceName === slot.slotScene) return name;
+        }
+        const key = createHash('sha256').update(JSON.stringify([slot.id, profileId])).digest('hex').slice(0, 12);
+        const label = `Frame: ${slot.name} [${profileId}]`;
+        let index = 1;
+        let name;
+        do {
+            const suffix = ` (sp-${key}${index === 1 ? '' : `-${index}`})`;
+            name = label.slice(0, 120 - suffix.length) + suffix;
+            index++;
+        } while (scenes.includes(name));
+        return name;
+    }
+
     async function placeSlotInScene({ slot, sceneName, mode = 'bare', frameSceneName = '', borderProfileId = '' }) {
         const hostScene = String(sceneName || '').trim();
         if (!hostScene) throw new Error('Select a host scene first');
@@ -188,7 +211,10 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         let borderApplied = false;
 
         if (mode === 'bordered') {
-            const wrapperName = String(frameSceneName || `Frame: ${slot.name} (${hostScene})`).trim().slice(0, 120);
+            const profileId = String(borderProfileId || 'none').trim() || 'none';
+            const wrapperName = frameSceneName
+                ? String(frameSceneName).trim().slice(0, 120)
+                : await resolveSharedFrame(slot, profileId, scenes);
             if (!wrapperName || wrapperName === hostScene || wrapperName === slot.slotScene) {
                 throw new Error('Provide a unique frame scene name');
             }
@@ -209,11 +235,11 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     }).catch(() => {});
                 }
             }
-            if (borderProfileId && borderProfileId !== 'none' && obsBordersService) {
+            if (profileId !== 'none' && obsBordersService) {
                 obsBordersService.setSourceAssignment({
                     sourceName: wrapperName,
                     sceneName: '',
-                    profileId: borderProfileId
+                    profileId
                 });
                 const fl = await obsService.callRequest('GetSourceFilterList', { sourceName: wrapperName }).catch(() => ({ filters: [] }));
                 const hasBorder = (fl?.filters || []).some(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');

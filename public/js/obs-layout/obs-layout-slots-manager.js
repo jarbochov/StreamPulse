@@ -1204,7 +1204,7 @@ export function createSourceSlotsManager(hooks) {
                 if (sceneName === hooks.getContext().sceneName) await hooks.refreshScene();
                 hooks.notice(res.placement.alreadyPlaced
                     ? `"${res.placement.placedSourceName}" is already in "${sceneName}".`
-                    : `Placed "${res.placement.placedSourceName}" into "${sceneName}"${res.placement.borderApplied ? ' with scene-local border' : ''}.`);
+                    : `Placed "${res.placement.placedSourceName}" into "${sceneName}"${res.placement.borderApplied ? ' with a reusable border frame' : ''}.`);
             } catch (err) {
                 hooks.notice(`Place Slot: ${err.message}`);
             } finally {

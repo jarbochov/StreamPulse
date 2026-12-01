@@ -1281,11 +1281,11 @@ test('source pools and global slots resolve swap/exclusive/allow conflicts and l
     );
 });
 
-test('source slot provisioning creates OBS nested scenes, places scene-local border frames, and runs swap + audio on select', async () => {
+test('source slot provisioning reuses slot/profile frames across scenes and runs swap + audio on select', async () => {
     const http = require('http');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-slot-provision-'));
     const obsLayoutService = createObsLayoutService({ dataDir: dir });
-    const scenes = new Map([['Gameplay', []], ['Fullscreen', []]]);
+    const scenes = new Map([['Gameplay', []], ['Fullscreen', []], ['Talk Show', []]]);
     const mutes = new Map();
     const filters = new Map();
     let nextItemId = 100;
@@ -1334,7 +1334,10 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         }
     };
     const assignments = new Map();
-    const obsBordersService = { setSourceAssignment: ({ sourceName, profileId }) => assignments.set(sourceName, profileId) };
+    const obsBordersService = {
+        getState: () => ({ assignments: Object.fromEntries([...assignments].map(([name, id]) => [name, { defaultProfileId: id }])) }),
+        setSourceAssignment: ({ sourceName, profileId }) => assignments.set(sourceName, profileId)
+    };
     const handler = createObsLayoutRoutes({ obsLayoutService, obsService, obsBordersService, isObsLayoutEnabled: () => true });
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
@@ -1375,21 +1378,64 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         }).then(r => r.json());
         assert.equal(s2.ok, true);
 
-        // 3. Place Slot 1 in Gameplay with a scene-local bordered frame (leaves Fullscreen bare!)
+        const legacyFrame = 'Frame: Main Cam (Gameplay)';
+        const legacyItems = [{ sceneItemId: 99, sourceName: 'Slot: Main Cam', sceneItemEnabled: true }];
+        scenes.set(legacyFrame, structuredClone(legacyItems));
+        assignments.set(legacyFrame, 'neon');
+
+        // 3. Reuse one slot/profile frame across scenes without changing existing placements.
         const placed = await fetch(`${base}/api/obs-layout/source-slots/place`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ slotId: 'slot-1', sceneName: 'Gameplay', mode: 'bordered', borderProfileId: 'neon' })
         }).then(r => r.json());
         assert.equal(placed.ok, true);
-        assert.equal(placed.placement.placedSourceName, 'Frame: Main Cam (Gameplay)');
+        const sharedFrame = placed.placement.placedSourceName;
+        assert.match(sharedFrame, /^Frame: Main Cam \[neon\] \(sp-[a-f0-9]{12}\)$/);
         assert.equal(placed.placement.borderApplied, true);
-        assert.equal(assignments.get('Frame: Main Cam (Gameplay)'), 'neon');
+        assert.equal(assignments.get(sharedFrame), 'neon');
         assert.equal(assignments.has('Slot: Main Cam'), false, 'global slot itself remains borderless for Fullscreen');
-        const hostPlacement = scenes.get('Gameplay')?.find(item => item.sourceName === 'Frame: Main Cam (Gameplay)');
+        const hostPlacement = scenes.get('Gameplay')?.find(item => item.sourceName === sharedFrame);
         assert.ok(hostPlacement, 'placed frame should exist in Gameplay');
         assert.equal(hostPlacement.sceneItemTransform.boundsType, 'OBS_BOUNDS_SCALE_INNER');
         assert.equal(hostPlacement.sceneItemTransform.boundsWidth, 1920);
         assert.equal(hostPlacement.sceneItemTransform.boundsHeight, 1080);
+        assert.deepEqual(scenes.get(legacyFrame), legacyItems, 'legacy scene-local wrappers are not modified');
+
+        hostPlacement.sceneItemTransform.positionX = 400;
+        hostPlacement.sceneItemTransform.boundsWidth = 640;
+        hostPlacement.sceneItemEnabled = false;
+        const place = async (sceneName, borderProfileId, slotId = 'slot-1') => fetch(`${base}/api/obs-layout/source-slots/place`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotId, sceneName, mode: 'bordered', borderProfileId })
+        }).then(r => r.json());
+        const reused = await place('Talk Show', 'neon');
+        assert.equal(reused.ok, true);
+        assert.equal(reused.placement.placedSourceName, sharedFrame);
+        assert.equal(reused.placement.wrapperCreated, false);
+        assert.equal(scenes.get(sharedFrame).length, 1, 'shared frame contains the slot only once');
+        assert.equal(scenes.get('Talk Show').find(i => i.sourceName === sharedFrame).sceneItemTransform.boundsWidth, 1920);
+        const repeated = await place('Gameplay', 'neon');
+        assert.equal(repeated.placement.alreadyPlaced, true);
+        assert.equal(scenes.get('Gameplay').filter(i => i.sourceName === sharedFrame).length, 1);
+        assert.equal(hostPlacement.sceneItemTransform.positionX, 400, 'reusing a frame preserves host position');
+        assert.equal(hostPlacement.sceneItemTransform.boundsWidth, 640, 'reusing a frame preserves host size');
+        assert.equal(hostPlacement.sceneItemEnabled, false, 'reusing a frame preserves host visibility');
+        const differentBorder = await place('Talk Show', 'minimal');
+        assert.equal(differentBorder.ok, true);
+        assert.notEqual(differentBorder.placement.placedSourceName, sharedFrame);
+        const differentSlot = await place('Gameplay', 'neon', 'slot-2');
+        assert.equal(differentSlot.ok, true);
+        assert.notEqual(differentSlot.placement.placedSourceName, sharedFrame, 'different slots never share a frame');
+        assert.equal(assignments.get(sharedFrame), 'neon');
+        const sceneCount = scenes.size;
+        // An inspector border change must not let a later placement overwrite that shared frame.
+        assignments.set(sharedFrame, 'minimal');
+        const afterBorderEdit = await place('Gameplay', 'neon');
+        assert.equal(afterBorderEdit.ok, true);
+        assert.notEqual(afterBorderEdit.placement.placedSourceName, sharedFrame);
+        assert.equal(assignments.get(sharedFrame), 'minimal');
+        assert.equal(scenes.size, sceneCount + 1);
+        assert.equal((await place('Talk Show', 'neon')).placement.placedSourceName, afterBorderEdit.placement.placedSourceName);
 
         // 4. Selecting Cam B on Slot 1 swaps Cam A onto Slot 2 and keeps both linked mics unmuted
         const swapped = await fetch(`${base}/api/obs-layout/source-slots/select`, {

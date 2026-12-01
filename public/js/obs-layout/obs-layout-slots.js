@@ -52,7 +52,7 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-title').textContent = slot?.name || item?.sourceName || 'Replaceable Source Slot';
         $('ol-slot-summary').textContent = slot
             ? (isWrappedFrame
-                ? `Scene-local border frame "${borderTargetName}" wrapping global slot "${slot.slotScene}"`
+                ? `Reusable border frame "${borderTargetName}" wrapping global slot "${slot.slotScene}"`
                 : `Global slot "${slot.slotScene}" · shared across scenes`)
             : item?.inputKind === 'scene'
                 ? 'This nested scene can become a reusable global slot.'
@@ -80,14 +80,14 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-border-status').classList.toggle('is-warning', !item.hasBorderFilter && isWrappedFrame);
         $('ol-slot-border-status').querySelector('span:last-child').textContent = isWrappedFrame
             ? (item.hasBorderFilter
-                ? `Scene-local border is attached to "${borderTargetName}". Fullscreen/bare placements of "${slot.slotScene}" stay borderless.`
-                : `This scene-local frame "${borderTargetName}" has no border attached yet. Pick a profile below to style only this scene.`)
+                ? `Border is attached to "${borderTargetName}". Changes affect every placement of this frame; bare placements of "${slot.slotScene}" stay borderless.`
+                : `Frame "${borderTargetName}" has no border attached yet. Changes below affect every scene using this frame.`)
             : (item.hasBorderFilter
                 ? `Border is attached directly to global slot "${slot.slotScene}" (visible on every scene using it).`
-                : `Bare placement (no border). Ideal for fullscreen scenes — or wrap it below for a border on this scene only.`);
+                : `Bare placement (no border). Ideal for fullscreen scenes — or add a reusable bordered frame below.`);
 
-        if ($('ol-slot-border-heading')) $('ol-slot-border-heading').textContent = isWrappedFrame ? 'Scene-local frame border' : 'Global slot border';
-        if ($('ol-slot-border-scope-pill')) $('ol-slot-border-scope-pill').textContent = isWrappedFrame ? 'This scene only' : 'All scenes';
+        if ($('ol-slot-border-heading')) $('ol-slot-border-heading').textContent = isWrappedFrame ? 'Reusable frame border' : 'Global slot border';
+        if ($('ol-slot-border-scope-pill')) $('ol-slot-border-scope-pill').textContent = isWrappedFrame ? 'All frame placements' : 'All scenes';
         if ($('ol-slot-wrap-box')) $('ol-slot-wrap-box').hidden = isWrappedFrame;
 
         $('ol-slot-selected').innerHTML = '<option value="">(None / Hidden)</option>'
@@ -240,8 +240,8 @@ export function createSourceSlotsStudio(hooks) {
             });
             await refreshBorders();
             await hooks.refreshScene();
-            hooks.notice(`Added scene-local border frame "${res.placement.placedSourceName}" to "${sceneName}". You can hide or remove the bare "${slot.slotScene}" layer on this scene.`);
-        } catch (error) { hooks.notice(`Scene-local border frame: ${error.message}`); }
+            hooks.notice(`Placed reusable border frame "${res.placement.placedSourceName}" in "${sceneName}". You can hide or remove the bare "${slot.slotScene}" layer on this scene.`);
+        } catch (error) { hooks.notice(`Reusable border frame: ${error.message}`); }
         finally { busy = false; render(); }
     });
     listen($('ol-slot-border-apply'), 'click', async () => {
