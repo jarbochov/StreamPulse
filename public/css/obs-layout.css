@@ -1617,13 +1617,30 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-inspector-sticky .ol-inspector-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .ol-inspector-sticky .ol-inspector-tabs button {
     font-size: 11px;
     padding: 5px 4px;
 }
+
+.ol-slot-banner,
+.ol-slot-empty,
+.ol-slot-safety { display: flex; flex-direction: column; gap: 6px; }
+.ol-slot-banner { padding: 9px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 7%, var(--bg-inset)); }
+.ol-slot-banner strong { font-size: 13px; }
+.ol-slot-banner span { color: var(--text-muted); font-size: 10px; line-height: 1.4; }
+.ol-slot-safety { flex-direction: row; align-items: flex-start; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
+.ol-slot-safety.is-warning { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.08); color: #fbbf24; }
+.ol-slot-sources { display: flex; flex-direction: column; gap: 6px; }
+.ol-slot-source { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-inset); }
+.ol-slot-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; }
+.ol-slot-source .input { width: 100%; min-width: 0; padding: 4px 5px; font-size: 10px; }
+.ol-slot-source details { grid-column: 1 / -1; color: var(--text-muted); font-size: 10px; }
+.ol-slot-source details[open] { padding-top: 3px; }
+.ol-slot-source .ol-grid2 { margin-top: 6px; }
+.ol-slot-source .ol-field label { font-size: 9px; }
 
 /* UX/UI Polish Sweep: Calm Sub-Card Sections, Active Layout Indicator & Shortcuts Card */
 .ol-card-section {

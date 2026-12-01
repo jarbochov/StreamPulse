@@ -1647,6 +1647,30 @@
                     details: 'GET returns {states}; POST returns {ok:true,sourceState,state}. Optional id updates an existing definition. Identity is sceneName/containerName/sceneItemId, with sourceName checked to avoid accidental reassignment. containerName defaults to sceneName; groups use group-local coordinates. Masks leave unchecked groups untouched: transform controls position, signed scale, rotation, alignment, bounds type/alignment/size and cropToBounds; crop controls four native crop edges; visible controls enabled state. Read-only width/height/sourceWidth/sourceHeight are never replayed. Up to 500 states, names 80 characters, IDs 60 characters; duration 0–3000ms, transitionType move|fade|cut. Move uses easing ease-in-out|ease-out|ease-in|linear|overshoot, paths direct|arc-up|arc-down|s-curve|elbow-hv|elbow-vh|custom, pathCurve -1..1 and up to six {x,y} waypoints in OBS-anchor coordinates. Fade is item-local fade out → hidden pose swap → fade in (one-way when showing/hiding), requires the current Lua helper, and never uses a shared source opacity filter. Saving and local previews remain available without that helper. Disabled module: 403.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots',
+                    desc: 'List or save replaceable nested-scene input slots',
+                    body: '{ "name":"Camera Slot", "sceneName":"Main", "slotScene":"Camera Holder", "sceneItemId":11, "width":1920, "height":1080, "selectedSource":"Facecam", "sources":[{"sourceName":"Facecam","fit":"fill"},{"sourceName":"4K Camera","fit":"fill"}] }',
+                    details: 'A Source Slot keeps one stable outer scene item, border, motion path and Source State identity. Its allowed child sources are mutually exclusive inside the nested scene. Fill uses OBS_BOUNDS_SCALE_OUTER, Fit uses OBS_BOUNDS_SCALE_INNER, and Stretch uses OBS_BOUNDS_STRETCH. Each source can retain separate zoom, pan and native crop. Selecting and switching never changes the outer wrapper transform. Limits: 100 slots, 40 allowed sources.'
+                },
+                {
+                    method: 'GET', path: '/api/obs-layout/source-slots/discover',
+                    desc: 'Discover child inputs in an existing nested-scene slot',
+                    params: [{ name:'scene', desc:'Host OBS scene', values:'string', default:'required' }, { name:'slotScene', desc:'Nested OBS scene source name', values:'string', default:'required' }, { name:'sceneItemId', desc:'Top-level slot scene item ID', values:'integer', default:'required' }],
+                    details: 'Verifies the exact top-level nested scene and returns {sceneName,slotScene,sceneItemId,sources:[{sourceName,sceneItemId,visible}]}. Duplicate child source names must be resolved before saving a slot.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots/select',
+                    desc: 'Switch the active input inside a saved Source Slot',
+                    companion: true,
+                    body: '{ "id":"slot-camera", "sourceName":"4K Camera" }',
+                    details: 'Applies the selected source fit settings inside the nested scene, enables it, and disables other allowed sources. Returns {ok:true,sourceSlot}. Outer geometry, border assignment, motion and Source State target remain unchanged. Missing slot, invalid choice, missing/renamed inputs or ambiguous duplicate child names fail without changing the saved selection.'
+                },
+                {
+                    method: 'DELETE', path: '/api/obs-layout/source-slots/:id',
+                    desc: 'Remove a Source Slot definition without deleting OBS sources',
+                    details: 'Returns {ok:true,state}. The nested scene, child inputs and border filters remain in OBS. Saved layout slotSelections referencing this ID fail clearly on apply.'
+                },
+                {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',
                     desc: 'Edit, rename, repair or delete a source state without changing OBS',
                     body: '{ "name":"Large", "sceneName":"Main", "containerName":"Main", "sceneItemId":12, "sourceName":"Webcam" }',

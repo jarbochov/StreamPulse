@@ -6,6 +6,7 @@ import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 import { createCanvasDistances } from './obs-layout-distances.js';
 import { snapCanvasRect } from './obs-layout-pixels.js';
+import { createSourceSlotsStudio } from './obs-layout-slots.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -64,6 +65,7 @@ let pendingItemIds = new Set();
 const pendingErrors = new Map();
 let motionPathDirty = false;
 let transformClipboard = null; // sceneItemId -> { left, top, width, height, opacity }
+let sourceSlotsStudio = null;
 let sourceStatesStudio = null;
 let sourceStatePreview = null;
 
@@ -1048,6 +1050,7 @@ function renderLayers() {
 
 function renderInspector() {
     sourceStatesStudio?.updateContext();
+    sourceSlotsStudio?.render();
     const item = getSelectedItem();
     $('ol-sel-title').textContent = item ? item.sourceName : 'No Source Selected';
     $('ol-sel-kind').textContent = item ? (item.inputKind || (item.isGroup ? 'Group' : 'Source')) : '—';
@@ -1598,7 +1601,7 @@ function switchTopTab(tab) {
 }
 
 function switchInspectorTab(tab) {
-    const valid = ['transform', 'aspect', 'motion', 'scene'].includes(tab) ? tab : 'transform';
+    const valid = ['transform', 'aspect', 'motion', 'slot', 'scene'].includes(tab) ? tab : 'transform';
     layoutEntrances.stopPreview();
     try { localStorage.setItem(INSP_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-insp-tab]').forEach(btn => {
@@ -2638,7 +2641,10 @@ function bindEvents() {
                 pathCurve: (Number($('ol-path-curve')?.value) || 28) / 100,
                 pathControlPoint: $('ol-path-type')?.value === 'custom' ? customControlPoint : null,
                 easing: $('ol-easing')?.value || 'ease-in-out',
-                items: layoutItems
+                items: layoutItems,
+                slotSelections: (studioState?.sourceSlots || [])
+                    .filter(slot => slot.sceneName === currentScene)
+                    .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource }))
             })
         });
         studioState = { ...studioState, ...res.state };
@@ -2956,6 +2962,18 @@ sourceStatesStudio = createSourceStatesStudio({
         }
         updatePreviewItem(getSelectedItem(), preview);
     }
+});
+sourceSlotsStudio = createSourceSlotsStudio({
+    api,
+    notice: showNotice,
+    getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
+    getState: () => studioState || { sourceSlots: [] },
+    setState: next => {
+        studioState = { ...studioState, ...next };
+        renderLayoutsList();
+        renderInspector();
+    },
+    getCanvasSize: () => ({ width: baseWidth, height: baseHeight })
 });
 bindEvents();
 switchTopTab((() => { try { return localStorage.getItem(TAB_STORAGE_KEY); } catch { return 'stage'; } })());

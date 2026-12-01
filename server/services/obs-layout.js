@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
+const { normalizeSourceSlot } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -390,6 +391,7 @@ function defaultState() {
         revision: 1,
         transitionRevision: 1,
         sources: {},
+        sourceSlots: [],
         sourceStates: [],
         layouts: [],
         itemTransitions: {}
@@ -474,6 +476,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             id: id || `layout-${idx + 1}`,
             name: String(src.name || `Layout ${idx + 1}`).trim().slice(0, 80) || `Layout ${idx + 1}`,
             sceneName: String(src.sceneName || '').trim().slice(0, 120),
+            slotSelections: Array.isArray(src.slotSelections) ? src.slotSelections.slice(0, 100)
+                .filter(selection => selection && String(selection.slotId || '').trim() && String(selection.sourceName || '').trim())
+                .map(selection => ({ slotId: String(selection.slotId).trim().slice(0, 60), sourceName: String(selection.sourceName).trim().slice(0, 120) })) : [],
             durationMs: Math.max(0, Math.min(3000, Number(src.durationMs ?? 450) || 0)),
             transitionType: TRANSITION_TYPES.includes(src.transitionType) ? src.transitionType : 'move',
             pathType: PATH_TYPES.includes(src.pathType) ? src.pathType : 'direct',
@@ -498,6 +503,13 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             : [];
         const itemTransitions = {};
         const sourceStates = [];
+        const sourceSlots = [];
+        for (const rawSlot of (Array.isArray(raw.sourceSlots) ? raw.sourceSlots.slice(0, 100) : [])) {
+            try {
+                const normalized = normalizeSourceSlot(rawSlot);
+                if (!sourceSlots.some(slot => slot.id === normalized.id)) sourceSlots.push(normalized);
+            } catch { /* Keep valid slots when a restored entry is malformed. */ }
+        }
         for (const rawState of (Array.isArray(raw.sourceStates) ? raw.sourceStates.slice(0, 500) : [])) {
             try {
                 const normalized = normalizeSourceState(rawState, { tolerateInvalidTransitions: true });
@@ -515,6 +527,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             revision: Math.max(1, Number(raw.revision) || 1),
             transitionRevision: Math.max(1, Number(raw.transitionRevision) || 1),
             sources,
+            sourceSlots,
             sourceStates,
             layouts,
             itemTransitions
@@ -655,6 +668,35 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             state.sources[clean] = normalizeAspectConfig({ ...prev, ...patch });
             persist();
             return { sourceName: clean, aspect: copy(state.sources[clean]), state: getPublicState() };
+        },
+        saveSourceSlot(input, id = '') {
+            const previous = id ? state.sourceSlots.find(slot => slot.id === id) : null;
+            if (id && !previous) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            const next = normalizeSourceSlot({ ...previous, ...input, ...(id ? { id } : {}) });
+            if (!state.sourceSlots) state.sourceSlots = [];
+            const index = state.sourceSlots.findIndex(slot => slot.id === next.id);
+            if (index >= 0) state.sourceSlots[index] = next;
+            else {
+                if (state.sourceSlots.length >= 100) throw new Error('Source slot limit reached (100)');
+                state.sourceSlots.push(next);
+            }
+            persist();
+            return { sourceSlot: copy(next), state: getPublicState() };
+        },
+        setSourceSlotSelection(id, sourceName) {
+            const slot = state.sourceSlots.find(candidate => candidate.id === id);
+            if (!slot) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            if (!slot.sources.some(source => source.sourceName === sourceName)) throw new Error('Source is not configured for this slot');
+            slot.selectedSource = sourceName;
+            persist();
+            return { sourceSlot: copy(slot), state: getPublicState() };
+        },
+        deleteSourceSlot(id) {
+            const before = state.sourceSlots.length;
+            state.sourceSlots = state.sourceSlots.filter(slot => slot.id !== id);
+            if (state.sourceSlots.length === before) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            persist();
+            return getPublicState();
         },
         clearSourceAspect(sourceName) {
             const clean = String(sourceName || '').trim();

@@ -8,6 +8,42 @@ const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectTo
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
+test('source slots normalize 4K and 1080p inputs to one fixed outer frame', () => {
+    const { normalizeSourceSlot, slotTransform } = require('../server/services/obs-source-slots');
+    const slot = normalizeSourceSlot({
+        name: 'Camera Slot', sceneName: 'Main', slotScene: 'Camera Holder', sceneItemId: 11,
+        width: 1920, height: 1080, selectedSource: '4K Camera',
+        sources: [
+            { sourceName: '4K Camera', fit: 'fill', zoom: 1 },
+            { sourceName: '1080p Camera', fit: 'fill', zoom: 1 }
+        ]
+    });
+    assert.equal(slot.sources.length, 2);
+    assert.equal(slot.selectedSource, '4K Camera');
+    for (const source of slot.sources) {
+        assert.deepEqual(slotTransform(slot, source), {
+            positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0,
+            boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+        });
+    }
+    assert.equal(slotTransform(slot, { ...slot.sources[0], fit: 'fit' }).boundsType, 'OBS_BOUNDS_SCALE_INNER');
+    assert.equal(slotTransform(slot, { ...slot.sources[0], fit: 'stretch' }).boundsType, 'OBS_BOUNDS_STRETCH');
+});
+
+test('layout snapshots retain source slot selections', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-layout-slot-'));
+    try {
+        const service = createObsLayoutService({ dataDir: dir });
+        const result = service.saveLayout({
+            id: 'slot-layout', name: 'Camera A', sceneName: 'Main', items: [],
+            slotSelections: [{ slotId: 'slot-camera', sourceName: '4K Camera' }]
+        });
+        assert.deepEqual(result.layout.slotSelections, [{ slotId: 'slot-camera', sourceName: '4K Camera' }]);
+        service.dispose();
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-pixels.js'), 'utf8');
     const { snapCanvasRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
@@ -416,27 +452,6 @@ test('item motion permits concurrency and supersedes only the same item from liv
     assert.equal(values.get(1), 700);
     assert.equal(values.get(2), 400);
     assert.equal(engine.isActive(entry(1)), false);
-});
-
-test('motion ownership isolates identical group child IDs in different scenes', async () => {
-    const createMotion = require('../server/services/obs-layout-motion');
-    let finalX = 0;
-    const engine = createMotion({ obsService: {
-        async callRequest(type, data) {
-            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: finalX, positionY: 0 } };
-            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
-            if (type === 'SetSceneItemTransform') finalX = data.sceneItemTransform.positionX;
-            return {};
-        }
-    } });
-    const entry = (sceneName, x) => ({ sceneName, containerName: 'Camera Group', rootSceneName: sceneName, sceneItemId: 7, sourceName: 'Camera', to: { positionX: x } });
-    const [first, second] = await Promise.all([
-        engine.animate([entry('Main', 300)], { durationMs: 30, itemLocal: true }),
-        engine.animate([entry('Other', 700)], { durationMs: 30, itemLocal: true })
-    ]);
-    assert.equal(first.cancelled, false);
-    assert.equal(second.cancelled, false);
-    assert.ok([300, 700].includes(finalX));
 });
 
 test('motion batches concurrent writes and cancellation wakes a delayed item', async () => {

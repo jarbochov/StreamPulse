@@ -8,6 +8,7 @@ const {
 } = require('../../shared/obs-layout.cjs');
 const createLayoutMotion = require('../services/obs-layout-motion');
 const createSourceStateRoutes = require('./obs-layout-states');
+const createSourceSlotRoutes = require('./obs-layout-slots');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
 
@@ -24,6 +25,7 @@ module.exports = function createObsLayoutRoutes({
         obsService, itemFade: obsLayoutService.animateItemFade, beforeItemMotion: obsLayoutService.beforeItemMotion
     });
     const sourceStateRoutes = createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady });
+    const sourceSlotRoutes = createSourceSlotRoutes({ obsLayoutService, obsService, isObsReady });
     const lastAppliedLayoutByScene = new Map();
 
     function isObsReady() {
@@ -153,6 +155,7 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
             if (await sourceStateRoutes(req, res, url, pathname)) return true;
+            if (await sourceSlotRoutes(req, res, url, pathname)) return true;
 
             // GET /api/obs-layout/scenes — list live OBS scenes + canvas dimensions
             if (pathname === '/api/obs-layout/scenes' && req.method === 'GET') {
@@ -182,11 +185,13 @@ module.exports = function createObsLayoutRoutes({
                 }
                 const sceneName = String(url.searchParams.get('name') || '').trim();
                 if (!sceneName) throw new Error('Missing scene name');
-                const [itemRes, vs] = await Promise.all([
+                const [itemRes, vs, sceneRes] = await Promise.all([
                     obsService.callRequest('GetSceneItemList', { sceneName }),
-                    obsService.callRequest('GetVideoSettings').catch(() => ({}))
+                    obsService.callRequest('GetVideoSettings').catch(() => ({})),
+                    obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] }))
                 ]);
                 const rawItems = Array.isArray(itemRes?.sceneItems) ? itemRes.sceneItems : [];
+                const sceneNames = new Set((sceneRes?.scenes || []).map(scene => scene.sceneName).filter(Boolean));
                 const borderManifest = obsBordersService ? obsBordersService.syncResolvedManifest() : null;
                 const layoutState = obsLayoutService.getState();
 
@@ -227,7 +232,7 @@ module.exports = function createObsLayoutRoutes({
                         sceneItemId,
                         sceneItemIndex: it.sceneItemIndex,
                         sourceName,
-                        inputKind: it.inputKind || (it.isGroup ? 'group' : ''),
+                        inputKind: it.inputKind || (it.isGroup ? 'group' : sceneNames.has(sourceName) ? 'scene' : ''),
                         isGroup: Boolean(it.isGroup),
                         visible: it.sceneItemEnabled !== false,
                         locked: Boolean(it.sceneItemLocked),
@@ -593,6 +598,11 @@ module.exports = function createObsLayoutRoutes({
                     ? (obsLayoutService.getState().layouts || []).find(l => l.id === prevLayoutId && l.sceneName === layout.sceneName)
                     : null;
                 const reverseReturn = url.searchParams.get('reverseReturn') !== '0' && body.reverseReturn !== false;
+                for (const selection of layout.slotSelections || []) {
+                    const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId && candidate.sceneName === layout.sceneName);
+                    if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
+                    await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName);
+                }
 
                 const animEntries = [];
                 const tokens = [];
