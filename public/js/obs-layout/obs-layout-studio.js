@@ -5,7 +5,7 @@ import { createLiveTransformSync } from './obs-layout-live-sync.js';
 import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 import { createCanvasDistances } from './obs-layout-distances.js';
-import { snapCanvasRect } from './obs-layout-pixels.js';
+import { snapCanvasRect, resizeRectProportionally, snapProportionalRect } from './obs-layout-pixels.js';
 import { createSourceSlotsStudio } from './obs-layout-slots.js';
 import { createSourceSlotsManager } from './obs-layout-slots-manager.js';
 import { esc, showNotice, createLayoutModals } from './obs-layout-modals.js';
@@ -31,7 +31,10 @@ const SCENE_STORAGE_KEY = 'sp_obs_layout_scene';
 const CONFIRM_STORAGE_KEY = 'sp_obs_layout_confirm_apply';
 const LIVESYNC_STORAGE_KEY = 'sp_obs_layout_live_sync';
 const IGNORE_LOCKS_STORAGE_KEY = 'sp_obs_layout_ignore_locks';
+const LOCK_ASPECT_STORAGE_KEY = 'sp_obs_layout_lock_aspect';
 const MAX_HISTORY = 40;
+
+let lockAspectRatio = true;
 
 let studioState = null;
 let currentScene = '';
@@ -1792,19 +1795,32 @@ function bindEvents() {
             item.rect = snapCanvasRect(next);
             renderCanvas(snapped.guides);
         } else {
-            if (mode.includes('e')) next.width = Math.max(16, orig.width + dx);
-            if (mode.includes('s')) next.height = Math.max(16, orig.height + dy);
-            if (mode.includes('w')) {
-                next.width = Math.max(16, orig.width - dx);
-                next.left = orig.left + (orig.width - next.width);
+            const keepAspect = lockAspectRatio ? !e.shiftKey : Boolean(e.shiftKey);
+            if (keepAspect) {
+                next = resizeRectProportionally(orig, dx, dy, mode);
+                const snapped = computeResizeSnap(next, mode, item);
+                const hasV = snapped.guides.some(g => g.axis === 'v');
+                const hasH = snapped.guides.some(g => g.axis === 'h');
+                item.rect = snapProportionalRect(orig, snapped.rect, mode, { v: hasV, h: hasH });
+                const guides = hasV && hasH
+                    ? snapped.guides.filter(g => g.axis === 'v')
+                    : snapped.guides;
+                renderCanvas(guides);
+            } else {
+                if (mode.includes('e')) next.width = Math.max(16, orig.width + dx);
+                if (mode.includes('s')) next.height = Math.max(16, orig.height + dy);
+                if (mode.includes('w')) {
+                    next.width = Math.max(16, orig.width - dx);
+                    next.left = orig.left + (orig.width - next.width);
+                }
+                if (mode.includes('n')) {
+                    next.height = Math.max(16, orig.height - dy);
+                    next.top = orig.top + (orig.height - next.height);
+                }
+                const snapped = computeResizeSnap(next, mode, item);
+                item.rect = snapCanvasRect(snapped.rect, mode);
+                renderCanvas(snapped.guides);
             }
-            if (mode.includes('n')) {
-                next.height = Math.max(16, orig.height - dy);
-                next.top = orig.top + (orig.height - next.height);
-            }
-            const snapped = computeResizeSnap(next, mode, item);
-            item.rect = snapCanvasRect(snapped.rect, mode);
-            renderCanvas(snapped.guides);
         }
         renderInspector();
         scheduleLiveSync(item);
@@ -1821,7 +1837,24 @@ function bindEvents() {
         await pushTransformNow(item, {}, { refreshBackdrop: true });
     }
 
+    function renderAspectLockButton() {
+        const btn = $('ol-lock-aspect');
+        if (!btn) return;
+        btn.classList.toggle('is-locked', lockAspectRatio);
+        btn.setAttribute('aria-pressed', String(lockAspectRatio));
+        btn.title = lockAspectRatio
+            ? 'Aspect ratio locked — hold Shift while dragging a handle to temporarily free-resize'
+            : 'Aspect ratio unlocked — hold Shift while dragging a handle to scale proportionally';
+    }
 
+    $('ol-lock-aspect')?.addEventListener('click', () => {
+        lockAspectRatio = !lockAspectRatio;
+        try { localStorage.setItem(LOCK_ASPECT_STORAGE_KEY, lockAspectRatio ? '1' : '0'); } catch { /* ignore */ }
+        renderAspectLockButton();
+        showNotice(lockAspectRatio
+            ? 'Aspect lock enabled — resize handles keep proportions (hold Shift to free-resize).'
+            : 'Aspect lock disabled — resize handles stretch freely (hold Shift to lock proportions).');
+    });
 
     // Numeric inspector inputs
     ['ol-x', 'ol-y', 'ol-w', 'ol-h', 'ol-rot'].forEach(id => {
@@ -1833,8 +1866,20 @@ function bindEvents() {
             if (!Number.isFinite(value)) return;
             if (key !== 'rotation') value = Math.round(value);
             if (key === 'width' || key === 'height') value = Math.max(8, value);
+            const prevW = sel.rect.width;
+            const prevH = sel.rect.height;
             sel.rect[key] = value;
             $(id).value = String(value);
+            if (lockAspectRatio && prevW > 0 && prevH > 0) {
+                const ratio = prevW / prevH;
+                if (key === 'width') {
+                    sel.rect.height = Math.max(8, Math.round(value / ratio));
+                    $('ol-h').value = String(sel.rect.height);
+                } else if (key === 'height') {
+                    sel.rect.width = Math.max(8, Math.round(value * ratio));
+                    $('ol-w').value = String(sel.rect.width);
+                }
+            }
             if (key === 'rotation') sel.transform.rotation = value;
             renderCanvas();
             recordHistory(`Edit ${sel.sourceName}`);
@@ -2422,6 +2467,13 @@ function bindEvents() {
         if (savedLive !== null && $('ol-live-sync')) $('ol-live-sync').checked = savedLive === '1';
         const savedIgnoreLocks = localStorage.getItem(IGNORE_LOCKS_STORAGE_KEY);
         if (savedIgnoreLocks !== null && $('ol-ignore-locks')) $('ol-ignore-locks').checked = savedIgnoreLocks === '1';
+        const savedLockAspect = localStorage.getItem(LOCK_ASPECT_STORAGE_KEY);
+        lockAspectRatio = savedLockAspect === null ? true : savedLockAspect === '1';
+        const lockBtn = $('ol-lock-aspect');
+        if (lockBtn) {
+            lockBtn.classList.toggle('is-locked', lockAspectRatio);
+            lockBtn.setAttribute('aria-pressed', String(lockAspectRatio));
+        }
         $('ol-confirm-apply').disabled = Boolean($('ol-live-sync')?.checked);
         renderLiveSyncState();
     } catch { /* ignore */ }

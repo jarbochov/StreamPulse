@@ -65,7 +65,7 @@ test('source slot source selection survives a synchronous UI rerender', () => {
 
 test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-pixels.js'), 'utf8');
-    const { snapCanvasRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const { snapCanvasRect, resizeRectProportionally, snapProportionalRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
     const rect = { left: -12.6, top: 22.4, width: 311.75, height: 99.7, rotation: 30 };
     assert.deepEqual(snapCanvasRect(rect), { ...rect, left: -13, top: 22 });
     const resized = snapCanvasRect(rect, 'nw');
@@ -76,6 +76,24 @@ test('manual canvas edits snap pixels without changing unedited sizes or opposit
     assert.deepEqual(snapCanvasRect({ left: 20.4, top: -0.2, width: 2, height: 2 }, 'nw'),
         { left: 6, top: -14, width: 16, height: 16 }, 'minimum size retains the opposite edges, including off-canvas placement');
     assert.equal(rect.left, -12.6, 'saved or preview rectangles are not modified');
+
+    // Proportional resize locks aspect across corners and edges while pinning opposite edges
+    const orig16x9 = { left: 100, top: 200, width: 640, height: 360 };
+    const seRaw = resizeRectProportionally(orig16x9, 160, 20, 'se');
+    const seSnapped = snapProportionalRect(orig16x9, seRaw, 'se');
+    assert.deepEqual(seSnapped, { left: 100, top: 200, width: 800, height: 450 });
+    const nwRaw = resizeRectProportionally(orig16x9, -160, -20, 'nw');
+    const nwSnapped = snapProportionalRect(orig16x9, nwRaw, 'nw');
+    assert.equal(nwSnapped.left + nwSnapped.width, 740, 'nw proportional resize anchors right edge');
+    assert.equal(nwSnapped.top + nwSnapped.height, 560, 'nw proportional resize anchors bottom edge');
+    assert.equal(nwSnapped.width, 800);
+    assert.equal(nwSnapped.height, 450);
+    const eRaw = resizeRectProportionally(orig16x9, 160, 0, 'e');
+    const eSnapped = snapProportionalRect(orig16x9, eRaw, 'e');
+    assert.equal(eSnapped.left, 100, 'east proportional resize anchors left edge');
+    assert.equal(eSnapped.width, 800);
+    assert.equal(eSnapped.height, 450);
+    assert.equal(eSnapped.top, 155, 'east proportional resize stays vertically centered');
 });
 
 test('native zero bounds are not replayed in OBS write requests', () => {
@@ -1088,6 +1106,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     const synced = sources.find(item => item.sceneItemId === 11).sceneItemTransform;
     assert.equal(Number.isInteger(synced.positionX) && Number.isInteger(synced.positionY), true, 'manual dragging writes whole canvas pixels, not fractional preview pixels');
     const finalX = synced.positionX;
+    assert.equal(await page.$eval('#ol-lock-aspect', el => el.getAttribute('aria-pressed')), 'true', 'aspect lock defaults to ON');
+    const ratioBeforeResize = Number(await page.$eval('#ol-w', i => i.value)) / Number(await page.$eval('#ol-h', i => i.value));
     const resizeHandle = await (await page.$('.ol-item-box[data-id="11"] [data-h="e"]')).boundingBox();
     const resizeWrites = writes.length;
     await page.mouse.move(resizeHandle.x + resizeHandle.width / 2, resizeHandle.y + resizeHandle.height / 2);
@@ -1096,6 +1116,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.ok(writes.length > resizeWrites, 'resizing also updates OBS before the pointer is released');
     await page.mouse.up();
     await page.waitForNetworkIdle({ idleTime: 100 });
+    const ratioAfterResize = Number(await page.$eval('#ol-w', i => i.value)) / Number(await page.$eval('#ol-h', i => i.value));
+    assert.ok(Math.abs(ratioAfterResize - ratioBeforeResize) < 0.03, 'dragging a resize handle preserves aspect proportions while locked');
     assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Number(await page.$eval('#ol-w', input => input.value))) <= 0.5, 'the final resize reaches OBS without losing native crop or the horizontal flip');
     assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Math.round(Math.abs(synced.scaleX) * 1080)) < 1e-9, 'manual resize retains a whole-pixel native width without rounding its scale ratio');
     assert.equal(synced.cropLeft, 420);

@@ -1825,6 +1825,45 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border: 0;
 }
 
+/* Width / Aspect Lock / Height row in Transform Inspector */
+.ol-wh-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+    gap: 6px;
+    align-items: end;
+}
+
+.ol-aspect-lock-btn {
+    height: 31px;
+    width: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.ol-aspect-lock-btn:hover {
+    border-color: var(--accent);
+    color: var(--text-main);
+}
+
+.ol-aspect-lock-btn.is-locked {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-inset));
+    color: var(--accent);
+}
+
+.ol-aspect-lock-btn.is-locked .ol-lock-icon-off,
+.ol-aspect-lock-btn:not(.is-locked) .ol-lock-icon-on {
+    display: none;
+}
+
 /* Global Source Slots & Pools Manager */
 .ol-slots-help-details {
     margin-bottom: 0.9rem;
