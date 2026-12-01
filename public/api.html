@@ -1732,8 +1732,8 @@
                     method: 'GET / POST', path: '/api/obs-layout/source-slots/cycle',
                     desc: 'Cycle a global Source Slot to the next or previous allowed input',
                     companion: true,
-                    params: [{ name:'id', desc:'Source Slot ID', values:'string', default:'required' }, { name:'dir', desc:'Cycle direction', values:'next | prev', default:'next' }, { name:'includeHidden', desc:'Include empty/hidden state in cycle', values:'0 | 1', default:'0' }],
-                    body: '{ "id":"slot-camera", "dir":"next", "includeHidden":false }',
+                    params: [{ name:'id', desc:'Source Slot ID', values:'string', default:'required' }, { name:'dir', desc:'Cycle direction', values:'next | prev', default:'next' }, { name:'includeHidden', desc:'Include Hidden (content & frame off) in cycle', values:'0 | 1', default:'0' }, { name:'includeStandby', desc:'Include Standby (keep border) in cycle', values:'0 | 1', default:'0' }],
+                    body: '{ "id":"slot-camera", "dir":"next", "includeHidden":false, "includeStandby":false }',
                     details: 'Advances or reverses through the slot allowed sources (following drag-and-drop input order) while applying Swap/Exclusive conflict resolution and linked audio mute sync.'
                 },
                 {

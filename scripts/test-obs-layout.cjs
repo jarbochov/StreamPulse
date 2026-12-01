@@ -1328,6 +1328,7 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
     const mutes = new Map();
     const filters = new Map();
     let nextItemId = 100;
+    const borderNudges = [];
 
     const obsService = {
         getStatus: () => ({ connected: true }),
@@ -1336,6 +1337,10 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
             if (type === 'GetInputList') return { inputs: [{ inputName: 'Cam A', inputKind: 'av_capture_input_v2' }, { inputName: 'Cam B', inputKind: 'av_capture_input_v2' }, { inputName: 'Mic A', inputKind: 'coreaudio_input_capture' }, { inputName: 'Mic B', inputKind: 'coreaudio_input_capture' }] };
             if (type === 'CreateScene') {
                 if (!scenes.has(params.sceneName)) scenes.set(params.sceneName, []);
+                return {};
+            }
+            if (type === 'RemoveScene') {
+                scenes.delete(params.sceneName);
                 return {};
             }
             if (type === 'GetSceneItemList') return { sceneItems: scenes.get(params.sceneName) || [] };
@@ -1373,13 +1378,19 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
                 filters.set(params.sourceName, list);
                 return {};
             }
+            if (type === 'SetSourceFilterSettings' && params.filterName === 'StreamPulse Border') {
+                borderNudges.push({ sourceName: params.sourceName, sync_revision: params.filterSettings?.sync_revision });
+                return {};
+            }
             return {};
         }
     };
     const assignments = new Map();
     const obsBordersService = {
         getState: () => ({ assignments: Object.fromEntries([...assignments].map(([name, id]) => [name, { defaultProfileId: id }])) }),
-        setSourceAssignment: ({ sourceName, profileId }) => assignments.set(sourceName, profileId)
+        setSourceAssignment: ({ sourceName, profileId }) => assignments.set(sourceName, profileId),
+        clearSourceAssignment: (sourceName) => assignments.delete(sourceName),
+        syncSlotPresentations: () => {}
     };
     const handler = createObsLayoutRoutes({ obsLayoutService, obsService, obsBordersService, isObsLayoutEnabled: () => true });
     const server = http.createServer(async (req, res) => {
@@ -1596,6 +1607,28 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         assert.equal(defaultFill.state.itemTransitions['Slot: Main Cam::Fictional Holding Scene'], undefined);
         assert.ok(scenes.get('Slot: Main Cam').every(item => item.sceneItemEnabled === false));
         assert.equal(scenes.get('Slot: Main Cam').some(item => item.sourceName === 'Fictional Holding Scene'), false);
+
+        // 8. Cycle supports includeStandby separately from includeHidden, and Standby does not collide with Hidden
+        const cycStandby = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-1&dir=next&includeHidden=1&includeStandby=1`).then(r => r.json());
+        assert.equal(cycStandby.ok, true);
+        assert.equal(cycStandby.sourceSlot.selectedSource, 'Cam A', 'cycling next from Standby wraps cleanly to first input');
+        const cycToStandby = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-1&dir=prev&includeHidden=1&includeStandby=1`).then(r => r.json());
+        assert.equal(cycToStandby.ok, true);
+        assert.equal(cycToStandby.sourceSlot.selectedSource, '');
+        assert.equal(cycToStandby.sourceSlot.emptyMode, 'standby');
+        const cycToHidden = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-1&dir=prev&includeHidden=1&includeStandby=1`).then(r => r.json());
+        assert.equal(cycToHidden.ok, true);
+        assert.equal(cycToHidden.sourceSlot.selectedSource, '');
+        assert.equal(cycToHidden.sourceSlot.emptyMode, 'hidden');
+        assert.ok(borderNudges.some(n => n.sourceName === sharedFrame && Number.isFinite(n.sync_revision)), 'entering Hidden nudges StreamPulse Border immediately');
+
+        // 9. DELETE with deleteObsScenes=1 clears orphaned Border Studio assignments on removed Frame scenes
+        const deletedFrameNames = [...scenes.keys()].filter(name => name.startsWith('Frame: '));
+        assert.ok(deletedFrameNames.length >= 1, 'expected at least one Frame wrapper before delete');
+        const delRes = await fetch(`${base}/api/obs-layout/source-slots/slot-1?deleteObsScenes=1`, { method: 'DELETE' }).then(r => r.json());
+        assert.equal(delRes.ok, true);
+        assert.ok(delRes.obsDeletedScenes.includes(deletedFrameNames[0]));
+        assert.equal(assignments.has(deletedFrameNames[0]), false, 'deleted Frame wrapper border assignment is cleared');
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

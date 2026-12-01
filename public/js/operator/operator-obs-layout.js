@@ -142,6 +142,11 @@ registerCardType({
                         if (names.length >= 16) return names;
                     }
                 }
+                if (slot.standbySource && !seen.has(slot.standbySource)) {
+                    seen.add(slot.standbySource);
+                    names.push(slot.standbySource);
+                    if (names.length >= 16) return names;
+                }
             }
             return names;
         };
@@ -355,6 +360,9 @@ registerCardType({
                                 </span>
                             </button>
                             <button type="button" class="op-obs-tile${!selected && slot.emptyMode === 'standby' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="standby" aria-pressed="${!selected && slot.emptyMode === 'standby' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                                ${thumbsEnabled ? (slot.standbySource
+                                    ? `<span class="op-obs-tile-thumb" data-op-slot-thumb="${esc(slot.standbySource)}">${thumbsMap.get(slot.standbySource) ? `<img src="${esc(thumbsMap.get(slot.standbySource))}" alt="${esc(slot.standbySource)}" loading="lazy" decoding="async">` : `<span class="op-obs-tile-thumb-empty">${ICONS.preview}</span>`}</span>`
+                                    : `<span class="op-obs-tile-thumb is-hidden-thumb"><span class="op-obs-tile-thumb-empty">${ICONS.preview}</span></span>`) : ''}
                                 <span class="op-obs-tile-label"><span class="op-obs-tile-icon">${ICONS.preview}</span><span class="op-obs-tile-text">Standby</span></span>
                             </button>
                         </div>

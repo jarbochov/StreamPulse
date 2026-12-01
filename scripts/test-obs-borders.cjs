@@ -948,5 +948,9 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         const lua = fs.readFileSync(service.getState().luaScriptPath, 'utf8');
         assert.match(lua, /source_standby_rules/);
         assert.match(lua, /source_bg_mode_rules/);
+        assert.match(lua, /filter_def\.filter_remove = function\(data, parent\)/);
+        assert.match(lua, /pcall\(update_render_layout, data\)/);
+        assert.match(lua, /pcall\(obs\.signal_handler_disconnect/);
+        assert.match(lua, /if child ~= nil then/);
     });
 });

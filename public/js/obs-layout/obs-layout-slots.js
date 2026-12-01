@@ -5,7 +5,7 @@ const CONFLICT_LABELS = { swap: 'Swap', exclusive: 'Exclusive', allow: 'Allow du
 const GRIP_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
 
 export function createSourceSlotsStudio(hooks) {
-    let slot = null, isWrappedFrame = false, borderTargetName = '', discovered = [], dirty = false, busy = false, borderState = null, dragIdx = null;
+    let slot = null, isWrappedFrame = false, borderTargetName = '', discovered = [], dirty = false, standbyDirty = false, busy = false, borderState = null, dragIdx = null;
     const listen = (element, event, handler) => element?.addEventListener(event, handler);
     const selected = () => hooks.getContext().item;
     const state = () => hooks.getState();
@@ -94,6 +94,25 @@ export function createSourceSlotsStudio(hooks) {
             + slot.sources.map(source => `<option value="${esc(source.sourceName)}">${esc(source.sourceName)}</option>`).join('');
         $('ol-slot-selected').value = slot.selectedSource;
         if (!slot.selectedSource && slot.emptyMode === 'standby') $('ol-slot-selected').options[1].selected = true;
+        const standbySelect = $('ol-slot-standby-source');
+        if (standbySelect) {
+            const standbyChoices = [...new Set([
+                slot.standbySource,
+                ...(borderState?.knownSources || []),
+                ...(borderState?.knownScenes || []),
+                ...(discovered || []).map(s => s.sourceName),
+                ...(slot.sources || []).map(s => s.sourceName)
+            ])].filter(name => name && name !== slot.slotScene && !name.startsWith('Frame: '));
+            standbySelect.innerHTML = '<option value="">Border profile\'s standby background</option>'
+                + standbyChoices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+            standbySelect.value = slot.standbySource || '';
+            standbySelect.disabled = busy;
+        }
+        if ($('ol-slot-standby-fit')) {
+            $('ol-slot-standby-fit').value = slot.standbyFit || 'fit';
+            $('ol-slot-standby-fit').disabled = busy;
+        }
+        if ($('ol-slot-standby-fit-wrap')) $('ol-slot-standby-fit-wrap').hidden = !slot.standbySource;
         const tr = slot.transition || {};
         const showKind = tr.showKind || 'none';
         const hideKind = tr.hideKind || 'none';
@@ -330,15 +349,32 @@ export function createSourceSlotsStudio(hooks) {
         render();
     });
     listen($('ol-slot-sources'), 'dragend', () => { dragIdx = null; });
+    listen($('ol-slot-standby-source'), 'change', event => {
+        if (!slot) return;
+        slot.standbySource = event.target.value || '';
+        if ($('ol-slot-standby-fit-wrap')) $('ol-slot-standby-fit-wrap').hidden = !slot.standbySource;
+        dirty = true;
+        standbyDirty = true;
+        if ($('ol-slot-save')) $('ol-slot-save').disabled = false;
+    });
+    listen($('ol-slot-standby-fit'), 'change', event => {
+        if (!slot) return;
+        slot.standbyFit = event.target.value || 'fit';
+        dirty = true;
+        standbyDirty = true;
+        if ($('ol-slot-save')) $('ol-slot-save').disabled = false;
+    });
     listen($('ol-slot-save'), 'click', async () => {
         if (!slot || busy) return;
         slot.width = Math.max(8, Math.round($('ol-slot-width').valueAsNumber || 1920));
         slot.height = Math.max(8, Math.round($('ol-slot-height').valueAsNumber || 1080));
         busy = true; render();
         try {
-            const result = await hooks.api('/api/obs-layout/source-slots', { method: 'POST', body: JSON.stringify(slot) });
+            const payload = standbyDirty ? { ...slot, syncObs: true } : slot;
+            const result = await hooks.api('/api/obs-layout/source-slots', { method: 'POST', body: JSON.stringify(payload) });
             hooks.setState(result.state);
             dirty = false;
+            standbyDirty = false;
             hooks.notice(`Saved "${slot.name}" source framing settings.`);
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }

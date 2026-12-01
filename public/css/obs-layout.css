@@ -2329,6 +2329,14 @@ button.ol-placement-chip:hover {
     display: block;
 }
 
+.ol-slot-tile-preview-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
 /* Source State Aspect & Border group */
 .ol-state-ab-group {
     display: flex;

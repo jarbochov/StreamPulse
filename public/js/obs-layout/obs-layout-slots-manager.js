@@ -121,7 +121,10 @@ export function createSourceSlotsManager(hooks) {
     async function pollThumbnailsNow() {
         stopThumbnails();
         if (!thumbsEnabled || !tabActive || document.hidden || !catalog.connected || thumbInFlight) return;
-        const sourceNames = [...new Set(slots().flatMap(sl => (sl.sources || []).map(s => s.sourceName)).filter(Boolean))].slice(0, 16);
+        const sourceNames = [...new Set(slots().flatMap(sl => [
+            ...(sl.sources || []).map(s => s.sourceName),
+            sl.standbySource
+        ]).filter(Boolean))].slice(0, 16);
         if (!sourceNames.length) return;
         thumbInFlight = true;
         try {
@@ -569,14 +572,18 @@ export function createSourceSlotsManager(hooks) {
                             </div>
                         </button>`;
                     }).join('')}
-                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="hidden"${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" title="Hide content and all frame decoration">
+                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="hidden"${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" title="Hide content and all frame decoration">
+                        ${thumbsEnabled ? `<div class="ol-slot-tile-preview ol-slot-tile-preview-placeholder">${ICONS.eyeOff}</div>` : ''}
                         <div class="ol-slot-tile-top">
                             <span class="ol-slot-tile-icon">${ICONS.eyeOff}</span>
                             <span class="ol-mini-tag">Off</span>
                         </div>
                         <span class="ol-slot-tile-name">Hidden</span>
                     </button>
-                    <button type="button" class="ol-slot-tile${!slot.selectedSource && slot.emptyMode === 'standby' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="standby"${busy ? ' disabled' : ''} aria-pressed="${!slot.selectedSource && slot.emptyMode === 'standby' ? 'true' : 'false'}" title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                    <button type="button" class="ol-slot-tile${!slot.selectedSource && slot.emptyMode === 'standby' ? ' is-active' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="standby"${busy ? ' disabled' : ''} aria-pressed="${!slot.selectedSource && slot.emptyMode === 'standby' ? 'true' : 'false'}" title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                        ${thumbsEnabled ? (slot.standbySource
+                            ? `<div class="ol-slot-tile-preview"><img class="ol-slot-tile-thumb" data-thumb-src="${esc(slot.standbySource)}"${thumbnails.get(slot.standbySource) ? ` src="${esc(thumbnails.get(slot.standbySource))}"` : ' hidden'} alt=""></div>`
+                            : `<div class="ol-slot-tile-preview ol-slot-tile-preview-placeholder">${ICONS.frame}</div>`) : ''}
                         <div class="ol-slot-tile-top"><span class="ol-slot-tile-icon">${ICONS.frame}</span><span class="ol-mini-tag">Standby</span></div>
                         <span class="ol-slot-tile-name">Standby</span>
                     </button>

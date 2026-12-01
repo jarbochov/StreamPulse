@@ -8,6 +8,7 @@ const {
     slotTransformDiffers,
     effectiveSlotSource,
     slotInputs,
+    buildSlotPresentationRules,
     resolveSlotSelectionPlan,
     computeAudioMutePlan
 } = require('../services/obs-source-slots');
@@ -142,6 +143,37 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         return changes;
     }
 
+    async function nudgeSlotBorderFilters(beforeSlots, afterSlots) {
+        if (!obsBordersService || !isObsReady()) return;
+        const prevRules = buildSlotPresentationRules(beforeSlots);
+        const nextRules = buildSlotPresentationRules(afterSlots);
+        const changedScenes = new Set();
+        for (const name of new Set([...Object.keys(prevRules), ...Object.keys(nextRules)])) {
+            if (prevRules[name] !== nextRules[name]) changedScenes.add(name);
+        }
+        if (!changedScenes.size) return;
+        obsBordersService.syncSlotPresentations?.(afterSlots || []);
+        const borderState = obsBordersService.getState?.() || {};
+        const assignments = borderState.assignments || {};
+        const knownSceneSet = new Set(Array.isArray(borderState.knownScenes) ? borderState.knownScenes : []);
+        const targets = new Set();
+        for (const sourceName of Object.keys(assignments)) {
+            if (changedScenes.has(sourceName) || sourceName.startsWith('Frame: ') || knownSceneSet.has(sourceName)) {
+                targets.add(sourceName);
+            }
+        }
+        if (!targets.size) return;
+        const syncRevision = Date.now();
+        await Promise.all([...targets].map(sourceName =>
+            obsService.callRequest('SetSourceFilterSettings', {
+                sourceName,
+                filterName: 'StreamPulse Border',
+                filterSettings: { sync_revision: syncRevision },
+                overlay: true
+            }).catch(() => {})
+        ));
+    }
+
     async function selectSlotSource(slot, sourceName, { persist = true, skipConflict = false, skipAudio = false, emptyMode = 'hidden' } = {}) {
         const currentState = obsLayoutService.getState();
         const allSlots = currentState.sourceSlots || [];
@@ -171,6 +203,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             nextState = currentState;
         }
 
+        await nudgeSlotBorderFilters(allSlots, nextState.sourceSlots || updatedSlots);
         const audioChanges = skipAudio ? [] : await applyAudioMutePlan(nextState.sourceSlots || updatedSlots);
         const primarySlot = updatedSlots.find(s => s.id === slot.id) || updatedSlots[0];
         return {
@@ -358,6 +391,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             const saved = validUpdates.length
                 ? obsLayoutService.setSourceSlotSelections(validUpdates)
                 : { updatedSlots: [], state: obsLayoutService.getState() };
+            await nudgeSlotBorderFilters(allSlots, saved.state.sourceSlots || []);
             const audioChanges = body.skipAudio ? [] : await applyAudioMutePlan(saved.state.sourceSlots || []);
             sendJson(res, { ok: true, preset, updatedSlots: saved.updatedSlots, skipped, audioChanges, state: saved.state });
             return true;
@@ -719,6 +753,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             }
             await applySingleSlotInObs(slot, slot.selectedSource);
             const result = obsLayoutService.saveSourceSlot(slot, body.id || '');
+            await nudgeSlotBorderFilters(slots, result.state.sourceSlots || []);
             const audioChanges = await applyAudioMutePlan(result.state.sourceSlots || []);
             sendJson(res, { ok: true, ...result, obsProvision, audioChanges });
             return true;
@@ -752,6 +787,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 { slotId: slotA.id, sourceName: nextA, emptyMode: slotB.emptyMode },
                 { slotId: slotB.id, sourceName: nextB, emptyMode: slotA.emptyMode }
             ]);
+            await nudgeSlotBorderFilters(slots, saved.state.sourceSlots || []);
             const audioChanges = body.skipAudio ? [] : await applyAudioMutePlan(saved.state.sourceSlots || []);
             sendJson(res, { ok: true, swapped: [slotA.id, slotB.id], updatedSlots: saved.updatedSlots, audioChanges, state: saved.state });
             return true;
@@ -781,22 +817,27 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 id: url.searchParams.get('id'),
                 dir: url.searchParams.get('dir') || 'next',
                 includeHidden: url.searchParams.get('includeHidden') === '1' || url.searchParams.get('includeHidden') === 'true',
+                includeStandby: url.searchParams.get('includeStandby') === '1' || url.searchParams.get('includeStandby') === 'true',
                 skipConflict: url.searchParams.get('skipConflict') === '1',
                 skipAudio: url.searchParams.get('skipAudio') === '1'
             };
             const slot = slots.find(candidate => candidate.id === body.id || candidate.id === body.slotId);
             if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
-            const order = slot.sources.map(s => s.sourceName);
-            if (body.includeHidden) order.push('');
+            const order = slot.sources.map(s => ({ sourceName: s.sourceName, emptyMode: 'hidden' }));
+            if (body.includeHidden) order.push({ sourceName: '', emptyMode: 'hidden' });
+            if (body.includeStandby) order.push({ sourceName: '', emptyMode: 'standby' });
             if (!order.length) { sendError(res, 'Slot has no configured sources to cycle', 400); return true; }
-            const curIdx = order.indexOf(slot.selectedSource);
+            const curEmpty = slot.selectedSource === '' ? (slot.emptyMode === 'standby' ? 'standby' : 'hidden') : null;
+            const curIdx = order.findIndex(item => item.sourceName === slot.selectedSource && (slot.selectedSource !== '' || item.emptyMode === curEmpty));
             const step = String(body.dir || 'next').toLowerCase() === 'prev' ? -1 : 1;
             const nextIdx = curIdx < 0
                 ? (step > 0 ? 0 : order.length - 1)
                 : (curIdx + step + order.length) % order.length;
-            const result = await selectSlotSource(slot, order[nextIdx], {
+            const nextItem = order[nextIdx];
+            const result = await selectSlotSource(slot, nextItem.sourceName, {
                 skipConflict: Boolean(body.skipConflict),
-                skipAudio: Boolean(body.skipAudio)
+                skipAudio: Boolean(body.skipAudio),
+                emptyMode: nextItem.emptyMode
             });
             sendJson(res, { ok: true, ...result });
             return true;
@@ -828,11 +869,13 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                             const items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(() => ({ sceneItems: [] })))?.sceneItems || [];
                             if (items.length === 1 && items[0].sourceName === targetSlot.slotScene) {
                                 await obsService.callRequest('RemoveScene', { sceneName: sc }).catch(() => {});
+                                obsBordersService?.clearSourceAssignment?.(sc);
                                 obsDeletedScenes.push(sc);
                             }
                         }
                         if (scenes.includes(targetSlot.slotScene)) {
                             await obsService.callRequest('RemoveScene', { sceneName: targetSlot.slotScene });
+                            obsBordersService?.clearSourceAssignment?.(targetSlot.slotScene);
                             obsDeletedScenes.push(targetSlot.slotScene);
                         }
                     } catch { /* Best-effort OBS cleanup; StreamPulse deletion already succeeded. */ }

@@ -2655,10 +2655,17 @@ local function reload_manifest(force)
         return false
     end
     manifest_revision = rev
-    if slot_presentation_rules ~= nil then obs.obs_data_release(slot_presentation_rules) end
     local manifest_data = obs.obs_data_create_from_json(text)
-    slot_presentation_rules = manifest_data ~= nil and obs.obs_data_get_obj(manifest_data, "slotPresentationRules") or nil
-    if manifest_data ~= nil then obs.obs_data_release(manifest_data) end
+    if manifest_data ~= nil then
+        local ok_rules, next_slot_rules = pcall(obs.obs_data_get_obj, manifest_data, "slotPresentationRules")
+        pcall(obs.obs_data_release, manifest_data)
+        if ok_rules then
+            if slot_presentation_rules ~= nil then
+                pcall(obs.obs_data_release, slot_presentation_rules)
+            end
+            slot_presentation_rules = next_slot_rules
+        end
+    end
     manifest_last_sig = sig
     default_profile_id = extract_string(text, "activeProfileId", default_profile_id)
 
@@ -3091,6 +3098,11 @@ local function ensure_icon_atlas(data, want_path)
     data.icon_atlas_retry_at = now + 2
 end
 
+filter_def.filter_remove = function(data, parent)
+    if data == nil then return end
+    release_slot_binding(data, parent)
+end
+
 filter_def.destroy = function(data)
     if data == nil then return end
     release_slot_binding(data)
@@ -3223,7 +3235,7 @@ end
 filter_def.get_width = function(data)
     if data == nil then return 0 end
     if (data.total_w or 0) <= 0 then
-        update_render_layout(data)
+        pcall(update_render_layout, data)
     end
     return data.total_w or 0
 end
@@ -3231,7 +3243,7 @@ end
 filter_def.get_height = function(data)
     if data == nil then return 0 end
     if (data.total_h or 0) <= 0 then
-        update_render_layout(data)
+        pcall(update_render_layout, data)
     end
     return data.total_h or 0
 end
@@ -3239,7 +3251,7 @@ end
 filter_def.video_tick = function(data, seconds)
     if data == nil then return end
     if (data.total_w or 0) <= 0 or (data.total_h or 0) <= 0 then
-        update_render_layout(data)
+        pcall(update_render_layout, data)
     end
     local t = (data.anim_time or 0.0) + (seconds or 0.0)
     if t > 86400.0 or t < 0.0 then

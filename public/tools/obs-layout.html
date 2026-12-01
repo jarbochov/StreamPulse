@@ -523,6 +523,20 @@
                     </div>
                     <div id="ol-slot-editor" hidden>
                         <label class="ol-field" for="ol-slot-selected">Active source<select id="ol-slot-selected" class="input"></select></label>
+                        <div class="ol-grid2">
+                            <label class="ol-field" for="ol-slot-standby-source">Standby content
+                                <select id="ol-slot-standby-source" class="input">
+                                    <option value="">Border profile's standby background</option>
+                                </select>
+                            </label>
+                            <label class="ol-field" id="ol-slot-standby-fit-wrap" for="ol-slot-standby-fit" hidden>Standby fit
+                                <select id="ol-slot-standby-fit" class="input">
+                                    <option value="fit">Fit (no crop)</option>
+                                    <option value="fill">Fill / Crop</option>
+                                    <option value="stretch">Stretch</option>
+                                </select>
+                            </label>
+                        </div>
                         <div class="ol-slot-meta-row" id="ol-slot-meta-row"></div>
                         <div class="ol-card-section" id="ol-slot-transition-box">
                             <div class="ol-micro-head"><span>Switch transition (Show / Hide)</span><span class="ol-pill">OBS Native</span></div>
