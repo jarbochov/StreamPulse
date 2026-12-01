@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const slotPresentationLua = require('./obs-slot-presentation-lua');
+const sceneScaleLua = require('./obs-border-scales-lua');
 const { buildSlotPresentationRules } = require('./obs-source-slots');
 const {
     BORDER_STYLES,
@@ -2789,113 +2790,18 @@ local function drain_pending_destroy()
     end
 end
 
-local function collect_live_scene_scales(scene_obj, scene_name, parent_scale, out_map)
-    if scene_obj == nil or not obs.obs_scene_enum_items then return end
-    local items = obs.obs_scene_enum_items(scene_obj)
-    if items == nil then return end
-    local ok, err = pcall(function()
-        local sv = obs.vec2()
-        local bv = obs.vec2()
-        for _, item in ipairs(items) do
-            local src = obs.obs_sceneitem_get_source(item)
-            if src ~= nil then
-                local sname = obs.obs_source_get_name(src) or ""
-                local sx = 1.0
-                local sy = 1.0
-                if obs.obs_sceneitem_get_scale then
-                    obs.obs_sceneitem_get_scale(item, sv)
-                    sx = math.abs(sv.x or 1.0)
-                    sy = math.abs(sv.y or 1.0)
-                end
-                local eff_item_scale = math.max(0.05, math.min(sx, sy)) * (parent_scale or 1.0)
-                if obs.obs_sceneitem_get_bounds_type and obs.obs_sceneitem_get_bounds then
-                    local btype = obs.obs_sceneitem_get_bounds_type(item)
-                    if btype ~= nil and btype ~= (obs.OBS_BOUNDS_NONE or 0) then
-                        obs.obs_sceneitem_get_bounds(item, bv)
-                        local sw = obs.obs_source_get_width(src)
-                        local sh = obs.obs_source_get_height(src)
-                        if sw > 0 and sh > 0 and bv.x > 1 and bv.y > 1 then
-                            eff_item_scale = math.max(0.05, math.min(bv.x / sw, bv.y / sh)) * (parent_scale or 1.0)
-                        end
-                    end
-                end
-                if sname ~= "" then
-                    local k = scene_name .. "::" .. sname
-                    local visible = (not obs.obs_sceneitem_visible) or obs.obs_sceneitem_visible(item)
-                    if out_map[k] == nil or visible then
-                        out_map[k] = eff_item_scale
-                    end
-                end
-                if obs.obs_sceneitem_is_group and obs.obs_sceneitem_is_group(item) and obs.obs_sceneitem_group_enum_items then
-                    local gitems = obs.obs_sceneitem_group_enum_items(item)
-                    if gitems ~= nil then
-                        local gok, gerr = pcall(function()
-                            for _, gitem in ipairs(gitems) do
-                                local gsrc = obs.obs_sceneitem_get_source(gitem)
-                                if gsrc ~= nil then
-                                    local gname = obs.obs_source_get_name(gsrc) or ""
-                                    local gsx, gsy = 1.0, 1.0
-                                    if obs.obs_sceneitem_get_scale then
-                                        obs.obs_sceneitem_get_scale(gitem, sv)
-                                        gsx = math.abs(sv.x or 1.0)
-                                        gsy = math.abs(sv.y or 1.0)
-                                    end
-                                    local geff = math.max(0.05, math.min(gsx, gsy)) * eff_item_scale
-                                    if gname ~= "" then
-                                        local gk = scene_name .. "::" .. gname
-                                        out_map[gk] = geff
-                                    end
-                                end
-                            end
-                        end)
-                        obs.sceneitem_list_release(gitems)
-                        if not gok then
-                            obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Group scale enum error: " .. tostring(gerr))
-                        end
-                    end
-                end
-            end
-        end
-    end)
-    obs.sceneitem_list_release(items)
-    if not ok then
-        obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Scene scale enum error: " .. tostring(err))
-    end
-end
-
--- Must ONLY be called on the Qt main thread (script_load / frontend event callback)
-local function refresh_active_scene_name()
-    if not obs.obs_frontend_get_current_scene then return end
-    local sc = obs.obs_frontend_get_current_scene()
-    if sc == nil then
-        active_scene_name = ""
-        live_scene_scales = {}
-        return
-    end
-    local ok, err = pcall(function()
-        local sname = obs.obs_source_get_name(sc) or ""
-        active_scene_name = sname
-        local next_live = {}
-        if sname ~= "" and obs.obs_scene_from_source then
-            local scene_obj = obs.obs_scene_from_source(sc)
-            if scene_obj ~= nil then
-                pcall(collect_live_scene_scales, scene_obj, sname, 1.0, next_live)
-            end
-        end
-        live_scene_scales = next_live
-    end)
-    obs.obs_source_release(sc)
-    if not ok then
-        obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Scene refresh error: " .. tostring(err))
-    end
-end
+${sceneScaleLua}
 
 local function on_frontend_event(event)
+    if event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING then
+        stop_scene_scale_tracking()
+        return
+    end
     if event == obs.OBS_FRONTEND_EVENT_SCENE_CHANGED
         or event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED
         or event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING then
         if event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
-            live_scene_scales = {}
+            stop_scene_scale_tracking()
         end
         pcall(refresh_active_scene_name)
     end
@@ -3204,7 +3110,7 @@ local function update_render_layout(data)
     if active_scene_name ~= "" and target_name ~= "" then
         local live_key = active_scene_name .. "::" .. target_name
         local sc_val = live_scene_scales[live_key] or scene_scales[live_key]
-        if sc_val ~= nil and sc_val > 0.05 then tx_scale = sc_val end
+        if sc_val ~= nil and sc_val > 0 then tx_scale = sc_val end
     end
 
     local scale = 1.0
@@ -3527,6 +3433,7 @@ end
 
 function script_unload()
     obs.timer_remove(on_poll_tick)
+    stop_scene_scale_tracking()
     if slot_presentation_rules ~= nil then
         obs.obs_data_release(slot_presentation_rules)
         slot_presentation_rules = nil

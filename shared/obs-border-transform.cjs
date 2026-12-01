@@ -154,6 +154,18 @@ function resolveBoundsEffectiveScale(boundsType, boundsWidth, boundsHeight, curW
     }
 }
 
+function computeSceneItemScale(transform = {}) {
+    let sx = Math.abs(Number(transform.scaleX ?? 1));
+    let sy = Math.abs(Number(transform.scaleY ?? 1));
+    if (transform.boundsType && transform.boundsType !== 'OBS_BOUNDS_NONE'
+        && transform.sourceWidth > 0 && transform.sourceHeight > 0) {
+        const width = Math.max(1, transform.sourceWidth - (transform.cropLeft || 0) - (transform.cropRight || 0));
+        const height = Math.max(1, transform.sourceHeight - (transform.cropTop || 0) - (transform.cropBottom || 0));
+        ({ sx, sy } = resolveBoundsEffectiveScale(transform.boundsType, transform.boundsWidth, transform.boundsHeight, width, height));
+    }
+    return Math.max(0.05, Math.min(Number.isFinite(sx) ? sx : 1, Number.isFinite(sy) ? sy : 1));
+}
+
 /**
  * Computes the exact OBS `sceneItemTransform` patch needed to keep either
  * the visible outer border edges ('outer-border') or the inner content box ('content')
@@ -275,5 +287,6 @@ module.exports = {
     inferBaseDimensions,
     alignmentRatios,
     resolveBoundsEffectiveScale,
+    computeSceneItemScale,
     computeCompensatedTransform
 };

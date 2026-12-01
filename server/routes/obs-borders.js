@@ -4,7 +4,7 @@ const fs = require('fs');
  */
 
 const { readRequestBody, sendJson, sendError } = require('./helpers');
-const { computeCompensatedTransform } = require('../../shared/obs-border-transform.cjs');
+const { computeCompensatedTransform, computeSceneItemScale } = require('../../shared/obs-border-transform.cjs');
 
 function createObsBordersRoutes({
     obsBordersService,
@@ -28,8 +28,6 @@ function createObsBordersRoutes({
             }
         }
         if (sceneNames.length === 0) return planned;
-
-        const sceneScales = st.sceneScales || {};
 
         async function processSceneItems(containerName, items, isGroup = false) {
             for (const item of items) {
@@ -60,7 +58,7 @@ function createObsBordersRoutes({
                     });
                     const curTx = txRes?.sceneItemTransform;
                     if (!curTx) continue;
-                    const txScale = Number(sceneScales[`${containerName}::${sourceName}`]) || Math.min(Math.abs(curTx.scaleX || 1), Math.abs(curTx.scaleY || 1)) || 1;
+                    const txScale = computeSceneItemScale(curTx);
                     const comp = computeCompensatedTransform(curTx, prevProf, nextProf, { pinMode, txScale });
                     if (comp.changed && comp.patch) {
                         planned.push({

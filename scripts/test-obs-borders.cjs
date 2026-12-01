@@ -9,6 +9,26 @@ const { spawnSync } = require('node:child_process');
 const { createObsBordersService, BORDER_STYLES, ANIMATION_TYPES, resolveProfileForManifest } = require('../server/services/obs-borders');
 const { createObsBordersRoutes } = require('../server/routes/obs-borders');
 
+it('matches scene placement scaling for bounds, crop and mirrored transforms', () => {
+    const { computeSceneItemScale, computeEffectiveBorderMetrics } = require('../shared/obs-border-transform.cjs');
+    const transform = {
+        sourceWidth: 1920, sourceHeight: 1080, boundsWidth: 640, boundsHeight: 480,
+        scaleX: 1, scaleY: 1
+    };
+    for (const [boundsType, expected] of [
+        ['OBS_BOUNDS_SCALE_INNER', 1 / 3], ['OBS_BOUNDS_SCALE_OUTER', 4 / 9],
+        ['OBS_BOUNDS_STRETCH', 1 / 3], ['OBS_BOUNDS_SCALE_TO_WIDTH', 1 / 3],
+        ['OBS_BOUNDS_SCALE_TO_HEIGHT', 4 / 9], ['OBS_BOUNDS_MAX_ONLY', 1 / 3]
+    ]) {
+        assert.ok(Math.abs(computeSceneItemScale({ ...transform, boundsType }) - expected) < 1e-8, boundsType);
+    }
+    assert.equal(computeSceneItemScale({ ...transform, boundsType: 'OBS_BOUNDS_SCALE_INNER', cropLeft: 320, cropRight: 320 }), 4 / 9);
+    assert.equal(computeSceneItemScale({ ...transform, boundsType: 'OBS_BOUNDS_NONE', scaleX: -0.5, scaleY: 0.5 }), 0.5);
+    const profile = { placement: 'outside', autoScale: false, pad: 40, baseWidth: 1920, baseHeight: 1080 };
+    assert.equal(computeEffectiveBorderMetrics(profile, 1920, 1080, 0.25).sizeScale, 4);
+    assert.equal(computeEffectiveBorderMetrics({ ...profile, autoScale: true }, 1920, 1080, 0.25).sizeScale, 1);
+});
+
 it('executes slot Hidden/Standby rendering, cache invalidation and cleanup in isolated Lua fixtures', t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-slot-render-'));
     try {
@@ -33,10 +53,15 @@ local native = nil
 ${hasNative ? 'package.cpath = package.cpath .. ";/Applications/OBS.app/Contents/PlugIns/?.so"; native = require("obslua")' : ''}
 local hidden_name = ${JSON.stringify(hiddenName)}
 local rules = {[hidden_name] = 1, ["Slot: Background"] = 2, ["Slot: Media"] = 3}
-local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0}
+local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0, weak=0, weak_released=0, scheduled=0}
 local uniforms = {}
+local current_scene = nil
+local frontend_allowed = true
+local timers = {}
 local obs = {
     OBS_SOURCE_TYPE_FILTER=1, OBS_SOURCE_VIDEO=1, GS_RGBA=1, OBS_NO_DIRECT_RENDERING=1,
+    OBS_BOUNDS_NONE=0, OBS_BOUNDS_STRETCH=1, OBS_BOUNDS_SCALE_INNER=2, OBS_BOUNDS_SCALE_OUTER=3,
+    OBS_BOUNDS_SCALE_TO_WIDTH=4, OBS_BOUNDS_SCALE_TO_HEIGHT=5, OBS_BOUNDS_MAX_ONLY=6,
     vec2=function() return {} end, vec4=function() return {} end,
     obs_data_create_from_json=function(text)
         if native then return native.obs_data_create_from_json(text) end
@@ -68,16 +93,42 @@ local obs = {
     obs_source_get_name=function(source) return source.name end,
     obs_source_get_base_width=function() return 1920 end,
     obs_source_get_base_height=function() return 1080 end,
-    obs_scene_from_source=function(source) return source.items and source or nil end,
+    obs_source_get_width=function(source) return source.output and source.output.total_w or source.width or 1920 end,
+    obs_source_get_height=function(source) return source.output and source.output.total_h or source.height or 1080 end,
+    obs_source_release=function() end,
+    obs_source_get_weak_source=function(source) counts.weak=counts.weak+1; return source end,
+    obs_weak_source_get_source=function(source) if not source.removed then return source end end,
+    obs_weak_source_release=function() counts.weak_released=counts.weak_released+1 end,
+    obs_scene_from_source=function(source) return source.items and not source.group and source or nil end,
+    obs_group_from_source=function(source) return source.group and source or nil end,
+    obs_scene_get_source=function(scene) return scene end,
     obs_scene_enum_items=function(scene) return scene.items end,
     obs_sceneitem_get_source=function(item) return item.source end,
+    obs_sceneitem_visible=function(item) return item.visible ~= false end,
+    obs_sceneitem_get_scale=function(item,vec) vec.x=item.sx or 1; vec.y=item.sy or 1 end,
+    obs_sceneitem_get_bounds_type=function(item) return item.bounds_type or 0 end,
+    obs_sceneitem_get_bounds=function(item,vec) vec.x=item.bw or 1920; vec.y=item.bh or 1080 end,
+    obs_sceneitem_crop=function() return {} end,
+    obs_sceneitem_get_crop=function(item,crop)
+        crop.left=item.cropLeft or 0; crop.right=item.cropRight or 0
+        crop.top=item.cropTop or 0; crop.bottom=item.cropBottom or 0
+    end,
+    calldata_string=function(cd,key) return cd[key] end,
     sceneitem_list_release=function() counts.lists=counts.lists+1 end,
     obs_source_get_signal_handler=function(source) return source.callbacks end,
     signal_handler_connect=function(handler,name,callback)
-        handler[name]=callback; counts.connected=counts.connected+1
+        handler.listeners=handler.listeners or {}
+        handler.listeners[name]=handler.listeners[name] or {}
+        table.insert(handler.listeners[name],callback)
+        handler[name]=function(...) for _,cb in ipairs(handler.listeners[name]) do cb(...) end end
+        counts.connected=counts.connected+1
     end,
     signal_handler_disconnect=function(handler,name,callback)
-        assert(handler[name]==callback); handler[name]=nil; counts.disconnected=counts.disconnected+1
+        local found=false
+        for i,cb in ipairs(handler.listeners[name]) do
+            if cb==callback then table.remove(handler.listeners[name],i); found=true; break end
+        end
+        assert(found); counts.disconnected=counts.disconnected+1
     end,
     gs_texture_create=function() return {} end,
     gs_effect_create=function() counts.compiled=counts.compiled+1; return {} end,
@@ -89,8 +140,13 @@ local obs = {
     obs_source_skip_video_filter=function() counts.skipped=counts.skipped+1 end,
     obs_source_process_filter_begin=function() return true end,
     obs_source_process_filter_end=function() counts.rendered=counts.rendered+1 end,
-    obs_frontend_get_current_scene=function() return nil end,
-    obs_register_source=function() end, timer_add=function() end, timer_remove=function() end,
+    obs_frontend_get_current_scene=function()
+        assert(frontend_allowed, "timer callbacks must never call Qt frontend accessors")
+        return current_scene
+    end,
+    obs_register_source=function() end,
+    timer_add=function(callback,ms) timers[callback]=ms; if ms==16 then counts.scheduled=counts.scheduled+1 end end,
+    timer_remove=function(callback) timers[callback]=nil end,
     blog=function(_,message) error(message) end
 }
 obslua=obs
@@ -151,6 +207,85 @@ filter_def.video_render(media)
 assert(media.slot_mode==3 and uniforms.bg_standby==0)
 for _,entry in ipairs({data,direct,raw,background,media}) do filter_def.destroy(entry) end
 assert(counts.connected==counts.disconnected, "filter destruction must disconnect every graph listener")
+if native then
+    assert(native.obs_group_from_source and native.obs_scene_get_source and native.obs_sceneitem_get_crop
+        and native.obs_source_get_weak_source and native.obs_weak_source_get_source, "scale tracking APIs must exist in OBS")
+end
+local nested=scene("Scale Slot", {{source={name="Scale Camera"}, sx=0.5, sy=0.5}})
+local scaled_frame=scene("Scale Frame", {{source=nested}})
+scaled_frame.width=2042; scaled_frame.height=1202
+local placement={source=scaled_frame, bounds_type=obs.OBS_BOUNDS_SCALE_INNER, bw=635, bh=372}
+local root=scene("Scale Scene", {placement})
+local actual_flush=flush_scene_scales
+flush_scene_scales=function()
+    frontend_allowed=false
+    actual_flush()
+    frontend_allowed=true
+end
+current_scene=root
+refresh_active_scene_name()
+local expected=372/1202
+assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected)<1e-8, "bounds must override raw scale=1")
+assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "nested slot transforms must compose")
+local x,y=635/2042,372/1202
+for bounds_type,expected_scale in pairs({[1]=math.min(x,y),[2]=math.min(x,y),[3]=math.max(x,y),[4]=x,[5]=y,[6]=math.min(1,x,y)}) do
+    placement.bounds_type=bounds_type
+    refresh_active_scene_name()
+    assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected_scale)<1e-8, "all OBS bounds modes must match shared geometry")
+end
+placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
+placement.cropTop=300
+refresh_active_scene_name()
+assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-x)<1e-8, "bounds must account for crop")
+placement.cropTop=nil
+nested.group=true
+refresh_active_scene_name()
+assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "group scales must compose like nested scenes")
+nested.group=false
+local scale_data=filter_def.create({profile_id="fixture"}, {parent=scaled_frame})
+profile=profiles_by_id.fixture
+profile.autoScale=0
+assert(update_render_layout(scale_data))
+assert(math.abs(scale_data.size_scale-1/expected)<1e-8, "fixed pixels must compensate host bounds")
+local enumerated_before=counts.lists
+local scheduled_before=counts.scheduled
+placement.bw=317.5; placement.bh=186
+for i=1,200 do root.callbacks.item_transform() end
+assert(counts.lists==enumerated_before and counts.scheduled==scheduled_before+1, "transform bursts must queue one refresh, not enumerate inside callbacks")
+flush_scene_scales()
+assert(not scale_refresh_pending and timers[flush_scene_scales]==nil, "idle must leave no scale timer running")
+assert(update_render_layout(scale_data))
+assert(math.abs(scale_data.size_scale-2/expected)<1e-8, "resizing must refresh without changing scenes")
+profile.autoScale=1
+assert(update_render_layout(scale_data) and scale_data.size_scale==1, "auto scale must preserve native-reference behavior")
+profile.autoScale=0
+placement.bounds_type=obs.OBS_BOUNDS_NONE
+placement.sx=-1; placement.sy=1
+root.callbacks.item_transform(); flush_scene_scales()
+assert(update_render_layout(scale_data) and scale_data.size_scale==1, "returning to native size must clear old compensation")
+placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
+placement.bw=20; placement.bh=20
+root.callbacks.item_transform(); flush_scene_scales()
+assert(update_render_layout(scale_data) and scale_data.size_scale==8, "tiny placements must use the safety cap, not silently lose compensation")
+placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
+placement.bw=635; placement.bh=372
+scaled_frame.output=scale_data
+for i=1,24 do
+    root.callbacks.item_transform(); flush_scene_scales(); assert(update_render_layout(scale_data))
+end
+local stable_scale=scale_data.size_scale
+root.callbacks.item_transform(); flush_scene_scales(); assert(update_render_layout(scale_data))
+assert(math.abs(scale_data.size_scale-stable_scale)<1e-8, "bounds/padding compensation must converge without oscillating")
+assert(math.abs(scale_data.size_scale*live_scene_scales["Scale Scene::Scale Frame"]-1)<1e-8, "final fixed-pixel scale must equal one")
+local connections_before=counts.connected
+scaled_frame.name="Renamed Scale Frame"
+scaled_frame.callbacks.rename({prev_name="Scale Frame",new_name=scaled_frame.name})
+flush_scene_scales()
+assert(counts.connected==connections_before and live_scene_scales["Scale Scene::Renamed Scale Frame"]~=nil, "renaming must retain listeners without duplicate connections")
+filter_def.destroy(scale_data)
+current_scene=nil
+refresh_active_scene_name()
+assert(counts.connected==counts.disconnected and counts.weak==counts.weak_released, "scene changes must release graph listeners and weak references")
 local releases=counts.released
 script_unload()
 assert(counts.released==releases+1, "unload must release the native rules object")
@@ -711,6 +846,7 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
 
     it('persists transformLock settings and calls SetSceneItemTransform on OBS sync when enabled', async () => {
         const calls = [];
+        let useBounds = false;
         const mockObs = {
             getStatus: () => ({ enabled: true, connected: true }),
             callRequest: async (type, data) => {
@@ -728,7 +864,9 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
                     return {
                         sceneItemTransform: {
                             positionX: 100, positionY: 80, scaleX: 1, scaleY: 1, rotation: 0, alignment: 5,
-                            sourceWidth: 1920, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_NONE'
+                            sourceWidth: 1920, sourceHeight: 1080,
+                            boundsType: useBounds ? 'OBS_BOUNDS_SCALE_INNER' : 'OBS_BOUNDS_NONE',
+                            boundsWidth: 640, boundsHeight: 360
                         }
                     };
                 }
@@ -767,6 +905,25 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
             assert.equal(txCall.data.sceneName, 'Main');
             assert.equal(txCall.data.sceneItemId, 7);
             assert.ok(txCall.data.sceneItemTransform.positionX < 100, 'positionX shifts outward to compensate larger shadow pad');
+
+            useBounds = true;
+            const previousManifest = JSON.parse(fs.readFileSync(service.getState().manifestPath, 'utf8'));
+            calls.length = 0;
+            const boundedSave = await requestJson(port, 'POST', '/api/obs-borders/profile', {
+                profile: { ...saveRes.body.state.profiles.find(p => p.id === existing.id), autoScale: false }
+            });
+            assert.equal(boundedSave.status, 200);
+            const boundedCall = calls.find(c => c.type === 'SetSceneItemTransform');
+            assert.ok(boundedCall, 'switching a bounded placement to fixed pixels must compensate its transform');
+            const nextManifest = JSON.parse(fs.readFileSync(service.getState().manifestPath, 'utf8'));
+            const previous = service.resolveManifestProfileForSource(previousManifest, 'Facecam', 'Main');
+            const next = service.resolveManifestProfileForSource(nextManifest, 'Facecam', 'Main');
+            const { sceneItemTransform } = await mockObs.callRequest('GetSceneItemTransform');
+            const { computeCompensatedTransform } = require('../shared/obs-border-transform.cjs');
+            const expected = computeCompensatedTransform(sceneItemTransform, previous, next, { txScale: 1 / 3 });
+            const stale = computeCompensatedTransform(sceneItemTransform, previous, next, { txScale: 1 });
+            assert.notDeepEqual(expected.patch, stale.patch, 'fixture must distinguish bounds scaling from stale discovery');
+            assert.deepEqual(boundedCall.data.sceneItemTransform, expected.patch, 'live bounds must take precedence over cached scale=1');
         } finally {
             await new Promise(resolve => mockServer.close(resolve));
         }

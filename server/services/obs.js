@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const WebSocket = require('ws');
+const { computeSceneItemScale } = require('../../shared/obs-border-transform.cjs');
 
 const DEFAULT_OBS_CONFIG = {
     enabled: false,
@@ -492,9 +493,7 @@ function createObsService({
                 const t = item.sceneItemTransform && typeof item.sceneItemTransform === 'object'
                     ? item.sceneItemTransform
                     : null;
-                const scaleX = t && Number.isFinite(Number(t.scaleX)) ? Math.abs(Number(t.scaleX)) : 1;
-                const scaleY = t && Number.isFinite(Number(t.scaleY)) ? Math.abs(Number(t.scaleY)) : 1;
-                const sceneScale = Number(Math.max(0.05, Math.min(8, Math.min(scaleX || 1, scaleY || 1))).toFixed(4));
+                const sceneScale = Number(Math.min(8, computeSceneItemScale(t || {})).toFixed(4));
                 return {
                     sceneItemId: item.sceneItemId,
                     sourceName: item.sourceName,

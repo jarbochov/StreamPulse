@@ -106,6 +106,23 @@ test('scene discovery rejects partial OBS failures rather than reporting empty s
     } finally { service.disconnect(); }
 });
 
+test('scene discovery reports bounds-aware frame scales instead of raw scaleX/Y', async () => {
+    const { service, socket } = createConnectedService();
+    const responseFor = socket.responseFor.bind(socket);
+    socket.responseFor = type => type === 'GetSceneItemList' ? { sceneItems: [{
+        sceneItemId: 7, sourceName: 'Frame: Fictional Camera', sceneItemEnabled: true,
+        sceneItemTransform: {
+            scaleX: 1, scaleY: 1, sourceWidth: 2042, sourceHeight: 1202,
+            boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 635, boundsHeight: 372
+        }
+    }] } : responseFor(type);
+    try {
+        const discovery = await service.listScenesAndSources();
+        assert.equal(discovery.byScene.Main[0].sceneScale, Number((372 / 1202).toFixed(4)));
+        assert.equal(socket.requests.filter(r => r.requestType === 'GetSceneItemTransform').length, 0);
+    } finally { service.disconnect(); }
+});
+
 test('Scene Sync module disables discovery and motion without stopping speaker meters or the global connection', async () => {
     let syncEnabled = false, badgesEnabled = true, meters = 0;
     const { service, socket } = createConnectedService({ motionEngine: 'websocket' }, {

@@ -1304,6 +1304,8 @@ See [Multiplayer Bingo (LAN)](multiplayer-bingo.md) for host setup and OBS overl
 
 Metal/OpenGL-compatible OBS Lua border filter manager (`obs_borders_enabled`, stored under `data/obs-borders/`).
 
+Profile `autoScale` is a boolean (default `true`). `true` scales decoration with native source dimensions relative to `baseWidth`/`baseHeight`, before OBS placement scaling; `false` compensates for the active Program scene placement's effective scale, including bounds, crop and nested scenes/groups, within renderer safety limits. For example, `POST /api/obs-borders/profile` with `{"profile":{"id":"camera-fixed","name":"Camera Fixed","autoScale":false},"setActive":false}` creates a fixed-pixel profile and returns `{ok,state}`. Assign it using the existing assign/activate endpoints or select it when placing a Source Slot. `sceneScales` in discovery/manifest state are bounds-aware snapshots; the Lua filter refreshes its live cache on transform/scene-graph events without idle scale polling. Restart StreamPulse and reload the regenerated Border Lua script to install this behavior. Shared frames retain one filter output, so simultaneous differently sized copies cannot each have independent fixed-pixel decoration; duplicate the profile and place separate frames when required. No existing frames are automatically duplicated, and Companion action/feedback/variable IDs are unchanged.
+
 | Endpoint | Methods | Description |
 | --- | --- | --- |
 | `/api/obs-borders` | `GET` | Return full studio state (profiles, assignments, transformLock, known scenes/sources) plus `palettes` |
