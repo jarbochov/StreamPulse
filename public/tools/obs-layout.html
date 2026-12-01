@@ -754,6 +754,7 @@
                     </div>
                 </div>
                 <p class="ol-state-help" style="margin:0;">Global slots live as OBS nested scenes. Place a slot bare (fullscreen, borderless) or reuse one frame per slot and border profile across scenes. Each placement keeps its own position, size and visibility.</p>
+                <p class="ol-state-help" style="margin:0;"><strong>Hidden</strong> removes content and decoration. <strong>Standby</strong> keeps the border with its background fill or the slot's chosen OBS media/scene. Reload the updated <code>streampulse-borders.lua</code> in OBS; decoration follows its manifest refresh (up to about one second).</p>
                 <p class="ol-state-help" style="margin:0;"><strong>OBS scene-list order:</strong> OBS inserts new scenes below its selected scene. Arrange helper <code>Slot:</code> and <code>Frame:</code> scenes directly in OBS as needed. Creating or syncing helpers does not reorder that list or switch your live scene.</p>
                 <div class="ol-mgr-swap-inline" id="ol-mgr-swap-box" hidden>
                     <span class="ol-mgr-swap-label">Quick Swap</span>
@@ -785,6 +786,11 @@
                         <div class="ol-field"><label for="ol-mgr-slot-width">Normalized width</label><input id="ol-mgr-slot-width" class="input" type="number" min="8" value="1920"></div>
                         <div class="ol-field"><label for="ol-mgr-slot-height">Normalized height</label><input id="ol-mgr-slot-height" class="input" type="number" min="8" value="1080"></div>
                     </div>
+                    <div class="ol-grid2">
+                        <div class="ol-field"><label for="ol-mgr-slot-standby-source">Standby content</label><select id="ol-mgr-slot-standby-source" class="input"><option value="">Border profile's standby background</option></select></div>
+                        <div class="ol-field" id="ol-mgr-slot-standby-fit-wrap" hidden><label for="ol-mgr-slot-standby-fit">Standby content fit</label><select id="ol-mgr-slot-standby-fit" class="input"><option value="fit">Fit</option><option value="fill">Fill / Crop</option><option value="stretch">Stretch</option></select></div>
+                    </div>
+                    <p class="ol-state-help" style="margin:0;">Standby keeps the border and uses its existing Background Fill settings, or an OBS image, video or scene selected above. Bare placements need a standby source to show a placeholder. Hidden removes content and all frame decoration. Reload the current Border Studio Lua script in OBS for these frame modes.</p>
                     <div class="ol-grid2">
                         <div class="ol-field"><label for="ol-mgr-slot-place-scene">Also place in scene (optional)</label><select id="ol-mgr-slot-place-scene" class="input"><option value="">Do not place yet</option></select></div>
                         <div class="ol-field" id="ol-mgr-slot-place-mode-wrap" hidden><label for="ol-mgr-slot-place-mode">Placement style</label><select id="ol-mgr-slot-place-mode" class="input"><option value="bare">Bare (fullscreen / borderless)</option><option value="bordered">Reusable bordered frame</option></select></div>

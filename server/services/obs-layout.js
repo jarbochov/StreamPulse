@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
-const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition, normalizeSlotPreset } = require('./obs-source-slots');
+const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition, normalizeSlotPreset, slotInputs } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -546,8 +546,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             name: String(src.name || `Layout ${idx + 1}`).trim().slice(0, 80) || `Layout ${idx + 1}`,
             sceneName: String(src.sceneName || '').trim().slice(0, 120),
             slotSelections: Array.isArray(src.slotSelections) ? src.slotSelections.slice(0, 100)
-                .filter(selection => selection && String(selection.slotId || '').trim() && String(selection.sourceName || '').trim())
-                .map(selection => ({ slotId: String(selection.slotId).trim().slice(0, 60), sourceName: String(selection.sourceName).trim().slice(0, 120) })) : [],
+                .filter(selection => selection && String(selection.slotId || '').trim() && typeof selection.sourceName === 'string')
+                .map(selection => ({ slotId: String(selection.slotId).trim().slice(0, 60), sourceName: selection.sourceName.trim().slice(0, 120), ...(selection.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) })) : [],
             durationMs: Math.max(0, Math.min(3000, Number(src.durationMs ?? 450) || 0)),
             transitionType: TRANSITION_TYPES.includes(src.transitionType) ? src.transitionType : 'move',
             pathType: PATH_TYPES.includes(src.pathType) ? src.pathType : 'direct',
@@ -688,7 +688,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         const usedElsewhere = new Set();
         for (const other of (state.sourceSlots || [])) {
             if (other.slotScene !== slotScene) continue;
-            for (const src of (other.sources || [])) {
+            for (const src of slotInputs(other)) {
                 if (src?.sourceName) usedElsewhere.add(src.sourceName);
             }
         }
@@ -712,12 +712,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         let changed = false;
         if (previousSlot?.slotScene) {
             if (previousSlot.slotScene !== slot.slotScene) {
-                if (pruneStaleSlotTransitions(previousSlot.slotScene, previousSlot.sources, [])) changed = true;
+                if (pruneStaleSlotTransitions(previousSlot.slotScene, slotInputs(previousSlot), [])) changed = true;
             } else {
-                if (pruneStaleSlotTransitions(slot.slotScene, previousSlot.sources, slot.sources)) changed = true;
+                if (pruneStaleSlotTransitions(slot.slotScene, slotInputs(previousSlot), slotInputs(slot))) changed = true;
             }
         }
-        for (const src of slot.sources) {
+        for (const src of slotInputs(slot)) {
             if (!src?.sourceName) continue;
             const key = `${slot.slotScene}::${src.sourceName}`;
             const next = normalizeItemTransition({
@@ -830,7 +830,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             // Propagate pool sources & conflictMode to linked slots while preserving per-slot framing
             for (const slot of (state.sourceSlots || [])) {
                 if (slot.poolId !== next.id) continue;
-                const previousSlotSnapshot = { slotScene: slot.slotScene, sources: [...(slot.sources || [])] };
+                const previousSlotSnapshot = { ...slot, sources: [...(slot.sources || [])] };
                 const existingByName = new Map(slot.sources.map(s => [s.sourceName, s]));
                 slot.conflictMode = next.conflictMode;
                 slot.sources = next.sources.map(poolSource => {
@@ -890,12 +890,13 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 throw new Error('Source is not configured for this slot');
             }
             slot.selectedSource = clean;
+            slot.emptyMode = 'hidden';
             persist();
             return { sourceSlot: copy(slot), state: getPublicState() };
         },
         setSourceSlotSelections(updates = []) {
             const updatedSlots = [];
-            for (const { slotId, sourceName } of updates) {
+            for (const { slotId, sourceName, emptyMode } of updates) {
                 const slot = (state.sourceSlots || []).find(candidate => candidate.id === slotId);
                 if (!slot) throw Object.assign(new Error(`Source slot "${slotId}" not found`), { statusCode: 404 });
                 const clean = sourceName === '' ? '' : String(sourceName || '').trim();
@@ -903,6 +904,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                     throw new Error(`Source "${clean}" is not configured for slot "${slot.name}"`);
                 }
                 slot.selectedSource = clean;
+                slot.emptyMode = clean === '' && emptyMode === 'standby' ? 'standby' : 'hidden';
                 updatedSlots.push(copy(slot));
             }
             persist();
@@ -912,7 +914,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const removed = (state.sourceSlots || []).find(slot => slot.id === id);
             if (!removed) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
             state.sourceSlots = state.sourceSlots.filter(slot => slot.id !== id);
-            if (pruneStaleSlotTransitions(removed.slotScene, removed.sources, [])) {
+            if (pruneStaleSlotTransitions(removed.slotScene, slotInputs(removed), [])) {
                 state.transitionRevision = Date.now();
             }
             for (const preset of (state.sourceSlotPresets || [])) {
@@ -928,7 +930,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const rawAssignments = Array.isArray(input?.assignments) && input.assignments.length
                 ? input.assignments
                 : (input?.captureCurrent !== false && !previous
-                    ? (state.sourceSlots || []).map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '' }))
+                    ? (state.sourceSlots || []).map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '', ...(s.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) }))
                     : (previous?.assignments || []));
             const next = normalizeSlotPreset({ ...previous, ...input, assignments: rawAssignments, ...(id ? { id } : {}) });
             const index = state.sourceSlotPresets.findIndex(p => p.id === next.id);

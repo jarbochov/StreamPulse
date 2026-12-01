@@ -9,6 +9,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const slotPresentationLua = require('./obs-slot-presentation-lua');
+const { buildSlotPresentationRules } = require('./obs-source-slots');
 const {
     BORDER_STYLES,
     BORDER_ANIM_TYPES: ANIMATION_TYPES,
@@ -877,6 +879,7 @@ local obs = obslua
 local DEFAULT_MANIFEST_PATH = "${escapedPath}"
 local manifest_path = DEFAULT_MANIFEST_PATH
 local manifest_revision = 0
+${slotPresentationLua}
 local manifest_last_sig = ""
 local profiles_by_id = {}
 local assignment_rules = {}
@@ -2652,6 +2655,10 @@ local function reload_manifest(force)
         return false
     end
     manifest_revision = rev
+    if slot_presentation_rules ~= nil then obs.obs_data_release(slot_presentation_rules) end
+    local manifest_data = obs.obs_data_create_from_json(text)
+    slot_presentation_rules = manifest_data ~= nil and obs.obs_data_get_obj(manifest_data, "slotPresentationRules") or nil
+    if manifest_data ~= nil then obs.obs_data_release(manifest_data) end
     manifest_last_sig = sig
     default_profile_id = extract_string(text, "activeProfileId", default_profile_id)
 
@@ -3086,6 +3093,7 @@ end
 
 filter_def.destroy = function(data)
     if data == nil then return end
+    release_slot_binding(data)
     if data.effect ~= nil or data.dummy_tex ~= nil or data.icon_tex ~= nil or data.icon_img ~= nil or data.icon_img_ex ~= nil then
         table.insert(pending_destroy, {
             effect = data.effect,
@@ -3324,6 +3332,13 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
             end
         end
     end
+    local slot_mode = data.slot_mode or 0
+    if slot_mode == 2 then
+        eff_bg_standby = 1.0
+        if eff_bg_mode < 0.5 then eff_bg_mode = 4.0 end
+    elseif slot_mode == 3 then
+        eff_bg_standby = 0.0
+    end
     set_float(p.bg_mode, eff_bg_mode)
     set_float(p.bg_standby, eff_bg_standby)
     set_vec4(v4, p.bg_color1, bg.color1Rgba or DEFAULT_BG1)
@@ -3411,6 +3426,7 @@ end
 filter_def.video_render = function(data)
     drain_pending_destroy()
     if data == nil or data.context == nil then return end
+    if resolve_slot_presentation(data) == 1 then return end
 
     if not ensure_gpu_resources(data) then
         obs.obs_source_skip_video_filter(data.context)
@@ -3499,6 +3515,10 @@ end
 
 function script_unload()
     obs.timer_remove(on_poll_tick)
+    if slot_presentation_rules ~= nil then
+        obs.obs_data_release(slot_presentation_rules)
+        slot_presentation_rules = nil
+    end
     if frontend_callback_registered and obs.obs_frontend_remove_event_callback then
         pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
         frontend_callback_registered = false
@@ -3517,6 +3537,7 @@ function createObsBordersService({
     safeWriteFileSync,
     getVariablesValues = () => ({}),
     isVariableSettingsEnabled = () => true,
+    sourceSlots = [],
     broadcastToOverlays = () => {}
 } = {}) {
     const stateFile = path.join(dataDir, 'obs-borders.json');
@@ -3527,6 +3548,7 @@ function createObsBordersService({
 
     let lastManifestFingerprint = '';
     let lastManifestObj = null;
+    let slotPresentationRules = buildSlotPresentationRules(sourceSlots);
     let state = {
         revision: 1,
         activeProfileId: 'dual-gradient',
@@ -3738,6 +3760,7 @@ function createObsBordersService({
                 assignmentRules,
                 sourceStandbyRules,
                 sourceBgModeRules,
+                slotPresentationRules,
                 sceneScales,
                 profiles: resolvedProfiles
             };
@@ -4258,6 +4281,12 @@ function createObsBordersService({
         resolveManifestProfileForSource,
         resetDefaults,
         syncResolvedManifest,
+        syncSlotPresentations(slots) {
+            const next = buildSlotPresentationRules(slots);
+            if (JSON.stringify(next) === JSON.stringify(slotPresentationRules)) return;
+            slotPresentationRules = next;
+            syncResolvedManifest();
+        },
         regenerateLuaScript,
         syncFromObsDiscovery,
         importObsSceneCollection

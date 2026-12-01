@@ -4,9 +4,196 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const { spawnSync } = require('node:child_process');
 
 const { createObsBordersService, BORDER_STYLES, ANIMATION_TYPES, resolveProfileForManifest } = require('../server/services/obs-borders');
 const { createObsBordersRoutes } = require('../server/routes/obs-borders');
+
+it('executes slot Hidden/Standby rendering, cache invalidation and cleanup in isolated Lua fixtures', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-slot-render-'));
+    try {
+        const hiddenName = 'Slot: Fictional } "Camera"';
+        const slots = [
+            { slotScene: hiddenName, selectedSource: '', emptyMode: 'hidden' },
+            { slotScene: 'Slot: Background', selectedSource: '', emptyMode: 'standby' },
+            { slotScene: 'Slot: Media', selectedSource: '', emptyMode: 'standby', standbySource: 'Fictional Holding Scene' }
+        ];
+        const engine = createObsBordersService({ dataDir: dir, sourceSlots: slots });
+        engine.upsertProfile({ id: 'fixture', name: 'Fictional Frame', background: { mode: 'none', standby: false } });
+        const state = engine.getState();
+        const manifest = JSON.parse(fs.readFileSync(state.manifestPath, 'utf8'));
+        assert.deepEqual(manifest.slotPresentationRules, { [hiddenName]: 1, 'Slot: Background': 2, 'Slot: Media': 3 });
+        engine.syncSlotPresentations(slots.map(slot => ({ ...slot, width: 1280 })));
+        assert.equal(JSON.parse(fs.readFileSync(state.manifestPath, 'utf8')).revision, manifest.revision, 'unchanged presentation must not rewrite the manifest');
+
+        const embeddedRuntime = '/Applications/OBS.app/Contents/Frameworks/obs-scripting.dylib';
+        const hasNative = process.platform === 'darwin' && fs.existsSync(embeddedRuntime);
+        const mock = `
+local native = nil
+${hasNative ? 'package.cpath = package.cpath .. ";/Applications/OBS.app/Contents/PlugIns/?.so"; native = require("obslua")' : ''}
+local hidden_name = ${JSON.stringify(hiddenName)}
+local rules = {[hidden_name] = 1, ["Slot: Background"] = 2, ["Slot: Media"] = 3}
+local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0}
+local uniforms = {}
+local obs = {
+    OBS_SOURCE_TYPE_FILTER=1, OBS_SOURCE_VIDEO=1, GS_RGBA=1, OBS_NO_DIRECT_RENDERING=1,
+    vec2=function() return {} end, vec4=function() return {} end,
+    obs_data_create_from_json=function(text)
+        if native then return native.obs_data_create_from_json(text) end
+        return {slotPresentationRules=rules}
+    end,
+    obs_data_get_obj=function(data,key)
+        if native then return native.obs_data_get_obj(data,key) end
+        return data[key]
+    end,
+    obs_data_release=function(data)
+        counts.released=counts.released+1
+        if native then native.obs_data_release(data) end
+    end,
+    obs_data_has_user_value=function(data,key)
+        if native then return native.obs_data_has_user_value(data,key) end
+        return data[key] ~= nil
+    end,
+    obs_data_get_int=function(data,key)
+        if native then return native.obs_data_get_int(data,key) end
+        return data[key]
+    end,
+    obs_data_set_int=function(data,key,value)
+        if native then native.obs_data_set_int(data,key,value) else data[key]=value end
+    end,
+    obs_data_get_string=function(data,key) return data[key] or "" end,
+    obs_data_get_bool=function(data,key) return data[key] == true end,
+    obs_filter_get_parent=function(context) return context.parent end,
+    obs_filter_get_target=function(context) return context.parent end,
+    obs_source_get_name=function(source) return source.name end,
+    obs_source_get_base_width=function() return 1920 end,
+    obs_source_get_base_height=function() return 1080 end,
+    obs_scene_from_source=function(source) return source.items and source or nil end,
+    obs_scene_enum_items=function(scene) return scene.items end,
+    obs_sceneitem_get_source=function(item) return item.source end,
+    sceneitem_list_release=function() counts.lists=counts.lists+1 end,
+    obs_source_get_signal_handler=function(source) return source.callbacks end,
+    signal_handler_connect=function(handler,name,callback)
+        handler[name]=callback; counts.connected=counts.connected+1
+    end,
+    signal_handler_disconnect=function(handler,name,callback)
+        assert(handler[name]==callback); handler[name]=nil; counts.disconnected=counts.disconnected+1
+    end,
+    gs_texture_create=function() return {} end,
+    gs_effect_create=function() counts.compiled=counts.compiled+1; return {} end,
+    gs_effect_get_param_by_name=function(_,name) return name end,
+    gs_effect_set_float=function(name,value) uniforms[name]=value end,
+    gs_effect_set_vec2=function() end, gs_effect_set_vec4=function() end,
+    gs_effect_set_texture=function() end,
+    gs_effect_destroy=function() end, gs_texture_destroy=function() end,
+    obs_source_skip_video_filter=function() counts.skipped=counts.skipped+1 end,
+    obs_source_process_filter_begin=function() return true end,
+    obs_source_process_filter_end=function() counts.rendered=counts.rendered+1 end,
+    obs_frontend_get_current_scene=function() return nil end,
+    obs_register_source=function() end, timer_add=function() end, timer_remove=function() end,
+    blog=function(_,message) error(message) end
+}
+obslua=obs
+`;
+        const fixtures = `
+script_load({})
+local function scene(name,items) return {name=name,items=items or {},callbacks={}} end
+local slot=scene(hidden_name)
+local frame=scene("Legacy Frame (Fictional Scene)", {{source=slot}})
+local data=filter_def.create({profile_id="fixture"}, {parent=frame})
+filter_def.video_render(data)
+assert(counts.compiled==0 and counts.rendered==0 and counts.skipped==0, "Hidden must neither draw nor bypass/allocate GPU resources")
+assert(data.slot_mode==1, "quoted/braced slot names must survive native JSON parsing")
+local enumerated=counts.lists
+filter_def.video_render(data)
+assert(counts.lists==enumerated, "unchanged wrappers must not enumerate scene items every frame")
+
+local function mode(value)
+    obs.obs_data_set_int(slot_presentation_rules,hidden_name,value)
+    manifest_revision=manifest_revision+1
+end
+mode(2)
+filter_def.video_render(data)
+assert(counts.rendered==1 and uniforms.bg_standby==1 and uniforms.bg_mode==4, "Standby must use the existing fallback fill without a source override")
+local profile=profiles_by_id.fixture
+profile.background.standby=1
+profile.background.modeCode=2
+mode(3)
+filter_def.video_render(data)
+assert(uniforms.bg_standby==0 and uniforms.bg_mode==2, "custom standby media must not be covered by profile standby")
+mode(0)
+filter_def.video_render(data)
+assert(uniforms.bg_standby==1 and uniforms.bg_mode==2, "returning live must restore original profile settings")
+profile.background.standby=0
+mode(1)
+local rendered=counts.rendered
+local camera={name="Fictional Camera"}
+frame.items[2]={source=camera}
+frame.callbacks.item_add()
+filter_def.video_render(data)
+assert(data.slot_mode==0 and counts.rendered==rendered+1, "never hide unrelated content in a multi-child scene")
+frame.items[2]=nil
+frame.callbacks.item_remove()
+filter_def.video_render(data)
+assert(data.slot_mode==1 and counts.rendered==rendered+1, "removing unrelated content must invalidate the wrapper cache")
+
+local direct=filter_def.create({profile_id="fixture"}, {parent=slot})
+filter_def.video_render(direct)
+assert(direct.slot_mode==1, "direct slot borders must also hide")
+local raw=filter_def.create({profile_id="fixture"}, {parent=camera})
+filter_def.video_render(raw)
+assert(raw.slot_mode==0, "raw camera filters must remain independent")
+local background=filter_def.create({profile_id="fixture"}, {parent=scene("Slot: Background")})
+filter_def.video_render(background)
+assert(background.slot_mode==2 and uniforms.bg_standby==1)
+local media=filter_def.create({profile_id="fixture"}, {parent=scene("Slot: Media")})
+filter_def.video_render(media)
+assert(media.slot_mode==3 and uniforms.bg_standby==0)
+for _,entry in ipairs({data,direct,raw,background,media}) do filter_def.destroy(entry) end
+assert(counts.connected==counts.disconnected, "filter destruction must disconnect every graph listener")
+local releases=counts.released
+script_unload()
+assert(counts.released==releases+1, "unload must release the native rules object")
+print("Isolated slot rendering fixtures passed")
+`;
+        const script = `${mock}\n${fs.readFileSync(state.luaScriptPath, 'utf8')}\n${fixtures}`;
+        let result = hasNative ? { error: { code: 'ENOENT' } } : spawnSync('lua', ['-'], { input: script, encoding: 'utf8' });
+        if (result.error?.code === 'ENOENT') {
+            if (!hasNative) {
+                t.skip('Lua interpreter or installed OBS embedded Lua runtime is needed');
+                return;
+            }
+            const python = String.raw`
+import ctypes, sys
+base = '/Applications/OBS.app/Contents/Frameworks/'
+for name in ['libobs.framework/Versions/A/libobs', 'obs-frontend-api.dylib', 'obs-scripting.dylib']:
+    lib = ctypes.CDLL(base + name, mode=ctypes.RTLD_GLOBAL)
+lib.luaL_newstate.restype = ctypes.c_void_p
+lib.luaL_openlibs.argtypes = [ctypes.c_void_p]
+lib.luaL_loadbuffer.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p]
+lib.lua_pcall.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+lib.lua_tolstring.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+lib.lua_tolstring.restype = ctypes.c_char_p
+lib.lua_close.argtypes = [ctypes.c_void_p]
+state = lib.luaL_newstate()
+lib.luaL_openlibs(state)
+code = sys.stdin.buffer.read()
+rc = lib.luaL_loadbuffer(state, code, len(code), b'isolated-slot-rendering')
+if rc == 0:
+    rc = lib.lua_pcall(state, 0, 0, 0)
+if rc:
+    print(lib.lua_tolstring(state, -1, None).decode(), file=sys.stderr)
+lib.lua_close(state)
+sys.exit(1 if rc else 0)
+`;
+            result = spawnSync('python3', ['-c', python], {
+                input: script, encoding: 'utf8',
+                env: { ...process.env, DYLD_LIBRARY_PATH: path.dirname(embeddedRuntime), DYLD_FRAMEWORK_PATH: path.dirname(embeddedRuntime) }
+            });
+        }
+        assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 function requestJson(port, method, reqPath, body) {
     return new Promise((resolve, reject) => {

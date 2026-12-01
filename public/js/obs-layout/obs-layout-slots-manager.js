@@ -179,7 +179,8 @@ export function createSourceSlotsManager(hooks) {
         const allSlots = slots();
         return assignments.every(a => {
             const sl = allSlots.find(s => s.id === a.slotId);
-            return sl && String(sl.selectedSource || '') === String(a.sourceName || '');
+            return sl && String(sl.selectedSource || '') === String(a.sourceName || '')
+                && (sl.selectedSource || (sl.emptyMode || 'hidden') === (a.emptyMode || 'hidden'));
         });
     }
 
@@ -196,7 +197,7 @@ export function createSourceSlotsManager(hooks) {
                     return `<span class="ol-preset-route-pill${isHidden ? ' is-hidden-route' : ''}">
                         <span class="ol-preset-route-slot">${esc(s.name)}</span>
                         <span class="ol-preset-route-arrow" aria-hidden="true">&rarr;</span>
-                        <strong class="ol-preset-route-src">${esc(s.selectedSource || 'Hidden')}</strong>
+                        <strong class="ol-preset-route-src">${esc(s.selectedSource || (s.emptyMode === 'standby' ? 'Standby' : 'Hidden'))}</strong>
                     </span>`;
                 }).join('')
                 : '<span class="ol-state-help" style="margin:0;">Create at least one Global Slot first.</span>';
@@ -222,12 +223,12 @@ export function createSourceSlotsManager(hooks) {
                             ? `Slot "${a.slotId}" was removed`
                             : missingSource
                                 ? `"${a.sourceName}" is no longer in "${sl.name}"`
-                                : `${sl.name} → ${a.sourceName || 'Hidden'}`;
+                                : `${sl.name} → ${a.sourceName || (a.emptyMode === 'standby' ? 'Standby' : 'Hidden')}`;
                         return `<span class="ol-preset-route-pill${isHidden ? ' is-hidden-route' : ''}${(missingSlot || missingSource) ? ' is-missing' : ''}" title="${esc(warnTitle)}">
                             ${(missingSlot || missingSource) ? ICONS.warn : ''}
                             <span class="ol-preset-route-slot">${esc(sl?.name || a.slotId)}</span>
                             <span class="ol-preset-route-arrow" aria-hidden="true">&rarr;</span>
-                            <strong class="ol-preset-route-src">${esc(a.sourceName || 'Hidden')}</strong>
+                            <strong class="ol-preset-route-src">${esc(a.sourceName || (a.emptyMode === 'standby' ? 'Standby' : 'Hidden'))}</strong>
                         </span>`;
                     }).join('');
                     return `<div class="ol-mgr-card${active ? ' is-active-preset' : ''}${hasDrift ? ' is-drift' : ''}" data-preset-id="${esc(p.id)}">
@@ -258,7 +259,7 @@ export function createSourceSlotsManager(hooks) {
             if (allSlots.length >= 2) {
                 const selA = $('ol-mgr-swap-a');
                 const selB = $('ol-mgr-swap-b');
-                const opts = allSlots.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.selectedSource || 'Hidden')})</option>`).join('');
+                const opts = allSlots.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.selectedSource || (s.emptyMode === 'standby' ? 'Standby' : 'Hidden'))})</option>`).join('');
                 if (selA) {
                     const prevA = selA.value;
                     selA.innerHTML = opts;
@@ -387,6 +388,15 @@ export function createSourceSlotsManager(hooks) {
     }
 
     function renderSlotWizard() {
+        const standbySelect = $('ol-mgr-slot-standby-source');
+        if (standbySelect) {
+            const prev = standbySelect.value;
+            const choices = [...new Set([prev, ...(catalog.inputs || []).filter(i => !i.isAudio).map(i => i.inputName), ...hostSceneChoices()])]
+                .filter(name => name && name !== $('ol-mgr-slot-scene')?.value);
+            standbySelect.innerHTML = '<option value="">Border profile\'s standby background</option>' + choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+            standbySelect.value = prev;
+            if ($('ol-mgr-slot-standby-fit-wrap')) $('ol-mgr-slot-standby-fit-wrap').hidden = !prev;
+        }
         const poolSelect = $('ol-mgr-slot-pool');
         if (poolSelect) {
             const prev = poolSelect.value;
@@ -559,12 +569,16 @@ export function createSourceSlotsManager(hooks) {
                             </div>
                         </button>`;
                     }).join('')}
-                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source=""${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' ? 'true' : 'false'}" title="Hide all inputs in this slot">
+                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="hidden"${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" title="Hide content and all frame decoration">
                         <div class="ol-slot-tile-top">
                             <span class="ol-slot-tile-icon">${ICONS.eyeOff}</span>
                             <span class="ol-mini-tag">Off</span>
                         </div>
                         <span class="ol-slot-tile-name">Hidden</span>
+                    </button>
+                    <button type="button" class="ol-slot-tile${!slot.selectedSource && slot.emptyMode === 'standby' ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="standby"${busy ? ' disabled' : ''} aria-pressed="${!slot.selectedSource && slot.emptyMode === 'standby' ? 'true' : 'false'}" title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                        <div class="ol-slot-tile-top"><span class="ol-slot-tile-icon">${ICONS.frame}</span><span class="ol-mini-tag">Standby</span></div>
+                        <span class="ol-slot-tile-name">Standby</span>
                     </button>
                 </div>
                 ${catalog.connected ? `
@@ -711,7 +725,7 @@ export function createSourceSlotsManager(hooks) {
             if (!preset) return;
             busy = true; render();
             try {
-                const assignments = slots().map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '' }));
+                const assignments = slots().map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '', ...(s.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) }));
                 const res = await hooks.api('/api/obs-layout/source-slot-presets', {
                     method: 'POST',
                     body: JSON.stringify({
@@ -975,7 +989,10 @@ export function createSourceSlotsManager(hooks) {
     });
 
     // --- SLOT WIZARD EVENTS ---
+    listen($('ol-mgr-slot-standby-source'), 'change', renderSlotWizard);
     listen($('ol-mgr-new-slot'), 'click', () => {
+        if ($('ol-mgr-slot-standby-source')) $('ol-mgr-slot-standby-source').value = '';
+        if ($('ol-mgr-slot-standby-fit')) $('ol-mgr-slot-standby-fit').value = 'fit';
         editingSlotId = null;
         slotDraftSources = [];
         const canvas = hooks.getCanvasSize();
@@ -1028,6 +1045,8 @@ export function createSourceSlotsManager(hooks) {
         const placeInScene = editingSlotId ? '' : ($('ol-mgr-slot-place-scene')?.value || '');
         const placementMode = $('ol-mgr-slot-place-mode')?.value || 'bare';
         const borderProfileId = $('ol-mgr-slot-border-profile')?.value || '';
+        const standbySource = $('ol-mgr-slot-standby-source')?.value || '';
+        const standbyFit = $('ol-mgr-slot-standby-fit')?.value || 'fit';
         if (!name) { hooks.notice('Enter a Slot name.'); return; }
         if (!poolId && !slotDraftSources.length) { hooks.notice('Pick a Source Pool or add at least one OBS input.'); return; }
         busy = true; render();
@@ -1045,6 +1064,9 @@ export function createSourceSlotsManager(hooks) {
                         width,
                         height,
                         selectedSource: existing?.selectedSource ?? '',
+                        emptyMode: existing?.emptyMode || 'hidden',
+                        standbySource,
+                        standbyFit,
                         transition: existing?.transition,
                         ...(poolId ? {} : { sources: slotDraftSources }),
                         syncObs: true
@@ -1061,6 +1083,8 @@ export function createSourceSlotsManager(hooks) {
                     body: JSON.stringify({
                         name,
                         slotScene,
+                        standbySource,
+                        standbyFit,
                         poolId,
                         conflictMode,
                         width,
@@ -1117,13 +1141,13 @@ export function createSourceSlotsManager(hooks) {
             try {
                 const res = await hooks.api('/api/obs-layout/source-slots/select', {
                     method: 'POST',
-                    body: JSON.stringify({ id: slotId, sourceName })
+                    body: JSON.stringify({ id: slotId, sourceName, emptyMode: tileBtn.dataset.emptyMode || 'hidden' })
                 });
                 hooks.setState(res.state);
                 await refreshCatalog();
                 const swapped = (res.updatedSlots || []).length > 1 ? ` (swapped/updated ${res.updatedSlots.length} slots)` : '';
                 const audioNote = (res.audioChanges || []).filter(c => c.ok).length ? ` · synced ${res.audioChanges.filter(c => c.ok).length} audio input(s)` : '';
-                hooks.notice(`Switched "${res.sourceSlot.name}" to ${res.sourceSlot.selectedSource || 'Hidden'}${swapped}${audioNote}.`);
+                hooks.notice(`Switched "${res.sourceSlot.name}" to ${res.sourceSlot.selectedSource || (res.sourceSlot.emptyMode === 'standby' ? 'Standby' : 'Hidden')}${swapped}${audioNote}.`);
             } catch (err) {
                 hooks.notice(`Source Slot: ${err.message}`);
             } finally {
@@ -1148,6 +1172,11 @@ export function createSourceSlotsManager(hooks) {
             if ($('ol-mgr-slot-conflict')) $('ol-mgr-slot-conflict').value = slot.conflictMode || 'swap';
             if ($('ol-mgr-slot-width')) $('ol-mgr-slot-width').value = String(slot.width || 1920);
             if ($('ol-mgr-slot-height')) $('ol-mgr-slot-height').value = String(slot.height || 1080);
+            if ($('ol-mgr-slot-standby-source')) {
+                $('ol-mgr-slot-standby-source').innerHTML = `<option value="${esc(slot.standbySource || '')}"></option>`;
+                $('ol-mgr-slot-standby-source').value = slot.standbySource || '';
+            }
+            if ($('ol-mgr-slot-standby-fit')) $('ol-mgr-slot-standby-fit').value = slot.standbyFit || 'fit';
             if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
             renderSlotWizard();
             return;

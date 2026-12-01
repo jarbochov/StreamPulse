@@ -2210,8 +2210,7 @@ function bindEvents() {
                     }
                     return (studioState?.sourceSlots || [])
                         .filter(slot => placedSlotIds.has(slot.id) || items.some(it => it.sourceName === slot.slotScene))
-                        .filter(slot => slot.selectedSource)
-                        .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource }));
+                        .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource, ...(slot.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) }));
                 })()
             })
         });

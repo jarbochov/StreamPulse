@@ -102,6 +102,8 @@ function normalizeSourceSlot(raw) {
         ? ''
         : (unique.some(source => source.sourceName === rawSelected) ? rawSelected : unique[0].sourceName);
     const sceneName = String(raw.sceneName || '').trim().slice(0, 120);
+    const standbySource = String(raw.standbySource || '').trim().slice(0, 120);
+    if (standbySource === slotScene) throw new Error('A slot cannot use itself as its standby source');
     const sceneItemId = Number.isInteger(Number(raw.sceneItemId)) && raw.sceneItemId !== null && raw.sceneItemId !== '' && Number(raw.sceneItemId) >= 0
         ? Number(raw.sceneItemId)
         : null;
@@ -116,9 +118,31 @@ function normalizeSourceSlot(raw) {
         width: Math.max(8, Math.round(Number(raw.width) || 1920)),
         height: Math.max(8, Math.round(Number(raw.height) || 1080)),
         selectedSource,
+        emptyMode: raw.emptyMode === 'standby' ? 'standby' : 'hidden',
+        standbySource,
+        standbyFit: FIT_MODES.includes(raw.standbyFit) ? raw.standbyFit : 'fit',
         transition: normalizeSlotTransition(raw.transition),
         sources: unique
     };
+}
+
+function effectiveSlotSource(slot) {
+    return slot.selectedSource || (slot.emptyMode === 'standby' ? slot.standbySource || '' : '');
+}
+
+function slotInputs(slot) {
+    const sources = [...slot.sources];
+    if (slot.standbySource && !sources.some(source => source.sourceName === slot.standbySource)) {
+        sources.push(normalizeSlotSource({ sourceName: slot.standbySource, fit: slot.standbyFit || 'fit' }));
+    }
+    return sources;
+}
+
+function buildSlotPresentationRules(slots = []) {
+    return Object.fromEntries(slots.map(slot => [
+        slot.slotScene,
+        slot.selectedSource ? 0 : slot.emptyMode !== 'standby' ? 1 : slot.standbySource ? 3 : 2
+    ]));
 }
 
 function slotTransform(slot, source) {
@@ -238,7 +262,7 @@ function normalizeSlotPreset(raw) {
         if (!slotId || seen.has(slotId)) continue;
         seen.add(slotId);
         const sourceName = entry?.sourceName === '' ? '' : String(entry?.sourceName || '').trim().slice(0, 120);
-        assignments.push({ slotId, sourceName });
+        assignments.push({ slotId, sourceName, ...(entry.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) });
     }
     return { id, name, description, assignments };
 }
@@ -267,6 +291,9 @@ module.exports = {
     normalizeSlotSource,
     normalizeSourcePool,
     normalizeSourceSlot,
+    effectiveSlotSource,
+    slotInputs,
+    buildSlotPresentationRules,
     normalizeSlotPreset,
     slotTransform,
     slotTransformDiffers,

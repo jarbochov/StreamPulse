@@ -59,7 +59,8 @@ function isPresetActive(preset, slotsById) {
     return assignments.every(entry => {
         const slot = slotsById.get(entry.slotId);
         if (!slot) return false;
-        return (slot.selectedSource || '') === (entry.sourceName || '');
+        return (slot.selectedSource || '') === (entry.sourceName || '')
+            && (slot.selectedSource || (slot.emptyMode || 'hidden') === (entry.emptyMode || 'hidden'));
     });
 }
 
@@ -281,7 +282,7 @@ registerCardType({
             const topBarHtml = `
                 <div class="op-panel-row op-obs-bar">
                     <div class="op-obs-meta">
-                        <span class="op-pill">${visibleSlots.length === 1 ? esc(visibleSlots[0].selectedSource || 'Hidden') : `${visibleSlots.length} Slots`}</span>
+                        <span class="op-pill">${visibleSlots.length === 1 ? esc(visibleSlots[0].selectedSource || (visibleSlots[0].emptyMode === 'standby' ? 'Standby' : 'Hidden')) : `${visibleSlots.length} Slots`}</span>
                         ${readOnly ? '<span class="op-pill">Read-Only</span>' : ''}
                     </div>
                     <div class="op-btn-row">
@@ -346,12 +347,15 @@ registerCardType({
                                     </span>
                                 </button>`;
                             }).join('')}
-                            <button type="button" class="op-obs-tile is-hidden-tile${selected === '' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" aria-pressed="${selected === '' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Hide all inputs in ${esc(slot.name)}">
+                            <button type="button" class="op-obs-tile is-hidden-tile${selected === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="hidden" aria-pressed="${selected === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Hide content and all frame decoration in ${esc(slot.name)}">
                                 ${thumbsEnabled ? `<span class="op-obs-tile-thumb is-hidden-thumb"><span class="op-obs-tile-thumb-empty">${ICONS.eyeOff}</span></span>` : ''}
                                 <span class="op-obs-tile-label">
                                     <span class="op-obs-tile-icon">${ICONS.eyeOff}</span>
                                     <span class="op-obs-tile-text">Hidden</span>
                                 </span>
+                            </button>
+                            <button type="button" class="op-obs-tile${!selected && slot.emptyMode === 'standby' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="standby" aria-pressed="${!selected && slot.emptyMode === 'standby' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                                <span class="op-obs-tile-label"><span class="op-obs-tile-icon">${ICONS.preview}</span><span class="op-obs-tile-text">Standby</span></span>
                             </button>
                         </div>
                     </div>`;
@@ -447,7 +451,7 @@ registerCardType({
                 busy = true;
                 render();
                 try {
-                    const res = await api('/api/obs-layout/source-slots/select', 'POST', { id, sourceName });
+                    const res = await api('/api/obs-layout/source-slots/select', 'POST', { id, sourceName, emptyMode: tile.dataset.emptyMode || 'hidden' });
                     if (res?.state) applyData(res.state);
                     else await refresh();
                 } catch (err) {

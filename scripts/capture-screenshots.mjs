@@ -1059,6 +1059,18 @@ const dummyObsLayoutState = {
         'Game Capture': { ratio: '16:9', resizeMode: 'fit-slot', anchor: 'cc', zoom: 1, panX: 0, panY: 0 }
     },
     itemTransitions: {},
+    sourcePools: [{
+        id: 'pool-interview', name: 'Interview Cameras', conflictMode: 'swap',
+        sources: [{ sourceName: 'Studio Camera', fit: 'fill', audioSources: ['Studio Mic'], audioMode: 'follow' },
+            { sourceName: 'Guest Camera', fit: 'fit', audioSources: ['Guest Mic'], audioMode: 'follow' }]
+    }],
+    sourceSlots: [{
+        id: 'slot-guest', name: 'Interview Guest', slotScene: 'Slot: Interview Guest', poolId: 'pool-interview',
+        width: 1920, height: 1080, selectedSource: '', emptyMode: 'standby', standbySource: 'Guest Holding Scene', standbyFit: 'fit',
+        sources: [{ sourceName: 'Studio Camera', fit: 'fill', audioSources: ['Studio Mic'], audioMode: 'follow' },
+            { sourceName: 'Guest Camera', fit: 'fit', audioSources: ['Guest Mic'], audioMode: 'follow' }]
+    }],
+    sourceSlotPresets: [],
     layouts: [
         { id: 'lay-gameplay', name: 'Gameplay 16:9', sceneName: 'Main Show', durationMs: 500, easing: 'ease-in-out', items: [
             { sourceName: 'Game Capture', rect: { x: 48, y: 48, width: 1380, height: 776 }, visible: true },
@@ -1342,6 +1354,15 @@ async function run() {
         } else if (new URL(url).pathname === '/api/obs-patterns/obs-status') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ connected: true, scenes: ['Main Show', 'Intermission'], sources: ['Pattern Backdrop'] }) });
         } else if (new URL(url).pathname === '/api/obs-layout' || new URL(url).pathname === '/api/obs-layout/status') {
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(dummyObsLayoutState) });
+        } else if (new URL(url).pathname === '/api/obs-layout/source-slots/obs-catalog') {
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
+                connected: true, scenes: ['Main Show', 'Intermission', 'Guest Holding Scene', 'Slot: Interview Guest'],
+                inputs: [{ inputName: 'Studio Camera' }, { inputName: 'Guest Camera' }], audioInputs: ['Studio Mic', 'Guest Mic'],
+                slotSync: { 'slot-guest': { status: 'in_sync', detail: 'Managed OBS inputs match the saved slot.',
+                    placements: [{ sceneName: 'Main Show', sourceName: 'Frame: Interview Guest', mode: 'bordered', borderProfileId: 'dual-gradient' }] } }
+            }) });
+        } else if (new URL(url).pathname === '/api/obs-layout/source-slots') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(dummyObsLayoutState) });
         } else if (new URL(url).pathname === '/api/obs-layout/scenes') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ scenes: ['Main Show', 'Intermission', 'Starting Soon'], currentProgramSceneName: 'Main Show' }) });
@@ -2141,6 +2162,25 @@ async function run() {
                 await p.click('[data-state-row="camera-focus"] [data-state-action="preview"]');
                 await p.select('#ol-state-from', 'camera-corner');
                 await p.$eval('#ol-state-scrub', input => { input.value = '35'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            }
+        },
+        {
+            url: `${baseUrl}/tools/obs-layout.html`,
+            file: 'obs-source-slots.png',
+            wait: 1000,
+            action: async p => {
+                await p.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 2 });
+                await p.click('[data-ol-tab="slots"]');
+                await p.waitForSelector('[data-mgr-slot-id="slot-guest"] [data-empty-mode="standby"].is-active');
+                await p.click('[data-mgr-edit-btn="slot-guest"]');
+                await p.waitForSelector('#ol-mgr-slot-wizard:not([hidden])');
+                await p.select('#ol-mgr-slot-standby-source', '');
+                await p.waitForFunction(() => document.getElementById('ol-mgr-slot-standby-fit-wrap').hidden);
+                await p.select('#ol-mgr-slot-standby-source', 'Guest Holding Scene');
+                await p.waitForFunction(() => !document.getElementById('ol-mgr-slot-standby-fit-wrap').hidden);
+                await p.click('#ol-mgr-slot-cancel');
+                await p.mouse.move(1430, 1090);
+                await new Promise(resolve => setTimeout(resolve, 200));
             }
         },
         {

@@ -1316,11 +1316,19 @@ const handleTriviaRoutes = createTriviaRoutes({
     isTriviaEnabled: () => config.trivia_enabled === true
 });
 
+const obsLayoutService = require('./server/services/obs-layout')({
+    dataDir: DATA_DIR,
+    broadcastToOverlays: (type, data) => {
+        obsBordersService?.syncSlotPresentations(data.sourceSlots || []);
+        broadcastToOverlays(type, data);
+    }
+});
 obsBordersService = createObsBordersService({
     dataDir: DATA_DIR,
     safeWriteFileSync,
     getVariablesValues: () => variablesStore.values(),
     isVariableSettingsEnabled: () => isVariableSettingsEnabled(config),
+    sourceSlots: obsLayoutService.getState().sourceSlots,
     broadcastToOverlays
 });
 const handleObsBordersRoutes = createObsBordersRoutes({
@@ -1347,10 +1355,6 @@ const palettesService = createPalettesService({
     onChange: state => broadcastToOverlays({ type: 'palettes-update', ...state })
 });
 const handlePalettesRoutes = createPalettesRoutes({ palettesService });
-const obsLayoutService = require('./server/services/obs-layout')({
-    dataDir: DATA_DIR,
-    broadcastToOverlays
-});
 const handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsLayoutService,
     obsService,
@@ -1726,7 +1730,10 @@ function handleRestoreReload({ previousConfig }) {
     try { chatbot.reload(); } catch (err) { console.warn('[Restore] Chatbot reload failed:', err.message); }
     try { variablesStore.reload(); } catch (err) { console.warn('[Restore] Variables reload failed:', err.message); }
     try { obsBordersService.reload(); } catch (err) { console.warn('[Restore] OBS borders reload failed:', err.message); }
-    try { obsLayoutService.reload(); } catch (err) { console.warn('[Restore] OBS layout reload failed:', err.message); }
+    try {
+        obsLayoutService.reload();
+        obsBordersService.syncSlotPresentations(obsLayoutService.getState().sourceSlots);
+    } catch (err) { console.warn('[Restore] OBS layout reload failed:', err.message); }
     try { obsPatternsService.reload(); } catch (err) { console.warn('[Restore] OBS patterns reload failed:', err.message); }
     variableDisplays.reload();
     multiplayerBingo.reload();

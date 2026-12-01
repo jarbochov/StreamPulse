@@ -29,6 +29,7 @@ test('source slots normalize 4K and 1080p inputs to one fixed outer frame', () =
     }
     assert.equal(slotTransform(slot, { ...slot.sources[0], fit: 'fit' }).boundsType, 'OBS_BOUNDS_SCALE_INNER');
     assert.equal(slotTransform(slot, { ...slot.sources[0], fit: 'stretch' }).boundsType, 'OBS_BOUNDS_STRETCH');
+    assert.throws(() => normalizeSourceSlot({ ...slot, standbySource: slot.slotScene }), /itself/);
 });
 
 test('layout snapshots retain source slot selections', () => {
@@ -37,10 +38,20 @@ test('layout snapshots retain source slot selections', () => {
         const service = createObsLayoutService({ dataDir: dir });
         const result = service.saveLayout({
             id: 'slot-layout', name: 'Camera A', sceneName: 'Main', items: [],
-            slotSelections: [{ slotId: 'slot-camera', sourceName: '4K Camera' }]
+            slotSelections: [
+                { slotId: 'slot-camera', sourceName: '4K Camera' },
+                { slotId: 'slot-hidden', sourceName: '' },
+                { slotId: 'slot-standby', sourceName: '', emptyMode: 'standby' }
+            ]
         });
 
-        assert.deepEqual(result.layout.slotSelections, [{ slotId: 'slot-camera', sourceName: '4K Camera' }]);
+        assert.deepEqual(result.layout.slotSelections, [
+            { slotId: 'slot-camera', sourceName: '4K Camera' },
+            { slotId: 'slot-hidden', sourceName: '' },
+            { slotId: 'slot-standby', sourceName: '', emptyMode: 'standby' }
+        ]);
+        service.reload();
+        assert.deepEqual(service.getState().layouts[0].slotSelections, result.layout.slotSelections);
         service.dispose();
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1335,6 +1346,10 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
                 scenes.set(params.sceneName, list);
                 return { sceneItemId: item.sceneItemId };
             }
+            if (type === 'RemoveSceneItem') {
+                scenes.set(params.sceneName, scenes.get(params.sceneName).filter(item => item.sceneItemId !== params.sceneItemId));
+                return {};
+            }
             if (type === 'SetSceneItemTransform') {
                 const list = scenes.get(params.sceneName) || [];
                 const target = list.find(i => i.sceneItemId === params.sceneItemId);
@@ -1515,6 +1530,72 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         assert.equal(cat.slotSync['slot-1'].status, 'in_sync');
         assert.equal(cat.slotSync['slot-1'].placements.some(p => p.sceneName === 'Fullscreen' && p.mode === 'bare'), true);
         assert.equal(cat.slotSync['slot-1'].placements.some(p => p.sceneName === 'Gameplay' && p.mode === 'bordered'), true);
+
+        const hostsBefore = JSON.stringify(['Gameplay', 'Talk Show', 'Fullscreen'].map(name => scenes.get(name)));
+        const savedStandby = await fetch(`${base}/api/obs-layout/source-slots`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-1', standbySource: 'Cam B', standbyFit: 'stretch', syncObs: true })
+        }).then(r => r.json());
+        assert.equal(savedStandby.ok, true, JSON.stringify(savedStandby));
+        assert.equal(savedStandby.sourceSlot.sources.length, 2, 'pool sources survive partial slot edits');
+        const standby = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-1&sourceName=&emptyMode=standby`).then(r => r.json());
+        assert.equal(standby.ok, true);
+        assert.equal(standby.sourceSlot.selectedSource, '');
+        assert.equal(standby.sourceSlot.emptyMode, 'standby');
+        assert.equal(mutes.get('Mic A'), true);
+        assert.equal(mutes.get('Mic B'), false, 'other active slots retain Follow audio');
+        const standbyItems = scenes.get('Slot: Main Cam');
+        assert.equal(standbyItems.find(item => item.sourceName === 'Cam B').sceneItemEnabled, true);
+        assert.equal(standbyItems.find(item => item.sourceName === 'Cam B').sceneItemTransform.boundsType, 'OBS_BOUNDS_STRETCH');
+        assert.equal(standbyItems.find(item => item.sourceName === 'Cam A').sceneItemEnabled, false);
+        const standbyCatalog = await fetch(`${base}/api/obs-layout/source-slots/obs-catalog`).then(r => r.json());
+        assert.equal(standbyCatalog.slotSync['slot-1'].status, 'in_sync');
+        const standbyPreset = obsLayoutService.saveSourceSlotPreset({ name: 'Holding', captureCurrent: true });
+        assert.deepEqual(standbyPreset.preset.assignments.find(entry => entry.slotId === 'slot-1'), {
+            slotId: 'slot-1', sourceName: '', emptyMode: 'standby'
+        });
+        obsLayoutService.reload();
+        assert.equal(obsLayoutService.getState().sourceSlots.find(slot => slot.id === 'slot-1').emptyMode, 'standby');
+
+        const hidden = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-1&sourceName=`).then(r => r.json());
+        assert.equal(hidden.ok, true);
+        assert.equal(hidden.sourceSlot.emptyMode, 'hidden');
+        assert.ok(scenes.get('Slot: Main Cam').every(item => item.sceneItemEnabled === false));
+        const restoredPreset = await fetch(`${base}/api/obs-layout/source-slot-presets/apply?id=${standbyPreset.preset.id}`).then(r => r.json());
+        assert.equal(restoredPreset.ok, true);
+        assert.equal(restoredPreset.state.sourceSlots.find(slot => slot.id === 'slot-1').emptyMode, 'standby');
+        const swappedStandby = await fetch(`${base}/api/obs-layout/source-slots/swap?slotA=slot-1&slotB=slot-2`).then(r => r.json());
+        assert.equal(swappedStandby.ok, true);
+        assert.equal(swappedStandby.state.sourceSlots.find(slot => slot.id === 'slot-1').selectedSource, 'Cam B');
+        assert.equal(swappedStandby.state.sourceSlots.find(slot => slot.id === 'slot-2').emptyMode, 'standby');
+        assert.equal(swappedStandby.state.sourceSlots.find(slot => slot.id === 'slot-2').standbySource, '', 'placeholder configuration stays per slot when modes swap');
+        const swapBack = await fetch(`${base}/api/obs-layout/source-slots/swap?slotA=slot-1&slotB=slot-2`).then(r => r.json());
+        assert.equal(swapBack.ok, true);
+        assert.equal(swapBack.state.sourceSlots.find(slot => slot.id === 'slot-1').emptyMode, 'standby');
+        const restored = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-1&source=Cam%20A`).then(r => r.json());
+        assert.equal(restored.ok, true);
+        assert.equal(restored.sourceSlot.emptyMode, 'hidden');
+        assert.equal(mutes.get('Mic A'), false);
+        assert.equal(JSON.stringify(['Gameplay', 'Talk Show', 'Fullscreen'].map(name => scenes.get(name))), hostsBefore,
+            'empty modes must not change host placement visibility, transforms or filters');
+        scenes.set('Fictional Holding Scene', []);
+        const custom = await fetch(`${base}/api/obs-layout/source-slots`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-1', selectedSource: '', emptyMode: 'standby', standbySource: 'Fictional Holding Scene', syncObs: true })
+        }).then(r => r.json());
+        assert.equal(custom.ok, true);
+        assert.equal(custom.sourceSlot.sources.length, 2, 'standby scenes must not become normal pool inputs');
+        assert.equal(custom.state.itemTransitions['Slot: Main Cam::Fictional Holding Scene'].showKind, 'fade_transition');
+        assert.equal(scenes.get('Slot: Main Cam').find(item => item.sourceName === 'Fictional Holding Scene').sceneItemEnabled, true);
+        const defaultFill = await fetch(`${base}/api/obs-layout/source-slots`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-1', standbySource: '', syncObs: true })
+        }).then(r => r.json());
+        assert.equal(defaultFill.ok, true);
+        assert.equal(defaultFill.sourceSlot.emptyMode, 'standby');
+        assert.equal(defaultFill.state.itemTransitions['Slot: Main Cam::Fictional Holding Scene'], undefined);
+        assert.ok(scenes.get('Slot: Main Cam').every(item => item.sceneItemEnabled === false));
+        assert.equal(scenes.get('Slot: Main Cam').some(item => item.sourceName === 'Fictional Holding Scene'), false);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

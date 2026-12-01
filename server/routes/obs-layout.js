@@ -624,7 +624,7 @@ module.exports = function createObsLayoutRoutes({
                     for (const selection of layout.slotSelections) {
                         const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId);
                         if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
-                        await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName, { skipConflict: true, skipAudio: true });
+                        await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName, { skipConflict: true, skipAudio: true, emptyMode: selection.emptyMode });
                     }
                     await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
                 }

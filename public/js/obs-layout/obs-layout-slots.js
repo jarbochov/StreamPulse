@@ -90,9 +90,10 @@ export function createSourceSlotsStudio(hooks) {
         if ($('ol-slot-border-scope-pill')) $('ol-slot-border-scope-pill').textContent = isWrappedFrame ? 'All frame placements' : 'All scenes';
         if ($('ol-slot-wrap-box')) $('ol-slot-wrap-box').hidden = isWrappedFrame;
 
-        $('ol-slot-selected').innerHTML = '<option value="">(None / Hidden)</option>'
+        $('ol-slot-selected').innerHTML = '<option value="">Hidden (content and frame)</option><option value="" data-empty-mode="standby">Standby (keep border)</option>'
             + slot.sources.map(source => `<option value="${esc(source.sourceName)}">${esc(source.sourceName)}</option>`).join('');
         $('ol-slot-selected').value = slot.selectedSource;
+        if (!slot.selectedSource && slot.emptyMode === 'standby') $('ol-slot-selected').options[1].selected = true;
         const tr = slot.transition || {};
         const showKind = tr.showKind || 'none';
         const hideKind = tr.hideKind || 'none';
@@ -164,6 +165,7 @@ export function createSourceSlotsStudio(hooks) {
             ]);
             discovered = data.sources || [];
             const known = new Set(slot.sources.map(source => source.sourceName));
+            if (slot.standbySource) known.add(slot.standbySource);
             const added = discovered.filter(source => !known.has(source.sourceName));
             if (added.length) {
                 slot.sources.push(...added.map(source => ({ sourceName: source.sourceName, fit: 'fill', zoom: 1, panX: 0, panY: 0, audioSources: [], audioMode: 'follow' })));
@@ -281,13 +283,14 @@ export function createSourceSlotsStudio(hooks) {
     listen($('ol-slot-selected'), 'change', async event => {
         if (!slot || busy) return;
         const sourceName = event.target.value;
+        const emptyMode = event.target.selectedOptions?.[0]?.dataset.emptyMode || 'hidden';
         busy = true; render();
         try {
-            const result = await hooks.api('/api/obs-layout/source-slots/select', { method: 'POST', body: JSON.stringify({ id: slot.id, sourceName }) });
+            const result = await hooks.api('/api/obs-layout/source-slots/select', { method: 'POST', body: JSON.stringify({ id: slot.id, sourceName, emptyMode }) });
             hooks.setState(result.state || { ...hooks.getState(), sourceSlots: hooks.getState().sourceSlots.map(candidate => candidate.id === slot.id ? result.sourceSlot : candidate) });
             const swapped = (result.updatedSlots || []).length > 1 ? ` · swapped ${result.updatedSlots.length} slots` : '';
             const audioSynced = (result.audioChanges || []).filter(c => c.ok).length ? ` · synced audio` : '';
-            hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource || 'Hidden'}${swapped}${audioSynced}.`);
+            hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource || (result.sourceSlot.emptyMode === 'standby' ? 'Standby' : 'Hidden')}${swapped}${audioSynced}.`);
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
     });

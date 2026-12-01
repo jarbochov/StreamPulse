@@ -513,7 +513,10 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         if (url.pathname === '/api/obs-layout/source-slots/select' && req.method === 'POST') {
             const body = JSON.parse(await readBody(req) || '{}');
             const slot = obsLayoutMock.sourceSlots.find(s => s.id === (body.slotId || body.id));
-            if (slot) slot.selectedSource = body.sourceName || '';
+            if (slot) {
+                slot.selectedSource = body.sourceName || '';
+                slot.emptyMode = body.emptyMode || 'hidden';
+            }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ ok: true, slot }));
         }
@@ -745,6 +748,16 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
 
         await page.click('#op-domain-obs-layout [data-slot-id="slot-main"][data-source-name="Cam B"]');
         await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-slot-id="slot-main"][data-source-name="Cam B"]')?.classList.contains('is-active'), { timeout: 5000 });
+        await page.click('#op-domain-obs-layout [data-slot-id="slot-main"][data-empty-mode="standby"]');
+        await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-empty-mode="standby"]')?.classList.contains('is-active'), { timeout: 5000 });
+        assert.equal(obsLayoutMock.sourceSlots[0].emptyMode, 'standby');
+        assert.equal(await page.$eval('#op-domain-obs-layout [data-empty-mode="hidden"]', el => el.classList.contains('is-active')), false);
+        await page.click('#op-domain-obs-layout [data-slot-id="slot-main"][data-empty-mode="hidden"]');
+        await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-empty-mode="hidden"]')?.classList.contains('is-active'), { timeout: 5000 });
+        assert.equal(obsLayoutMock.sourceSlots[0].emptyMode, 'hidden');
+        assert.equal(await page.$eval('#op-domain-obs-layout [data-empty-mode="standby"]', el => el.classList.contains('is-active')), false);
+        await page.click('#op-domain-obs-layout [data-slot-id="slot-main"][data-source-name="Cam B"]');
+        await page.waitForFunction(() => document.querySelector('#op-domain-obs-layout [data-source-name="Cam B"]')?.classList.contains('is-active'), { timeout: 5000 });
         assert.equal(obsLayoutMock.sourceSlots[0].selectedSource, 'Cam B');
 
         await page.click('#op-domain-obs-layout [data-op-layout-apply="lay-split"]');
