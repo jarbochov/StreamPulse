@@ -1727,9 +1727,48 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 /* Global Source Slots & Pools Manager */
-.ol-slots-grid {
+.ol-slots-help-details {
+    margin-bottom: 0.9rem;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.ol-slots-help-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.ol-slots-help-details[open] summary {
+    color: var(--text-main);
+    margin-bottom: 8px;
+}
+
+.ol-slots-help-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    line-height: 1.45;
+}
+
+.ol-slots-help-grid strong {
+    color: var(--text-main);
+}
+
+@media (max-width: 780px) {
+    .ol-slots-help-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.ol-slots-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
     gap: 0.9rem;
     align-items: start;
 }
@@ -1738,6 +1777,118 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     .ol-slots-grid {
         grid-template-columns: minmax(0, 1fr);
     }
+}
+
+.ol-mgr-place-row[hidden] {
+    display: none;
+}
+
+.ol-slot-empty-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
+}
+
+.ol-slot-empty-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.ol-slot-empty-btn span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-slot-empty-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--text-main);
+}
+
+.ol-slot-empty-btn.is-hidden-tile.is-active {
+    border-color: rgba(148, 163, 184, 0.65);
+    background: color-mix(in srgb, #94a3b8 14%, var(--bg-card));
+    color: var(--text-main);
+}
+
+.ol-slot-empty-btn.is-standby-tile.is-active {
+    border-color: rgba(74, 222, 128, 0.65);
+    background: color-mix(in srgb, #22c55e 12%, var(--bg-card));
+    color: #4ade80;
+}
+
+.ol-slot-empty-btn.is-standby-tile.is-active .ol-slot-tile-icon {
+    color: #4ade80;
+}
+
+.ol-slot-placements-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+}
+
+.ol-slot-placements-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+}
+
+.ol-slot-placements-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.ol-slot-placements-empty {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ol-place-toggle-btn {
+    padding: 3px 8px;
+    font-size: 11px;
+}
+
+.ol-mgr-card-foot {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ol-mgr-card-foot .ol-mgr-tr-details {
+    flex: 1 1 200px;
+}
+
+.ol-mgr-quiet-actions {
+    margin-left: auto;
 }
 
 .ol-mgr-list {
@@ -2335,6 +2486,85 @@ button.ol-placement-chip:hover {
     justify-content: center;
     color: var(--text-muted);
     opacity: 0.7;
+}
+
+/* Stage Saved Layout Cards (clean hierarchy + overflow menu) */
+.ol-layout-name {
+    font-size: 12.5px;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.ol-layout-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+}
+
+.ol-layout-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: capitalize;
+    margin-top: -2px;
+}
+
+.ol-layout-more {
+    position: relative;
+    margin-left: auto;
+}
+
+.ol-layout-more summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.ol-layout-more summary::-webkit-details-marker {
+    display: none;
+}
+
+.ol-layout-more-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
+    min-width: 154px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ol-layout-more-menu button {
+    border: 0;
+    background: transparent;
+    color: var(--text-main);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.ol-layout-more-menu button:hover {
+    background: var(--bg-inset);
+}
+
+.ol-layout-more-menu button.is-danger {
+    color: #f87171;
+}
+
+.ol-layout-more-menu button.is-danger:hover {
+    background: rgba(239, 68, 68, 0.14);
 }
 
 /* Source State Aspect & Border group */

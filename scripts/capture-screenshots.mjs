@@ -2171,6 +2171,7 @@ async function run() {
             action: async p => {
                 await p.setViewport({ width: 1440, height: 1100, deviceScaleFactor: 2 });
                 await p.click('[data-ol-tab="slots"]');
+                await p.waitForSelector('#ol-mgr-obs-pill.is-ok');
                 await p.waitForSelector('[data-mgr-slot-id="slot-guest"] [data-empty-mode="standby"].is-active');
                 await p.click('[data-mgr-edit-btn="slot-guest"]');
                 await p.waitForSelector('#ol-mgr-slot-wizard:not([hidden])');

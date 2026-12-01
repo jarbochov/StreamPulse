@@ -417,11 +417,8 @@
                         </div>
                     </div>
 
-                    <div class="ol-card-section" id="ol-showhide-card">
-                        <div class="ol-micro-head">
-                            <span>Show / Hide Animation</span>
-                            <span class="ol-pill" id="ol-tr-engine-badge">OBS Native</span>
-                        </div>
+                    <details class="ol-inspector-advanced" id="ol-showhide-card" open>
+                        <summary><span>Show / Hide Animation</span><span class="ol-pill" id="ol-tr-engine-badge">OBS Native</span></summary>
                         <div class="ol-field">
                             <label for="ol-tr-scope">Apply Scope</label>
                             <select id="ol-tr-scope" class="input">
@@ -505,7 +502,7 @@
                             <button type="button" class="btn btn-primary btn-sm" id="ol-btn-apply-showhide">Apply to OBS</button>
                             <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-test-showhide" title="Changes actual OBS visibility; this is not a local preview">Test in OBS</button>
                         </div>
-                    </div>
+                    </details>
 
                     <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-open-layouts-tab">&larr; Manage Saved Layouts</button>
                 </div>
@@ -523,23 +520,39 @@
                     </div>
                     <div id="ol-slot-editor" hidden>
                         <label class="ol-field" for="ol-slot-selected">Active source<select id="ol-slot-selected" class="input"></select></label>
-                        <div class="ol-grid2">
-                            <label class="ol-field" for="ol-slot-standby-source">Standby content
-                                <select id="ol-slot-standby-source" class="input">
-                                    <option value="">Border profile's standby background</option>
-                                </select>
-                            </label>
-                            <label class="ol-field" id="ol-slot-standby-fit-wrap" for="ol-slot-standby-fit" hidden>Standby fit
-                                <select id="ol-slot-standby-fit" class="input">
-                                    <option value="fit">Fit (no crop)</option>
-                                    <option value="fill">Fill / Crop</option>
-                                    <option value="stretch">Stretch</option>
-                                </select>
-                            </label>
-                        </div>
                         <div class="ol-slot-meta-row" id="ol-slot-meta-row"></div>
-                        <div class="ol-card-section" id="ol-slot-transition-box">
-                            <div class="ol-micro-head"><span>Switch transition (Show / Hide)</span><span class="ol-pill">OBS Native</span></div>
+                        <div class="ol-slot-safety" id="ol-slot-border-status"><span class="ol-status-dot" aria-hidden="true"></span><span></span></div>
+                        <div class="ol-micro-head"><span id="ol-slot-border-heading">Border target</span><span class="ol-pill" id="ol-slot-border-scope-pill">Global slot</span></div>
+                        <div class="ol-slot-border-apply">
+                            <select id="ol-slot-border-profile" class="input" aria-label="Border profile for this placement"><option value="none">No Border</option></select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-border-apply">Apply Border</button>
+                        </div>
+                        <div id="ol-slot-wrap-box" class="ol-card-section" hidden>
+                            <p class="ol-state-help" style="margin:0;">Keep fullscreen placements borderless and reuse one frame per slot and border profile across other scenes.</p>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-wrap-border">Add Reusable Border Frame</button>
+                        </div>
+                        <a class="btn btn-secondary btn-sm" id="ol-slot-border-link" href="/tools/obs-borders.html">Edit profiles in Border Studio</a>
+
+                        <details class="ol-inspector-advanced" id="ol-slot-standby-details">
+                            <summary><span>Standby content</span></summary>
+                            <div class="ol-grid2">
+                                <label class="ol-field" for="ol-slot-standby-source">Standby source
+                                    <select id="ol-slot-standby-source" class="input">
+                                        <option value="">Border profile's standby background</option>
+                                    </select>
+                                </label>
+                                <label class="ol-field" id="ol-slot-standby-fit-wrap" for="ol-slot-standby-fit" hidden>Standby fit
+                                    <select id="ol-slot-standby-fit" class="input">
+                                        <option value="fit">Fit (no crop)</option>
+                                        <option value="fill">Fill / Crop</option>
+                                        <option value="stretch">Stretch</option>
+                                    </select>
+                                </label>
+                            </div>
+                        </details>
+
+                        <details class="ol-inspector-advanced" id="ol-slot-transition-box">
+                            <summary><span>Switch transition (Show / Hide)</span><span class="ol-pill">OBS Native</span></summary>
                             <div class="ol-grid2">
                                 <label class="ol-field" for="ol-slot-show-kind">Show incoming
                                     <select id="ol-slot-show-kind" class="input">
@@ -589,30 +602,25 @@
                                 </select>
                             </label>
                             <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-transition-apply">Apply Show/Hide to Slot</button>
-                        </div>
-                        <div class="ol-slot-safety" id="ol-slot-border-status"><span class="ol-status-dot" aria-hidden="true"></span><span></span></div>
-                        <div class="ol-micro-head"><span id="ol-slot-border-heading">Border target</span><span class="ol-pill" id="ol-slot-border-scope-pill">Global slot</span></div>
-                        <div class="ol-slot-border-apply">
-                            <select id="ol-slot-border-profile" class="input" aria-label="Border profile for this placement"><option value="none">No Border</option></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-border-apply">Apply Border</button>
-                        </div>
-                        <div id="ol-slot-wrap-box" class="ol-card-section" hidden>
-                            <p class="ol-state-help" style="margin:0;">Keep fullscreen placements borderless and reuse one frame per slot and border profile across other scenes. Position, size and visibility stay independent per placement; border edits affect every placement of that frame.</p>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-wrap-border">Add Reusable Border Frame</button>
-                        </div>
-                        <a class="btn btn-secondary btn-sm" id="ol-slot-border-link" href="/tools/obs-borders.html">Edit profiles in Border Studio</a>
-                        <div class="ol-micro-head"><span>Allowed sources</span><span id="ol-slot-count" class="ol-pill">0</span></div>
-                        <div id="ol-slot-sources" class="ol-slot-sources"></div>
+                        </details>
+
+                        <details class="ol-inspector-advanced" id="ol-slot-inputs-details">
+                            <summary><span>Inputs, framing &amp; size</span><span id="ol-slot-count" class="ol-pill">0</span></summary>
+                            <div id="ol-slot-sources" class="ol-slot-sources"></div>
+                            <div class="ol-grid2">
+                                <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-refresh">Refresh OBS inputs</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-sync-obs">Sync to OBS</button>
+                            </div>
+                            <div class="ol-grid2">
+                                <div class="ol-field"><label for="ol-slot-width">Slot width<input id="ol-slot-width" class="input" type="number" min="8" step="1"></label></div>
+                                <div class="ol-field"><label for="ol-slot-height">Slot height<input id="ol-slot-height" class="input" type="number" min="8" step="1"></label></div>
+                            </div>
+                        </details>
+
                         <div class="ol-grid2">
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-refresh">Refresh OBS inputs</button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-sync-obs">Sync to OBS</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-slot-save">Save Slot Settings</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-delete">Remove Slot</button>
                         </div>
-                        <div class="ol-grid2">
-                            <div class="ol-field"><label for="ol-slot-width">Slot width<input id="ol-slot-width" class="input" type="number" min="8" step="1"></label></div>
-                            <div class="ol-field"><label for="ol-slot-height">Slot height<input id="ol-slot-height" class="input" type="number" min="8" step="1"></label></div>
-                        </div>
-                        <button type="button" class="btn btn-primary btn-sm" id="ol-slot-save">Save Slot Settings</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-slot-delete">Remove Source Slot</button>
                     </div>
                 </div>
 
@@ -668,8 +676,8 @@
                         </div>
                     </div>
 
-                    <div class="ol-card-section" style="margin-top:4px;">
-                        <div class="ol-micro-head"><span>Keyboard Shortcuts</span></div>
+                    <details class="ol-inspector-advanced" style="margin-top:4px;">
+                        <summary><span>Keyboard Shortcuts</span></summary>
                         <div class="ol-shortcut-grid">
                             <kbd>Arrows</kbd><span>Nudge layer 1px (Shift: 10px)</span>
                             <kbd>⌘Z / ⌘⇧Z</kbd><span>Undo / Redo</span>
@@ -679,7 +687,7 @@
                             <kbd>Space</kbd><span>Play / Pause Motion Preview</span>
                             <kbd>Esc</kbd><span>Close modal / Exit Path Mode</span>
                         </div>
-                    </div>
+                    </details>
                 </div>
             </aside>
         </div>
@@ -703,62 +711,17 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-refresh-catalog">Refresh OBS Sync</button>
             </div>
         </div>
-        <div class="ol-slots-grid">
-            <!-- LEFT COLUMN: SOURCE POOLS + ROUTING PRESETS -->
-            <div class="ol-slots-col">
-                <div class="ol-panel">
-                    <div class="ol-micro-head">
-                        <span>Source Pools (Shared Inputs &amp; Audio)</span>
-                        <div class="ol-toolbar-group">
-                            <span class="ol-pill" id="ol-mgr-pool-count">0</span>
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-pool">New Pool</button>
-                        </div>
-                    </div>
-                    <p class="ol-state-help" style="margin:0;">Group interchangeable cameras or captures into a pool with linked audio and a conflict rule (Swap, Exclusive, or Allow Duplicate). Multiple slots can share the same pool.</p>
-                    <div id="ol-mgr-pool-editor" class="ol-card-section" hidden>
-                        <div class="ol-micro-head"><span id="ol-mgr-pool-form-title">Create Source Pool</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-cancel">Cancel</button></div>
-                        <div class="ol-grid2">
-                            <div class="ol-field"><label for="ol-mgr-pool-name">Pool name</label><input id="ol-mgr-pool-name" class="input" maxlength="80" placeholder="Cameras, Consoles"></div>
-                            <div class="ol-field"><label for="ol-mgr-pool-conflict">Multi-slot rule</label><select id="ol-mgr-pool-conflict" class="input"><option value="swap">Swap with other slot</option><option value="exclusive">Exclusive (clear other slot)</option><option value="allow">Allow duplicate</option></select></div>
-                        </div>
-                        <div class="ol-micro-head"><span>Pool inputs</span></div>
-                        <div class="ol-slot-border-apply">
-                            <select id="ol-mgr-pool-add-select" class="input" aria-label="Choose OBS input to add to pool"></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-add-btn">Add Input</button>
-                        </div>
-                        <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
-                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>
-                        </div>
-                    </div>
-                    <div id="ol-mgr-pool-list" class="ol-mgr-list"></div>
-                </div>
-
-                <div class="ol-panel" id="ol-mgr-presets-panel">
-                    <div class="ol-micro-head">
-                        <span>Slot Routing Presets</span>
-                        <div class="ol-toolbar-group">
-                            <span class="ol-pill" id="ol-mgr-preset-count">0</span>
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-new">Save Current Routing</button>
-                        </div>
-                    </div>
-                    <p class="ol-state-help" style="margin:0;">Save which input is active in every slot as a one-click snapshot (also recallable from Companion and Operator Mode).</p>
-                    <div id="ol-mgr-preset-form" class="ol-card-section" hidden>
-                        <div class="ol-micro-head"><span>Capture Current Slot Routing</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-preset-cancel">Cancel</button></div>
-                        <div class="ol-grid2">
-                            <div class="ol-field"><label for="ol-mgr-preset-name">Preset name</label><input id="ol-mgr-preset-name" class="input" maxlength="80" placeholder="e.g. Solo Gameplay, Guest Spotlight"></div>
-                            <div class="ol-field"><label for="ol-mgr-preset-desc">Summary / note (optional)</label><input id="ol-mgr-preset-desc" class="input" maxlength="200" placeholder="e.g. Main PC + Host PiP"></div>
-                        </div>
-                        <div id="ol-mgr-preset-preview" class="ol-preset-routes"></div>
-                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-save">Save Preset</button>
-                        </div>
-                    </div>
-                    <div id="ol-mgr-preset-list" class="ol-mgr-list"></div>
-                </div>
+        <details class="ol-slots-help-details">
+            <summary>How Source Slots, Pools &amp; Frames work</summary>
+            <div class="ol-slots-help-grid">
+                <div><strong>Global Source Slots</strong> — Nested OBS scenes that share one live input across every scene where you place them (bare for fullscreen, or inside a reusable bordered frame).</div>
+                <div><strong>Hidden vs. Standby</strong> — <em>Hidden</em> removes both content and border decoration. <em>Standby</em> keeps the border with its background fill or your slot's chosen OBS placeholder.</div>
+                <div><strong>Source Pools &amp; Presets</strong> — Pools share interchangeable inputs, linked follow-audio, and Swap/Exclusive rules across slots. Routing Presets save and recall every slot in one click.</div>
+                <div><strong>OBS scene order</strong> — OBS inserts new helper scenes below its selected scene; arrange <code>Slot:</code> and <code>Frame:</code> scenes directly in OBS as needed.</div>
             </div>
-
-            <!-- RIGHT COLUMN: GLOBAL SOURCE SLOTS + OBS CREATION WIZARD -->
+        </details>
+        <div class="ol-slots-grid">
+            <!-- PRIMARY COLUMN: GLOBAL SOURCE SLOTS + QUICK SWAP + CREATION WIZARD -->
             <div class="ol-panel">
                 <div class="ol-micro-head">
                     <span>Global Source Slots</span>
@@ -767,9 +730,6 @@
                         <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-slot">Create Slot in OBS</button>
                     </div>
                 </div>
-                <p class="ol-state-help" style="margin:0;">Global slots live as OBS nested scenes. Place a slot bare (fullscreen, borderless) or reuse one frame per slot and border profile across scenes. Each placement keeps its own position, size and visibility.</p>
-                <p class="ol-state-help" style="margin:0;"><strong>Hidden</strong> removes content and decoration. <strong>Standby</strong> keeps the border with its background fill or the slot's chosen OBS media/scene. Reload the updated <code>streampulse-borders.lua</code> in OBS; decoration follows its manifest refresh (up to about one second).</p>
-                <p class="ol-state-help" style="margin:0;"><strong>OBS scene-list order:</strong> OBS inserts new scenes below its selected scene. Arrange helper <code>Slot:</code> and <code>Frame:</code> scenes directly in OBS as needed. Creating or syncing helpers does not reorder that list or switch your live scene.</p>
                 <div class="ol-mgr-swap-inline" id="ol-mgr-swap-box" hidden>
                     <span class="ol-mgr-swap-label">Quick Swap</span>
                     <select id="ol-mgr-swap-a" class="input" aria-label="First slot to swap"></select>
@@ -804,7 +764,6 @@
                         <div class="ol-field"><label for="ol-mgr-slot-standby-source">Standby content</label><select id="ol-mgr-slot-standby-source" class="input"><option value="">Border profile's standby background</option></select></div>
                         <div class="ol-field" id="ol-mgr-slot-standby-fit-wrap" hidden><label for="ol-mgr-slot-standby-fit">Standby content fit</label><select id="ol-mgr-slot-standby-fit" class="input"><option value="fit">Fit</option><option value="fill">Fill / Crop</option><option value="stretch">Stretch</option></select></div>
                     </div>
-                    <p class="ol-state-help" style="margin:0;">Standby keeps the border and uses its existing Background Fill settings, or an OBS image, video or scene selected above. Bare placements need a standby source to show a placeholder. Hidden removes content and all frame decoration. Reload the current Border Studio Lua script in OBS for these frame modes.</p>
                     <div class="ol-grid2">
                         <div class="ol-field"><label for="ol-mgr-slot-place-scene">Also place in scene (optional)</label><select id="ol-mgr-slot-place-scene" class="input"><option value="">Do not place yet</option></select></div>
                         <div class="ol-field" id="ol-mgr-slot-place-mode-wrap" hidden><label for="ol-mgr-slot-place-mode">Placement style</label><select id="ol-mgr-slot-place-mode" class="input"><option value="bare">Bare (fullscreen / borderless)</option><option value="bordered">Reusable bordered frame</option></select></div>
@@ -818,6 +777,58 @@
                     </div>
                 </div>
                 <div id="ol-mgr-slot-list" class="ol-mgr-list"></div>
+            </div>
+
+            <!-- SECONDARY COLUMN: ROUTING PRESETS (LIVE) + SOURCE POOLS (SETUP) -->
+            <div class="ol-slots-col">
+                <div class="ol-panel" id="ol-mgr-presets-panel">
+                    <div class="ol-micro-head">
+                        <span>Slot Routing Presets</span>
+                        <div class="ol-toolbar-group">
+                            <span class="ol-pill" id="ol-mgr-preset-count">0</span>
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-new">Save Current Routing</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-preset-form" class="ol-card-section" hidden>
+                        <div class="ol-micro-head"><span>Capture Current Slot Routing</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-preset-cancel">Cancel</button></div>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-mgr-preset-name">Preset name</label><input id="ol-mgr-preset-name" class="input" maxlength="80" placeholder="e.g. Solo Gameplay, Guest Spotlight"></div>
+                            <div class="ol-field"><label for="ol-mgr-preset-desc">Summary / note (optional)</label><input id="ol-mgr-preset-desc" class="input" maxlength="200" placeholder="e.g. Main PC + Host PiP"></div>
+                        </div>
+                        <div id="ol-mgr-preset-preview" class="ol-preset-routes"></div>
+                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-save">Save Preset</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-preset-list" class="ol-mgr-list"></div>
+                </div>
+
+                <div class="ol-panel">
+                    <div class="ol-micro-head">
+                        <span>Source Pools</span>
+                        <div class="ol-toolbar-group">
+                            <span class="ol-pill" id="ol-mgr-pool-count">0</span>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-new-pool">New Pool</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-pool-editor" class="ol-card-section" hidden>
+                        <div class="ol-micro-head"><span id="ol-mgr-pool-form-title">Create Source Pool</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-cancel">Cancel</button></div>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-mgr-pool-name">Pool name</label><input id="ol-mgr-pool-name" class="input" maxlength="80" placeholder="Cameras, Consoles"></div>
+                            <div class="ol-field"><label for="ol-mgr-pool-conflict">Multi-slot rule</label><select id="ol-mgr-pool-conflict" class="input"><option value="swap">Swap with other slot</option><option value="exclusive">Exclusive (clear other slot)</option><option value="allow">Allow duplicate</option></select></div>
+                        </div>
+                        <div class="ol-micro-head"><span>Pool inputs</span></div>
+                        <div class="ol-slot-border-apply">
+                            <select id="ol-mgr-pool-add-select" class="input" aria-label="Choose OBS input to add to pool"></select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-add-btn">Add Input</button>
+                        </div>
+                        <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
+                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-pool-list" class="ol-mgr-list"></div>
+                </div>
             </div>
         </div>
     </section>

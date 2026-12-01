@@ -829,28 +829,36 @@ function renderLayoutsList() {
     const cnt = $('ol-layouts-count');
     if (cnt) cnt.textContent = String(layouts.length);
     if (!list) return;
+    const moreSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
     list.innerHTML = layouts.map(l => {
         const isPrev = previewLayoutId === l.id;
         const isActive = activeLayoutId === l.id;
         const hasPerLayoutSH = (l.items || []).some(it => it.itemTransition && it.itemTransition.scope === "layout");
+        const slotCount = Array.isArray(l.slotSelections) ? l.slotSelections.length : 0;
         const meta = `${l.transitionType || "move"} · ${l.pathType || "direct"} · ${l.durationMs ?? 450}ms`;
         return `
         <div class="ol-layout-item${isPrev ? " is-previewing" : ""}${isActive ? " is-active-layout" : ""}">
             <div class="ol-layout-head">
-                <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(l.name)}">${esc(l.name)}</strong>
-                <span style="display:inline-flex;gap:3px;align-items:center;flex:none;">
+                <strong class="ol-layout-name" title="${esc(l.name)}">${esc(l.name)}</strong>
+                <span class="ol-layout-badges">
                     ${isActive ? '<span class="ol-pill live">Active</span>' : ""}
+                    ${slotCount ? `<span class="ol-pill beta" title="Also recalls ${slotCount} source slot selection${slotCount === 1 ? "" : "s"}">${slotCount} slot${slotCount === 1 ? "" : "s"}</span>` : ""}
                     ${hasPerLayoutSH ? '<span class="ol-pill warn" title="Has independent Show/Hide transitions">S/H</span>' : ""}
-                    <span class="ol-pill">${esc(meta)}</span>
                 </span>
             </div>
+            <div class="ol-layout-meta">${esc(meta)}</div>
             <div class="ol-layout-actions">
                 <button type="button" class="btn btn-primary btn-sm" data-apply-layout="${esc(l.id)}">Apply</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-preview-layout="${esc(l.id)}">${isPrev ? "Hide Path" : "Path"}</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-update-layout="${esc(l.id)}" title="Overwrite with current scene state">Update</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-clone-layout="${esc(l.id)}">Clone</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-copy-layout="${esc(l.id)}" title="Copy Bitfocus Companion URL">URL</button>
-                <button type="button" class="btn btn-danger btn-sm" data-del-layout="${esc(l.id)}">Delete</button>
+                <details class="ol-layout-more">
+                    <summary class="ol-icon-btn" title="More layout actions" aria-label="More actions for ${esc(l.name)}">${moreSvg}</summary>
+                    <div class="ol-layout-more-menu">
+                        <button type="button" data-clone-layout="${esc(l.id)}">Duplicate</button>
+                        <button type="button" data-copy-layout="${esc(l.id)}">Copy Companion URL</button>
+                        <button type="button" class="is-danger" data-del-layout="${esc(l.id)}">Delete Layout</button>
+                    </div>
+                </details>
             </div>
         </div>`;
     }).join("") || '<div style="font-size:12px;color:var(--text-muted);">No saved layouts for this scene yet.</div>';
@@ -2234,6 +2242,10 @@ function bindEvents() {
     });
 
     $('ol-layout-list')?.addEventListener('click', async e => {
+        const moreDetails = e.target.closest('.ol-layout-more');
+        if (moreDetails && e.target.closest('.ol-layout-more-menu button')) {
+            moreDetails.open = false;
+        }
         const applyBtn = e.target.closest('[data-apply-layout]');
         if (applyBtn) {
             const id = applyBtn.dataset.applyLayout;

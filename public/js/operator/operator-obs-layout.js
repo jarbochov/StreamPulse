@@ -111,6 +111,8 @@ registerCardType({
     },
     mount(el, card) {
         const targetSlotId = String(card.config?.slotId || '').trim();
+        const inDomainTab = Boolean(card.config?.inDomainTab);
+        const isSingleFocus = Boolean(card.config?.isSingleFocus);
         let slots = [];
         let pools = [];
         let presets = [];
@@ -287,13 +289,15 @@ registerCardType({
             const topBarHtml = `
                 <div class="op-panel-row op-obs-bar">
                     <div class="op-obs-meta">
-                        <span class="op-pill">${visibleSlots.length === 1 ? esc(visibleSlots[0].selectedSource || (visibleSlots[0].emptyMode === 'standby' ? 'Standby' : 'Hidden')) : `${visibleSlots.length} Slots`}</span>
+                        ${targetSlotId
+                            ? `<span class="op-pill">${esc(visibleSlots[0].selectedSource || (visibleSlots[0].emptyMode === 'standby' ? 'Standby' : 'Hidden'))}</span>`
+                            : (!inDomainTab ? `<span class="op-pill">${visibleSlots.length} Slot${visibleSlots.length === 1 ? '' : 's'}</span>` : '<span class="op-obs-muted">Click any input to switch live in OBS</span>')}
                         ${readOnly ? '<span class="op-pill">Read-Only</span>' : ''}
                     </div>
                     <div class="op-btn-row">
                         ${showQuickSwap && slots.length === 2 ? `
                             <button type="button" class="op-btn sm" data-op-slot-swap="1" ${busy ? 'disabled' : ''} title="Swap active sources between ${esc(slotAObj.name)} and ${esc(slotBObj.name)}">
-                                ${ICONS.swap}<span>Swap</span>
+                                ${ICONS.swap}<span>Swap ${esc(slotAObj.name)} ↔ ${esc(slotBObj.name)}</span>
                             </button>` : ''}
                         <button type="button" class="op-btn sm ${thumbsEnabled ? 'active' : ''}" data-op-slot-thumbs="1" aria-pressed="${thumbsEnabled ? 'true' : 'false'}" title="${thumbsEnabled ? 'Disable live source preview thumbnails' : 'Enable live source preview thumbnails (updates every 3s while visible)'}">
                             ${ICONS.preview}<span>Previews</span>
@@ -303,6 +307,7 @@ registerCardType({
 
             const multiSwapHtml = showQuickSwap && slots.length > 2 ? `
                 <div class="op-obs-swap-row">
+                    <span class="op-obs-micro-label">Quick Swap</span>
                     <select class="op-profile-select op-obs-swap-sel" data-op-swap-a="1" aria-label="First slot to swap" ${busy ? 'disabled' : ''}>
                         ${slots.map(s => `<option value="${esc(s.id)}"${s.id === swapA ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}
                     </select>
@@ -316,11 +321,14 @@ registerCardType({
 
             const presetsHtml = relevantPresets.length ? `
                 <div class="op-obs-presets" role="group" aria-label="Slot routing presets">
-                    <span class="op-obs-micro-label">Presets</span>
+                    <span class="op-obs-micro-label">Routing Presets</span>
                     <div class="op-obs-preset-strip">
                         ${relevantPresets.map(preset => {
                             const active = isPresetActive(preset, slotsById);
-                            return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-slot-preset="${esc(preset.id)}" aria-pressed="${active ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="${esc(preset.description || `Apply routing preset "${preset.name}"`)}">${active ? ICONS.check : ''}<span>${esc(preset.name)}</span></button>`;
+                            const summary = (preset.assignments || [])
+                                .map(a => `${slotsById.get(a.slotId)?.name || a.slotId}: ${a.sourceName || (a.emptyMode === 'standby' ? 'Standby' : 'Hidden')}`)
+                                .join(' · ');
+                            return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-slot-preset="${esc(preset.id)}" aria-pressed="${active ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="${esc(preset.description || summary || `Apply routing preset "${preset.name}"`)}">${active ? ICONS.check : ''}<span>${esc(preset.name)}</span></button>`;
                         }).join('')}
                     </div>
                 </div>` : '';
@@ -330,15 +338,19 @@ registerCardType({
                 const mode = pool?.conflictMode || slot.conflictMode || 'swap';
                 const modeLabel = CONFLICT_LABELS[mode] || mode;
                 const selected = slot.selectedSource || '';
+                const isHiddenActive = selected === '' && slot.emptyMode !== 'standby';
+                const isStandbyActive = selected === '' && slot.emptyMode === 'standby';
+                const liveLabel = selected || (isStandbyActive ? 'Standby' : 'Hidden');
+                const livePillCls = selected ? 'is-ok' : (isStandbyActive ? 'is-accent' : '');
 
                 return `
                     <div class="op-obs-slot-group" data-op-slot-group="${esc(slot.id)}">
                         <div class="op-obs-slot-head">
-                            <strong class="op-obs-slot-name" title="${esc(slot.slotScene)}">${esc(slot.name)}</strong>
-                            <div class="op-obs-badges">
-                                ${pool ? `<span class="op-pill is-accent" title="Source Pool: ${esc(pool.name)}">${esc(pool.name)}</span>` : ''}
-                                <span class="op-pill" title="Conflict rule: ${esc(modeLabel)}">${esc(modeLabel)}</span>
+                            <div class="op-obs-slot-title-wrap">
+                                <strong class="op-obs-slot-name" title="${esc(slot.slotScene)}${pool ? ` · Pool: ${pool.name} (${modeLabel})` : ` · Rule: ${modeLabel}`}">${esc(slot.name)}</strong>
+                                ${pool ? `<span class="op-obs-slot-pool-tag" title="Shared pool: ${esc(pool.name)} (${esc(modeLabel)})">${esc(pool.name)}</span>` : ''}
                             </div>
+                            <span class="op-pill ${livePillCls}" title="Currently active in ${esc(slot.name)}">${esc(liveLabel)}</span>
                         </div>
                         <div class="op-obs-tile-grid${thumbsEnabled ? ' has-thumbs' : ''}" role="group" aria-label="Sources for ${esc(slot.name)}">
                             ${(slot.sources || []).map(src => {
@@ -352,24 +364,25 @@ registerCardType({
                                     </span>
                                 </button>`;
                             }).join('')}
-                            <button type="button" class="op-obs-tile is-hidden-tile${selected === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="hidden" aria-pressed="${selected === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Hide content and all frame decoration in ${esc(slot.name)}">
-                                ${thumbsEnabled ? `<span class="op-obs-tile-thumb is-hidden-thumb"><span class="op-obs-tile-thumb-empty">${ICONS.eyeOff}</span></span>` : ''}
-                                <span class="op-obs-tile-label">
-                                    <span class="op-obs-tile-icon">${ICONS.eyeOff}</span>
-                                    <span class="op-obs-tile-text">Hidden</span>
-                                </span>
+                        </div>
+                        <div class="op-obs-empty-bar" role="group" aria-label="Empty modes for ${esc(slot.name)}">
+                            <button type="button" class="op-obs-empty-btn is-hidden-tile${isHiddenActive ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="hidden" aria-pressed="${isHiddenActive ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Hide content and all frame decoration in ${esc(slot.name)}">
+                                <span class="op-obs-tile-icon">${isHiddenActive ? ICONS.check : ICONS.eyeOff}</span>
+                                <span>Hidden</span>
                             </button>
-                            <button type="button" class="op-obs-tile${!selected && slot.emptyMode === 'standby' ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="standby" aria-pressed="${!selected && slot.emptyMode === 'standby' ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
-                                ${thumbsEnabled ? (slot.standbySource
-                                    ? `<span class="op-obs-tile-thumb" data-op-slot-thumb="${esc(slot.standbySource)}">${thumbsMap.get(slot.standbySource) ? `<img src="${esc(thumbsMap.get(slot.standbySource))}" alt="${esc(slot.standbySource)}" loading="lazy" decoding="async">` : `<span class="op-obs-tile-thumb-empty">${ICONS.preview}</span>`}</span>`
-                                    : `<span class="op-obs-tile-thumb is-hidden-thumb"><span class="op-obs-tile-thumb-empty">${ICONS.preview}</span></span>`) : ''}
-                                <span class="op-obs-tile-label"><span class="op-obs-tile-icon">${ICONS.preview}</span><span class="op-obs-tile-text">Standby</span></span>
+                            <button type="button" class="op-obs-empty-btn is-standby-tile${isStandbyActive ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="" data-empty-mode="standby" aria-pressed="${isStandbyActive ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                                <span class="op-obs-tile-icon">${isStandbyActive ? ICONS.check : ICONS.preview}</span>
+                                <span>Standby${slot.standbySource ? ` · ${esc(slot.standbySource)}` : ''}</span>
                             </button>
                         </div>
                     </div>`;
             }).join('');
 
-            el.innerHTML = `<div class="op-obs-stack">${topBarHtml}${multiSwapHtml}${presetsHtml}${slotsHtml}</div>`;
+            const slotsContainer = isSingleFocus
+                ? `<div class="op-obs-multi-grid">${slotsHtml}</div>`
+                : slotsHtml;
+
+            el.innerHTML = `<div class="op-obs-stack">${presetsHtml}${topBarHtml}${multiSwapHtml}${slotsContainer}</div>`;
             if (thumbsEnabled) {
                 syncThumbPolling();
             } else {
@@ -588,6 +601,9 @@ registerCardType({
     mount(el, card) {
         const filterScene = String(card.config?.sceneName || '').trim();
         const filterSource = String(card.config?.sourceName || '').trim();
+        const inDomainTab = Boolean(card.config?.inDomainTab);
+        const isSingleFocus = Boolean(card.config?.isSingleFocus);
+        let selectedSceneChip = '';
         let statusData = null;
         let disposed = false;
         let loading = false;
@@ -603,12 +619,12 @@ registerCardType({
             const allStates = Array.isArray(statusData?.states) ? statusData.states : [];
             const allItems = Array.isArray(statusData?.items) ? statusData.items : [];
 
-            const filteredStates = allStates.filter(st => (
+            const baseStates = allStates.filter(st => (
                 (!filterScene || st.sceneName === filterScene)
                 && (!filterSource || st.sourceName === filterSource)
             ));
 
-            if (!filteredStates.length) {
+            if (!baseStates.length) {
                 el.innerHTML = `<div class="op-obs-empty">
                     ${filterScene || filterSource
                         ? `No saved Source States for ${esc(filterScene)} / ${esc(filterSource)}.`
@@ -617,6 +633,12 @@ registerCardType({
                 </div>`;
                 return;
             }
+
+            const sceneNames = [...new Set(baseStates.map(st => st.sceneName || '').filter(Boolean))];
+            if (selectedSceneChip && !sceneNames.includes(selectedSceneChip)) selectedSceneChip = '';
+            const filteredStates = selectedSceneChip
+                ? baseStates.filter(st => st.sceneName === selectedSceneChip)
+                : baseStates;
 
             const itemByKey = new Map(allItems.map(it => [stateTargetKey(it), it]));
             const groups = new Map();
@@ -639,7 +661,13 @@ registerCardType({
                 groups.get(key).states.push(st);
             }
 
-            const topBarHtml = `
+            const sceneFilterHtml = !filterScene && sceneNames.length > 1 ? `
+                <div class="op-obs-scene-filter" role="group" aria-label="Filter states by OBS scene">
+                    <button type="button" class="op-obs-filter-chip${!selectedSceneChip ? ' active' : ''}" data-op-state-scene="">All Scenes</button>
+                    ${sceneNames.map(sc => `<button type="button" class="op-obs-filter-chip${selectedSceneChip === sc ? ' active' : ''}" data-op-state-scene="${esc(sc)}">${esc(sc)}</button>`).join('')}
+                </div>` : '';
+
+            const topBarHtml = !inDomainTab ? `
                 <div class="op-panel-row op-obs-bar">
                     <div class="op-obs-meta">
                         <span class="op-pill ${obsConnected ? 'is-ok' : 'is-err'}">${obsConnected ? 'OBS Connected' : 'OBS Offline'}</span>
@@ -648,7 +676,7 @@ registerCardType({
                     <button type="button" class="op-btn sm" data-op-states-refresh="1" ${loading ? 'disabled' : ''} title="Refresh live OBS source state status">
                         ${ICONS.refresh}<span>Refresh</span>
                     </button>
-                </div>`;
+                </div>` : '';
 
             const groupsHtml = [...groups.values()].map(group => {
                 const pairKey = `${group.sceneName}\0${group.sourceName}`;
@@ -666,7 +694,7 @@ registerCardType({
                         <div class="op-obs-slot-head">
                             <span class="op-obs-state-target" title="${esc(group.sceneName)} / ${esc(group.sourceName)}">
                                 <strong>${esc(group.sourceName)}</strong>
-                                <span class="op-obs-state-scene">${esc(group.sceneName)}${showItemId ? ` · #${group.sceneItemId}` : ''}</span>
+                                ${!selectedSceneChip ? `<span class="op-obs-state-scene">${esc(group.sceneName)}${showItemId ? ` · #${group.sceneItemId}` : ''}</span>` : (showItemId ? `<span class="op-obs-state-scene">#${group.sceneItemId}</span>` : '')}
                             </span>
                             <span class="op-pill ${meta.cls}" title="${esc(statusTitle)}">${esc(meta.label)}</span>
                         </div>
@@ -683,7 +711,11 @@ registerCardType({
                     </div>`;
             }).join('');
 
-            el.innerHTML = `<div class="op-obs-stack">${topBarHtml}${groupsHtml}</div>`;
+            const wrappedGroups = isSingleFocus
+                ? `<div class="op-obs-multi-grid">${groupsHtml}</div>`
+                : groupsHtml;
+
+            el.innerHTML = `<div class="op-obs-stack">${topBarHtml}${sceneFilterHtml}${wrappedGroups}</div>`;
         };
 
         const refresh = async () => {
@@ -727,6 +759,12 @@ registerCardType({
         };
 
         const onClick = async e => {
+            const sceneChip = e.target.closest('[data-op-state-scene]');
+            if (sceneChip) {
+                selectedSceneChip = sceneChip.dataset.opStateScene || '';
+                render();
+                return;
+            }
             if (e.target.closest('[data-op-states-refresh]')) {
                 void refresh();
                 return;
@@ -837,8 +875,12 @@ registerCardType({
     },
     mount(el, card) {
         const sceneFilter = card?.config?.sceneName ? String(card.config.sceneName) : '';
+        const inDomainTab = Boolean(card?.config?.inDomainTab);
+        const isSingleFocus = Boolean(card?.config?.isSingleFocus);
+        let selectedSceneChip = '';
         let layouts = [];
         let obsConnected = null;
+        let liveSceneName = '';
         let applyingId = '';
         let lastAppliedByScene = new Map();
         let disposed = false;
@@ -849,11 +891,11 @@ registerCardType({
         const render = () => {
             if (disposed) return;
             const readOnly = isEditLocked();
-            const filtered = sceneFilter
+            const baseFiltered = sceneFilter
                 ? layouts.filter(l => l.sceneName === sceneFilter)
                 : layouts;
 
-            if (!filtered.length) {
+            if (!baseFiltered.length) {
                 el.innerHTML = `<div class="op-obs-empty">
                     No saved OBS Scene Layouts${sceneFilter ? ` for "${esc(sceneFilter)}"` : ''} yet.<br>
                     Capture layouts in <a href="/tools/obs-layout.html" style="color:var(--accent);">OBS Layout Studio</a>.
@@ -862,11 +904,27 @@ registerCardType({
             }
 
             const grouped = new Map();
-            for (const layout of filtered) {
+            for (const layout of baseFiltered) {
                 const scene = layout.sceneName || 'Scene';
                 if (!grouped.has(scene)) grouped.set(scene, []);
                 grouped.get(scene).push(layout);
             }
+            const sceneEntries = [...grouped.entries()].sort(([a], [b]) => {
+                if (a === liveSceneName) return -1;
+                if (b === liveSceneName) return 1;
+                return 0;
+            });
+            const sceneNames = sceneEntries.map(([sc]) => sc);
+            if (selectedSceneChip && !sceneNames.includes(selectedSceneChip)) selectedSceneChip = '';
+            const visibleEntries = selectedSceneChip
+                ? sceneEntries.filter(([sc]) => sc === selectedSceneChip)
+                : sceneEntries;
+
+            const sceneFilterHtml = !sceneFilter && sceneNames.length > 1 ? `
+                <div class="op-obs-scene-filter" role="group" aria-label="Filter layouts by OBS scene">
+                    <button type="button" class="op-obs-filter-chip${!selectedSceneChip ? ' active' : ''}" data-op-layout-scene-chip="">All Scenes</button>
+                    ${sceneNames.map(sc => `<button type="button" class="op-obs-filter-chip${selectedSceneChip === sc ? ' active' : ''}" data-op-layout-scene-chip="${esc(sc)}">${sc === liveSceneName ? '<span class="op-obs-live-dot" title="Current live OBS scene"></span>' : ''}${esc(sc)}</button>`).join('')}
+                </div>` : '';
 
             const obsBadge = obsConnected === false
                 ? '<span class="op-pill is-err">OBS Offline</span>'
@@ -874,24 +932,26 @@ registerCardType({
                     ? '<span class="op-pill is-ok">OBS Live</span>'
                     : '';
 
-            const groupsHtml = [...grouped.entries()].map(([scene, sceneLayouts]) => {
+            const groupsHtml = visibleEntries.map(([scene, sceneLayouts]) => {
                 const activeId = lastAppliedByScene.get(scene) || '';
+                const isLiveScene = Boolean(liveSceneName && scene === liveSceneName);
                 const buttonsHtml = sceneLayouts.map(layout => {
                     const isActive = activeId === layout.id;
                     const isApplying = applyingId === layout.id;
                     const itemCount = Array.isArray(layout.items) ? layout.items.length : 0;
-                    const slotCount = layout.slotSelections && typeof layout.slotSelections === 'object'
-                        ? Object.keys(layout.slotSelections).length
-                        : 0;
+                    const slotCount = Array.isArray(layout.slotSelections)
+                        ? layout.slotSelections.length
+                        : (layout.slotSelections && typeof layout.slotSelections === 'object' ? Object.keys(layout.slotSelections).length : 0);
                     const cls = [
                         'op-obs-layout-btn',
                         isActive ? 'is-active' : '',
                         isApplying ? 'is-applying' : ''
                     ].filter(Boolean).join(' ');
+                    const tooltip = `Apply ${layout.name} (${formatTransitionLabel(layout)}${itemCount ? ` · ${itemCount} items` : ''}${slotCount ? ` · ${slotCount} slot${slotCount === 1 ? '' : 's'}` : ''})`;
                     return `<button type="button" class="${cls}"
                         data-op-layout-apply="${esc(layout.id)}"
                         data-op-layout-scene="${esc(scene)}"
-                        title="Apply ${esc(layout.name)} (${esc(formatTransitionLabel(layout))})"
+                        title="${esc(tooltip)}"
                         ${readOnly || isApplying ? 'disabled' : ''}>
                         <span class="op-obs-layout-btn-top">
                             ${isActive ? ICONS.check : ICONS.layouts}
@@ -899,26 +959,29 @@ registerCardType({
                         </span>
                         <span class="op-obs-layout-btn-meta">
                             <span>${esc(formatTransitionLabel(layout))}</span>
-                            ${itemCount ? `<span>· ${itemCount} item${itemCount === 1 ? '' : 's'}</span>` : ''}
-                            ${slotCount ? `<span>· ${slotCount} slot${slotCount === 1 ? '' : 's'}</span>` : ''}
+                            ${slotCount ? `<span class="op-obs-slot-count-tag">${slotCount} slot${slotCount === 1 ? '' : 's'}</span>` : ''}
                         </span>
                     </button>`;
                 }).join('');
 
-                return `<div class="op-obs-state-group">
+                return `<div class="op-obs-state-group${isLiveScene ? ' is-live-scene' : ''}">
                     <div class="op-obs-state-group-head">
-                        <span class="op-obs-state-scene">${esc(scene)}</span>
+                        <span class="op-obs-state-scene-title">
+                            ${isLiveScene ? '<span class="op-obs-live-dot" title="Current live OBS scene"></span>' : ''}
+                            <strong>${esc(scene)}</strong>
+                            ${isLiveScene ? '<span class="op-pill is-ok">Live</span>' : ''}
+                        </span>
                         <span class="op-obs-state-source">${sceneLayouts.length} layout${sceneLayouts.length === 1 ? '' : 's'}</span>
                     </div>
                     <div class="op-obs-layout-grid">${buttonsHtml}</div>
                 </div>`;
             }).join('');
 
-            el.innerHTML = `<div class="op-obs-card">
+            const toolbarHtml = !inDomainTab ? `
                 <div class="op-obs-toolbar">
                     <div class="op-obs-toolbar-left">
                         ${obsBadge}
-                        <span class="op-obs-muted">${filtered.length} layout${filtered.length === 1 ? '' : 's'}</span>
+                        <span class="op-obs-muted">${baseFiltered.length} layout${baseFiltered.length === 1 ? '' : 's'}</span>
                     </div>
                     <div class="op-obs-toolbar-right">
                         <button type="button" class="op-btn sm" data-op-layouts-refresh title="Refresh scene layouts">
@@ -926,9 +989,13 @@ registerCardType({
                             <span>Refresh</span>
                         </button>
                     </div>
-                </div>
-                <div class="op-obs-state-groups">${groupsHtml}</div>
-            </div>`;
+                </div>` : '';
+
+            const groupsContainer = isSingleFocus
+                ? `<div class="op-obs-multi-grid">${groupsHtml}</div>`
+                : `<div class="op-obs-state-groups">${groupsHtml}</div>`;
+
+            el.innerHTML = `<div class="op-obs-card">${toolbarHtml}${sceneFilterHtml}${groupsContainer}</div>`;
         };
 
         const refresh = async () => {
@@ -945,6 +1012,7 @@ registerCardType({
                 if (disposed || signal.aborted) return;
                 layouts = Array.isArray(cfg?.layouts) ? cfg.layouts : [];
                 obsConnected = typeof obsStatus?.connected === 'boolean' ? obsStatus.connected : null;
+                liveSceneName = String(obsStatus?.currentProgramSceneName || obsStatus?.currentScene || '').trim();
                 render();
             } catch (err) {
                 if (disposed || err?.name === 'AbortError') return;
@@ -966,6 +1034,12 @@ registerCardType({
         };
 
         const onClick = async e => {
+            const sceneChip = e.target.closest('[data-op-layout-scene-chip]');
+            if (sceneChip) {
+                selectedSceneChip = sceneChip.dataset.opLayoutSceneChip || '';
+                render();
+                return;
+            }
             if (e.target.closest('[data-op-layouts-refresh]')) {
                 void refresh();
                 return;
@@ -1092,17 +1166,23 @@ registerOperatorModule({
                     statusEl.className = `op-pill ${connected ? 'is-ok' : 'is-err'}`;
                     statusEl.innerHTML = `<span class="op-badge-dot ${connected ? '' : 'is-offline'}"></span> ${connected ? 'OBS Connected' : 'OBS Offline'}`;
                 }
-                const countsEl = container.querySelector('[data-obs-tab-counts]');
-                if (countsEl) {
-                    countsEl.textContent = `${slotsCount} Slot${slotsCount === 1 ? '' : 's'} · ${layoutsCount} Layout${layoutsCount === 1 ? '' : 's'} · ${statesCount} State${statesCount === 1 ? '' : 's'}`;
-                }
+                const setCount = (id, n) => {
+                    const pill = container.querySelector(`[data-obs-subtab-count="${id}"]`);
+                    if (pill) {
+                        pill.textContent = String(n);
+                        pill.hidden = n === 0;
+                    }
+                };
+                setCount('slots', slotsCount);
+                setCount('layouts', layoutsCount);
+                setCount('states', statesCount);
             } catch {}
         };
 
         const SECTIONS = [
-            { id: 'slots', cardType: 'obs-source-slots', title: 'Source Slots', icon: ICONS.slots },
-            { id: 'layouts', cardType: 'obs-scene-layouts', title: 'Scene Layouts', icon: ICONS.layouts },
-            { id: 'states', cardType: 'obs-source-states', title: 'Source States', icon: ICONS.states }
+            { id: 'slots', cardType: 'obs-source-slots', title: 'Source Slots', subtitle: 'Switch inputs inside shared frames', icon: ICONS.slots },
+            { id: 'layouts', cardType: 'obs-scene-layouts', title: 'Scene Layouts', subtitle: 'Recall full-scene arrangements', icon: ICONS.layouts },
+            { id: 'states', cardType: 'obs-source-states', title: 'Source States', subtitle: 'Animate individual layer poses', icon: ICONS.states }
         ];
 
         const renderSubtabContent = () => {
@@ -1110,27 +1190,43 @@ registerOperatorModule({
             const grid = container.querySelector('[data-obs-tab-grid]');
             if (!grid) return;
 
-            const visibleSections = activeSubtab === 'overview'
-                ? SECTIONS
-                : SECTIONS.filter(s => s.id === activeSubtab);
+            const isOverview = activeSubtab === 'overview';
+            grid.className = `op-obs-domain-grid${isOverview ? ' is-overview' : ' is-single'}`;
 
-            grid.className = `op-obs-domain-grid${visibleSections.length === 1 ? ' is-single' : ''}`;
-            grid.innerHTML = visibleSections.map(sec => `
-                <article class="op-card op-obs-domain-card" data-obs-section="${esc(sec.id)}">
-                    <div class="op-obs-domain-card-head">
-                        <span class="op-obs-domain-card-title">${sec.icon} <span>${esc(sec.title)}</span></span>
-                    </div>
-                    <div class="op-obs-domain-card-body" data-obs-host="${esc(sec.id)}"></div>
-                </article>
-            `).join('');
-
-            for (const sec of visibleSections) {
+            if (isOverview) {
+                const slotsSec = SECTIONS[0];
+                const layoutsSec = SECTIONS[1];
+                const statesSec = SECTIONS[2];
+                const renderCard = sec => `
+                    <article class="op-card op-obs-domain-card" data-obs-section="${esc(sec.id)}">
+                        <div class="op-obs-domain-card-head">
+                            <span class="op-obs-domain-card-title">${sec.icon} <span>${esc(sec.title)}</span></span>
+                            <span class="op-obs-domain-card-sub">${esc(sec.subtitle)}</span>
+                        </div>
+                        <div class="op-obs-domain-card-body" data-obs-host="${esc(sec.id)}"></div>
+                    </article>`;
+                grid.innerHTML = `
+                    <div class="op-obs-overview-primary">${renderCard(slotsSec)}</div>
+                    <div class="op-obs-overview-secondary">${renderCard(layoutsSec)}${renderCard(statesSec)}</div>
+                `;
+                for (const sec of SECTIONS) {
+                    const host = grid.querySelector(`[data-obs-host="${sec.id}"]`);
+                    const def = getCardType(sec.cardType);
+                    if (!host || !def) continue;
+                    const pseudoCard = { id: `tab-${sec.id}`, type: sec.cardType, title: sec.title, config: { inDomainTab: true, isSingleFocus: false } };
+                    def.mount(host, pseudoCard);
+                    mountedControllers.push({ def, el: host, card: pseudoCard });
+                }
+            } else {
+                const sec = SECTIONS.find(s => s.id === activeSubtab) || SECTIONS[0];
+                grid.innerHTML = `<div class="op-obs-single-stage" data-obs-section="${esc(sec.id)}" data-obs-host="${esc(sec.id)}"></div>`;
                 const host = grid.querySelector(`[data-obs-host="${sec.id}"]`);
                 const def = getCardType(sec.cardType);
-                if (!host || !def) continue;
-                const pseudoCard = { id: `tab-${sec.id}`, type: sec.cardType, title: sec.title, config: {} };
-                def.mount(host, pseudoCard);
-                mountedControllers.push({ def, el: host, card: pseudoCard });
+                if (host && def) {
+                    const pseudoCard = { id: `tab-${sec.id}`, type: sec.cardType, title: sec.title, config: { inDomainTab: true, isSingleFocus: true } };
+                    def.mount(host, pseudoCard);
+                    mountedControllers.push({ def, el: host, card: pseudoCard });
+                }
             }
 
             container.querySelectorAll('[data-obs-subtab]').forEach(btn => {
@@ -1149,18 +1245,21 @@ registerOperatorModule({
                                 ${ICONS.overview} Overview
                             </button>
                             <button type="button" class="sub-nav-btn${activeSubtab === 'slots' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'slots'}" data-obs-subtab="slots">
-                                ${ICONS.slots} Source Slots
+                                ${ICONS.slots} Source Slots <span class="op-subtab-count" data-obs-subtab-count="slots" hidden>0</span>
                             </button>
                             <button type="button" class="sub-nav-btn${activeSubtab === 'layouts' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'layouts'}" data-obs-subtab="layouts">
-                                ${ICONS.layouts} Scene Layouts
+                                ${ICONS.layouts} Scene Layouts <span class="op-subtab-count" data-obs-subtab-count="layouts" hidden>0</span>
                             </button>
                             <button type="button" class="sub-nav-btn${activeSubtab === 'states' ? ' active' : ''}" role="tab" aria-selected="${activeSubtab === 'states'}" data-obs-subtab="states">
-                                ${ICONS.states} Source States
+                                ${ICONS.states} Source States <span class="op-subtab-count" data-obs-subtab-count="states" hidden>0</span>
                             </button>
                         </div>
                         <div class="sub-nav-actions">
                             <span class="op-pill" data-obs-tab-status>Checking OBS…</span>
-                            <span class="op-obs-muted op-hide-dock" data-obs-tab-counts></span>
+                            <button type="button" class="op-btn sm" data-obs-tab-refresh="1" title="Refresh OBS slots, layouts, and live states">
+                                ${ICONS.refresh}
+                                <span class="op-hide-dock">Refresh</span>
+                            </button>
                             <a class="op-btn sm" href="/tools/obs-layout.html" title="Open OBS Layout Studio to configure slots, layouts, and source states">
                                 ${ICONS.external}
                                 <span class="op-hide-dock">Layout Studio</span>
@@ -1173,6 +1272,14 @@ registerOperatorModule({
         `;
 
         const onClick = e => {
+            if (e.target.closest('[data-obs-tab-refresh]')) {
+                void refreshHeaderMeta();
+                for (const entry of mountedControllers) {
+                    if (typeof entry.el._opRefresh === 'function') entry.el._opRefresh();
+                    else if (typeof entry.el._opApplyLayout === 'function') entry.el._opApplyLayout(null);
+                }
+                return;
+            }
             const subBtn = e.target.closest('[data-obs-subtab]');
             if (!subBtn) return;
             const next = subBtn.dataset.obsSubtab;

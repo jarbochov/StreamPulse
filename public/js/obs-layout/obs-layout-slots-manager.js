@@ -479,7 +479,7 @@ export function createSourceSlotsManager(hooks) {
                             <div class="ol-pool-node-meta">
                                 ${routed
                                     ? owners.map(sl => `<span class="ol-sync-pill is-ok" style="padding:1px 6px;font-size:10px;">${ICONS.check}${esc(sl.name)}</span>`).join('')
-                                    : '<span class="ol-mini-tag">Standby</span>'}
+                                    : '<span class="ol-mini-tag">Idle</span>'}
                                 ${renderAudioBadge(src)}
                             </div>
                         </div>`;
@@ -541,19 +541,22 @@ export function createSourceSlotsManager(hooks) {
                 : `Switch transition: ${TR_LABEL[showKind] || showKind} (${tr.showDurationMs ?? 300}ms) / ${TR_LABEL[hideKind] || hideKind} (${tr.hideDurationMs ?? 300}ms)`;
             const kindOpts = cur => TR_KINDS.map(([val, label]) => `<option value="${val}"${cur === val ? ' selected' : ''}>${label}</option>`).join('');
 
+            const isHiddenActive = slot.selectedSource === '' && slot.emptyMode !== 'standby';
+            const isStandbyActive = slot.selectedSource === '' && slot.emptyMode === 'standby';
+            const showPlaceByDefault = catalog.connected && placements.length === 0;
+
             return `<div class="ol-mgr-card${isDrift ? ' is-drift' : ''}" data-mgr-slot-id="${esc(slot.id)}">
                 <div class="ol-mgr-card-head">
                     <div class="ol-mgr-card-title">
                         <strong>${esc(slot.name)}</strong>
-                        <span>OBS scene: ${esc(slot.slotScene)} · ${slot.width}&times;${slot.height}</span>
+                        <span title="OBS nested scene: ${esc(slot.slotScene)} · ${slot.width}×${slot.height} · Rule: ${esc(CONFLICT_LABELS[mode] || mode)}">${esc(slot.slotScene)} · ${slot.width}&times;${slot.height}${pool ? ` · ${esc(pool.name)}` : ` · ${esc(CONFLICT_LABELS[mode] || mode)}`}</span>
                     </div>
                     <div class="ol-toolbar-group">
                         ${syncPill}
-                        ${pool ? `<span class="ol-pill beta">${esc(pool.name)}</span>` : ''}
-                        <span class="ol-pill">${esc(CONFLICT_LABELS[mode] || mode)}</span>
+                        <button type="button" class="btn btn-secondary btn-sm" data-mgr-edit-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Edit</button>
                     </div>
                 </div>
-                ${isDrift ? `<div class="ol-mgr-drift-banner">${ICONS.warn}<span>${esc(sync.detail)}</span></div>` : ''}
+                ${isDrift ? `<div class="ol-mgr-drift-banner">${ICONS.warn}<span>${esc(sync.detail)}</span><button type="button" class="btn btn-primary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''} style="margin-left:auto;">Sync to OBS</button></div>` : ''}
                 <div class="ol-slot-bus" role="group" aria-label="Active source switcher for ${esc(slot.name)}">
                     ${slot.sources.map(src => {
                         const active = slot.selectedSource === src.sourceName;
@@ -572,72 +575,36 @@ export function createSourceSlotsManager(hooks) {
                             </div>
                         </button>`;
                     }).join('')}
-                    <button type="button" class="ol-slot-tile is-hidden-tile${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? ' is-active' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="hidden"${busy ? ' disabled' : ''} aria-pressed="${slot.selectedSource === '' && slot.emptyMode !== 'standby' ? 'true' : 'false'}" title="Hide content and all frame decoration">
-                        ${thumbsEnabled ? `<div class="ol-slot-tile-preview ol-slot-tile-preview-placeholder">${ICONS.eyeOff}</div>` : ''}
-                        <div class="ol-slot-tile-top">
-                            <span class="ol-slot-tile-icon">${ICONS.eyeOff}</span>
-                            <span class="ol-mini-tag">Off</span>
-                        </div>
-                        <span class="ol-slot-tile-name">Hidden</span>
+                </div>
+                <div class="ol-slot-empty-bar" role="group" aria-label="Empty modes for ${esc(slot.name)}">
+                    <button type="button" class="ol-slot-empty-btn is-hidden-tile${isHiddenActive ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="hidden"${busy ? ' disabled' : ''} aria-pressed="${isHiddenActive ? 'true' : 'false'}" title="Hide content and all frame decoration">
+                        <span class="ol-slot-tile-icon">${isHiddenActive ? ICONS.check : ICONS.eyeOff}</span>
+                        <span>Hidden</span>
                     </button>
-                    <button type="button" class="ol-slot-tile${!slot.selectedSource && slot.emptyMode === 'standby' ? ' is-active' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="standby"${busy ? ' disabled' : ''} aria-pressed="${!slot.selectedSource && slot.emptyMode === 'standby' ? 'true' : 'false'}" title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
-                        ${thumbsEnabled ? (slot.standbySource
-                            ? `<div class="ol-slot-tile-preview"><img class="ol-slot-tile-thumb" data-thumb-src="${esc(slot.standbySource)}"${thumbnails.get(slot.standbySource) ? ` src="${esc(thumbnails.get(slot.standbySource))}"` : ' hidden'} alt=""></div>`
-                            : `<div class="ol-slot-tile-preview ol-slot-tile-preview-placeholder">${ICONS.frame}</div>`) : ''}
-                        <div class="ol-slot-tile-top"><span class="ol-slot-tile-icon">${ICONS.frame}</span><span class="ol-mini-tag">Standby</span></div>
-                        <span class="ol-slot-tile-name">Standby</span>
+                    <button type="button" class="ol-slot-empty-btn is-standby-tile${isStandbyActive ? ' is-active' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="" data-empty-mode="standby"${busy ? ' disabled' : ''} aria-pressed="${isStandbyActive ? 'true' : 'false'}" title="Keep the border; show ${esc(slot.standbySource || 'the border profile standby background')}">
+                        <span class="ol-slot-tile-icon">${isStandbyActive ? ICONS.check : ICONS.frame}</span>
+                        <span>Standby${slot.standbySource ? ` · ${esc(slot.standbySource)}` : ''}</span>
                     </button>
                 </div>
-                ${catalog.connected ? `
-                <div class="ol-slot-placements">
-                    <div class="ol-micro-head">
-                        <span>Placed in OBS Scenes</span>
-                        <span class="ol-pill">${placements.length}</span>
+                <div class="ol-slot-placements-bar">
+                    <div class="ol-slot-placements-left">
+                        <span class="ol-slot-placements-label">Scenes</span>
+                        ${catalog.connected && placements.length ? `<div class="ol-placement-chips">
+                            ${placements.map(pl => {
+                                const profLabel = pl.borderProfileId && pl.borderProfileId !== 'none'
+                                    ? ` · ${profileNameById.get(pl.borderProfileId) || pl.borderProfileId}`
+                                    : '';
+                                return `<button type="button" class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" data-mgr-inspect-scene="${esc(pl.sceneName)}" data-mgr-inspect-source="${esc(pl.sourceName)}" title="Inspect ${esc(pl.sourceName)} on Stage in ${esc(pl.sceneName)}">
+                                    ${pl.mode === 'bordered' ? ICONS.frame : ICONS.bare}
+                                    <span>${esc(pl.sceneName)}</span>
+                                    <span style="opacity:0.75;font-weight:500;">${pl.mode === 'bordered' ? `Border${esc(profLabel)}` : 'Bare'}</span>
+                                </button>`;
+                            }).join('')}
+                        </div>` : `<span class="ol-slot-placements-empty">${catalog.connected ? 'Not placed yet' : 'Connect OBS to inspect'}</span>`}
                     </div>
-                    ${placements.length ? `<div class="ol-placement-chips">
-                        ${placements.map(pl => {
-                            const profLabel = pl.borderProfileId && pl.borderProfileId !== 'none'
-                                ? ` · ${profileNameById.get(pl.borderProfileId) || pl.borderProfileId}`
-                                : '';
-                            return `<button type="button" class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" data-mgr-inspect-scene="${esc(pl.sceneName)}" data-mgr-inspect-source="${esc(pl.sourceName)}" title="Inspect ${esc(pl.sourceName)} on Stage in ${esc(pl.sceneName)}">
-                                ${pl.mode === 'bordered' ? ICONS.frame : ICONS.bare}
-                                <span>${esc(pl.sceneName)}</span>
-                                <span style="opacity:0.75;font-weight:500;">${pl.mode === 'bordered' ? `Border${esc(profLabel)}` : 'Bare'}</span>
-                            </button>`;
-                        }).join('')}
-                    </div>` : '<div class="ol-state-help" style="margin:0;">Not placed in any OBS scene yet. Use Place in Scene below.</div>'}
-                </div>` : ''}
-                <details class="ol-mgr-tr-details">
-                    <summary>${esc(trSummary)}</summary>
-                    <div class="ol-mgr-tr-body">
-                        <div class="ol-grid2">
-                            <label class="ol-field">Show incoming<select class="input" data-mgr-tr-show-kind>${kindOpts(showKind)}</select></label>
-                            <label class="ol-field">Show (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-show-dur value="${Number(tr.showDurationMs ?? 300)}"></label>
-                        </div>
-                        <label class="ol-field" data-mgr-tr-show-dir-wrap${HAS_DIR(showKind) ? '' : ' hidden'}>Show direction
-                            <select class="input" data-mgr-tr-show-dir>
-                                <option value="right"${(tr.showDir || 'right') === 'right' ? ' selected' : ''}>From Left (Move Right)</option>
-                                <option value="left"${tr.showDir === 'left' ? ' selected' : ''}>From Right (Move Left)</option>
-                                <option value="down"${tr.showDir === 'down' ? ' selected' : ''}>From Top (Move Down)</option>
-                                <option value="up"${tr.showDir === 'up' ? ' selected' : ''}>From Bottom (Move Up)</option>
-                            </select>
-                        </label>
-                        <div class="ol-grid2">
-                            <label class="ol-field">Hide outgoing<select class="input" data-mgr-tr-hide-kind>${kindOpts(hideKind)}</select></label>
-                            <label class="ol-field">Hide (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-hide-dur value="${Number(tr.hideDurationMs ?? 300)}"></label>
-                        </div>
-                        <label class="ol-field" data-mgr-tr-hide-dir-wrap${HAS_DIR(hideKind) ? '' : ' hidden'}>Hide direction
-                            <select class="input" data-mgr-tr-hide-dir>
-                                <option value="left"${(tr.hideDir || 'left') === 'left' ? ' selected' : ''}>To Left</option>
-                                <option value="right"${tr.hideDir === 'right' ? ' selected' : ''}>To Right</option>
-                                <option value="up"${tr.hideDir === 'up' ? ' selected' : ''}>To Top</option>
-                                <option value="down"${tr.hideDir === 'down' ? ' selected' : ''}>To Bottom</option>
-                            </select>
-                        </label>
-                        <button type="button" class="btn btn-secondary btn-sm" data-mgr-tr-apply="${esc(slot.id)}"${busy ? ' disabled' : ''}>Apply Show/Hide to Slot</button>
-                    </div>
-                </details>
-                <div class="ol-mgr-place-row">
+                    <button type="button" class="btn btn-secondary btn-sm ol-place-toggle-btn" data-mgr-place-toggle="${esc(slot.id)}" aria-expanded="${showPlaceByDefault ? 'true' : 'false'}"${busy ? ' disabled' : ''}>+ Place</button>
+                </div>
+                <div class="ol-mgr-place-row" data-mgr-place-panel="${esc(slot.id)}"${showPlaceByDefault ? '' : ' hidden'}>
                     <select class="input" data-mgr-place-scene aria-label="Target scene for ${esc(slot.name)}">
                         ${scenes.filter(sc => sc !== slot.slotScene).map(sc => `<option value="${esc(sc)}"${sc === currentScene ? ' selected' : ''}>${esc(sc)}</option>`).join('') || '<option value="">No host scenes</option>'}
                     </select>
@@ -647,12 +614,43 @@ export function createSourceSlotsManager(hooks) {
                             ? borderProfiles.map(p => `<option value="bordered:${esc(p.id)}">Border Frame: ${esc(p.name || p.id)}</option>`).join('')
                             : '<option value="bordered:none">Border Frame (assign later)</option>'}
                     </select>
-                    <button type="button" class="btn btn-secondary btn-sm" data-mgr-place-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Place in Scene</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-mgr-place-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Place in Scene</button>
                 </div>
-                <div class="ol-toolbar-group">
-                    <button type="button" class="btn ${isDrift ? 'btn-primary' : 'btn-secondary'} btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>${isInSync ? 'Re-sync OBS' : 'Sync to OBS'}</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-mgr-edit-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Edit Slot</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-mgr-delete-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Remove</button>
+                <div class="ol-mgr-card-foot">
+                    <details class="ol-mgr-tr-details">
+                        <summary>${esc(trSummary)}</summary>
+                        <div class="ol-mgr-tr-body">
+                            <div class="ol-grid2">
+                                <label class="ol-field">Show incoming<select class="input" data-mgr-tr-show-kind>${kindOpts(showKind)}</select></label>
+                                <label class="ol-field">Show (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-show-dur value="${Number(tr.showDurationMs ?? 300)}"></label>
+                            </div>
+                            <label class="ol-field" data-mgr-tr-show-dir-wrap${HAS_DIR(showKind) ? '' : ' hidden'}>Show direction
+                                <select class="input" data-mgr-tr-show-dir>
+                                    <option value="right"${(tr.showDir || 'right') === 'right' ? ' selected' : ''}>From Left (Move Right)</option>
+                                    <option value="left"${tr.showDir === 'left' ? ' selected' : ''}>From Right (Move Left)</option>
+                                    <option value="down"${tr.showDir === 'down' ? ' selected' : ''}>From Top (Move Down)</option>
+                                    <option value="up"${tr.showDir === 'up' ? ' selected' : ''}>From Bottom (Move Up)</option>
+                                </select>
+                            </label>
+                            <div class="ol-grid2">
+                                <label class="ol-field">Hide outgoing<select class="input" data-mgr-tr-hide-kind>${kindOpts(hideKind)}</select></label>
+                                <label class="ol-field">Hide (ms)<input class="input" type="number" min="0" max="3000" step="50" data-mgr-tr-hide-dur value="${Number(tr.hideDurationMs ?? 300)}"></label>
+                            </div>
+                            <label class="ol-field" data-mgr-tr-hide-dir-wrap${HAS_DIR(hideKind) ? '' : ' hidden'}>Hide direction
+                                <select class="input" data-mgr-tr-hide-dir>
+                                    <option value="left"${(tr.hideDir || 'left') === 'left' ? ' selected' : ''}>To Left</option>
+                                    <option value="right"${tr.hideDir === 'right' ? ' selected' : ''}>To Right</option>
+                                    <option value="up"${tr.hideDir === 'up' ? ' selected' : ''}>To Top</option>
+                                    <option value="down"${tr.hideDir === 'down' ? ' selected' : ''}>To Bottom</option>
+                                </select>
+                            </label>
+                            <button type="button" class="btn btn-secondary btn-sm" data-mgr-tr-apply="${esc(slot.id)}"${busy ? ' disabled' : ''}>Apply Show/Hide to Slot</button>
+                        </div>
+                    </details>
+                    <div class="ol-toolbar-group ol-mgr-quiet-actions">
+                        ${!isDrift ? `<button type="button" class="btn btn-secondary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''} title="Re-sync slot scene inputs in OBS">${isInSync ? 'Re-sync' : 'Sync OBS'}</button>` : ''}
+                        <button type="button" class="btn btn-secondary btn-sm" data-mgr-delete-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Remove</button>
+                    </div>
                 </div>
             </div>`;
         }).join('');
@@ -1131,6 +1129,16 @@ export function createSourceSlotsManager(hooks) {
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const placeToggle = e.target.closest('[data-mgr-place-toggle]');
+        if (placeToggle) {
+            const card = placeToggle.closest('[data-mgr-slot-id]');
+            const panel = card?.querySelector('[data-mgr-place-panel]');
+            if (panel) {
+                panel.hidden = !panel.hidden;
+                placeToggle.setAttribute('aria-expanded', String(!panel.hidden));
+            }
+            return;
+        }
         const inspectChip = e.target.closest('[data-mgr-inspect-scene]');
         if (inspectChip && !busy) {
             const sceneName = inspectChip.dataset.mgrInspectScene;
