@@ -1804,7 +1804,7 @@
                         { name:'savePreset', desc:'Immediately save detected crop as a named preset for this source', values:'string', default:'optional' }
                     ],
                     body: '{ "sourceName":"RetroTINK 4K", "resetFirst":false, "threshold":16, "savePreset":"Sega Saturn" }',
-                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding, and applies the exact asymmetric crop via StreamPulse Aspect GPU filter when attached (upstream of StreamPulse Border) or OBS placement crop fallback. Companion action: obs_layout_auto_crop.'
+                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding, and applies the exact asymmetric crop. Automatically unwraps Frame: wrapper scenes and Slot: scenes to scan & crop their active input (returning resolvedSourceName and slotId), skips StreamPulse Border outer padding/inner strokes/corner icons cleanly, and auto-attaches StreamPulse Aspect upstream of StreamPulse Border when streampulse-aspect.lua is loaded (falling back to slot input framing or OBS placement crop otherwise). Companion action: obs_layout_auto_crop.'
                 },
                 {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',

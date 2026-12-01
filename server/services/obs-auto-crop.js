@@ -188,9 +188,96 @@ function roundCrop(px, evenPixels) {
     return v % 2 === 0 ? v : Math.max(0, v - 1);
 }
 
+function clampNum(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
+
+/**
+ * Computes how many pixels inward from the unpadded content edge a StreamPulse Border
+ * draws strokes, inner glows, or perimeter icons, plus its scaled corner radius.
+ * Mirrors streampulse-borders.lua `video_tick` & shader SDF geometry.
+ */
+function computeBorderAutoCropInset(profile, baseWidth = 1920, baseHeight = 1080, txScale = 1) {
+    if (!profile || typeof profile !== 'object') {
+        return { innerInset: 0, cornerRadius: 0, sizeScale: 1 };
+    }
+    const rawP = String(profile.placement || 'outside').toLowerCase();
+    const placement = (rawP === 'center' || rawP === 'middle')
+        ? 'center'
+        : ((rawP === 'inside' || rawP === 'inset') ? 'inside' : 'outside');
+
+    const bw = Math.max(1, Number(baseWidth) || 1920);
+    const bh = Math.max(1, Number(baseHeight) || 1080);
+    let sizeScale = 1.0;
+    if (profile.autoScale !== false) {
+        const refMin = Math.max(1, Math.min(Number(profile.baseWidth) || 1920, Number(profile.baseHeight) || 1080));
+        const curMin = Math.max(1, Math.min(bw, bh));
+        sizeScale = Math.max(0.25, Math.min(4.0, curMin / refMin));
+    } else if (txScale < 0.999 || txScale > 1.001) {
+        sizeScale = Math.max(0.25, Math.min(8.0, 1.0 / Math.max(0.05, txScale)));
+    }
+
+    const innerOn = Boolean(profile.inner?.enabled);
+    const outerOn = Boolean(profile.outer?.enabled);
+    const inT = innerOn ? clampNum(profile.inner?.thickness, 0, 200, 12) : 0;
+    const inGap = innerOn ? clampNum(profile.inner?.gap, 0, 100, 0) : 0;
+    const outT = outerOn ? clampNum(profile.outer?.thickness, 0, 200, 2) : 0;
+    const outGap = outerOn ? clampNum(profile.outer?.gap, 0, 100, 0) : 0;
+    const seamOverlap = clampNum(profile.seamOverlap, 0, 20, placement === 'outside' ? 1 : 0);
+
+    const shift = placement === 'outside'
+        ? -seamOverlap
+        : placement === 'center'
+            ? -0.5 * (inT + outT)
+            : -(inT + outT + inGap + outGap);
+    const inStart = shift + inGap;
+    const outStart = inStart + inT + outGap;
+    const insetEdge = (innerOn && inT > 0)
+        ? Math.min(0, inStart)
+        : ((outerOn && outT > 0) ? Math.min(0, outStart) : 0);
+
+    const strokeInward = Math.max(0, -insetEdge) + 2;
+
+    let glowInward = 0;
+    if (profile.glow?.enabled && profile.glow?.inner) {
+        const blur = clampNum(profile.glow?.blur, 0, 200, 18);
+        glowInward = Math.max(0, -inStart) + blur * 1.9;
+    }
+
+    let iconInward = 0;
+    if (profile.icons?.enabled) {
+        const iconSize = clampNum(profile.icons?.size, 8, 120, 28);
+        const iconOff = clampNum(profile.icons?.offset, -40, 80, 0);
+        const iconCenterD = (innerOn && inT > 0)
+            ? (inStart + inT * 0.5)
+            : (placement === 'outside' ? iconSize * 0.5 : (placement === 'center' ? 0 : -iconSize * 0.5));
+        iconInward = Math.max(0, -(iconCenterD + iconOff - iconSize * 0.5));
+    }
+
+    const rawInset = Math.max(strokeInward, glowInward, iconInward);
+    const innerInset = Math.ceil(rawInset * sizeScale) + 2;
+
+    const r = profile.radii || {};
+    const maxRadius = Math.max(
+        Number(profile.cornerRadius) || 0,
+        Number(r.tl) || 0,
+        Number(r.tr) || 0,
+        Number(r.bl) || 0,
+        Number(r.br) || 0
+    );
+    const cornerRadius = Math.ceil(Math.max(0, maxRadius) * sizeScale);
+
+    return { innerInset, cornerRadius, sizeScale };
+}
+
 function detectBlackBars(imageInput, {
     sourceWidth = 0,
     sourceHeight = 0,
+    borderPad = 0,
+    innerInset = 0,
+    cornerRadius = 0,
     threshold = 16,
     minActiveFraction = 0.02,
     margin = 0,
@@ -201,14 +288,58 @@ function detectBlackBars(imageInput, {
     const minFrac = Math.max(0.001, Math.min(0.25, Number(minActiveFraction) || 0.02));
     const extraMargin = Math.max(0, Math.min(100, Math.round(Number(margin) || 0)));
 
-    const minRowPixels = Math.max(2, Math.ceil(imgW * minFrac));
-    const minColPixels = Math.max(2, Math.ceil(imgH * minFrac));
+    const padPx = Math.max(0, Math.round(Number(borderPad) || 0));
+    const insetPx = Math.max(0, Math.round(Number(innerInset) || 0));
+    const cornerRadPx = Math.max(0, Math.round(Number(cornerRadius) || 0));
+
+    // Unpadded native content dimensions (if caller passed baseW/baseH, full padded screenshot maps to baseW+2*pad)
+    const natW = Math.max(2, Math.round(Number(sourceWidth) || Math.max(2, imgW - padPx * 2)));
+    const natH = Math.max(2, Math.round(Number(sourceHeight) || Math.max(2, imgH - padPx * 2)));
+    const fullW = natW + padPx * 2;
+    const fullH = natH + padPx * 2;
+
+    // Map native source coordinates <-> screenshot image coordinates
+    const imgPerSrcX = imgW / fullW;
+    const imgPerSrcY = imgH / fullH;
+    const srcPerImgX = fullW / imgW;
+    const srcPerImgY = fullH / imgH;
+
+    // Region in screenshot coordinates that corresponds strictly to the interior of the source (inside any border/pad/glow)
+    const padImgX = padPx * imgPerSrcX;
+    const padImgY = padPx * imgPerSrcY;
+    // Account for 1-2px resampling bleed when OBS downscales a bordered source screenshot
+    const resampleBleedX = (padPx > 0 && imgW < fullW) ? 2 : 0;
+    const resampleBleedY = (padPx > 0 && imgH < fullH) ? 2 : 0;
+    const skipImgX = Math.ceil((padPx + insetPx) * imgPerSrcX) + resampleBleedX;
+    const skipImgY = Math.ceil((padPx + insetPx) * imgPerSrcY) + resampleBleedY;
+
+    const scanMinX = Math.max(0, Math.min(Math.floor(imgW * 0.4), skipImgX));
+    const scanMaxX = Math.min(imgW - 1, Math.max(Math.ceil(imgW * 0.6), imgW - 1 - skipImgX));
+    const scanMinY = Math.max(0, Math.min(Math.floor(imgH * 0.4), skipImgY));
+    const scanMaxY = Math.min(imgH - 1, Math.max(Math.ceil(imgH * 0.6), imgH - 1 - skipImgY));
+
+    const scanW = Math.max(2, scanMaxX - scanMinX + 1);
+    const scanH = Math.max(2, scanMaxY - scanMinY + 1);
+
+    // When a border is present, ignore outer 12% corners (or cornerRadius) during edge scans so rounded corners & corner icons never false-trigger
+    const hasBorder = padPx > 0 || insetPx > 0 || cornerRadPx > 0;
+    const cornerSkipX = hasBorder
+        ? Math.min(Math.floor(scanW * 0.35), Math.max(Math.floor(scanW * 0.12), Math.ceil(cornerRadPx * imgPerSrcX)))
+        : 0;
+    const cornerSkipY = hasBorder
+        ? Math.min(Math.floor(scanH * 0.35), Math.max(Math.floor(scanH * 0.12), Math.ceil(cornerRadPx * imgPerSrcY)))
+        : 0;
+    const rowScanStartX = scanMinX + cornerSkipX;
+    const rowScanEndX = scanMaxX - cornerSkipX;
+    const rowScanSpan = Math.max(2, rowScanEndX - rowScanStartX + 1);
+
+    const minRowPixels = Math.max(2, Math.ceil(rowScanSpan * minFrac));
 
     let top = -1;
-    for (let y = 0; y < imgH; y++) {
+    for (let y = scanMinY; y <= scanMaxY; y++) {
         let count = 0;
         const rowOff = y * imgW;
-        for (let x = 0; x < imgW; x++) {
+        for (let x = rowScanStartX; x <= rowScanEndX; x++) {
             if (luma[rowOff + x] > thresh) {
                 count++;
                 if (count >= minRowPixels) { top = y; break; }
@@ -221,11 +352,11 @@ function detectBlackBars(imageInput, {
         throw new Error('No active video content detected (frame appears completely black). Make sure the console or source is visible and outputting video.');
     }
 
-    let bottom = imgH - 1;
-    for (let y = imgH - 1; y >= top; y--) {
+    let bottom = scanMaxY;
+    for (let y = scanMaxY; y >= top; y--) {
         let count = 0;
         const rowOff = y * imgW;
-        for (let x = 0; x < imgW; x++) {
+        for (let x = rowScanStartX; x <= rowScanEndX; x++) {
             if (luma[rowOff + x] > thresh) {
                 count++;
                 if (count >= minRowPixels) { bottom = y; break; }
@@ -234,13 +365,19 @@ function detectBlackBars(imageInput, {
         if (bottom === y && count >= minRowPixels) break;
     }
 
-    const activeRowSpan = Math.max(1, bottom - top + 1);
-    const colThresholdPixels = Math.max(2, Math.min(minColPixels, Math.ceil(activeRowSpan * minFrac)));
+    let colScanStartY = Math.max(top, scanMinY + cornerSkipY);
+    let colScanEndY = Math.min(bottom, scanMaxY - cornerSkipY);
+    if (colScanEndY - colScanStartY < 4) {
+        colScanStartY = top;
+        colScanEndY = bottom;
+    }
+    const activeRowSpan = Math.max(2, colScanEndY - colScanStartY + 1);
+    const colThresholdPixels = Math.max(2, Math.ceil(activeRowSpan * minFrac));
 
     let left = -1;
-    for (let x = 0; x < imgW; x++) {
+    for (let x = scanMinX; x <= scanMaxX; x++) {
         let count = 0;
-        for (let y = top; y <= bottom; y++) {
+        for (let y = colScanStartY; y <= colScanEndY; y++) {
             if (luma[y * imgW + x] > thresh) {
                 count++;
                 if (count >= colThresholdPixels) { left = x; break; }
@@ -248,12 +385,12 @@ function detectBlackBars(imageInput, {
         }
         if (left >= 0) break;
     }
-    if (left < 0) left = 0;
+    if (left < 0) left = scanMinX;
 
-    let right = imgW - 1;
-    for (let x = imgW - 1; x >= left; x--) {
+    let right = scanMaxX;
+    for (let x = scanMaxX; x >= left; x--) {
         let count = 0;
-        for (let y = top; y <= bottom; y++) {
+        for (let y = colScanStartY; y <= colScanEndY; y++) {
             if (luma[y * imgW + x] > thresh) {
                 count++;
                 if (count >= colThresholdPixels) { right = x; break; }
@@ -262,15 +399,16 @@ function detectBlackBars(imageInput, {
         if (right === x && count >= colThresholdPixels) break;
     }
 
-    const natW = Math.max(2, Math.round(Number(sourceWidth) || imgW));
-    const natH = Math.max(2, Math.round(Number(sourceHeight) || imgH));
-    const scaleX = natW / imgW;
-    const scaleY = natH / imgH;
+    // If active pixels hit the very start of the interior scan boundary, treat that edge as having no black bar (crop = 0)
+    const rawLeftSrc = left <= scanMinX ? 0 : Math.max(0, (left - padImgX) * srcPerImgX);
+    const rawRightSrc = right >= scanMaxX ? 0 : Math.max(0, ((imgW - 1 - right) - padImgX) * srcPerImgX);
+    const rawTopSrc = top <= scanMinY ? 0 : Math.max(0, (top - padImgY) * srcPerImgY);
+    const rawBottomSrc = bottom >= scanMaxY ? 0 : Math.max(0, ((imgH - 1 - bottom) - padImgY) * srcPerImgY);
 
-    let cropLeft = roundCrop(left * scaleX + extraMargin, evenPixels);
-    let cropRight = roundCrop(((imgW - 1 - right) * scaleX) + extraMargin, evenPixels);
-    let cropTop = roundCrop(top * scaleY + extraMargin, evenPixels);
-    let cropBottom = roundCrop(((imgH - 1 - bottom) * scaleY) + extraMargin, evenPixels);
+    let cropLeft = rawLeftSrc > 0 ? roundCrop(rawLeftSrc + extraMargin, evenPixels) : 0;
+    let cropRight = rawRightSrc > 0 ? roundCrop(rawRightSrc + extraMargin, evenPixels) : 0;
+    let cropTop = rawTopSrc > 0 ? roundCrop(rawTopSrc + extraMargin, evenPixels) : 0;
+    let cropBottom = rawBottomSrc > 0 ? roundCrop(rawBottomSrc + extraMargin, evenPixels) : 0;
 
     // Safety guard: never allow cropping away >= 92% of width or height
     const maxCropW = Math.max(0, natW - Math.max(16, Math.round(natW * 0.08)));
@@ -303,5 +441,6 @@ module.exports = {
     decodePng,
     decodeBmp,
     decodeScreenshotLuma,
+    computeBorderAutoCropInset,
     detectBlackBars
 };

@@ -2026,3 +2026,285 @@ test('Auto-crop black bars, upstream GPU per-edge crop, and per-source Framing P
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper scenes', async () => {
+    const { detectBlackBars, computeBorderAutoCropInset } = require('../server/services/obs-auto-crop');
+
+    // Helper: build a 24-bit BMP with optional bright outer border ring, inner stroke, corner badges, and active content rect
+    function makeBorderedBmp(w, h, { pad = 0, innerRing = 0, cornerBox = 0, activeRect = null } = {}) {
+        const stride = Math.ceil((w * 3) / 4) * 4;
+        const buf = Buffer.alloc(54 + stride * h);
+        buf[0] = 0x42; buf[1] = 0x4d;
+        buf.writeUInt32LE(buf.length, 2);
+        buf.writeUInt32LE(54, 10);
+        buf.writeUInt32LE(40, 14);
+        buf.writeInt32LE(w, 18);
+        buf.writeInt32LE(-h, 22);
+        buf.writeUInt16LE(1, 26);
+        buf.writeUInt16LE(24, 28);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                let val = 3; // dark black bar
+                // Bright outer border ring around the padded canvas
+                if (pad > 0 && (x < pad || x >= w - pad || y < pad || y >= h - pad)) {
+                    val = 240;
+                }
+                // Bright inner stroke reaching inward from the content edge
+                if (innerRing > 0 && x >= pad && x < w - pad && y >= pad && y < h - pad) {
+                    const dx = Math.min(x - pad, (w - pad - 1) - x);
+                    const dy = Math.min(y - pad, (h - pad - 1) - y);
+                    if (dx < innerRing || dy < innerRing) val = 230;
+                }
+                // Bright corner icons/ornaments inside the corners
+                if (cornerBox > 0 && x >= pad && x < w - pad && y >= pad && y < h - pad) {
+                    const nearL = (x - pad) < cornerBox;
+                    const nearR = ((w - pad - 1) - x) < cornerBox;
+                    const nearT = (y - pad) < cornerBox;
+                    const nearB = ((h - pad - 1) - y) < cornerBox;
+                    if ((nearL || nearR) && (nearT || nearB)) val = 250;
+                }
+                // Active video region (in padded screenshot coordinates)
+                if (activeRect && x >= activeRect.left && x <= activeRect.right && y >= activeRect.top && y <= activeRect.bottom) {
+                    val = 190;
+                }
+                const off = 54 + y * stride + x * 3;
+                buf[off] = val; buf[off + 1] = val; buf[off + 2] = val;
+            }
+        }
+        return buf;
+    }
+
+    // 1. Unit test: computeBorderAutoCropInset across outside / center / inside + inner glow
+    const outInset = computeBorderAutoCropInset({
+        placement: 'outside', seamOverlap: 2,
+        inner: { enabled: true, thickness: 12, gap: 0 },
+        outer: { enabled: true, thickness: 4, gap: 2 },
+        cornerRadius: 24
+    }, 1920, 1080, 1);
+    assert.ok(outInset.innerInset >= 6 && outInset.innerInset <= 12, 'outside placement uses tight seam-overlap inset');
+    assert.equal(outInset.cornerRadius, 24);
+
+    const insideInset = computeBorderAutoCropInset({
+        placement: 'inside',
+        inner: { enabled: true, thickness: 16, gap: 4 },
+        outer: { enabled: true, thickness: 4, gap: 2 },
+        glow: { enabled: true, inner: true, blur: 20 }
+    }, 1920, 1080, 1);
+    assert.ok(insideInset.innerInset >= 56, 'inside placement with inner glow skips full inward stroke + glow');
+
+    // 2. Unit test: detectBlackBars ignores outer bright border, inner stroke, and corner badges; returns 0 on bar-free bottom edge
+    // Content 400x200 + 20px borderPad on all sides => 440x240 padded image
+    // Active video inside content: left bar 40px, right bar 60px, top bar 20px, bottom bar 0px (reaches bottom content edge!)
+    const borderedBmp = makeBorderedBmp(440, 240, {
+        pad: 20,
+        innerRing: 6,
+        cornerBox: 30,
+        activeRect: { left: 20 + 40, right: 20 + 400 - 1 - 60, top: 20 + 20, bottom: 20 + 200 - 1 }
+    });
+    const detBordered = detectBlackBars(borderedBmp, {
+        sourceWidth: 400,
+        sourceHeight: 200,
+        borderPad: 20,
+        innerInset: 8,
+        threshold: 16,
+        evenPixels: true
+    });
+    assert.equal(detBordered.cropLeft, 40, 'detects left black bar inside bright border');
+    assert.equal(detBordered.cropRight, 60, 'detects right black bar inside bright border');
+    assert.equal(detBordered.cropTop, 20, 'detects top black bar inside bright border');
+    assert.equal(detBordered.cropBottom, 0, 'edge reaching inner border boundary reports 0 crop');
+
+    // 3. Route test: Direct source with StreamPulse Border + Frame/Slot wrapper unwrapping (GPU and slot-fallback)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-autocrop-frames-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    svc.saveSourceSlot({
+        id: 'slot-retro',
+        name: 'Retro Console',
+        slotScene: 'Slot: Retro Console',
+        width: 1920,
+        height: 1080,
+        selectedSource: 'RetroTINK 4K',
+        sources: [{ sourceName: 'RetroTINK 4K', fit: 'fit', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 }]
+    }, 'slot-retro');
+
+    // Direct bordered source: 1920x1080 content + 48px borderPad => 2016x1176 OBS sourceWidth/sourceHeight
+    // Screenshot scaled 4x down: 504x294 (pad=12px in screenshot, active bars L:200 R:200 T:40 B:20 in native 1920x1080)
+    const directBorderedShot = makeBorderedBmp(504, 294, {
+        pad: 12,
+        innerRing: 1,
+        activeRect: { left: 12 + 50, right: 504 - 12 - 1 - 50, top: 12 + 10, bottom: 294 - 12 - 1 - 5 }
+    });
+    // Raw unbordered RetroTINK shot (480x270 => 4x downscale of 1920x1080, bars L:240 R:200 T:60 B:40)
+    const rawRetroShot = makeBorderedBmp(480, 270, {
+        pad: 0,
+        activeRect: { left: 60, right: 480 - 1 - 50, top: 15, bottom: 270 - 1 - 10 }
+    });
+
+    const directTx = {
+        sourceWidth: 2016, sourceHeight: 1176, positionX: 100, positionY: 50,
+        scaleX: 0.5, scaleY: 0.5, boundsType: 'OBS_BOUNDS_NONE', alignment: 5,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    };
+    const retroSlotTx = {
+        sourceWidth: 1920, sourceHeight: 1080, positionX: 960, positionY: 540,
+        scaleX: 1, scaleY: 1, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 1920, boundsHeight: 1080, alignment: 0,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    };
+    const frameTx = {
+        sourceWidth: 2016, sourceHeight: 1176, positionX: 200, positionY: 100,
+        scaleX: 0.6, scaleY: 0.6, boundsType: 'OBS_BOUNDS_NONE', alignment: 5,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    };
+
+    let allowCreateAspectFilter = true;
+    const filtersBySource = {
+        'Bordered Cam': [{ filterName: 'StreamPulse Border', filterKind: 'streampulse_border_filter', filterEnabled: true }],
+        'Frame: Retro Console [neon] (sp-1234567890ab)': [{ filterName: 'StreamPulse Border', filterKind: 'streampulse_border_filter', filterEnabled: true }],
+        'RetroTINK 4K': []
+    };
+    const screenshotCalls = [];
+    const filterCreates = [];
+    const slotTransformWrites = [];
+    const neonProfile = {
+        id: 'neon', placement: 'outside', pad: 48, seamOverlap: 1, autoScale: true, baseWidth: 1920, baseHeight: 1080,
+        inner: { enabled: true, thickness: 12, gap: 0 },
+        outer: { enabled: true, thickness: 2, gap: 0 },
+        cornerRadius: 16
+    };
+    const obsBordersService = {
+        syncResolvedManifest: () => ({ profiles: { neon: neonProfile } }),
+        resolveManifestProfileForSource: (_m, src) => (src === 'Bordered Cam' || src.startsWith('Frame: ') ? neonProfile : null)
+    };
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') {
+                return { scenes: [{ sceneName: 'Main' }, { sceneName: 'Frame: Retro Console [neon] (sp-1234567890ab)' }, { sceneName: 'Slot: Retro Console' }] };
+            }
+            if (type === 'GetSceneItemList') {
+                if (params.sceneName === 'Main') {
+                    return {
+                        sceneItems: [
+                            { sceneItemId: 1, sourceName: 'Bordered Cam', sceneItemTransform: directTx },
+                            { sceneItemId: 2, sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)', sceneItemTransform: frameTx }
+                        ]
+                    };
+                }
+                if (params.sceneName === 'Frame: Retro Console [neon] (sp-1234567890ab)') {
+                    return { sceneItems: [{ sceneItemId: 10, sourceName: 'Slot: Retro Console', sceneItemTransform: { sourceWidth: 1920, sourceHeight: 1080 } }] };
+                }
+                if (params.sceneName === 'Slot: Retro Console') {
+                    return { sceneItems: [{ sceneItemId: 20, sourceName: 'RetroTINK 4K', sceneItemTransform: retroSlotTx }] };
+                }
+                return { sceneItems: [] };
+            }
+            if (type === 'GetSceneItemTransform') {
+                if (params.sceneName === 'Slot: Retro Console') return { sceneItemTransform: retroSlotTx };
+                if (params.sceneItemId === 1) return { sceneItemTransform: directTx };
+                return { sceneItemTransform: frameTx };
+            }
+            if (type === 'GetSourceFilterList') {
+                return { filters: filtersBySource[params.sourceName] || [] };
+            }
+            if (type === 'CreateSourceFilter') {
+                if (!allowCreateAspectFilter) throw new Error('streampulse-aspect.lua not loaded');
+                filterCreates.push(params);
+                filtersBySource[params.sourceName] = [
+                    ...(filtersBySource[params.sourceName] || []),
+                    { filterName: params.filterName, filterKind: params.filterKind, filterEnabled: true }
+                ];
+                return {};
+            }
+            if (type === 'GetSourceScreenshot') {
+                screenshotCalls.push(params.sourceName);
+                if (params.sourceName === 'Bordered Cam') {
+                    return { imageData: `data:image/bmp;base64,${directBorderedShot.toString('base64')}` };
+                }
+                if (params.sourceName === 'RetroTINK 4K') {
+                    return { imageData: `data:image/bmp;base64,${rawRetroShot.toString('base64')}` };
+                }
+                throw new Error(`Unexpected screenshot of wrapper scene: ${params.sourceName}`);
+            }
+            if (type === 'SetSceneItemTransform') {
+                if (params.sceneName === 'Slot: Retro Console') {
+                    slotTransformWrites.push(params.sceneItemTransform);
+                    Object.assign(retroSlotTx, params.sceneItemTransform || {});
+                } else if (params.sceneItemId === 1) {
+                    Object.assign(directTx, params.sceneItemTransform || {});
+                }
+                return {};
+            }
+            return {};
+        }
+    };
+
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, obsBordersService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 3a. Direct bordered source: skips 48px outer border, auto-attaches StreamPulse Aspect above StreamPulse Border
+        const borderedRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Bordered Cam', sceneName: 'Main', sceneItemId: 1 })
+        }).then(r => r.json());
+        assert.equal(borderedRes.ok, true);
+        assert.equal(borderedRes.hasBorderFilter, true);
+        assert.equal(borderedRes.borderPad, 48);
+        assert.equal(borderedRes.mode, 'gpu', 'auto-attaches StreamPulse Aspect upstream of StreamPulse Border');
+        assert.equal(borderedRes.filterAttached, true);
+        assert.ok(filterCreates.some(c => c.sourceName === 'Bordered Cam' && c.filterKind === 'streampulse_aspect_filter'));
+        assert.equal(borderedRes.cropLeft, 200);
+        assert.equal(borderedRes.cropRight, 200);
+        assert.equal(borderedRes.cropTop, 40);
+        assert.equal(borderedRes.cropBottom, 20);
+        assert.equal(borderedRes.sourceWidth, 1920);
+        assert.equal(borderedRes.sourceHeight, 1080);
+
+        // 3b. Frame wrapper scene without Aspect Lua loaded => unwraps to RetroTINK 4K and updates slot framing cleanly
+        allowCreateAspectFilter = false;
+        const frameSlotRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)', sceneName: 'Main', sceneItemId: 2 })
+        }).then(r => r.json());
+        assert.equal(frameSlotRes.ok, true);
+        assert.equal(frameSlotRes.resolvedSourceName, 'RetroTINK 4K', 'unwraps Frame -> Slot -> active input');
+        assert.equal(frameSlotRes.slotId, 'slot-retro');
+        assert.equal(frameSlotRes.mode, 'slot', 'falls back to slot input framing when Aspect Lua is not loaded');
+        assert.equal(frameSlotRes.cropLeft, 240);
+        assert.equal(frameSlotRes.cropRight, 200);
+        assert.equal(frameSlotRes.cropTop, 60);
+        assert.equal(frameSlotRes.cropBottom, 40);
+        assert.equal(screenshotCalls.includes('Frame: Retro Console [neon] (sp-1234567890ab)'), false, 'never screenshots the bordered Frame scene');
+        assert.equal(slotTransformWrites.at(-1).cropLeft, 240, 'writes slot crop inside Slot scene without clipping Frame border');
+
+        // 3c. Frame wrapper scene WITH Aspect Lua loaded => attaches GPU filter to RetroTINK 4K & clears stale slot native crop
+        allowCreateAspectFilter = true;
+        const frameGpuRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)', sceneName: 'Main', sceneItemId: 2, savePreset: 'SNES 4:3' })
+        }).then(r => r.json());
+        assert.equal(frameGpuRes.ok, true);
+        assert.equal(frameGpuRes.resolvedSourceName, 'RetroTINK 4K');
+        assert.equal(frameGpuRes.mode, 'gpu');
+        assert.equal(frameGpuRes.preset.sourceName, 'RetroTINK 4K', 'saves preset against raw input, not Frame wrapper');
+        assert.equal(slotTransformWrites.at(-1).cropLeft, 0, 'clears stale slot native crop when switching to GPU crop');
+        assert.equal(svc.getState().sourceSlots[0].sources[0].cropLeft, 0);
+
+        // 3d. Empty/Hidden slot returns a clear 400 error instead of failing cryptically
+        svc.setSourceSlotSelections([{ slotId: 'slot-retro', sourceName: '', emptyMode: 'hidden' }]);
+        const emptyRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)' })
+        });
+        assert.equal(emptyRes.status, 400);
+        const emptyJson = await emptyRes.json();
+        assert.match(emptyJson.error, /currently empty/i);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

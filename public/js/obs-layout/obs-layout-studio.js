@@ -702,6 +702,27 @@ function renderLayers() {
     });
 }
 
+function resolveAspectTarget(item) {
+    if (!item) return { sourceName: '', hasAspectFilter: false, slot: null, unwrapped: false };
+    const slotId = item.slotId || item.wrappedSlotId || null;
+    const slot = slotId ? (studioState?.sourceSlots || []).find(s => s.id === slotId) : null;
+    const activeSrc = slot?.selectedSource || item.slotActiveSource || '';
+    if (slot && activeSrc) {
+        return {
+            sourceName: activeSrc,
+            hasAspectFilter: Boolean(item.slotActiveHasAspectFilter),
+            slot,
+            unwrapped: true
+        };
+    }
+    return {
+        sourceName: item.sourceName,
+        hasAspectFilter: Boolean(item.hasAspectFilter),
+        slot: null,
+        unwrapped: false
+    };
+}
+
 function renderInspector() {
     sourceStatesStudio?.updateContext();
     sourceSlotsStudio?.render();
@@ -733,18 +754,30 @@ function renderInspector() {
         }
     }
 
+    const aspectTarget = resolveAspectTarget(item);
+    const slotTargetHelp = $('ol-aspect-slot-target');
+    if (slotTargetHelp) {
+        if (aspectTarget.unwrapped) {
+            slotTargetHelp.hidden = false;
+            slotTargetHelp.textContent = `Targeting active input in "${aspectTarget.slot.name}": ${aspectTarget.sourceName} (crops video inside frame)`;
+        } else {
+            slotTargetHelp.hidden = true;
+            slotTargetHelp.textContent = '';
+        }
+    }
+
     const modeBadge = $('ol-aspect-mode-badge');
     if (modeBadge) {
-        if (item.hasAspectFilter) {
+        if (aspectTarget.hasAspectFilter) {
             modeBadge.textContent = 'GPU Filter Active';
             modeBadge.className = 'ol-pill live';
         } else {
-            modeBadge.textContent = 'Native OBS Crop';
+            modeBadge.textContent = aspectTarget.unwrapped ? 'Slot Input Crop' : 'Native OBS Crop';
             modeBadge.className = 'ol-pill warn';
         }
     }
 
-    const cfg = item.aspect || studioState?.sources?.[item.sourceName] || {
+    const cfg = (!aspectTarget.unwrapped && item.aspect) || studioState?.sources?.[aspectTarget.sourceName] || {
         ratio: 'native', resizeMode: 'lock-width', anchor: 'c', panX: 0, panY: 0, zoom: 1, durationMs: 400
     };
     selectedRatio = cfg.ratio || 'native';
@@ -776,7 +809,7 @@ function renderInspector() {
     const fpList = $('ol-fp-list');
     const fpCount = $('ol-fp-count');
     if (fpList) {
-        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === item.sourceName);
+        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === aspectTarget.sourceName);
         if (fpCount) fpCount.textContent = String(sourcePresets.length);
         const xSvg = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
         fpList.innerHTML = sourcePresets.length
@@ -831,8 +864,8 @@ function renderInspector() {
     if ($("ol-locked-banner")) $("ol-locked-banner").hidden = !isCanvasLocked(item);
     const attachBtn = $("ol-btn-attach-aspect");
     if (attachBtn) {
-        attachBtn.textContent = item.hasAspectFilter ? "GPU Filter Attached" : "Attach GPU Filter";
-        attachBtn.disabled = Boolean(item.hasAspectFilter);
+        attachBtn.textContent = aspectTarget.hasAspectFilter ? "GPU Filter Attached" : "Attach GPU Filter";
+        attachBtn.disabled = Boolean(aspectTarget.hasAspectFilter);
     }
 
     // Sync per-layer OBS Native Show/Hide Transition controls & explicit layout target
@@ -1115,10 +1148,12 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         showNotice('Apply or discard staged scene edits before changing an aspect ratio.');
         return;
     }
-    const hasNativeCrop = items.some(item => item.sourceName === sel.sourceName
+    const target = resolveAspectTarget(sel);
+    const targetSourceName = target.sourceName;
+    const hasNativeCrop = !target.unwrapped && items.some(item => item.sourceName === targetSourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
-        if (!window.confirm(`"${sel.sourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) return;
+        if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) return;
         replaceCrop = true;
     }
     if (ratioOverride) {
@@ -1139,8 +1174,8 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         const res = await api('/api/obs-layout/aspect', {
             method: 'POST',
             body: JSON.stringify({
-                sourceName: sel.sourceName,
-                sceneName: currentScene,
+                sourceName: targetSourceName,
+                sceneName: target.unwrapped ? target.slot.slotScene : currentScene,
                 ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
                 ...(selectedRatio === 'custom' ? { customW, customH } : {}),
@@ -1161,14 +1196,14 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         });
         studioState = { ...studioState, ...res.state };
         const note = res.mode === 'gpu-filter'
-            ? `Morphed ${sel.sourceName} to ${selectedRatio} (GPU Filter)`
+            ? `Morphed ${targetSourceName} to ${selectedRatio} (GPU Filter)`
             : res.hasBorderFilter
-                ? `Cropped ${sel.sourceName} to ${selectedRatio} (Native OBS Crop — load streampulse-aspect.lua in OBS Scripts so StreamPulse Border wraps the new shape)`
-                : `Cropped ${sel.sourceName} to ${selectedRatio} (Native OBS Crop)`;
+                ? `Cropped ${targetSourceName} to ${selectedRatio} (Native OBS Crop — load streampulse-aspect.lua in OBS Scripts so StreamPulse Border wraps the new shape)`
+                : `Cropped ${targetSourceName} to ${selectedRatio} (Native OBS Crop)`;
         showNotice(note);
-        await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${sel.sourceName})` });
+        await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${targetSourceName})` });
     } catch (err) {
-        if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${sel.sourceName}". Replace that crop and its framing with this aspect preset?`)) {
+        if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`)) {
             return applyAspectNow(ratioOverride, { replaceCrop: true });
         }
         showNotice(err.message);
@@ -2201,12 +2236,13 @@ function bindEvents() {
     $('ol-btn-attach-aspect').addEventListener('click', async () => {
         const sel = getSelectedItem();
         if (!sel) return;
+        const target = resolveAspectTarget(sel);
         try {
             await api('/api/obs-layout/aspect/attach', {
                 method: 'POST',
-                body: JSON.stringify({ sourceName: sel.sourceName })
+                body: JSON.stringify({ sourceName: target.sourceName })
             });
-            showNotice(`Attached StreamPulse Aspect GPU filter to ${sel.sourceName}`);
+            showNotice(`Attached StreamPulse Aspect GPU filter to ${target.sourceName}`);
             await loadScene(currentScene, { preserveHistory: true });
         } catch (err) {
             showNotice(`Could not attach GPU filter (load streampulse-aspect.lua in OBS Tools -> Scripts first): ${err.message}`);
@@ -2224,9 +2260,10 @@ function bindEvents() {
     async function runAutoCrop({ resetFirst = false } = {}) {
         const sel = getSelectedItem();
         if (!sel) return;
+        const target = resolveAspectTarget(sel);
         const btn = $(resetFirst ? 'ol-btn-auto-crop-reset' : 'ol-btn-auto-crop');
         if (btn) btn.disabled = true;
-        showNotice(`Scanning live frame from ${sel.sourceName} for black bars…`);
+        showNotice(`Scanning live frame from ${target.sourceName} for black bars…`);
         try {
             const res = await api('/api/obs-layout/auto-crop', {
                 method: 'POST',
@@ -2241,11 +2278,18 @@ function bindEvents() {
             for (const [id, val] of [['ol-gpu-crop-left', res.cropLeft], ['ol-gpu-crop-right', res.cropRight], ['ol-gpu-crop-top', res.cropTop], ['ol-gpu-crop-bottom', res.cropBottom]]) {
                 if ($(id)) $(id).value = String(val ?? 0);
             }
-            const via = res.mode === 'gpu' ? 'StreamPulse Aspect GPU filter' : 'OBS placement crop';
+            const resolvedName = res.resolvedSourceName || target.sourceName || sel.sourceName;
+            const via = res.mode === 'gpu'
+                ? 'StreamPulse Aspect GPU filter'
+                : res.mode === 'slot'
+                    ? 'slot input framing'
+                    : (res.hasBorderFilter
+                        ? 'OBS placement crop (load streampulse-aspect.lua so StreamPulse Border wraps the cropped shape)'
+                        : 'OBS placement crop');
             showNotice(res.detectedBars
-                ? `Auto-cropped ${sel.sourceName} via ${via}: ${res.activeWidth}×${res.activeHeight} (L:${res.cropLeft} R:${res.cropRight} T:${res.cropTop} B:${res.cropBottom})`
-                : `No black bars detected on ${sel.sourceName} (${res.activeWidth}×${res.activeHeight}).`);
-            await loadScene(currentScene, { preserveHistory: true, historyLabel: `Auto-Crop ${sel.sourceName}` });
+                ? `Auto-cropped ${resolvedName} via ${via}: ${res.activeWidth}×${res.activeHeight} (L:${res.cropLeft} R:${res.cropRight} T:${res.cropTop} B:${res.cropBottom})`
+                : `No black bars detected on ${resolvedName} (${res.activeWidth}×${res.activeHeight}).`);
+            await loadScene(currentScene, { preserveHistory: true, historyLabel: `Auto-Crop ${resolvedName}` });
         } catch (err) {
             showNotice(`Auto-Crop failed: ${err.message}`);
         } finally {
@@ -2262,11 +2306,12 @@ function bindEvents() {
             showNotice('Select a source and enter a preset name (e.g. Sega Saturn).');
             return;
         }
+        const target = resolveAspectTarget(sel);
         try {
             const res = await api('/api/obs-layout/framing-presets', {
                 method: 'POST',
                 body: JSON.stringify({
-                    sourceName: sel.sourceName,
+                    sourceName: target.sourceName,
                     name,
                     ratio: selectedRatio,
                     customW: Number($('ol-custom-w')?.value) || 16,
@@ -2286,7 +2331,7 @@ function bindEvents() {
             studioState = res.state;
             if ($('ol-fp-name')) $('ol-fp-name').value = '';
             renderInspector();
-            showNotice(`Saved framing preset "${res.preset.name}" for ${sel.sourceName}.`);
+            showNotice(`Saved framing preset "${res.preset.name}" for ${target.sourceName}.`);
         } catch (err) {
             showNotice(`Could not save framing preset: ${err.message}`);
         }
