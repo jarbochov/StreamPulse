@@ -60,16 +60,16 @@
 
     <!-- TAB 1: SCENE STAGE & MOTION DESIGNER -->
     <section id="ol-pane-stage" data-ol-pane="stage">
-        <div class="ol-toolbar">
+        <div class="ol-toolbar ol-canvas-toolbar">
             <div class="ol-toolbar-group">
                 <label for="ol-scene-select" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;">Scene</label>
-                <select id="ol-scene-select" class="input" style="min-width:190px;"></select>
+                <select id="ol-scene-select" class="input"></select>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-refresh">Sync Live OBS</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-undo" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-redo" disabled title="Redo (Cmd/Ctrl+Shift+Z)">Redo</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-revert" disabled title="Revert edits back to initial scene load">Revert</button>
             </div>
-            <div class="ol-toolbar-group">
+            <div class="ol-toolbar-group ol-canvas-options">
                 <label class="ol-check" title="Push layer edits to the selected OBS scene immediately; motion previews remain local-only"><input type="checkbox" id="ol-live-sync"> Live Sync</label>
                 <label class="ol-check" title="Confirm Apply actions when Live Sync is off. Live Sync applies immediately without prompting."><input type="checkbox" id="ol-confirm-apply" checked> Confirm Apply</label>
                 <label class="ol-check"><input type="checkbox" id="ol-snap-edges" checked> Snap</label>
@@ -629,10 +629,10 @@
         <div class="ol-micro-head"><span>Target pose</span><button type="button" id="ol-state-edit-pose" class="btn btn-secondary btn-sm">Edit target pose</button></div>
         <p id="ol-state-pose-status" class="ol-state-help" role="status"></p>
         <div class="ol-grid2">
-            <label class="ol-field" for="ol-state-pose-x">X<input id="ol-state-pose-x" class="input" type="number" step="any"></label>
-            <label class="ol-field" for="ol-state-pose-y">Y<input id="ol-state-pose-y" class="input" type="number" step="any"></label>
-            <label class="ol-field" for="ol-state-pose-w">Width<input id="ol-state-pose-w" class="input" type="number" min="16" step="any"></label>
-            <label class="ol-field" for="ol-state-pose-h">Height<input id="ol-state-pose-h" class="input" type="number" min="16" step="any"></label>
+            <label class="ol-field" for="ol-state-pose-x">X<input id="ol-state-pose-x" class="input" type="number" step="1"></label>
+            <label class="ol-field" for="ol-state-pose-y">Y<input id="ol-state-pose-y" class="input" type="number" step="1"></label>
+            <label class="ol-field" for="ol-state-pose-w">Width<input id="ol-state-pose-w" class="input" type="number" min="16" step="1"></label>
+            <label class="ol-field" for="ol-state-pose-h">Height<input id="ol-state-pose-h" class="input" type="number" min="16" step="1"></label>
         </div>
         <label class="ol-state-toggle"><span>Visible in OBS</span><input type="checkbox" id="ol-state-visible" checked></label>
         <details id="ol-state-details" class="ol-state-about">

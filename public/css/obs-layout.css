@@ -210,6 +210,33 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     gap: 0.5rem;
 }
 
+.ol-canvas-toolbar {
+    gap: 8px;
+    padding: 8px 12px;
+}
+
+.ol-canvas-toolbar > .ol-toolbar-group { min-width: 0; gap: 6px; }
+.ol-canvas-toolbar > .ol-canvas-options { column-gap: 9px; }
+
+.ol-canvas-toolbar .ol-check {
+    gap: 4px;
+    min-height: 28px;
+    font-size: 12px;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.ol-canvas-toolbar .ol-check input {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin: 0;
+}
+
+.ol-canvas-toolbar .btn { padding: 5px 8px; font-size: 12px; line-height: 1.3; }
+.ol-canvas-toolbar select.input { width: 190px; min-width: 120px; max-width: 100%; padding: 5px 8px; font-size: 12px; }
+.ol-canvas-toolbar .ol-pill { white-space: nowrap; }
+
 .ol-workspace {
     display: grid;
     grid-template-columns: 305px minmax(0, 1fr) 300px;

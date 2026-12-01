@@ -5,6 +5,7 @@ import { createLiveTransformSync } from './obs-layout-live-sync.js';
 import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 import { createCanvasDistances } from './obs-layout-distances.js';
+import { snapCanvasRect } from './obs-layout-pixels.js';
 
 const ANCHOR_RATIOS = {
     tl: [0, 0], tc: [0.5, 0], tr: [1, 0],
@@ -289,8 +290,8 @@ function rectToObsPatch(item, rect) {
     } else {
         const signX = (Number(tx.scaleX) || 1) < 0 ? -1 : 1;
         const signY = (Number(tx.scaleY) || 1) < 0 ? -1 : 1;
-        patch.scaleX = Number((signX * (rect.width / effW)).toFixed(6));
-        patch.scaleY = Number((signY * (rect.height / effH)).toFixed(6));
+        patch.scaleX = signX * (rect.width / effW);
+        patch.scaleY = signY * (rect.height / effH);
     }
     if (Number.isFinite(Number(rect.rotation))) {
         patch.rotation = Number(Number(rect.rotation).toFixed(2));
@@ -1859,6 +1860,7 @@ function bindEvents() {
             else if (e.key === 'ArrowUp') sel.rect.top -= step;
             else if (e.key === 'ArrowDown') sel.rect.top += step;
             else return;
+            sel.rect = snapCanvasRect(sel.rect);
             e.preventDefault();
             renderCanvas();
             renderInspector();
@@ -2135,6 +2137,8 @@ function bindEvents() {
         const { item, mode, startX, startY, orig } = dragState;
         const dx = (e.clientX - startX) / canvasScale;
         const dy = (e.clientY - startY) / canvasScale;
+        if (!dx && !dy && !dragState.moved) return;
+        dragState.moved = true;
         let next = { ...orig };
 
         if (mode === 'move') {
@@ -2143,7 +2147,7 @@ function bindEvents() {
             const snapped = computeSnap(next, item);
             next.left = snapped.left;
             next.top = snapped.top;
-            item.rect = next;
+            item.rect = snapCanvasRect(next);
             renderCanvas(snapped.guides);
         } else {
             if (mode.includes('e')) next.width = Math.max(16, orig.width + dx);
@@ -2157,7 +2161,7 @@ function bindEvents() {
                 next.top = orig.top + (orig.height - next.height);
             }
             const snapped = computeResizeSnap(next, mode, item);
-            item.rect = snapped.rect;
+            item.rect = snapCanvasRect(snapped.rect, mode);
             renderCanvas(snapped.guides);
         }
         renderInspector();
@@ -2182,12 +2186,14 @@ function bindEvents() {
         $(id).addEventListener('change', async () => {
             const sel = getSelectedItem();
             if (!sel || sel.locked) return;
-            sel.rect.left = Number($('ol-x').value) || 0;
-            sel.rect.top = Number($('ol-y').value) || 0;
-            sel.rect.width = Math.max(8, Number($('ol-w').value) || 100);
-            sel.rect.height = Math.max(8, Number($('ol-h').value) || 100);
-            sel.rect.rotation = Number($('ol-rot').value) || 0;
-            sel.transform.rotation = sel.rect.rotation;
+            const key = { 'ol-x': 'left', 'ol-y': 'top', 'ol-w': 'width', 'ol-h': 'height', 'ol-rot': 'rotation' }[id];
+            let value = $(id).valueAsNumber;
+            if (!Number.isFinite(value)) return;
+            if (key !== 'rotation') value = Math.round(value);
+            if (key === 'width' || key === 'height') value = Math.max(8, value);
+            sel.rect[key] = value;
+            $(id).value = String(value);
+            if (key === 'rotation') sel.transform.rotation = value;
             renderCanvas();
             recordHistory(`Edit ${sel.sourceName}`);
             await pushTransformNow(sel, {}, { refreshBackdrop: true });
@@ -2210,6 +2216,8 @@ function bindEvents() {
         else if (kind === 'fit') {
             sel.rect.left = 0; sel.rect.top = 0; sel.rect.width = baseWidth; sel.rect.height = baseHeight;
         }
+        if (['left', 'ch', 'right', 'fit'].includes(kind)) sel.rect.left = Math.round(sel.rect.left);
+        if (['top', 'cv', 'bottom', 'fit'].includes(kind)) sel.rect.top = Math.round(sel.rect.top);
         renderCanvas();
         renderInspector();
         recordHistory(`Align ${kind.toUpperCase()} ${sel.sourceName}`);

@@ -1357,6 +1357,8 @@ Native OBS Lua GPU pattern background source manager (`obs_patterns_enabled`, st
 
 Opt-in visual OBS bounding-box editor and GPU aspect ratio morphing studio (`obs_layout_enabled`, persisted in `data/obs-layout.json`). Interactive and mutation routes return `403` while the module is disabled and `503` when OBS WebSocket is disconnected.
 
+Manual Studio moves, nudges, Quick Align, resize edges and numeric X/Y/Width/Height edits use whole canvas pixels, including Source State target poses. Moving preserves source size. This is a local editing rule, not API validation: endpoints, untouched saved transforms and animation interpolation retain fractional precision. Rotated distance measurements and non-top-left OBS anchors may still be fractional.
+
 | Endpoint | Methods | Description |
 | --- | --- | --- |
 | `/api/obs-layout` | `GET` | Return saved layout state plus `enabled` and `obsConnected` flags |

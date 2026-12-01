@@ -1,4 +1,5 @@
 import { createLiveTransformSync } from './obs-layout-live-sync.js';
+import { snapCanvasRect } from './obs-layout-pixels.js';
 
 const $ = id => document.getElementById(id);
 const fields = { x: 'left', y: 'top', w: 'width', h: 'height' };
@@ -126,7 +127,7 @@ export function createStatePoseEditor(hooks) {
             if (mode.includes('w')) { rect.width = Math.max(16, rect.width - dx); rect.left += drag.original.width - rect.width; }
             if (mode.includes('n')) { rect.height = Math.max(16, rect.height - dy); rect.top += drag.original.height - rect.height; }
         }
-        changed(rect);
+        changed(snapCanvasRect(rect, mode));
     }
     function finish(event) {
         if (!drag || (event && event.pointerId !== drag.pointerId)) return;
@@ -147,7 +148,8 @@ export function createStatePoseEditor(hooks) {
     for (const [id, key] of Object.entries(fields)) listen($('ol-state-pose-' + id), 'change', event => {
         const model = hooks.getModel();
         if (!model || !Number.isFinite(event.target.valueAsNumber)) return;
-        const value = ['width', 'height'].includes(key) ? Math.max(16, event.target.valueAsNumber) : event.target.valueAsNumber;
+        const rounded = Math.round(event.target.valueAsNumber);
+        const value = ['width', 'height'].includes(key) ? Math.max(16, rounded) : rounded;
         event.target.value = String(value);
         changed({ ...model.b, [key]: value }, true);
     });

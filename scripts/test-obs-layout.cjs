@@ -8,6 +8,21 @@ const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectTo
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
+test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-pixels.js'), 'utf8');
+    const { snapCanvasRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const rect = { left: -12.6, top: 22.4, width: 311.75, height: 99.7, rotation: 30 };
+    assert.deepEqual(snapCanvasRect(rect), { ...rect, left: -13, top: 22 });
+    const resized = snapCanvasRect(rect, 'nw');
+    assert.deepEqual(resized, { left: -13, top: 22, width: 312, height: 100, rotation: 30 });
+    assert.equal(resized.left + resized.width, Math.round(rect.left + rect.width));
+    assert.equal(resized.top + resized.height, Math.round(rect.top + rect.height));
+    assert.deepEqual(snapCanvasRect(rect, 'e'), { ...rect, left: -13, width: 312 }, 'one-axis resize leaves the other axis untouched');
+    assert.deepEqual(snapCanvasRect({ left: 20.4, top: -0.2, width: 2, height: 2 }, 'nw'),
+        { left: 6, top: -14, width: 16, height: 16 }, 'minimum size retains the opposite edges, including off-canvas placement');
+    assert.equal(rect.left, -12.6, 'saved or preview rectangles are not modified');
+});
+
 test('native zero bounds are not replayed in OBS write requests', () => {
     const { writableTransform } = require('../shared/obs-layout-state.cjs');
     assert.deepEqual(writableTransform({
@@ -577,6 +592,15 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.setViewport({ width: 1500, height: 1000 });
     await page.goto(`http://127.0.0.1:${server.address().port}/tools/obs-layout.html`);
     await page.waitForSelector('[data-layer-id="11"]');
+    await page.setViewport({ width: 1440, height: 1000 });
+    assert.equal(await page.evaluate(() => {
+        const centers = [...document.querySelectorAll('.ol-canvas-toolbar .ol-check, .ol-canvas-toolbar .btn, #ol-scene-select, #ol-readout')].map(element => {
+            const rect = element.getBoundingClientRect();
+            return rect.top + rect.height / 2;
+        });
+        return Math.max(...centers) - Math.min(...centers) < 1;
+    }), true, 'scene actions and all canvas options fit on a single desktop toolbar row');
+    await page.setViewport({ width: 1500, height: 1000 });
     await page.click('[data-layer-id="11"]');
     assert.equal(await page.$eval('#ol-w', input => input.value), '540', 'stage dimensions use native crop, not uncropped OBS width');
     assert.equal(await page.$('.ol-distance-guides'), null, 'disabled distance guides allocate no overlay');
@@ -974,8 +998,9 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.notEqual((await readDistances()).left, distanceBeforeDrag, 'distances follow source dragging');
     assert.ok(Math.abs(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX - Number(await page.$eval('#ol-x', input => input.value))) <= 0.5, 'OBS receives the final dragged position');
     const synced = sources.find(item => item.sceneItemId === 11).sceneItemTransform;
+    assert.equal(Number.isInteger(synced.positionX) && Number.isInteger(synced.positionY), true, 'manual dragging writes whole canvas pixels, not fractional preview pixels');
     const finalX = synced.positionX;
-    const resizeHandle = await (await page.$('.ol-item-box[data-id="11"] [data-h="se"]')).boundingBox();
+    const resizeHandle = await (await page.$('.ol-item-box[data-id="11"] [data-h="e"]')).boundingBox();
     const resizeWrites = writes.length;
     await page.mouse.move(resizeHandle.x + resizeHandle.width / 2, resizeHandle.y + resizeHandle.height / 2);
     await page.mouse.down();
@@ -984,6 +1009,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.mouse.up();
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Number(await page.$eval('#ol-w', input => input.value))) <= 0.5, 'the final resize reaches OBS without losing native crop or the horizontal flip');
+    assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Math.round(Math.abs(synced.scaleX) * 1080)) < 1e-9, 'manual resize retains a whole-pixel native width without rounding its scale ratio');
     assert.equal(synced.cropLeft, 420);
     assert.ok(synced.scaleX < 0);
     assert.equal(peakLiveWrites, 1, 'coalesced updates never overlap HTTP writes for the dragged item');
@@ -992,7 +1018,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.ok(Math.abs(synced.positionX - finalX) <= 0.5, 'later edits cannot replay a stale drag position');
     assert.equal(synced.rotation, 45);
     rejectNextTransform = true;
-    await page.$eval('#ol-x', input => { input.value = '600'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.$eval('#ol-x', input => { input.value = '600.4'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(await page.$eval('#ol-x', input => input.value), '600', 'fractional numeric placement is rounded before staging or syncing');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('Fictional OBS write failure'));
     assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false, 'failed live writes remain visibly staged');
     assert.match(await page.$eval('#ol-pending-label', node => node.textContent), /OBS rejected the edit: Fictional OBS write failure/, 'the pending banner shows why OBS rejected the move');
@@ -1062,7 +1089,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     const beforeStateEdit = writes.length;
     const poseX = await page.$eval('#ol-state-pose-x', input => Number(input.value));
     await page.select('#ol-state-transitionType', 'cut');
-    await page.$eval('#ol-state-pose-x', input => { input.value = Number(input.value) + 30; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.$eval('#ol-state-pose-x', input => { input.value = Number(input.value) + 30.4; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(await page.$eval('#ol-state-pose-x', input => Number(input.value)), poseX + 30, 'Source State numeric placement uses the same whole-pixel grid');
     assert.equal(writes.length, beforeStateEdit, 'Source State target edits stay local with Live Sync off');
     await page.click('#ol-state-apply');
     await page.waitForSelector('#ol-confirm-modal:not([hidden])');
@@ -1083,6 +1111,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.mouse.up();
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.ok(Number(await page.$eval('#ol-state-pose-w', input => input.value)) > poseWidth, 'Source State resize gestures reach target editing');
+    assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Math.round(Math.abs(synced.scaleX) * 1080)) < 1e-9, 'Source State resize also writes a whole-pixel native width');
     assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'Source State live editing never confirms');
     assert.ok(synced.scaleX < 0);
     assert.equal(synced.cropLeft, 420);
