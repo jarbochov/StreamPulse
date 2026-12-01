@@ -681,7 +681,7 @@ float4 pickProcColor(float2 id, float2 px, float t) {
     } else if (proc_color_mode < 5.5) {
         // 5: spiral
         float2 cp = px - canvas_size * 0.5;
-        float ang = (atan2(cp.y, cp.x) + 3.1415926) / 6.2831853;
+        float ang = (((abs(cp.x) + abs(cp.y) > 1e-5) ? atan2(cp.y, cp.x) : 0.0) + 3.1415926) / 6.2831853;
         idx = floor(length(cp) / max(32.0, proc_scale * 0.85) + ang * n);
     } else {
         // 6: checker
@@ -787,7 +787,7 @@ float4 evalProceduralPattern(float2 px, float t) {
         float d = abs(frac(r / ring_step) - 0.5) * ring_step;
         mask = 1.0 - smoothstep(max(0.0, lw * 0.5 - 0.55), lw * 0.5 + 0.55, d);
         float sat_t = (proc_inplace_mode > 0.5) ? t_ip : t;
-        float ang = atan2(cp.y, cp.x) + sat_t * (0.45 + 0.2 * sin(ring_i * 2.1)) + spin_base * ((fmod(ring_i, 2.0) > 0.5) ? 1.0 : -1.0);
+        float ang = ((abs(cp.x) + abs(cp.y) > 1e-5) ? atan2(cp.y, cp.x) : 0.0) + sat_t * (0.45 + 0.2 * sin(ring_i * 2.1)) + spin_base * ((fmod(ring_i, 2.0) > 0.5) ? 1.0 : -1.0);
         float2 sat = float2(cos(ang), sin(ang)) * ((ring_i + 0.5) * ring_step);
         float ds = length(cp - sat) - (5.5 * s + lw * 0.65);
         mask = max(mask * 0.68, 1.0 - smoothstep(-1.0, 1.0, ds));
@@ -855,7 +855,7 @@ float4 evalProceduralPattern(float2 px, float t) {
         // 7: sunburst
         float2 cp = p - canvas_size * 0.5;
         float rays = max(6.0, floor(18.0 * dens));
-        float ang = atan2(cp.y, cp.x) + spin_base + t_ip * 0.25;
+        float ang = ((abs(cp.x) + abs(cp.y) > 1e-5) ? atan2(cp.y, cp.x) : 0.0) + spin_base + t_ip * 0.25;
         float sector = frac(ang / 6.2831853 * rays);
         cell_id = float2(floor(ang / 6.2831853 * rays), 0.0);
         float d = abs(sector - 0.5) * (length(cp) * 6.2831853 / rays);
@@ -1137,7 +1137,7 @@ float4 evalTilePaletteColor(float2 cell_id, float2 tile_screen_center, float2 sc
         } else if (tile_pal_cmode < 4.5) {
             idx = floor(4200.0 + cell_id.x + cell_id.y);
         } else if (tile_pal_cmode < 5.5) {
-            float ang = (atan2(tile_screen_center.y, tile_screen_center.x) + 3.1415926) / 6.2831853;
+            float ang = (((abs(tile_screen_center.x) + abs(tile_screen_center.y) > 1e-5) ? atan2(tile_screen_center.y, tile_screen_center.x) : 0.0) + 3.1415926) / 6.2831853;
             idx = floor(length(tile_screen_center) / max(24.0, g_scale * 0.85) + ang * n);
         } else {
             idx = fmod(abs(cell_id.x + cell_id.y), 2.0) * (n > 2.5 ? 2.0 : 1.0);
@@ -1161,7 +1161,7 @@ float4 evalTilePaletteColor(float2 cell_id, float2 tile_screen_center, float2 sc
         } else if (tile_pal_cmode < 4.5) {
             idx = 4200.0 + ((gp.x + gp.y) / (g_scale * 1.4142));
         } else if (tile_pal_cmode < 5.5) {
-            float ang = (atan2(gp.y, gp.x) + 3.1415926) / 6.2831853;
+            float ang = (((abs(gp.x) + abs(gp.y) > 1e-5) ? atan2(gp.y, gp.x) : 0.0) + 3.1415926) / 6.2831853;
             idx = length(gp) / max(24.0, g_scale * 0.85) + ang * n;
         } else {
             float cw = 0.5 + 0.5 * cos((gg.x / g_scale) * 3.1415926) * cos((gg.y / g_scale) * 3.1415926);
@@ -1193,7 +1193,7 @@ float4 evalPatternTiles(float2 px, float t) {
     if (tile_symmetry > 1.5) {
         float wedges = max(3.0, tile_wedges);
         float r = length(p);
-        float a = atan2(p.y, p.x);
+        float a = (abs(p.x) + abs(p.y) > 1e-5) ? atan2(p.y, p.x) : 0.0;
         float sector = 6.2831853 / wedges;
         a = fmod(a + 6.2831853, sector);
         if (a > sector * 0.5) a = sector - a;
@@ -1254,7 +1254,8 @@ float4 evalPatternTiles(float2 px, float t) {
         float cyc = t * max(0.0, tile_speed * 0.015);
         float ph = frac(cyc);
         float q = ph < 0.5 ? ph * 2.0 : (ph - 0.5) * 2.0;
-        float eased = q < 0.5 ? 4.0 * q * q * q : 1.0 - pow(-2.0 * q + 2.0, 3.0) * 0.5;
+        float u = max(0.0, -2.0 * q + 2.0);
+        float eased = q < 0.5 ? 4.0 * q * q * q : 1.0 - u * u * u * 0.5;
         float turns = fmod(floor(cyc), 420.0);
         float x_progress = turns + (ph < 0.5 ? eased : 1.0);
         float y_progress = turns + (ph < 0.5 ? 0.0 : eased);
@@ -1423,7 +1424,7 @@ float4 evalCanvasBackground(float2 uv, float2 px, float t) {
         // 4: Conic Sweep / Aurora
         float2 origin = bg_center / 100.0;
         float2 dv = uv - origin;
-        float a = atan2(dv.y, dv.x) + ang;
+        float a = ((abs(dv.x) + abs(dv.y) > 1e-5) ? atan2(dv.y, dv.x) : 0.0) + ang;
         k = 0.5 + 0.5 * sin(a + t * ((bg_motion > 0.5) ? sp * 0.8 : 0.0));
     }
 
@@ -1577,12 +1578,12 @@ float4 applyFinishingFilters(float4 res, float2 uv, float2 px) {
 
 float4 PSScene(VertDataOut v_in) : TARGET {
     float2 px = v_in.uv * (canvas_size + 2.0 * scene_padding) - scene_padding;
-    return evalSceneSample(px / canvas_size, px, anim_time);
+    return evalSceneSample(px / max(canvas_size, float2(1.0, 1.0)), px, anim_time);
 }
 
 float4 PSBlur(VertDataOut v_in) : TARGET {
     float2 px = v_in.uv * canvas_size;
-    float2 dims = canvas_size + 2.0 * scene_padding;
+    float2 dims = max(canvas_size + 2.0 * scene_padding, float2(1.0, 1.0));
     float2 coord = (px + scene_padding) / dims;
     float4 acc = scene_tex.Sample(textureSampler, coord);
     float w_sum = 1.0;
@@ -1695,6 +1696,7 @@ local function parse_profile_block(block)
     return {
         id = id,
         name = extract_string(block, "name", id),
+        stampRevision = extract_string(block, "stampRevision", ""),
         modeCode = extract_number(block, "modeCode", 0),
         width = extract_number(block, "width", 1920),
         height = extract_number(block, "height", 1080),
@@ -1843,9 +1845,6 @@ local function reload_manifest(force)
     if not force and sig == manifest_last_sig and rev > 0 then
         return false
     end
-    manifest_revision = rev
-    manifest_last_sig = sig
-    default_profile_id = extract_string(text, "activeProfileId", default_profile_id)
 
     local profiles_arr = extract_array_raw(text, "profiles") or "[]"
     local next_map = {}
@@ -1855,6 +1854,13 @@ local function reload_manifest(force)
             next_map[p.id] = p
         end
     end
+    if next(next_map) == nil then
+        return false
+    end
+
+    manifest_revision = rev
+    manifest_last_sig = sig
+    default_profile_id = extract_string(text, "activeProfileId", default_profile_id)
     profiles_by_id = next_map
 
     local rules_raw = extract_object_raw(text, "assignmentRules") or "{}"
@@ -1877,6 +1883,21 @@ local function refresh_active_scene_name()
     end
 end
 
+local frontend_cb_registered = false
+
+local function on_frontend_event(event)
+    if event == obs.OBS_FRONTEND_EVENT_SCENE_CHANGED
+        or event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED
+        or event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING then
+        pcall(refresh_active_scene_name)
+    end
+end
+
+local function set_float(param, val)
+    if param == nil then return end
+    obs.gs_effect_set_float(param, val)
+end
+
 local function set_vec2(vec, param, x, y)
     if param == nil or vec == nil then return end
     vec.x = x
@@ -1894,10 +1915,45 @@ local function set_vec4(vec, param, arr)
     obs.gs_effect_set_vec4(param, vec)
 end
 
-local function free_stamp_texture(data)
-    obs.obs_enter_graphics()
+local EFFECT_PARAM_NAMES = {
+    "stamp_tex", "scene_tex", "scene_padding", "canvas_size", "stamp_size", "stamp_grid", "mode_code", "anim_time", "opacity",
+    "bg_type", "bg_color", "bg_color2", "bg_color3", "bg_use_mid",
+    "bg_angle_rad", "bg_center", "bg_radius", "bg_motion", "bg_motion_speed",
+    "vignette_amt", "vignette_color",
+    "proc_preset", "proc_scale", "proc_line_w", "proc_accent", "proc_secondary",
+    "pal_c0", "pal_c1", "pal_c2", "pal_c3", "pal_c4", "pal_c5", "pal_c6", "pal_count",
+    "proc_fill_mode", "proc_fill_opacity", "proc_color_mode", "proc_color_anim", "proc_color_speed",
+    "proc_motion", "proc_speed", "proc_pan_osc", "proc_pan_rad",
+    "proc_inplace_mode", "proc_inplace_speed", "proc_spin_mode", "proc_spin_speed",
+    "proc_density", "proc_spacing", "proc_size_var", "proc_scatter", "proc_rot_var",
+    "flt_brightness", "flt_contrast", "flt_saturate", "flt_grayscale", "flt_hue_rad", "flt_blur",
+    "flt_duo_on", "flt_duo_dark", "flt_duo_light", "flt_tint_on", "flt_tint_color", "flt_tint_amt",
+    "flt_grain_amt", "flt_grain_size", "flt_grain_anim",
+    "tile_count", "tile_dist", "tile_layout", "tile_symmetry", "tile_wedges",
+    "tile_kaleido_morph", "tile_kaleido_speed", "tile_kaleido_dir", "tile_kaleido_depth",
+    "tile_size", "tile_gap", "tile_offset_x", "tile_offset_y", "tile_grid_rad", "tile_angle_rad",
+    "tile_alt_flip", "tile_opacity", "tile_alt_opacity", "tile_alt_scale",
+    "tile_motion", "tile_track_mode", "tile_spin_dir", "tile_scroll_rad", "tile_speed", "tile_spin_rad", "tile_wave_amt",
+    "tile_hue_mode", "tile_hue_speed", "tile_hue_jitter", "tile_sat_jitter", "tile_bright_jitter",
+    "tile_scale_jitter", "tile_rot_jitter", "tile_pos_jitter", "tile_twinkle", "tile_twinkle_speed",
+    "tile_tint", "tile_color_source", "tile_pal_cmode", "tile_pal_canim", "tile_pal_cspeed",
+    "tile_pal_style", "tile_pal_blend", "tile_pal_strength", "tile_pal_scale", "tile_pal_angle_rad", "has_stamp"
+}
+
+local pending_destroy = {}
+
+local function queue_destroy_resources(res)
+    if res == nil then return end
+    if res.effect ~= nil or res.rt ~= nil or res.blur_rt ~= nil
+        or res.dummy_rt ~= nil or res.dummy_tex ~= nil
+        or res.stamp_tex ~= nil or res.stamp_img ~= nil or res.stamp_img_ex ~= nil then
+        table.insert(pending_destroy, res)
+    end
+end
+
+local function destroy_resource_entry_in_graphics(data)
     if data.stamp_owns_tex and data.stamp_tex ~= nil then
-        obs.gs_texture_destroy(data.stamp_tex)
+        pcall(obs.gs_texture_destroy, data.stamp_tex)
     end
     data.stamp_tex = nil
     data.stamp_owns_tex = false
@@ -1909,7 +1965,141 @@ local function free_stamp_texture(data)
         pcall(obs.gs_image_file_free, data.stamp_img)
         data.stamp_img = nil
     end
-    obs.obs_leave_graphics()
+    if data.rt ~= nil then
+        pcall(obs.gs_texrender_destroy, data.rt)
+        data.rt = nil
+    end
+    if data.blur_rt ~= nil then
+        pcall(obs.gs_texrender_destroy, data.blur_rt)
+        data.blur_rt = nil
+    end
+    if data.dummy_rt ~= nil then
+        pcall(obs.gs_texrender_destroy, data.dummy_rt)
+        data.dummy_rt = nil
+    end
+    if data.dummy_tex_owned and data.dummy_tex ~= nil then
+        pcall(function() obs.gs_texture_destroy(data.dummy_tex) end)
+    end
+    data.dummy_tex = nil
+    data.dummy_tex_owned = false
+    if data.effect ~= nil then
+        pcall(obs.gs_effect_destroy, data.effect)
+        data.effect = nil
+    end
+end
+
+local function drain_pending_destroy(in_graphics)
+    if #pending_destroy == 0 then return end
+    local batch = pending_destroy
+    pending_destroy = {}
+    if in_graphics then
+        for _, entry in ipairs(batch) do
+            pcall(destroy_resource_entry_in_graphics, entry)
+        end
+    else
+        obs.obs_enter_graphics()
+        local ok, err = pcall(function()
+            for _, entry in ipairs(batch) do
+                pcall(destroy_resource_entry_in_graphics, entry)
+            end
+        end)
+        obs.obs_leave_graphics()
+        if not ok then
+            obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Error draining pending GPU resources: " .. tostring(err))
+        end
+    end
+end
+
+local function init_gpu_resources_in_graphics(data)
+    if data.dummy_tex == nil then
+        if data.dummy_rt == nil then
+            data.dummy_rt = obs.gs_texrender_create(obs.GS_RGBA, obs.GS_ZS_NONE)
+        end
+        if data.dummy_rt ~= nil then
+            if obs.gs_texrender_begin(data.dummy_rt, 1, 1) then
+                local ok_c, err_c = pcall(function()
+                    obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
+                end)
+                obs.gs_texrender_end(data.dummy_rt)
+                if not ok_c then
+                    obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Dummy RT clear error: " .. tostring(err_c))
+                end
+            end
+            data.dummy_tex = obs.gs_texrender_get_texture(data.dummy_rt)
+            data.dummy_tex_owned = false
+        end
+        if data.dummy_tex == nil and obs.gs_texture_create then
+            local ok_dt, dt = pcall(obs.gs_texture_create, 1, 1, obs.GS_RGBA, 1, nil, obs.GS_DYNAMIC or 0)
+            if ok_dt and dt ~= nil then
+                data.dummy_tex = dt
+                data.dummy_tex_owned = true
+            end
+        end
+    end
+
+    if data.effect == nil and not data.effect_failed then
+        data.effect = obs.gs_effect_create(EFFECT_SOURCE, "streampulse_pattern_effect", nil)
+        if data.effect ~= nil then
+            data.params = {}
+            for _, n in ipairs(EFFECT_PARAM_NAMES) do
+                data.params[n] = obs.gs_effect_get_param_by_name(data.effect, n)
+            end
+        else
+            data.effect_failed = true
+            obs.blog(obs.LOG_ERROR, "[StreamPulse Patterns] Failed to compile Metal/GPU pattern shader")
+        end
+    end
+end
+
+local function ensure_gpu_resources(data, in_graphics)
+    if data.gpu_initialized then return data.effect ~= nil end
+    if data.effect_failed then return false end
+    if in_graphics then
+        local ok, err = pcall(init_gpu_resources_in_graphics, data)
+        if not ok then
+            obs.blog(obs.LOG_ERROR, "[StreamPulse Patterns] GPU init error: " .. tostring(err))
+        end
+    else
+        obs.obs_enter_graphics()
+        local ok, err = pcall(init_gpu_resources_in_graphics, data)
+        obs.obs_leave_graphics()
+        if not ok then
+            obs.blog(obs.LOG_ERROR, "[StreamPulse Patterns] GPU init error: " .. tostring(err))
+        end
+    end
+    data.gpu_initialized = (data.effect ~= nil)
+    return data.effect ~= nil
+end
+
+local function free_stamp_texture(data)
+    local has_res = (data.stamp_owns_tex and data.stamp_tex ~= nil)
+        or data.stamp_img_ex ~= nil
+        or data.stamp_img ~= nil
+    if has_res then
+        obs.obs_enter_graphics()
+        local ok, err = pcall(function()
+            if data.stamp_owns_tex and data.stamp_tex ~= nil then
+                pcall(obs.gs_texture_destroy, data.stamp_tex)
+            end
+            data.stamp_tex = nil
+            data.stamp_owns_tex = false
+            if data.stamp_img_ex ~= nil and obs.gs_image_file_ex_free then
+                pcall(obs.gs_image_file_ex_free, data.stamp_img_ex)
+                data.stamp_img_ex = nil
+            end
+            if data.stamp_img ~= nil and obs.gs_image_file_free then
+                pcall(obs.gs_image_file_free, data.stamp_img)
+                data.stamp_img = nil
+            end
+        end)
+        obs.obs_leave_graphics()
+        if not ok then
+            obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Error freeing stamp texture: " .. tostring(err))
+        end
+    else
+        data.stamp_tex = nil
+        data.stamp_owns_tex = false
+    end
     data.stamp_cx = 512
     data.stamp_cy = 512
     data.static_rendered_key = ""
@@ -1931,57 +2121,84 @@ local function ensure_stamp_texture(data, stamp_file, stamp_key)
     local alpha_straight = obs.GS_IMAGE_ALPHA_STRAIGHT or 0
 
     if obs.gs_image_file_ex and obs.gs_image_file_ex_init and obs.gs_image_file_ex_init_texture then
-        if data.stamp_img_ex == nil then
-            local ok_c, img_ex = pcall(obs.gs_image_file_ex)
-            if ok_c and img_ex ~= nil then data.stamp_img_ex = img_ex end
-        end
-        if data.stamp_img_ex ~= nil then
-            local ok_i = pcall(obs.gs_image_file_ex_init, data.stamp_img_ex, full_path, alpha_straight)
+        local ok_c, img_ex = pcall(obs.gs_image_file_ex)
+        if ok_c and img_ex ~= nil then
+            local ok_i = pcall(obs.gs_image_file_ex_init, img_ex, full_path, alpha_straight)
             if ok_i then
                 obs.obs_enter_graphics()
-                pcall(obs.gs_image_file_ex_init_texture, data.stamp_img_ex)
+                local ok_g, err_g = pcall(function()
+                    pcall(obs.gs_image_file_ex_init_texture, img_ex)
+                    if img_ex.loaded and img_ex.texture ~= nil then
+                        data.stamp_img_ex = img_ex
+                        data.stamp_tex = img_ex.texture
+                        data.stamp_owns_tex = false
+                        data.stamp_cx = (img_ex.cx and img_ex.cx > 0) and img_ex.cx or 512
+                        data.stamp_cy = (img_ex.cy and img_ex.cy > 0) and img_ex.cy or 512
+                    elseif obs.gs_image_file_ex_free then
+                        pcall(obs.gs_image_file_ex_free, img_ex)
+                    end
+                end)
                 obs.obs_leave_graphics()
-                if data.stamp_img_ex.loaded and data.stamp_img_ex.texture ~= nil then
-                    data.stamp_tex = data.stamp_img_ex.texture
-                    data.stamp_owns_tex = false
-                    data.stamp_cx = (data.stamp_img_ex.cx and data.stamp_img_ex.cx > 0) and data.stamp_img_ex.cx or 512
-                    data.stamp_cy = (data.stamp_img_ex.cy and data.stamp_img_ex.cy > 0) and data.stamp_img_ex.cy or 512
-                    return
+                if not ok_g then
+                    obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] ImageEx texture init error: " .. tostring(err_g))
                 end
+                if data.stamp_tex ~= nil then return end
+            elseif obs.gs_image_file_ex_free then
+                obs.obs_enter_graphics()
+                pcall(obs.gs_image_file_ex_free, img_ex)
+                obs.obs_leave_graphics()
             end
         end
     end
 
     if obs.gs_texture_create_from_file then
         obs.obs_enter_graphics()
-        local ok_t, tex = pcall(obs.gs_texture_create_from_file, full_path)
-        if ok_t and tex ~= nil then
-            data.stamp_tex = tex
-            data.stamp_owns_tex = true
-            local tw = obs.gs_texture_get_width and obs.gs_texture_get_width(tex) or 512
-            local th = obs.gs_texture_get_height and obs.gs_texture_get_height(tex) or 512
-            data.stamp_cx = (tw and tw > 0) and tw or 512
-            data.stamp_cy = (th and th > 0) and th or 512
-        end
+        local ok_b, err_b = pcall(function()
+            local ok_t, tex = pcall(obs.gs_texture_create_from_file, full_path)
+            if ok_t and tex ~= nil then
+                data.stamp_tex = tex
+                data.stamp_owns_tex = true
+                local tw = obs.gs_texture_get_width and obs.gs_texture_get_width(tex) or 512
+                local th = obs.gs_texture_get_height and obs.gs_texture_get_height(tex) or 512
+                data.stamp_cx = (tw and tw > 0) and tw or 512
+                data.stamp_cy = (th and th > 0) and th or 512
+            end
+        end)
         obs.obs_leave_graphics()
+        if not ok_b then
+            obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Texture load error: " .. tostring(err_b))
+        end
         if data.stamp_tex ~= nil then return end
     end
 
     if obs.gs_image_file and obs.gs_image_file_init and obs.gs_image_file_init_texture then
-        obs.obs_enter_graphics()
-        local ok, img = pcall(obs.gs_image_file)
-        if ok and img ~= nil then
-            pcall(obs.gs_image_file_init, img, full_path)
-            pcall(obs.gs_image_file_init_texture, img)
-            if img.texture ~= nil then
-                data.stamp_img = img
-                data.stamp_tex = img.texture
-                data.stamp_owns_tex = false
-                data.stamp_cx = (img.cx and img.cx > 0) and img.cx or 512
-                data.stamp_cy = (img.cy and img.cy > 0) and img.cy or 512
+        local ok_c, img = pcall(obs.gs_image_file)
+        if ok_c and img ~= nil then
+            local ok_i = pcall(obs.gs_image_file_init, img, full_path)
+            if ok_i then
+                obs.obs_enter_graphics()
+                local ok_g, err_g = pcall(function()
+                    pcall(obs.gs_image_file_init_texture, img)
+                    if img.texture ~= nil then
+                        data.stamp_img = img
+                        data.stamp_tex = img.texture
+                        data.stamp_owns_tex = false
+                        data.stamp_cx = (img.cx and img.cx > 0) and img.cx or 512
+                        data.stamp_cy = (img.cy and img.cy > 0) and img.cy or 512
+                    elseif obs.gs_image_file_free then
+                        pcall(obs.gs_image_file_free, img)
+                    end
+                end)
+                obs.obs_leave_graphics()
+                if not ok_g then
+                    obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Image texture init error: " .. tostring(err_g))
+                end
+            elseif obs.gs_image_file_free then
+                obs.obs_enter_graphics()
+                pcall(obs.gs_image_file_free, img)
+                obs.obs_leave_graphics()
             end
         end
-        obs.obs_leave_graphics()
     end
 end
 
@@ -2006,7 +2223,7 @@ source_def.get_defaults = function(settings)
 end
 
 source_def.get_properties = function(data)
-    reload_manifest(true)
+    pcall(reload_manifest, true)
     local props = obs.obs_properties_create()
     local list = obs.obs_properties_add_list(
         props,
@@ -2025,15 +2242,20 @@ source_def.get_properties = function(data)
 end
 
 source_def.update = function(data, settings)
+    if data == nil then return end
     data.profile_id = obs.obs_data_get_string(settings, "profile_id")
     if data.profile_id == "" then data.profile_id = "auto" end
     local w = obs.obs_data_get_int(settings, "width")
     local h = obs.obs_data_get_int(settings, "height")
-    data.width = (w and w > 0) and w or 1920
-    data.height = (h and h > 0) and h or 1080
+    w = (w and w > 0) and w or 1920
+    h = (h and h > 0) and h or 1080
+    if w < 16 then w = 16 elseif w > 7680 then w = 7680 end
+    if h < 16 then h = 16 elseif h > 4320 then h = 4320 end
+    data.width = w
+    data.height = h
+    data.blur_ready = false
     data.static_rendered_key = ""
     pcall(reload_manifest, true)
-    pcall(refresh_active_scene_name)
 end
 
 source_def.create = function(settings, source)
@@ -2046,8 +2268,14 @@ source_def.create = function(settings, source)
     data.loaded_stamp_file = ""
     data.loaded_stamp_key = ""
     data.static_rendered_key = ""
+    data.effect = nil
+    data.effect_failed = false
+    data.gpu_initialized = false
+    data.dummy_rt = nil
+    data.dummy_tex = nil
+    data.dummy_tex_owned = false
     data.stamp_img = nil
-    data.stamp_img_ex = obs.gs_image_file_ex and obs.gs_image_file_ex() or nil
+    data.stamp_img_ex = nil
     data.stamp_tex = nil
     data.stamp_owns_tex = false
     data.stamp_cx = 512
@@ -2056,89 +2284,48 @@ source_def.create = function(settings, source)
     data.blur_rt = nil
     data.blur_ready = false
     data.use_rt_fallback = false
+    data.used_rt_this_frame = false
     data._v2 = obs.vec2()
     data._v4 = obs.vec4()
     data._zero_v4 = obs.vec4()
     obs.vec4_zero(data._zero_v4)
     data.params = {}
 
-    obs.obs_enter_graphics()
-    data.dummy_rt = obs.gs_texrender_create(obs.GS_RGBA, obs.GS_ZS_NONE)
-    if data.dummy_rt ~= nil then
-        if obs.gs_texrender_begin(data.dummy_rt, 1, 1) then
-            obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
-            obs.gs_texrender_end(data.dummy_rt)
-        end
-        data.dummy_tex = obs.gs_texrender_get_texture(data.dummy_rt)
-    end
-    if data.dummy_tex == nil and obs.gs_texture_create then
-        local ok_dt, dt = pcall(obs.gs_texture_create, 1, 1, obs.GS_RGBA, 1, nil, obs.GS_DYNAMIC or 0)
-        if ok_dt then data.dummy_tex = dt end
-    end
-    data.effect = obs.gs_effect_create(EFFECT_SOURCE, "streampulse_pattern_effect", nil)
-    if data.effect ~= nil then
-        local names = {
-            "stamp_tex", "scene_tex", "scene_padding", "canvas_size", "stamp_size", "stamp_grid", "mode_code", "anim_time", "opacity",
-            "bg_type", "bg_color", "bg_color2", "bg_color3", "bg_use_mid",
-            "bg_angle_rad", "bg_center", "bg_radius", "bg_motion", "bg_motion_speed",
-            "vignette_amt", "vignette_color",
-            "proc_preset", "proc_scale", "proc_line_w", "proc_accent", "proc_secondary",
-            "pal_c0", "pal_c1", "pal_c2", "pal_c3", "pal_c4", "pal_c5", "pal_c6", "pal_count",
-            "proc_fill_mode", "proc_fill_opacity", "proc_color_mode", "proc_color_anim", "proc_color_speed",
-            "proc_motion", "proc_speed", "proc_pan_osc", "proc_pan_rad",
-            "proc_inplace_mode", "proc_inplace_speed", "proc_spin_mode", "proc_spin_speed",
-            "proc_density", "proc_spacing", "proc_size_var", "proc_scatter", "proc_rot_var",
-            "flt_brightness", "flt_contrast", "flt_saturate", "flt_grayscale", "flt_hue_rad", "flt_blur",
-            "flt_duo_on", "flt_duo_dark", "flt_duo_light", "flt_tint_on", "flt_tint_color", "flt_tint_amt",
-            "flt_grain_amt", "flt_grain_size", "flt_grain_anim",
-            "tile_count", "tile_dist", "tile_layout", "tile_symmetry", "tile_wedges",
-            "tile_kaleido_morph", "tile_kaleido_speed", "tile_kaleido_dir", "tile_kaleido_depth",
-            "tile_size", "tile_gap", "tile_offset_x", "tile_offset_y", "tile_grid_rad", "tile_angle_rad",
-            "tile_alt_flip", "tile_opacity", "tile_alt_opacity", "tile_alt_scale",
-            "tile_motion", "tile_track_mode", "tile_spin_dir", "tile_scroll_rad", "tile_speed", "tile_spin_rad", "tile_wave_amt",
-            "tile_hue_mode", "tile_hue_speed", "tile_hue_jitter", "tile_sat_jitter", "tile_bright_jitter",
-            "tile_scale_jitter", "tile_rot_jitter", "tile_pos_jitter", "tile_twinkle", "tile_twinkle_speed",
-            "tile_tint", "tile_color_source", "tile_pal_cmode", "tile_pal_canim", "tile_pal_cspeed",
-            "tile_pal_style", "tile_pal_blend", "tile_pal_strength", "tile_pal_scale", "tile_pal_angle_rad", "has_stamp"
-        }
-        for _, n in ipairs(names) do
-            data.params[n] = obs.gs_effect_get_param_by_name(data.effect, n)
-        end
-    else
-        obs.blog(obs.LOG_ERROR, "[StreamPulse Patterns] Failed to compile Metal/GPU pattern shader")
-    end
-    obs.obs_leave_graphics()
-
     source_def.update(data, settings)
-    reload_manifest(false)
+    pcall(reload_manifest, false)
     return data
 end
 
 source_def.destroy = function(data)
-    free_stamp_texture(data)
+    if data == nil then return end
+    queue_destroy_resources({
+        effect = data.effect,
+        rt = data.rt,
+        blur_rt = data.blur_rt,
+        dummy_rt = data.dummy_rt,
+        dummy_tex = data.dummy_tex,
+        dummy_tex_owned = data.dummy_tex_owned,
+        stamp_tex = data.stamp_tex,
+        stamp_owns_tex = data.stamp_owns_tex,
+        stamp_img = data.stamp_img,
+        stamp_img_ex = data.stamp_img_ex
+    })
+    data.effect = nil
+    data.effect_failed = false
+    data.gpu_initialized = false
+    data.rt = nil
+    data.blur_rt = nil
+    data.blur_ready = false
+    data.dummy_rt = nil
+    data.dummy_tex = nil
+    data.dummy_tex_owned = false
+    data.stamp_tex = nil
+    data.stamp_owns_tex = false
+    data.stamp_img = nil
     data.stamp_img_ex = nil
-    obs.obs_enter_graphics()
-    if data.rt ~= nil then
-        obs.gs_texrender_destroy(data.rt)
-        data.rt = nil
-    end
-    if data.blur_rt ~= nil then
-        obs.gs_texrender_destroy(data.blur_rt)
-        data.blur_rt = nil
-    end
-    if data.dummy_rt ~= nil then
-        obs.gs_texrender_destroy(data.dummy_rt)
-        data.dummy_rt = nil
-        data.dummy_tex = nil
-    elseif data.dummy_tex ~= nil then
-        obs.gs_texture_destroy(data.dummy_tex)
-        data.dummy_tex = nil
-    end
-    if data.effect ~= nil then
-        obs.gs_effect_destroy(data.effect)
-        data.effect = nil
-    end
-    obs.obs_leave_graphics()
+    data.params = {}
+    data.active_prof = nil
+    data.context = nil
 end
 
 local function resolve_active_profile(data)
@@ -2157,34 +2344,34 @@ local function resolve_active_profile(data)
 end
 
 local function upload_effect_uniforms(data, prof)
-    local p = data.params
+    local p = data.params or {}
     local v2 = data._v2
     local v4 = data._v4
 
     set_vec2(v2, p.canvas_size, data.width or 1920, data.height or 1080)
     set_vec2(v2, p.stamp_size, data.stamp_cx or 512, data.stamp_cy or 512)
-    obs.gs_effect_set_float(p.mode_code, prof.modeCode or 0.0)
-    obs.gs_effect_set_float(p.anim_time, data.anim_time or 0.0)
-    obs.gs_effect_set_float(p.opacity, prof.opacity or 1.0)
-    obs.gs_effect_set_float(p.bg_type, prof.bgTypeCode or 1.0)
+    set_float(p.mode_code, prof.modeCode or 0.0)
+    set_float(p.anim_time, data.anim_time or 0.0)
+    set_float(p.opacity, prof.opacity or 1.0)
+    set_float(p.bg_type, prof.bgTypeCode or 1.0)
     set_vec4(v4, p.bg_color, prof.bgColorRgba)
     set_vec4(v4, p.bg_color2, prof.bgColor2Rgba)
     set_vec4(v4, p.bg_color3, prof.bgColor3Rgba)
-    obs.gs_effect_set_float(p.bg_use_mid, prof.bgUseMid or 0.0)
-    obs.gs_effect_set_float(p.bg_angle_rad, (prof.bgAngle or 135.0) * 3.14159265 / 180.0)
+    set_float(p.bg_use_mid, prof.bgUseMid or 0.0)
+    set_float(p.bg_angle_rad, (prof.bgAngle or 135.0) * 3.14159265 / 180.0)
     set_vec2(v2, p.bg_center, prof.bgCenterX or 50.0, prof.bgCenterY or 50.0)
-    obs.gs_effect_set_float(p.bg_radius, prof.bgRadius or 75.0)
-    obs.gs_effect_set_float(p.bg_motion, prof.bgMotionCode or 0.0)
-    obs.gs_effect_set_float(p.bg_motion_speed, prof.bgMotionSpeed or 1.0)
-    obs.gs_effect_set_float(p.vignette_amt, prof.vignette or 0.25)
+    set_float(p.bg_radius, prof.bgRadius or 75.0)
+    set_float(p.bg_motion, prof.bgMotionCode or 0.0)
+    set_float(p.bg_motion_speed, prof.bgMotionSpeed or 1.0)
+    set_float(p.vignette_amt, prof.vignette or 0.25)
     set_vec4(v4, p.vignette_color, prof.vignetteColorRgba)
 
     local pr = prof.procedural or {}
     local tl = prof.tiles or {}
     local pal_src = ((prof.modeCode or 0) > 0.5) and tl or pr
-    obs.gs_effect_set_float(p.proc_preset, pr.presetCode or 3.0)
-    obs.gs_effect_set_float(p.proc_scale, pr.scale or 100.0)
-    obs.gs_effect_set_float(p.proc_line_w, pr.lineWidth or 2.0)
+    set_float(p.proc_preset, pr.presetCode or 3.0)
+    set_float(p.proc_scale, pr.scale or 100.0)
+    set_float(p.proc_line_w, pr.lineWidth or 2.0)
     set_vec4(v4, p.proc_accent, pr.accentRgba)
     set_vec4(v4, p.proc_secondary, pr.secondaryRgba)
     set_vec4(v4, p.pal_c0, pal_src.pal0)
@@ -2194,90 +2381,90 @@ local function upload_effect_uniforms(data, prof)
     set_vec4(v4, p.pal_c4, pal_src.pal4)
     set_vec4(v4, p.pal_c5, pal_src.pal5)
     set_vec4(v4, p.pal_c6, pal_src.pal6)
-    obs.gs_effect_set_float(p.pal_count, pal_src.palCount or 2.0)
-    obs.gs_effect_set_float(p.proc_fill_mode, pr.fillModeCode or 0.0)
-    obs.gs_effect_set_float(p.proc_fill_opacity, pr.fillOpacity or 35.0)
-    obs.gs_effect_set_float(p.proc_color_mode, pr.colorModeCode or 0.0)
-    obs.gs_effect_set_float(p.proc_color_anim, pr.colorAnimCode or 0.0)
-    obs.gs_effect_set_float(p.proc_color_speed, pr.colorSpeed or 1.0)
-    obs.gs_effect_set_float(p.proc_motion, pr.motionCode or 1.0)
-    obs.gs_effect_set_float(p.proc_speed, pr.speed or 1.0)
-    obs.gs_effect_set_float(p.proc_pan_osc, pr.panOsc or 0.0)
-    obs.gs_effect_set_float(p.proc_pan_rad, (pr.panAngle or 45.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.proc_inplace_mode, pr.inPlaceCode or 1.0)
-    obs.gs_effect_set_float(p.proc_inplace_speed, pr.inPlaceSpeed or 1.0)
-    obs.gs_effect_set_float(p.proc_spin_mode, pr.spinModeCode or 0.0)
-    obs.gs_effect_set_float(p.proc_spin_speed, pr.spinSpeed or 1.0)
-    obs.gs_effect_set_float(p.proc_density, pr.density or 1.0)
-    obs.gs_effect_set_float(p.proc_spacing, pr.spacing or 100.0)
-    obs.gs_effect_set_float(p.proc_size_var, pr.sizeVariance or 0.0)
-    obs.gs_effect_set_float(p.proc_scatter, pr.scatter or 0.0)
-    obs.gs_effect_set_float(p.proc_rot_var, pr.rotationVariance or 0.0)
+    set_float(p.pal_count, pal_src.palCount or 2.0)
+    set_float(p.proc_fill_mode, pr.fillModeCode or 0.0)
+    set_float(p.proc_fill_opacity, pr.fillOpacity or 35.0)
+    set_float(p.proc_color_mode, pr.colorModeCode or 0.0)
+    set_float(p.proc_color_anim, pr.colorAnimCode or 0.0)
+    set_float(p.proc_color_speed, pr.colorSpeed or 1.0)
+    set_float(p.proc_motion, pr.motionCode or 1.0)
+    set_float(p.proc_speed, pr.speed or 1.0)
+    set_float(p.proc_pan_osc, pr.panOsc or 0.0)
+    set_float(p.proc_pan_rad, (pr.panAngle or 45.0) * 3.14159265 / 180.0)
+    set_float(p.proc_inplace_mode, pr.inPlaceCode or 1.0)
+    set_float(p.proc_inplace_speed, pr.inPlaceSpeed or 1.0)
+    set_float(p.proc_spin_mode, pr.spinModeCode or 0.0)
+    set_float(p.proc_spin_speed, pr.spinSpeed or 1.0)
+    set_float(p.proc_density, pr.density or 1.0)
+    set_float(p.proc_spacing, pr.spacing or 100.0)
+    set_float(p.proc_size_var, pr.sizeVariance or 0.0)
+    set_float(p.proc_scatter, pr.scatter or 0.0)
+    set_float(p.proc_rot_var, pr.rotationVariance or 0.0)
     set_vec2(v2, p.stamp_grid, pr.stampCols or 0.0, pr.stampRows or 0.0)
 
     local fl = prof.filters or {}
-    obs.gs_effect_set_float(p.flt_brightness, fl.brightness or 100.0)
-    obs.gs_effect_set_float(p.flt_contrast, fl.contrast or 100.0)
-    obs.gs_effect_set_float(p.flt_saturate, fl.saturate or 100.0)
-    obs.gs_effect_set_float(p.flt_grayscale, fl.grayscale or 0.0)
-    obs.gs_effect_set_float(p.flt_hue_rad, (fl.hueRotate or 0.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.flt_blur, fl.blur or 0.0)
-    obs.gs_effect_set_float(p.flt_duo_on, fl.duoOn or 0.0)
+    set_float(p.flt_brightness, fl.brightness or 100.0)
+    set_float(p.flt_contrast, fl.contrast or 100.0)
+    set_float(p.flt_saturate, fl.saturate or 100.0)
+    set_float(p.flt_grayscale, fl.grayscale or 0.0)
+    set_float(p.flt_hue_rad, (fl.hueRotate or 0.0) * 3.14159265 / 180.0)
+    set_float(p.flt_blur, fl.blur or 0.0)
+    set_float(p.flt_duo_on, fl.duoOn or 0.0)
     set_vec4(v4, p.flt_duo_dark, fl.duoDarkRgba)
     set_vec4(v4, p.flt_duo_light, fl.duoLightRgba)
-    obs.gs_effect_set_float(p.flt_tint_on, fl.tintOn or 0.0)
+    set_float(p.flt_tint_on, fl.tintOn or 0.0)
     set_vec4(v4, p.flt_tint_color, fl.tintColorRgba)
-    obs.gs_effect_set_float(p.flt_tint_amt, fl.tintAmount or 25.0)
-    obs.gs_effect_set_float(p.flt_grain_amt, fl.grainAmount or 0.0)
-    obs.gs_effect_set_float(p.flt_grain_size, fl.grainSize or 150.0)
-    obs.gs_effect_set_float(p.flt_grain_anim, fl.grainAnim or 1.0)
+    set_float(p.flt_tint_amt, fl.tintAmount or 25.0)
+    set_float(p.flt_grain_amt, fl.grainAmount or 0.0)
+    set_float(p.flt_grain_size, fl.grainSize or 150.0)
+    set_float(p.flt_grain_anim, fl.grainAnim or 1.0)
 
-    obs.gs_effect_set_float(p.tile_count, tl.tileCount or 1.0)
-    obs.gs_effect_set_float(p.tile_dist, tl.tileDistCode or 0.0)
-    obs.gs_effect_set_float(p.tile_layout, tl.layoutCode or 1.0)
-    obs.gs_effect_set_float(p.tile_symmetry, tl.symmetryCode or 0.0)
-    obs.gs_effect_set_float(p.tile_wedges, tl.wedges or 6.0)
-    obs.gs_effect_set_float(p.tile_kaleido_morph, tl.kaleidoMorph or 1.0)
-    obs.gs_effect_set_float(p.tile_kaleido_speed, tl.kaleidoSpeed or 8.0)
-    obs.gs_effect_set_float(p.tile_kaleido_dir, tl.kaleidoDirCode or 0.0)
-    obs.gs_effect_set_float(p.tile_kaleido_depth, tl.kaleidoDepth or 35.0)
-    obs.gs_effect_set_float(p.tile_size, tl.tileSize or 96.0)
-    obs.gs_effect_set_float(p.tile_gap, tl.gap or 18.0)
-    obs.gs_effect_set_float(p.tile_offset_x, tl.offsetX or 50.0)
-    obs.gs_effect_set_float(p.tile_offset_y, tl.offsetY or 50.0)
-    obs.gs_effect_set_float(p.tile_grid_rad, (tl.gridAngle or 0.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.tile_angle_rad, (tl.tileAngle or 0.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.tile_alt_flip, tl.altFlipCode or 0.0)
-    obs.gs_effect_set_float(p.tile_opacity, tl.tileOpacity or 1.0)
-    obs.gs_effect_set_float(p.tile_alt_opacity, tl.altOpacity or 0.65)
-    obs.gs_effect_set_float(p.tile_alt_scale, tl.altScale or 1.0)
-    obs.gs_effect_set_float(p.tile_motion, tl.motionCode or 1.0)
-    obs.gs_effect_set_float(p.tile_track_mode, tl.trackModeCode or 0.0)
-    obs.gs_effect_set_float(p.tile_spin_dir, tl.spinDirCode or 0.0)
-    obs.gs_effect_set_float(p.tile_scroll_rad, (tl.scrollAngle or 35.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.tile_speed, tl.speed or 16.0)
-    obs.gs_effect_set_float(p.tile_spin_rad, (tl.spinSpeed or 8.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.tile_wave_amt, tl.waveAmount or 25.0)
-    obs.gs_effect_set_float(p.tile_hue_mode, tl.hueModeCode or 0.0)
-    obs.gs_effect_set_float(p.tile_hue_speed, tl.hueSpeed or 14.0)
-    obs.gs_effect_set_float(p.tile_hue_jitter, tl.hueJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_sat_jitter, tl.saturationJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_bright_jitter, tl.brightnessJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_scale_jitter, tl.scaleJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_rot_jitter, tl.rotationJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_pos_jitter, tl.positionJitter or 0.0)
-    obs.gs_effect_set_float(p.tile_twinkle, tl.twinkle or 0.0)
-    obs.gs_effect_set_float(p.tile_twinkle_speed, tl.twinkleSpeed or 4.0)
+    set_float(p.tile_count, tl.tileCount or 1.0)
+    set_float(p.tile_dist, tl.tileDistCode or 0.0)
+    set_float(p.tile_layout, tl.layoutCode or 1.0)
+    set_float(p.tile_symmetry, tl.symmetryCode or 0.0)
+    set_float(p.tile_wedges, tl.wedges or 6.0)
+    set_float(p.tile_kaleido_morph, tl.kaleidoMorph or 1.0)
+    set_float(p.tile_kaleido_speed, tl.kaleidoSpeed or 8.0)
+    set_float(p.tile_kaleido_dir, tl.kaleidoDirCode or 0.0)
+    set_float(p.tile_kaleido_depth, tl.kaleidoDepth or 35.0)
+    set_float(p.tile_size, tl.tileSize or 96.0)
+    set_float(p.tile_gap, tl.gap or 18.0)
+    set_float(p.tile_offset_x, tl.offsetX or 50.0)
+    set_float(p.tile_offset_y, tl.offsetY or 50.0)
+    set_float(p.tile_grid_rad, (tl.gridAngle or 0.0) * 3.14159265 / 180.0)
+    set_float(p.tile_angle_rad, (tl.tileAngle or 0.0) * 3.14159265 / 180.0)
+    set_float(p.tile_alt_flip, tl.altFlipCode or 0.0)
+    set_float(p.tile_opacity, tl.tileOpacity or 1.0)
+    set_float(p.tile_alt_opacity, tl.altOpacity or 0.65)
+    set_float(p.tile_alt_scale, tl.altScale or 1.0)
+    set_float(p.tile_motion, tl.motionCode or 1.0)
+    set_float(p.tile_track_mode, tl.trackModeCode or 0.0)
+    set_float(p.tile_spin_dir, tl.spinDirCode or 0.0)
+    set_float(p.tile_scroll_rad, (tl.scrollAngle or 35.0) * 3.14159265 / 180.0)
+    set_float(p.tile_speed, tl.speed or 16.0)
+    set_float(p.tile_spin_rad, (tl.spinSpeed or 8.0) * 3.14159265 / 180.0)
+    set_float(p.tile_wave_amt, tl.waveAmount or 25.0)
+    set_float(p.tile_hue_mode, tl.hueModeCode or 0.0)
+    set_float(p.tile_hue_speed, tl.hueSpeed or 14.0)
+    set_float(p.tile_hue_jitter, tl.hueJitter or 0.0)
+    set_float(p.tile_sat_jitter, tl.saturationJitter or 0.0)
+    set_float(p.tile_bright_jitter, tl.brightnessJitter or 0.0)
+    set_float(p.tile_scale_jitter, tl.scaleJitter or 0.0)
+    set_float(p.tile_rot_jitter, tl.rotationJitter or 0.0)
+    set_float(p.tile_pos_jitter, tl.positionJitter or 0.0)
+    set_float(p.tile_twinkle, tl.twinkle or 0.0)
+    set_float(p.tile_twinkle_speed, tl.twinkleSpeed or 4.0)
     set_vec4(v4, p.tile_tint, tl.tintColorRgba)
-    obs.gs_effect_set_float(p.tile_color_source, tl.colorSourceCode or 0.0)
-    obs.gs_effect_set_float(p.tile_pal_cmode, tl.colorModeCode or 0.0)
-    obs.gs_effect_set_float(p.tile_pal_canim, tl.colorAnimCode or 0.0)
-    obs.gs_effect_set_float(p.tile_pal_cspeed, tl.colorSpeed or 1.0)
-    obs.gs_effect_set_float(p.tile_pal_style, tl.paletteStyleCode or 0.0)
-    obs.gs_effect_set_float(p.tile_pal_blend, tl.paletteBlendCode or 1.0)
-    obs.gs_effect_set_float(p.tile_pal_strength, (tl.paletteStrength or 100.0) / 100.0)
-    obs.gs_effect_set_float(p.tile_pal_scale, (tl.paletteScale or 100.0) / 100.0)
-    obs.gs_effect_set_float(p.tile_pal_angle_rad, (tl.paletteAngle or 0.0) * 3.14159265 / 180.0)
+    set_float(p.tile_color_source, tl.colorSourceCode or 0.0)
+    set_float(p.tile_pal_cmode, tl.colorModeCode or 0.0)
+    set_float(p.tile_pal_canim, tl.colorAnimCode or 0.0)
+    set_float(p.tile_pal_cspeed, tl.colorSpeed or 1.0)
+    set_float(p.tile_pal_style, tl.paletteStyleCode or 0.0)
+    set_float(p.tile_pal_blend, tl.paletteBlendCode or 1.0)
+    set_float(p.tile_pal_strength, (tl.paletteStrength or 100.0) / 100.0)
+    set_float(p.tile_pal_scale, (tl.paletteScale or 100.0) / 100.0)
+    set_float(p.tile_pal_angle_rad, (tl.paletteAngle or 0.0) * 3.14159265 / 180.0)
 
     local has_tex = 0.0
     local draw_tex = data.dummy_tex
@@ -2293,40 +2480,53 @@ local function upload_effect_uniforms(data, prof)
     if data.dummy_tex ~= nil and p.scene_tex ~= nil then
         obs.gs_effect_set_texture(p.scene_tex, data.dummy_tex)
     end
-    obs.gs_effect_set_float(p.has_stamp, has_tex)
+    set_float(p.has_stamp, has_tex)
     return draw_tex
 end
 
 local function prepare_blur_texture(data, prof)
+    if data.effect == nil then return false end
     local radius = tonumber((prof.filters or {}).blur) or 0.0
     if radius <= 0.25 then return false end
     if data.blur_ready then return true end
+    local base_w = data.width or 0
+    local base_h = data.height or 0
+    if base_w <= 0 or base_h <= 0 then return false end
     local pad = math.ceil(math.min(radius, 60.0)) + 1
-    local w = (data.width or 1920) + pad * 2
-    local h = (data.height or 1080) + pad * 2
+    local w = base_w + pad * 2
+    local h = base_h + pad * 2
     if data.blur_rt == nil then data.blur_rt = obs.gs_texrender_create(obs.GS_RGBA, obs.GS_ZS_NONE) end
     if data.blur_rt == nil then return false end
     obs.gs_texrender_reset(data.blur_rt)
     if not obs.gs_texrender_begin(data.blur_rt, w, h) then return false end
-    obs.gs_viewport_push()
-    obs.gs_projection_push()
-    obs.gs_matrix_push()
-    obs.gs_matrix_identity()
-    obs.gs_ortho(0.0, w, 0.0, h, -100.0, 100.0)
-    obs.gs_set_viewport(0, 0, w, h)
-    obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
-    obs.gs_blend_state_push()
-    obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_ZERO)
-    local draw_tex = upload_effect_uniforms(data, prof)
-    set_vec2(data._v2, data.params.scene_padding, pad, pad)
-    while obs.gs_effect_loop(data.effect, "DrawScene") do
-        obs.gs_draw_sprite(draw_tex, 0, w, h)
-    end
-    obs.gs_blend_state_pop()
-    obs.gs_matrix_pop()
-    obs.gs_projection_pop()
-    obs.gs_viewport_pop()
+    local ok, err = pcall(function()
+        obs.gs_viewport_push()
+        obs.gs_projection_push()
+        obs.gs_matrix_push()
+        obs.gs_blend_state_push()
+        local ok_draw, err_draw = pcall(function()
+            obs.gs_matrix_identity()
+            obs.gs_ortho(0.0, w, 0.0, h, -100.0, 100.0)
+            obs.gs_set_viewport(0, 0, w, h)
+            obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
+            obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_ZERO)
+            local draw_tex = upload_effect_uniforms(data, prof)
+            set_vec2(data._v2, data.params.scene_padding, pad, pad)
+            while obs.gs_effect_loop(data.effect, "DrawScene") do
+                obs.gs_draw_sprite(draw_tex, 0, w, h)
+            end
+        end)
+        obs.gs_blend_state_pop()
+        obs.gs_matrix_pop()
+        obs.gs_projection_pop()
+        obs.gs_viewport_pop()
+        if not ok_draw then error(err_draw) end
+    end)
     obs.gs_texrender_end(data.blur_rt)
+    if not ok then
+        obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Blur scene pass error: " .. tostring(err))
+        return false
+    end
     local texture = obs.gs_texrender_get_texture(data.blur_rt)
     if texture == nil then return false end
     data.blur_ready = true
@@ -2334,18 +2534,23 @@ local function prepare_blur_texture(data, prof)
 end
 
 local function bind_blur_texture(data, prof)
+    if data.params == nil or data.params.scene_tex == nil then return end
     local radius = tonumber((prof.filters or {}).blur) or 0.0
     local pad = math.ceil(math.min(radius, 60.0)) + 1
     set_vec2(data._v2, data.params.scene_padding, pad, pad)
-    obs.gs_effect_set_texture(data.params.scene_tex, obs.gs_texrender_get_texture(data.blur_rt))
+    local tex = (data.blur_rt ~= nil) and obs.gs_texrender_get_texture(data.blur_rt) or nil
+    if tex == nil then tex = data.dummy_tex end
+    if tex ~= nil then
+        obs.gs_effect_set_texture(data.params.scene_tex, tex)
+    end
 end
 
 source_def.get_width = function(data)
-    return data.width or 1920
+    return (data and data.width) or 1920
 end
 
 source_def.get_height = function(data)
-    return data.height or 1080
+    return (data and data.height) or 1080
 end
 
 local function is_profile_animated(prof)
@@ -2374,13 +2579,19 @@ local function is_profile_animated(prof)
 end
 
 source_def.video_tick = function(data, seconds)
-    data.anim_time = (data.anim_time or 0) + (seconds or 0.016)
+    if data == nil then return end
+    drain_pending_destroy(false)
+    local dt = tonumber(seconds) or 0.016
+    if dt < 0 then dt = 0 end
+    data.anim_time = ((data.anim_time or 0) + dt) % 86400.0
     data.blur_ready = false
+    data.used_rt_this_frame = false
     local prof = resolve_active_profile(data)
     data.active_prof = prof
     if prof ~= nil then
         local stamp = (prof.modeCode > 0.5) and (prof.tiles.stampFile or "") or (prof.procedural.bakedStampFile or "")
-        local stamp_key = (stamp ~= "") and (stamp .. ":" .. tostring(manifest_revision)) or ""
+        local stamp_rev = prof.stampRevision or ""
+        local stamp_key = (stamp ~= "") and (stamp_rev ~= "" and (stamp .. ":" .. stamp_rev) or stamp) or ""
         if stamp_key ~= (data.loaded_stamp_key or "") then
             ensure_stamp_texture(data, stamp, stamp_key)
         end
@@ -2389,63 +2600,84 @@ source_def.video_tick = function(data, seconds)
     if data.blur_rt ~= nil and (prof == nil or (tonumber((prof.filters or {}).blur) or 0.0) <= 0.25
         or (obs.obs_source_showing and not obs.obs_source_showing(data.context))) then
         obs.obs_enter_graphics()
-        obs.gs_texrender_destroy(data.blur_rt)
+        pcall(obs.gs_texrender_destroy, data.blur_rt)
         data.blur_rt = nil
         obs.obs_leave_graphics()
     end
 
-    if data.use_rt_fallback and data.effect ~= nil and prof ~= nil
+    if data.use_rt_fallback and prof ~= nil
         and (not obs.obs_source_showing or obs.obs_source_showing(data.context)) then
-        local w = data.width or 1920
-        local h = data.height or 1080
+        local w = data.width or 0
+        local h = data.height or 0
+        if w <= 0 or h <= 0 then return end
         local is_anim = is_profile_animated(prof)
         local static_key = (not is_anim) and (tostring(prof.id) .. ":" .. tostring(manifest_revision) .. ":" .. tostring(w) .. "x" .. tostring(h) .. ":" .. tostring(data.loaded_stamp_key or "")) or ""
-        if (not is_anim) and data.rt ~= nil and obs.gs_texrender_get_texture(data.rt) ~= nil and data.static_rendered_key == static_key then
+        if (not is_anim) and data.rt ~= nil and data.static_rendered_key == static_key then
             return
         end
         obs.obs_enter_graphics()
-        local use_blur = prepare_blur_texture(data, prof)
-        if data.rt == nil then
-            data.rt = obs.gs_texrender_create(obs.GS_RGBA, obs.GS_ZS_NONE)
-        end
-        if data.rt ~= nil then
-            obs.gs_texrender_reset(data.rt)
-            if obs.gs_texrender_begin(data.rt, w, h) then
-                obs.gs_viewport_push()
-                obs.gs_projection_push()
-                obs.gs_matrix_push()
-                obs.gs_matrix_identity()
-                obs.gs_ortho(0.0, w, 0.0, h, -100.0, 100.0)
-                obs.gs_set_viewport(0, 0, w, h)
-                obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
-                obs.gs_blend_state_push()
-                obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_ZERO)
-                local draw_tex = upload_effect_uniforms(data, prof)
-                if use_blur then bind_blur_texture(data, prof) end
-                while obs.gs_effect_loop(data.effect, use_blur and "DrawBlur" or "Draw") do
-                    obs.gs_draw_sprite(draw_tex, 0, w, h)
-                end
-                obs.gs_blend_state_pop()
-                obs.gs_matrix_pop()
-                obs.gs_projection_pop()
-                obs.gs_viewport_pop()
-                obs.gs_texrender_end(data.rt)
-                data.static_rendered_key = static_key
+        local ok_rt, err_rt = pcall(function()
+            if not ensure_gpu_resources(data, true) then return end
+            local use_blur = prepare_blur_texture(data, prof)
+            if data.rt == nil then
+                data.rt = obs.gs_texrender_create(obs.GS_RGBA, obs.GS_ZS_NONE)
             end
-        end
+            if data.rt ~= nil then
+                obs.gs_texrender_reset(data.rt)
+                if obs.gs_texrender_begin(data.rt, w, h) then
+                    local ok_pass, err_pass = pcall(function()
+                        obs.gs_viewport_push()
+                        obs.gs_projection_push()
+                        obs.gs_matrix_push()
+                        obs.gs_blend_state_push()
+                        local ok_draw, err_draw = pcall(function()
+                            obs.gs_matrix_identity()
+                            obs.gs_ortho(0.0, w, 0.0, h, -100.0, 100.0)
+                            obs.gs_set_viewport(0, 0, w, h)
+                            obs.gs_clear(obs.GS_CLEAR_COLOR, data._zero_v4, 0.0, 0)
+                            obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_ZERO)
+                            local draw_tex = upload_effect_uniforms(data, prof)
+                            if use_blur then bind_blur_texture(data, prof) end
+                            while obs.gs_effect_loop(data.effect, use_blur and "DrawBlur" or "Draw") do
+                                obs.gs_draw_sprite(draw_tex, 0, w, h)
+                            end
+                        end)
+                        obs.gs_blend_state_pop()
+                        obs.gs_matrix_pop()
+                        obs.gs_projection_pop()
+                        obs.gs_viewport_pop()
+                        if not ok_draw then error(err_draw) end
+                    end)
+                    obs.gs_texrender_end(data.rt)
+                    if ok_pass and obs.gs_texrender_get_texture(data.rt) ~= nil then
+                        data.static_rendered_key = static_key
+                    elseif not ok_pass then
+                        obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] RT pass error: " .. tostring(err_pass))
+                    end
+                end
+            end
+        end)
         obs.obs_leave_graphics()
+        if not ok_rt then
+            obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Video tick graphics error: " .. tostring(err_rt))
+        end
     end
 end
 
 source_def.video_render = function(data, effect)
-    if data.effect == nil or data.active_prof == nil then return end
-    local prof = data.active_prof
-    local w = data.width or 1920
-    local h = data.height or 1080
+    if data == nil then return end
+    drain_pending_destroy(true)
+    if not ensure_gpu_resources(data, true) then return end
+    local prof = data.active_prof or resolve_active_profile(data)
+    if data.effect == nil or prof == nil then return end
+    local w = data.width or 0
+    local h = data.height or 0
+    if w <= 0 or h <= 0 then return end
 
     local active_eff = effect or obs.gs_get_effect()
     if active_eff ~= nil then
         data.use_rt_fallback = true
+        data.used_rt_this_frame = true
         if data.rt ~= nil then
             local rt_tex = obs.gs_texrender_get_texture(data.rt)
             if rt_tex ~= nil then
@@ -2454,23 +2686,42 @@ source_def.video_render = function(data, effect)
                     obs.gs_effect_set_texture(img_param, rt_tex)
                 end
                 obs.gs_blend_state_push()
-                obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_INVSRCALPHA)
-                obs.gs_draw_sprite(rt_tex, 0, w, h)
+                local ok_f, err_f = pcall(function()
+                    obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_INVSRCALPHA)
+                    obs.gs_draw_sprite(rt_tex, 0, w, h)
+                end)
                 obs.gs_blend_state_pop()
+                if not ok_f then
+                    obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Filtered draw error: " .. tostring(err_f))
+                end
             end
         end
         return
     end
 
-    local use_blur = prepare_blur_texture(data, prof)
-    local draw_tex = upload_effect_uniforms(data, prof)
-    if use_blur then bind_blur_texture(data, prof) end
-    obs.gs_blend_state_push()
-    obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_INVSRCALPHA)
-    while obs.gs_effect_loop(data.effect, use_blur and "DrawBlur" or "Draw") do
-        obs.gs_draw_sprite(draw_tex, 0, w, h)
+    if data.use_rt_fallback and not data.used_rt_this_frame then
+        data.use_rt_fallback = false
+        data.static_rendered_key = ""
+        if data.rt ~= nil then
+            queue_destroy_resources({ rt = data.rt })
+            data.rt = nil
+        end
     end
+
+    local use_blur = prepare_blur_texture(data, prof)
+    obs.gs_blend_state_push()
+    local ok_d, err_d = pcall(function()
+        local draw_tex = upload_effect_uniforms(data, prof)
+        if use_blur then bind_blur_texture(data, prof) end
+        obs.gs_blend_function(obs.GS_BLEND_ONE, obs.GS_BLEND_INVSRCALPHA)
+        while obs.gs_effect_loop(data.effect, use_blur and "DrawBlur" or "Draw") do
+            obs.gs_draw_sprite(draw_tex, 0, w, h)
+        end
+    end)
     obs.gs_blend_state_pop()
+    if not ok_d then
+        obs.blog(obs.LOG_WARNING, "[StreamPulse Patterns] Direct draw error: " .. tostring(err_d))
+    end
 end
 
 function script_description()
@@ -2503,18 +2754,27 @@ end
 
 local function on_poll_tick()
     reload_manifest(false)
-    refresh_active_scene_name()
+    drain_pending_destroy(false)
 end
 
 function script_load(settings)
     reload_manifest(true)
-    refresh_active_scene_name()
+    pcall(refresh_active_scene_name)
+    if obs.obs_frontend_add_event_callback then
+        local ok = pcall(obs.obs_frontend_add_event_callback, on_frontend_event)
+        if ok then frontend_cb_registered = true end
+    end
     obs.obs_register_source(source_def)
     obs.timer_add(on_poll_tick, 1000)
 end
 
 function script_unload()
     obs.timer_remove(on_poll_tick)
+    if frontend_cb_registered and obs.obs_frontend_remove_event_callback then
+        pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
+        frontend_cb_registered = false
+    end
+    drain_pending_destroy(false)
 end
 `;
 }
@@ -2536,6 +2796,7 @@ function createObsPatternsService({
     let lastManifestFingerprint = '';
     let lastManifestObj = null;
     const liveBakes = new Map();
+    const stampRevisions = new Map();
     let bakeTimer = null;
     let bakeRunning = false;
     let bakeAbort = null;
@@ -2557,6 +2818,28 @@ function createObsPatternsService({
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         if (typeof safeWriteFileSync === 'function') safeWriteFileSync(targetPath, content);
         else fs.writeFileSync(targetPath, content, 'utf8');
+    }
+
+    function recordStampRevision(fileName, bytes) {
+        const clean = path.basename(String(fileName || ''));
+        if (!clean || !bytes) return '';
+        const rev = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+        stampRevisions.set(clean, rev);
+        return rev;
+    }
+
+    function getStampRevision(fileName) {
+        const clean = path.basename(String(fileName || ''));
+        if (!clean) return '';
+        if (stampRevisions.has(clean)) return stampRevisions.get(clean);
+        try {
+            const st = fs.statSync(path.join(stampsDir, clean));
+            const rev = `${Math.floor(st.mtimeMs)}-${st.size}`;
+            stampRevisions.set(clean, rev);
+            return rev;
+        } catch {
+            return '';
+        }
     }
 
     function normalizeAssignments(raw) {
@@ -2908,6 +3191,7 @@ function createObsPatternsService({
                 } finally {
                     if (fs.existsSync(temp)) fs.unlinkSync(temp);
                 }
+                recordStampRevision(stampFile, bytes);
                 Object.assign(current, { done: item.signature, preset: item.input.preset, stampFile, cols: Number(result.cols) || 0, rows: Number(result.rows) || 0 });
             }
             bakeError = '';
@@ -2941,6 +3225,10 @@ function createObsPatternsService({
                     profile.procedural.stampCols = bake.cols;
                     profile.procedural.stampRows = bake.rows;
                 }
+                const activeStamp = profile.modeCode > 0.5
+                    ? (profile.tiles.stampFile || '')
+                    : (profile.procedural.bakedStampFile || '');
+                profile.stampRevision = activeStamp ? getStampRevision(activeStamp) : '';
             }
             const body = {
                 activeProfileId: state.activeProfileId,
@@ -3117,6 +3405,7 @@ function createObsPatternsService({
         const fileName = `${safeId}.png`;
         const target = path.join(stampsDir, fileName);
         fs.writeFileSync(target, buf);
+        recordStampRevision(fileName, buf);
         return { stampFile: fileName, stampPath: target, url: `/api/obs-patterns/stamps/${encodeURIComponent(fileName)}` };
     }
 

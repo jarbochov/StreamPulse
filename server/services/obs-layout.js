@@ -32,7 +32,10 @@ function writeAtomic(filePath, content) {
  * between aspect ratios with Pan X/Y and Zoom at 60fps on the GPU.
  */
 function buildObsAspectLuaScript({ manifestPath }) {
-    const escapedPath = String(manifestPath || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const escapedPath = String(manifestPath || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/[\x00-\x1f\x7f]/g, ch => '\\' + String(ch.charCodeAt(0)).padStart(3, '0'));
     const fadeLua = buildItemFadeLua({ responsePath: manifestPath ? path.join(path.dirname(manifestPath), 'item-fade-response.json') : '' });
     return `-- ============================================================================
 -- StreamPulse OBS Aspect & Frame Filter (macOS Metal / OpenGL / D3D11)
@@ -48,7 +51,17 @@ local MANIFEST_PATH = "${escapedPath}"
 local manifest_rev = 0
 local transition_rev = 0
 local source_rules = {}
-local poll_accum = 0.0
+local pending_destroy_effects = {}
+local frontend_cb_registered = false
+
+local function drain_pending_effects()
+    if #pending_destroy_effects == 0 then return end
+    local list = pending_destroy_effects
+    pending_destroy_effects = {}
+    for i = 1, #list do
+        pcall(obs.gs_effect_destroy, list[i])
+    end
+end
 ${fadeLua}
 
 local EFFECT_SOURCE = [[
@@ -91,8 +104,9 @@ technique Draw {
 local function read_file_text(file_path)
     local f = io.open(file_path, "rb")
     if not f then return nil end
-    local text = f:read("*all")
-    f:close()
+    local ok, text = pcall(function() return f:read("*all") end)
+    pcall(function() f:close() end)
+    if not ok then return nil end
     return text
 end
 
@@ -130,7 +144,7 @@ local function reload_manifest(force, apply_fades)
 
     local tr_rev = extract_number(raw, "transitionRevision", 0)
     if tr_rev > 0 and (force or tr_rev ~= transition_rev) then
-        transition_rev = tr_rev
+        local any_busy = false
         local tr_block = string.match(raw, '"itemTransitions"%s*:%s*(%b{})')
         if tr_block then
             for key, body in string.gmatch(tr_block, '"([^"]+)"%s*:%s*(%b{})') do
@@ -138,38 +152,51 @@ local function reload_manifest(force, apply_fades)
                 if sep then
                     local sc_name = string.sub(key, 1, sep - 1)
                     local src_name = string.sub(key, sep + 2)
-                    local sc_src = obs.obs_get_source_by_name(sc_name)
-                    if sc_src ~= nil then
-                        local scene = obs.obs_scene_from_source(sc_src)
-                        if scene ~= nil then
-                            local item = obs.obs_scene_find_source_recursive(scene, src_name)
-                            if item ~= nil then
-                                local function apply_side(is_show, kind, dur_ms, dir)
-                                    if not kind or kind == "" or kind == "none" then
-                                        obs.obs_sceneitem_set_transition(item, is_show, nil)
-                                        obs.obs_sceneitem_set_transition_duration(item, is_show, 0)
-                                        return
-                                    end
-                                    local settings = obs.obs_data_create()
-                                    if dir and dir ~= "" then
-                                        obs.obs_data_set_string(settings, "direction", dir)
-                                    end
-                                    local tr = obs.obs_source_create_private(kind, "sp_item_tr", settings)
-                                    obs.obs_data_release(settings)
-                                    if tr ~= nil then
-                                        obs.obs_sceneitem_set_transition(item, is_show, tr)
-                                        obs.obs_sceneitem_set_transition_duration(item, is_show, math.max(0, math.floor(dur_ms or 300)))
-                                        obs.obs_source_release(tr)
+                    if fade_item_busy(sc_name, src_name) then
+                        any_busy = true
+                    else
+                        local sc_src = obs.obs_get_source_by_name(sc_name)
+                        if sc_src ~= nil then
+                            pcall(function()
+                                local scene = obs.obs_scene_from_source(sc_src)
+                                if scene ~= nil then
+                                    local item = obs.obs_scene_find_source_recursive(scene, src_name)
+                                    if item ~= nil then
+                                        local function apply_side(is_show, kind, dur_ms, dir)
+                                            if not kind or kind == "" or kind == "none" then
+                                                obs.obs_sceneitem_set_transition(item, is_show, nil)
+                                                obs.obs_sceneitem_set_transition_duration(item, is_show, 0)
+                                                return
+                                            end
+                                            local settings = obs.obs_data_create()
+                                            local ok_tr, tr = pcall(function()
+                                                if dir and dir ~= "" then
+                                                    obs.obs_data_set_string(settings, "direction", dir)
+                                                end
+                                                return obs.obs_source_create_private(kind, "sp_item_tr", settings)
+                                            end)
+                                            obs.obs_data_release(settings)
+                                            if ok_tr and tr ~= nil then
+                                                pcall(function()
+                                                    obs.obs_sceneitem_set_transition(item, is_show, tr)
+                                                    obs.obs_sceneitem_set_transition_duration(item, is_show, math.max(0, math.floor(dur_ms or 300)))
+                                                end)
+                                                obs.obs_source_release(tr)
+                                            end
+                                        end
+                                        apply_side(true, extract_string(body, "showKind", "none"), extract_number(body, "showDurationMs", 300), extract_string(body, "showDir", "left"))
+                                        apply_side(false, extract_string(body, "hideKind", "none"), extract_number(body, "hideDurationMs", 300), extract_string(body, "hideDir", "right"))
                                     end
                                 end
-                                apply_side(true, extract_string(body, "showKind", "none"), extract_number(body, "showDurationMs", 300), extract_string(body, "showDir", "left"))
-                                apply_side(false, extract_string(body, "hideKind", "none"), extract_number(body, "hideDurationMs", 300), extract_string(body, "hideDir", "right"))
-                            end
+                            end)
+                            obs.obs_source_release(sc_src)
                         end
-                        obs.obs_source_release(sc_src)
                     end
                 end
             end
+        end
+        if not any_busy then
+            transition_rev = tr_rev
         end
     end
 end
@@ -181,6 +208,7 @@ local function ease_in_out_cubic(t)
 end
 
 local function clamp(v, lo, hi)
+    if v == nil or v ~= v then return lo end
     if v < lo then return lo end
     if v > hi then return hi end
     return v
@@ -208,6 +236,10 @@ end
 filter_def.create = function(settings, source)
     local data = {
         context = source,
+        effect = nil,
+        effect_failed = false,
+        p_uv_min = nil,
+        p_uv_max = nil,
         base_w = 1920,
         base_h = 1080,
         cur_w = 1920,
@@ -229,24 +261,17 @@ filter_def.create = function(settings, source)
         uv_min = obs.vec2(),
         uv_max = obs.vec2()
     }
-    obs.obs_enter_graphics()
-    data.effect = obs.gs_effect_create(EFFECT_SOURCE, "streampulse_aspect_effect", nil)
-    if data.effect ~= nil then
-        data.p_uv_min = obs.gs_effect_get_param_by_name(data.effect, "uv_min")
-        data.p_uv_max = obs.gs_effect_get_param_by_name(data.effect, "uv_max")
-    end
-    obs.obs_leave_graphics()
-    pcall(reload_manifest, false)
     return data
 end
 
 filter_def.destroy = function(data)
-    obs.obs_enter_graphics()
+    if data == nil then return end
     if data.effect ~= nil then
-        obs.gs_effect_destroy(data.effect)
+        table.insert(pending_destroy_effects, data.effect)
         data.effect = nil
+        data.p_uv_min = nil
+        data.p_uv_max = nil
     end
-    obs.obs_leave_graphics()
 end
 
 filter_def.get_width = function(data)
@@ -338,6 +363,17 @@ filter_def.video_tick = function(data, seconds)
 end
 
 filter_def.video_render = function(data)
+    drain_pending_effects()
+    if data.effect == nil and not data.effect_failed then
+        local ok_fx, fx = pcall(obs.gs_effect_create, EFFECT_SOURCE, "streampulse_aspect_effect", nil)
+        if ok_fx and fx ~= nil then
+            data.effect = fx
+            data.p_uv_min = obs.gs_effect_get_param_by_name(data.effect, "uv_min")
+            data.p_uv_max = obs.gs_effect_get_param_by_name(data.effect, "uv_max")
+        else
+            data.effect_failed = true
+        end
+    end
     if data.effect == nil then
         obs.obs_source_skip_video_filter(data.context)
         return
@@ -348,20 +384,22 @@ filter_def.video_render = function(data)
         return
     end
 
-    local bw = math.max(2, data.base_w or 1920)
-    local bh = math.max(2, data.base_h or 1080)
-    local zoom = clamp(data.cur_zoom or 1, 1, 3)
-    local vis_w = out_w / zoom
-    local vis_h = out_h / zoom
-    local max_sx = math.max(0, (bw - vis_w) * 0.5)
-    local max_sy = math.max(0, (bh - vis_h) * 0.5)
-    local cx = bw * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
-    local cy = bh * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
+    pcall(function()
+        local bw = math.max(2, data.base_w or 1920)
+        local bh = math.max(2, data.base_h or 1080)
+        local zoom = clamp(data.cur_zoom or 1, 1, 3)
+        local vis_w = out_w / zoom
+        local vis_h = out_h / zoom
+        local max_sx = math.max(0, (bw - vis_w) * 0.5)
+        local max_sy = math.max(0, (bh - vis_h) * 0.5)
+        local cx = bw * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
+        local cy = bh * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
 
-    obs.vec2_set(data.uv_min, clamp((cx - vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy - vis_h * 0.5) / bh, 0.0, 1.0))
-    obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
-    obs.gs_effect_set_vec2(data.p_uv_min, data.uv_min)
-    obs.gs_effect_set_vec2(data.p_uv_max, data.uv_max)
+        obs.vec2_set(data.uv_min, clamp((cx - vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy - vis_h * 0.5) / bh, 0.0, 1.0))
+        obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
+        if data.p_uv_min ~= nil then obs.gs_effect_set_vec2(data.p_uv_min, data.uv_min) end
+        if data.p_uv_max ~= nil then obs.gs_effect_set_vec2(data.p_uv_max, data.uv_max) end
+    end)
     obs.obs_source_process_filter_end(data.context, data.effect, out_w, out_h)
 end
 
@@ -373,15 +411,44 @@ local function poll_manifest()
     pcall(reload_manifest, false, true)
 end
 
+local function on_frontend_event(event)
+    if event == nil then return end
+    if (obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING ~= nil and event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING)
+        or (obs.OBS_FRONTEND_EVENT_EXIT ~= nil and event == obs.OBS_FRONTEND_EVENT_EXIT) then
+        pcall(fade_unload)
+    elseif obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED ~= nil and event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
+        fade_api_checked = false
+        fade_raw = ""
+    end
+end
+
 function script_load(settings)
-    obs.obs_register_source(filter_def)
     pcall(reload_manifest, true, true)
+    obs.obs_register_source(filter_def)
+    if obs.obs_frontend_add_event_callback and not frontend_cb_registered then
+        local ok = pcall(obs.obs_frontend_add_event_callback, on_frontend_event)
+        if ok then frontend_cb_registered = true end
+    end
     obs.timer_add(poll_manifest, 350)
 end
 
 function script_unload()
+    if frontend_cb_registered and obs.obs_frontend_remove_event_callback then
+        pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
+    end
+    frontend_cb_registered = false
     obs.timer_remove(poll_manifest)
     fade_unload()
+    if #pending_destroy_effects > 0 then
+        if obs.obs_enter_graphics and obs.obs_leave_graphics then
+            local entered = pcall(obs.obs_enter_graphics)
+            if entered then
+                pcall(drain_pending_effects)
+                pcall(obs.obs_leave_graphics)
+            end
+        end
+        pending_destroy_effects = {}
+    end
 end
 `;
 }

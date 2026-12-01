@@ -1166,7 +1166,7 @@ float4 applyBorderAnimOverlay(
         phase = sin(cyc_raw * 6.2831853) * 3.14159265;
     }
 
-    float theta = atan2(p.y, p.x);
+    float theta = (abs(p.x) + abs(p.y) > 1e-5) ? atan2(p.y, p.x) : 0.0;
     float norm_ang = (theta + 3.14159265) / 6.2831853;
     float base_a = base_col.a;
     float3 anim_rgb = base_col.rgb;
@@ -1178,7 +1178,7 @@ float4 applyBorderAnimOverlay(
         // 1: rotating beam, 5: radial rotating
         float arc = clamp(a_size / 100.0, 0.08, 1.0);
         float d = abs(frac(norm_ang - phase / 6.2831853 + 0.5) - 0.5);
-        float beam = smoothstep(arc * 0.5, 0.0, d);
+        float beam = 1.0 - smoothstep(0.0, max(1e-5, arc * 0.5), d);
         anim_rgb = lerp(base_col.rgb, a_color2.rgb, beam * accent_a);
     } else if (a_type < 2.5) {
         // 2: dual-beam
@@ -1186,7 +1186,8 @@ float4 applyBorderAnimOverlay(
         float offset = phase / 6.2831853;
         float d1 = abs(frac(norm_ang - offset + 0.5) - 0.5);
         float d2 = abs(frac(norm_ang - offset) - 0.5);
-        float beam = max(smoothstep(arc * 0.4, 0.0, d1), smoothstep(arc * 0.4, 0.0, d2));
+        float edge = max(1e-5, arc * 0.4);
+        float beam = max(1.0 - smoothstep(0.0, edge, d1), 1.0 - smoothstep(0.0, edge, d2));
         anim_rgb = lerp(base_col.rgb, a_color2.rgb, beam * accent_a);
     } else if (a_type < 3.5) {
         // 3: laser-scan (a_size controls beam width)
@@ -1247,8 +1248,10 @@ float4 applyBorderAnimOverlay(
         float id = floor(perim / cell_w);
         float local = abs(frac(perim / cell_w) - 0.5) * 2.0;
         float rnd = frac(sin(id * 127.1 + 311.7) * 43758.5453);
-        float tw = pow(max(0.0, sin((cyc_raw + rnd) * 6.2831853)), 6.0);
-        float spk = smoothstep(0.65, 0.0, local) * tw;
+        float s = max(0.0, sin((cyc_raw + rnd) * 6.2831853));
+        float s2 = s * s;
+        float tw = s2 * s2 * s2;
+        float spk = (1.0 - smoothstep(0.0, max(1e-5, 0.65), local)) * tw;
         anim_rgb = lerp(base_col.rgb, a_color2.rgb, clamp(spk * 1.15, 0.0, 1.0) * accent_a);
     } else if (a_type < 14.5) {
         // 14: neon-flicker (tube hum + voltage dips)
@@ -1262,8 +1265,10 @@ float4 applyBorderAnimOverlay(
     } else if (a_type < 15.5) {
         // 15: heartbeat (lub-dub double pulse)
         float f = frac(cyc_raw);
-        float b1 = exp(-pow((f - 0.14) / 0.055, 2.0));
-        float b2 = 0.75 * exp(-pow((f - 0.30) / 0.065, 2.0));
+        float d1 = (f - 0.14) / 0.055;
+        float d2 = (f - 0.30) / 0.065;
+        float b1 = exp(-(d1 * d1));
+        float b2 = 0.75 * exp(-(d2 * d2));
         float hb = clamp(max(b1, b2), 0.0, 1.0);
         anim_rgb = base_col.rgb * lerp(1.0 - size_norm * 0.2, 1.0 + size_norm * 0.25, hb);
         anim_a = base_a * lerp(1.0 - size_norm, 1.0, hb);
@@ -1271,7 +1276,7 @@ float4 applyBorderAnimOverlay(
         // 16: corner-sparks (four-corner symmetrical chase)
         float arc = clamp(a_size / 100.0, 0.08, 0.9);
         float d = abs(frac(norm_ang * 4.0 - phase / 6.2831853 + 0.5) - 0.5);
-        float beam = smoothstep(arc * 0.45, 0.0, d);
+        float beam = 1.0 - smoothstep(0.0, max(1e-5, arc * 0.45), d);
         anim_rgb = lerp(base_col.rgb, a_color2.rgb, beam * accent_a);
     } else if (a_type < 17.5) {
         // 17: glitch-split (chromatic RGB jitter bursts)
@@ -2318,7 +2323,9 @@ float4 PSDefault(VertDataOut v_in) : TARGET {
             pulse = lerp(1.0 - pulse_depth, 1.0, 0.5 + 0.5 * sin(anim_time / max(anim_speed, 0.25) * 6.2831853));
         } else if (anim_type > 14.5 && anim_type < 15.5) {
             float hf = frac(anim_time / max(anim_speed, 0.25));
-            float hb = clamp(max(exp(-pow((hf - 0.14) / 0.055, 2.0)), 0.75 * exp(-pow((hf - 0.30) / 0.065, 2.0))), 0.0, 1.0);
+            float hd1 = (hf - 0.14) / 0.055;
+            float hd2 = (hf - 0.30) / 0.065;
+            float hb = clamp(max(exp(-(hd1 * hd1)), 0.75 * exp(-(hd2 * hd2))), 0.0, 1.0);
             pulse = lerp(1.0 - pulse_depth, 1.0, hb);
         }
         if (glow_inner > 0.5 && d_shape < in_start) {
@@ -2421,10 +2428,56 @@ local function extract_bool(block, key, fallback)
     return fallback
 end
 
+local function unescape_json_string(raw)
+    if raw == nil then return nil end
+    local out = {}
+    local i = 1
+    local len = #raw
+    while i <= len do
+        local c = string.sub(raw, i, i)
+        if c == "\\\\" and i < len then
+            local nxt = string.sub(raw, i + 1, i + 1)
+            if nxt == "\\\\" then
+                out[#out + 1] = "\\\\"
+            elseif nxt == '"' then
+                out[#out + 1] = '"'
+            elseif nxt == "/" then
+                out[#out + 1] = "/"
+            elseif nxt == "n" then
+                out[#out + 1] = "\\n"
+            elseif nxt == "r" then
+                out[#out + 1] = "\\r"
+            elseif nxt == "t" then
+                out[#out + 1] = "\\t"
+            else
+                out[#out + 1] = nxt
+            end
+            i = i + 2
+        else
+            out[#out + 1] = c
+            i = i + 1
+        end
+    end
+    return table.concat(out)
+end
+
 local function extract_string(block, key, fallback)
-    local pat = '"' .. key .. '"%s*:%s*"([^"]*)"'
-    local val = string.match(block, pat)
-    return val or fallback
+    if type(block) ~= "string" then return fallback end
+    local _, val_start = string.find(block, '"' .. key .. '"%s*:%s*"')
+    if not val_start then return fallback end
+    local i = val_start + 1
+    local len = #block
+    while i <= len do
+        local c = string.sub(block, i, i)
+        if c == "\\\\" then
+            i = i + 2
+        elseif c == '"' then
+            return unescape_json_string(string.sub(block, val_start + 1, i - 1))
+        else
+            i = i + 1
+        end
+    end
+    return fallback
 end
 
 local function extract_array_raw(block, key)
@@ -2643,88 +2696,200 @@ local function reload_manifest(force)
     return true
 end
 
+local pending_destroy = {}
+local frontend_callback_registered = false
+
+local MAX_EFFECTIVE_PAD = 512
+local MAX_OUTPUT_WIDTH = 7680
+local MAX_OUTPUT_HEIGHT = 4320
+
+local EMPTY_TABLE = {}
+local DEFAULT_RADII = {20, 20, 20, 20}
+local DEFAULT_WHITE = {1, 1, 1, 1}
+local DEFAULT_GRAY = {0.6, 0.6, 0.6, 1}
+local DEFAULT_OUTER1 = {0.6, 0.64, 0.26, 1}
+local DEFAULT_OUTER2 = {0.01, 0.43, 0.33, 1}
+local DEFAULT_GLOW = {0.22, 0.74, 0.97, 1}
+local DEFAULT_SHADOW = {0, 0, 0, 0.7}
+local DEFAULT_BG1 = {0.086, 0.125, 0.184, 1}
+local DEFAULT_BG2 = {0.043, 0.063, 0.106, 1}
+local DEFAULT_BG_ICON = {0.39, 0.45, 0.55, 1}
+local DEFAULT_ICON_COL = {1, 0.8, 0.1, 1}
+local DEFAULT_CORNER_SLOTS = {0, 0, 0, 0}
+local DEFAULT_EDGE_SLOTS0 = {0, 1, 2, 3}
+local DEFAULT_EDGE_SLOTS1 = {4, 5, 6, 7}
+
+local EFFECT_PARAM_NAMES = {
+    "base_size", "total_size", "pad_xy", "radii", "seam_overlap",
+    "placement_code",
+    "inner_enabled", "inner_style", "inner_grad", "inner_thickness", "inner_gap",
+    "inner_color1", "inner_color2", "inner_angle_rad",
+    "outer_enabled", "outer_style", "outer_grad", "outer_thickness", "outer_gap",
+    "outer_color1", "outer_color2", "outer_angle_rad",
+    "glow_enabled", "glow_color", "glow_blur", "glow_neon", "glow_inner",
+    "shadow_enabled", "shadow_mode", "shadow_color", "shadow_offset", "shadow_blur", "shadow_spread", "shadow_multiply",
+    "anim_type", "anim_time", "anim_speed", "anim_size", "anim_dir", "anim_color2",
+    "bg_mode", "bg_standby", "bg_color1", "bg_color2", "bg_angle_rad", "bg_icon_color",
+    "bg_static_noise", "bg_static_scale", "bg_static_speed", "bg_static_color", "bg_static_glitch",
+    "inner_pal_mode", "inner_pal_count", "inner_grad_stepped", "inner_grad_spread", "inner_grad_perim",
+    "in_pal0", "in_pal1", "in_pal2", "in_pal3", "in_pal4", "in_pal5", "in_pal6", "in_pal7",
+    "outer_pal_mode", "outer_pal_count", "outer_grad_stepped", "outer_grad_spread", "outer_grad_perim",
+    "out_pal0", "out_pal1", "out_pal2", "out_pal3",
+    "glow_pal_mode", "glow_pal_count", "glow_grad_stepped", "glow_grad_spread", "glow_grad_perim", "glow_angle_rad",
+    "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3",
+    "icon_atlas", "icons_enabled", "icons_has_tex", "icons_count", "icons_size", "icons_spacing",
+    "icons_offset", "icons_rot_rad", "icons_follow_edge", "icons_speed", "icons_color_mode", "icons_pal_count", "icons_grad_stepped", "icons_grad_spread", "icons_blend", "icons_layout", "icons_corner_scale", "icons_corner_orient", "icons_corner_rot_rad", "icons_corner_motion", "icons_corner_tuck", "icons_desaturate", "icons_corner_slots", "icons_edge_slots0", "icons_edge_slots1", "icons_edge_count", "icons_motion", "icons_motion_speed", "icons_motion_amount", "icons_apply_anim", "icons_opacity",
+    "icon_col0", "icon_col1", "icon_col2", "icon_col3", "icon_col4", "icon_col5", "icon_col6", "icon_col7"
+}
+
+local function destroy_gpu_entry(entry)
+    if entry == nil then return end
+    if entry.icon_tex ~= nil and obs.gs_texture_destroy then
+        pcall(obs.gs_texture_destroy, entry.icon_tex)
+        entry.icon_tex = nil
+    end
+    if entry.icon_img ~= nil and obs.gs_image_file_free then
+        pcall(obs.gs_image_file_free, entry.icon_img)
+        entry.icon_img = nil
+    end
+    if entry.icon_img_ex ~= nil and obs.gs_image_file_free then
+        pcall(obs.gs_image_file_free, entry.icon_img_ex)
+        entry.icon_img_ex = nil
+    end
+    if entry.dummy_tex ~= nil and obs.gs_texture_destroy then
+        pcall(obs.gs_texture_destroy, entry.dummy_tex)
+        entry.dummy_tex = nil
+    end
+    if entry.effect ~= nil and obs.gs_effect_destroy then
+        pcall(obs.gs_effect_destroy, entry.effect)
+        entry.effect = nil
+    end
+end
+
+local function drain_pending_destroy()
+    if #pending_destroy == 0 then return end
+    local queue = pending_destroy
+    pending_destroy = {}
+    for _, entry in ipairs(queue) do
+        destroy_gpu_entry(entry)
+    end
+end
+
 local function collect_live_scene_scales(scene_obj, scene_name, parent_scale, out_map)
     if scene_obj == nil or not obs.obs_scene_enum_items then return end
     local items = obs.obs_scene_enum_items(scene_obj)
     if items == nil then return end
-    local sv = obs.vec2()
-    local bv = obs.vec2()
-    for _, item in ipairs(items) do
-        local src = obs.obs_sceneitem_get_source(item)
-        if src ~= nil then
-            local sname = obs.obs_source_get_name(src) or ""
-            local sx = 1.0
-            local sy = 1.0
-            if obs.obs_sceneitem_get_scale then
-                obs.obs_sceneitem_get_scale(item, sv)
-                sx = math.abs(sv.x or 1.0)
-                sy = math.abs(sv.y or 1.0)
-            end
-            local eff_item_scale = math.max(0.05, math.min(sx, sy)) * (parent_scale or 1.0)
-            if obs.obs_sceneitem_get_bounds_type and obs.obs_sceneitem_get_bounds then
-                local btype = obs.obs_sceneitem_get_bounds_type(item)
-                if btype ~= nil and btype ~= (obs.OBS_BOUNDS_NONE or 0) then
-                    obs.obs_sceneitem_get_bounds(item, bv)
-                    local sw = obs.obs_source_get_width(src)
-                    local sh = obs.obs_source_get_height(src)
-                    if sw > 0 and sh > 0 and bv.x > 1 and bv.y > 1 then
-                        eff_item_scale = math.max(0.05, math.min(bv.x / sw, bv.y / sh)) * (parent_scale or 1.0)
-                    end
+    local ok, err = pcall(function()
+        local sv = obs.vec2()
+        local bv = obs.vec2()
+        for _, item in ipairs(items) do
+            local src = obs.obs_sceneitem_get_source(item)
+            if src ~= nil then
+                local sname = obs.obs_source_get_name(src) or ""
+                local sx = 1.0
+                local sy = 1.0
+                if obs.obs_sceneitem_get_scale then
+                    obs.obs_sceneitem_get_scale(item, sv)
+                    sx = math.abs(sv.x or 1.0)
+                    sy = math.abs(sv.y or 1.0)
                 end
-            end
-            if sname ~= "" then
-                local k = scene_name .. "::" .. sname
-                local visible = (not obs.obs_sceneitem_visible) or obs.obs_sceneitem_visible(item)
-                if out_map[k] == nil or visible then
-                    out_map[k] = eff_item_scale
-                end
-            end
-            if obs.obs_sceneitem_is_group and obs.obs_sceneitem_is_group(item) and obs.obs_sceneitem_group_enum_items then
-                local gitems = obs.obs_sceneitem_group_enum_items(item)
-                if gitems ~= nil then
-                    for _, gitem in ipairs(gitems) do
-                        local gsrc = obs.obs_sceneitem_get_source(gitem)
-                        if gsrc ~= nil then
-                            local gname = obs.obs_source_get_name(gsrc) or ""
-                            local gsx, gsy = 1.0, 1.0
-                            if obs.obs_sceneitem_get_scale then
-                                obs.obs_sceneitem_get_scale(gitem, sv)
-                                gsx = math.abs(sv.x or 1.0)
-                                gsy = math.abs(sv.y or 1.0)
-                            end
-                            local geff = math.max(0.05, math.min(gsx, gsy)) * eff_item_scale
-                            if gname ~= "" then
-                                local gk = scene_name .. "::" .. gname
-                                out_map[gk] = geff
-                            end
+                local eff_item_scale = math.max(0.05, math.min(sx, sy)) * (parent_scale or 1.0)
+                if obs.obs_sceneitem_get_bounds_type and obs.obs_sceneitem_get_bounds then
+                    local btype = obs.obs_sceneitem_get_bounds_type(item)
+                    if btype ~= nil and btype ~= (obs.OBS_BOUNDS_NONE or 0) then
+                        obs.obs_sceneitem_get_bounds(item, bv)
+                        local sw = obs.obs_source_get_width(src)
+                        local sh = obs.obs_source_get_height(src)
+                        if sw > 0 and sh > 0 and bv.x > 1 and bv.y > 1 then
+                            eff_item_scale = math.max(0.05, math.min(bv.x / sw, bv.y / sh)) * (parent_scale or 1.0)
                         end
                     end
-                    obs.sceneitem_list_release(gitems)
                 end
-            end
-        end
-    end
-    obs.sceneitem_list_release(items)
-end
-
-local function refresh_active_scene_name()
-    if obs.obs_frontend_get_current_scene then
-        local sc = obs.obs_frontend_get_current_scene()
-        if sc ~= nil then
-            active_scene_name = obs.obs_source_get_name(sc) or ""
-            if active_scene_name ~= "" and obs.obs_scene_from_source then
-                local scene_obj = obs.obs_scene_from_source(sc)
-                if scene_obj ~= nil then
-                    local next_live = {}
-                    pcall(collect_live_scene_scales, scene_obj, active_scene_name, 1.0, next_live)
-                    for k, v in pairs(next_live) do
-                        live_scene_scales[k] = v
+                if sname ~= "" then
+                    local k = scene_name .. "::" .. sname
+                    local visible = (not obs.obs_sceneitem_visible) or obs.obs_sceneitem_visible(item)
+                    if out_map[k] == nil or visible then
+                        out_map[k] = eff_item_scale
+                    end
+                end
+                if obs.obs_sceneitem_is_group and obs.obs_sceneitem_is_group(item) and obs.obs_sceneitem_group_enum_items then
+                    local gitems = obs.obs_sceneitem_group_enum_items(item)
+                    if gitems ~= nil then
+                        local gok, gerr = pcall(function()
+                            for _, gitem in ipairs(gitems) do
+                                local gsrc = obs.obs_sceneitem_get_source(gitem)
+                                if gsrc ~= nil then
+                                    local gname = obs.obs_source_get_name(gsrc) or ""
+                                    local gsx, gsy = 1.0, 1.0
+                                    if obs.obs_sceneitem_get_scale then
+                                        obs.obs_sceneitem_get_scale(gitem, sv)
+                                        gsx = math.abs(sv.x or 1.0)
+                                        gsy = math.abs(sv.y or 1.0)
+                                    end
+                                    local geff = math.max(0.05, math.min(gsx, gsy)) * eff_item_scale
+                                    if gname ~= "" then
+                                        local gk = scene_name .. "::" .. gname
+                                        out_map[gk] = geff
+                                    end
+                                end
+                            end
+                        end)
+                        obs.sceneitem_list_release(gitems)
+                        if not gok then
+                            obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Group scale enum error: " .. tostring(gerr))
+                        end
                     end
                 end
             end
-            obs.obs_source_release(sc)
         end
+    end)
+    obs.sceneitem_list_release(items)
+    if not ok then
+        obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Scene scale enum error: " .. tostring(err))
     end
+end
+
+-- Must ONLY be called on the Qt main thread (script_load / frontend event callback)
+local function refresh_active_scene_name()
+    if not obs.obs_frontend_get_current_scene then return end
+    local sc = obs.obs_frontend_get_current_scene()
+    if sc == nil then
+        active_scene_name = ""
+        live_scene_scales = {}
+        return
+    end
+    local ok, err = pcall(function()
+        local sname = obs.obs_source_get_name(sc) or ""
+        active_scene_name = sname
+        local next_live = {}
+        if sname ~= "" and obs.obs_scene_from_source then
+            local scene_obj = obs.obs_scene_from_source(sc)
+            if scene_obj ~= nil then
+                pcall(collect_live_scene_scales, scene_obj, sname, 1.0, next_live)
+            end
+        end
+        live_scene_scales = next_live
+    end)
+    obs.obs_source_release(sc)
+    if not ok then
+        obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Scene refresh error: " .. tostring(err))
+    end
+end
+
+local function on_frontend_event(event)
+    if event == obs.OBS_FRONTEND_EVENT_SCENE_CHANGED
+        or event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED
+        or event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING then
+        if event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
+            live_scene_scales = {}
+        end
+        pcall(refresh_active_scene_name)
+    end
+end
+
+local function set_float(param, val)
+    if param == nil then return end
+    obs.gs_effect_set_float(param, val or 0.0)
 end
 
 local function set_vec2(vec, param, x, y)
@@ -2736,7 +2901,7 @@ end
 
 local function set_vec4(vec, param, arr)
     if param == nil or vec == nil then return end
-    local a = arr or {}
+    local a = arr or EMPTY_TABLE
     vec.x = a[1] or 0
     vec.y = a[2] or 0
     vec.z = a[3] or 0
@@ -2762,7 +2927,7 @@ filter_def.get_defaults = function(settings)
 end
 
 filter_def.get_properties = function(data)
-    reload_manifest(true)
+    pcall(reload_manifest, true)
     local props = obs.obs_properties_create()
     local list = obs.obs_properties_add_list(
         props,
@@ -2781,10 +2946,41 @@ filter_def.get_properties = function(data)
 end
 
 filter_def.update = function(data, settings)
+    if data == nil then return end
     data.profile_id = obs.obs_data_get_string(settings, "profile_id")
     if data.profile_id == "" then data.profile_id = "auto" end
     data.respect_scene_rules = obs.obs_data_get_bool(settings, "respect_scene_rules")
     pcall(reload_manifest, true)
+end
+
+-- Lazily compiles shader & allocates fallback texture on the graphics thread (inside video_render)
+-- to avoid AB-BA mutex deadlocks (OBS #6674) from calling obs_enter_graphics() in filter create/destroy.
+local function ensure_gpu_resources(data)
+    if data.effect ~= nil then return true end
+    if data.effect_failed then return false end
+
+    if data.dummy_tex == nil and obs.gs_texture_create then
+        local ok_dt, dt = pcall(obs.gs_texture_create, 1, 1, obs.GS_RGBA, 1, nil, obs.GS_DYNAMIC or 0)
+        if ok_dt and dt ~= nil then
+            data.dummy_tex = dt
+        else
+            obs.blog(obs.LOG_WARNING, "[StreamPulse Borders] Failed to create 1x1 fallback dummy_tex" .. (not ok_dt and (": " .. tostring(dt)) or ""))
+        end
+    end
+
+    local ok_ef, eff = pcall(obs.gs_effect_create, EFFECT_SOURCE, "streampulse_border_effect", nil)
+    if ok_ef and eff ~= nil then
+        data.effect = eff
+        data.params = {}
+        for _, n in ipairs(EFFECT_PARAM_NAMES) do
+            data.params[n] = obs.gs_effect_get_param_by_name(eff, n)
+        end
+        return true
+    end
+
+    data.effect_failed = true
+    obs.blog(obs.LOG_ERROR, "[StreamPulse Borders] Failed to compile Metal/GPU effect shader" .. (not ok_ef and (": " .. tostring(eff)) or ""))
+    return false
 end
 
 filter_def.create = function(settings, source)
@@ -2792,55 +2988,30 @@ filter_def.create = function(settings, source)
     data.context = source
     data.profile_id = "auto"
     data.respect_scene_rules = true
-    data.anim_time = 0
-    data.base_w = 1920
-    data.base_h = 1080
-    data.total_w = 1920
-    data.total_h = 1080
+    data.anim_time = 0.0
+    data.base_w = 0
+    data.base_h = 0
+    data.total_w = 0
+    data.total_h = 0
+    data.pad = 0
+    data.size_scale = 1.0
+    data.active_prof = nil
+    data.target_name = ""
     data._v2 = obs.vec2()
     data._v4 = obs.vec4()
     data._radii = {20, 20, 20, 20}
+    data.effect = nil
+    data.effect_failed = false
+    data.dummy_tex = nil
+    data.icon_tex = nil
+    data.icon_img = nil
+    data.icon_img_ex = nil
+    data.icon_atlas_path = ""
+    data.icon_atlas_fail_path = ""
+    data.icon_atlas_retry_at = 0
     data.params = {}
 
-    obs.obs_enter_graphics()
-    if obs.gs_texture_create then
-        local ok_dt, dt = pcall(obs.gs_texture_create, 1, 1, obs.GS_RGBA, 1, nil, obs.GS_DYNAMIC or 0)
-        if ok_dt and dt ~= nil then data.dummy_tex = dt end
-    end
-    data.effect = obs.gs_effect_create(EFFECT_SOURCE, "streampulse_border_effect", nil)
-    if data.effect ~= nil then
-        local names = {
-            "base_size", "total_size", "pad_xy", "radii", "seam_overlap",
-            "placement_code",
-            "inner_enabled", "inner_style", "inner_grad", "inner_thickness", "inner_gap",
-            "inner_color1", "inner_color2", "inner_angle_rad",
-            "outer_enabled", "outer_style", "outer_grad", "outer_thickness", "outer_gap",
-            "outer_color1", "outer_color2", "outer_angle_rad",
-            "glow_enabled", "glow_color", "glow_blur", "glow_neon", "glow_inner",
-            "shadow_enabled", "shadow_mode", "shadow_color", "shadow_offset", "shadow_blur", "shadow_spread", "shadow_multiply",
-            "anim_type", "anim_time", "anim_speed", "anim_size", "anim_dir", "anim_color2",
-            "bg_mode", "bg_standby", "bg_color1", "bg_color2", "bg_angle_rad", "bg_icon_color",
-            "bg_static_noise", "bg_static_scale", "bg_static_speed", "bg_static_color", "bg_static_glitch",
-            "inner_pal_mode", "inner_pal_count", "inner_grad_stepped", "inner_grad_spread", "inner_grad_perim",
-            "in_pal0", "in_pal1", "in_pal2", "in_pal3", "in_pal4", "in_pal5", "in_pal6", "in_pal7",
-            "outer_pal_mode", "outer_pal_count", "outer_grad_stepped", "outer_grad_spread", "outer_grad_perim",
-            "out_pal0", "out_pal1", "out_pal2", "out_pal3",
-            "glow_pal_mode", "glow_pal_count", "glow_grad_stepped", "glow_grad_spread", "glow_grad_perim", "glow_angle_rad",
-            "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3",
-            "icon_atlas", "icons_enabled", "icons_has_tex", "icons_count", "icons_size", "icons_spacing",
-            "icons_offset", "icons_rot_rad", "icons_follow_edge", "icons_speed", "icons_color_mode", "icons_pal_count", "icons_grad_stepped", "icons_grad_spread", "icons_blend", "icons_layout", "icons_corner_scale", "icons_corner_orient", "icons_corner_rot_rad", "icons_corner_motion", "icons_corner_tuck", "icons_desaturate", "icons_corner_slots", "icons_edge_slots0", "icons_edge_slots1", "icons_edge_count", "icons_motion", "icons_motion_speed", "icons_motion_amount", "icons_apply_anim", "icons_opacity",
-            "icon_col0", "icon_col1", "icon_col2", "icon_col3", "icon_col4", "icon_col5", "icon_col6", "icon_col7"
-        }
-        for _, n in ipairs(names) do
-            data.params[n] = obs.gs_effect_get_param_by_name(data.effect, n)
-        end
-    else
-        obs.blog(obs.LOG_ERROR, "[StreamPulse Borders] Failed to compile Metal/GPU effect shader")
-    end
-    obs.obs_leave_graphics()
-
     filter_def.update(data, settings)
-    reload_manifest(false)
     return data
 end
 
@@ -2853,18 +3024,40 @@ local function free_icon_atlas(data)
         pcall(obs.gs_image_file_free, data.icon_img)
         data.icon_img = nil
     end
+    if data.icon_img_ex ~= nil and obs.gs_image_file_free then
+        pcall(obs.gs_image_file_free, data.icon_img_ex)
+        data.icon_img_ex = nil
+    end
     data.icon_atlas_path = ""
+    data.icon_atlas_fail_path = ""
+    data.icon_atlas_retry_at = 0
 end
 
 local function ensure_icon_atlas(data, want_path)
-    if want_path == (data.icon_atlas_path or "") then return end
+    want_path = want_path or ""
+    if want_path == "" then
+        if (data.icon_atlas_path or "") ~= "" or data.icon_tex ~= nil or data.icon_img ~= nil or data.icon_img_ex ~= nil then
+            free_icon_atlas(data)
+        end
+        return
+    end
+    local has_loaded = (data.icon_tex ~= nil) or (data.icon_img ~= nil and data.icon_img.texture ~= nil)
+    if want_path == (data.icon_atlas_path or "") and has_loaded then
+        return
+    end
+    local now = os.time()
+    if want_path == (data.icon_atlas_fail_path or "") and now < (data.icon_atlas_retry_at or 0) then
+        return
+    end
     free_icon_atlas(data)
-    data.icon_atlas_path = want_path
-    if want_path == "" then return end
+
     if obs.gs_texture_create_from_file then
         local ok_t, tex = pcall(obs.gs_texture_create_from_file, want_path)
         if ok_t and tex ~= nil then
             data.icon_tex = tex
+            data.icon_atlas_path = want_path
+            data.icon_atlas_fail_path = ""
+            data.icon_atlas_retry_at = 0
             return
         end
     end
@@ -2874,32 +3067,52 @@ local function ensure_icon_atlas(data, want_path)
             local ok_i = pcall(obs.gs_image_file_init, img, want_path)
             if ok_i and img.loaded then
                 pcall(obs.gs_image_file_init_texture, img)
-                data.icon_img = img
-            else
-                pcall(obs.gs_image_file_free, img)
+                if img.texture ~= nil then
+                    data.icon_img = img
+                    data.icon_atlas_path = want_path
+                    data.icon_atlas_fail_path = ""
+                    data.icon_atlas_retry_at = 0
+                    return
+                end
             end
+            pcall(obs.gs_image_file_free, img)
         end
     end
+
+    -- Load failed: retry after a 2-second cooldown rather than caching failure forever
+    data.icon_atlas_fail_path = want_path
+    data.icon_atlas_retry_at = now + 2
 end
 
 filter_def.destroy = function(data)
-    obs.obs_enter_graphics()
-    free_icon_atlas(data)
-    if data.dummy_tex ~= nil and obs.gs_texture_destroy then
-        pcall(obs.gs_texture_destroy, data.dummy_tex)
-        data.dummy_tex = nil
+    if data == nil then return end
+    if data.effect ~= nil or data.dummy_tex ~= nil or data.icon_tex ~= nil or data.icon_img ~= nil or data.icon_img_ex ~= nil then
+        table.insert(pending_destroy, {
+            effect = data.effect,
+            dummy_tex = data.dummy_tex,
+            icon_tex = data.icon_tex,
+            icon_img = data.icon_img,
+            icon_img_ex = data.icon_img_ex
+        })
     end
-    if data.effect ~= nil then
-        obs.gs_effect_destroy(data.effect)
-        data.effect = nil
-    end
-    obs.obs_leave_graphics()
+    data.effect = nil
+    data.effect_failed = false
+    data.dummy_tex = nil
+    data.icon_tex = nil
+    data.icon_img = nil
+    data.icon_img_ex = nil
+    data.icon_atlas_path = ""
+    data.icon_atlas_fail_path = ""
+    data.icon_atlas_retry_at = 0
+    data.params = nil
+    data.active_prof = nil
+    data.context = nil
+    data._v2 = nil
+    data._v4 = nil
+    data._radii = nil
 end
 
-local function resolve_active_profile(data)
-    local parent = obs.obs_filter_get_parent(data.context)
-    local target = parent or obs.obs_filter_get_target(data.context)
-    local target_name = target and obs.obs_source_get_name(target) or ""
+local function resolve_active_profile(data, target_name)
     local pid = data.profile_id
 
     if pid == "auto" or pid == "" then
@@ -2923,40 +3136,50 @@ local function resolve_active_profile(data)
     return profiles_by_id[pid]
 end
 
-filter_def.get_width = function(data)
-    return data.total_w
-end
-
-filter_def.get_height = function(data)
-    return data.total_h
-end
-
-filter_def.video_tick = function(data, seconds)
-    data.anim_time = (data.anim_time or 0) + seconds
-    local target = obs.obs_filter_get_target(data.context) or obs.obs_filter_get_parent(data.context)
-    if target == nil then return end
-    local bw = obs.obs_source_get_base_width(target)
-    local bh = obs.obs_source_get_base_height(target)
-    if bw == 0 or bh == 0 then
-        bw = 1920
-        bh = 1080
+local function update_render_layout(data)
+    local parent = obs.obs_filter_get_parent(data.context)
+    local target = obs.obs_filter_get_target(data.context) or parent
+    if target == nil then
+        data.base_w = 0
+        data.base_h = 0
+        data.total_w = 0
+        data.total_h = 0
+        data.pad = 0
+        data.active_prof = nil
+        data.target_name = ""
+        return false
     end
+
+    local bw = obs.obs_source_get_base_width(target) or 0
+    local bh = obs.obs_source_get_base_height(target) or 0
+    if bw <= 0 or bh <= 0 then
+        data.base_w = 0
+        data.base_h = 0
+        data.total_w = 0
+        data.total_h = 0
+        data.pad = 0
+        data.active_prof = nil
+        return false
+    end
+
     data.base_w = bw
     data.base_h = bh
 
-    local prof = resolve_active_profile(data)
+    local name_src = parent or target
+    local target_name = (name_src ~= nil and obs.obs_source_get_name(name_src)) or ""
+    data.target_name = target_name
+
+    local prof = resolve_active_profile(data, target_name)
     if prof == nil then
         data.active_prof = nil
-        data.total_w = bw
-        data.total_h = bh
-        return
+        data.pad = 0
+        data.size_scale = 1.0
+        data.total_w = math.min(bw, MAX_OUTPUT_WIDTH)
+        data.total_h = math.min(bh, MAX_OUTPUT_HEIGHT)
+        return false
     end
     data.active_prof = prof
 
-    local parent = obs.obs_filter_get_parent(data.context)
-    local name_src = parent or target
-    local target_name = name_src and obs.obs_source_get_name(name_src) or ""
-    data.target_name = target_name
     local tx_scale = 1.0
     if active_scene_name ~= "" and target_name ~= "" then
         local live_key = active_scene_name .. "::" .. target_name
@@ -2976,43 +3199,57 @@ filter_def.video_tick = function(data, seconds)
 
     local pad = 0
     if prof.placementCode == 0 or prof.placementCode == 1 then
-        pad = math.ceil((prof.pad or 0) * scale)
-    else
-        pad = 0
+        pad = math.max(0, math.min(MAX_EFFECTIVE_PAD, math.ceil((prof.pad or 0) * scale)))
     end
+
+    local max_pad_w = math.max(0, math.floor((MAX_OUTPUT_WIDTH - bw) / 2))
+    local max_pad_h = math.max(0, math.floor((MAX_OUTPUT_HEIGHT - bh) / 2))
+    pad = math.min(pad, max_pad_w, max_pad_h)
+
     data.pad = pad
-    data.total_w = bw + (pad * 2)
-    data.total_h = bh + (pad * 2)
+    data.total_w = math.min(MAX_OUTPUT_WIDTH, bw + (pad * 2))
+    data.total_h = math.min(MAX_OUTPUT_HEIGHT, bh + (pad * 2))
+    return (data.total_w > 0 and data.total_h > 0)
 end
 
-filter_def.video_render = function(data)
-    if data.effect == nil or data.active_prof == nil then
-        obs.obs_source_skip_video_filter(data.context)
-        return
-    end
-    local prof = data.active_prof
-    local ic = prof.icons or {}
-    local ic_on = (ic.enabled or 0.0) > 0.5
-    local want_path = (ic_on and ic.atlasPath) or ""
-    ensure_icon_atlas(data, want_path)
-    local active_icon_tex = data.icon_tex or (data.icon_img ~= nil and data.icon_img.texture or nil)
-    local has_tex = (ic_on and active_icon_tex ~= nil)
-    local bind_icon_tex = active_icon_tex or data.dummy_tex
-    if data.params.icon_atlas ~= nil and bind_icon_tex == nil then
-        obs.obs_source_skip_video_filter(data.context)
-        return
-    end
-    if not obs.obs_source_process_filter_begin(data.context, obs.GS_RGBA, obs.OBS_NO_DIRECT_RENDERING) then
-        return
-    end
+filter_def.get_width = function(data)
+    if data == nil then return 0 end
+    return data.total_w or 0
+end
 
-    local p = data.params
+filter_def.get_height = function(data)
+    if data == nil then return 0 end
+    return data.total_h or 0
+end
+
+filter_def.video_tick = function(data, seconds)
+    if data == nil then return end
+    local t = (data.anim_time or 0.0) + (seconds or 0.0)
+    if t > 86400.0 or t < 0.0 then
+        t = t % 86400.0
+    end
+    data.anim_time = t
+end
+
+local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_tex)
+    local p = data.params or EMPTY_TABLE
     local v2 = data._v2
     local v4 = data._v4
     local pad = data.pad or 0
     local sc = data.size_scale or 1.0
-    local raw_r = prof.radii or {20, 20, 20, 20}
-    local scaled_radii = data._radii or {20, 20, 20, 20}
+    local inner_p = prof.inner or EMPTY_TABLE
+    local outer_p = prof.outer or EMPTY_TABLE
+    local glow_p = prof.glow or EMPTY_TABLE
+    local sh = prof.shadow or EMPTY_TABLE
+    local anim = prof.animation or EMPTY_TABLE
+    local bg = prof.background or EMPTY_TABLE
+
+    local raw_r = prof.radii or DEFAULT_RADII
+    local scaled_radii = data._radii
+    if scaled_radii == nil then
+        scaled_radii = {20, 20, 20, 20}
+        data._radii = scaled_radii
+    end
     scaled_radii[1] = (raw_r[1] or 20) * sc
     scaled_radii[2] = (raw_r[2] or 20) * sc
     scaled_radii[3] = (raw_r[3] or 20) * sc
@@ -3021,50 +3258,48 @@ filter_def.video_render = function(data)
     set_vec2(v2, p.total_size, data.total_w, data.total_h)
     set_vec2(v2, p.pad_xy, pad, pad)
     set_vec4(v4, p.radii, scaled_radii)
-    obs.gs_effect_set_float(p.seam_overlap, (prof.seamOverlap or 1.0) * sc)
-    obs.gs_effect_set_float(p.placement_code, prof.placementCode or 0.0)
+    set_float(p.seam_overlap, (prof.seamOverlap or 1.0) * sc)
+    set_float(p.placement_code, prof.placementCode or 0.0)
 
-    obs.gs_effect_set_float(p.inner_enabled, prof.inner.enabled or 1.0)
-    obs.gs_effect_set_float(p.inner_style, prof.inner.styleCode or 0.0)
-    obs.gs_effect_set_float(p.inner_grad, prof.inner.gradient or 0.0)
-    obs.gs_effect_set_float(p.inner_thickness, (prof.inner.thickness or 12.0) * sc)
-    obs.gs_effect_set_float(p.inner_gap, (prof.inner.gap or 0.0) * sc)
-    set_vec4(v4, p.inner_color1, prof.inner.color1Rgba)
-    set_vec4(v4, p.inner_color2, prof.inner.color2Rgba)
-    obs.gs_effect_set_float(p.inner_angle_rad, (prof.inner.angle or 180.0) * 3.14159265 / 180.0)
+    set_float(p.inner_enabled, inner_p.enabled ~= nil and inner_p.enabled or 1.0)
+    set_float(p.inner_style, inner_p.styleCode or 0.0)
+    set_float(p.inner_grad, inner_p.gradient or 0.0)
+    set_float(p.inner_thickness, (inner_p.thickness or 12.0) * sc)
+    set_float(p.inner_gap, (inner_p.gap or 0.0) * sc)
+    set_vec4(v4, p.inner_color1, inner_p.color1Rgba or DEFAULT_WHITE)
+    set_vec4(v4, p.inner_color2, inner_p.color2Rgba or DEFAULT_GRAY)
+    set_float(p.inner_angle_rad, (inner_p.angle or 180.0) * 3.14159265 / 180.0)
 
-    obs.gs_effect_set_float(p.outer_enabled, prof.outer.enabled or 0.0)
-    obs.gs_effect_set_float(p.outer_style, prof.outer.styleCode or 0.0)
-    obs.gs_effect_set_float(p.outer_grad, prof.outer.gradient or 0.0)
-    obs.gs_effect_set_float(p.outer_thickness, (prof.outer.thickness or 2.0) * sc)
-    obs.gs_effect_set_float(p.outer_gap, (prof.outer.gap or 0.0) * sc)
-    set_vec4(v4, p.outer_color1, prof.outer.color1Rgba)
-    set_vec4(v4, p.outer_color2, prof.outer.color2Rgba)
-    obs.gs_effect_set_float(p.outer_angle_rad, (prof.outer.angle or 180.0) * 3.14159265 / 180.0)
+    set_float(p.outer_enabled, outer_p.enabled or 0.0)
+    set_float(p.outer_style, outer_p.styleCode or 0.0)
+    set_float(p.outer_grad, outer_p.gradient or 0.0)
+    set_float(p.outer_thickness, (outer_p.thickness or 2.0) * sc)
+    set_float(p.outer_gap, (outer_p.gap or 0.0) * sc)
+    set_vec4(v4, p.outer_color1, outer_p.color1Rgba or DEFAULT_OUTER1)
+    set_vec4(v4, p.outer_color2, outer_p.color2Rgba or DEFAULT_OUTER2)
+    set_float(p.outer_angle_rad, (outer_p.angle or 180.0) * 3.14159265 / 180.0)
 
-    obs.gs_effect_set_float(p.glow_enabled, prof.glow.enabled or 0.0)
-    set_vec4(v4, p.glow_color, prof.glow.colorRgba)
-    obs.gs_effect_set_float(p.glow_blur, (prof.glow.blur or 16.0) * sc)
-    obs.gs_effect_set_float(p.glow_neon, prof.glow.neon or 0.0)
-    obs.gs_effect_set_float(p.glow_inner, prof.glow.inner or 0.0)
+    set_float(p.glow_enabled, glow_p.enabled or 0.0)
+    set_vec4(v4, p.glow_color, glow_p.colorRgba or DEFAULT_GLOW)
+    set_float(p.glow_blur, (glow_p.blur or 16.0) * sc)
+    set_float(p.glow_neon, glow_p.neon or 0.0)
+    set_float(p.glow_inner, glow_p.inner or 0.0)
 
-    local sh = prof.shadow or {}
-    obs.gs_effect_set_float(p.shadow_enabled, sh.enabled or 0.0)
-    obs.gs_effect_set_float(p.shadow_mode, sh.modeCode or 0.0)
-    set_vec4(v4, p.shadow_color, sh.colorRgba)
+    set_float(p.shadow_enabled, sh.enabled or 0.0)
+    set_float(p.shadow_mode, sh.modeCode or 0.0)
+    set_vec4(v4, p.shadow_color, sh.colorRgba or DEFAULT_SHADOW)
     set_vec2(v2, p.shadow_offset, (sh.offsetX or 10.0) * sc, (sh.offsetY or 14.0) * sc)
-    obs.gs_effect_set_float(p.shadow_blur, (sh.blur or 24.0) * sc)
-    obs.gs_effect_set_float(p.shadow_spread, (sh.spread or 0.0) * sc)
-    obs.gs_effect_set_float(p.shadow_multiply, sh.multiply ~= nil and sh.multiply or 1.0)
+    set_float(p.shadow_blur, (sh.blur or 24.0) * sc)
+    set_float(p.shadow_spread, (sh.spread or 0.0) * sc)
+    set_float(p.shadow_multiply, sh.multiply ~= nil and sh.multiply or 1.0)
 
-    obs.gs_effect_set_float(p.anim_type, prof.animation.typeCode or 0.0)
-    obs.gs_effect_set_float(p.anim_time, data.anim_time or 0.0)
-    obs.gs_effect_set_float(p.anim_speed, prof.animation.speed or 4.0)
-    obs.gs_effect_set_float(p.anim_size, prof.animation.size or 35.0)
-    obs.gs_effect_set_float(p.anim_dir, prof.animation.dirCode or 1.0)
-    set_vec4(v4, p.anim_color2, prof.animation.color2Rgba)
+    set_float(p.anim_type, anim.typeCode or 0.0)
+    set_float(p.anim_time, data.anim_time or 0.0)
+    set_float(p.anim_speed, anim.speed or 4.0)
+    set_float(p.anim_size, anim.size or 35.0)
+    set_float(p.anim_dir, anim.dirCode or 1.0)
+    set_vec4(v4, p.anim_color2, anim.color2Rgba or DEFAULT_WHITE)
 
-    local bg = prof.background or {}
     local eff_bg_mode = bg.modeCode or 0.0
     local eff_bg_standby = bg.standby or 0.0
     local tname = data.target_name or ""
@@ -3080,90 +3315,126 @@ filter_def.video_render = function(data)
             end
         end
     end
-    obs.gs_effect_set_float(p.bg_mode, eff_bg_mode)
-    obs.gs_effect_set_float(p.bg_standby, eff_bg_standby)
-    set_vec4(v4, p.bg_color1, bg.color1Rgba)
-    set_vec4(v4, p.bg_color2, bg.color2Rgba)
-    obs.gs_effect_set_float(p.bg_angle_rad, (bg.angle or 135.0) * 3.14159265 / 180.0)
-    set_vec4(v4, p.bg_icon_color, bg.iconColorRgba)
-    obs.gs_effect_set_float(p.bg_static_noise, bg.staticNoise or 0.75)
-    obs.gs_effect_set_float(p.bg_static_scale, bg.staticScale or 3.0)
-    obs.gs_effect_set_float(p.bg_static_speed, bg.staticSpeed or 16.0)
-    obs.gs_effect_set_float(p.bg_static_color, bg.staticColor or 0.0)
-    obs.gs_effect_set_float(p.bg_static_glitch, bg.staticGlitch or 0.35)
+    set_float(p.bg_mode, eff_bg_mode)
+    set_float(p.bg_standby, eff_bg_standby)
+    set_vec4(v4, p.bg_color1, bg.color1Rgba or DEFAULT_BG1)
+    set_vec4(v4, p.bg_color2, bg.color2Rgba or DEFAULT_BG2)
+    set_float(p.bg_angle_rad, (bg.angle or 135.0) * 3.14159265 / 180.0)
+    set_vec4(v4, p.bg_icon_color, bg.iconColorRgba or DEFAULT_BG_ICON)
+    set_float(p.bg_static_noise, bg.staticNoise or 0.75)
+    set_float(p.bg_static_scale, bg.staticScale or 3.0)
+    set_float(p.bg_static_speed, bg.staticSpeed or 16.0)
+    set_float(p.bg_static_color, bg.staticColor or 0.0)
+    set_float(p.bg_static_glitch, bg.staticGlitch or 0.35)
 
     -- Multi-stop Palettes (Inner 8-stop, Outer 4-stop/inherit, Glow 4-stop/inherit)
-    local in_pal = prof.inner.paletteRgba or {}
-    obs.gs_effect_set_float(p.inner_pal_mode, prof.inner.palModeCode or 0.0)
-    obs.gs_effect_set_float(p.inner_pal_count, math.max(2, #in_pal))
-    obs.gs_effect_set_float(p.inner_grad_stepped, prof.inner.gradStepped or 0.0)
-    obs.gs_effect_set_float(p.inner_grad_spread, prof.inner.gradSpread or 1.0)
-    obs.gs_effect_set_float(p.inner_grad_perim, prof.inner.gradPerim or 0.0)
+    local in_pal = inner_p.paletteRgba or EMPTY_TABLE
+    set_float(p.inner_pal_mode, inner_p.palModeCode or 0.0)
+    set_float(p.inner_pal_count, math.max(2, #in_pal))
+    set_float(p.inner_grad_stepped, inner_p.gradStepped or 0.0)
+    set_float(p.inner_grad_spread, inner_p.gradSpread or 1.0)
+    set_float(p.inner_grad_perim, inner_p.gradPerim or 0.0)
     for idx = 0, 7 do
-        set_vec4(v4, p["in_pal" .. idx], in_pal[idx + 1] or in_pal[#in_pal] or prof.inner.color1Rgba)
+        set_vec4(v4, p["in_pal" .. idx], in_pal[idx + 1] or in_pal[#in_pal] or inner_p.color1Rgba or DEFAULT_WHITE)
     end
 
-    local out_pal = prof.outer.paletteRgba or {}
-    obs.gs_effect_set_float(p.outer_pal_mode, prof.outer.palModeCode or 0.0)
-    obs.gs_effect_set_float(p.outer_pal_count, math.max(2, #out_pal))
-    obs.gs_effect_set_float(p.outer_grad_stepped, prof.outer.gradStepped or 0.0)
-    obs.gs_effect_set_float(p.outer_grad_spread, prof.outer.gradSpread or 1.0)
-    obs.gs_effect_set_float(p.outer_grad_perim, prof.outer.gradPerim or 0.0)
+    local out_pal = outer_p.paletteRgba or EMPTY_TABLE
+    set_float(p.outer_pal_mode, outer_p.palModeCode or 0.0)
+    set_float(p.outer_pal_count, math.max(2, #out_pal))
+    set_float(p.outer_grad_stepped, outer_p.gradStepped or 0.0)
+    set_float(p.outer_grad_spread, outer_p.gradSpread or 1.0)
+    set_float(p.outer_grad_perim, outer_p.gradPerim or 0.0)
     for idx = 0, 3 do
-        set_vec4(v4, p["out_pal" .. idx], out_pal[idx + 1] or out_pal[#out_pal] or prof.outer.color1Rgba)
+        set_vec4(v4, p["out_pal" .. idx], out_pal[idx + 1] or out_pal[#out_pal] or outer_p.color1Rgba or DEFAULT_OUTER1)
     end
 
-    local glow_pal = prof.glow.paletteRgba or {}
-    obs.gs_effect_set_float(p.glow_pal_mode, prof.glow.palModeCode or 0.0)
-    obs.gs_effect_set_float(p.glow_pal_count, math.max(2, #glow_pal))
-    obs.gs_effect_set_float(p.glow_grad_stepped, prof.glow.gradStepped or 0.0)
-    obs.gs_effect_set_float(p.glow_grad_spread, prof.glow.gradSpread or 1.0)
-    obs.gs_effect_set_float(p.glow_grad_perim, prof.glow.gradPerim ~= nil and prof.glow.gradPerim or 1.0)
-    obs.gs_effect_set_float(p.glow_angle_rad, (prof.glow.angle or 180.0) * 3.14159265 / 180.0)
+    local glow_pal = glow_p.paletteRgba or EMPTY_TABLE
+    set_float(p.glow_pal_mode, glow_p.palModeCode or 0.0)
+    set_float(p.glow_pal_count, math.max(2, #glow_pal))
+    set_float(p.glow_grad_stepped, glow_p.gradStepped or 0.0)
+    set_float(p.glow_grad_spread, glow_p.gradSpread or 1.0)
+    set_float(p.glow_grad_perim, glow_p.gradPerim ~= nil and glow_p.gradPerim or 1.0)
+    set_float(p.glow_angle_rad, (glow_p.angle or 180.0) * 3.14159265 / 180.0)
     for idx = 0, 3 do
-        set_vec4(v4, p["glow_pal" .. idx], glow_pal[idx + 1] or glow_pal[#glow_pal] or prof.glow.colorRgba)
+        set_vec4(v4, p["glow_pal" .. idx], glow_pal[idx + 1] or glow_pal[#glow_pal] or glow_p.colorRgba or DEFAULT_GLOW)
     end
 
     -- Perimeter Icon & Asset Border Atlas (always bind a valid texture for Metal)
-    obs.gs_effect_set_float(p.icons_enabled, ic_on and 1.0 or 0.0)
-    obs.gs_effect_set_float(p.icons_has_tex, has_tex and 1.0 or 0.0)
+    set_float(p.icons_enabled, ic_on and 1.0 or 0.0)
+    set_float(p.icons_has_tex, has_tex and 1.0 or 0.0)
     if p.icon_atlas ~= nil and bind_icon_tex ~= nil then
         obs.gs_effect_set_texture(p.icon_atlas, bind_icon_tex)
     end
-    obs.gs_effect_set_float(p.icons_count, math.max(1, ic.count or 1))
-    obs.gs_effect_set_float(p.icons_size, (ic.size or 28.0) * sc)
-    obs.gs_effect_set_float(p.icons_spacing, (ic.spacing or 16.0) * sc)
-    obs.gs_effect_set_float(p.icons_offset, (ic.offset or 0.0) * sc)
-    obs.gs_effect_set_float(p.icons_rot_rad, (ic.rotation or 0.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.icons_follow_edge, ic.followEdge ~= nil and ic.followEdge or 1.0)
-    obs.gs_effect_set_float(p.icons_speed, ic.speed or 0.0)
-    obs.gs_effect_set_float(p.icons_color_mode, ic.colorModeCode or 0.0)
-    obs.gs_effect_set_float(p.icons_pal_count, math.max(2, ic.palCount or 2))
-    obs.gs_effect_set_float(p.icons_grad_stepped, ic.gradStepped or 0.0)
-    obs.gs_effect_set_float(p.icons_grad_spread, ic.gradSpread or 1.0)
-    obs.gs_effect_set_float(p.icons_blend, ic.blendCode or 0.0)
-    obs.gs_effect_set_float(p.icons_layout, ic.layoutCode or 0.0)
-    obs.gs_effect_set_float(p.icons_corner_scale, ic.cornerScale or 1.0)
-    obs.gs_effect_set_float(p.icons_corner_orient, ic.cornerOrientCode or 0.0)
-    obs.gs_effect_set_float(p.icons_corner_rot_rad, (ic.cornerRotation or 0.0) * 3.14159265 / 180.0)
-    obs.gs_effect_set_float(p.icons_corner_motion, ic.cornerMotionCode or 0.0)
-    obs.gs_effect_set_float(p.icons_corner_tuck, ic.cornerTuck ~= nil and ic.cornerTuck or 1.0)
-    obs.gs_effect_set_float(p.icons_desaturate, ic.desaturate or 0.0)
-    set_vec4(v4, p.icons_corner_slots, ic.cornerSlots or {0, 0, 0, 0})
-    set_vec4(v4, p.icons_edge_slots0, ic.edgeSlots0 or {0, 1, 2, 3})
-    set_vec4(v4, p.icons_edge_slots1, ic.edgeSlots1 or {4, 5, 6, 7})
-    obs.gs_effect_set_float(p.icons_edge_count, ic.edgeCount ~= nil and ic.edgeCount or 1.0)
-    obs.gs_effect_set_float(p.icons_motion, ic.motionCode or 0.0)
-    obs.gs_effect_set_float(p.icons_motion_speed, ic.motionSpeed or 2.5)
-    obs.gs_effect_set_float(p.icons_motion_amount, ic.motionAmount or 40.0)
-    obs.gs_effect_set_float(p.icons_apply_anim, ic.applyBorderAnim ~= nil and ic.applyBorderAnim or 1.0)
-    obs.gs_effect_set_float(p.icons_opacity, ic.opacity ~= nil and ic.opacity or 1.0)
-    local ic_cols = ic.colorsRgba or {}
+    set_float(p.icons_count, math.max(1, ic.count or 1))
+    set_float(p.icons_size, (ic.size or 28.0) * sc)
+    set_float(p.icons_spacing, (ic.spacing or 16.0) * sc)
+    set_float(p.icons_offset, (ic.offset or 0.0) * sc)
+    set_float(p.icons_rot_rad, (ic.rotation or 0.0) * 3.14159265 / 180.0)
+    set_float(p.icons_follow_edge, ic.followEdge ~= nil and ic.followEdge or 1.0)
+    set_float(p.icons_speed, ic.speed or 0.0)
+    set_float(p.icons_color_mode, ic.colorModeCode or 0.0)
+    set_float(p.icons_pal_count, math.max(2, ic.palCount or 2))
+    set_float(p.icons_grad_stepped, ic.gradStepped or 0.0)
+    set_float(p.icons_grad_spread, ic.gradSpread or 1.0)
+    set_float(p.icons_blend, ic.blendCode or 0.0)
+    set_float(p.icons_layout, ic.layoutCode or 0.0)
+    set_float(p.icons_corner_scale, ic.cornerScale or 1.0)
+    set_float(p.icons_corner_orient, ic.cornerOrientCode or 0.0)
+    set_float(p.icons_corner_rot_rad, (ic.cornerRotation or 0.0) * 3.14159265 / 180.0)
+    set_float(p.icons_corner_motion, ic.cornerMotionCode or 0.0)
+    set_float(p.icons_corner_tuck, ic.cornerTuck ~= nil and ic.cornerTuck or 1.0)
+    set_float(p.icons_desaturate, ic.desaturate or 0.0)
+    set_vec4(v4, p.icons_corner_slots, ic.cornerSlots or DEFAULT_CORNER_SLOTS)
+    set_vec4(v4, p.icons_edge_slots0, ic.edgeSlots0 or DEFAULT_EDGE_SLOTS0)
+    set_vec4(v4, p.icons_edge_slots1, ic.edgeSlots1 or DEFAULT_EDGE_SLOTS1)
+    set_float(p.icons_edge_count, ic.edgeCount ~= nil and ic.edgeCount or 1.0)
+    set_float(p.icons_motion, ic.motionCode or 0.0)
+    set_float(p.icons_motion_speed, ic.motionSpeed or 2.5)
+    set_float(p.icons_motion_amount, ic.motionAmount or 40.0)
+    set_float(p.icons_apply_anim, ic.applyBorderAnim ~= nil and ic.applyBorderAnim or 1.0)
+    set_float(p.icons_opacity, ic.opacity ~= nil and ic.opacity or 1.0)
+    local ic_cols = ic.colorsRgba or EMPTY_TABLE
     for idx = 0, 7 do
-        set_vec4(v4, p["icon_col" .. idx], ic_cols[idx + 1] or ic_cols[#ic_cols] or {1, 0.8, 0.1, 1})
+        set_vec4(v4, p["icon_col" .. idx], ic_cols[idx + 1] or ic_cols[#ic_cols] or DEFAULT_ICON_COL)
+    end
+end
+
+filter_def.video_render = function(data)
+    drain_pending_destroy()
+    if data == nil or data.context == nil then return end
+
+    if not ensure_gpu_resources(data) then
+        obs.obs_source_skip_video_filter(data.context)
+        return
     end
 
+    if not update_render_layout(data) or data.active_prof == nil or data.total_w <= 0 or data.total_h <= 0 then
+        obs.obs_source_skip_video_filter(data.context)
+        return
+    end
+
+    local prof = data.active_prof
+    local ic = prof.icons or EMPTY_TABLE
+    local ic_on = (ic.enabled or 0.0) > 0.5
+    local want_path = (ic_on and ic.atlasPath) or ""
+    ensure_icon_atlas(data, want_path)
+    local active_icon_tex = data.icon_tex or (data.icon_img ~= nil and data.icon_img.texture or nil)
+    local has_tex = (ic_on and active_icon_tex ~= nil)
+    local bind_icon_tex = active_icon_tex or data.dummy_tex
+    if data.params ~= nil and data.params.icon_atlas ~= nil and bind_icon_tex == nil then
+        obs.obs_source_skip_video_filter(data.context)
+        return
+    end
+
+    if not obs.obs_source_process_filter_begin(data.context, obs.GS_RGBA, obs.OBS_NO_DIRECT_RENDERING) then
+        return
+    end
+
+    local ok, err = pcall(bind_filter_uniforms, data, prof, ic, ic_on, has_tex, bind_icon_tex)
     obs.obs_source_process_filter_end(data.context, data.effect, data.total_w, data.total_h)
+    if not ok then
+        obs.blog(obs.LOG_ERROR, "[StreamPulse Borders] Uniform bind error: " .. tostring(err))
+    end
 end
 
 -- ----------------------------------------------------------------------------
@@ -3199,23 +3470,35 @@ function script_update(settings)
     else
         manifest_path = DEFAULT_MANIFEST_PATH
     end
-    reload_manifest(true)
+    pcall(reload_manifest, true)
 end
 
 local function on_poll_tick()
-    reload_manifest(false)
-    refresh_active_scene_name()
+    pcall(reload_manifest, false)
 end
 
 function script_load(settings)
-    reload_manifest(true)
-    refresh_active_scene_name()
+    pcall(reload_manifest, true)
+    pcall(refresh_active_scene_name)
+    if obs.obs_frontend_add_event_callback then
+        obs.obs_frontend_add_event_callback(on_frontend_event)
+        frontend_callback_registered = true
+    end
     obs.obs_register_source(filter_def)
     obs.timer_add(on_poll_tick, 1000)
 end
 
 function script_unload()
     obs.timer_remove(on_poll_tick)
+    if frontend_callback_registered and obs.obs_frontend_remove_event_callback then
+        pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
+        frontend_callback_registered = false
+    end
+    if #pending_destroy > 0 and obs.obs_enter_graphics and obs.obs_leave_graphics then
+        obs.obs_enter_graphics()
+        pcall(drain_pending_destroy)
+        obs.obs_leave_graphics()
+    end
 end
 `;
 }
@@ -3974,6 +4257,7 @@ function createObsBordersService({
 
 module.exports = {
     createObsBordersService,
+    buildObsLuaScript,
     BORDER_STYLES,
     PLACEMENT_MODES,
     ANIMATION_TYPES,

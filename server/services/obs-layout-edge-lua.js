@@ -41,16 +41,19 @@ local function edge_start(job, cmd, duration)
     local kind = job.edge and "cut_transition" or obs.obs_data_get_string(cmd, "nativeKind")
     if kind == "" or kind == "none" then kind = "cut_transition" job.duration = 0 end
     local settings = obs.obs_data_create()
-    obs.obs_data_set_string(settings, "direction", obs.obs_data_get_string(cmd, "direction"))
-    local tr = obs.obs_source_create_private(kind, "StreamPulse Item Fade visibility", settings)
+    local ok_tr, tr = pcall(function()
+        obs.obs_data_set_string(settings, "direction", obs.obs_data_get_string(cmd, "direction"))
+        return obs.obs_source_create_private(kind, "StreamPulse Item Fade visibility", settings)
+    end)
     obs.obs_data_release(settings)
+    if not ok_tr then error(tr) end
     if tr == nil then error("The selected OBS Show/Hide transition is unavailable") end
     table.insert(job.fades, tr)
     job.touched = true
-    obs.obs_sceneitem_set_transition(job.item, true, tr)
-    obs.obs_sceneitem_set_transition(job.item, false, tr)
-    obs.obs_sceneitem_set_transition_duration(job.item, true, job.edge and 0 or job.duration)
-    obs.obs_sceneitem_set_transition_duration(job.item, false, job.edge and 0 or job.duration)
+    obs.obs_sceneitem_set_transition(job.item, job.target_visible, tr)
+    obs.obs_sceneitem_set_transition(job.item, not job.target_visible, nil)
+    obs.obs_sceneitem_set_transition_duration(job.item, job.target_visible, job.edge and 0 or job.duration)
+    obs.obs_sceneitem_set_transition_duration(job.item, not job.target_visible, 0)
     if job.target_visible then fade_apply_pose(job) end
     if job.edge then
         if not obs.matrix4 or not obs.obs_video_info or not obs.obs_sceneitem_get_box_transform or not obs.obs_get_video_info then
