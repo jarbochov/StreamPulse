@@ -284,8 +284,8 @@ function layoutCanvas() {
     const aspect = `${baseWidth} / ${baseHeight}`;
     if (wrap.style.getPropertyValue('--ol-canvas-aspect') !== aspect) wrap.style.setProperty('--ol-canvas-aspect', aspect);
     const pad = 28;
-    const availW = Math.max(260, wrap.clientWidth - pad);
-    const availH = Math.max(200, wrap.clientHeight - pad);
+    const availW = Math.max(1, wrap.clientWidth - pad);
+    const availH = Math.max(1, wrap.clientHeight - pad);
     canvasScale = Math.min(availW / baseWidth, availH / baseHeight);
     canvas.style.width = `${Math.round(baseWidth * canvasScale)}px`;
     canvas.style.height = `${Math.round(baseHeight * canvasScale)}px`;

@@ -712,6 +712,80 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.setViewport({ width: 1500, height: 1000 });
     await page.goto(`http://127.0.0.1:${server.address().port}/tools/obs-layout.html`);
     await page.waitForSelector('[data-layer-id="11"]');
+    await page.evaluate(() => {
+        for (const selector of ['#ol-left-layers', '.ol-inspector-sticky']) {
+            const filler = document.createElement('div');
+            filler.className = 'fixture-scroll-content';
+            filler.style.height = '1800px';
+            filler.style.flexShrink = '0';
+            document.querySelector(selector).appendChild(filler);
+        }
+    });
+    for (const width of [1500, 1100, 390]) {
+        await page.setViewport({ width, height: 800 });
+        await page.evaluate(() => window.scrollTo(0, 1000));
+        await page.waitForFunction(() => window.scrollY >= 990);
+        const before = await page.evaluate(() => ({
+            scroll: window.scrollY,
+            stage: document.querySelector('.ol-stage-panel').getBoundingClientRect().top
+        }));
+        await page.mouse.move(width - 30, 750);
+        await page.mouse.wheel({ deltaY: 220 });
+        await page.waitForFunction(y => window.scrollY > y + 100, {}, before.scroll);
+        const after = await page.evaluate(() => {
+            const stage = document.querySelector('.ol-stage-panel').getBoundingClientRect();
+            const canvas = document.querySelector('#ol-canvas').getBoundingClientRect();
+            const wrap = document.querySelector('#ol-stage-wrap').getBoundingClientRect();
+            return { top: stage.top, canvasTop: canvas.top, canvasBottom: canvas.bottom, wrapBottom: wrap.bottom,
+                wrapLeft: wrap.left, canvasLeft: canvas.left, wrapRight: wrap.right, canvasRight: canvas.right,
+                viewportWidth: document.documentElement.clientWidth, pageWidth: document.documentElement.scrollWidth };
+        });
+        assert.ok(Math.abs(after.top - before.stage) < 2, `stage must remain pinned while scrolling at ${width}px: ${before.stage} → ${after.top}`);
+        assert.ok(after.canvasTop >= 0 && after.canvasBottom <= 800 && after.canvasBottom <= after.wrapBottom + 1,
+            `canvas must fit visibly inside its pinned stage at ${width}px`);
+        assert.ok(after.canvasLeft >= after.wrapLeft - 1 && after.canvasRight <= after.wrapRight + 1,
+            `canvas must not be clipped horizontally at ${width}px`);
+        assert.ok(after.pageWidth <= after.viewportWidth, `stage must not introduce horizontal page overflow at ${width}px`);
+        await page.mouse.move(30, 750);
+        await page.mouse.wheel({ deltaY: 220 });
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const leftStageTop = await page.$eval('.ol-stage-panel', node => node.getBoundingClientRect().top);
+        assert.ok(Math.abs(leftStageTop - after.top) < 2, `stage must remain pinned while scrolling the left side at ${width}px`);
+    }
+    await page.evaluate(() => {
+        document.querySelector('#ol-pending-bar').hidden = false;
+        document.querySelector('#ol-preview-focus-bar').hidden = false;
+        document.querySelector('#ol-state-motion-bar').hidden = false;
+    });
+    await page.waitForFunction(() => document.querySelector('#ol-canvas').getBoundingClientRect().height > 0);
+    const mobileStage = await page.evaluate(() => {
+        const panel = document.querySelector('.ol-stage-panel');
+        const canvas = document.querySelector('#ol-canvas').getBoundingClientRect();
+        return { canvasTop: canvas.top, canvasBottom: canvas.bottom, panelBottom: panel.getBoundingClientRect().bottom };
+    });
+    assert.ok(mobileStage.canvasTop >= 0 && mobileStage.canvasBottom <= Math.min(800, mobileStage.panelBottom),
+        `mobile canvas must remain visible alongside active stage controls: ${JSON.stringify(mobileStage)}`);
+    await page.setViewport({ width: 390, height: 600 });
+    await page.waitForFunction(() => document.querySelector('.ol-stage-panel').getBoundingClientRect().height <= 361);
+    const shortStage = await page.$eval('.ol-stage-panel', panel => ({
+        height: panel.getBoundingClientRect().height,
+        scrollHeight: panel.scrollHeight,
+        clientHeight: panel.clientHeight
+    }));
+    assert.ok(shortStage.height <= 361, 'pinned stage must leave room for controls on a short phone');
+    if (shortStage.scrollHeight > shortStage.clientHeight) {
+        await page.$eval('.ol-stage-panel', panel => { panel.scrollTop = panel.scrollHeight; });
+        assert.ok(await page.$eval('.ol-stage-panel', panel => panel.scrollTop > 0),
+            'overflowing stage controls must remain reachable by scrolling the panel');
+    }
+    await page.evaluate(() => {
+        document.querySelector('#ol-pending-bar').hidden = true;
+        document.querySelector('#ol-preview-focus-bar').hidden = true;
+        document.querySelector('#ol-state-motion-bar').hidden = true;
+        document.querySelectorAll('.fixture-scroll-content').forEach(node => node.remove());
+        window.scrollTo(0, 0);
+    });
+    await page.setViewport({ width: 1500, height: 1000 });
     assert.equal(await page.$('[data-layer-id="90"], [data-layer-id="91"], .ol-item-box[data-id="90"], .ol-item-box[data-id="91"]'), null,
         'audio-only sources must not appear in visual layers or on the canvas');
     await page.setViewport({ width: 1440, height: 1000 });

@@ -56,6 +56,8 @@ StreamPulse includes three dedicated GPU-accelerated studios built directly arou
 
 ## 3. OBS Layout & Aspect Studio (`/tools/obs-layout.html`)
 
+The Stage stays pinned while you scroll through Layers or the Inspector. On narrower screens it becomes a compact canvas above the controls; scroll inside the Stage if its preview or editing bars exceed the available height.
+
 ### Layout entrances and exits
 
 Keep sources in their intended on-canvas positions. In the selected layer's **Motion → Show / Hide Animation** controls, choose **Independent for a specific layout** and pick the saved layout:
