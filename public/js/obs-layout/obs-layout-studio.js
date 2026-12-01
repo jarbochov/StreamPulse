@@ -1612,6 +1612,7 @@ function switchInspectorTab(tab) {
     document.querySelectorAll('[data-insp-pane]').forEach(pane => {
         pane.hidden = pane.dataset.inspPane !== valid;
     });
+    if (valid === 'slot') void sourceSlotsStudio?.refresh();
 }
 
 function renderLiveSyncState() {

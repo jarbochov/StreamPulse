@@ -1617,12 +1617,17 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-inspector-sticky .ol-inspector-tabs {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    grid-template-columns: none;
 }
 
 .ol-inspector-sticky .ol-inspector-tabs button {
-    font-size: 11px;
-    padding: 5px 4px;
+    flex: 1 1 auto;
+    min-width: max-content;
+    font-size: 10.5px;
+    padding: 6px 5px;
 }
 
 .ol-slot-banner,
@@ -1633,6 +1638,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-slot-banner span { color: var(--text-muted); font-size: 10px; line-height: 1.4; }
 .ol-slot-safety { flex-direction: row; align-items: flex-start; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
 .ol-slot-safety.is-warning { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.08); color: #fbbf24; }
+.ol-slot-border-apply { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
 .ol-slot-sources { display: flex; flex-direction: column; gap: 6px; }
 .ol-slot-source { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-inset); }
 .ol-slot-source-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; }

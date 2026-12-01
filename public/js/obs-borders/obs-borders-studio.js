@@ -3851,6 +3851,13 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
+        const params = new URLSearchParams(window.location.search);
+        const linkedSource = (params.get('source') || '').trim();
+        if (linkedSource) {
+            activeTab = 'sources';
+            const search = document.getElementById('ob-source-search');
+            if (search) search.value = linkedSource;
+        }
         populateStyleSelects();
         bindFormListeners();
         switchInspectorTab(activeInspectorTab);

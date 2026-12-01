@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
 export function createSourceSlotsStudio(hooks) {
-    let slot = null, discovered = [], dirty = false, busy = false;
+    let slot = null, discovered = [], dirty = false, busy = false, borderState = null;
     const listen = (element, event, handler) => element?.addEventListener(event, handler);
     const selected = () => hooks.getContext().item;
     const state = () => hooks.getState();
@@ -34,6 +34,7 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-editor').hidden = !slot;
         $('ol-slot-create').disabled = busy || !item || item.inputKind !== 'scene';
         if (!slot) return;
+        $('ol-slot-border-link').href = `/tools/obs-borders.html?source=${encodeURIComponent(slot.slotScene)}&scene=${encodeURIComponent(slot.sceneName)}`;
         $('ol-slot-border-status').classList.toggle('is-warning', !item.hasBorderFilter);
         $('ol-slot-border-status').querySelector('span:last-child').textContent = item.hasBorderFilter
             ? 'Border profile is attached to this stable slot source and will not change with the selected input.'
@@ -45,6 +46,20 @@ export function createSourceSlotsStudio(hooks) {
         $('ol-slot-width').value = String(slot.width);
         $('ol-slot-height').value = String(slot.height);
         $('ol-slot-save').disabled = busy || !dirty;
+        if (borderState) {
+            const profile = borderState.assignments?.[slot.slotScene]?.defaultProfileId || 'none';
+            $('ol-slot-border-profile').innerHTML = '<option value="none">No Border</option>' + (borderState.profiles || [])
+                .map(item => `<option value="${esc(item.id)}">${esc(item.name || item.id)}</option>`).join('');
+            $('ol-slot-border-profile').value = profile;
+        }
+        $('ol-slot-border-apply').disabled = busy || !borderState;
+    }
+
+    async function refreshBorders() {
+        const response = await fetch('/api/obs-borders', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not load Border Studio profiles');
+        borderState = await response.json();
+        render();
     }
 
     async function create() {
@@ -72,7 +87,55 @@ export function createSourceSlotsStudio(hooks) {
         finally { busy = false; render(); }
     }
 
+    async function refresh() {
+        const item = selected();
+        if (!slot || !item || busy) return;
+        busy = true; render();
+        try {
+            const [data] = await Promise.all([
+                hooks.api(`/api/obs-layout/source-slots/discover?scene=${encodeURIComponent(hooks.getContext().sceneName)}&sceneItemId=${item.sceneItemId}&slotScene=${encodeURIComponent(item.sourceName)}`),
+                refreshBorders()
+            ]);
+            discovered = data.sources || [];
+            const known = new Set(slot.sources.map(source => source.sourceName));
+            const added = discovered.filter(source => !known.has(source.sourceName));
+            if (added.length) {
+                slot.sources.push(...added.map(source => ({ sourceName: source.sourceName, fit: 'fill', zoom: 1, panX: 0, panY: 0 })));
+                dirty = true;
+                hooks.notice(`Found ${added.length} new input${added.length === 1 ? '' : 's'} in "${slot.slotScene}". Click Save Slot Settings to keep the updated list.`);
+            }
+        } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
+        finally { busy = false; render(); }
+    }
+
     listen($('ol-slot-create'), 'click', create);
+    listen($('ol-slot-refresh'), 'click', refresh);
+    listen($('ol-slot-border-apply'), 'click', async () => {
+        if (!slot || busy) return;
+        busy = true; render();
+        try {
+            const profileId = $('ol-slot-border-profile').value;
+            const assigned = await fetch('/api/obs-borders/assign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sourceName: slot.slotScene, sceneName: '', profileId })
+            });
+            const assignment = await assigned.json();
+            if (!assigned.ok) throw new Error(assignment.error || 'Could not assign slot border');
+            const applied = await fetch('/api/obs-borders/obs-apply', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ targets: [slot.slotScene], action: profileId === 'none' ? 'remove' : 'apply' })
+            });
+            const result = await applied.json();
+            if (!applied.ok) throw new Error(result.error || 'Could not apply slot border');
+            await refreshBorders();
+            hooks.notice(profileId === 'none'
+                ? `Removed the wrapper border from "${slot.slotScene}".`
+                : `Applied "${borderState.profiles.find(profile => profile.id === profileId)?.name || profileId}" to the stable "${slot.slotScene}" wrapper. Inner sources do not need separate borders.`);
+        } catch (error) { hooks.notice(`Source Slot border: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
     listen($('ol-slot-selected'), 'change', async event => {
         if (!slot || busy) return;
         busy = true; render();
@@ -116,5 +179,5 @@ export function createSourceSlotsStudio(hooks) {
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
     });
-    return { render };
+    return { render, refresh };
 }
