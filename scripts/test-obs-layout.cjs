@@ -1307,7 +1307,12 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
                 scenes.set(params.sceneName, list);
                 return { sceneItemId: item.sceneItemId };
             }
-            if (type === 'SetSceneItemTransform') return {};
+            if (type === 'SetSceneItemTransform') {
+                const list = scenes.get(params.sceneName) || [];
+                const target = list.find(i => i.sceneItemId === params.sceneItemId);
+                if (target) target.sceneItemTransform = { ...(target.sceneItemTransform || {}), ...(params.sceneItemTransform || {}) };
+                return {};
+            }
             if (type === 'SetSceneItemEnabled') {
                 const list = scenes.get(params.sceneName) || [];
                 const target = list.find(i => i.sceneItemId === params.sceneItemId);
@@ -1380,6 +1385,11 @@ test('source slot provisioning creates OBS nested scenes, places scene-local bor
         assert.equal(placed.placement.borderApplied, true);
         assert.equal(assignments.get('Frame: Main Cam (Gameplay)'), 'neon');
         assert.equal(assignments.has('Slot: Main Cam'), false, 'global slot itself remains borderless for Fullscreen');
+        const hostPlacement = scenes.get('Gameplay')?.find(item => item.sourceName === 'Frame: Main Cam (Gameplay)');
+        assert.ok(hostPlacement, 'placed frame should exist in Gameplay');
+        assert.equal(hostPlacement.sceneItemTransform.boundsType, 'OBS_BOUNDS_SCALE_INNER');
+        assert.equal(hostPlacement.sceneItemTransform.boundsWidth, 1920);
+        assert.equal(hostPlacement.sceneItemTransform.boundsHeight, 1080);
 
         // 4. Selecting Cam B on Slot 1 swaps Cam A onto Slot 2 and keeps both linked mics unmuted
         const swapped = await fetch(`${base}/api/obs-layout/source-slots/select`, {

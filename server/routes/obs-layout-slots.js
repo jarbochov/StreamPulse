@@ -258,6 +258,21 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 sceneItemEnabled: true
             });
             sceneItemId = added?.sceneItemId ?? null;
+            if (Number.isInteger(sceneItemId)) {
+                await obsService.callRequest('SetSceneItemTransform', {
+                    sceneName: hostScene,
+                    sceneItemId,
+                    sceneItemTransform: {
+                        positionX: 0,
+                        positionY: 0,
+                        alignment: 5,
+                        boundsType: 'OBS_BOUNDS_SCALE_INNER',
+                        boundsAlignment: 0,
+                        boundsWidth: Math.max(8, Math.round(Number(slot.width) || 1920)),
+                        boundsHeight: Math.max(8, Math.round(Number(slot.height) || 1080))
+                    }
+                }).catch(() => {});
+            }
         }
         return {
             hostScene,

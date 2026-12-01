@@ -3214,16 +3214,25 @@ end
 
 filter_def.get_width = function(data)
     if data == nil then return 0 end
+    if (data.total_w or 0) <= 0 then
+        update_render_layout(data)
+    end
     return data.total_w or 0
 end
 
 filter_def.get_height = function(data)
     if data == nil then return 0 end
+    if (data.total_h or 0) <= 0 then
+        update_render_layout(data)
+    end
     return data.total_h or 0
 end
 
 filter_def.video_tick = function(data, seconds)
     if data == nil then return end
+    if (data.total_w or 0) <= 0 or (data.total_h or 0) <= 0 then
+        update_render_layout(data)
+    end
     local t = (data.anim_time or 0.0) + (seconds or 0.0)
     if t > 86400.0 or t < 0.0 then
         t = t % 86400.0
