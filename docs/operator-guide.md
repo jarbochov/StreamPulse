@@ -23,7 +23,9 @@ StreamPulse **Operator Mode** is your unified live-show control console, built f
 
 Operator Mode brings two complementary views together:
 
-1. **Live Board**: A customizable multi-column pinboard (`1–4` columns). Pin only the widgets your show needs — like **Alert Queue**, **Live Timers**, **Broadcast Layout**, **Variable Set** switchers, or **Music Now Playing** — drag to reorder, and collapse panels or switch on **Focus** to keep only one panel expanded at a time.
+1. **Live Board**: A customizable multi-column pinboard (`1–4` columns). Pin only the widgets your show needs — like **Alert Queue**, **Live Timers**, **Broadcast Layout**, **Variable Set** switchers, **Music Now Playing**, or live OBS switcher cards — drag to reorder, and collapse panels or switch on **Focus** to keep only one panel expanded at a time:
+   - **OBS Source Slots Switcher** (`obs-source-slots`): Recall multi-slot **Routing Presets**, trigger one-click **Quick Swap** between two slots, switch active inputs with clickable switcher tiles, and enable opt-in cached live JPEG thumbnails.
+   - **OBS Source States** (`obs-source-states`): Trigger saved independent OBS scene-item states (including transform, crop, visibility, Aspect Ratio morphs, and Border/Standby updates) with live active-state indicators directly from the Live Board.
 2. **Domain Tabs** (toggleable per preset via **Tabs**): Dedicated tabs for live show control:
    - **Variables**: Inline table editing, Trackers, Single Variable cards, and Variable Groups.
    - **Displays**: Add just the saved Display Library items your preset needs (Bingo Stamp Cards, Counters & Pips, Meters & Gauges, News Tickers, Inventories, Tables, Badges), choose `1–4` grid columns, drag-and-drop to reorder cards, toggle between interactive Controls and live Mini-Monitor per card, and copy dedicated direct or OBS Dock links (`/operator.html?preset=<preset>#display=<id>` or `?profile=<preset>&dock=1&bare=1#display=<id>`).

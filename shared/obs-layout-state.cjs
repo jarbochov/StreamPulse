@@ -30,13 +30,29 @@ function statePatch(state) {
         CROP_KEYS.includes(key) ? state.applyMask.crop : state.applyMask.transform));
 }
 
-function matchesState(state, transform, visible) {
+function matchesState(state, transform, visible, extras = null) {
     if (state.applyMask.visible && state.visible !== visible) return false;
-    return Object.entries(statePatch(state)).every(([key, value]) => {
+    const txMatch = Object.entries(statePatch(state)).every(([key, value]) => {
         if (typeof value !== 'number') return (transform[key] ?? (key === 'cropToBounds' ? false : undefined)) === value;
         const actual = Number(transform[key] ?? (CROP_KEYS.includes(key) || key === 'rotation' ? 0 : NaN));
         return Number.isFinite(actual) && Math.abs(actual - value) <= (key.startsWith('scale') ? 0.0001 : 0.5);
     });
+    if (!txMatch) return false;
+    if (extras && state.applyMask?.aspect && state.aspect && extras.aspect) {
+        const want = state.aspect;
+        const live = extras.aspect;
+        if (String(want.ratio || 'native') !== String(live.ratio || 'native')) return false;
+        if (Math.abs((Number(want.zoom) || 1) - (Number(live.zoom) || 1)) > 0.01) return false;
+        if (Math.abs((Number(want.panX) || 0) - (Number(live.panX) || 0)) > 0.5) return false;
+        if (Math.abs((Number(want.panY) || 0) - (Number(live.panY) || 0)) > 0.5) return false;
+    }
+    if (extras && state.applyMask?.border && state.border && extras.border) {
+        const want = state.border;
+        const live = extras.border;
+        if (want.profileId && String(want.profileId) !== String(live.profileId || 'none')) return false;
+        if (typeof want.standby === 'boolean' && Boolean(live.standby) !== want.standby) return false;
+    }
+    return true;
 }
 
 module.exports = { TRANSFORM_KEYS, CROP_KEYS, targetKey, writableTransform, statePatch, matchesState };

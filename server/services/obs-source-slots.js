@@ -223,6 +223,40 @@ function computeAudioMutePlan(slots, { activeSlotIds = null } = {}) {
     return plan;
 }
 
+function normalizeSlotPreset(raw) {
+    if (!raw || typeof raw !== 'object') throw new Error('Missing slot routing preset');
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('A slot routing preset needs a name');
+    const id = raw.id || `slot-preset-${crypto.randomBytes(6).toString('hex')}`;
+    if (!/^[a-z0-9_-]{1,60}$/i.test(id)) throw new Error('Invalid slot preset ID');
+    const description = String(raw.description || '').trim().slice(0, 200);
+    const rawAssignments = Array.isArray(raw.assignments) ? raw.assignments : [];
+    const seen = new Set();
+    const assignments = [];
+    for (const entry of rawAssignments.slice(0, 100)) {
+        const slotId = String(entry?.slotId || '').trim().slice(0, 60);
+        if (!slotId || seen.has(slotId)) continue;
+        seen.add(slotId);
+        const sourceName = entry?.sourceName === '' ? '' : String(entry?.sourceName || '').trim().slice(0, 120);
+        assignments.push({ slotId, sourceName });
+    }
+    return { id, name, description, assignments };
+}
+
+function slotTransformDiffers(current, next) {
+    if (!current || typeof current !== 'object') return true;
+    const numKeys = ['positionX', 'positionY', 'boundsWidth', 'boundsHeight', 'cropLeft', 'cropRight', 'cropTop', 'cropBottom'];
+    for (const key of numKeys) {
+        const cur = Number(current[key]);
+        const nxt = Number(next[key]);
+        if (!Number.isFinite(cur) || Math.abs(cur - nxt) > 0.5) return true;
+    }
+    if (Number(current.alignment) !== Number(next.alignment)) return true;
+    if (Number(current.boundsAlignment) !== Number(next.boundsAlignment)) return true;
+    if (String(current.boundsType || '') !== String(next.boundsType || '')) return true;
+    return false;
+}
+
 module.exports = {
     FIT_MODES,
     CONFLICT_MODES,
@@ -233,7 +267,9 @@ module.exports = {
     normalizeSlotSource,
     normalizeSourcePool,
     normalizeSourceSlot,
+    normalizeSlotPreset,
     slotTransform,
+    slotTransformDiffers,
     resolveEffectiveConflictMode,
     resolveSlotSelectionPlan,
     computeAudioMutePlan

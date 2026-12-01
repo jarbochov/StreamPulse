@@ -1643,14 +1643,14 @@
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-states',
                     desc: 'Read or save independent scene-item source states across scenes; Studio filters both scopes to its selected scene, creates/names on the left, and saves subsequent edits on the right',
-                    body: '{ "name":"Corner", "sceneName":"Main", "containerName":"Main", "sceneItemId":11, "sourceName":"Webcam", "applyMask":{"transform":true,"crop":true,"visible":false}, "transform":{"positionX":1400,"positionY":740,"scaleX":0.25,"scaleY":0.25,"cropLeft":420,"cropRight":420,"cropTop":0,"cropBottom":0}, "visible":true, "durationMs":450, "transitionType":"move", "easing":"ease-in-out", "pathType":"direct", "pathCurve":0.28, "waypoints":[], "transitions":[] }',
-                    details: 'GET returns {states}; POST returns {ok:true,sourceState,state}. Optional id updates an existing definition. Identity is sceneName/containerName/sceneItemId, with sourceName checked to avoid accidental reassignment. containerName defaults to sceneName; groups use group-local coordinates. Masks leave unchecked groups untouched: transform controls position, signed scale, rotation, alignment, bounds type/alignment/size and cropToBounds; crop controls four native crop edges; visible controls enabled state. Read-only width/height/sourceWidth/sourceHeight are never replayed. Up to 500 states, names 80 characters, IDs 60 characters; duration 0–3000ms, transitionType move|fade|cut. Move uses easing ease-in-out|ease-out|ease-in|linear|overshoot, paths direct|arc-up|arc-down|s-curve|elbow-hv|elbow-vh|custom, pathCurve -1..1 and up to six {x,y} waypoints in OBS-anchor coordinates. Fade is item-local fade out → hidden pose swap → fade in (one-way when showing/hiding), requires the current Lua helper, and never uses a shared source opacity filter. Saving and local previews remain available without that helper. Disabled module: 403.'
+                    body: '{ "name":"Corner", "sceneName":"Main", "containerName":"Main", "sceneItemId":11, "sourceName":"Webcam", "applyMask":{"transform":true,"crop":true,"visible":false,"aspect":false,"border":false}, "transform":{"positionX":1400,"positionY":740,"scaleX":0.25,"scaleY":0.25,"cropLeft":420,"cropRight":420,"cropTop":0,"cropBottom":0}, "visible":true, "aspect":{"ratio":"1:1","zoom":1,"panX":0,"panY":0}, "border":{"profileId":"neon","standby":false,"mode":""}, "durationMs":450, "transitionType":"move", "easing":"ease-in-out", "pathType":"direct", "pathCurve":0.28, "waypoints":[], "transitions":[] }',
+                    details: 'GET returns {states}; POST returns {ok:true,sourceState,state}. Optional id updates an existing definition. Identity is sceneName/containerName/sceneItemId, with sourceName checked to avoid accidental reassignment. containerName defaults to sceneName; groups use group-local coordinates. Masks leave unchecked groups untouched: transform controls position, signed scale, rotation, alignment, bounds type/alignment/size and cropToBounds; crop controls four native crop edges; visible controls enabled state; optional aspect controls GPU/crop aspect framing (ratio, zoom, panX, panY) and smoothly morphs on apply; optional border updates the StreamPulse Border profile and video standby (profileId, standby, mode) in the same action. Read-only width/height/sourceWidth/sourceHeight are never replayed. Up to 500 states, names 80 characters, IDs 60 characters; duration 0–3000ms, transitionType move|fade|cut. Move uses easing ease-in-out|ease-out|ease-in|linear|overshoot, paths direct|arc-up|arc-down|s-curve|elbow-hv|elbow-vh|custom, pathCurve -1..1 and up to six {x,y} waypoints in OBS-anchor coordinates. Fade is item-local fade out → hidden pose swap → fade in (one-way when showing/hiding), requires the current Lua helper, and never uses a shared source opacity filter. Saving and local previews remain available without that helper. Disabled module: 403.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-pools',
-                    desc: 'List or save shared Source Pools (inputs, linked audio, Swap/Exclusive/Allow rules)',
-                    body: '{ "name":"Cameras", "conflictMode":"swap", "sources":[{"sourceName":"Facecam","fit":"fill","audioSources":["Facecam Mic"],"audioMode":"follow"},{"sourceName":"4K Camera","fit":"fill","audioSources":["4K Mic"],"audioMode":"follow"}] }',
-                    details: 'Pools define reusable interchangeable inputs shared by multiple global slots. Saving a pool updates linked slots and automatically adds new pool inputs into linked OBS slot scenes when syncObs is not false. Limits: 60 pools, 40 sources per pool.'
+                    desc: 'List or save shared Source Pools (inputs, multi-audio links, Swap/Exclusive/Allow rules)',
+                    body: '{ "name":"Cameras", "conflictMode":"swap", "sources":[{"sourceName":"Facecam","fit":"fill","audioSources":["Facecam Mic","Boom Mic"],"audioMode":"follow"},{"sourceName":"4K Camera","fit":"fill","audioSources":["4K Mic"],"audioMode":"follow"}] }',
+                    details: 'Pools define reusable interchangeable inputs shared by multiple global slots. Each input supports up to 16 linked audioSources (follow or always-on mode), and input order (arranged via drag-and-drop) defines Cycle Next/Prev order. Saving a pool updates linked slots and automatically adds new pool inputs into linked OBS slot scenes when syncObs is not false. Limits: 60 pools, 40 sources per pool.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-pools/:id',
@@ -1661,7 +1661,17 @@
                     method: 'GET / POST', path: '/api/obs-layout/source-slots',
                     desc: 'List or save global nested-scene Source Slots',
                     body: '{ "name":"Main Camera", "slotScene":"Slot: Main Camera", "poolId":"pool-cams", "conflictMode":"swap", "width":1920, "height":1080, "selectedSource":"Facecam", "sources":[{"sourceName":"Facecam","fit":"fill"},{"sourceName":"4K Camera","fit":"fill"}] }',
-                    details: 'Global Source Slots live as OBS nested scenes reusable across any number of host scenes. Fill uses OBS_BOUNDS_SCALE_OUTER, Fit uses OBS_BOUNDS_SCALE_INNER, and Stretch uses OBS_BOUNDS_STRETCH. Each source supports zoom, pan, native crop, and linked audioSources with follow or always-on mode. Limits: 100 slots, 40 allowed sources.'
+                    details: 'GET returns {sourceSlots,sourcePools,sourceSlotPresets}. Global Source Slots live as OBS nested scenes reusable across any number of host scenes. Fill uses OBS_BOUNDS_SCALE_OUTER, Fit uses OBS_BOUNDS_SCALE_INNER, and Stretch uses OBS_BOUNDS_STRETCH. Each source supports zoom, pan, native crop, and up to 16 linked audioSources with follow or always-on mode; drag-and-drop input order sets Cycle Next/Prev order. Limits: 100 slots, 40 allowed sources.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots/thumbnails',
+                    desc: 'Capture low-resolution cached OBS JPEG previews for up to 16 sources',
+                    params: [
+                        { name:'sources', desc:'Comma-separated OBS source names on GET, or JSON string array on POST (max 16)', values:'string | string[]', default:'required' },
+                        { name:'width', desc:'Target JPEG width in pixels (clamped to 96–480)', values:'96–480', default:'240' }
+                    ],
+                    body: '{ "sources":["Facecam","4K Camera"], "width":240 }',
+                    details: 'Captures low-resolution JPEG previews via OBS GetSourceScreenshot with a 1.5s server-side TTL cache for opt-in thumbnails in Studio and Operator Mode. Returns {ok:true,thumbnails:{[sourceName]:"data:image/jpeg;base64,..."},cachedAt}.'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/source-slots/obs-catalog',
@@ -1706,17 +1716,52 @@
                     details: 'Applies conflict resolution (swap, exclusive, or allow) across peer slots, updates OBS visibility and normalized framing, and syncs SetInputMute for all follow-mode linked audio sources. Accepts sourceName or source on GET. Pass "" to clear/hide a slot. Returns {ok:true,sourceSlot,updatedSlots,audioChanges,state}.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots/swap',
+                    desc: 'Swap active inputs directly between two Source Slots',
+                    companion: true,
+                    params: [
+                        { name:'slotA', desc:'First Source Slot ID (alias: a)', values:'string', default:'required' },
+                        { name:'slotB', desc:'Second Source Slot ID (alias: b)', values:'string', default:'required' },
+                        { name:'skipAudio', desc:'Skip linked audio mute reconciliation', values:'0 | 1', default:'0' }
+                    ],
+                    body: '{ "slotA":"slot-main", "slotB":"slot-pip", "skipAudio":false }',
+                    details: 'Swaps the active inputs of slotA and slotB in one operation and reconciles all linked follow-mode audio mutes once. Both target inputs must be allowed in their destination slots. Companion action: OBS Studio: Swap two Source Slots (obs_layout_source_slot_swap). Returns {ok:true,swapped:[slotA,slotB],updatedSlots,audioChanges,state}.'
+                },
+                {
                     method: 'GET / POST', path: '/api/obs-layout/source-slots/cycle',
                     desc: 'Cycle a global Source Slot to the next or previous allowed input',
                     companion: true,
                     params: [{ name:'id', desc:'Source Slot ID', values:'string', default:'required' }, { name:'dir', desc:'Cycle direction', values:'next | prev', default:'next' }, { name:'includeHidden', desc:'Include empty/hidden state in cycle', values:'0 | 1', default:'0' }],
                     body: '{ "id":"slot-camera", "dir":"next", "includeHidden":false }',
-                    details: 'Advances or reverses through the slot allowed sources while applying Swap/Exclusive conflict resolution and linked audio mute sync.'
+                    details: 'Advances or reverses through the slot allowed sources (following drag-and-drop input order) while applying Swap/Exclusive conflict resolution and linked audio mute sync.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-slots/:id',
-                    desc: 'Remove a Source Slot definition without deleting OBS sources',
-                    details: 'Returns {ok:true,state}. The nested scene, child inputs and border filters remain in OBS. Saved layout slotSelections referencing this ID fail clearly on apply.'
+                    desc: 'Remove a Source Slot definition (optionally deleting its helper OBS scenes)',
+                    params: [{ name:'deleteObsScenes', desc:'Also delete the helper Slot: scene and unused exclusive Frame: wrapper scenes in OBS', values:'0 | 1', default:'0' }],
+                    details: 'Returns {ok:true,state,obsDeletedScenes}. By default (deleteObsScenes=0), the nested scene, child inputs and border filters remain in OBS. Passing ?deleteObsScenes=1 (or JSON body {deleteObsScenes:true}) also removes the unused helper Slot: scene and exclusive Frame: wrapper scenes in OBS. Saved layout slotSelections referencing this ID fail clearly on apply.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slot-presets',
+                    desc: 'List or save multi-slot Routing Presets (matrix snapshots)',
+                    body: '{ "name":"Two-Cam Interview", "description":"Main on Wide, PiP on Guest", "assignments":[{"slotId":"slot-main","sourceName":"Wide Cam"},{"slotId":"slot-pip","sourceName":"Guest Cam"}] }',
+                    details: 'GET returns {sourceSlotPresets}. POST creates or updates a Routing Preset (provide optional id to update, assignments:[{slotId,sourceName}], or captureCurrent:true to snapshot all current slot selections; limit 60 presets). Returns {ok:true,preset,state}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slot-presets/apply',
+                    desc: 'Recall a saved multi-slot Routing Preset across all configured slots',
+                    companion: true,
+                    params: [
+                        { name:'id', desc:'Routing Preset ID', values:'string', default:'required' },
+                        { name:'skipAudio', desc:'Skip linked audio mute reconciliation', values:'0 | 1', default:'0' }
+                    ],
+                    body: '{ "id":"preset-interview", "skipAudio":false }',
+                    details: 'Applies all slot assignments from the saved Routing Preset in one call and reconciles linked follow-mode audio mutes once. Companion action: OBS Studio: Recall Source Slot routing preset (obs_layout_slot_preset_apply); Companion feedback: OBS Layout: Slot routing preset active (obs_slot_preset_active); variables: obs_slot_<slug>_active, obs_slot_<slug>_pool, obs_slot_<slug>_count, obs_slot_presets_count, obs_slot_preset_active. Returns {ok:true,preset,updatedSlots,skipped,audioChanges,state}.'
+                },
+                {
+                    method: 'DELETE', path: '/api/obs-layout/source-slot-presets/:id',
+                    desc: 'Delete a saved Source Slot Routing Preset',
+                    details: 'Removes the Routing Preset from data/obs-layout.json without altering live slots or OBS scenes. Returns {ok:true,state}.'
                 },
                 {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',

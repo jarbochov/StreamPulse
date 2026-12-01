@@ -15,6 +15,7 @@ const TR_LABEL = Object.fromEntries(TR_KINDS);
 const HAS_DIR = kind => kind === 'slide_transition' || kind === 'swipe_transition';
 const FIT_LABELS = { fill: 'Fill', fit: 'Fit', stretch: 'Stretch' };
 
+const THUMBS_STORAGE_KEY = 'sp_obs_layout_slot_thumbs';
 const ICONS = {
     check: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
     warn: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
@@ -23,7 +24,9 @@ const ICONS = {
     mic: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>',
     micOff: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2"/></svg>',
     frame: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>',
-    bare: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+    bare: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>',
+    grip: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>'
 };
 
 export function createSourceSlotsManager(hooks) {
@@ -34,10 +37,20 @@ export function createSourceSlotsManager(hooks) {
     let editingSlotId = null;
     let poolDraftSources = [];
     let slotDraftSources = [];
+    let draftDrag = null;
+    let tabActive = false;
+    let thumbsEnabled = false;
+    let thumbTimer = null;
+    let thumbInFlight = false;
+    const thumbnails = new Map();
+
+    try { thumbsEnabled = localStorage.getItem(THUMBS_STORAGE_KEY) === '1'; } catch { /* Optional storage. */ }
+    if ($('ol-mgr-thumbs-toggle')) $('ol-mgr-thumbs-toggle').checked = thumbsEnabled;
 
     const state = () => hooks.getState();
     const pools = () => state().sourcePools || [];
     const slots = () => state().sourceSlots || [];
+    const presets = () => state().sourceSlotPresets || [];
     const listen = (el, ev, fn) => el?.addEventListener(ev, fn);
 
     function isHelperScene(name) {
@@ -86,18 +99,180 @@ export function createSourceSlotsManager(hooks) {
             catalog = { ...catalog, connected: false, slotSync: {}, audioMutes: {} };
         }
         render();
+        scheduleThumbnails();
     }
 
-    function renderAudioBadge(src) {
-        const audioName = (src.audioSources || [])[0];
-        if (!audioName) return '';
-        const muted = catalog.audioMutes?.[audioName];
-        const isAlwaysOn = src.audioMode === 'always-on';
-        if (!catalog.connected || muted === undefined) {
-            return `<span class="ol-audio-badge" title="${esc(audioName)} (${isAlwaysOn ? 'Always on' : 'Follow slot'})">${ICONS.mic}<span>${esc(audioName)}</span></span>`;
+    function stopThumbnails() {
+        if (thumbTimer) { clearTimeout(thumbTimer); thumbTimer = null; }
+    }
+
+    function updateThumbImgsInDom() {
+        const list = $('ol-mgr-slot-list');
+        if (!list) return;
+        list.querySelectorAll('img[data-thumb-src]').forEach(img => {
+            const url = thumbnails.get(img.dataset.thumbSrc);
+            if (url) {
+                if (img.src !== url) img.src = url;
+                img.hidden = false;
+            }
+        });
+    }
+
+    async function pollThumbnailsNow() {
+        stopThumbnails();
+        if (!thumbsEnabled || !tabActive || document.hidden || !catalog.connected || thumbInFlight) return;
+        const sourceNames = [...new Set(slots().flatMap(sl => (sl.sources || []).map(s => s.sourceName)).filter(Boolean))].slice(0, 16);
+        if (!sourceNames.length) return;
+        thumbInFlight = true;
+        try {
+            const res = await hooks.api('/api/obs-layout/source-slots/thumbnails', {
+                method: 'POST',
+                body: JSON.stringify({ sources: sourceNames, width: 220 })
+            });
+            for (const [name, dataUrl] of Object.entries(res?.thumbnails || {})) {
+                if (dataUrl) thumbnails.set(name, dataUrl);
+            }
+            updateThumbImgsInDom();
+        } catch { /* Best-effort preview snapshots. */ }
+        finally {
+            thumbInFlight = false;
+            scheduleThumbnails();
         }
-        const live = !muted;
-        return `<span class="ol-audio-badge ${live ? 'is-live' : 'is-muted'}" title="${esc(audioName)}: ${live ? 'Live (Unmuted in OBS)' : 'Muted in OBS'}${isAlwaysOn ? ' · Always on' : ' · Follows slot'}">${live ? ICONS.mic : ICONS.micOff}<span>${esc(audioName)}</span></span>`;
+    }
+
+    function scheduleThumbnails(immediate = false) {
+        stopThumbnails();
+        if (!thumbsEnabled || !tabActive || document.hidden || !catalog.connected) return;
+        thumbTimer = setTimeout(() => void pollThumbnailsNow(), immediate ? 120 : 3000);
+    }
+
+    function setActive(active) {
+        tabActive = Boolean(active);
+        if (!tabActive) stopThumbnails();
+        else scheduleThumbnails(true);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopThumbnails();
+        else scheduleThumbnails(true);
+    });
+    window.addEventListener('pagehide', stopThumbnails);
+
+    function renderAudioBadge(src) {
+        const list = Array.isArray(src.audioSources) ? src.audioSources.filter(Boolean) : [];
+        if (!list.length) return '';
+        const isAlwaysOn = src.audioMode === 'always-on';
+        const first = list[0];
+        const extra = list.length > 1 ? ` +${list.length - 1}` : '';
+        const titleNames = list.join(', ');
+        const muted = catalog.audioMutes?.[first];
+        if (!catalog.connected || muted === undefined) {
+            return `<span class="ol-audio-badge" title="${esc(titleNames)} (${isAlwaysOn ? 'Always on' : 'Follow slot'})">${ICONS.mic}<span>${esc(first)}${extra}</span></span>`;
+        }
+        const anyLive = list.some(name => catalog.audioMutes?.[name] === false);
+        return `<span class="ol-audio-badge ${anyLive ? 'is-live' : 'is-muted'}" title="${esc(titleNames)}: ${anyLive ? 'Live (Unmuted in OBS)' : 'Muted in OBS'}${isAlwaysOn ? ' · Always on' : ' · Follows slot'}">${anyLive ? ICONS.mic : ICONS.micOff}<span>${esc(first)}${extra}</span></span>`;
+    }
+
+    function isPresetActive(preset) {
+        const assignments = preset?.assignments || [];
+        if (!assignments.length) return false;
+        const allSlots = slots();
+        return assignments.every(a => {
+            const sl = allSlots.find(s => s.id === a.slotId);
+            return sl && String(sl.selectedSource || '') === String(a.sourceName || '');
+        });
+    }
+
+    function renderRoutingStrip() {
+        const allPresets = presets();
+        const allSlots = slots();
+        if ($('ol-mgr-preset-count')) $('ol-mgr-preset-count').textContent = String(allPresets.length);
+        if ($('ol-mgr-preset-new')) $('ol-mgr-preset-new').disabled = busy || !allSlots.length;
+        const previewEl = $('ol-mgr-preset-preview');
+        if (previewEl) {
+            previewEl.innerHTML = allSlots.length
+                ? allSlots.map(s => {
+                    const isHidden = !s.selectedSource;
+                    return `<span class="ol-preset-route-pill${isHidden ? ' is-hidden-route' : ''}">
+                        <span class="ol-preset-route-slot">${esc(s.name)}</span>
+                        <span class="ol-preset-route-arrow" aria-hidden="true">&rarr;</span>
+                        <strong class="ol-preset-route-src">${esc(s.selectedSource || 'Hidden')}</strong>
+                    </span>`;
+                }).join('')
+                : '<span class="ol-state-help" style="margin:0;">Create at least one Global Slot first.</span>';
+        }
+        const list = $('ol-mgr-preset-list');
+        if (list) {
+            if (!allPresets.length) {
+                list.innerHTML = '<div class="ol-state-help">No routing presets saved yet. Set your slots how you want them, then click "Save Current Routing".</div>';
+            } else {
+                const slotById = new Map(allSlots.map(s => [s.id, s]));
+                list.innerHTML = allPresets.map(p => {
+                    const active = isPresetActive(p);
+                    const assignments = Array.isArray(p.assignments) ? p.assignments : [];
+                    const slotCount = assignments.length;
+                    let hasDrift = false;
+                    const routePills = assignments.map(a => {
+                        const sl = slotById.get(a.slotId);
+                        const missingSlot = !sl;
+                        const isHidden = !a.sourceName;
+                        const missingSource = Boolean(sl && !isHidden && !(sl.sources || []).some(src => src.sourceName === a.sourceName));
+                        if (missingSlot || missingSource) hasDrift = true;
+                        const warnTitle = missingSlot
+                            ? `Slot "${a.slotId}" was removed`
+                            : missingSource
+                                ? `"${a.sourceName}" is no longer in "${sl.name}"`
+                                : `${sl.name} → ${a.sourceName || 'Hidden'}`;
+                        return `<span class="ol-preset-route-pill${isHidden ? ' is-hidden-route' : ''}${(missingSlot || missingSource) ? ' is-missing' : ''}" title="${esc(warnTitle)}">
+                            ${(missingSlot || missingSource) ? ICONS.warn : ''}
+                            <span class="ol-preset-route-slot">${esc(sl?.name || a.slotId)}</span>
+                            <span class="ol-preset-route-arrow" aria-hidden="true">&rarr;</span>
+                            <strong class="ol-preset-route-src">${esc(a.sourceName || 'Hidden')}</strong>
+                        </span>`;
+                    }).join('');
+                    return `<div class="ol-mgr-card${active ? ' is-active-preset' : ''}${hasDrift ? ' is-drift' : ''}" data-preset-id="${esc(p.id)}">
+                        <div class="ol-mgr-card-head">
+                            <div class="ol-mgr-card-title">
+                                <strong>${esc(p.name)}</strong>
+                                ${p.description ? `<span>${esc(p.description)}</span>` : `<span>${slotCount} slot${slotCount === 1 ? '' : 's'} captured</span>`}
+                            </div>
+                            <div class="ol-toolbar-group">
+                                ${active ? `<span class="ol-sync-pill is-ok">${ICONS.check}Active</span>` : ''}
+                                ${hasDrift ? `<span class="ol-sync-pill is-warn" title="One or more slots or inputs changed since saving — click Update">${ICONS.warn}Needs Update</span>` : ''}
+                                <span class="ol-pill">${slotCount} slot${slotCount === 1 ? '' : 's'}</span>
+                            </div>
+                        </div>
+                        <div class="ol-preset-routes">${routePills || '<span class="ol-state-help" style="margin:0;">Empty preset (click Update to capture current slots)</span>'}</div>
+                        <div class="ol-toolbar-group">
+                            <button type="button" class="btn ${active ? 'btn-secondary' : 'btn-primary'} btn-sm" data-preset-apply="${esc(p.id)}"${busy ? ' disabled' : ''}>${active ? 'Re-apply' : 'Recall'}</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-preset-update="${esc(p.id)}"${busy || !allSlots.length ? ' disabled' : ''} title="Overwrite this preset with your current live slot routing">Update from Live</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-preset-delete="${esc(p.id)}"${busy ? ' disabled' : ''}>Delete</button>
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+        }
+        const swapBox = $('ol-mgr-swap-box');
+        if (swapBox) {
+            swapBox.hidden = allSlots.length < 2;
+            if (allSlots.length >= 2) {
+                const selA = $('ol-mgr-swap-a');
+                const selB = $('ol-mgr-swap-b');
+                const opts = allSlots.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.selectedSource || 'Hidden')})</option>`).join('');
+                if (selA) {
+                    const prevA = selA.value;
+                    selA.innerHTML = opts;
+                    selA.value = allSlots.some(s => s.id === prevA) ? prevA : allSlots[0].id;
+                }
+                if (selB) {
+                    const prevB = selB.value;
+                    selB.innerHTML = opts;
+                    const fallbackB = allSlots.find(s => s.id !== selA?.value)?.id || allSlots[1].id;
+                    selB.value = allSlots.some(s => s.id === prevB) && prevB !== selA?.value ? prevB : fallbackB;
+                }
+                if ($('ol-mgr-swap-btn')) $('ol-mgr-swap-btn').disabled = busy || !selA?.value || !selB?.value || selA.value === selB.value;
+            }
+        }
     }
 
     function renderSyncBar() {
@@ -147,7 +322,7 @@ export function createSourceSlotsManager(hooks) {
         }
     }
 
-    function renderSourceDraftRows(containerId, list, { withAudio = true } = {}) {
+    function renderSourceDraftRows(containerId, list, { withAudio = true, withFraming = false } = {}) {
         const el = $(containerId);
         if (!el) return;
         if (!list.length) {
@@ -155,9 +330,13 @@ export function createSourceSlotsManager(hooks) {
             return;
         }
         const audioOpts = audioInputChoices();
-        el.innerHTML = list.map((src, idx) => `
-            <div class="ol-mgr-source-row" data-draft-idx="${idx}">
+        el.innerHTML = list.map((src, idx) => {
+            const linkedAudio = Array.isArray(src.audioSources) ? src.audioSources.filter(Boolean) : [];
+            const availableAudio = audioOpts.filter(name => !linkedAudio.includes(name));
+            return `
+            <div class="ol-mgr-source-row" data-draft-idx="${idx}" draggable="false">
                 <div class="ol-mgr-source-top">
+                    <button type="button" class="ol-state-grip" draggable="true" data-draft-grip="${idx}" title="Drag to reorder (sets Cycle Next/Prev order)" aria-label="Drag to reorder ${esc(src.sourceName)}">${ICONS.grip}</button>
                     <span class="ol-slot-source-name" title="${esc(src.sourceName)}">${esc(src.sourceName)}</span>
                     <div class="ol-toolbar-group">
                         <select class="input" data-draft-fit aria-label="Fit mode for ${esc(src.sourceName)}" style="width:92px;padding:3px 5px;font-size:11px;">
@@ -169,19 +348,31 @@ export function createSourceSlotsManager(hooks) {
                     </div>
                 </div>
                 ${withAudio ? `
-                <div class="ol-mgr-audio-row">
-                    <select class="input" data-draft-audio aria-label="Linked audio for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;">
-                        <option value="">No linked audio (keep mic independent)</option>
-                        ${audioOpts.map(name => `<option value="${esc(name)}"${(src.audioSources || [])[0] === name ? ' selected' : ''}>Audio: ${esc(name)}</option>`).join('')}
-                        ${(src.audioSources || [])[0] && !audioOpts.includes(src.audioSources[0]) ? `<option value="${esc(src.audioSources[0])}" selected>Audio: ${esc(src.audioSources[0])}</option>` : ''}
-                    </select>
-                    <select class="input" data-draft-audio-mode aria-label="Audio behavior for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;"${(src.audioSources || []).length ? '' : ' hidden'}>
-                        <option value="follow"${src.audioMode !== 'always-on' ? ' selected' : ''}>Follow slot</option>
-                        <option value="always-on"${src.audioMode === 'always-on' ? ' selected' : ''}>Always on</option>
-                    </select>
+                <div class="ol-mgr-audio-wrap">
+                    ${linkedAudio.length ? `<div class="ol-audio-chips">
+                        ${linkedAudio.map((name, aIdx) => `<span class="ol-audio-chip">${ICONS.mic}<span>${esc(name)}</span><button type="button" data-draft-audio-remove="${aIdx}" aria-label="Unlink ${esc(name)}">${ICONS.close}</button></span>`).join('')}
+                    </div>` : ''}
+                    <div class="ol-mgr-audio-row">
+                        <select class="input" data-draft-audio-add aria-label="Link audio track for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;">
+                            <option value="">${linkedAudio.length ? '+ Link another audio track…' : '+ Link audio track (optional)…'}</option>
+                            ${availableAudio.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}
+                        </select>
+                        <select class="input" data-draft-audio-mode aria-label="Audio behavior for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;"${linkedAudio.length ? '' : ' hidden'}>
+                            <option value="follow"${src.audioMode !== 'always-on' ? ' selected' : ''}>Follow slot</option>
+                            <option value="always-on"${src.audioMode === 'always-on' ? ' selected' : ''}>Always on</option>
+                        </select>
+                    </div>
                 </div>` : ''}
-            </div>
-        `).join('');
+                ${withFraming ? `
+                <details class="ol-mgr-framing-details">
+                    <summary>Framing (Zoom ${Number(src.zoom || 1).toFixed(2)}x${(src.panX || src.panY) ? ` · Pan ${src.panX || 0}%,${src.panY || 0}%` : ''})</summary>
+                    <div class="ol-grid2" style="margin-top:6px;">
+                        ${[['zoom', 'Zoom', 0.1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
+                            .map(([key, label, min, max, step]) => `<label class="ol-field">${label}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-draft-framing="${key}" value="${Number(src[key] ?? (key === 'zoom' ? 1 : 0))}"></label>`).join('')}
+                    </div>
+                </details>` : ''}
+            </div>`;
+        }).join('');
     }
 
     function renderPoolEditor() {
@@ -214,7 +405,7 @@ export function createSourceSlotsManager(hooks) {
                 ? choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')
                 : '<option value="">Connect OBS to list inputs</option>';
         }
-        renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true });
+        renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
 
         const placeSel = $('ol-mgr-slot-place-scene');
         const placeField = placeSel?.closest('.ol-grid2');
@@ -322,6 +513,8 @@ export function createSourceSlotsManager(hooks) {
                     syncPill = `<span class="ol-sync-pill is-err" title="${esc(sync.detail)}">${ICONS.warn}Not in OBS</span>`;
                 } else if (sync.status === 'missing_inputs') {
                     syncPill = `<span class="ol-sync-pill is-warn" title="${esc(sync.detail)}">${ICONS.warn}Missing Inputs</span>`;
+                } else if (sync.status === 'extra_inputs') {
+                    syncPill = `<span class="ol-sync-pill is-warn" title="${esc(sync.detail)}">${ICONS.warn}Extra in OBS</span>`;
                 } else {
                     syncPill = `<span class="ol-sync-pill is-warn" title="${esc(sync.detail)}">${ICONS.warn}OBS Drift</span>`;
                 }
@@ -352,7 +545,9 @@ export function createSourceSlotsManager(hooks) {
                     ${slot.sources.map(src => {
                         const active = slot.selectedSource === src.sourceName;
                         const missing = missingSet.has(src.sourceName);
-                        return `<button type="button" class="ol-slot-tile${active ? ' is-active' : ''}${missing ? ' is-missing' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="${esc(src.sourceName)}"${busy ? ' disabled' : ''} aria-pressed="${active ? 'true' : 'false'}" title="${esc(src.sourceName)}${missing ? ' — Missing in OBS (click Sync OBS Inputs)' : ''}">
+                        const thumbUrl = thumbsEnabled ? (thumbnails.get(src.sourceName) || '') : '';
+                        return `<button type="button" class="ol-slot-tile${active ? ' is-active' : ''}${missing ? ' is-missing' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="${esc(src.sourceName)}"${busy ? ' disabled' : ''} aria-pressed="${active ? 'true' : 'false'}" title="${esc(src.sourceName)}${missing ? ' — Missing in OBS (click Sync to OBS)' : ''}">
+                            ${thumbsEnabled ? `<div class="ol-slot-tile-preview"><img class="ol-slot-tile-thumb" data-thumb-src="${esc(src.sourceName)}"${thumbUrl ? ` src="${esc(thumbUrl)}"` : ' hidden'} alt=""></div>` : ''}
                             <div class="ol-slot-tile-top">
                                 <span class="ol-slot-tile-icon">${active ? ICONS.check : ICONS.video}</span>
                                 <span class="ol-mini-tag">${esc(FIT_LABELS[src.fit] || 'Fill')}</span>
@@ -383,11 +578,11 @@ export function createSourceSlotsManager(hooks) {
                             const profLabel = pl.borderProfileId && pl.borderProfileId !== 'none'
                                 ? ` · ${profileNameById.get(pl.borderProfileId) || pl.borderProfileId}`
                                 : '';
-                            return `<span class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" title="${esc(pl.sourceName)} inside ${esc(pl.sceneName)}">
+                            return `<button type="button" class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" data-mgr-inspect-scene="${esc(pl.sceneName)}" data-mgr-inspect-source="${esc(pl.sourceName)}" title="Inspect ${esc(pl.sourceName)} on Stage in ${esc(pl.sceneName)}">
                                 ${pl.mode === 'bordered' ? ICONS.frame : ICONS.bare}
                                 <span>${esc(pl.sceneName)}</span>
                                 <span style="opacity:0.75;font-weight:500;">${pl.mode === 'bordered' ? `Border${esc(profLabel)}` : 'Bare'}</span>
-                            </span>`;
+                            </button>`;
                         }).join('')}
                     </div>` : '<div class="ol-state-help" style="margin:0;">Not placed in any OBS scene yet. Use Place in Scene below.</div>'}
                 </div>` : ''}
@@ -444,10 +639,228 @@ export function createSourceSlotsManager(hooks) {
 
     function render() {
         renderSyncBar();
+        renderRoutingStrip();
         renderPoolEditor();
         renderSlotWizard();
         renderPoolsList();
         renderSlotsList();
+    }
+
+    // --- THUMBNAILS, ROUTING PRESETS & QUICK SWAP EVENTS ---
+    listen($('ol-mgr-thumbs-toggle'), 'change', e => {
+        thumbsEnabled = Boolean(e.target.checked);
+        try { localStorage.setItem(THUMBS_STORAGE_KEY, thumbsEnabled ? '1' : '0'); } catch { /* Optional storage. */ }
+        renderSlotsList();
+        if (thumbsEnabled) scheduleThumbnails(true);
+        else stopThumbnails();
+    });
+    listen($('ol-mgr-preset-new'), 'click', () => {
+        if ($('ol-mgr-preset-name')) $('ol-mgr-preset-name').value = '';
+        if ($('ol-mgr-preset-desc')) $('ol-mgr-preset-desc').value = '';
+        if ($('ol-mgr-preset-form')) $('ol-mgr-preset-form').hidden = false;
+        renderRoutingStrip();
+        $('ol-mgr-preset-name')?.focus();
+    });
+    listen($('ol-mgr-preset-cancel'), 'click', () => {
+        if ($('ol-mgr-preset-form')) $('ol-mgr-preset-form').hidden = true;
+    });
+    listen($('ol-mgr-preset-save'), 'click', async () => {
+        if (busy) return;
+        const name = $('ol-mgr-preset-name')?.value.trim();
+        const description = $('ol-mgr-preset-desc')?.value.trim() || '';
+        if (!name) { hooks.notice('Give this Slot Routing Preset a name.'); return; }
+        busy = true; render();
+        try {
+            const res = await hooks.api('/api/obs-layout/source-slot-presets', {
+                method: 'POST',
+                body: JSON.stringify({ name, description, captureCurrent: true })
+            });
+            hooks.setState(res.state);
+            if ($('ol-mgr-preset-form')) $('ol-mgr-preset-form').hidden = true;
+            hooks.notice(`Saved Slot Routing Preset "${res.preset.name}".`);
+        } catch (err) {
+            hooks.notice(`Routing Preset: ${err.message}`);
+        } finally {
+            busy = false; render();
+        }
+    });
+    listen($('ol-mgr-preset-list'), 'click', async e => {
+        const applyBtn = e.target.closest('[data-preset-apply]');
+        if (applyBtn && !busy) {
+            const id = applyBtn.dataset.presetApply;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-slot-presets/apply', {
+                    method: 'POST',
+                    body: JSON.stringify({ id })
+                });
+                hooks.setState(res.state);
+                await refreshCatalog();
+                const skippedNote = res.skipped?.length ? ` (${res.skipped.length} skipped)` : '';
+                hooks.notice(`Recalled routing preset "${res.preset.name}" across ${res.updatedSlots?.length || 0} slot(s)${skippedNote}.`);
+            } catch (err) {
+                hooks.notice(`Routing Preset: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
+        const updateBtn = e.target.closest('[data-preset-update]');
+        if (updateBtn && !busy) {
+            const preset = presets().find(p => p.id === updateBtn.dataset.presetUpdate);
+            if (!preset) return;
+            busy = true; render();
+            try {
+                const assignments = slots().map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '' }));
+                const res = await hooks.api('/api/obs-layout/source-slot-presets', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        id: preset.id,
+                        name: preset.name,
+                        description: preset.description || '',
+                        assignments
+                    })
+                });
+                hooks.setState(res.state);
+                hooks.notice(`Updated routing preset "${res.preset.name}" from current live slots.`);
+            } catch (err) {
+                hooks.notice(`Routing Preset: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
+        const delBtn = e.target.closest('[data-preset-delete]');
+        if (delBtn && !busy) {
+            const preset = presets().find(p => p.id === delBtn.dataset.presetDelete);
+            if (!preset) return;
+            hooks.confirm({
+                title: `Delete Routing Preset "${preset.name}"?`,
+                desc: 'Companion triggers referencing this preset ID will stop working. Your Source Slots are unaffected.',
+                okLabel: 'Delete Preset',
+                danger: true,
+                onConfirm: async () => {
+                    busy = true; render();
+                    try {
+                        const res = await hooks.api(`/api/obs-layout/source-slot-presets/${encodeURIComponent(preset.id)}`, { method: 'DELETE' });
+                        hooks.setState(res.state);
+                        hooks.notice(`Deleted routing preset "${preset.name}".`);
+                    } catch (err) {
+                        hooks.notice(`Routing Preset: ${err.message}`);
+                    } finally {
+                        busy = false; render();
+                    }
+                }
+            });
+        }
+    });
+    listen($('ol-mgr-swap-a'), 'change', () => {
+        const a = $('ol-mgr-swap-a')?.value;
+        const b = $('ol-mgr-swap-b')?.value;
+        if ($('ol-mgr-swap-btn')) $('ol-mgr-swap-btn').disabled = busy || !a || !b || a === b;
+    });
+    listen($('ol-mgr-swap-b'), 'change', () => {
+        const a = $('ol-mgr-swap-a')?.value;
+        const b = $('ol-mgr-swap-b')?.value;
+        if ($('ol-mgr-swap-btn')) $('ol-mgr-swap-btn').disabled = busy || !a || !b || a === b;
+    });
+    listen($('ol-mgr-swap-btn'), 'click', async () => {
+        if (busy) return;
+        const slotA = $('ol-mgr-swap-a')?.value;
+        const slotB = $('ol-mgr-swap-b')?.value;
+        if (!slotA || !slotB || slotA === slotB) return;
+        busy = true; render();
+        try {
+            const res = await hooks.api('/api/obs-layout/source-slots/swap', {
+                method: 'POST',
+                body: JSON.stringify({ slotA, slotB })
+            });
+            hooks.setState(res.state);
+            await refreshCatalog();
+            const aName = slots().find(s => s.id === slotA)?.name || slotA;
+            const bName = slots().find(s => s.id === slotB)?.name || slotB;
+            hooks.notice(`Swapped active inputs between "${aName}" and "${bName}".`);
+        } catch (err) {
+            hooks.notice(`Swap Slots: ${err.message}`);
+        } finally {
+            busy = false; render();
+        }
+    });
+
+    // Shared drag-and-drop, multi-audio, and framing bindings for draft source lists
+    function bindDraftSourceList(containerId, getList, onRender) {
+        const container = $(containerId);
+        listen(container, 'click', e => {
+            const rm = e.target.closest('[data-draft-remove]');
+            if (rm) {
+                getList().splice(Number(rm.dataset.draftRemove), 1);
+                onRender();
+                return;
+            }
+            const audioRm = e.target.closest('[data-draft-audio-remove]');
+            if (audioRm) {
+                const row = audioRm.closest('[data-draft-idx]');
+                const src = row && getList()[Number(row.dataset.draftIdx)];
+                if (src && Array.isArray(src.audioSources)) {
+                    src.audioSources.splice(Number(audioRm.dataset.draftAudioRemove), 1);
+                    onRender();
+                }
+            }
+        });
+        listen(container, 'change', e => {
+            const row = e.target.closest('[data-draft-idx]');
+            if (!row) return;
+            const src = getList()[Number(row.dataset.draftIdx)];
+            if (!src) return;
+            if (e.target.dataset.draftFit !== undefined) src.fit = e.target.value;
+            if (e.target.dataset.draftAudioAdd !== undefined) {
+                const added = e.target.value;
+                if (added) {
+                    src.audioSources = Array.isArray(src.audioSources) ? src.audioSources : [];
+                    if (!src.audioSources.includes(added) && src.audioSources.length < 16) {
+                        src.audioSources.push(added);
+                    }
+                    onRender();
+                }
+            }
+            if (e.target.dataset.draftAudioMode !== undefined) src.audioMode = e.target.value;
+            if (e.target.dataset.draftFraming !== undefined && Number.isFinite(e.target.valueAsNumber)) {
+                src[e.target.dataset.draftFraming] = e.target.valueAsNumber;
+            }
+        });
+        listen(container, 'dragstart', e => {
+            const grip = e.target.closest('[data-draft-grip]');
+            if (!grip) { e.preventDefault(); return; }
+            draftDrag = { containerId, fromIdx: Number(grip.dataset.draftGrip) };
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(draftDrag.fromIdx));
+            grip.closest('.ol-mgr-source-row')?.classList.add('is-dragging');
+        });
+        listen(container, 'dragover', e => {
+            if (!draftDrag || draftDrag.containerId !== containerId) return;
+            const row = e.target.closest('[data-draft-idx]');
+            if (!row) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+        });
+        listen(container, 'drop', e => {
+            if (!draftDrag || draftDrag.containerId !== containerId) return;
+            const row = e.target.closest('[data-draft-idx]');
+            if (!row) return;
+            e.preventDefault();
+            const toIdx = Number(row.dataset.draftIdx);
+            const fromIdx = draftDrag.fromIdx;
+            draftDrag = null;
+            if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+            const list = getList();
+            const [moved] = list.splice(fromIdx, 1);
+            if (moved) list.splice(toIdx, 0, moved);
+            onRender();
+        });
+        listen(container, 'dragend', () => {
+            draftDrag = null;
+            container?.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
+        });
     }
 
     // --- POOL EDITOR EVENTS ---
@@ -490,28 +903,10 @@ export function createSourceSlotsManager(hooks) {
     listen($('ol-mgr-pool-add-btn'), 'click', () => {
         const name = $('ol-mgr-pool-add-select')?.value;
         if (!name || poolDraftSources.some(s => s.sourceName === name)) return;
-        poolDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, audioSources: [], audioMode: 'follow' });
+        poolDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, audioSources: [], audioMode: 'follow' });
         renderPoolEditor();
     });
-    listen($('ol-mgr-pool-sources'), 'click', e => {
-        const rm = e.target.closest('[data-draft-remove]');
-        if (!rm) return;
-        poolDraftSources.splice(Number(rm.dataset.draftRemove), 1);
-        renderPoolEditor();
-    });
-    listen($('ol-mgr-pool-sources'), 'change', e => {
-        const row = e.target.closest('[data-draft-idx]');
-        if (!row) return;
-        const src = poolDraftSources[Number(row.dataset.draftIdx)];
-        if (!src) return;
-        if (e.target.dataset.draftFit !== undefined) src.fit = e.target.value;
-        if (e.target.dataset.draftAudio !== undefined) {
-            src.audioSources = e.target.value ? [e.target.value] : [];
-            const modeSel = row.querySelector('[data-draft-audio-mode]');
-            if (modeSel) modeSel.hidden = !e.target.value;
-        }
-        if (e.target.dataset.draftAudioMode !== undefined) src.audioMode = e.target.value;
-    });
+    bindDraftSourceList('ol-mgr-pool-sources', () => poolDraftSources, renderPoolEditor);
     listen($('ol-mgr-pool-save'), 'click', async () => {
         if (busy) return;
         const name = $('ol-mgr-pool-name')?.value.trim();
@@ -557,17 +952,25 @@ export function createSourceSlotsManager(hooks) {
         const delBtn = e.target.closest('[data-pool-delete]');
         if (delBtn && !busy) {
             const pool = pools().find(p => p.id === delBtn.dataset.poolDelete);
-            if (!pool || !window.confirm(`Delete Source Pool "${pool.name}"? Linked slots will remain as standalone slots.`)) return;
-            busy = true; render();
-            try {
-                const res = await hooks.api(`/api/obs-layout/source-pools/${encodeURIComponent(pool.id)}`, { method: 'DELETE' });
-                hooks.setState(res.state);
-                hooks.notice(`Deleted Source Pool "${pool.name}".`);
-            } catch (err) {
-                hooks.notice(`Source Pool: ${err.message}`);
-            } finally {
-                busy = false; render();
-            }
+            if (!pool) return;
+            hooks.confirm({
+                title: `Delete Source Pool "${pool.name}"?`,
+                desc: 'Linked slots will remain intact as standalone slots with their current inputs.',
+                okLabel: 'Delete Pool',
+                danger: true,
+                onConfirm: async () => {
+                    busy = true; render();
+                    try {
+                        const res = await hooks.api(`/api/obs-layout/source-pools/${encodeURIComponent(pool.id)}`, { method: 'DELETE' });
+                        hooks.setState(res.state);
+                        hooks.notice(`Deleted Source Pool "${pool.name}".`);
+                    } catch (err) {
+                        hooks.notice(`Source Pool: ${err.message}`);
+                    } finally {
+                        busy = false; render();
+                    }
+                }
+            });
         }
     });
 
@@ -610,28 +1013,10 @@ export function createSourceSlotsManager(hooks) {
     listen($('ol-mgr-slot-add-btn'), 'click', () => {
         const name = $('ol-mgr-slot-add-select')?.value;
         if (!name || slotDraftSources.some(s => s.sourceName === name)) return;
-        slotDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, audioSources: [], audioMode: 'follow' });
+        slotDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, audioSources: [], audioMode: 'follow' });
         renderSlotWizard();
     });
-    listen($('ol-mgr-slot-draft-sources'), 'click', e => {
-        const rm = e.target.closest('[data-draft-remove]');
-        if (!rm) return;
-        slotDraftSources.splice(Number(rm.dataset.draftRemove), 1);
-        renderSlotWizard();
-    });
-    listen($('ol-mgr-slot-draft-sources'), 'change', e => {
-        const row = e.target.closest('[data-draft-idx]');
-        if (!row) return;
-        const src = slotDraftSources[Number(row.dataset.draftIdx)];
-        if (!src) return;
-        if (e.target.dataset.draftFit !== undefined) src.fit = e.target.value;
-        if (e.target.dataset.draftAudio !== undefined) {
-            src.audioSources = e.target.value ? [e.target.value] : [];
-            const modeSel = row.querySelector('[data-draft-audio-mode]');
-            if (modeSel) modeSel.hidden = !e.target.value;
-        }
-        if (e.target.dataset.draftAudioMode !== undefined) src.audioMode = e.target.value;
-    });
+    bindDraftSourceList('ol-mgr-slot-draft-sources', () => slotDraftSources, renderSlotWizard);
     listen($('ol-mgr-slot-create-submit'), 'click', async () => {
         if (busy) return;
         const name = $('ol-mgr-slot-name')?.value.trim();
@@ -701,7 +1086,7 @@ export function createSourceSlotsManager(hooks) {
     });
 
     // --- GLOBAL SLOT LIST ACTIONS ---
-    listen($('ol-mgr-slot-list'), 'change', async e => {
+    listen($('ol-mgr-slot-list'), 'change', e => {
         const card = e.target.closest('[data-mgr-slot-id]');
         if (card && e.target.matches('[data-mgr-tr-show-kind]')) {
             const wrap = card.querySelector('[data-mgr-tr-show-dir-wrap]');
@@ -711,30 +1096,19 @@ export function createSourceSlotsManager(hooks) {
         if (card && e.target.matches('[data-mgr-tr-hide-kind]')) {
             const wrap = card.querySelector('[data-mgr-tr-hide-dir-wrap]');
             if (wrap) wrap.hidden = !HAS_DIR(e.target.value);
-            return;
-        }
-        const sel = e.target.closest('[data-mgr-slot-select]');
-        if (!sel || busy) return;
-        const slotId = sel.dataset.mgrSlotSelect;
-        const sourceName = sel.value;
-        busy = true; render();
-        try {
-            const res = await hooks.api('/api/obs-layout/source-slots/select', {
-                method: 'POST',
-                body: JSON.stringify({ id: slotId, sourceName })
-            });
-            hooks.setState(res.state);
-            const swapped = (res.updatedSlots || []).length > 1 ? ` (swapped/updated ${res.updatedSlots.length} slots)` : '';
-            const audioNote = (res.audioChanges || []).filter(c => c.ok).length ? ` · synced ${res.audioChanges.filter(c => c.ok).length} audio input(s)` : '';
-            hooks.notice(`Switched "${res.sourceSlot.name}" to ${res.sourceSlot.selectedSource || 'Hidden'}${swapped}${audioNote}.`);
-        } catch (err) {
-            hooks.notice(`Source Slot: ${err.message}`);
-        } finally {
-            busy = false; render();
         }
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const inspectChip = e.target.closest('[data-mgr-inspect-scene]');
+        if (inspectChip && !busy) {
+            const sceneName = inspectChip.dataset.mgrInspectScene;
+            const sourceName = inspectChip.dataset.mgrInspectSource;
+            if (sceneName && typeof hooks.inspectSlotOnStage === 'function') {
+                await hooks.inspectSlotOnStage(sceneName, sourceName);
+            }
+            return;
+        }
         const tileBtn = e.target.closest('[data-mgr-slot-tile]');
         if (tileBtn && !busy) {
             const slotId = tileBtn.dataset.mgrSlotTile;
@@ -849,8 +1223,12 @@ export function createSourceSlotsManager(hooks) {
                 });
                 await refreshCatalog();
                 const addedCount = res.obsProvision?.added?.length || 0;
-                hooks.notice(addedCount
-                    ? `Synced "${res.slot.name}": added ${addedCount} missing input${addedCount === 1 ? '' : 's'} to OBS scene "${res.slot.slotScene}".`
+                const removedCount = res.obsProvision?.removed?.length || 0;
+                const parts = [];
+                if (addedCount) parts.push(`added ${addedCount} input${addedCount === 1 ? '' : 's'}`);
+                if (removedCount) parts.push(`removed ${removedCount} orphaned item${removedCount === 1 ? '' : 's'}`);
+                hooks.notice(parts.length
+                    ? `Synced "${res.slot.name}": ${parts.join(', ')} in OBS scene "${res.slot.slotScene}".`
                     : `Synced "${res.slot.name}" with OBS scene "${res.slot.slotScene}".`);
             } catch (err) {
                 hooks.notice(`Sync Slot: ${err.message}`);
@@ -862,19 +1240,33 @@ export function createSourceSlotsManager(hooks) {
         const delBtn = e.target.closest('[data-mgr-delete-btn]');
         if (delBtn && !busy) {
             const slot = slots().find(s => s.id === delBtn.dataset.mgrDeleteBtn);
-            if (!slot || !window.confirm(`Remove global slot "${slot.name}"? OBS scenes and sources are not deleted.`)) return;
-            busy = true; render();
-            try {
-                const res = await hooks.api(`/api/obs-layout/source-slots/${encodeURIComponent(slot.id)}`, { method: 'DELETE' });
-                hooks.setState(res.state);
-                hooks.notice(`Removed Source Slot "${slot.name}".`);
-            } catch (err) {
-                hooks.notice(`Source Slot: ${err.message}`);
-            } finally {
-                busy = false; render();
-            }
+            if (!slot) return;
+            hooks.confirm({
+                title: `Remove Source Slot "${slot.name}"?`,
+                desc: 'This removes the slot definition from StreamPulse. Any Companion buttons or Routing Presets referencing this slot ID will stop targeting it.',
+                okLabel: 'Remove Slot',
+                danger: true,
+                checkboxLabel: `Also delete helper scene "${slot.slotScene}" and unused Frame wrappers in OBS`,
+                onConfirm: async ({ checked } = {}) => {
+                    busy = true; render();
+                    try {
+                        const query = checked ? '?deleteObsScenes=1' : '';
+                        const res = await hooks.api(`/api/obs-layout/source-slots/${encodeURIComponent(slot.id)}${query}`, { method: 'DELETE' });
+                        hooks.setState(res.state);
+                        await refreshCatalog();
+                        const deletedNote = res.obsDeletedScenes?.length
+                            ? ` and removed ${res.obsDeletedScenes.length} helper scene(s) from OBS`
+                            : ' (OBS scenes unchanged)';
+                        hooks.notice(`Removed Source Slot "${slot.name}"${deletedNote}.`);
+                    } catch (err) {
+                        hooks.notice(`Source Slot: ${err.message}`);
+                    } finally {
+                        busy = false; render();
+                    }
+                }
+            });
         }
     });
 
-    return { render, refreshCatalog };
+    return { render, refreshCatalog, setActive, dispose: stopThumbnails };
 }

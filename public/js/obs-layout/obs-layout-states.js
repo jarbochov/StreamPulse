@@ -48,10 +48,14 @@ export function createSourceStatesStudio(hooks) {
         const statusBadge = !['Active', 'Unavailable', 'Checking'].includes(badge);
         const pending = applying.get(stateIdentity(state))?.id === state.id;
         const unavailable = !status?.enabled || !status?.obsConnected || badge === 'Unavailable';
+        const extraTags = [];
+        if (state.applyMask?.aspect) extraTags.push(`<span class="ol-mini-tag aspect">${esc(state.aspect?.ratio || 'native')}</span>`);
+        if (state.applyMask?.border) extraTags.push(`<span class="ol-mini-tag border">${state.border?.standby === true ? 'Standby' : 'Border'}</span>`);
         return `<div class="ol-state-row${editor.id === state.id ? ' is-selected' : ''}" data-state-row="${esc(state.id)}">
             <button type="button" class="ol-state-grip" draggable="true" data-state-drag="${esc(state.id)}" aria-label="Drag to reorder ${esc(state.name)}" title="Drag to reorder">${GRIP}</button>
             <button type="button" class="ol-state-select" data-state-action="apply" aria-pressed="${Boolean(live.active)}"${busy || unavailable ? ' disabled' : ''} title="${esc(unavailable ? live.error || 'Waiting for OBS' : `Apply saved "${state.name}" to OBS`)}"><span class="ol-state-info"><span class="ol-state-name">${esc(state.name)}</span>
                 ${library ? `<span class="ol-state-target">${esc(state.sceneName)} / ${esc(state.sourceName)} · #${state.sceneItemId}</span>` : ''}
+                ${extraTags.length ? `<span class="ol-layer-tags">${extraTags.join('')}</span>` : ''}
                 ${statusBadge ? `<span class="ol-state-motion">${pending ? 'Applying to OBS' : badge}</span>` : ''}
             </span>${pending ? '<span class="ol-state-active-dot is-applying" title="Applying to OBS; another state can retarget it" aria-label="Applying to OBS"></span>' : live.active ? '<span class="ol-state-active-dot" title="Matches the live OBS pose" aria-label="Active in OBS"></span>' : badge === 'Unavailable' ? `<span class="ol-state-unavailable" title="${esc(live.error)}" aria-label="Unavailable in OBS">!</span>` : ''}</button>
             <div class="ol-state-actions">
@@ -166,17 +170,31 @@ export function createSourceStatesStudio(hooks) {
         if (action === 'duplicate') startCreate(state);
         const affectedRules = states.reduce((count, candidate) => count + candidate.transitions.filter(rule =>
             candidate.id === state.id || rule.fromStateId === state.id).length, 0);
-        if (action === 'delete' && window.confirm(`Delete "${state.name}"? Companion triggers using its ID will stop working.${affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} that reference this state will also be removed permanently.` : ''}`)) {
-            if (editor.id === state.id && !editor.close()) return;
-            await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'DELETE');
+        if (action === 'delete') {
+            hooks.confirm({
+                title: `Delete "${state.name}"?`,
+                desc: `Companion triggers using its ID will stop working.${affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} referencing this state will also be removed permanently.` : ''}`,
+                okLabel: 'Delete State',
+                danger: true,
+                onConfirm: async () => {
+                    if (editor.id === state.id && !editor.close()) return;
+                    await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'DELETE');
+                }
+            });
         }
         if (action === 'rebind') {
             const { sceneName, item } = hooks.getContext();
             if (!item) { hooks.notice('Select an existing source in Layers, then rebind this saved state.'); return; }
             if (editor.active && !editor.close()) return;
             const warning = affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} connected to this state will be removed if they are incompatible with the new target.` : '';
-            if (!window.confirm(`Rebind "${state.name}" to ${sceneName} / ${item.sourceName} (#${item.sceneItemId})? Its captured transform is preserved.${warning}`)) return;
-            await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'PATCH', { sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName });
+            hooks.confirm({
+                title: `Rebind "${state.name}"?`,
+                desc: `Rebind to ${sceneName} / ${item.sourceName} (#${item.sceneItemId})? Its captured transform is preserved.${warning}`,
+                okLabel: 'Rebind State',
+                onConfirm: async () => {
+                    await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'PATCH', { sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName });
+                }
+            });
         }
         if (action === 'apply') {
             hooks.confirm({
@@ -251,7 +269,9 @@ export function createSourceStatesStudio(hooks) {
         createDraft = template ? { ...template, id: undefined, name: `${template.name} (Copy)` } : {
             sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
             transform: hooks.captureTransform(item), visible: item.visible,
-            applyMask: { transform: true, crop: true, visible: true },
+            aspect: hooks.getSourceAspect?.(item.sourceName) || { ratio: 'native', zoom: 1, panX: 0, panY: 0 },
+            border: { profileId: '', standby: null, mode: '' },
+            applyMask: { transform: true, crop: true, visible: true, aspect: false, border: false },
             transitionType: 'move', durationMs: 450, easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
         };
         $('ol-state-create-name').value = createDraft.name || '';

@@ -3,6 +3,7 @@ const {
     normalizeSourceSlot,
     normalizeSourcePool,
     slotTransform,
+    slotTransformDiffers,
     resolveSlotSelectionPlan,
     computeAudioMutePlan
 } = require('../services/obs-source-slots');
@@ -35,11 +36,17 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         return { created: true, separatorCreated };
     }
 
-    async function ensureSlotSceneInObs(slot) {
+    const THUMB_TTL_MS = 1500;
+    const THUMB_MAX_ENTRIES = 60;
+    const thumbnailCache = new Map();
+
+    async function ensureSlotSceneInObs(slot, { pruneRemoved = false } = {}) {
         const { created } = await ensureSceneExists(slot.slotScene);
         const children = (await obsService.callRequest('GetSceneItemList', { sceneName: slot.slotScene }))?.sceneItems || [];
+        const configuredNames = new Set((slot.sources || []).map(s => s.sourceName));
         const existingNames = new Set(children.map(c => c.sourceName));
         const added = [];
+        const removed = [];
         for (const source of slot.sources) {
             if (existingNames.has(source.sourceName)) continue;
             await obsService.callRequest('CreateSceneItem', {
@@ -50,7 +57,19 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             added.push(source.sourceName);
             existingNames.add(source.sourceName);
         }
-        return { created, added };
+        if (pruneRemoved) {
+            for (const child of children) {
+                if (configuredNames.has(child.sourceName)) continue;
+                try {
+                    await obsService.callRequest('RemoveSceneItem', {
+                        sceneName: slot.slotScene,
+                        sceneItemId: child.sceneItemId
+                    });
+                    removed.push(child.sourceName);
+                } catch { /* Ignore if already removed in OBS. */ }
+            }
+        }
+        return { created, added, removed };
     }
 
     async function inspectSlot(slot) {
@@ -75,19 +94,25 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         if (clean !== '') {
             const source = slot.sources.find(candidate => candidate.sourceName === clean);
             const selected = matches.get(clean);
-            await obsService.callRequest('SetSceneItemTransform', {
-                sceneName: slot.slotScene,
-                sceneItemId: selected.sceneItemId,
-                sceneItemTransform: slotTransform(slot, source)
-            });
-            await obsService.callRequest('SetSceneItemEnabled', {
-                sceneName: slot.slotScene,
-                sceneItemId: selected.sceneItemId,
-                sceneItemEnabled: true
-            });
+            const nextTransform = slotTransform(slot, source);
+            if (slotTransformDiffers(selected.sceneItemTransform, nextTransform)) {
+                await obsService.callRequest('SetSceneItemTransform', {
+                    sceneName: slot.slotScene,
+                    sceneItemId: selected.sceneItemId,
+                    sceneItemTransform: nextTransform
+                });
+            }
+            if (selected.sceneItemEnabled === false) {
+                await obsService.callRequest('SetSceneItemEnabled', {
+                    sceneName: slot.slotScene,
+                    sceneItemId: selected.sceneItemId,
+                    sceneItemEnabled: true
+                });
+            }
         }
         for (const [candidateName, child] of matches) {
             if (candidateName === clean) continue;
+            if (child.sceneItemEnabled === false) continue;
             await obsService.callRequest('SetSceneItemEnabled', {
                 sceneName: slot.slotScene,
                 sceneItemId: child.sceneItemId,
@@ -245,8 +270,58 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
     }
 
     async function handleRoutes(req, res, url, pathname) {
-        if (!pathname.startsWith('/api/obs-layout/source-slots') && !pathname.startsWith('/api/obs-layout/source-pools')) {
+        if (!pathname.startsWith('/api/obs-layout/source-slots')
+            && !pathname.startsWith('/api/obs-layout/source-pools')
+            && !pathname.startsWith('/api/obs-layout/source-slot-presets')) {
             return false;
+        }
+
+        // --- SOURCE SLOT ROUTING PRESETS ---
+        if (pathname === '/api/obs-layout/source-slot-presets' && req.method === 'GET') {
+            sendJson(res, { sourceSlotPresets: obsLayoutService.getState().sourceSlotPresets || [] });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/source-slot-presets' && req.method === 'POST') {
+            const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
+            const result = obsLayoutService.saveSourceSlotPreset(body, body.id || '');
+            sendJson(res, { ok: true, ...result });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/source-slot-presets/apply' && ['GET', 'POST'].includes(req.method)) {
+            if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                id: url.searchParams.get('id'),
+                skipAudio: url.searchParams.get('skipAudio') === '1'
+            };
+            const st = obsLayoutService.getState();
+            const preset = (st.sourceSlotPresets || []).find(p => p.id === body.id);
+            if (!preset) { sendError(res, 'Slot routing preset not found', 404); return true; }
+            const allSlots = st.sourceSlots || [];
+            const validUpdates = [];
+            const skipped = [];
+            for (const entry of (preset.assignments || [])) {
+                const slot = allSlots.find(s => s.id === entry.slotId);
+                if (!slot) { skipped.push({ ...entry, reason: 'Slot no longer exists' }); continue; }
+                const targetSrc = entry.sourceName === '' ? '' : String(entry.sourceName || '').trim();
+                if (targetSrc !== '' && !slot.sources.some(s => s.sourceName === targetSrc)) {
+                    skipped.push({ ...entry, reason: `Source "${targetSrc}" not in slot "${slot.name}"` });
+                    continue;
+                }
+                await applySingleSlotInObs(slot, targetSrc);
+                validUpdates.push({ slotId: slot.id, sourceName: targetSrc });
+            }
+            const saved = validUpdates.length
+                ? obsLayoutService.setSourceSlotSelections(validUpdates)
+                : { updatedSlots: [], state: obsLayoutService.getState() };
+            const audioChanges = body.skipAudio ? [] : await applyAudioMutePlan(saved.state.sourceSlots || []);
+            sendJson(res, { ok: true, preset, updatedSlots: saved.updatedSlots, skipped, audioChanges, state: saved.state });
+            return true;
+        }
+        const presetMatch = pathname.match(/^\/api\/obs-layout\/source-slot-presets\/([a-z0-9_-]{1,60})$/i);
+        if (presetMatch && req.method === 'DELETE') {
+            const state = obsLayoutService.deleteSourceSlotPreset(presetMatch[1]);
+            sendJson(res, { ok: true, state });
+            return true;
         }
 
         // --- SOURCE POOLS ---
@@ -258,18 +333,21 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
             const result = obsLayoutService.saveSourcePool(body, body.id || '');
             const syncedSlots = [];
+            let audioChanges = [];
             if (body.syncObs !== false && isObsReady()) {
                 for (const slot of (result.state.sourceSlots || [])) {
                     if (slot.poolId !== result.sourcePool.id) continue;
                     try {
-                        const syncRes = await ensureSlotSceneInObs(slot);
+                        const syncRes = await ensureSlotSceneInObs(slot, { pruneRemoved: true });
+                        await applySingleSlotInObs(slot, slot.selectedSource);
                         syncedSlots.push({ slotId: slot.id, slotScene: slot.slotScene, ...syncRes });
                     } catch (error) {
                         syncedSlots.push({ slotId: slot.id, slotScene: slot.slotScene, error: error.message });
                     }
                 }
+                audioChanges = await applyAudioMutePlan(result.state.sourceSlots || []);
             }
-            sendJson(res, { ok: true, ...result, syncedSlots });
+            sendJson(res, { ok: true, ...result, syncedSlots, audioChanges });
             return true;
         }
         const poolMatch = pathname.match(/^\/api\/obs-layout\/source-pools\/([a-z0-9_-]{1,60})$/i);
@@ -282,10 +360,50 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         // --- SOURCE SLOTS ---
         const slots = obsLayoutService.getState().sourceSlots || [];
         if (pathname === '/api/obs-layout/source-slots' && req.method === 'GET') {
+            const st = obsLayoutService.getState();
             sendJson(res, {
-                sourceSlots: slots,
-                sourcePools: obsLayoutService.getState().sourcePools || []
+                sourceSlots: st.sourceSlots || [],
+                sourcePools: st.sourcePools || [],
+                sourceSlotPresets: st.sourceSlotPresets || []
             });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/source-slots/thumbnails' && ['GET', 'POST'].includes(req.method)) {
+            if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
+            const rawSources = req.method === 'POST' && Array.isArray(body.sources)
+                ? body.sources
+                : String(url.searchParams.get('sources') || '').split(',');
+            const requested = [...new Set(rawSources.map(s => String(s || '').trim()).filter(Boolean))].slice(0, 16);
+            const width = Math.max(96, Math.min(480, Math.round(Number(body.width ?? url.searchParams.get('width') ?? 240) || 240)));
+            const now = Date.now();
+            const thumbnails = {};
+            await Promise.all(requested.map(async sourceName => {
+                const cacheKey = `${sourceName}::${width}`;
+                const cached = thumbnailCache.get(cacheKey);
+                if (cached && now - cached.at < THUMB_TTL_MS) {
+                    thumbnails[sourceName] = cached.dataUrl;
+                    return;
+                }
+                try {
+                    const shot = await obsService.callRequest('GetSourceScreenshot', {
+                        sourceName,
+                        imageFormat: 'jpeg',
+                        imageWidth: width,
+                        imageCompressionQuality: 65
+                    });
+                    const img = typeof shot?.imageData === 'string' && shot.imageData ? shot.imageData : null;
+                    if (img) {
+                        const dataUrl = img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`;
+                        if (!thumbnailCache.has(cacheKey) && thumbnailCache.size >= THUMB_MAX_ENTRIES) {
+                            thumbnailCache.delete(thumbnailCache.keys().next().value);
+                        }
+                        thumbnailCache.set(cacheKey, { dataUrl, at: now });
+                        thumbnails[sourceName] = dataUrl;
+                    }
+                } catch { /* Source may be offline or screenshot unsupported. */ }
+            }));
+            sendJson(res, { ok: true, thumbnails, cachedAt: now });
             return true;
         }
         if (pathname === '/api/obs-layout/source-slots/obs-catalog' && req.method === 'GET') {
@@ -307,11 +425,9 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
             const sceneSet = new Set(scenes);
             const slotSceneSet = new Set(slots.map(s => s.slotScene));
-            const isHelperScene = name => name === SP_SEPARATOR_SCENE || name.startsWith('Slot: ') || name.startsWith('Frame: ') || slotSceneSet.has(name);
-            const hostScenes = scenes.filter(sc => !isHelperScene(sc));
-            const frameScenes = scenes.filter(sc => sc.startsWith('Frame: '));
+            const nonSlotScenes = scenes.filter(sc => sc !== SP_SEPARATOR_SCENE && !slotSceneSet.has(sc));
 
-            // Inspect slot scenes, frame wrappers, host scenes, and linked audio mutes in parallel
+            // Inspect slot scenes, all other OBS scenes (detects both "Frame: ..." and custom-named wrappers), and linked audio mutes
             const linkedAudioNames = new Set();
             for (const p of (obsLayoutService.getState().sourcePools || [])) {
                 for (const src of (p.sources || [])) (src.audioSources || []).forEach(a => a && linkedAudioNames.add(a));
@@ -320,7 +436,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 for (const src of (sl.sources || [])) (src.audioSources || []).forEach(a => a && linkedAudioNames.add(a));
             }
 
-            const [slotItemsList, frameItemsList, hostItemsList, audioMuteEntries] = await Promise.all([
+            const [slotItemsList, nonSlotItemsList, audioMuteEntries] = await Promise.all([
                 Promise.all(slots.map(async sl => {
                     if (!sceneSet.has(sl.slotScene)) return [sl.id, null];
                     try {
@@ -330,20 +446,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                         return [sl.id, null];
                     }
                 })),
-                Promise.all(frameScenes.map(async fn => {
+                Promise.all(nonSlotScenes.map(async sc => {
                     try {
-                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: fn });
-                        return [fn, (r?.sceneItems || []).map(i => i.sourceName)];
+                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
+                        return [sc, (r?.sceneItems || []).map(i => i.sourceName)];
                     } catch {
-                        return [fn, []];
-                    }
-                })),
-                Promise.all(hostScenes.map(async hs => {
-                    try {
-                        const r = await obsService.callRequest('GetSceneItemList', { sceneName: hs });
-                        return [hs, (r?.sceneItems || []).map(i => i.sourceName)];
-                    } catch {
-                        return [hs, []];
+                        return [sc, []];
                     }
                 })),
                 Promise.all([...linkedAudioNames].map(async name => {
@@ -357,7 +465,25 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             ]);
 
             const slotItemsMap = new Map(slotItemsList);
-            const frameChildrenMap = new Map(frameItemsList);
+            const sceneChildrenMap = new Map(nonSlotItemsList);
+            // Identify wrapper scenes: either "Frame: *" or any non-slot scene that wraps a slotScene AND is nested inside another scene
+            const nestedReferenceCount = new Map();
+            for (const [, children] of nonSlotItemsList) {
+                for (const childName of children) {
+                    if (sceneChildrenMap.has(childName)) {
+                        nestedReferenceCount.set(childName, (nestedReferenceCount.get(childName) || 0) + 1);
+                    }
+                }
+            }
+            const wrapperSceneSet = new Set();
+            for (const [sc, children] of nonSlotItemsList) {
+                const wrapsAnySlot = children.some(c => slotSceneSet.has(c));
+                if (sc.startsWith('Frame: ') || (wrapsAnySlot && (nestedReferenceCount.get(sc) || 0) > 0)) {
+                    wrapperSceneSet.add(sc);
+                }
+            }
+            const hostItemsList = nonSlotItemsList.filter(([sc]) => !sc.startsWith('Slot: ') && !wrapperSceneSet.has(sc));
+
             const audioMutes = Object.fromEntries(audioMuteEntries.filter(([, v]) => v !== null));
             const borderAssignments = obsBordersService?.getState?.()?.assignments || {};
             const slotSync = {};
@@ -372,6 +498,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     ? rawItems.filter(i => i.sceneItemEnabled !== false && configuredSet.has(i.sourceName)).map(i => i.sourceName)
                     : [];
                 const missingSources = (sl.sources || []).map(s => s.sourceName).filter(n => !obsSourceSet.has(n));
+                const extraSources = sceneExists ? obsSources.filter(n => !configuredSet.has(n)) : [];
 
                 const placements = [];
                 for (const [hostScene, hostSources] of hostItemsList) {
@@ -379,8 +506,8 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                         placements.push({ sceneName: hostScene, mode: 'bare', sourceName: sl.slotScene });
                     }
                     for (const srcName of hostSources) {
-                        if (!srcName.startsWith('Frame: ')) continue;
-                        const children = frameChildrenMap.get(srcName) || [];
+                        if (!wrapperSceneSet.has(srcName)) continue;
+                        const children = sceneChildrenMap.get(srcName) || [];
                         if (children.includes(sl.slotScene)) {
                             const assign = borderAssignments[srcName];
                             const profileId = assign?.sceneOverrides?.[hostScene] || assign?.defaultProfileId || '';
@@ -397,6 +524,9 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 } else if (missingSources.length) {
                     status = 'missing_inputs';
                     detail = `Missing in OBS: ${missingSources.join(', ')}`;
+                } else if (extraSources.length) {
+                    status = 'extra_inputs';
+                    detail = `Extra items in OBS: ${extraSources.join(', ')}`;
                 } else if (sl.selectedSource && (obsVisibleSources.length !== 1 || obsVisibleSources[0] !== sl.selectedSource)) {
                     status = 'active_mismatch';
                     detail = `OBS shows ${obsVisibleSources.length ? obsVisibleSources.join(', ') : 'nothing'} (expected ${sl.selectedSource})`;
@@ -412,6 +542,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     obsSources,
                     obsVisibleSources,
                     missingSources,
+                    extraSources,
                     placements
                 };
             }
@@ -478,7 +609,8 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     borderProfileId: body.borderProfileId || ''
                 });
             }
-            sendJson(res, { ok: true, ...saved, obsProvision, placement });
+            const audioChanges = await applyAudioMutePlan(saved.state.sourceSlots || []);
+            sendJson(res, { ok: true, ...saved, obsProvision, placement, audioChanges });
             return true;
         }
         if (pathname === '/api/obs-layout/source-slots/place' && req.method === 'POST') {
@@ -516,23 +648,59 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
             const slot = slots.find(candidate => candidate.id === body.id || candidate.id === body.slotId);
             if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
-            const obsProvision = await ensureSlotSceneInObs(slot);
+            const obsProvision = await ensureSlotSceneInObs(slot, { pruneRemoved: true });
             await applySingleSlotInObs(slot, slot.selectedSource);
-            sendJson(res, { ok: true, slot, obsProvision });
+            const audioChanges = await applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
+            sendJson(res, { ok: true, slot, obsProvision, audioChanges });
             return true;
         }
         if (pathname === '/api/obs-layout/source-slots' && req.method === 'POST') {
             const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
             const slot = normalizeSourceSlot(body);
+            let obsProvision = null;
             if (body.syncObs) {
-                await ensureSlotSceneInObs(slot);
+                obsProvision = await ensureSlotSceneInObs(slot, { pruneRemoved: true });
             } else {
                 await inspectSlot(slot);
             }
             await applySingleSlotInObs(slot, slot.selectedSource);
             const result = obsLayoutService.saveSourceSlot(slot, body.id || '');
-            sendJson(res, { ok: true, ...result });
+            const audioChanges = await applyAudioMutePlan(result.state.sourceSlots || []);
+            sendJson(res, { ok: true, ...result, obsProvision, audioChanges });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/source-slots/swap' && ['GET', 'POST'].includes(req.method)) {
+            if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                slotA: url.searchParams.get('slotA') || url.searchParams.get('a'),
+                slotB: url.searchParams.get('slotB') || url.searchParams.get('b'),
+                skipAudio: url.searchParams.get('skipAudio') === '1'
+            };
+            const idA = String(body.slotA || body.a || '').trim();
+            const idB = String(body.slotB || body.b || '').trim();
+            if (!idA || !idB || idA === idB) { sendError(res, 'Pick two different Source Slots to swap', 400); return true; }
+            const slotA = slots.find(s => s.id === idA);
+            const slotB = slots.find(s => s.id === idB);
+            if (!slotA || !slotB) { sendError(res, 'One or both Source Slots were not found', 404); return true; }
+            const nextA = slotB.selectedSource || '';
+            const nextB = slotA.selectedSource || '';
+            if (nextA !== '' && !slotA.sources.some(s => s.sourceName === nextA)) {
+                sendError(res, `"${nextA}" is not configured in slot "${slotA.name}"`, 400);
+                return true;
+            }
+            if (nextB !== '' && !slotB.sources.some(s => s.sourceName === nextB)) {
+                sendError(res, `"${nextB}" is not configured in slot "${slotB.name}"`, 400);
+                return true;
+            }
+            await applySingleSlotInObs(slotA, nextA);
+            await applySingleSlotInObs(slotB, nextB);
+            const saved = obsLayoutService.setSourceSlotSelections([
+                { slotId: slotA.id, sourceName: nextA },
+                { slotId: slotB.id, sourceName: nextB }
+            ]);
+            const audioChanges = body.skipAudio ? [] : await applyAudioMutePlan(saved.state.sourceSlots || []);
+            sendJson(res, { ok: true, swapped: [slotA.id, slotB.id], updatedSlots: saved.updatedSlots, audioChanges, state: saved.state });
             return true;
         }
         if (pathname === '/api/obs-layout/source-slots/select' && ['GET', 'POST'].includes(req.method)) {
@@ -580,8 +748,42 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         }
         const match = pathname.match(/^\/api\/obs-layout\/source-slots\/([a-z0-9_-]{1,60})$/i);
         if (match && req.method === 'DELETE') {
+            const targetSlot = slots.find(s => s.id === match[1]);
+            let deleteObsScenes = url.searchParams.get('deleteObsScenes') === '1' || url.searchParams.get('deleteObsScenes') === 'true';
+            if (!deleteObsScenes) {
+                try {
+                    const rawBody = await readRequestBody(req, 16 * 1024);
+                    if (rawBody) {
+                        const parsed = JSON.parse(rawBody);
+                        deleteObsScenes = Boolean(parsed?.deleteObsScenes);
+                    }
+                } catch { /* Optional JSON body on DELETE. */ }
+            }
             const state = obsLayoutService.deleteSourceSlot(match[1]);
-            sendJson(res, { ok: true, state });
+            const obsDeletedScenes = [];
+            if (deleteObsScenes && targetSlot && isObsReady()) {
+                const stillUsedByAnotherSlot = (state.sourceSlots || []).some(s => s.slotScene === targetSlot.slotScene);
+                if (!stillUsedByAnotherSlot) {
+                    try {
+                        const scenes = await listObsScenes();
+                        // Remove any exclusive Frame wrapper scenes that only wrap this slotScene
+                        for (const sc of scenes) {
+                            if (sc === targetSlot.slotScene || sc === SP_SEPARATOR_SCENE) continue;
+                            if (!sc.startsWith('Frame: ')) continue;
+                            const items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(() => ({ sceneItems: [] })))?.sceneItems || [];
+                            if (items.length === 1 && items[0].sourceName === targetSlot.slotScene) {
+                                await obsService.callRequest('RemoveScene', { sceneName: sc }).catch(() => {});
+                                obsDeletedScenes.push(sc);
+                            }
+                        }
+                        if (scenes.includes(targetSlot.slotScene)) {
+                            await obsService.callRequest('RemoveScene', { sceneName: targetSlot.slotScene });
+                            obsDeletedScenes.push(targetSlot.slotScene);
+                        }
+                    } catch { /* Best-effort OBS cleanup; StreamPulse deletion already succeeded. */ }
+                }
+            }
+            sendJson(res, { ok: true, state, obsDeletedScenes });
             return true;
         }
         return false;

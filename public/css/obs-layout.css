@@ -211,17 +211,17 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-canvas-toolbar {
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 6px;
+    padding: 7px 10px;
 }
 
-.ol-canvas-toolbar > .ol-toolbar-group { min-width: 0; gap: 6px; }
-.ol-canvas-toolbar > .ol-canvas-options { column-gap: 9px; }
+.ol-canvas-toolbar > .ol-toolbar-group { min-width: 0; gap: 5px; }
+.ol-canvas-toolbar > .ol-canvas-options { column-gap: 7px; }
 
 .ol-canvas-toolbar .ol-check {
     gap: 4px;
     min-height: 28px;
-    font-size: 12px;
+    font-size: 11.5px;
     line-height: 1.25;
     white-space: nowrap;
 }
@@ -233,8 +233,8 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     margin: 0;
 }
 
-.ol-canvas-toolbar .btn { padding: 5px 8px; font-size: 12px; line-height: 1.3; }
-.ol-canvas-toolbar select.input { width: 190px; min-width: 120px; max-width: 100%; padding: 5px 8px; font-size: 12px; }
+.ol-canvas-toolbar .btn { padding: 5px 7px; font-size: 11.5px; line-height: 1.3; }
+.ol-canvas-toolbar select.input { width: 156px; min-width: 110px; max-width: 100%; padding: 5px 7px; font-size: 12px; }
 .ol-canvas-toolbar .ol-pill { white-space: nowrap; }
 
 .ol-canvas-toolbar { align-items: stretch; }
@@ -268,7 +268,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-canvas-modes,
 .ol-canvas-options {
     border-left: 1px solid var(--border);
-    padding-left: 10px !important;
+    padding-left: 8px !important;
 }
 
 .ol-sync-control {
@@ -2137,5 +2137,228 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-mgr-card.is-drift {
     border-color: rgba(251, 191, 36, 0.45);
 }
+
+button.ol-placement-chip {
+    cursor: pointer;
+    transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+button.ol-placement-chip:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+}
+
+/* Stacked column & inline Quick Swap inside Slots & Pools */
+.ol-slots-col {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+}
+
+.ol-mgr-card.is-active-preset {
+    border-color: rgba(74, 222, 128, 0.55);
+    background: color-mix(in srgb, #4ade80 7%, var(--bg-inset));
+}
+
+.ol-preset-routes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.ol-preset-route-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    font-size: 11px;
+    line-height: 1.3;
+    max-width: 100%;
+}
+
+.ol-preset-route-slot {
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.ol-preset-route-arrow {
+    color: var(--text-muted);
+    opacity: 0.7;
+}
+
+.ol-preset-route-src {
+    color: var(--text-main);
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-preset-route-pill.is-hidden-route .ol-preset-route-src {
+    color: var(--text-muted);
+    font-weight: 600;
+    font-style: italic;
+}
+
+.ol-preset-route-pill.is-missing {
+    border-color: rgba(251, 191, 36, 0.5);
+    background: rgba(251, 191, 36, 0.1);
+    color: #fbbf24;
+}
+
+.ol-preset-route-pill.is-missing .ol-preset-route-slot,
+.ol-preset-route-pill.is-missing .ol-preset-route-src {
+    color: #fbbf24;
+}
+
+.ol-mgr-swap-inline {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+
+.ol-mgr-swap-inline[hidden] {
+    display: none;
+}
+
+.ol-mgr-swap-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.ol-mgr-swap-inline .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+/* Multi-audio chips & drag rows in Pool/Slot editor */
+.ol-mgr-audio-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.ol-audio-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.ol-audio-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(56, 189, 248, 0.1);
+    color: #7dd3fc;
+}
+
+.ol-audio-chip button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+}
+
+.ol-audio-chip button:hover {
+    opacity: 1;
+    color: #f87171;
+}
+
+.ol-mgr-source-row.is-dragging {
+    opacity: 0.5;
+    border-color: var(--accent);
+}
+
+.ol-mgr-framing-details {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding-top: 4px;
+    border-top: 1px dashed var(--border);
+}
+
+.ol-mgr-framing-details summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+/* Opt-in Live Thumbnail Preview on Slot Switcher Tiles */
+.ol-slot-tile.has-thumb {
+    padding-top: 6px;
+}
+
+.ol-slot-tile-preview {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 5px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--border);
+    margin-bottom: 4px;
+}
+
+.ol-slot-tile-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* Source State Aspect & Border group */
+.ol-state-ab-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0;
+}
+
+.ol-state-ab-group + .ol-state-ab-group {
+    border-top: 1px solid var(--border);
+}
+
+/* Confirm modal extra checkbox */
+.ol-confirm-extra-check {
+    margin: 4px 0 12px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+@media (max-width: 900px) {
+    .ol-mgr-swap-inline {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 
 

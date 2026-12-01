@@ -27,7 +27,7 @@ export function createStatePoseEditor(hooks) {
 
     function render() {
         const model = hooks.getModel(), state = hooks.getState();
-        const editable = Boolean(model && state?.applyMask.transform && !model.item.locked);
+        const editable = Boolean(model && state?.applyMask.transform);
         for (const [id, key] of Object.entries(fields)) {
             const input = $('ol-state-pose-' + id);
             input.disabled = !editable;
@@ -41,7 +41,6 @@ export function createStatePoseEditor(hooks) {
         const status = $('ol-state-pose-status');
         const text = error ? `OBS sync failed: ${error}. Your target draft is preserved; retry with Apply to OBS.`
             : !model ? 'Select this state\'s source in Layers to edit its target.'
-            : model.item.locked ? 'This source is locked in OBS. Unlock it in Layers to edit its target.'
             : !state.applyMask.transform ? 'Enable Transform in captured properties to move or resize this target.'
             : !hooks.isPreviewVisible() ? 'Showing OBS. Edit target pose to resume.'
             : pending ? 'Sending target pose to OBS...'
@@ -165,7 +164,7 @@ export function createStatePoseEditor(hooks) {
             const hit = event.target.closest(selector) || document.elementsFromPoint(event.clientX, event.clientY).map(node => node.closest(selector)).find(Boolean);
             if (!hit) return false;
             if (!hooks.atTarget()) { hooks.notice('Choose Edit target pose before moving the source. Playback and scrubbing are local previews.'); return true; }
-            if (model.item.locked || !hooks.getState().applyMask.transform) { render(); return true; }
+            if (!hooks.getState().applyMask.transform) { render(); return true; }
             event.preventDefault();
             canvas.setPointerCapture(event.pointerId);
             const handle = event.target.closest('[data-state-pose-handle]') || document.elementsFromPoint(event.clientX, event.clientY).find(node => node.hasAttribute('data-state-pose-handle'));

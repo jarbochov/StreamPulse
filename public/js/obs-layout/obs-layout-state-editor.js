@@ -23,9 +23,26 @@ export function createStateMotionEditor(hooks) {
     const listeners = new AbortController();
     let editing = null, baseline = '', fromId = '', model = null, pathView = null;
     let capabilities = {}, saving = false, drag = null, dragFrame = null, pointDrag = null;
-    let returnFocus = null;
+    let returnFocus = null, borderProfiles = [];
     let session = {}, origin = null, previewVisible = false, pathEditing = false, tab = 'pose', previewFromId = '';
     const listen = (target, event, handler, options = {}) => target?.addEventListener(event, handler, { ...options, signal: listeners.signal });
+
+    async function loadBorderProfiles() {
+        try {
+            const res = await fetch('/api/obs-borders', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            borderProfiles = Array.isArray(data?.profiles) ? data.profiles : [];
+            const sel = $('ol-state-border-profile');
+            if (sel) {
+                const cur = editing?.border?.profileId ?? sel.value ?? '';
+                sel.innerHTML = '<option value="">(Keep current)</option><option value="none">No Border</option>'
+                    + borderProfiles.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join('');
+                sel.value = cur;
+            }
+        } catch { /* Optional Border Studio profiles. */ }
+    }
+    void loadBorderProfiles();
     const peers = () => editing ? hooks.getStates().filter(state => identity(state) === identity(editing)) : [];
     const dirty = () => editing && JSON.stringify(editing) !== baseline;
     const animation = createStateAnimationEditor({
@@ -158,13 +175,13 @@ export function createStateMotionEditor(hooks) {
         $('ol-state-save').disabled = saving || !dirty();
         $('ol-state-save').textContent = saving ? 'Saving…' : dirty() ? 'Save changes' : 'Saved';
         $('ol-state-save-status').hidden = !dirty();
-        $('ol-state-apply').disabled = saving || !model || model.item.locked || !hooks.canApplyDraft() || !Object.values(editing?.applyMask || {}).some(Boolean) || (fade && !capabilities.itemFade?.available);
+        $('ol-state-apply').disabled = saving || !model || !hooks.canApplyDraft() || !Object.values(editing?.applyMask || {}).some(Boolean) || (fade && !capabilities.itemFade?.available);
         $('ol-state-apply').textContent = dirty() ? 'Apply draft to OBS' : 'Apply to OBS';
         $('ol-state-apply').title = fade && !capabilities.itemFade?.available ? $('ol-state-fade-reason').textContent : 'Apply this target with its motion, without saving edits';
         $('ol-state-dialog-title').textContent = editing?.name || 'New source state';
         $('ol-state-visible').checked = editing?.visible !== false;
-        $('ol-state-visible').disabled = !editing?.applyMask.visible || !model || model.item.locked;
-        const poseFieldDisabled = !model || model.item.locked;
+        $('ol-state-visible').disabled = !editing?.applyMask.visible || !model;
+        const poseFieldDisabled = !model;
         $('ol-state-pose-rotation').disabled = poseFieldDisabled || !editing?.applyMask.transform;
         for (const side of cropKeys) $(`ol-state-crop-${side.replace('crop', '').toLowerCase()}`).disabled = poseFieldDisabled || !editing?.applyMask.crop;
         $('ol-state-recapture').disabled = poseFieldDisabled;
@@ -172,6 +189,39 @@ export function createStateMotionEditor(hooks) {
         for (const side of cropKeys) {
             const input = $(`ol-state-crop-${side.replace('crop', '').toLowerCase()}`);
             if (editing && document.activeElement !== input) input.value = String(Math.max(0, Number(editing.transform[side]) || 0));
+        }
+        const maskAspect = Boolean(editing?.applyMask?.aspect);
+        const maskBorder = Boolean(editing?.applyMask?.border);
+        if ($('ol-state-mask-aspect')) $('ol-state-mask-aspect').checked = maskAspect;
+        if ($('ol-state-mask-border')) $('ol-state-mask-border').checked = maskBorder;
+        const abParts = [];
+        if (maskAspect) abParts.push(`Aspect ${editing?.aspect?.ratio || 'native'}`);
+        if (maskBorder) {
+            const bBits = [];
+            if (editing?.border?.profileId) bBits.push(editing.border.profileId === 'none' ? 'No Border' : (borderProfiles.find(p => p.id === editing.border.profileId)?.name || editing.border.profileId));
+            if (editing?.border?.standby === true) bBits.push('Standby On');
+            else if (editing?.border?.standby === false) bBits.push('Live Video');
+            abParts.push(bBits.length ? bBits.join(' · ') : 'Border');
+        }
+        if ($('ol-state-ab-pill')) $('ol-state-ab-pill').textContent = abParts.length ? abParts.join(' · ') : 'Off';
+        for (const id of ['ol-state-aspect-ratio', 'ol-state-aspect-zoom', 'ol-state-aspect-panx', 'ol-state-aspect-pany']) {
+            if ($(id)) $(id).disabled = !maskAspect;
+        }
+        for (const id of ['ol-state-border-profile', 'ol-state-border-standby', 'ol-state-border-mode']) {
+            if ($(id)) $(id).disabled = !maskBorder;
+        }
+        if (editing) {
+            const asp = editing.aspect || { ratio: 'native', zoom: 1, panX: 0, panY: 0 };
+            if ($('ol-state-aspect-ratio') && document.activeElement !== $('ol-state-aspect-ratio')) $('ol-state-aspect-ratio').value = asp.ratio || 'native';
+            if ($('ol-state-aspect-zoom') && document.activeElement !== $('ol-state-aspect-zoom')) $('ol-state-aspect-zoom').value = String(Number(asp.zoom) || 1);
+            if ($('ol-state-aspect-panx') && document.activeElement !== $('ol-state-aspect-panx')) $('ol-state-aspect-panx').value = String(Number(asp.panX) || 0);
+            if ($('ol-state-aspect-pany') && document.activeElement !== $('ol-state-aspect-pany')) $('ol-state-aspect-pany').value = String(Number(asp.panY) || 0);
+            const brd = editing.border || { profileId: '', standby: null, mode: '' };
+            if ($('ol-state-border-profile') && document.activeElement !== $('ol-state-border-profile')) $('ol-state-border-profile').value = brd.profileId || '';
+            if ($('ol-state-border-standby') && document.activeElement !== $('ol-state-border-standby')) {
+                $('ol-state-border-standby').value = brd.standby === true ? 'on' : brd.standby === false ? 'off' : '';
+            }
+            if ($('ol-state-border-mode') && document.activeElement !== $('ol-state-border-mode')) $('ol-state-border-mode').value = brd.mode || '';
         }
         $('ol-state-preview-motion').disabled = !model;
         $('ol-state-apply-note').textContent = fade && !capabilities.itemFade?.available ? 'Live Fade needs the OBS helper. Preview and saving are still available.'
@@ -269,9 +319,14 @@ export function createStateMotionEditor(hooks) {
         origin = item ? { transform: hooks.captureTransform(item), visible: item.visible } : null;
         editing = state ? copy(state) : {
             name: '', sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
-            transform: hooks.captureTransform(item), visible: item.visible, durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
+            transform: hooks.captureTransform(item), visible: item.visible,
+            aspect: hooks.getSourceAspect?.(item.sourceName) || { ratio: 'native', zoom: 1, panX: 0, panY: 0 },
+            border: { profileId: '', standby: null, mode: '' },
+            durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
         };
-        editing.applyMask = { transform: true, crop: true, visible: true, ...editing.applyMask };
+        editing.applyMask = { transform: true, crop: true, visible: true, aspect: false, border: false, ...editing.applyMask };
+        editing.aspect = { ratio: 'native', zoom: 1, panX: 0, panY: 0, ...editing.aspect };
+        editing.border = { profileId: '', standby: null, mode: '', ...editing.border };
         editing.waypoints ||= [];
         animation.reset();
         baseline = JSON.stringify(editing);
@@ -280,7 +335,11 @@ export function createStateMotionEditor(hooks) {
         try { const saved = JSON.parse(localStorage.getItem('sp_obs_layout_state_from') || '{}'); if (saved.id === editing.id) previewFromId = saved.from || ''; } catch { /* Optional storage. */ }
         $('ol-state-name').value = editing.name;
         for (const key of ['durationMs', 'transitionType', 'easing', 'pathType', 'pathCurve']) $('ol-state-' + key).value = String(editing[key]);
-        for (const key of ['transform', 'crop', 'visible']) $('ol-state-mask-' + key).checked = editing.applyMask[key];
+        for (const key of ['transform', 'crop', 'visible', 'aspect', 'border']) {
+            const cb = $('ol-state-mask-' + key);
+            if (cb) cb.checked = Boolean(editing.applyMask[key]);
+        }
+        if ($('ol-state-aspect-section')) $('ol-state-aspect-section').open = Boolean(editing.applyMask.aspect || editing.applyMask.border);
         $('ol-state-dialog-target').textContent = `${editing.sceneName} / ${editing.sourceName} · #${editing.sceneItemId}`;
         $('ol-state-form-error').textContent = '';
         $('ol-state-details').open = !editing.id;
@@ -402,6 +461,13 @@ export function createStateMotionEditor(hooks) {
         } else if (input.id === 'ol-state-name') editing.name = input.value.trim();
         else if (input.id.startsWith('ol-state-mask-')) editing.applyMask[input.id.slice(14)] = input.checked;
         else if (input.id === 'ol-state-visible') editing.visible = input.checked;
+        else if (input.id === 'ol-state-aspect-ratio') { editing.aspect ||= {}; editing.aspect.ratio = input.value || 'native'; }
+        else if (input.id === 'ol-state-aspect-zoom') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.zoom = Math.max(1, Math.min(5, input.valueAsNumber)); } }
+        else if (input.id === 'ol-state-aspect-panx') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.panX = Math.max(-100, Math.min(100, input.valueAsNumber)); } }
+        else if (input.id === 'ol-state-aspect-pany') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.panY = Math.max(-100, Math.min(100, input.valueAsNumber)); } }
+        else if (input.id === 'ol-state-border-profile') { editing.border ||= {}; editing.border.profileId = input.value || ''; }
+        else if (input.id === 'ol-state-border-standby') { editing.border ||= {}; editing.border.standby = input.value === 'on' ? true : input.value === 'off' ? false : null; }
+        else if (input.id === 'ol-state-border-mode') { editing.border ||= {}; editing.border.mode = input.value || ''; }
         else if (!animation.input(input)) return;
         if (animation.motion.transitionType !== 'move') pathEditing = false;
         refreshControls();
@@ -432,6 +498,8 @@ export function createStateMotionEditor(hooks) {
         if (!editing || !model || !item) return;
         editing.transform = hooks.captureTransform(item);
         editing.visible = item.visible;
+        const liveAsp = hooks.getSourceAspect?.(item.sourceName);
+        if (liveAsp) editing.aspect = { ...liveAsp };
         model = buildModel();
         refreshControls();
         refreshGeometry();
@@ -530,7 +598,10 @@ export function createStateMotionEditor(hooks) {
                 if (changed) {
                     editing = copy(saved); baseline = JSON.stringify(editing);
                     $('ol-state-name').value = editing.name;
-                    for (const key of ['transform', 'crop', 'visible']) $('ol-state-mask-' + key).checked = editing.applyMask[key];
+                    for (const key of ['transform', 'crop', 'visible', 'aspect', 'border']) {
+                        const cb = $('ol-state-mask-' + key);
+                        if (cb) cb.checked = Boolean(editing.applyMask[key]);
+                    }
                     if (animation.fromStateId && !editing.transitions?.some(rule => rule.fromStateId === animation.fromStateId)) animation.reset();
                     renderPoints();
                 }

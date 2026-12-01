@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
-const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition } = require('./obs-source-slots');
+const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition, normalizeSlotPreset } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
@@ -393,6 +393,7 @@ function defaultState() {
         sources: {},
         sourcePools: [],
         sourceSlots: [],
+        sourceSlotPresets: [],
         sourceStates: [],
         layouts: [],
         itemTransitions: {}
@@ -506,6 +507,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         const sourceStates = [];
         const sourcePools = [];
         const sourceSlots = [];
+        const sourceSlotPresets = [];
         for (const rawPool of (Array.isArray(raw.sourcePools) ? raw.sourcePools.slice(0, 60) : [])) {
             try {
                 const normalized = normalizeSourcePool(rawPool);
@@ -520,6 +522,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 }
                 if (!sourceSlots.some(slot => slot.id === normalized.id)) sourceSlots.push(normalized);
             } catch { /* Keep valid slots when a restored entry is malformed. */ }
+        }
+        for (const rawPreset of (Array.isArray(raw.sourceSlotPresets) ? raw.sourceSlotPresets.slice(0, 60) : [])) {
+            try {
+                const normalized = normalizeSlotPreset(rawPreset);
+                if (!sourceSlotPresets.some(p => p.id === normalized.id)) sourceSlotPresets.push(normalized);
+            } catch { /* Keep valid presets when a restored entry is malformed. */ }
         }
         for (const rawState of (Array.isArray(raw.sourceStates) ? raw.sourceStates.slice(0, 500) : [])) {
             try {
@@ -540,6 +548,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             sources,
             sourcePools,
             sourceSlots,
+            sourceSlotPresets,
             sourceStates,
             layouts,
             itemTransitions
@@ -606,11 +615,41 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         broadcastToOverlays('obs-layout-update', getPublicState());
     }
 
-    function syncSlotItemTransitions(slot) {
+    function pruneStaleSlotTransitions(slotScene, previousSources = [], currentSources = []) {
+        if (!slotScene || !state.itemTransitions) return false;
+        const stillInSlot = new Set((currentSources || []).map(s => s?.sourceName).filter(Boolean));
+        const usedElsewhere = new Set();
+        for (const other of (state.sourceSlots || [])) {
+            if (other.slotScene !== slotScene) continue;
+            for (const src of (other.sources || [])) {
+                if (src?.sourceName) usedElsewhere.add(src.sourceName);
+            }
+        }
+        let changed = false;
+        for (const src of (previousSources || [])) {
+            const name = src?.sourceName;
+            if (!name || stillInSlot.has(name) || usedElsewhere.has(name)) continue;
+            const key = `${slotScene}::${name}`;
+            if (Object.prototype.hasOwnProperty.call(state.itemTransitions, key)) {
+                delete state.itemTransitions[key];
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    function syncSlotItemTransitions(slot, previousSlot = null) {
         if (!slot || !slot.slotScene || !Array.isArray(slot.sources)) return;
         const tr = normalizeSlotTransition(slot.transition);
         if (!state.itemTransitions) state.itemTransitions = {};
         let changed = false;
+        if (previousSlot?.slotScene) {
+            if (previousSlot.slotScene !== slot.slotScene) {
+                if (pruneStaleSlotTransitions(previousSlot.slotScene, previousSlot.sources, [])) changed = true;
+            } else {
+                if (pruneStaleSlotTransitions(slot.slotScene, previousSlot.sources, slot.sources)) changed = true;
+            }
+        }
         for (const src of slot.sources) {
             if (!src?.sourceName) continue;
             const key = `${slot.slotScene}::${src.sourceName}`;
@@ -724,6 +763,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             // Propagate pool sources & conflictMode to linked slots while preserving per-slot framing
             for (const slot of (state.sourceSlots || [])) {
                 if (slot.poolId !== next.id) continue;
+                const previousSlotSnapshot = { slotScene: slot.slotScene, sources: [...(slot.sources || [])] };
                 const existingByName = new Map(slot.sources.map(s => [s.sourceName, s]));
                 slot.conflictMode = next.conflictMode;
                 slot.sources = next.sources.map(poolSource => {
@@ -733,7 +773,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (slot.selectedSource && !slot.sources.some(s => s.sourceName === slot.selectedSource)) {
                     slot.selectedSource = slot.sources[0]?.sourceName || '';
                 }
-                syncSlotItemTransitions(slot);
+                syncSlotItemTransitions(slot, previousSlotSnapshot);
             }
             persist();
             return { sourcePool: copy(next), state: getPublicState() };
@@ -763,7 +803,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (state.sourceSlots.length >= 100) throw new Error('Source slot limit reached (100)');
                 state.sourceSlots.push(next);
             }
-            syncSlotItemTransitions(next);
+            syncSlotItemTransitions(next, previous);
             persist();
             return { sourceSlot: copy(next), state: getPublicState() };
         },
@@ -802,9 +842,42 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             return { updatedSlots, state: getPublicState() };
         },
         deleteSourceSlot(id) {
-            const before = state.sourceSlots.length;
+            const removed = (state.sourceSlots || []).find(slot => slot.id === id);
+            if (!removed) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
             state.sourceSlots = state.sourceSlots.filter(slot => slot.id !== id);
-            if (state.sourceSlots.length === before) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            if (pruneStaleSlotTransitions(removed.slotScene, removed.sources, [])) {
+                state.transitionRevision = Date.now();
+            }
+            for (const preset of (state.sourceSlotPresets || [])) {
+                preset.assignments = (preset.assignments || []).filter(a => a.slotId !== id);
+            }
+            persist();
+            return getPublicState();
+        },
+        saveSourceSlotPreset(input, id = '') {
+            if (!state.sourceSlotPresets) state.sourceSlotPresets = [];
+            const lookupId = id || input?.id || '';
+            const previous = lookupId ? state.sourceSlotPresets.find(p => p.id === lookupId) : null;
+            const rawAssignments = Array.isArray(input?.assignments) && input.assignments.length
+                ? input.assignments
+                : (input?.captureCurrent !== false && !previous
+                    ? (state.sourceSlots || []).map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '' }))
+                    : (previous?.assignments || []));
+            const next = normalizeSlotPreset({ ...previous, ...input, assignments: rawAssignments, ...(id ? { id } : {}) });
+            const index = state.sourceSlotPresets.findIndex(p => p.id === next.id);
+            if (index >= 0) state.sourceSlotPresets[index] = next;
+            else {
+                if (state.sourceSlotPresets.length >= 60) throw new Error('Slot routing preset limit reached (60)');
+                state.sourceSlotPresets.push(next);
+            }
+            persist();
+            return { preset: copy(next), state: getPublicState() };
+        },
+        deleteSourceSlotPreset(id) {
+            if (!state.sourceSlotPresets) state.sourceSlotPresets = [];
+            const before = state.sourceSlotPresets.length;
+            state.sourceSlotPresets = state.sourceSlotPresets.filter(p => p.id !== id);
+            if (state.sourceSlotPresets.length === before) throw Object.assign(new Error('Slot routing preset not found'), { statusCode: 404 });
             persist();
             return getPublicState();
         },

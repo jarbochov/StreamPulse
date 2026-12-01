@@ -3,7 +3,14 @@ const { targetKey, statePatch, matchesState } = require('../../shared/obs-layout
 const { resolveTarget } = require('../services/obs-layout-targets');
 const { normalizeSourceState, sameSourceTarget, validateSourceTransitions } = require('../services/obs-source-states');
 
-module.exports = function createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady }) {
+module.exports = function createSourceStateRoutes({
+    obsLayoutService,
+    obsService,
+    obsBordersService = null,
+    motionEngine,
+    isObsReady,
+    ensureAndPokeAspectFilter = null
+}) {
     const lastStates = new Map();
     const errors = new Map();
     const record = (map, key, value) => {
@@ -16,6 +23,84 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
         if (!state) throw Object.assign(new Error('Source state not found'), { statusCode: 404 });
         return state;
     };
+    function observeExtras(target) {
+        const layoutState = obsLayoutService.getState();
+        const aspect = layoutState.sources?.[target.sourceName] || { ratio: 'native', zoom: 1, panX: 0, panY: 0 };
+        let border = null;
+        if (obsBordersService?.getState) {
+            const bState = obsBordersService.getState();
+            const assign = bState.assignments?.[target.sourceName] || {};
+            const profileId = assign.sceneOverrides?.[target.sceneName] || assign.defaultProfileId || 'none';
+            const bgCfg = bState.sourceBackgrounds?.[target.sourceName] || {};
+            const sceneBg = bgCfg.sceneOverrides?.[target.sceneName];
+            let standby = false;
+            if (sceneBg && typeof sceneBg.standby === 'boolean') standby = sceneBg.standby;
+            else if (typeof bgCfg.standby === 'boolean') standby = bgCfg.standby;
+            else if (profileId && profileId !== 'none') {
+                const prof = (bState.profiles || []).find(p => p.id === profileId);
+                standby = Boolean(prof?.background?.standby);
+            }
+            border = { profileId, standby };
+        }
+        return { aspect, border };
+    }
+    async function applyBorderForState(state) {
+        if (!state.applyMask?.border || !state.border || !obsBordersService) return;
+        const { profileId, standby, mode } = state.border;
+        const sourceName = state.sourceName;
+        const sceneName = state.sceneName;
+        if (profileId) {
+            obsBordersService.setSourceAssignment({ sourceName, sceneName, profileId });
+            if (isObsReady()) {
+                try {
+                    const fl = await obsService.callRequest('GetSourceFilterList', { sourceName }).catch(() => ({ filters: [] }));
+                    const hasBorder = (fl?.filters || []).some(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');
+                    if (profileId === 'none') {
+                        if (hasBorder) {
+                            await obsService.callRequest('SetSourceFilterSettings', {
+                                sourceName,
+                                filterName: 'StreamPulse Border',
+                                filterSettings: { sync_revision: Date.now() },
+                                overlay: true
+                            }).catch(() => {});
+                        }
+                    } else if (!hasBorder) {
+                        await obsService.callRequest('CreateSourceFilter', {
+                            sourceName,
+                            filterName: 'StreamPulse Border',
+                            filterKind: 'streampulse_border_filter',
+                            filterSettings: { profile_id: 'auto', respect_scene_rules: true, sync_revision: Date.now() }
+                        }).catch(() => {});
+                    } else {
+                        await obsService.callRequest('SetSourceFilterSettings', {
+                            sourceName,
+                            filterName: 'StreamPulse Border',
+                            filterSettings: { profile_id: 'auto', respect_scene_rules: true, sync_revision: Date.now() },
+                            overlay: true
+                        }).catch(() => {});
+                        await obsService.callRequest('SetSourceFilterEnabled', {
+                            sourceName,
+                            filterName: 'StreamPulse Border',
+                            filterEnabled: true
+                        }).catch(() => {});
+                    }
+                } catch { /* Best-effort OBS filter poke; manifest already updated. */ }
+            }
+        }
+        if (typeof standby === 'boolean' && typeof obsBordersService.setBackgroundStandby === 'function') {
+            obsBordersService.setBackgroundStandby({
+                sourceName,
+                sceneName,
+                enabled: standby,
+                ...(mode ? { mode } : {})
+            });
+        } else if (mode && typeof obsBordersService.setBackgroundMode === 'function') {
+            obsBordersService.setBackgroundMode({ sourceName, sceneName, mode });
+        }
+        if (typeof obsBordersService.syncResolvedManifest === 'function') {
+            obsBordersService.syncResolvedManifest();
+        }
+    }
     async function observe(target, cache) {
         if (!isObsReady()) throw new Error('OBS WebSocket is not connected');
         const item = await resolveTarget(obsService, target, cache);
@@ -24,7 +109,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
                 sceneName: target.containerName || target.sceneName, sceneItemId: item.sceneItemId
             });
         if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
-        return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false };
+        return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false, extras: observeExtras(target) };
     }
     async function status({ checkHelper = false } = {}) {
         const states = allStates();
@@ -49,7 +134,7 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
             };
             try {
                 const live = await observe(target, cache);
-                result.activeStateIds = choices.filter(s => matchesState(s, live.transform, live.visible)).map(s => s.id);
+                result.activeStateIds = choices.filter(s => matchesState(s, live.transform, live.visible, live.extras)).map(s => s.id);
                 result.status = motionEngine.isActive(target) ? 'transitioning' : result.activeStateIds.length ? 'active' : 'modified';
             } catch (error) {
                 result.status = 'unavailable';
@@ -77,7 +162,6 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
         try {
             const item = await resolveTarget(obsService, state);
             if (token.cancelled) return response(true);
-            if (item.sceneItemLocked) throw new Error('Item is locked in OBS. Unlock it before applying a state.');
             if (!interrupted && animationMode === 'auto' && state.transitions.length) {
                 if (obsLayoutService.beforeItemMotion) await obsLayoutService.beforeItemMotion(state);
                 if (token.cancelled) return response(true);
@@ -89,17 +173,31 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
                 if (token.cancelled) return response(true);
                 if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
                 const visible = typeof visibility?.sceneItemEnabled === 'boolean' ? visibility.sceneItemEnabled : item.sceneItemEnabled !== false;
+                const liveExtras = observeExtras(state);
                 const matches = allStates().filter(candidate => sameSourceTarget(candidate, state)
-                    && matchesState(candidate, data.sceneItemTransform, visible));
+                    && matchesState(candidate, data.sceneItemTransform, visible, liveExtras));
                 if (matches.length === 1) selected = state.transitions.find(rule => rule.fromStateId === matches[0].id) || null;
             }
             const motion = selected || state;
-            const result = await motionEngine.animate([{
-                ...state, token, to: statePatch(state), sourceUuid: item.sourceUuid,
-                targetVisible: state.applyMask.visible ? state.visible : undefined,
-                fromVisible: item.sceneItemEnabled !== false,
-                motion: { pathType: motion.pathType, pathCurve: motion.pathCurve, waypoints: motion.waypoints }
-            }], { ...state, ...motion, itemLocal: true });
+            const patch = statePatch(state);
+            const hasSceneMotion = state.applyMask.visible || Object.keys(patch).length > 0;
+            const aspectDurationMs = motion.transitionType === 'cut' ? 0 : (motion.durationMs ?? state.durationMs ?? 450);
+            if (state.applyMask.aspect && state.aspect) {
+                obsLayoutService.setSourceAspect(state.sourceName, { ...state.aspect, durationMs: aspectDurationMs });
+                if (ensureAndPokeAspectFilter) await ensureAndPokeAspectFilter(state.sourceName);
+            }
+            if (state.applyMask.border && state.border) {
+                await applyBorderForState(state);
+            }
+            let result = { cancelled: false };
+            if (hasSceneMotion) {
+                result = await motionEngine.animate([{
+                    ...state, token, to: patch, sourceUuid: item.sourceUuid,
+                    targetVisible: state.applyMask.visible ? state.visible : undefined,
+                    fromVisible: item.sceneItemEnabled !== false,
+                    motion: { pathType: motion.pathType, pathCurve: motion.pathCurve, waypoints: motion.waypoints }
+                }], { ...state, ...motion, itemLocal: true });
+            }
             if (!result.cancelled) {
                 if (draft) lastStates.delete(key);
                 else record(lastStates, key, state.id);
@@ -140,14 +238,14 @@ module.exports = function createSourceStateRoutes({ obsLayoutService, obsService
                 const a = find(arg('a')), b = find(arg('b'));
                 if (a.id === b.id || targetKey(a) !== targetKey(b) || a.sourceName !== b.sourceName) throw new Error('Toggle needs two different states for the same scene item');
                 const live = await observe(a);
-                state = matchesState(a, live.transform, live.visible) ? b : a;
+                state = matchesState(a, live.transform, live.visible, live.extras) ? b : a;
             } else {
                 state = find(arg('id'));
                 if (pathname.endsWith('/cycle')) {
                     if (!['next', 'prev', undefined, null].includes(arg('dir'))) throw new Error('dir must be next or prev');
                     const choices = allStates().filter(s => targetKey(s) === targetKey(state) && s.sourceName === state.sourceName);
                     const live = await observe(state);
-                    const active = choices.findIndex(s => matchesState(s, live.transform, live.visible));
+                    const active = choices.findIndex(s => matchesState(s, live.transform, live.visible, live.extras));
                     const index = active < 0 ? (arg('dir') === 'prev' ? 0 : -1) : active;
                     state = choices[(index + (arg('dir') === 'prev' ? -1 : 1) + choices.length) % choices.length];
                 }

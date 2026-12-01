@@ -24,7 +24,14 @@ module.exports = function createObsLayoutRoutes({
     const motionEngine = createLayoutMotion({
         obsService, itemFade: obsLayoutService.animateItemFade, beforeItemMotion: obsLayoutService.beforeItemMotion
     });
-    const sourceStateRoutes = createSourceStateRoutes({ obsLayoutService, obsService, motionEngine, isObsReady });
+    const sourceStateRoutes = createSourceStateRoutes({
+        obsLayoutService,
+        obsService,
+        obsBordersService,
+        motionEngine,
+        isObsReady,
+        ensureAndPokeAspectFilter
+    });
     const sourceSlotRoutes = createSourceSlotRoutes({ obsLayoutService, obsService, obsBordersService, isObsReady });
     const lastAppliedLayoutByScene = new Map();
 

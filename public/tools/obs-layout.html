@@ -90,6 +90,7 @@
                 <label class="ol-check" title="Selected source box distances to all four canvas edges, in canvas pixels. Negative values are outside. Local view only; OBS is unchanged."><input type="checkbox" id="ol-show-distances"> Distances</label>
                 <label class="ol-check"><input type="checkbox" id="ol-show-borders" checked> Borders</label>
                 <label class="ol-check"><input type="checkbox" id="ol-show-backdrop"> Backdrop</label>
+                <label class="ol-check" title="Allow dragging, resizing, and editing locked OBS layers on this canvas without unlocking them in OBS."><input type="checkbox" id="ol-ignore-locks"> Ignore Locks</label>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-snapshot">Snapshot</button>
                 <span class="ol-pill" id="ol-readout">1920&times;1080</span>
             </div>
@@ -683,41 +684,67 @@
             </div>
             <div class="ol-toolbar-group">
                 <span class="ol-mgr-sync-time" id="ol-mgr-sync-time"></span>
+                <label class="ol-check" title="Periodically capture low-resolution OBS thumbnails for slot switcher tiles (pauses automatically when hidden)"><input type="checkbox" id="ol-mgr-thumbs-toggle"><span>Live Previews</span></label>
                 <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-sync-all" hidden>Sync All to OBS</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-refresh-catalog">Refresh OBS Sync</button>
             </div>
         </div>
         <div class="ol-slots-grid">
-            <!-- LEFT: SOURCE POOLS -->
-            <div class="ol-panel">
-                <div class="ol-micro-head">
-                    <span>Source Pools (Shared Inputs &amp; Audio)</span>
-                    <div class="ol-toolbar-group">
-                        <span class="ol-pill" id="ol-mgr-pool-count">0</span>
-                        <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-pool">New Pool</button>
+            <!-- LEFT COLUMN: SOURCE POOLS + ROUTING PRESETS -->
+            <div class="ol-slots-col">
+                <div class="ol-panel">
+                    <div class="ol-micro-head">
+                        <span>Source Pools (Shared Inputs &amp; Audio)</span>
+                        <div class="ol-toolbar-group">
+                            <span class="ol-pill" id="ol-mgr-pool-count">0</span>
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-pool">New Pool</button>
+                        </div>
                     </div>
+                    <p class="ol-state-help" style="margin:0;">Group interchangeable cameras or captures into a pool with linked audio and a conflict rule (Swap, Exclusive, or Allow Duplicate). Multiple slots can share the same pool.</p>
+                    <div id="ol-mgr-pool-editor" class="ol-card-section" hidden>
+                        <div class="ol-micro-head"><span id="ol-mgr-pool-form-title">Create Source Pool</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-cancel">Cancel</button></div>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-mgr-pool-name">Pool name</label><input id="ol-mgr-pool-name" class="input" maxlength="80" placeholder="Cameras, Consoles"></div>
+                            <div class="ol-field"><label for="ol-mgr-pool-conflict">Multi-slot rule</label><select id="ol-mgr-pool-conflict" class="input"><option value="swap">Swap with other slot</option><option value="exclusive">Exclusive (clear other slot)</option><option value="allow">Allow duplicate</option></select></div>
+                        </div>
+                        <div class="ol-micro-head"><span>Pool inputs</span></div>
+                        <div class="ol-slot-border-apply">
+                            <select id="ol-mgr-pool-add-select" class="input" aria-label="Choose OBS input to add to pool"></select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-add-btn">Add Input</button>
+                        </div>
+                        <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
+                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-pool-list" class="ol-mgr-list"></div>
                 </div>
-                <p class="ol-state-help" style="margin:0;">Group interchangeable cameras or captures into a pool with linked audio and a conflict rule (Swap, Exclusive, or Allow Duplicate). Multiple slots can share the same pool.</p>
-                <div id="ol-mgr-pool-editor" class="ol-card-section" hidden>
-                    <div class="ol-micro-head"><span id="ol-mgr-pool-form-title">Create Source Pool</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-cancel">Cancel</button></div>
-                    <div class="ol-grid2">
-                        <div class="ol-field"><label for="ol-mgr-pool-name">Pool name</label><input id="ol-mgr-pool-name" class="input" maxlength="80" placeholder="Cameras, Consoles"></div>
-                        <div class="ol-field"><label for="ol-mgr-pool-conflict">Multi-slot rule</label><select id="ol-mgr-pool-conflict" class="input"><option value="swap">Swap with other slot</option><option value="exclusive">Exclusive (clear other slot)</option><option value="allow">Allow duplicate</option></select></div>
+
+                <div class="ol-panel" id="ol-mgr-presets-panel">
+                    <div class="ol-micro-head">
+                        <span>Slot Routing Presets</span>
+                        <div class="ol-toolbar-group">
+                            <span class="ol-pill" id="ol-mgr-preset-count">0</span>
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-new">Save Current Routing</button>
+                        </div>
                     </div>
-                    <div class="ol-micro-head"><span>Pool inputs</span></div>
-                    <div class="ol-slot-border-apply">
-                        <select id="ol-mgr-pool-add-select" class="input" aria-label="Choose OBS input to add to pool"></select>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-add-btn">Add Input</button>
+                    <p class="ol-state-help" style="margin:0;">Save which input is active in every slot as a one-click snapshot (also recallable from Companion and Operator Mode).</p>
+                    <div id="ol-mgr-preset-form" class="ol-card-section" hidden>
+                        <div class="ol-micro-head"><span>Capture Current Slot Routing</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-preset-cancel">Cancel</button></div>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-mgr-preset-name">Preset name</label><input id="ol-mgr-preset-name" class="input" maxlength="80" placeholder="e.g. Solo Gameplay, Guest Spotlight"></div>
+                            <div class="ol-field"><label for="ol-mgr-preset-desc">Summary / note (optional)</label><input id="ol-mgr-preset-desc" class="input" maxlength="200" placeholder="e.g. Main PC + Host PiP"></div>
+                        </div>
+                        <div id="ol-mgr-preset-preview" class="ol-preset-routes"></div>
+                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-preset-save">Save Preset</button>
+                        </div>
                     </div>
-                    <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
-                    <div class="ol-toolbar-group" style="justify-content:flex-end;">
-                        <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>
-                    </div>
+                    <div id="ol-mgr-preset-list" class="ol-mgr-list"></div>
                 </div>
-                <div id="ol-mgr-pool-list" class="ol-mgr-list"></div>
             </div>
 
-            <!-- RIGHT: GLOBAL SOURCE SLOTS + OBS CREATION WIZARD -->
+            <!-- RIGHT COLUMN: GLOBAL SOURCE SLOTS + OBS CREATION WIZARD -->
             <div class="ol-panel">
                 <div class="ol-micro-head">
                     <span>Global Source Slots</span>
@@ -727,6 +754,15 @@
                     </div>
                 </div>
                 <p class="ol-state-help" style="margin:0;">Global slots live as OBS nested scenes. Place the same slot bare (fullscreen, borderless) in one scene and wrapped in a scene-local border frame in another.</p>
+                <div class="ol-mgr-swap-inline" id="ol-mgr-swap-box" hidden>
+                    <span class="ol-mgr-swap-label">Quick Swap</span>
+                    <select id="ol-mgr-swap-a" class="input" aria-label="First slot to swap"></select>
+                    <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-swap-btn" title="Swap active inputs between Slot A and Slot B">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                        Swap
+                    </button>
+                    <select id="ol-mgr-swap-b" class="input" aria-label="Second slot to swap"></select>
+                </div>
                 <div id="ol-mgr-slot-wizard" class="ol-card-section" hidden>
                     <div class="ol-micro-head"><span id="ol-mgr-slot-form-title">Create Global Slot in OBS</span><button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slot-cancel">Cancel</button></div>
                     <div class="ol-grid2">
@@ -792,7 +828,9 @@
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/toggle?a=&lt;stateId&gt;&amp;b=&lt;otherStateId&gt;&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/select?id=&lt;slotId&gt;&amp;source=&lt;sourceName&gt;</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/cycle?id=&lt;slotId&gt;&amp;dir=next</code></div>
-            <p class="ol-state-help"><strong>Companion actions:</strong> Apply source state, Cycle source state, Toggle source states, Set source slot active source, and Cycle source slot. Use <code>auto</code> on source states to select a specific origin-to-destination animation when OBS uniquely matches a saved origin; use <code>default</code> to always use the destination's entrance. Choices identify the scene, source and item ID so duplicate source names remain safe.</p>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/swap?slotA=&lt;slotAId&gt;&amp;slotB=&lt;slotBId&gt;</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-slot-presets/apply?id=&lt;presetId&gt;</code></div>
+            <p class="ol-state-help"><strong>Companion actions:</strong> Apply source state, Cycle source state, Toggle source states, Set source slot active source, Cycle source slot, Swap two Source Slots, and Recall Slot Routing Preset. Dynamic per-slot variables (<code>$(streampulse:obs_slot_&lt;name&gt;_active)</code>) update automatically. Use <code>auto</code> on source states to select a specific origin-to-destination animation when OBS uniquely matches a saved origin; use <code>default</code> to always use the destination's entrance.</p>
         </div>
     </section>
 </div>
@@ -806,6 +844,10 @@
         </div>
         <p class="ol-modal-body" id="ol-confirm-modal-desc">Review the changes below before applying to live OBS.</p>
         <ul class="ol-confirm-list" id="ol-confirm-modal-list"></ul>
+        <label class="ol-check ol-confirm-extra-check" id="ol-confirm-checkbox-wrap" hidden>
+            <input type="checkbox" id="ol-confirm-checkbox">
+            <span id="ol-confirm-checkbox-label"></span>
+        </label>
         <div class="ol-modal-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="ol-confirm-cancel">Cancel</button>
             <button type="button" class="btn btn-primary btn-sm" id="ol-confirm-ok">Confirm &amp; Apply</button>
@@ -860,6 +902,56 @@
             <p class="ol-state-help">Crop values are native source pixels. Capture from the stage to copy alignment, bounds and other advanced OBS transform fields.</p>
         </details>
         <label class="ol-state-toggle"><span>Visible in OBS</span><input type="checkbox" id="ol-state-visible" checked></label>
+        <details class="ol-state-about" id="ol-state-aspect-section">
+            <summary>Aspect ratio &amp; border <span class="ol-pill" id="ol-state-ab-pill">Off</span></summary>
+            <div class="ol-state-ab-group">
+                <label class="ol-check"><input type="checkbox" id="ol-state-mask-aspect"><span>Morph Aspect Ratio</span></label>
+                <div class="ol-grid2" id="ol-state-aspect-fields">
+                    <label class="ol-field" for="ol-state-aspect-ratio">Aspect ratio
+                        <select id="ol-state-aspect-ratio" class="input">
+                            <option value="native">Native</option>
+                            <option value="16:9">16:9</option>
+                            <option value="4:3">4:3</option>
+                            <option value="1:1">1:1</option>
+                            <option value="4:5">4:5</option>
+                            <option value="9:16">9:16</option>
+                            <option value="21:9">21:9</option>
+                        </select>
+                    </label>
+                    <label class="ol-field" for="ol-state-aspect-zoom">Zoom<input id="ol-state-aspect-zoom" class="input" type="number" min="1" max="5" step="0.05" value="1"></label>
+                    <label class="ol-field" for="ol-state-aspect-panx">Pan X (%)<input id="ol-state-aspect-panx" class="input" type="number" min="-100" max="100" step="1" value="0"></label>
+                    <label class="ol-field" for="ol-state-aspect-pany">Pan Y (%)<input id="ol-state-aspect-pany" class="input" type="number" min="-100" max="100" step="1" value="0"></label>
+                </div>
+            </div>
+            <div class="ol-state-ab-group">
+                <label class="ol-check"><input type="checkbox" id="ol-state-mask-border"><span>Apply Border &amp; Standby</span></label>
+                <div class="ol-grid2" id="ol-state-border-fields">
+                    <label class="ol-field" for="ol-state-border-profile">Border profile
+                        <select id="ol-state-border-profile" class="input">
+                            <option value="">(Keep current)</option>
+                            <option value="none">No Border</option>
+                        </select>
+                    </label>
+                    <label class="ol-field" for="ol-state-border-standby">Video standby
+                        <select id="ol-state-border-standby" class="input">
+                            <option value="">(Keep current)</option>
+                            <option value="on">Standby On (Block Video)</option>
+                            <option value="off">Standby Off (Live Video)</option>
+                        </select>
+                    </label>
+                    <label class="ol-field" for="ol-state-border-mode">Background fill
+                        <select id="ol-state-border-mode" class="input">
+                            <option value="">(Keep current)</option>
+                            <option value="inherit">Inherit profile</option>
+                            <option value="none">Transparent</option>
+                            <option value="solid">Solid color</option>
+                            <option value="gradient">Gradient</option>
+                            <option value="pattern">Pattern Studio</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+        </details>
         <details id="ol-state-details" class="ol-state-about">
         <summary>State details &amp; captured properties</summary>
         <label class="ol-field" for="ol-state-name">Name<input id="ol-state-name" class="input" maxlength="80" required autocomplete="off"></label>

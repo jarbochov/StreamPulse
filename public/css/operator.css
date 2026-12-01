@@ -1759,3 +1759,237 @@ html[data-operator-dock="1"] .op-rb-grid,
 html[data-operator-dock="1"] .op-board-grid {
     grid-template-columns: minmax(0, 1fr);
 }
+
+/* OBS Source Slots & Source States Live Board Cards */
+.op-obs-stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
+    min-width: 0;
+}
+.op-obs-bar {
+    gap: .35rem;
+}
+.op-obs-meta,
+.op-obs-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.op-obs-empty {
+    font-size: .8rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+.op-obs-empty a {
+    color: var(--accent);
+}
+.op-obs-micro-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+.op-obs-presets {
+    display: grid;
+    gap: .28rem;
+    padding: .38rem .48rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+.op-obs-preset-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .28rem;
+}
+.op-obs-preset-btn,
+.op-obs-state-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .28rem;
+    max-width: 100%;
+}
+.op-obs-preset-btn span,
+.op-obs-state-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.op-obs-swap-row {
+    display: flex;
+    align-items: center;
+    gap: .32rem;
+    flex-wrap: wrap;
+}
+.op-obs-swap-sel {
+    flex: 1 1 92px;
+    min-width: 0;
+    max-width: 100%;
+}
+.op-obs-slot-group,
+.op-obs-state-group {
+    display: grid;
+    gap: .36rem;
+    padding: .46rem .54rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+    min-width: 0;
+}
+.op-obs-slot-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.op-obs-slot-name {
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.op-obs-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    gap: .32rem;
+    min-width: 0;
+}
+.op-obs-tile-grid.has-thumbs {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+}
+.op-obs-tile {
+    display: grid;
+    gap: .26rem;
+    align-content: center;
+    padding: .36rem .46rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    font: inherit;
+    font-size: .75rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+    transition: border-color .12s ease, background .12s ease, color .12s ease;
+}
+.op-obs-tile:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 65%, var(--border));
+}
+.op-obs-tile.is-active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+    color: var(--accent);
+}
+.op-obs-tile.is-hidden-tile {
+    color: var(--text-muted);
+}
+.op-obs-tile.is-hidden-tile.is-active {
+    color: var(--accent);
+}
+.op-obs-tile:disabled {
+    opacity: .55;
+    cursor: default;
+}
+.op-obs-tile-thumb {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 5px;
+    overflow: hidden;
+    background: rgba(2, 6, 23, .55);
+    border: 1px solid var(--border);
+}
+.op-obs-tile-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.op-obs-tile-thumb-empty {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+    color: var(--text-muted);
+    opacity: .65;
+}
+.op-obs-tile-label {
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+    min-width: 0;
+}
+.op-obs-tile-icon {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+}
+.op-obs-tile-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.op-obs-state-target {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .35rem;
+    min-width: 0;
+    overflow: hidden;
+}
+.op-obs-state-target strong {
+    font-size: .8rem;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.op-obs-state-scene {
+    font-size: .71rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.op-obs-state-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+.op-obs-state-btn.is-applying {
+    border-color: var(--accent);
+    opacity: .85;
+}
+.op-pill.is-accent {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    color: var(--accent);
+}
+.op-pill.is-warn {
+    background: rgba(245, 158, 11, .14);
+    border-color: rgba(245, 158, 11, .4);
+    color: #fbbf24;
+}
+.op-pill.is-err {
+    background: rgba(239, 68, 68, .14);
+    border-color: rgba(239, 68, 68, .4);
+    color: #f87171;
+}
+
+html[data-operator-dense="1"] .op-obs-stack { gap: .36rem; }
+html[data-operator-dense="1"] .op-obs-slot-group,
+html[data-operator-dense="1"] .op-obs-state-group { padding: .34rem .42rem; gap: .26rem; }
+html[data-operator-dense="1"] .op-obs-tile { padding: .26rem .36rem; font-size: .71rem; }
+html[data-operator-dense="1"] .op-obs-tile-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: .24rem; }
+html[data-op-touch="1"] .op-obs-tile { min-height: 44px; padding: .48rem .6rem; font-size: .84rem; }

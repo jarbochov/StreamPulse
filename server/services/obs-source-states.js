@@ -1,8 +1,20 @@
 const crypto = require('crypto');
 const { writableTransform, statePatch, targetKey } = require('../../shared/obs-layout-state.cjs');
-const { PATH_TYPES, EASINGS } = require('../../shared/obs-layout.cjs');
+const { PATH_TYPES, EASINGS, normalizeAspectConfig } = require('../../shared/obs-layout.cjs');
+
+const BORDER_BG_MODES = ['', 'inherit', 'none', 'solid', 'gradient', 'pattern'];
 
 const sameSourceTarget = (a, b) => targetKey(a) === targetKey(b) && a.sourceName === b.sourceName;
+
+function normalizeStateBorder(raw) {
+    if (!raw || typeof raw !== 'object') {
+        return { profileId: '', standby: null, mode: '' };
+    }
+    const profileId = String(raw.profileId || '').trim().slice(0, 80);
+    const standby = typeof raw.standby === 'boolean' ? raw.standby : null;
+    const mode = BORDER_BG_MODES.includes(String(raw.mode || '')) ? String(raw.mode || '') : '';
+    return { profileId, standby, mode };
+}
 
 function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) {
     if (!raw || typeof raw !== 'object') throw new Error('Missing source state');
@@ -16,12 +28,22 @@ function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) 
     }
     const id = raw.id || `state-${crypto.randomBytes(6).toString('hex')}`;
     if (!/^[a-z0-9_-]{1,60}$/i.test(id)) throw new Error('Invalid source state ID');
-    const applyMask = Object.fromEntries(['transform', 'crop', 'visible'].map(key => [key, raw.applyMask?.[key] !== false]));
+    const applyMask = {
+        transform: raw.applyMask?.transform !== false,
+        crop: raw.applyMask?.crop !== false,
+        visible: raw.applyMask?.visible !== false,
+        aspect: raw.applyMask?.aspect === true,
+        border: raw.applyMask?.border === true
+    };
     if (!Object.values(applyMask).some(Boolean)) throw new Error('Select at least one property group');
+    const aspect = raw.aspect ? normalizeAspectConfig(raw.aspect) : normalizeAspectConfig();
+    const border = normalizeStateBorder(raw.border);
     const state = {
         id, name, sceneName, containerName, sourceName, sceneItemId, applyMask,
         transform: writableTransform(raw.transform),
         visible: raw.visible !== false,
+        aspect,
+        border,
         durationMs: Math.max(0, Math.min(3000, Number(raw.durationMs ?? 450) || 0)),
         transitionType: ['cut', 'fade'].includes(raw.transitionType) ? raw.transitionType : 'move',
         easing: EASINGS.includes(raw.easing) ? raw.easing : 'ease-in-out',
@@ -55,7 +77,9 @@ function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) 
                 .filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map(p => ({ x: p.x, y: p.y })) : []
         });
     }
-    if (!applyMask.visible && !Object.keys(statePatch(state)).length) throw new Error('State has no controlled properties');
+    if (!applyMask.visible && !applyMask.aspect && !applyMask.border && !Object.keys(statePatch(state)).length) {
+        throw new Error('State has no controlled properties');
+    }
     return state;
 }
 

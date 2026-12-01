@@ -2,9 +2,10 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
 const CONFLICT_LABELS = { swap: 'Swap', exclusive: 'Exclusive', allow: 'Allow duplicate' };
+const GRIP_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
 
 export function createSourceSlotsStudio(hooks) {
-    let slot = null, isWrappedFrame = false, borderTargetName = '', discovered = [], dirty = false, busy = false, borderState = null;
+    let slot = null, isWrappedFrame = false, borderTargetName = '', discovered = [], dirty = false, busy = false, borderState = null, dragIdx = null;
     const listen = (element, event, handler) => element?.addEventListener(event, handler);
     const selected = () => hooks.getContext().item;
     const state = () => hooks.getState();
@@ -26,14 +27,19 @@ export function createSourceSlotsStudio(hooks) {
     }
 
     function sourceRows() {
-        return slot?.sources.map((source, index) => `<div class="ol-slot-source" data-slot-source="${index}">
+        return slot?.sources.map((source, index) => {
+            const audios = source.audioSources || [];
+            const audioSummary = audios.length ? ` · Audio: ${esc(audios[0])}${audios.length > 1 ? ` +${audios.length - 1}` : ''}` : '';
+            return `<div class="ol-slot-source" data-slot-source="${index}">
+            <button type="button" class="ol-state-grip" draggable="true" data-slot-grip="${index}" title="Drag to reorder" aria-label="Drag to reorder ${esc(source.sourceName)}">${GRIP_SVG}</button>
             <span class="ol-slot-source-name" title="${esc(source.sourceName)}">${esc(source.sourceName)}</span>
             <select class="input" data-slot-fit aria-label="Fit mode for ${esc(source.sourceName)}"><option value="fill"${source.fit === 'fill' ? ' selected' : ''}>Fill / Crop</option><option value="fit"${source.fit === 'fit' ? ' selected' : ''}>Fit</option><option value="stretch"${source.fit === 'stretch' ? ' selected' : ''}>Stretch</option></select>
-            <details><summary>Framing${(source.audioSources || []).length ? ` · Audio: ${esc(source.audioSources[0])}` : ''}</summary><div class="ol-grid2">
-                ${[['zoom', 'Zoom', 1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
-                    .map(([key, label, min, max, step]) => `<label class="ol-field">${label}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-slot-field="${key}" value="${Number(source[key]) || 0}"></label>`).join('')}
+            <details><summary>Framing${audioSummary}</summary><div class="ol-grid2">
+                ${[['zoom', 'Zoom', 0.1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
+                    .map(([key, label, min, max, step]) => `<label class="ol-field">${label}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-slot-field="${key}" value="${Number(source[key] ?? (key === 'zoom' ? 1 : 0))}"></label>`).join('')}
             </div></details>
-        </div>`).join('') || '';
+        </div>`;
+        }).join('') || '';
     }
 
     function render() {
@@ -295,6 +301,32 @@ export function createSourceSlotsStudio(hooks) {
         dirty = true;
         $('ol-slot-save').disabled = false;
     });
+    listen($('ol-slot-sources'), 'dragstart', event => {
+        const grip = event.target.closest('[data-slot-grip]');
+        if (!grip || !slot) { event.preventDefault(); return; }
+        dragIdx = Number(grip.dataset.slotGrip);
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', String(dragIdx));
+    });
+    listen($('ol-slot-sources'), 'dragover', event => {
+        if (dragIdx === null || !event.target.closest('[data-slot-source]')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+    });
+    listen($('ol-slot-sources'), 'drop', event => {
+        const row = event.target.closest('[data-slot-source]');
+        if (!row || dragIdx === null || !slot) return;
+        event.preventDefault();
+        const toIdx = Number(row.dataset.slotSource);
+        const fromIdx = dragIdx;
+        dragIdx = null;
+        if (fromIdx === toIdx) return;
+        const [moved] = slot.sources.splice(fromIdx, 1);
+        if (moved) slot.sources.splice(toIdx, 0, moved);
+        dirty = true;
+        render();
+    });
+    listen($('ol-slot-sources'), 'dragend', () => { dragIdx = null; });
     listen($('ol-slot-save'), 'click', async () => {
         if (!slot || busy) return;
         slot.width = Math.max(8, Math.round($('ol-slot-width').valueAsNumber || 1920));
@@ -308,15 +340,29 @@ export function createSourceSlotsStudio(hooks) {
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
     });
-    listen($('ol-slot-delete'), 'click', async () => {
-        if (!slot || busy || !window.confirm(`Remove Source Slot "${slot.name}"? The OBS nested scene and its sources remain unchanged.`)) return;
-        busy = true;
-        try {
-            const result = await hooks.api(`/api/obs-layout/source-slots/${encodeURIComponent(slot.id)}`, { method: 'DELETE' });
-            hooks.setState(result.state);
-            hooks.notice(`Removed Source Slot "${slot.name}". OBS sources were not deleted.`);
-        } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
-        finally { busy = false; render(); }
+    listen($('ol-slot-delete'), 'click', () => {
+        if (!slot || busy) return;
+        const target = slot;
+        hooks.confirm({
+            title: `Remove Source Slot "${target.name}"?`,
+            desc: 'This removes the slot definition from StreamPulse. Companion triggers and Routing Presets targeting it will stop working.',
+            okLabel: 'Remove Slot',
+            danger: true,
+            checkboxLabel: `Also delete helper scene "${target.slotScene}" and unused Frame wrappers in OBS`,
+            onConfirm: async ({ checked } = {}) => {
+                busy = true; render();
+                try {
+                    const query = checked ? '?deleteObsScenes=1' : '';
+                    const result = await hooks.api(`/api/obs-layout/source-slots/${encodeURIComponent(target.id)}${query}`, { method: 'DELETE' });
+                    hooks.setState(result.state);
+                    const obsNote = result.obsDeletedScenes?.length
+                        ? ` and deleted ${result.obsDeletedScenes.length} OBS helper scene(s)`
+                        : ' (OBS sources unchanged)';
+                    hooks.notice(`Removed Source Slot "${target.name}"${obsNote}.`);
+                } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
+                finally { busy = false; render(); }
+            }
+        });
     });
     void refreshBorders().catch(error => hooks.notice(`Source Slot border: ${error.message}`));
     return { render, refresh };

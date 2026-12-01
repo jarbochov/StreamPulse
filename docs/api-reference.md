@@ -1439,9 +1439,10 @@ The Studio's **This source / All scene sources** controls both filter to the sel
 | `/api/obs-layout/source-states/apply` | `GET`, `POST` | Saved `id`, in query or JSON body; alternatively POST `{draft:{...definition}}` applies an unsaved definition without persisting it. Optional `animation=auto\|default` |
 | `/api/obs-layout/source-states/cycle` | `GET`, `POST` | `id` identifies any saved state for the target; `dir=next\|prev` defaults to `next`. Cycles ordered states, starting first/last when modified. Optional `animation=auto\|default` |
 | `/api/obs-layout/source-states/toggle` | `GET`, `POST` | `a` and `b` must be distinct states for the same item. If OBS matches A, apply B; otherwise A. Optional `animation=auto\|default` |
-| `/api/obs-layout/source-pools` | `GET`, `POST` | List or save reusable Source Pools (`name`, `conflictMode`: `swap` / `exclusive` / `allow`, `sources` with optional `audioSources` and `audioMode`: `follow` / `always-on`). Automatically syncs linked slot scenes in OBS when `syncObs !== false` |
+| `/api/obs-layout/source-pools` | `GET`, `POST` | List or save reusable Source Pools (`name`, `conflictMode`: `swap` / `exclusive` / `allow`, `sources` with up to 16 linked `audioSources` per input and `audioMode`: `follow` / `always-on`). Drag-and-drop input order sets Cycle Next/Prev order. Automatically syncs linked slot scenes in OBS when `syncObs !== false` |
 | `/api/obs-layout/source-pools/:id` | `DELETE` | Delete a Source Pool and unlink any slots that referenced it (OBS scenes and slots are kept) |
-| `/api/obs-layout/source-slots` | `GET`, `POST` | List or save global nested-scene Source Slots (`slotScene`, optional `poolId`, `conflictMode`, `width`, `height`, `selectedSource`, `sources`) |
+| `/api/obs-layout/source-slots` | `GET`, `POST` | List (`{ sourceSlots, sourcePools, sourceSlotPresets }`) or save global nested-scene Source Slots (`slotScene`, optional `poolId`, `conflictMode`, `width`, `height`, `selectedSource`, `sources`) |
+| `/api/obs-layout/source-slots/thumbnails` | `GET`, `POST` | Capture low-resolution cached OBS JPEG previews for up to 16 sources (`sources` comma-separated query or JSON array, optional `width` `96`–`480`, default `240`, 1.5s TTL cache). Returns `{ ok:true, thumbnails, cachedAt }` |
 | `/api/obs-layout/source-slots/obs-catalog` | `GET` | List live OBS scenes, inputs, and detected audio inputs for the Source Slots & Pools manager |
 | `/api/obs-layout/source-slots/provision` | `POST` | Create or sync a global Source Slot's nested scene and child items directly in OBS, with optional placement (`placeInScene`, `placementMode`: `bare` / `bordered`, `borderProfileId`) |
 | `/api/obs-layout/source-slots/place` | `POST` | Place a global slot into a host scene either `bare` (fullscreen/borderless) or `bordered` (auto-creates a scene-local border frame wrapper with optional `borderProfileId`) |
@@ -1449,10 +1450,14 @@ The Studio's **This source / All scene sources** controls both filter to the sel
 | `/api/obs-layout/source-slots/transition` | `POST` | Set OBS-native Show/Hide switch transitions (`showKind`, `showDurationMs`, `showDir`, `hideKind`, `hideDurationMs`, `hideDir`) for all inputs in a slot |
 | `/api/obs-layout/source-slots/discover` | `GET` | Inspect an existing nested scene for child inputs (`slotScene`; optional `scene`, `sceneItemId`) |
 | `/api/obs-layout/source-slots/select` | `GET`, `POST` | Select an allowed child input (`id`, `sourceName` or `source`, optional `skipConflict`, `skipAudio`), applying Swap/Exclusive rules across peer slots and syncing linked `follow` audio mute states |
-| `/api/obs-layout/source-slots/cycle` | `GET`, `POST` | Cycle a Source Slot to the next or previous allowed input (`id`, `dir=next\|prev`, optional `includeHidden=1`, `skipConflict`, `skipAudio`) |
-| `/api/obs-layout/source-slots/:id` | `DELETE` | Remove the saved slot definition without deleting its OBS scene or sources |
+| `/api/obs-layout/source-slots/swap` | `GET`, `POST` | Swap active inputs directly between two Source Slots (`slotA` / `a`, `slotB` / `b`, optional `skipAudio=1`), reconciling linked audio mutes once. Returns `{ ok:true, swapped:[slotA,slotB], updatedSlots, audioChanges, state }` |
+| `/api/obs-layout/source-slots/cycle` | `GET`, `POST` | Cycle a Source Slot to the next or previous allowed input (`id`, `dir=next\|prev`, optional `includeHidden=1`, `skipConflict`, `skipAudio`) following drag-and-drop input order |
+| `/api/obs-layout/source-slots/:id` | `DELETE` | Remove the saved slot definition. Optional `?deleteObsScenes=1` (or JSON body `{ deleteObsScenes: true }`, default `false`) also deletes the unused helper `Slot:` scene and exclusive `Frame:` wrapper scenes in OBS. Returns `{ ok:true, state, obsDeletedScenes }` |
+| `/api/obs-layout/source-slot-presets` | `GET`, `POST` | List saved multi-slot Routing Presets (`{ sourceSlotPresets }`) or create/update a Routing Preset (`name`, optional `description`, `assignments: [{ slotId, sourceName }]` or `captureCurrent: true`; limit 60). Returns `{ ok:true, preset, state }` |
+| `/api/obs-layout/source-slot-presets/apply` | `GET`, `POST` | Recall a saved Routing Preset (`id`, optional `skipAudio=1`) across all configured slots in one call, reconciling linked audio mutes once. Returns `{ ok:true, preset, updatedSlots, skipped, audioChanges, state }` |
+| `/api/obs-layout/source-slot-presets/:id` | `DELETE` | Delete a saved Routing Preset without altering live slots or OBS scenes. Returns `{ ok:true, state }` |
 
-Global Source Slot definitions contain `{id,name,slotScene,poolId,conflictMode,width,height,selectedSource,sources:[{sourceName,fit,zoom,panX,panY,cropLeft,cropRight,cropTop,cropBottom,audioSources,audioMode}]}`. The nested scene is global across all OBS scenes; place it bare on fullscreen scenes or wrapped in a scene-local frame scene when a scene needs a border. `fill` uses `OBS_BOUNDS_SCALE_OUTER`, `fit` uses `OBS_BOUNDS_SCALE_INNER`, and `stretch` uses `OBS_BOUNDS_STRETCH`, normalizing 4K, 1080p and other source resolutions to the slot's fixed width/height. Saved layouts include `slotSelections`, restoring active inputs and linked audio before scene-item motion begins.
+Global Source Slot definitions contain `{id,name,slotScene,poolId,conflictMode,width,height,selectedSource,sources:[{sourceName,fit,zoom,panX,panY,cropLeft,cropRight,cropTop,cropBottom,audioSources,audioMode}]}`. Each input supports up to 16 linked `audioSources` and drag-and-drop ordering (which determines `Cycle Next/Prev` order). The nested scene is global across all OBS scenes; place it bare on fullscreen scenes or wrapped in a scene-local frame scene when a scene needs a border. `fill` uses `OBS_BOUNDS_SCALE_OUTER`, `fit` uses `OBS_BOUNDS_SCALE_INNER`, and `stretch` uses `OBS_BOUNDS_STRETCH`, normalizing 4K, 1080p and other source resolutions to the slot's fixed width/height. Saved layouts include `slotSelections`, restoring active inputs and linked audio before scene-item motion begins. Multi-slot **Routing Presets** snapshot and recall assignments across multiple slots in one action.
 
 Apply/cycle/toggle return `{ ok:true, applied:"state-id", cancelled:false, animation:{mode:"default",fromStateId:null} }`. When a specific transition is selected, `animation` is `{mode:"transition",fromStateId:"origin-id"}`. Superseded operations return `applied:null, cancelled:true`; failures are non-2xx `{ error }`. Disconnected apply returns `503`; definitions/status remain readable with items `unavailable`. Disabled module: `403`. Limits: 500 states, names 80 characters, IDs 60 characters, duration 0–3000ms, six waypoints per animation, 499 unique transition origins per state, 512KiB request bodies.
 
@@ -1467,7 +1472,7 @@ Example definition:
   "containerName": "Gameplay",
   "sceneItemId": 11,
   "sourceName": "Webcam",
-  "applyMask": { "transform": true, "crop": true, "visible": false },
+  "applyMask": { "transform": true, "crop": true, "visible": false, "aspect": false, "border": false },
   "transform": {
     "positionX": 1400, "positionY": 740,
     "scaleX": 0.25, "scaleY": 0.25,
@@ -1475,6 +1480,8 @@ Example definition:
     "cropLeft": 420, "cropRight": 420, "cropTop": 0, "cropBottom": 0
   },
   "visible": true,
+  "aspect": { "ratio": "1:1", "zoom": 1, "panX": 0, "panY": 0 },
+  "border": { "profileId": "neon", "standby": false, "mode": "" },
   "durationMs": 450,
   "transitionType": "move",
   "easing": "ease-in-out",
@@ -1485,7 +1492,7 @@ Example definition:
 }
 ```
 
-`transform` controls position, signed scale, rotation, alignment, bounds type/alignment/size and `cropToBounds`; `crop` controls the four native crop edges; `visible` controls enabled state. Unchecked groups are never written. Read-only OBS fields such as `width`, `height`, `sourceWidth` and `sourceHeight` are not replayed. Motion uses `move`, `fade` or `cut`; Move easing is `ease-in-out`, `ease-out`, `ease-in`, `linear`, or `overshoot`. Paths apply to Move: `direct`, `arc-up`, `arc-down`, `s-curve`, `elbow-hv`, `elbow-vh`, or `custom`; custom waypoints are `{x,y}` in target-container OBS-anchor coordinates, with `pathCurve` between -1 and 1. The visual designer projects those points onto the displayed center path without rewriting their saved coordinate system.
+`transform` controls position, signed scale, rotation, alignment, bounds type/alignment/size and `cropToBounds`; `crop` controls the four native crop edges; `visible` controls enabled state; optional `aspect` (`ratio`, `zoom`, `panX`, `panY`) smoothly morphs the source's Aspect Ratio on apply; and optional `border` (`profileId`, `standby`, `mode`) updates the source's **StreamPulse Border** profile and video standby in the same action. Unchecked groups are never written. Read-only OBS fields such as `width`, `height`, `sourceWidth` and `sourceHeight` are not replayed. Motion uses `move`, `fade` or `cut`; Move easing is `ease-in-out`, `ease-out`, `ease-in`, `linear`, or `overshoot`. Paths apply to Move: `direct`, `arc-up`, `arc-down`, `s-curve`, `elbow-hv`, `elbow-vh`, or `custom`; custom waypoints are `{x,y}` in target-container OBS-anchor coordinates, with `pathCurve` between -1 and 1. The visual designer projects those points onto the displayed center path without rewriting their saved coordinate system.
 
 Top-level motion fields remain the **default entrance**, preserving existing states unchanged. Optional `transitions` contains `{fromStateId,durationMs,transitionType,easing,pathType,pathCurve,waypoints}` overrides; omitted motion fields inherit destination defaults when saved. Origins must exist, differ from the destination and target the same scene/container/item/source. Duplicate or invalid origins fail validation. Deleting/rebinding a state prunes incompatible references.
 
