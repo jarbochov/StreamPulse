@@ -39,9 +39,17 @@ test('layout snapshots retain source slot selections', () => {
             id: 'slot-layout', name: 'Camera A', sceneName: 'Main', items: [],
             slotSelections: [{ slotId: 'slot-camera', sourceName: '4K Camera' }]
         });
+
         assert.deepEqual(result.layout.slotSelections, [{ slotId: 'slot-camera', sourceName: '4K Camera' }]);
         service.dispose();
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('source slot source selection survives a synchronous UI rerender', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-slots.js'), 'utf8');
+    assert.ok(source.indexOf('const sourceName = event.target.value;')
+        < source.indexOf('busy = true; render();', source.indexOf("listen($('ol-slot-selected')")),
+    'capture the requested source before rebuilding the active-source dropdown');
 });
 
 test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {

@@ -138,9 +138,10 @@ export function createSourceSlotsStudio(hooks) {
     });
     listen($('ol-slot-selected'), 'change', async event => {
         if (!slot || busy) return;
+        const sourceName = event.target.value;
         busy = true; render();
         try {
-            const result = await hooks.api('/api/obs-layout/source-slots/select', { method: 'POST', body: JSON.stringify({ id: slot.id, sourceName: event.target.value }) });
+            const result = await hooks.api('/api/obs-layout/source-slots/select', { method: 'POST', body: JSON.stringify({ id: slot.id, sourceName }) });
             hooks.setState({ ...hooks.getState(), sourceSlots: hooks.getState().sourceSlots.map(candidate => candidate.id === slot.id ? result.sourceSlot : candidate) });
             hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource}. Slot border and outer geometry are unchanged.`);
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
@@ -179,5 +180,6 @@ export function createSourceSlotsStudio(hooks) {
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }
     });
+    void refreshBorders().catch(error => hooks.notice(`Source Slot border: ${error.message}`));
     return { render, refresh };
 }
