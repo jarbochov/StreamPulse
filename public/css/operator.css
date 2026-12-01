@@ -2022,6 +2022,28 @@ html[data-op-touch="1"] .op-obs-tile { min-height: 44px; padding: .48rem .6rem; 
     align-items: start;
 }
 
+.op-obs-framing-strip {
+    display: flex;
+    flex-direction: column;
+    gap: .45rem;
+    padding: .65rem .85rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+}
+
+.op-obs-framing-strip[hidden] {
+    display: none;
+}
+
+.op-obs-framing-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
 .op-obs-domain-grid.is-single {
     grid-template-columns: minmax(0, 1fr);
 }

@@ -1881,6 +1881,86 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     display: none;
 }
 
+/* Upstream GPU Edge Crop & Per-Source Framing Presets */
+.ol-crop4-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.ol-crop4-grid input {
+    padding-left: 6px;
+    padding-right: 4px;
+    text-align: center;
+}
+
+.ol-fp-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.ol-fp-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    overflow: hidden;
+    max-width: 100%;
+}
+
+.ol-fp-chip.is-active {
+    border-color: rgba(74, 222, 128, 0.65);
+    background: color-mix(in srgb, #22c55e 12%, var(--bg-card));
+}
+
+.ol-fp-apply {
+    border: 0;
+    background: transparent;
+    color: var(--text-main);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-fp-apply:hover {
+    color: var(--accent);
+}
+
+.ol-fp-del {
+    border: 0;
+    border-left: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    padding: 4px 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+}
+
+.ol-fp-del:hover {
+    color: #f87171;
+    background: rgba(239, 68, 68, 0.12);
+}
+
+/* Alt+Drag Visual Crop Mode on Stage Canvas */
+.ol-item-box.is-cropping {
+    border-color: #22c55e !important;
+    border-style: dashed !important;
+    box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.25) !important;
+}
+
+.ol-item-box.is-cropping .ol-handle {
+    background: #22c55e !important;
+    border-color: #052e16 !important;
+}
+
 /* Global Source Slots & Pools Manager */
 .ol-slots-help-details {
     margin-bottom: 0.9rem;

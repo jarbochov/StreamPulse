@@ -1766,6 +1766,47 @@
                     details: 'Removes the Routing Preset from data/obs-layout.json without altering live slots or OBS scenes. Returns {ok:true,state}.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/framing-presets',
+                    desc: 'List or save per-source Framing & Crop Presets (e.g. RetroTINK console calibrations)',
+                    params: [{ name:'source', desc:'Filter presets to a single OBS source name (GET)', values:'string', default:'optional' }],
+                    body: '{ "sourceName":"RetroTINK 4K", "name":"Sega Saturn", "ratio":"native", "cropLeft":248, "cropRight":232, "cropTop":16, "cropBottom":8, "zoom":1, "panX":0, "panY":0 }',
+                    details: 'Stores named per-source framing calibrations (asymmetric edge crop, aspect ratio, zoom, pan, anchor, and morph duration; limit 200). Applied upstream of StreamPulse Border when StreamPulse Aspect GPU filter is attached. Returns {ok:true,preset,state}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/framing-presets/apply',
+                    desc: 'Recall a saved per-source Framing / Crop Preset',
+                    companion: true,
+                    params: [
+                        { name:'id', desc:'Framing Preset ID (or provide source + name)', values:'string', default:'required' },
+                        { name:'source', desc:'Source name when matching by preset name', values:'string', default:'optional' },
+                        { name:'name', desc:'Preset name when matching without ID', values:'string', default:'optional' },
+                        { name:'durationMs', desc:'Override morph duration in ms', values:'0–3000', default:'preset default' }
+                    ],
+                    body: '{ "id":"frame-saturn", "durationMs":300 }',
+                    details: 'Applies the saved asymmetric crop, aspect ratio, zoom, and pan to the target source via StreamPulse Aspect GPU filter (preserving attached borders) or native OBS crop fallback. Companion action: obs_layout_framing_preset_apply; feedback: obs_framing_preset_active.'
+                },
+                {
+                    method: 'DELETE', path: '/api/obs-layout/framing-presets/:id',
+                    desc: 'Delete a saved per-source Framing Preset',
+                    details: 'Removes the saved preset without changing OBS. Returns {ok:true,state}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/auto-crop',
+                    desc: 'Auto-detect and trim asymmetric black bars from a live OBS source frame',
+                    companion: true,
+                    params: [
+                        { name:'source', desc:'OBS source name (alias: sourceName)', values:'string', default:'required' },
+                        { name:'resetFirst', desc:'Clear existing GPU crop before scanning (use when switching to a wider console)', values:'0 | 1', default:'0' },
+                        { name:'threshold', desc:'Dark-pixel luma threshold (ignores analog noise)', values:'1–80', default:'16' },
+                        { name:'margin', desc:'Extra inward trim pixels per edge', values:'0–100', default:'0' },
+                        { name:'mode', desc:'Target crop mode', values:'auto | gpu | placement | slot', default:'auto' },
+                        { name:'dryRun', desc:'Return detected pixel bounds without modifying OBS', values:'0 | 1', default:'0' },
+                        { name:'savePreset', desc:'Immediately save detected crop as a named preset for this source', values:'string', default:'optional' }
+                    ],
+                    body: '{ "sourceName":"RetroTINK 4K", "resetFirst":false, "threshold":16, "savePreset":"Sega Saturn" }',
+                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding, and applies the exact asymmetric crop via StreamPulse Aspect GPU filter when attached (upstream of StreamPulse Border) or OBS placement crop fallback. Companion action: obs_layout_auto_crop.'
+                },
+                {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',
                     desc: 'Edit, rename, repair or delete a source state without changing OBS',
                     body: '{ "name":"Large", "sceneName":"Main", "containerName":"Main", "sceneItemId":12, "sourceName":"Webcam" }',

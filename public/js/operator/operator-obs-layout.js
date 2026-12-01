@@ -1176,6 +1176,41 @@ registerOperatorModule({
                 setCount('slots', slotsCount);
                 setCount('layouts', layoutsCount);
                 setCount('states', statesCount);
+
+                const framingHost = container.querySelector('[data-obs-framing-strip]');
+                if (framingHost) {
+                    const presets = Array.isArray(cfg?.framingPresets) ? cfg.framingPresets : [];
+                    const sourcesMap = cfg?.sources && typeof cfg.sources === 'object' ? cfg.sources : {};
+                    if (!presets.length) {
+                        framingHost.hidden = true;
+                        framingHost.innerHTML = '';
+                    } else {
+                        const bySource = new Map();
+                        for (const p of presets) {
+                            if (!bySource.has(p.sourceName)) bySource.set(p.sourceName, []);
+                            bySource.get(p.sourceName).push(p);
+                        }
+                        const readOnly = isEditLocked();
+                        framingHost.hidden = false;
+                        framingHost.innerHTML = [...bySource.entries()].map(([sourceName, list]) => {
+                            const cur = sourcesMap[sourceName] || {};
+                            return `<div class="op-obs-framing-row">
+                                <span class="op-obs-micro-label">${esc(sourceName)}</span>
+                                <div class="op-obs-preset-strip">
+                                    ${list.map(p => {
+                                        const active = p.ratio === (cur.ratio || 'native')
+                                            && (p.cropLeft || 0) === (cur.cropLeft || 0)
+                                            && (p.cropRight || 0) === (cur.cropRight || 0)
+                                            && (p.cropTop || 0) === (cur.cropTop || 0)
+                                            && (p.cropBottom || 0) === (cur.cropBottom || 0);
+                                        return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-framing-apply="${esc(p.id)}" ${readOnly ? 'disabled' : ''} title="Apply ${esc(p.name)} framing to ${esc(sourceName)}">${active ? ICONS.check : ''}<span>${esc(p.name)}</span></button>`;
+                                    }).join('')}
+                                    <button type="button" class="op-btn sm" data-op-framing-autocrop="${esc(sourceName)}" ${readOnly ? 'disabled' : ''} title="Auto-detect and trim black bars on ${esc(sourceName)}">Auto-Crop</button>
+                                </div>
+                            </div>`;
+                        }).join('');
+                    }
+                }
             } catch {}
         };
 
@@ -1267,11 +1302,44 @@ registerOperatorModule({
                         </div>
                     </div>
                 </div>
+                <div class="op-obs-framing-strip" data-obs-framing-strip hidden></div>
                 <div class="op-obs-domain-grid" data-obs-tab-grid></div>
             </div>
         `;
 
-        const onClick = e => {
+        const onClick = async e => {
+            const fpBtn = e.target.closest('[data-op-framing-apply]');
+            if (fpBtn && !isEditLocked()) {
+                const id = fpBtn.dataset.opFramingApply;
+                fpBtn.disabled = true;
+                try {
+                    const res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id });
+                    toast(`Applied framing "${res?.preset?.name || id}"`, 'ok');
+                    void refreshHeaderMeta();
+                } catch (err) {
+                    toast(err.message || 'Failed to apply framing preset', 'error');
+                } finally {
+                    fpBtn.disabled = false;
+                }
+                return;
+            }
+            const autoCropBtn = e.target.closest('[data-op-framing-autocrop]');
+            if (autoCropBtn && !isEditLocked()) {
+                const sourceName = autoCropBtn.dataset.opFramingAutocrop;
+                autoCropBtn.disabled = true;
+                try {
+                    const res = await api('/api/obs-layout/auto-crop', 'POST', { sourceName });
+                    toast(res?.detectedBars
+                        ? `Auto-cropped ${sourceName}: ${res.activeWidth}×${res.activeHeight}`
+                        : `No black bars detected on ${sourceName}`, 'ok');
+                    void refreshHeaderMeta();
+                } catch (err) {
+                    toast(err.message || 'Auto-crop failed', 'error');
+                } finally {
+                    autoCropBtn.disabled = false;
+                }
+                return;
+            }
             if (e.target.closest('[data-obs-tab-refresh]')) {
                 void refreshHeaderMeta();
                 for (const entry of mountedControllers) {

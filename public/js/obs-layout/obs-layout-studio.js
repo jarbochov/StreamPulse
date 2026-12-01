@@ -759,11 +759,43 @@ function renderInspector() {
     for (const [id, value] of [['ol-custom-w', cfg.customW ?? 16], ['ol-custom-h', cfg.customH ?? 9]]) {
         if (document.activeElement !== $(id)) $(id).value = String(value);
     }
+    let hasNativePlacementCrop = false;
     for (const side of ['left', 'right', 'top', 'bottom']) {
-        const input = $(`ol-crop-${side}`);
+        const gpuInput = $(`ol-gpu-crop-${side}`);
         const key = `crop${side[0].toUpperCase()}${side.slice(1)}`;
-        if (document.activeElement !== input) input.value = String(item.transform?.[key] || 0);
-        input.disabled = isCanvasLocked(item);
+        if (gpuInput && document.activeElement !== gpuInput) gpuInput.value = String(cfg[key] || 0);
+        const input = $(`ol-crop-${side}`);
+        const nativeVal = Number(item.transform?.[key]) || 0;
+        if (nativeVal > 0) hasNativePlacementCrop = true;
+        if (input && document.activeElement !== input) input.value = String(nativeVal);
+        if (input) input.disabled = isCanvasLocked(item);
+    }
+    if ($('ol-placement-crop-details') && hasNativePlacementCrop) {
+        $('ol-placement-crop-details').open = true;
+    }
+    const fpList = $('ol-fp-list');
+    const fpCount = $('ol-fp-count');
+    if (fpList) {
+        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === item.sourceName);
+        if (fpCount) fpCount.textContent = String(sourcePresets.length);
+        const xSvg = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
+        fpList.innerHTML = sourcePresets.length
+            ? sourcePresets.map(p => {
+                const isActive = p.ratio === cfg.ratio
+                    && (p.cropLeft || 0) === (cfg.cropLeft || 0)
+                    && (p.cropRight || 0) === (cfg.cropRight || 0)
+                    && (p.cropTop || 0) === (cfg.cropTop || 0)
+                    && (p.cropBottom || 0) === (cfg.cropBottom || 0)
+                    && Math.abs((p.zoom || 1) - (cfg.zoom || 1)) < 0.01
+                    && Math.abs((p.panX || 0) - (cfg.panX || 0)) < 0.5
+                    && Math.abs((p.panY || 0) - (cfg.panY || 0)) < 0.5;
+                const title = `${p.name} — ${p.ratio} · Crop L:${p.cropLeft || 0} R:${p.cropRight || 0} T:${p.cropTop || 0} B:${p.cropBottom || 0}`;
+                return `<span class="ol-fp-chip${isActive ? ' is-active' : ''}">
+                    <button type="button" class="ol-fp-apply" data-fp-apply="${esc(p.id)}" title="${esc(title)}">${esc(p.name)}</button>
+                    <button type="button" class="ol-fp-del" data-fp-del="${esc(p.id)}" title="Delete preset ${esc(p.name)}" aria-label="Delete preset ${esc(p.name)}">${xSvg}</button>
+                </span>`;
+            }).join('')
+            : '<div class="ol-state-help" style="margin:0;">Save console or camera calibrations (e.g. Sega Saturn, SNES) for this source.</div>';
     }
     $('ol-btn-apply-crop').disabled = isCanvasLocked(item);
     $('ol-resize-mode').value = cfg.resizeMode || 'lock-width';
@@ -1112,6 +1144,10 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
                 ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
                 ...(selectedRatio === 'custom' ? { customW, customH } : {}),
+                cropLeft: Math.max(0, Math.round(Number($('ol-gpu-crop-left')?.value) || 0)),
+                cropRight: Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0)),
+                cropTop: Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0)),
+                cropBottom: Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0)),
                 resizeMode: $('ol-resize-mode').value,
                 anchor: selectedAnchor,
                 panX: Number($('ol-pan-x').value) || 0,
@@ -1767,13 +1803,41 @@ function bindEvents() {
         if (isCanvasLocked(item)) { showNotice(`${item.sourceName} is locked in OBS. Enable "Ignore Locks" or unlock it in Layers before moving or resizing it.`); return; }
         if (previewLayoutId) { showNotice('Motion preview is local-only. Choose Exit Path Mode before live layer editing.'); return; }
         const handle = e.target.closest('.ol-handle');
+        const cropMode = Boolean(handle && e.altKey);
+        const aspectCfg = studioState?.sources?.[item.sourceName] || {};
+        const srcW = Math.max(2, Number(item.transform?.sourceWidth) || Math.round(item.rect.width) || 1920);
+        const srcH = Math.max(2, Number(item.transform?.sourceHeight) || Math.round(item.rect.height) || 1080);
+        const origCrop = cropMode
+            ? (item.hasAspectFilter
+                ? {
+                    cropLeft: Number(aspectCfg.cropLeft) || 0,
+                    cropRight: Number(aspectCfg.cropRight) || 0,
+                    cropTop: Number(aspectCfg.cropTop) || 0,
+                    cropBottom: Number(aspectCfg.cropBottom) || 0
+                }
+                : {
+                    cropLeft: Number(item.transform?.cropLeft) || 0,
+                    cropRight: Number(item.transform?.cropRight) || 0,
+                    cropTop: Number(item.transform?.cropTop) || 0,
+                    cropBottom: Number(item.transform?.cropBottom) || 0
+                })
+            : null;
         dragState = {
             item,
             mode: handle ? handle.dataset.h : 'move',
+            cropMode,
+            origCrop,
+            nextCrop: origCrop ? { ...origCrop } : null,
+            srcW,
+            srcH,
             startX: e.clientX,
             startY: e.clientY,
             orig: { ...item.rect }
         };
+        if (cropMode) {
+            const selectedBox = $('ol-canvas')?.querySelector(`.ol-item-box[data-id="${item.sceneItemId}"]`);
+            if (selectedBox) selectedBox.classList.add('is-cropping');
+        }
         window.addEventListener('pointermove', onPointerMove);
         window.addEventListener('pointerup', onPointerUp, { once: true });
     });
@@ -1825,6 +1889,47 @@ function bindEvents() {
             next.top = snapped.top;
             item.rect = snapCanvasRect(next);
             renderCanvas(snapped.guides);
+        } else if (dragState.cropMode && dragState.origCrop) {
+            const oc = dragState.origCrop;
+            const effW = Math.max(16, dragState.srcW - oc.cropLeft - oc.cropRight);
+            const effH = Math.max(16, dragState.srcH - oc.cropTop - oc.cropBottom);
+            const pxPerCanvasX = effW / Math.max(1, orig.width);
+            const pxPerCanvasY = effH / Math.max(1, orig.height);
+            const nc = { ...oc };
+            if (mode.includes('w')) {
+                const maxL = dragState.srcW - oc.cropRight - 16;
+                nc.cropLeft = Math.max(0, Math.min(maxL, Math.round(oc.cropLeft + dx * pxPerCanvasX)));
+                const deltaCanvas = (nc.cropLeft - oc.cropLeft) / pxPerCanvasX;
+                next.left = Math.round(orig.left + deltaCanvas);
+                next.width = Math.max(16, Math.round(orig.width - deltaCanvas));
+            }
+            if (mode.includes('e')) {
+                const maxR = dragState.srcW - nc.cropLeft - 16;
+                nc.cropRight = Math.max(0, Math.min(maxR, Math.round(oc.cropRight - dx * pxPerCanvasX)));
+                const deltaCanvas = (nc.cropRight - oc.cropRight) / pxPerCanvasX;
+                next.width = Math.max(16, Math.round(orig.width - deltaCanvas));
+            }
+            if (mode.includes('n')) {
+                const maxT = dragState.srcH - oc.cropBottom - 16;
+                nc.cropTop = Math.max(0, Math.min(maxT, Math.round(oc.cropTop + dy * pxPerCanvasY)));
+                const deltaCanvas = (nc.cropTop - oc.cropTop) / pxPerCanvasY;
+                next.top = Math.round(orig.top + deltaCanvas);
+                next.height = Math.max(16, Math.round(orig.height - deltaCanvas));
+            }
+            if (mode.includes('s')) {
+                const maxB = dragState.srcH - nc.cropTop - 16;
+                nc.cropBottom = Math.max(0, Math.min(maxB, Math.round(oc.cropBottom - dy * pxPerCanvasY)));
+                const deltaCanvas = (nc.cropBottom - oc.cropBottom) / pxPerCanvasY;
+                next.height = Math.max(16, Math.round(orig.height - deltaCanvas));
+            }
+            dragState.nextCrop = nc;
+            item.rect = next;
+            renderCanvas([]);
+            const selectedBox = $('ol-canvas')?.querySelector(`.ol-item-box[data-id="${item.sceneItemId}"]`);
+            if (selectedBox) selectedBox.classList.add('is-cropping');
+            showNotice(`Crop ${item.sourceName} — L:${nc.cropLeft} R:${nc.cropRight} T:${nc.cropTop} B:${nc.cropBottom} (release to apply)`);
+            renderInspector();
+            return;
         } else {
             const keepAspect = lockAspectRatio ? !e.shiftKey : Boolean(e.shiftKey);
             if (keepAspect) {
@@ -1861,9 +1966,40 @@ function bindEvents() {
         window.removeEventListener('pointermove', onPointerMove);
         if (liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
         if (!dragState) return;
-        const { item, mode } = dragState;
+        const { item, mode, cropMode, nextCrop, moved } = dragState;
         dragState = null;
         renderCanvas([]);
+        if (cropMode && moved && nextCrop) {
+            if (item.hasAspectFilter) {
+                for (const [id, val] of [['ol-gpu-crop-left', nextCrop.cropLeft], ['ol-gpu-crop-right', nextCrop.cropRight], ['ol-gpu-crop-top', nextCrop.cropTop], ['ol-gpu-crop-bottom', nextCrop.cropBottom]]) {
+                    if ($(id)) $(id).value = String(val);
+                }
+                try {
+                    const res = await api('/api/obs-layout/aspect', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            sourceName: item.sourceName,
+                            sceneName: currentScene,
+                            replaceCrop: true,
+                            ...nextCrop,
+                            durationMs: 0
+                        })
+                    });
+                    studioState = res.state;
+                    showNotice(`Cropped ${item.sourceName} via GPU filter (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
+                    await loadScene(currentScene, { preserveHistory: true, historyLabel: `Crop ${item.sourceName}` });
+                } catch (err) {
+                    showNotice(`Crop failed: ${err.message}`);
+                    await loadScene(currentScene, { preserveHistory: true });
+                }
+                return;
+            }
+            Object.assign(item.transform, nextCrop);
+            recordHistory(`Crop ${item.sourceName}`);
+            await pushTransformNow(item, nextCrop, { refreshBackdrop: true });
+            showNotice(`Cropped ${item.sourceName} placement (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
+            return;
+        }
         recordHistory(`${mode === 'move' ? 'Move' : 'Resize'} ${item.sourceName}`);
         await pushTransformNow(item, {}, { refreshBackdrop: true });
     }
@@ -2078,6 +2214,114 @@ function bindEvents() {
     });
 
     $('ol-btn-apply-aspect').addEventListener('click', () => applyAspectNow());
+    $('ol-btn-clear-gpu-crop')?.addEventListener('click', () => {
+        for (const side of ['left', 'right', 'top', 'bottom']) {
+            if ($(`ol-gpu-crop-${side}`)) $(`ol-gpu-crop-${side}`).value = '0';
+        }
+        void applyAspectNow();
+    });
+
+    async function runAutoCrop({ resetFirst = false } = {}) {
+        const sel = getSelectedItem();
+        if (!sel) return;
+        const btn = $(resetFirst ? 'ol-btn-auto-crop-reset' : 'ol-btn-auto-crop');
+        if (btn) btn.disabled = true;
+        showNotice(`Scanning live frame from ${sel.sourceName} for black bars…`);
+        try {
+            const res = await api('/api/obs-layout/auto-crop', {
+                method: 'POST',
+                body: JSON.stringify({
+                    sourceName: sel.sourceName,
+                    sceneName: currentScene,
+                    sceneItemId: sel.sceneItemId,
+                    resetFirst
+                })
+            });
+            if (res.state) studioState = res.state;
+            for (const [id, val] of [['ol-gpu-crop-left', res.cropLeft], ['ol-gpu-crop-right', res.cropRight], ['ol-gpu-crop-top', res.cropTop], ['ol-gpu-crop-bottom', res.cropBottom]]) {
+                if ($(id)) $(id).value = String(val ?? 0);
+            }
+            const via = res.mode === 'gpu' ? 'StreamPulse Aspect GPU filter' : 'OBS placement crop';
+            showNotice(res.detectedBars
+                ? `Auto-cropped ${sel.sourceName} via ${via}: ${res.activeWidth}×${res.activeHeight} (L:${res.cropLeft} R:${res.cropRight} T:${res.cropTop} B:${res.cropBottom})`
+                : `No black bars detected on ${sel.sourceName} (${res.activeWidth}×${res.activeHeight}).`);
+            await loadScene(currentScene, { preserveHistory: true, historyLabel: `Auto-Crop ${sel.sourceName}` });
+        } catch (err) {
+            showNotice(`Auto-Crop failed: ${err.message}`);
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+    $('ol-btn-auto-crop')?.addEventListener('click', () => runAutoCrop({ resetFirst: false }));
+    $('ol-btn-auto-crop-reset')?.addEventListener('click', () => runAutoCrop({ resetFirst: true }));
+
+    $('ol-fp-save')?.addEventListener('click', async () => {
+        const sel = getSelectedItem();
+        const name = $('ol-fp-name')?.value.trim();
+        if (!sel || !name) {
+            showNotice('Select a source and enter a preset name (e.g. Sega Saturn).');
+            return;
+        }
+        try {
+            const res = await api('/api/obs-layout/framing-presets', {
+                method: 'POST',
+                body: JSON.stringify({
+                    sourceName: sel.sourceName,
+                    name,
+                    ratio: selectedRatio,
+                    customW: Number($('ol-custom-w')?.value) || 16,
+                    customH: Number($('ol-custom-h')?.value) || 9,
+                    cropLeft: Math.max(0, Math.round(Number($('ol-gpu-crop-left')?.value) || 0)),
+                    cropRight: Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0)),
+                    cropTop: Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0)),
+                    cropBottom: Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0)),
+                    panX: Number($('ol-pan-x')?.value) || 0,
+                    panY: Number($('ol-pan-y')?.value) || 0,
+                    zoom: Number($('ol-zoom')?.value) || 1,
+                    resizeMode: $('ol-resize-mode')?.value || 'lock-width',
+                    anchor: selectedAnchor,
+                    durationMs: Number($('ol-duration')?.value) || 400
+                })
+            });
+            studioState = res.state;
+            if ($('ol-fp-name')) $('ol-fp-name').value = '';
+            renderInspector();
+            showNotice(`Saved framing preset "${res.preset.name}" for ${sel.sourceName}.`);
+        } catch (err) {
+            showNotice(`Could not save framing preset: ${err.message}`);
+        }
+    });
+
+    $('ol-fp-list')?.addEventListener('click', async e => {
+        const applyBtn = e.target.closest('[data-fp-apply]');
+        if (applyBtn) {
+            const id = applyBtn.dataset.fpApply;
+            try {
+                const res = await api('/api/obs-layout/framing-presets/apply', {
+                    method: 'POST',
+                    body: JSON.stringify({ id })
+                });
+                studioState = res.state;
+                showNotice(`Applied "${res.preset.name}" to ${res.preset.sourceName} (${res.mode === 'gpu-filter' ? 'GPU filter' : 'native crop'}).`);
+                await loadScene(currentScene, { preserveHistory: true, historyLabel: `Framing: ${res.preset.name}` });
+            } catch (err) {
+                showNotice(`Could not apply framing preset: ${err.message}`);
+            }
+            return;
+        }
+        const delBtn = e.target.closest('[data-fp-del]');
+        if (delBtn) {
+            const id = delBtn.dataset.fpDel;
+            try {
+                const res = await api(`/api/obs-layout/framing-presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                studioState = res.state;
+                renderInspector();
+                showNotice('Removed framing preset.');
+            } catch (err) {
+                showNotice(`Could not remove framing preset: ${err.message}`);
+            }
+        }
+    });
     $('ol-btn-apply-crop').addEventListener('click', async () => {
         const item = getSelectedItem();
         if (!item || isCanvasLocked(item)) return;

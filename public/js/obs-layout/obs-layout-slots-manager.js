@@ -369,10 +369,13 @@ export function createSourceSlotsManager(hooks) {
                 </div>` : ''}
                 ${withFraming ? `
                 <details class="ol-mgr-framing-details">
-                    <summary>Framing (Zoom ${Number(src.zoom || 1).toFixed(2)}x${(src.panX || src.panY) ? ` · Pan ${src.panX || 0}%,${src.panY || 0}%` : ''})</summary>
+                    <summary>Framing (Zoom ${Number(src.zoom || 1).toFixed(2)}x${(src.panX || src.panY) ? ` · Pan ${src.panX || 0}%,${src.panY || 0}%` : ''}${(src.cropLeft || src.cropRight || src.cropTop || src.cropBottom) ? ` · Crop ${src.cropLeft || 0}/${src.cropRight || 0}/${src.cropTop || 0}/${src.cropBottom || 0}` : ''})</summary>
                     <div class="ol-grid2" style="margin-top:6px;">
                         ${[['zoom', 'Zoom', 0.1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
                             .map(([key, label, min, max, step]) => `<label class="ol-field">${label}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-draft-framing="${key}" value="${Number(src[key] ?? (key === 'zoom' ? 1 : 0))}"></label>`).join('')}
+                    </div>
+                    <div style="margin-top:6px;display:flex;justify-content:flex-end;">
+                        <button type="button" class="btn btn-secondary btn-sm" data-draft-auto-crop="${idx}" title="Scan live OBS screenshot of ${esc(src.sourceName)} and fill asymmetric black-bar crops">Auto-Crop Black Bars</button>
                     </div>
                 </details>` : ''}
             </div>`;
@@ -809,7 +812,31 @@ export function createSourceSlotsManager(hooks) {
     // Shared drag-and-drop, multi-audio, and framing bindings for draft source lists
     function bindDraftSourceList(containerId, getList, onRender) {
         const container = $(containerId);
-        listen(container, 'click', e => {
+        listen(container, 'click', async e => {
+            const autoCropBtn = e.target.closest('[data-draft-auto-crop]');
+            if (autoCropBtn) {
+                const idx = Number(autoCropBtn.dataset.draftAutoCrop);
+                const src = getList()[idx];
+                if (!src) return;
+                autoCropBtn.disabled = true;
+                try {
+                    const res = await hooks.api('/api/obs-layout/auto-crop', {
+                        method: 'POST',
+                        body: JSON.stringify({ sourceName: src.sourceName, mode: 'slot', dryRun: true })
+                    });
+                    src.cropLeft = res.cropLeft || 0;
+                    src.cropRight = res.cropRight || 0;
+                    src.cropTop = res.cropTop || 0;
+                    src.cropBottom = res.cropBottom || 0;
+                    onRender();
+                    hooks.notice(`Detected crop for "${src.sourceName}": L:${src.cropLeft} R:${src.cropRight} T:${src.cropTop} B:${src.cropBottom}. Save slot to apply.`);
+                } catch (err) {
+                    hooks.notice(`Auto-Crop: ${err.message}`);
+                } finally {
+                    autoCropBtn.disabled = false;
+                }
+                return;
+            }
             const rm = e.target.closest('[data-draft-remove]');
             if (rm) {
                 getList().splice(Number(rm.dataset.draftRemove), 1);

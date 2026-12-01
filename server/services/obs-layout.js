@@ -133,6 +133,10 @@ local function reload_manifest(force, apply_fades)
         for name, body in string.gmatch(sources_block, '"([^"]+)"%s*:%s*(%b{})') do
             next_rules[name] = {
                 targetRatio = extract_number(body, "targetRatio", 0),
+                cropLeft = math.max(0, extract_number(body, "cropLeft", 0)),
+                cropRight = math.max(0, extract_number(body, "cropRight", 0)),
+                cropTop = math.max(0, extract_number(body, "cropTop", 0)),
+                cropBottom = math.max(0, extract_number(body, "cropBottom", 0)),
                 panX = extract_number(body, "panX", 0),
                 panY = extract_number(body, "panY", 0),
                 zoom = extract_number(body, "zoom", 1),
@@ -248,14 +252,26 @@ filter_def.create = function(settings, source)
         cur_pan_x = 0,
         cur_pan_y = 0,
         cur_zoom = 1,
+        cur_cl = 0,
+        cur_cr = 0,
+        cur_ct = 0,
+        cur_cb = 0,
         start_ratio = 0,
         start_pan_x = 0,
         start_pan_y = 0,
         start_zoom = 1,
+        start_cl = 0,
+        start_cr = 0,
+        start_ct = 0,
+        start_cb = 0,
         tgt_ratio = 0,
         tgt_pan_x = 0,
         tgt_pan_y = 0,
         tgt_zoom = 1,
+        tgt_cl = 0,
+        tgt_cr = 0,
+        tgt_ct = 0,
+        tgt_cb = 0,
         morph_t = 1.0,
         morph_dur = 0.0,
         uv_min = obs.vec2(),
@@ -296,17 +312,29 @@ filter_def.video_tick = function(data, seconds)
     local sname = (parent and obs.obs_source_get_name(parent)) or obs.obs_source_get_name(target) or ""
     local rule = source_rules[sname]
 
-    local want_ratio = native_ratio
+    local want_cl = 0
+    local want_cr = 0
+    local want_ct = 0
+    local want_cb = 0
     local want_px = 0
     local want_py = 0
     local want_zoom = 1
     local want_dur = 0
     if rule ~= nil then
-        if rule.targetRatio and rule.targetRatio > 0.05 then want_ratio = rule.targetRatio end
+        want_cl = clamp(rule.cropLeft or 0, 0, bw - 2)
+        want_cr = clamp(rule.cropRight or 0, 0, bw - want_cl - 2)
+        want_ct = clamp(rule.cropTop or 0, 0, bh - 2)
+        want_cb = clamp(rule.cropBottom or 0, 0, bh - want_ct - 2)
         want_px = rule.panX or 0
         want_py = rule.panY or 0
         want_zoom = clamp(rule.zoom or 1, 1, 3)
         want_dur = rule.durationSec or 0
+    end
+    local want_eff_w = math.max(2, bw - want_cl - want_cr)
+    local want_eff_h = math.max(2, bh - want_ct - want_cb)
+    local want_ratio = want_eff_w / want_eff_h
+    if rule ~= nil and rule.targetRatio and rule.targetRatio > 0.05 then
+        want_ratio = rule.targetRatio
     end
 
     if data.cur_ratio <= 0.05 then
@@ -314,23 +342,43 @@ filter_def.video_tick = function(data, seconds)
         data.cur_pan_x = want_px
         data.cur_pan_y = want_py
         data.cur_zoom = want_zoom
+        data.cur_cl = want_cl
+        data.cur_cr = want_cr
+        data.cur_ct = want_ct
+        data.cur_cb = want_cb
         data.tgt_ratio = want_ratio
         data.tgt_pan_x = want_px
         data.tgt_pan_y = want_py
         data.tgt_zoom = want_zoom
+        data.tgt_cl = want_cl
+        data.tgt_cr = want_cr
+        data.tgt_ct = want_ct
+        data.tgt_cb = want_cb
         data.morph_t = 1.0
     elseif math.abs(want_ratio - data.tgt_ratio) > 0.0005
         or math.abs(want_px - data.tgt_pan_x) > 0.05
         or math.abs(want_py - data.tgt_pan_y) > 0.05
-        or math.abs(want_zoom - data.tgt_zoom) > 0.002 then
+        or math.abs(want_zoom - data.tgt_zoom) > 0.002
+        or math.abs(want_cl - (data.tgt_cl or 0)) > 0.25
+        or math.abs(want_cr - (data.tgt_cr or 0)) > 0.25
+        or math.abs(want_ct - (data.tgt_ct or 0)) > 0.25
+        or math.abs(want_cb - (data.tgt_cb or 0)) > 0.25 then
         data.start_ratio = data.cur_ratio
         data.start_pan_x = data.cur_pan_x
         data.start_pan_y = data.cur_pan_y
         data.start_zoom = data.cur_zoom
+        data.start_cl = data.cur_cl or 0
+        data.start_cr = data.cur_cr or 0
+        data.start_ct = data.cur_ct or 0
+        data.start_cb = data.cur_cb or 0
         data.tgt_ratio = want_ratio
         data.tgt_pan_x = want_px
         data.tgt_pan_y = want_py
         data.tgt_zoom = want_zoom
+        data.tgt_cl = want_cl
+        data.tgt_cr = want_cr
+        data.tgt_ct = want_ct
+        data.tgt_cb = want_cb
         data.morph_dur = want_dur
         data.morph_t = (want_dur <= 0.01) and 1.0 or 0.0
     end
@@ -342,23 +390,39 @@ filter_def.video_tick = function(data, seconds)
         data.cur_pan_x = data.start_pan_x + (data.tgt_pan_x - data.start_pan_x) * e
         data.cur_pan_y = data.start_pan_y + (data.tgt_pan_y - data.start_pan_y) * e
         data.cur_zoom  = data.start_zoom  + (data.tgt_zoom  - data.start_zoom)  * e
+        data.cur_cl    = data.start_cl    + (data.tgt_cl    - data.start_cl)    * e
+        data.cur_cr    = data.start_cr    + (data.tgt_cr    - data.start_cr)    * e
+        data.cur_ct    = data.start_ct    + (data.tgt_ct    - data.start_ct)    * e
+        data.cur_cb    = data.start_cb    + (data.tgt_cb    - data.start_cb)    * e
     else
         data.cur_ratio = data.tgt_ratio
         data.cur_pan_x = data.tgt_pan_x
         data.cur_pan_y = data.tgt_pan_y
         data.cur_zoom  = data.tgt_zoom
+        data.cur_cl    = data.tgt_cl or 0
+        data.cur_cr    = data.tgt_cr or 0
+        data.cur_ct    = data.tgt_ct or 0
+        data.cur_cb    = data.tgt_cb or 0
     end
 
+    local cl = clamp(data.cur_cl or 0, 0, bw - 2)
+    local cr = clamp(data.cur_cr or 0, 0, bw - cl - 2)
+    local ct = clamp(data.cur_ct or 0, 0, bh - 2)
+    local cb = clamp(data.cur_cb or 0, 0, bh - ct - 2)
+    local eff_w = math.max(2, bw - cl - cr)
+    local eff_h = math.max(2, bh - ct - cb)
+    local eff_ratio = eff_w / eff_h
+
     local r = math.max(0.1, data.cur_ratio)
-    if r < native_ratio - 0.0005 then
-        data.cur_h = bh
-        data.cur_w = math.max(2, bh * r)
-    elseif r > native_ratio + 0.0005 then
-        data.cur_w = bw
-        data.cur_h = math.max(2, bw / r)
+    if r < eff_ratio - 0.0005 then
+        data.cur_h = eff_h
+        data.cur_w = math.max(2, eff_h * r)
+    elseif r > eff_ratio + 0.0005 then
+        data.cur_w = eff_w
+        data.cur_h = math.max(2, eff_w / r)
     else
-        data.cur_w = bw
-        data.cur_h = bh
+        data.cur_w = eff_w
+        data.cur_h = eff_h
     end
 end
 
@@ -387,13 +451,19 @@ filter_def.video_render = function(data)
     pcall(function()
         local bw = math.max(2, data.base_w or 1920)
         local bh = math.max(2, data.base_h or 1080)
+        local cl = clamp(data.cur_cl or 0, 0, bw - 2)
+        local cr = clamp(data.cur_cr or 0, 0, bw - cl - 2)
+        local ct = clamp(data.cur_ct or 0, 0, bh - 2)
+        local cb = clamp(data.cur_cb or 0, 0, bh - ct - 2)
+        local eff_w = math.max(2, bw - cl - cr)
+        local eff_h = math.max(2, bh - ct - cb)
         local zoom = clamp(data.cur_zoom or 1, 1, 3)
         local vis_w = out_w / zoom
         local vis_h = out_h / zoom
-        local max_sx = math.max(0, (bw - vis_w) * 0.5)
-        local max_sy = math.max(0, (bh - vis_h) * 0.5)
-        local cx = bw * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
-        local cy = bh * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
+        local max_sx = math.max(0, (eff_w - vis_w) * 0.5)
+        local max_sy = math.max(0, (eff_h - vis_h) * 0.5)
+        local cx = cl + eff_w * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
+        local cy = ct + eff_h * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
 
         obs.vec2_set(data.uv_min, clamp((cx - vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy - vis_h * 0.5) / bh, 0.0, 1.0))
         obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
@@ -458,12 +528,32 @@ function defaultState() {
         revision: 1,
         transitionRevision: 1,
         sources: {},
+        framingPresets: [],
         sourcePools: [],
         sourceSlots: [],
         sourceSlotPresets: [],
         sourceStates: [],
         layouts: [],
         itemTransitions: {}
+    };
+}
+
+function normalizeFramingPreset(raw = {}) {
+    if (!raw || typeof raw !== 'object') throw new Error('Missing framing preset');
+    const sourceName = String(raw.sourceName || raw.source || '').trim().slice(0, 120);
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!sourceName) throw new Error('A framing preset requires a sourceName');
+    if (!name) throw new Error('A framing preset requires a name');
+    const rawId = String(raw.id || '').trim();
+    const id = /^[a-z0-9_-]{1,60}$/i.test(rawId)
+        ? rawId
+        : `frame-${crypto.randomBytes(6).toString('hex')}`;
+    const aspect = normalizeAspectConfig(raw);
+    return {
+        id,
+        sourceName,
+        name,
+        ...aspect
     };
 }
 
@@ -609,10 +699,18 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 itemTransitions[k] = normalizeItemTransition(v);
             }
         }
+        const framingPresets = [];
+        for (const rawFp of (Array.isArray(raw.framingPresets) ? raw.framingPresets.slice(0, 200) : [])) {
+            try {
+                const normalized = normalizeFramingPreset(rawFp);
+                if (!framingPresets.some(p => p.id === normalized.id)) framingPresets.push(normalized);
+            } catch { /* Keep valid framing presets when a restored entry is malformed. */ }
+        }
         return {
             revision: Math.max(1, Number(raw.revision) || 1),
             transitionRevision: Math.max(1, Number(raw.transitionRevision) || 1),
             sources,
+            framingPresets,
             sourcePools,
             sourceSlots,
             sourceSlotPresets,
@@ -632,6 +730,10 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             manifestSources[name] = {
                 ratio: cfg.ratio,
                 targetRatio: cfg.ratio === 'native' ? 0 : Number(resolveTargetRatio(cfg).toFixed(6)),
+                cropLeft: cfg.cropLeft || 0,
+                cropRight: cfg.cropRight || 0,
+                cropTop: cfg.cropTop || 0,
+                cropBottom: cfg.cropBottom || 0,
                 panX: cfg.panX,
                 panY: cfg.panY,
                 zoom: cfg.zoom,
@@ -956,6 +1058,43 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 delete state.sources[clean];
                 persist();
             }
+            return getPublicState();
+        },
+        saveFramingPreset(input, idOverride = '') {
+            if (!Array.isArray(state.framingPresets)) state.framingPresets = [];
+            const lookupId = idOverride || input?.id || '';
+            const sourceName = String(input?.sourceName || input?.source || '').trim();
+            const name = String(input?.name || '').trim();
+            const existingById = lookupId ? state.framingPresets.find(p => p.id === lookupId) : null;
+            const existingByName = !existingById && sourceName && name
+                ? state.framingPresets.find(p => p.sourceName === sourceName && p.name.toLowerCase() === name.toLowerCase())
+                : null;
+            const base = existingById || existingByName;
+            const currentAspect = sourceName ? (state.sources?.[sourceName] || {}) : {};
+            const next = normalizeFramingPreset({
+                ...currentAspect,
+                ...base,
+                ...input,
+                ...(base?.id ? { id: base.id } : {}),
+                ...(idOverride ? { id: idOverride } : {})
+            });
+            const idx = state.framingPresets.findIndex(p => p.id === next.id);
+            if (idx >= 0) state.framingPresets[idx] = next;
+            else {
+                if (state.framingPresets.length >= 200) throw new Error('Framing preset limit reached (200)');
+                state.framingPresets.push(next);
+            }
+            persist();
+            return { preset: copy(next), state: getPublicState() };
+        },
+        deleteFramingPreset(id) {
+            if (!Array.isArray(state.framingPresets)) state.framingPresets = [];
+            const before = state.framingPresets.length;
+            state.framingPresets = state.framingPresets.filter(p => p.id !== id);
+            if (state.framingPresets.length === before) {
+                throw Object.assign(new Error('Framing preset not found'), { statusCode: 404 });
+            }
+            persist();
             return getPublicState();
         },
         saveLayout(input, idOverride = '') {

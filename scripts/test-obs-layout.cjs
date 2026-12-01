@@ -1860,3 +1860,169 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Auto-crop black bars, upstream GPU per-edge crop, and per-source Framing Presets work end-to-end', async () => {
+    const zlib = require('zlib');
+    const { detectBlackBars } = require('../server/services/obs-auto-crop');
+    const { computeAspectCrop } = require('../shared/obs-layout.cjs');
+
+    // Helper: build a valid 24-bit BMP with asymmetric black bars and off-center content
+    function makeBmp(w, h, activeRect) {
+        const stride = Math.ceil((w * 3) / 4) * 4;
+        const size = 54 + stride * h;
+        const buf = Buffer.alloc(size);
+        buf[0] = 0x42; buf[1] = 0x4d;
+        buf.writeUInt32LE(size, 2);
+        buf.writeUInt32LE(54, 10);
+        buf.writeUInt32LE(40, 14);
+        buf.writeInt32LE(w, 18);
+        buf.writeInt32LE(-h, 22); // top-down
+        buf.writeUInt16LE(1, 26);
+        buf.writeUInt16LE(24, 28);
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const inside = activeRect && x >= activeRect.left && x <= activeRect.right && y >= activeRect.top && y <= activeRect.bottom;
+                const val = inside ? 180 : 4; // low-level analog noise (4 < threshold 16)
+                const off = 54 + y * stride + x * 3;
+                buf[off] = val; buf[off + 1] = val; buf[off + 2] = val;
+            }
+        }
+        // Inject a stray bright hot pixel in the black bar to confirm noise resilience
+        if (activeRect) {
+            const hot = 54 + 2 * stride + 2 * 3;
+            buf[hot] = 255; buf[hot + 1] = 255; buf[hot + 2] = 255;
+        }
+        return buf;
+    }
+
+    // Helper: build a valid 8-bit RGB PNG with Paeth/None filter
+    function crc32(buf) {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i++) {
+            c ^= buf[i];
+            for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+        }
+        return (c ^ 0xffffffff) >>> 0;
+    }
+    function pngChunk(type, data) {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+        const tb = Buffer.from(type, 'ascii');
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0);
+        return Buffer.concat([len, tb, data, crc]);
+    }
+    function makePng(w, h, activeRect) {
+        const ihdr = Buffer.alloc(13);
+        ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+        ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+        const raw = Buffer.alloc((w * 3 + 1) * h);
+        for (let y = 0; y < h; y++) {
+            const rowOff = y * (w * 3 + 1);
+            raw[rowOff] = 0;
+            for (let x = 0; x < w; x++) {
+                const inside = activeRect && x >= activeRect.left && x <= activeRect.right && y >= activeRect.top && y <= activeRect.bottom;
+                const val = inside ? 200 : 2;
+                const p = rowOff + 1 + x * 3;
+                raw[p] = val; raw[p + 1] = val; raw[p + 2] = val;
+            }
+        }
+        return Buffer.concat([
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+            pngChunk('IHDR', ihdr),
+            pngChunk('IDAT', zlib.deflateSync(raw)),
+            pngChunk('IEND', Buffer.alloc(0))
+        ]);
+    }
+
+    // 1. Asymmetric RetroTINK frame detection (BMP & PNG)
+    const bmp = makeBmp(192, 108, { left: 24, right: 165, top: 6, bottom: 103 });
+    const detBmp = detectBlackBars(bmp, { sourceWidth: 1920, sourceHeight: 1080, threshold: 16, evenPixels: true });
+    assert.equal(detBmp.cropLeft, 240);
+    assert.equal(detBmp.cropRight, 260);
+    assert.equal(detBmp.cropTop, 60);
+    assert.equal(detBmp.cropBottom, 40);
+    assert.equal(detBmp.detectedBars, true);
+
+    const png = makePng(192, 108, { left: 20, right: 171, top: 4, bottom: 105 });
+    const detPng = detectBlackBars(`data:image/png;base64,${png.toString('base64')}`, { sourceWidth: 1920, sourceHeight: 1080 });
+    assert.equal(detPng.cropLeft, 200);
+    assert.equal(detPng.cropRight, 200);
+    assert.equal(detPng.cropTop, 40);
+    assert.equal(detPng.cropBottom, 20);
+
+    // Pure black frame throws cleanly instead of collapsing the source
+    assert.throws(() => detectBlackBars(makeBmp(64, 36, null)), /completely black/i);
+
+    // 2. computeAspectCrop trims asymmetric edges before ratio/zoom/pan
+    const cropped = computeAspectCrop(1920, 1080, { ratio: 'native', cropLeft: 240, cropRight: 260, cropTop: 60, cropBottom: 40 });
+    assert.equal(cropped.outW, 1420);
+    assert.equal(cropped.outH, 980);
+    assert.ok(Math.abs(cropped.uvLeft - 240 / 1920) < 1e-6);
+    assert.ok(Math.abs(cropped.uvRight - (1920 - 260) / 1920) < 1e-6);
+    assert.ok(Math.abs(cropped.uvTop - 60 / 1080) < 1e-6);
+    assert.ok(Math.abs(cropped.uvBottom - (1080 - 40) / 1080) < 1e-6);
+
+    // 3. End-to-end HTTP routes: auto-crop + savePreset + framing-presets recall + Lua manifest
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-autocrop-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const lua = fs.readFileSync(svc.getState().luaScriptPath, 'utf8');
+    assert.match(lua, /cropLeft/);
+    assert.match(lua, /cur_cl/);
+    assert.match(lua, /eff_w/);
+
+    const tx = {
+        sourceWidth: 1920, sourceHeight: 1080, positionX: 100, positionY: 50,
+        scaleX: 0.5, scaleY: 0.5, boundsType: 'OBS_BOUNDS_NONE', alignment: 5,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    };
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Retro' }] };
+            if (type === 'GetSceneItemList') return { sceneItems: [{ sceneItemId: 1, sourceName: 'RetroTINK 4K', sceneItemTransform: tx }] };
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: tx };
+            if (type === 'GetSourceFilterList') return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] };
+            if (type === 'GetSourceScreenshot') return { imageData: `data:image/png;base64,${png.toString('base64')}` };
+            if (type === 'SetSceneItemTransform') { Object.assign(tx, params.sceneItemTransform || {}); return {}; }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const acRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'RetroTINK 4K', savePreset: 'Sega Saturn' })
+        }).then(r => r.json());
+        assert.equal(acRes.ok, true);
+        assert.equal(acRes.mode, 'gpu');
+        assert.equal(acRes.cropLeft, 200);
+        assert.equal(acRes.cropRight, 200);
+        assert.equal(acRes.cropTop, 40);
+        assert.equal(acRes.cropBottom, 20);
+        assert.equal(acRes.preset.name, 'Sega Saturn');
+        assert.equal(acRes.preset.sourceName, 'RetroTINK 4K');
+
+        const manifest = JSON.parse(fs.readFileSync(svc.getState().manifestPath, 'utf8'));
+        assert.equal(manifest.sources['RetroTINK 4K'].cropLeft, 200);
+        assert.equal(manifest.sources['RetroTINK 4K'].cropTop, 40);
+
+        const listRes = await fetch(`${base}/api/obs-layout/framing-presets?source=${encodeURIComponent('RetroTINK 4K')}`).then(r => r.json());
+        assert.equal(listRes.framingPresets.length, 1);
+
+        const applyRes = await fetch(`${base}/api/obs-layout/framing-presets/apply?source=${encodeURIComponent('RetroTINK 4K')}&name=${encodeURIComponent('Sega Saturn')}`).then(r => r.json());
+        assert.equal(applyRes.ok, true);
+        assert.equal(applyRes.preset.name, 'Sega Saturn');
+
+        const delFp = await fetch(`${base}/api/obs-layout/framing-presets/${encodeURIComponent(acRes.preset.id)}`, { method: 'DELETE' }).then(r => r.json());
+        assert.equal(delFp.ok, true);
+        assert.equal(delFp.state.framingPresets.length, 0);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

@@ -42,6 +42,10 @@ function normalizeAspectConfig(raw = {}) {
         ratio,
         customW: clamp(src.customW, 1, 8192, 16),
         customH: clamp(src.customH, 1, 8192, 9),
+        cropLeft: Math.round(clamp(src.cropLeft, 0, 8192, 0)),
+        cropRight: Math.round(clamp(src.cropRight, 0, 8192, 0)),
+        cropTop: Math.round(clamp(src.cropTop, 0, 8192, 0)),
+        cropBottom: Math.round(clamp(src.cropBottom, 0, 8192, 0)),
         panX: clamp(src.panX, -100, 100, 0),
         panY: clamp(src.panY, -100, 100, 0),
         zoom: clamp(src.zoom, 1, 3, 1),
@@ -62,36 +66,45 @@ function resolveTargetRatio(cfg, baseW = 1920, baseH = 1080) {
 
 /**
  * Computes cropped output dimensions and UV sub-rect for a source of size (baseW, baseH).
+ * Per-edge asymmetric crop (cropLeft/Right/Top/Bottom in native pixels) trims black bars / overscan
+ * first, then ratio, zoom, and pan apply cleanly inside the active cropped region.
  */
 function computeAspectCrop(baseW, baseH, rawCfg = {}) {
     const bw = Math.max(2, Math.round(Number(baseW) || 1920));
     const bh = Math.max(2, Math.round(Number(baseH) || 1080));
     const cfg = normalizeAspectConfig(rawCfg);
-    const nativeRatio = bw / bh;
-    const targetRatio = resolveTargetRatio(cfg, bw, bh);
 
-    let outW = bw;
-    let outH = bh;
-    if (Math.abs(targetRatio - nativeRatio) > 0.0005) {
-        if (targetRatio < nativeRatio) {
-            // Narrower than native (e.g. 16:9 -> 4:3, 1:1, 9:16): keep full height, crop width
-            outH = bh;
-            outW = Math.max(2, Math.round(bh * targetRatio));
+    const cl = clamp(cfg.cropLeft, 0, bw - 2, 0);
+    const cr = clamp(cfg.cropRight, 0, bw - cl - 2, 0);
+    const ct = clamp(cfg.cropTop, 0, bh - 2, 0);
+    const cb = clamp(cfg.cropBottom, 0, bh - ct - 2, 0);
+    const effW = Math.max(2, bw - cl - cr);
+    const effH = Math.max(2, bh - ct - cb);
+    const effRatio = effW / effH;
+    const targetRatio = resolveTargetRatio(cfg, effW, effH);
+
+    let outW = effW;
+    let outH = effH;
+    if (Math.abs(targetRatio - effRatio) > 0.0005) {
+        if (targetRatio < effRatio) {
+            // Narrower than active region (e.g. 16:9 -> 4:3, 1:1, 9:16): keep active height, crop width
+            outH = effH;
+            outW = Math.max(2, Math.round(effH * targetRatio));
         } else {
-            // Wider than native (e.g. 16:9 -> 21:9): keep full width, crop height
-            outW = bw;
-            outH = Math.max(2, Math.round(bw / targetRatio));
+            // Wider than active region (e.g. 16:9 -> 21:9): keep active width, crop height
+            outW = effW;
+            outH = Math.max(2, Math.round(effW / targetRatio));
         }
     }
 
-    // Apply zoom inside the cropped frame
+    // Apply zoom & pan inside the active cropped region [cl .. cl + effW] x [ct .. ct + effH]
     const zoom = cfg.zoom;
     const visW = outW / zoom;
     const visH = outH / zoom;
-    const maxShiftX = Math.max(0, (bw - visW) * 0.5);
-    const maxShiftY = Math.max(0, (bh - visH) * 0.5);
-    const centerX = bw * 0.5 + (cfg.panX / 100) * maxShiftX;
-    const centerY = bh * 0.5 + (cfg.panY / 100) * maxShiftY;
+    const maxShiftX = Math.max(0, (effW - visW) * 0.5);
+    const maxShiftY = Math.max(0, (effH - visH) * 0.5);
+    const centerX = cl + effW * 0.5 + (cfg.panX / 100) * maxShiftX;
+    const centerY = ct + effH * 0.5 + (cfg.panY / 100) * maxShiftY;
 
     const uvLeft = clamp((centerX - visW * 0.5) / bw, 0, 1, 0);
     const uvRight = clamp((centerX + visW * 0.5) / bw, 0, 1, 1);
@@ -101,6 +114,8 @@ function computeAspectCrop(baseW, baseH, rawCfg = {}) {
     return {
         outW,
         outH,
+        effW,
+        effH,
         targetRatio,
         uvLeft,
         uvRight,

@@ -198,7 +198,7 @@
                     <div class="ol-context-status" id="ol-context-status" role="status" aria-live="polite"><span class="ol-status-dot" aria-hidden="true"></span><span id="ol-notice">Drag sources or handles to move and resize. Green outlines reflect StreamPulse Border outer edges.</span></div>
                     <details class="ol-shortcuts">
                         <summary>Shortcuts</summary>
-                        <div>Arrows: 1/10px &bull; Shift+Resize: Free/Lock Aspect &bull; ⌘Z/⇧Z: Undo/Redo &bull; ⌘[/]: Layer Order &bull; ⌘⌥C/V: Copy/Paste &bull; ⌘S: Save</div>
+                        <div>Arrows: 1/10px &bull; Shift+Resize: Free/Lock Aspect &bull; Alt+Resize: Crop Edges &bull; ⌘Z/⇧Z: Undo/Redo &bull; ⌘[/]: Layer Order &bull; ⌘⌥C/V: Copy/Paste &bull; ⌘S: Save</div>
                     </details>
                 </div>
             </div>
@@ -394,16 +394,47 @@
                         <button type="button" class="btn btn-primary" id="ol-btn-apply-aspect">Apply &amp; Morph</button>
                         <button type="button" class="btn btn-secondary" id="ol-btn-attach-aspect">Attach GPU Filter</button>
                     </div>
-                    <div class="ol-state-help">Aspect changes apply immediately. A GPU Aspect filter affects every use of this source. Apply or discard staged scene edits first.</div>
-                    <div class="ol-micro-head"><span>Placement Crop (Pixels)</span></div>
-                    <div class="ol-grid2">
-                        <div class="ol-field"><label for="ol-crop-left">Left</label><input id="ol-crop-left" class="input" type="number" min="0" step="1"></div>
-                        <div class="ol-field"><label for="ol-crop-right">Right</label><input id="ol-crop-right" class="input" type="number" min="0" step="1"></div>
-                        <div class="ol-field"><label for="ol-crop-top">Top</label><input id="ol-crop-top" class="input" type="number" min="0" step="1"></div>
-                        <div class="ol-field"><label for="ol-crop-bottom">Bottom</label><input id="ol-crop-bottom" class="input" type="number" min="0" step="1"></div>
+
+                    <div class="ol-card-section" id="ol-gpu-crop-box">
+                        <div class="ol-micro-head">
+                            <span>Edge Crop &amp; Auto-Trim (px)</span>
+                            <button type="button" class="ol-link-btn" id="ol-btn-clear-gpu-crop" title="Reset edge crop to 0">Reset</button>
+                        </div>
+                        <div class="ol-crop4-grid">
+                            <div class="ol-field"><label for="ol-gpu-crop-left">L</label><input id="ol-gpu-crop-left" class="input" type="number" min="0" max="8192" step="1" value="0"></div>
+                            <div class="ol-field"><label for="ol-gpu-crop-right">R</label><input id="ol-gpu-crop-right" class="input" type="number" min="0" max="8192" step="1" value="0"></div>
+                            <div class="ol-field"><label for="ol-gpu-crop-top">T</label><input id="ol-gpu-crop-top" class="input" type="number" min="0" max="8192" step="1" value="0"></div>
+                            <div class="ol-field"><label for="ol-gpu-crop-bottom">B</label><input id="ol-gpu-crop-bottom" class="input" type="number" min="0" max="8192" step="1" value="0"></div>
+                        </div>
+                        <div class="ol-grid2">
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-auto-crop" title="Scan a live OBS frame and trim asymmetric black bars (zero flash)">Auto-Crop Bars</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-auto-crop-reset" title="Clear existing crop first, then re-detect full frame (use when switching consoles)">Re-Detect Full</button>
+                        </div>
                     </div>
-                    <div class="ol-state-help">Crop applies only to this scene item, after source filters; it may cut an attached border. Applying an aspect ratio can replace this crop after confirmation.</div>
-                    <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-apply-crop">Apply Placement Crop</button>
+
+                    <div class="ol-card-section" id="ol-framing-presets-box">
+                        <div class="ol-micro-head">
+                            <span>Source Framing Presets</span>
+                            <span class="ol-pill" id="ol-fp-count">0</span>
+                        </div>
+                        <div style="display:flex;gap:5px;">
+                            <input type="text" id="ol-fp-name" class="input" placeholder="e.g. Sega Saturn, SNES…" maxlength="80" style="flex:1;min-width:0;">
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-fp-save">Save</button>
+                        </div>
+                        <div id="ol-fp-list" class="ol-fp-list"></div>
+                    </div>
+
+                    <details class="ol-inspector-advanced" id="ol-placement-crop-details">
+                        <summary><span>Placement Crop (Scene-Local OBS)</span></summary>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-crop-left">Left</label><input id="ol-crop-left" class="input" type="number" min="0" step="1"></div>
+                            <div class="ol-field"><label for="ol-crop-right">Right</label><input id="ol-crop-right" class="input" type="number" min="0" step="1"></div>
+                            <div class="ol-field"><label for="ol-crop-top">Top</label><input id="ol-crop-top" class="input" type="number" min="0" step="1"></div>
+                            <div class="ol-field"><label for="ol-crop-bottom">Bottom</label><input id="ol-crop-bottom" class="input" type="number" min="0" step="1"></div>
+                        </div>
+                        <div class="ol-state-help">Applies only to this scene item after source filters (may clip an attached border). Hold <strong>Alt/Option</strong> while dragging handles to crop visually.</div>
+                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-apply-crop">Apply Placement Crop</button>
+                    </details>
                 </div>
 
                 <!-- INSPECTOR SUB-TAB 3: MOTION & PATH STUDIO -->
@@ -622,6 +653,7 @@
                         <div class="ol-shortcut-grid">
                             <kbd>Arrows</kbd><span>Nudge layer 1px (Shift: 10px)</span>
                             <kbd>Shift+Drag</kbd><span>Invert aspect lock while resizing</span>
+                            <kbd>Alt+Drag</kbd><span>Crop layer edges visually</span>
                             <kbd>⌘Z / ⌘⇧Z</kbd><span>Undo / Redo</span>
                             <kbd>⌘S</kbd><span>Save Path or Apply Staged</span>
                             <kbd>⌘[ / ⌘]</kbd><span>Send Backward / Bring Forward</span>
