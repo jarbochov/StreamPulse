@@ -1575,7 +1575,8 @@
                     companion: true,
                     params: [
                         { name: 'source', desc: 'OBS source name (body alias: sourceName)', values: 'string', default: 'required' },
-                        { name: 'ratio', desc: 'Target aspect ratio', values: 'native | 16:9 | 4:3 | 1:1 | 9:16 | custom', default: 'current' },
+                        { name: 'ratio', desc: 'Target aspect ratio', values: 'native | 16:9 | 4:3 | 1:1 | 4:5 | 9:16 | 21:9 | custom', default: 'current' },
+                        { name: 'customW / customH', desc: 'Custom ratio width and height (each 1–8192; width / height at least 0.1), e.g. 320 / 240 or 3840 / 2160', values: 'number', default: 'saved or 16 / 9' },
                         { name: 'action', desc: 'Set ratio or cycle through native → 16:9 → 4:3 → 1:1 → 9:16', values: 'set | cycle', default: 'set' },
                         { name: 'resizeMode', desc: 'How the source scales during morph', values: 'lock-width | lock-height | fit-slot', default: 'saved' },
                         { name: 'anchor', desc: '9-point pin anchor during resize', values: 'tl | tc | tr | ml | mc | mr | bl | bc | br', default: 'saved' },
@@ -1586,8 +1587,8 @@
                         { name: 'scene', desc: 'Optional scene name filter', values: 'string', default: 'all scenes' },
                         { name: 'replaceCrop', desc: 'Explicitly permit replacing existing native OBS crop (JSON boolean true or query 1)', values: '1', default: 'not permitted' }
                     ],
-                    body: '{ "sourceName": "Facecam", "ratio": "4:3", "resizeMode": "lock-width", "anchor": "tr", "durationMs": 400 }',
-                    details: 'Saves the source aspect config, uses GPU cropping when available or native OBS crop otherwise, and animates anchored transforms. Existing native crop returns 409 before saving/attaching unless replaceCrop explicitly authorizes replacement. Aspect filters belong to the underlying source and affect its other occurrences; use Source States for instance-local cropping.'
+                    body: '{ "sourceName": "Retro", "sceneName": "Main", "ratio": "custom", "customW": 320, "customH": 240, "resizeMode": "lock-width", "anchor": "tr", "durationMs": 400 }',
+                    details: 'Saves the source aspect config, uses GPU cropping when available or native OBS crop otherwise, and animates anchored transforms. GET example: ?source=Retro&scene=Main&ratio=custom&customW=320&customH=240&durationMs=0. Returns {ok,mode,filterAttached,hasBorderFilter,sourceName,aspect,state}; invalid custom dimensions return 400 before saving. Cycle excludes Custom. Existing native crop returns 409 before saving/attaching unless replaceCrop explicitly authorizes replacement. Aspect filters belong to the underlying source and affect its other occurrences. For instance-local pixel crop, POST /api/obs-layout/transform with sceneName, sceneItemId and transform {cropLeft,cropRight,cropTop,cropBottom}; crop is after filters and may cut a border. Companion’s existing aspect action supports Custom dimensions.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/aspect/attach',

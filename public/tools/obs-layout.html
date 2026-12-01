@@ -336,7 +336,14 @@
                         <button type="button" class="btn btn-secondary btn-sm" data-ratio="4:5">4:5</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-ratio="9:16">9:16</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-ratio="21:9">21:9</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-ratio="custom">Custom</button>
                     </div>
+
+                    <div class="ol-grid2" id="ol-custom-ratio-fields" hidden>
+                        <div class="ol-field"><label for="ol-custom-w">Custom width</label><input id="ol-custom-w" class="input" type="number" min="1" max="8192" step="any" value="16"></div>
+                        <div class="ol-field"><label for="ol-custom-h">Custom height</label><input id="ol-custom-h" class="input" type="number" min="1" max="8192" step="any" value="9"></div>
+                    </div>
+                    <div class="ol-state-help" id="ol-custom-ratio-help" hidden>Enter ratio numbers or dimensions, such as 320:240 or 1920:1080. Select Apply &amp; Morph to use them. Width / height must be at least 0.1.</div>
 
                     <div class="ol-grid2">
                         <div class="ol-field">
@@ -387,6 +394,16 @@
                         <button type="button" class="btn btn-primary" id="ol-btn-apply-aspect">Apply &amp; Morph</button>
                         <button type="button" class="btn btn-secondary" id="ol-btn-attach-aspect">Attach GPU Filter</button>
                     </div>
+                    <div class="ol-state-help">Aspect changes apply immediately. A GPU Aspect filter affects every use of this source. Apply or discard staged scene edits first.</div>
+                    <div class="ol-micro-head"><span>Placement Crop (Pixels)</span></div>
+                    <div class="ol-grid2">
+                        <div class="ol-field"><label for="ol-crop-left">Left</label><input id="ol-crop-left" class="input" type="number" min="0" step="1"></div>
+                        <div class="ol-field"><label for="ol-crop-right">Right</label><input id="ol-crop-right" class="input" type="number" min="0" step="1"></div>
+                        <div class="ol-field"><label for="ol-crop-top">Top</label><input id="ol-crop-top" class="input" type="number" min="0" step="1"></div>
+                        <div class="ol-field"><label for="ol-crop-bottom">Bottom</label><input id="ol-crop-bottom" class="input" type="number" min="0" step="1"></div>
+                    </div>
+                    <div class="ol-state-help">Crop applies only to this scene item, after source filters; it may cut an attached border. Applying an aspect ratio can replace this crop after confirmation.</div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-apply-crop">Apply Placement Crop</button>
                 </div>
 
                 <!-- INSPECTOR SUB-TAB 3: MOTION & PATH STUDIO -->
@@ -873,8 +890,11 @@
                             <option value="4:5">4:5</option>
                             <option value="9:16">9:16</option>
                             <option value="21:9">21:9</option>
+                            <option value="custom">Custom</option>
                         </select>
                     </label>
+                    <label class="ol-field" id="ol-state-custom-w-wrap" for="ol-state-custom-w" hidden>Custom width<input id="ol-state-custom-w" class="input" type="number" min="1" max="8192" step="any" value="16" required></label>
+                    <label class="ol-field" id="ol-state-custom-h-wrap" for="ol-state-custom-h" hidden>Custom height<input id="ol-state-custom-h" class="input" type="number" min="1" max="8192" step="any" value="9" required></label>
                     <label class="ol-field" for="ol-state-aspect-zoom">Zoom<input id="ol-state-aspect-zoom" class="input" type="number" min="1" max="5" step="0.05" value="1"></label>
                     <label class="ol-field" for="ol-state-aspect-panx">Pan X (%)<input id="ol-state-aspect-panx" class="input" type="number" min="-100" max="100" step="1" value="0"></label>
                     <label class="ol-field" for="ol-state-aspect-pany">Pan Y (%)<input id="ol-state-aspect-pany" class="input" type="number" min="-100" max="100" step="1" value="0"></label>

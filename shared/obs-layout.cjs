@@ -40,8 +40,8 @@ function normalizeAspectConfig(raw = {}) {
     const ratio = Object.prototype.hasOwnProperty.call(ASPECT_PRESETS, src.ratio) ? src.ratio : 'native';
     return {
         ratio,
-        customW: clamp(src.customW, 1, 100, 16),
-        customH: clamp(src.customH, 1, 100, 9),
+        customW: clamp(src.customW, 1, 8192, 16),
+        customH: clamp(src.customH, 1, 8192, 9),
         panX: clamp(src.panX, -100, 100, 0),
         panY: clamp(src.panY, -100, 100, 0),
         zoom: clamp(src.zoom, 1, 3, 1),

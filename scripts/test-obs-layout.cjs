@@ -284,6 +284,23 @@ test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, mor
     assert.equal(morphRes.aspect.ratio, '4:3');
     assert.ok(obsCalls.some(c => c.type === 'SetSceneItemTransform' && c.data.sceneItemId === 11));
 
+    const customRes = await (await fetch(`${base}/api/obs-layout/aspect?source=Facecam&scene=Main&ratio=custom&customW=3840&customH=2160&durationMs=0`)).json();
+    assert.equal(customRes.ok, true);
+    assert.equal(customRes.aspect.customW, 3840);
+    assert.equal(customRes.aspect.customH, 2160);
+    const manifest = JSON.parse(fs.readFileSync(service.getState().manifestPath, 'utf8'));
+    assert.equal(manifest.sources.Facecam.targetRatio, 1.777778);
+    const retro = await (await fetch(`${base}/api/obs-layout/aspect`, {
+        method: 'POST', body: JSON.stringify({ sourceName: 'Facecam', sceneName: 'Main', ratio: 'custom', customW: 320, customH: 240, durationMs: 0 })
+    })).json();
+    assert.equal(retro.aspect.customW, 320);
+    assert.equal(JSON.parse(fs.readFileSync(service.getState().manifestPath, 'utf8')).sources.Facecam.targetRatio, 1.333333);
+    const invalid = await fetch(`${base}/api/obs-layout/aspect`, {
+        method: 'POST', body: JSON.stringify({ sourceName: 'Facecam', ratio: 'custom', customW: 1, customH: 100 })
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(service.getState().sources.Facecam.customW, 320, 'invalid custom dimensions must not mutate saved settings');
+
     // Save and apply a Layout Preset
     const savedLayout = await (await fetch(`${base}/api/obs-layout/layouts`, {
         method: 'POST',
@@ -708,6 +725,73 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.setViewport({ width: 1500, height: 1000 });
     await page.click('[data-layer-id="11"]');
     assert.equal(await page.$eval('#ol-w', input => input.value), '540', 'stage dimensions use native crop, not uncropped OBS width');
+    await page.click('[data-insp-tab="aspect"]');
+    assert.equal(await page.$eval('#ol-custom-ratio-fields', node => node.hidden), true);
+    await page.click('[data-ratio="custom"]');
+    assert.equal(await page.$eval('#ol-custom-ratio-fields', node => node.hidden), false);
+    assert.equal(writes.length, 0, 'choosing Custom must not immediately change OBS');
+    await page.$eval('#ol-custom-w', input => { input.value = '3840'; });
+    await page.$eval('#ol-custom-h', input => { input.value = '2160'; });
+    await page.$eval('#ol-crop-left', input => { input.value = '100'; });
+    await page.$eval('#ol-crop-right', input => { input.value = '200'; });
+    await page.$eval('#ol-crop-top', input => { input.value = '10'; });
+    await page.$eval('#ol-crop-bottom', input => { input.value = '20'; });
+    await page.click('#ol-btn-apply-crop');
+    await page.waitForSelector('#ol-pending-bar:not([hidden])');
+    assert.equal(writes.length, 0, 'crop must remain staged when Live Sync is off');
+    assert.equal(await page.$eval('#ol-w', input => input.value), '810', 'crop updates the stage without changing scale');
+    await page.click('#ol-btn-apply-aspect');
+    assert.match(await page.$eval('#ol-notice', node => node.textContent), /Apply or discard staged scene edits/);
+    assert.equal(writes.length, 0, 'aspect changes must not discard staged crop');
+    assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false);
+    await page.click('#ol-btn-discard-pending');
+    assert.equal(await page.$eval('#ol-w', input => input.value), '540');
+    for (const [side, value] of [['left', 100], ['right', 200], ['top', 10], ['bottom', 20]]) {
+        await page.$eval(`#ol-crop-${side}`, (input, next) => { input.value = String(next); }, value);
+    }
+    await page.click('#ol-btn-apply-crop');
+    await page.click('#ol-btn-apply-pending');
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    await page.click('#ol-confirm-ok');
+    await page.waitForFunction(() => document.getElementById('ol-pending-bar').hidden);
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemTransform.cropLeft, 100);
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemTransform.scaleX, -0.5, 'pixel crop must preserve signed placement scale');
+    assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemTransform.cropLeft, 420, 'another use of the same source must remain unchanged');
+    for (const [side, value] of [['left', 420], ['right', 420], ['top', 0], ['bottom', 0]]) {
+        await page.$eval(`#ol-crop-${side}`, (input, next) => { input.value = String(next); }, value);
+    }
+    await page.click('#ol-btn-apply-crop');
+    await page.click('#ol-btn-apply-pending');
+    await page.waitForSelector('#ol-confirm-modal:not([hidden])');
+    await page.click('#ol-confirm-ok');
+    await page.waitForFunction(() => document.getElementById('ol-pending-bar').hidden);
+    writes.length = 0;
+    await page.click('[data-ratio="custom"]');
+    await page.$eval('#ol-custom-w', input => { input.value = '3840'; });
+    await page.$eval('#ol-custom-h', input => { input.value = '2160'; });
+    await page.evaluate(() => {
+        const original = window.fetch;
+        const confirm = window.confirm;
+        window.__restoreAspectFixture = () => { window.fetch = original; window.confirm = confirm; };
+        window.confirm = () => true;
+        window.fetch = (url, options) => {
+            if (url === '/api/obs-layout/aspect') {
+                window.__customAspect = JSON.parse(options.body);
+                return Promise.resolve(new window.Response(JSON.stringify({ ok: true, mode: 'gpu-filter', state: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+            }
+            return original(url, options);
+        };
+    });
+    await page.click('#ol-btn-apply-aspect');
+    await page.waitForFunction(() => window.__customAspect);
+    const aspectRequest = await page.evaluate(() => window.__customAspect);
+    assert.equal(aspectRequest.ratio, 'custom');
+    assert.equal(aspectRequest.customW, 3840);
+    assert.equal(aspectRequest.customH, 2160);
+    assert.equal(aspectRequest.replaceCrop, true, 'existing native crop requires explicit confirmation');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    await page.evaluate(() => window.__restoreAspectFixture());
+    await page.click('[data-insp-tab="transform"]');
     assert.equal(await page.$('.ol-distance-guides'), null, 'disabled distance guides allocate no overlay');
     await page.click('#ol-show-distances');
     await page.waitForSelector('.ol-distance-guides:not([hidden])');
@@ -958,6 +1042,18 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('#ol-live-sync');
     const row = `#ol-state-list [data-state-row="${sourceState.id}"]`;
     await page.click(`${row} [data-state-action="edit"]`);
+    await page.click('#ol-state-tab-pose');
+    await page.click('#ol-state-aspect-section summary');
+    await page.click('#ol-state-mask-aspect');
+    await page.select('#ol-state-aspect-ratio', 'custom');
+    assert.equal(await page.$eval('#ol-state-custom-w-wrap', node => node.hidden), false, 'custom Source States expose their ratio dimensions');
+    await page.$eval('#ol-state-custom-w', input => { input.value = '320'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.$eval('#ol-state-custom-h', input => { input.value = '240'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await page.$eval('#ol-state-save', node => node.disabled), false);
+    await page.$eval('#ol-state-custom-w', input => { input.value = '16'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.$eval('#ol-state-custom-h', input => { input.value = '9'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.select('#ol-state-aspect-ratio', 'native');
+    await page.click('#ol-state-mask-aspect');
     assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'selection never starts playback or exposes preview controls');
     assert.notEqual(await page.$(`${row} .ol-state-select[data-state-action="apply"]`), null, 'state names provide a direct saved-state trigger, separate from the edit pencil');
     await page.click('[data-state-scope="all"]');

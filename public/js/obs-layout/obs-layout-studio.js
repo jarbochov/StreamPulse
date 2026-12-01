@@ -754,6 +754,18 @@ function renderInspector() {
         btn.classList.toggle('btn-primary', btn.dataset.ratio === selectedRatio);
         btn.classList.toggle('btn-secondary', btn.dataset.ratio !== selectedRatio);
     });
+    $('ol-custom-ratio-fields').hidden = selectedRatio !== 'custom';
+    $('ol-custom-ratio-help').hidden = selectedRatio !== 'custom';
+    for (const [id, value] of [['ol-custom-w', cfg.customW ?? 16], ['ol-custom-h', cfg.customH ?? 9]]) {
+        if (document.activeElement !== $(id)) $(id).value = String(value);
+    }
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+        const input = $(`ol-crop-${side}`);
+        const key = `crop${side[0].toUpperCase()}${side.slice(1)}`;
+        if (document.activeElement !== input) input.value = String(item.transform?.[key] || 0);
+        input.disabled = isCanvasLocked(item);
+    }
+    $('ol-btn-apply-crop').disabled = isCanvasLocked(item);
     $('ol-resize-mode').value = cfg.resizeMode || 'lock-width';
     $('ol-anchor-grid').querySelectorAll('[data-anchor]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.anchor === selectedAnchor);
@@ -1067,6 +1079,10 @@ async function refreshSnapshot() {
 async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}) {
     const sel = getSelectedItem();
     if (!sel) return;
+    if (pendingItemIds.size) {
+        showNotice('Apply or discard staged scene edits before changing an aspect ratio.');
+        return;
+    }
     const hasNativeCrop = items.some(item => item.sourceName === sel.sourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
@@ -1080,6 +1096,13 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
             b.classList.toggle('btn-secondary', b.dataset.ratio !== selectedRatio);
         });
     }
+    const customW = $('ol-custom-w').valueAsNumber;
+    const customH = $('ol-custom-h').valueAsNumber;
+    if (selectedRatio === 'custom' && (!Number.isFinite(customW) || !Number.isFinite(customH)
+        || customW < 1 || customW > 8192 || customH < 1 || customH > 8192 || customW / customH < 0.1)) {
+        showNotice('Custom width and height must be 1–8192, with width / height at least 0.1.');
+        return;
+    }
     try {
         const res = await api('/api/obs-layout/aspect', {
             method: 'POST',
@@ -1088,6 +1111,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
                 sceneName: currentScene,
                 ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
+                ...(selectedRatio === 'custom' ? { customW, customH } : {}),
                 resizeMode: $('ol-resize-mode').value,
                 anchor: selectedAnchor,
                 panX: Number($('ol-pan-x').value) || 0,
@@ -2009,10 +2033,20 @@ function bindEvents() {
         showNotice(`Swapped ${sel.sourceName} ↔ ${partner.sourceName}${$('ol-live-sync')?.checked ? " in OBS" : " (staged — click Apply to OBS)"}`);
     });
 
-    // Aspect ratio controls — clicking a ratio chip applies immediately!
+    // Custom needs dimensions before applying; presets retain their immediate behavior.
     $('ol-ratio-chips').addEventListener('click', e => {
         const btn = e.target.closest('[data-ratio]');
         if (!btn) return;
+        if (btn.dataset.ratio === 'custom') {
+            selectedRatio = 'custom';
+            $('ol-ratio-chips').querySelectorAll('[data-ratio]').forEach(b => {
+                b.classList.toggle('btn-primary', b === btn);
+                b.classList.toggle('btn-secondary', b !== btn);
+            });
+            $('ol-custom-ratio-fields').hidden = false;
+            $('ol-custom-ratio-help').hidden = false;
+            return;
+        }
         applyAspectNow(btn.dataset.ratio);
     });
 
@@ -2044,6 +2078,33 @@ function bindEvents() {
     });
 
     $('ol-btn-apply-aspect').addEventListener('click', () => applyAspectNow());
+    $('ol-btn-apply-crop').addEventListener('click', async () => {
+        const item = getSelectedItem();
+        if (!item || isCanvasLocked(item)) return;
+        const patch = {};
+        for (const side of ['left', 'right', 'top', 'bottom']) {
+            const value = $(`ol-crop-${side}`).valueAsNumber;
+            if (!Number.isInteger(value) || value < 0) {
+                showNotice('Crop values must be non-negative whole pixels.');
+                return;
+            }
+            patch[`crop${side[0].toUpperCase()}${side.slice(1)}`] = value;
+        }
+        const tx = getStagedWritableTransform(item);
+        if (patch.cropLeft + patch.cropRight >= Number(item.transform.sourceWidth)
+            || patch.cropTop + patch.cropBottom >= Number(item.transform.sourceHeight)
+            || !(Number(item.transform.sourceWidth) > 0 && Number(item.transform.sourceHeight) > 0)) {
+            showNotice('Crop must leave at least one source pixel in each dimension.');
+            return;
+        }
+        const next = { ...tx, ...patch };
+        item.rect = getSavedItemTargetRect(item, { transform: next });
+        item.transform = { ...item.transform, ...next };
+        renderCanvas();
+        renderInspector();
+        recordHistory(`Crop ${item.sourceName}`);
+        await pushTransformNow(item, next, { refreshBackdrop: true });
+    });
 
     // Motion & Path controls
     $('ol-moving-sources-chips')?.addEventListener('click', e => {

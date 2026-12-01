@@ -204,14 +204,18 @@ export function createStateMotionEditor(hooks) {
             abParts.push(bBits.length ? bBits.join(' · ') : 'Border');
         }
         if ($('ol-state-ab-pill')) $('ol-state-ab-pill').textContent = abParts.length ? abParts.join(' · ') : 'Off';
-        for (const id of ['ol-state-aspect-ratio', 'ol-state-aspect-zoom', 'ol-state-aspect-panx', 'ol-state-aspect-pany']) {
-            if ($(id)) $(id).disabled = !maskAspect;
+        for (const id of ['ol-state-aspect-ratio', 'ol-state-custom-w', 'ol-state-custom-h', 'ol-state-aspect-zoom', 'ol-state-aspect-panx', 'ol-state-aspect-pany']) {
+            if ($(id)) $(id).disabled = !maskAspect || (id.startsWith('ol-state-custom-') && editing?.aspect?.ratio !== 'custom');
         }
         for (const id of ['ol-state-border-profile', 'ol-state-border-standby', 'ol-state-border-mode']) {
             if ($(id)) $(id).disabled = !maskBorder;
         }
         if (editing) {
             const asp = editing.aspect || { ratio: 'native', zoom: 1, panX: 0, panY: 0 };
+            for (const [id, value] of [['ol-state-custom-w', asp.customW ?? 16], ['ol-state-custom-h', asp.customH ?? 9]]) {
+                $(`${id}-wrap`).hidden = asp.ratio !== 'custom';
+                if (document.activeElement !== $(id)) $(id).value = String(value);
+            }
             if ($('ol-state-aspect-ratio') && document.activeElement !== $('ol-state-aspect-ratio')) $('ol-state-aspect-ratio').value = asp.ratio || 'native';
             if ($('ol-state-aspect-zoom') && document.activeElement !== $('ol-state-aspect-zoom')) $('ol-state-aspect-zoom').value = String(Number(asp.zoom) || 1);
             if ($('ol-state-aspect-panx') && document.activeElement !== $('ol-state-aspect-panx')) $('ol-state-aspect-panx').value = String(Number(asp.panX) || 0);
@@ -462,6 +466,12 @@ export function createStateMotionEditor(hooks) {
         else if (input.id.startsWith('ol-state-mask-')) editing.applyMask[input.id.slice(14)] = input.checked;
         else if (input.id === 'ol-state-visible') editing.visible = input.checked;
         else if (input.id === 'ol-state-aspect-ratio') { editing.aspect ||= {}; editing.aspect.ratio = input.value || 'native'; }
+        else if (input.id === 'ol-state-custom-w' || input.id === 'ol-state-custom-h') {
+            if (Number.isFinite(input.valueAsNumber)) {
+                editing.aspect ||= {};
+                editing.aspect[input.id === 'ol-state-custom-w' ? 'customW' : 'customH'] = Math.max(1, Math.min(8192, input.valueAsNumber));
+            }
+        }
         else if (input.id === 'ol-state-aspect-zoom') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.zoom = Math.max(1, Math.min(5, input.valueAsNumber)); } }
         else if (input.id === 'ol-state-aspect-panx') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.panX = Math.max(-100, Math.min(100, input.valueAsNumber)); } }
         else if (input.id === 'ol-state-aspect-pany') { if (Number.isFinite(input.valueAsNumber)) { editing.aspect ||= {}; editing.aspect.panY = Math.max(-100, Math.min(100, input.valueAsNumber)); } }
@@ -480,6 +490,13 @@ export function createStateMotionEditor(hooks) {
         if (!editing || saving || !dirty()) return;
         $('ol-state-form-error').textContent = '';
         if (!editing.name || !Object.values(editing.applyMask).some(Boolean)) { $('ol-state-form-error').textContent = 'Enter a name and select at least one captured property.'; $('ol-state-details').open = true; return; }
+        if (editing.applyMask.aspect && editing.aspect?.ratio === 'custom'
+            && (Number(editing.aspect.customW ?? 16) / Number(editing.aspect.customH ?? 9) < 0.1
+                || !['ol-state-custom-w', 'ol-state-custom-h'].every(id => $(id).validity.valid))) {
+            $('ol-state-form-error').textContent = 'Custom width and height must be 1–8192, with width / height at least 0.1.';
+            $('ol-state-aspect-section').open = true;
+            return;
+        }
         saving = true; refreshControls();
         const saved = await hooks.save(copy(editing));
         saving = false;

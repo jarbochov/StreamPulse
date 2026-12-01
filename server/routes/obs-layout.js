@@ -429,8 +429,8 @@ module.exports = function createObsLayoutRoutes({
                 }
                 const patch = {
                     ratio,
-                    ...(body.customW !== undefined ? { customW: body.customW } : {}),
-                    ...(body.customH !== undefined ? { customH: body.customH } : {}),
+                    ...(url.searchParams.has('customW') || body.customW !== undefined ? { customW: Number(url.searchParams.get('customW') ?? body.customW) } : {}),
+                    ...(url.searchParams.has('customH') || body.customH !== undefined ? { customH: Number(url.searchParams.get('customH') ?? body.customH) } : {}),
                     ...(url.searchParams.has('panX') || body.panX !== undefined ? { panX: Number(url.searchParams.get('panX') ?? body.panX) } : {}),
                     ...(url.searchParams.has('panY') || body.panY !== undefined ? { panY: Number(url.searchParams.get('panY') ?? body.panY) } : {}),
                     ...(url.searchParams.has('zoom') || body.zoom !== undefined ? { zoom: Number(url.searchParams.get('zoom') ?? body.zoom) } : {}),
@@ -438,6 +438,14 @@ module.exports = function createObsLayoutRoutes({
                     ...(url.searchParams.has('anchor') || body.anchor !== undefined ? { anchor: url.searchParams.get('anchor') ?? body.anchor } : {}),
                     ...(url.searchParams.has('durationMs') || body.durationMs !== undefined ? { durationMs: Number(url.searchParams.get('durationMs') ?? body.durationMs) } : {})
                 };
+                if (ratio === 'custom') {
+                    const width = Number(patch.customW ?? curCfg.customW ?? 16);
+                    const height = Number(patch.customH ?? curCfg.customH ?? 9);
+                    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || width > 8192
+                        || height < 1 || height > 8192 || width / height < 0.1) {
+                        throw Object.assign(new Error('Custom width and height must be 1–8192, with width / height at least 0.1.'), { statusCode: 400 });
+                    }
+                }
 
                 const sceneNameFilter = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
                 const transitionType = String(url.searchParams.get('transitionType') ?? body.transitionType ?? 'move');
