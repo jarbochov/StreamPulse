@@ -650,6 +650,34 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.$('.ol-distance-guides'), null, 'disabled distance guides allocate no overlay');
     await page.click('#ol-show-distances');
     await page.waitForSelector('.ol-distance-guides:not([hidden])');
+    const navOverlay = await page.evaluate(() => {
+        const layer = document.querySelector('.ol-item-box.is-selected');
+        const previousStyle = layer.getAttribute('style');
+        Object.assign(layer.style, { left: '0', top: '0', width: '100%', height: '100%', transform: 'none' });
+        const stage = document.querySelector('.ol-canvas').getBoundingClientRect();
+        let result = { overlapped: false, above: false };
+        try {
+            for (const menu of document.querySelectorAll('.nav .dropdown > .dropdown-menu')) {
+                const dropdown = menu.parentElement;
+                dropdown.classList.add('open');
+                const rect = menu.getBoundingClientRect();
+                const left = Math.max(stage.left, rect.left), right = Math.min(stage.right, rect.right);
+                const top = Math.max(stage.top, rect.top), bottom = Math.min(stage.bottom, rect.bottom);
+                if (right - left > 4 && bottom - top > 4) {
+                    result = { overlapped: true, above: menu.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)) };
+                    dropdown.classList.remove('open');
+                    break;
+                }
+                dropdown.classList.remove('open');
+            }
+        } finally {
+            if (previousStyle === null) layer.removeAttribute('style');
+            else layer.setAttribute('style', previousStyle);
+        }
+        return result;
+    });
+    assert.equal(navOverlay.overlapped, true, 'navigation fixture must overlap the canvas');
+    assert.equal(navOverlay.above, true, 'navigation menus must remain clickable above selected canvas layers and guides');
     const readDistances = () => page.$$eval('.ol-distance-label', labels => Object.fromEntries(labels.map(label => [label.dataset.edge, Number(label.dataset.distance)])));
     const measured = await readDistances();
     const renderedDistances = await page.evaluate(() => {
