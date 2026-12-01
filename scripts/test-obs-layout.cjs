@@ -193,15 +193,30 @@ test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, mor
             if (type === 'GetSceneItemList') {
                 return {
                     sceneItems: [{
-                        sceneItemId: 11, sceneItemIndex: 0, sourceName: 'Facecam', inputKind: 'macos-avcapture',
+                        sceneItemId: 10, sceneItemIndex: 0, sourceName: 'Fictional Mic', inputKind: 'coreaudio_input_capture',
+                        sceneItemTransform: { sourceWidth: 0, sourceHeight: 0 }
+                    }, {
+                        sceneItemId: 11, sceneItemIndex: 1, sourceName: 'Facecam', inputKind: 'macos-avcapture',
                         sceneItemEnabled: true, sceneItemLocked: false,
                         sceneItemTransform: {
                             positionX: 1000, positionY: 100, scaleX: 0.5, scaleY: 0.5,
                             sourceWidth: 1920, sourceHeight: 1080, alignment: 5, boundsType: 'OBS_BOUNDS_NONE'
                         }
-                    }]
+                    }, ...[
+                        ['Fictional Background', 'streampulse_pattern_source', 1920, 1080],
+                        ['Audio Visualizer', 'audio_visualizer_source', 640, 480],
+                        ['Disconnected Camera', 'macos-avcapture', 0, 0]
+                    ].map(([sourceName, inputKind, sourceWidth, sourceHeight], index) => ({
+                        sceneItemId: 12 + index, sceneItemIndex: 2 + index, sourceName, inputKind,
+                        sceneItemTransform: { sourceWidth, sourceHeight }
+                    }))]
                 };
             }
+            if (type === 'GetInputList') return { inputs: [
+                { inputName: 'Fictional Mic', inputKind: 'coreaudio_input_capture' },
+                { inputName: 'Fictional Background', inputKind: 'streampulse_pattern_source' },
+                { inputName: 'Browser', inputKind: 'browser_source' }
+            ] };
             if (type === 'GetSceneItemTransform') {
                 return {
                     sceneItemTransform: {
@@ -250,6 +265,16 @@ test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, mor
     enabled = true;
     const scenesRes = await (await fetch(`${base}/api/obs-layout/scenes`)).json();
     assert.deepEqual(scenesRes.scenes, ['Main']);
+    const visualScene = await (await fetch(`${base}/api/obs-layout/scene?name=Main`)).json();
+    assert.deepEqual(visualScene.items.map(item => item.sourceName), [
+        'Facecam', 'Fictional Background', 'Audio Visualizer', 'Disconnected Camera'
+    ]);
+    assert.equal(visualScene.items[0].sceneItemIndex, 1, 'retain native stacking indices across omitted audio items');
+    assert.ok(!obsCalls.some(call => call.type === 'GetSourceFilterList' && call.data.sourceName === 'Fictional Mic'),
+        'audio-only inputs require no visual filter inspection');
+    const catalog = await (await fetch(`${base}/api/obs-layout/source-slots/obs-catalog`)).json();
+    assert.deepEqual(catalog.audioInputs, ['Fictional Mic']);
+    assert.equal(catalog.inputs.find(input => input.inputName === 'Fictional Background').isAudio, false);
 
     const morphRes = await (await fetch(`${base}/api/obs-layout/aspect`, {
         method: 'POST',
@@ -552,6 +577,11 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
         id, name: id, sceneName: 'Main', durationMs: 450, transitionType: 'move', pathType: 'custom',
         items: [{ sceneItemId: 11, sourceName: sources[0].sourceName, visible: true, transform: { ...tx, positionX }, motion: { pathType: 'custom', waypoints: [{ x: 500, y: 450 }] } }]
     });
+    for (const [index, sceneItemId] of [[0, 90], [2, 91]]) sources.splice(index, 0, {
+        sceneItemId, sourceName: `Fictional Microphone ${sceneItemId}`, inputKind: 'coreaudio_input_capture',
+        sceneItemEnabled: true, sceneItemTransform: { sourceWidth: 0, sourceHeight: 0 }
+    });
+    sources.forEach((source, index) => { source.sceneItemIndex = index; });
     const writes = [];
     let obsReadDelay = 0;
     let sceneReadDelay = 0;
@@ -665,6 +695,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.setViewport({ width: 1500, height: 1000 });
     await page.goto(`http://127.0.0.1:${server.address().port}/tools/obs-layout.html`);
     await page.waitForSelector('[data-layer-id="11"]');
+    assert.equal(await page.$('[data-layer-id="90"], [data-layer-id="91"], .ol-item-box[data-id="90"], .ol-item-box[data-id="91"]'), null,
+        'audio-only sources must not appear in visual layers or on the canvas');
     await page.setViewport({ width: 1440, height: 1000 });
     assert.equal(await page.evaluate(() => {
         const centers = [...document.querySelectorAll('.ol-canvas-toolbar .ol-check, .ol-canvas-toolbar .btn, #ol-scene-select, #ol-readout')].map(element => {
@@ -1027,13 +1059,13 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(writes.length, 0, 'apply still requires explicit confirmation');
     await page.click('#ol-confirm-ok');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Large"'));
-    assert.equal(sources[0].sceneItemTransform.positionX, 800);
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX, 800);
     assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'Apply exits local preview instead of masking the live result');
     assert.equal(await page.evaluate(() => {
         const canvas = document.getElementById('ol-canvas');
         return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - 800) < 1;
     }), true, 'Apply displays the applied item rather than the other state being edited');
-    assert.equal(sources[1].sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
+    assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
     await page.exposeFunction('fixtureNativeX', () => sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX);
     await page.click('#ol-live-sync');
     await page.click(`#ol-state-list [data-state-row="${captured.id}"] .ol-state-select`);
@@ -1067,6 +1099,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.mouse.up();
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent === 'Layer order updated in OBS.');
     assert.equal(writes.filter(write => write.type === 'SetSceneItemIndex').length, 1, 'a drag makes one final OBS order write');
+    assert.equal(writes.find(write => write.type === 'SetSceneItemIndex').data.sceneItemIndex, 3,
+        'drag targets use native indices, not the filtered visual layer count');
     assert.equal(sources.at(-1).sceneItemId, 11, 'visual top maps to the highest OBS index');
     assert.equal(await page.$eval('#ol-x', input => input.value), '150', 'reordering preserves staged geometry');
     assert.equal(await page.$eval('#ol-pending-bar', bar => bar.hidden), false, 'reordering does not discard the staged draft');

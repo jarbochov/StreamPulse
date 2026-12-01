@@ -1255,9 +1255,14 @@ function bindEvents() {
             const item = items.find(candidate => candidate.sceneItemId === payload.sceneItemId);
             if (!item) return;
             sourceStatesStudio?.stopPreview();
-            items = items.filter(candidate => candidate !== item);
-            items.splice(Math.min(payload.sceneItemIndex, items.length), 0, item);
-            items.forEach((candidate, index) => { candidate.sceneItemIndex = index; });
+            const previousIndex = item.sceneItemIndex ?? items.indexOf(item);
+            for (const candidate of items) {
+                const index = candidate.sceneItemIndex ?? items.indexOf(candidate);
+                if (candidate === item) candidate.sceneItemIndex = payload.sceneItemIndex;
+                else if (index > previousIndex && index <= payload.sceneItemIndex) candidate.sceneItemIndex = index - 1;
+                else if (index < previousIndex && index >= payload.sceneItemIndex) candidate.sceneItemIndex = index + 1;
+            }
+            items.sort((a, b) => a.sceneItemIndex - b.sceneItemIndex);
             recordHistory(`Reorder ${item.sourceName}`);
             renderLayers();
             renderCanvas();
@@ -1470,10 +1475,12 @@ function bindEvents() {
             const sel = getSelectedItem();
             if (!sel || !items.length) return;
             e.preventDefault();
-            const curIdx = Number(sel.sceneItemIndex ?? items.indexOf(sel));
-            const nextIdx = e.key === ']'
-                ? (e.shiftKey ? items.length - 1 : Math.min(items.length - 1, curIdx + 1))
-                : (e.shiftKey ? 0 : Math.max(0, curIdx - 1));
+            const position = items.indexOf(sel);
+            const target = items[e.key === ']'
+                ? (e.shiftKey ? items.length - 1 : Math.min(items.length - 1, position + 1))
+                : (e.shiftKey ? 0 : Math.max(0, position - 1))];
+            const curIdx = Number(sel.sceneItemIndex ?? position);
+            const nextIdx = Number(target.sceneItemIndex ?? items.indexOf(target));
             if (nextIdx !== curIdx) {
                 await api('/api/obs-layout/transform', {
                     method: 'POST',

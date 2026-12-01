@@ -11,6 +11,7 @@ const createSourceStateRoutes = require('./obs-layout-states');
 const createSourceSlotRoutes = require('./obs-layout-slots');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
+const { isAudioOnlyInputKind } = require('../services/obs-source-types');
 
 const CYCLE_ORDER = ['native', '16:9', '4:3', '1:1', '9:16'];
 
@@ -206,6 +207,7 @@ module.exports = function createObsLayoutRoutes({
 
                 const items = [];
                 for (const it of rawItems) {
+                    if (!it.isGroup && isAudioOnlyInputKind(it.inputKind || it.unversionedInputKind)) continue;
                     const sourceName = String(it.sourceName || '').trim();
                     const sceneItemId = it.sceneItemId;
                     let tx = it.sceneItemTransform || null;

@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { readRequestBody, sendJson, sendError } = require('./helpers');
+const { isAudioOnlyInputKind } = require('../services/obs-source-types');
 const {
     normalizeSourceSlot,
     normalizeSlotSource,
@@ -12,15 +13,6 @@ const {
     resolveSlotSelectionPlan,
     computeAudioMutePlan
 } = require('../services/obs-source-slots');
-
-const AUDIO_KIND_HINTS = [
-    'wasapi_', 'coreaudio_', 'pulse_', 'alsa_', 'jack_', 'sck_audio', 'mac_sck_audio', 'audio'
-];
-
-function looksLikeAudioKind(kind = '') {
-    const lower = String(kind || '').toLowerCase();
-    return AUDIO_KIND_HINTS.some(hint => lower.includes(hint));
-}
 
 module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService, obsBordersService = null, isObsReady }) {
     async function listObsScenes() {
@@ -498,7 +490,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 ? inputsRes.inputs.map(inp => ({
                     inputName: String(inp.inputName || '').trim(),
                     inputKind: String(inp.inputKind || inp.unversionedInputKind || '').trim(),
-                    isAudio: looksLikeAudioKind(inp.inputKind || inp.unversionedInputKind)
+                    isAudio: isAudioOnlyInputKind(inp.inputKind || inp.unversionedInputKind)
                 })).filter(inp => inp.inputName)
                 : [];
 

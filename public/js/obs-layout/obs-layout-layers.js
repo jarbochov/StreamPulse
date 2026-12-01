@@ -58,9 +58,14 @@ export function bindLayerReordering(list, { getItems, getScene, reorder, notice 
         const position = order.indexOf(result.target) + (result.after ? 1 : 0);
         order.splice(position, 0, result.id);
         if (original === position) return;
+        const source = getItems().find(item => item.sceneItemId === result.id);
+        const target = getItems().find(item => item.sceneItemId === result.target);
+        const sourceIndex = source.sceneItemIndex ?? getItems().indexOf(source);
+        const targetIndex = target.sceneItemIndex ?? getItems().indexOf(target);
+        const sceneItemIndex = targetIndex - (sourceIndex < targetIndex ? 1 : 0) + (result.after ? 0 : 1);
         busy = true;
         try {
-            await reorder({ sceneName: result.scene, sceneItemId: result.id, sceneItemIndex: order.length - 1 - position });
+            await reorder({ sceneName: result.scene, sceneItemId: result.id, sceneItemIndex });
             notice('Layer order updated in OBS.');
         } catch (error) {
             notice(`Could not reorder layer: ${error.message}`);
