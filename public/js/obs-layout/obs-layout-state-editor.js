@@ -164,6 +164,15 @@ export function createStateMotionEditor(hooks) {
         $('ol-state-dialog-title').textContent = editing?.name || 'New source state';
         $('ol-state-visible').checked = editing?.visible !== false;
         $('ol-state-visible').disabled = !editing?.applyMask.visible || !model || model.item.locked;
+        const poseFieldDisabled = !model || model.item.locked;
+        $('ol-state-pose-rotation').disabled = poseFieldDisabled || !editing?.applyMask.transform;
+        for (const side of cropKeys) $(`ol-state-crop-${side.replace('crop', '').toLowerCase()}`).disabled = poseFieldDisabled || !editing?.applyMask.crop;
+        $('ol-state-recapture').disabled = poseFieldDisabled;
+        if (editing && document.activeElement !== $('ol-state-pose-rotation')) $('ol-state-pose-rotation').value = String(Number(editing.transform.rotation) || 0);
+        for (const side of cropKeys) {
+            const input = $(`ol-state-crop-${side.replace('crop', '').toLowerCase()}`);
+            if (editing && document.activeElement !== input) input.value = String(Math.max(0, Number(editing.transform[side]) || 0));
+        }
         $('ol-state-preview-motion').disabled = !model;
         $('ol-state-apply-note').textContent = fade && !capabilities.itemFade?.available ? 'Live Fade needs the OBS helper. Preview and saving are still available.'
             : liveFrom && editing?.transitions?.some(rule => rule.fromStateId === liveFrom)
@@ -383,7 +392,11 @@ export function createStateMotionEditor(hooks) {
         if (!editing) return;
         const input = event.target;
         const coordinate = input.dataset.coordinate;
-        if (coordinate) {
+        const cropField = cropKeys.find(key => input.id === `ol-state-crop-${key.replace('crop', '').toLowerCase()}`);
+        if (input.id === 'ol-state-pose-rotation' || cropField) {
+            if (!Number.isFinite(input.valueAsNumber)) return;
+            editing.transform[cropField || 'rotation'] = cropField ? Math.max(0, Math.round(input.valueAsNumber)) : input.valueAsNumber;
+        } else if (coordinate) {
             const point = animation.motion.waypoints[Number(input.closest('[data-point]').dataset.point)];
             if (point && Number.isFinite(input.valueAsNumber)) { point[coordinate] = input.valueAsNumber; model = buildModel(); if (pathView && model) pathView.updatePath(model.item.sceneItemId, pathDescriptor()); drawFrame(playback.percent / 100); }
         } else if (input.id === 'ol-state-name') editing.name = input.value.trim();
@@ -394,7 +407,7 @@ export function createStateMotionEditor(hooks) {
         refreshControls();
         if (!coordinate && input.id !== 'ol-state-name') refreshGeometry();
         else if (input.id === 'ol-state-name') $('ol-state-motion-label').textContent = `${peers().find(state => state.id === fromId)?.name || 'Current OBS pose'} → ${editing.name || 'New state'}`;
-        if (input.id === 'ol-state-visible') pose.syncPose();
+        if (input.id === 'ol-state-visible' || input.id === 'ol-state-pose-rotation' || cropField) pose.syncPose();
     });
     listen($('ol-state-form'), 'submit', async event => {
         event.preventDefault();
@@ -414,6 +427,17 @@ export function createStateMotionEditor(hooks) {
     });
     listen($('ol-state-cancel'), 'click', () => close());
     listen($('ol-state-exit-preview'), 'click', stopPreview);
+    listen($('ol-state-recapture'), 'click', () => {
+        const { item } = hooks.getContext();
+        if (!editing || !model || !item) return;
+        editing.transform = hooks.captureTransform(item);
+        editing.visible = item.visible;
+        model = buildModel();
+        refreshControls();
+        refreshGeometry();
+        $('ol-state-form-error').textContent = '';
+        hooks.notice(`Captured the current stage pose for "${editing.name}". Save changes to update this state; no OBS write was made.`);
+    });
     for (const name of ['pose', 'animation']) {
         const button = $('ol-state-tab-' + name);
         listen(button, 'click', () => switchTab(name));

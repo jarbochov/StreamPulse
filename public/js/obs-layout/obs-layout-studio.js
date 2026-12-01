@@ -208,7 +208,15 @@ async function applyPendingChangesToObs(changes) {
 
 function showNotice(msg) {
     const el = $('ol-notice');
-    if (el) el.textContent = msg;
+    if (!el) return;
+    el.textContent = msg;
+    const status = $('ol-context-status');
+    if (!status) return;
+    const text = String(msg).toLowerCase();
+    status.classList.remove('is-error', 'is-warning', 'is-success');
+    if (/error|failed|could not|cannot|unavailable/.test(text)) status.classList.add('is-error');
+    else if (/staged|warning|local|preview|pending|unchanged|locked/.test(text)) status.classList.add('is-warning');
+    else if (/applied|saved|synced|updated|restored|discarded/.test(text)) status.classList.add('is-success');
 }
 
 async function api(url, opts = {}) {
@@ -1043,6 +1051,9 @@ function renderInspector() {
     const item = getSelectedItem();
     $('ol-sel-title').textContent = item ? item.sourceName : 'No Source Selected';
     $('ol-sel-kind').textContent = item ? (item.inputKind || (item.isGroup ? 'Group' : 'Source')) : '—';
+    $('ol-sel-position').textContent = item
+        ? `${Math.round(item.rect.left)}, ${Math.round(item.rect.top)} · ${Math.round(item.rect.width)}×${Math.round(item.rect.height)} px`
+        : 'Select a layer to edit';
     if (!item) return;
 
     $('ol-x').value = Math.round(item.rect.left);
@@ -1600,7 +1611,24 @@ function switchInspectorTab(tab) {
     });
 }
 
+function renderLiveSyncState() {
+    const live = Boolean($('ol-live-sync')?.checked);
+    $('ol-sync-mode-label').textContent = live ? 'Live Sync' : 'Staged';
+    $('ol-sync-mode-help').textContent = live ? 'Edits update OBS' : 'Apply when ready';
+    $('ol-confirm-control').hidden = live;
+    $('ol-confirm-apply').disabled = live;
+    if (!live && liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
+}
+
 function bindEvents() {
+    document.querySelectorAll('[data-mobile-panel-toggle]').forEach(button => {
+        button.addEventListener('click', () => {
+            const panel = button.closest('.ol-panel');
+            const collapsed = panel.classList.toggle('is-mobile-collapsed');
+            button.setAttribute('aria-expanded', String(!collapsed));
+            button.querySelector('span').textContent = collapsed ? 'Expand' : 'Collapse';
+        });
+    });
     document.querySelector('.ol-source-inspector')?.addEventListener('focusin', event => {
         if (event.target.matches('input, select')) layoutEntrances.stopPreview();
         if (sourceStatePreview && !sourceStatesStudio?.editing && event.target.matches('input, select')) switchLeftTab('layers');
@@ -1732,7 +1760,13 @@ function bindEvents() {
     });
 
     $('ol-scene-select').addEventListener('change', e => loadScene(e.target.value));
-    $('ol-btn-refresh').addEventListener('click', () => loadScene(currentScene));
+    $('ol-btn-refresh').addEventListener('click', () => {
+        if (pendingItemIds.size && !window.confirm(`Discard ${pendingItemIds.size} staged source change${pendingItemIds.size === 1 ? '' : 's'} and reload "${currentScene}" from live OBS?`)) {
+            showNotice('Sync cancelled. Your staged scene changes are still preserved.');
+            return;
+        }
+        loadScene(currentScene);
+    });
     $('ol-btn-undo')?.addEventListener('click', () => restoreHistoryIndex(historyIndex - 1));
     $('ol-btn-redo')?.addEventListener('click', () => restoreHistoryIndex(historyIndex + 1));
     $('ol-btn-revert')?.addEventListener('click', () => restoreHistoryIndex(0));
@@ -1880,10 +1914,9 @@ function bindEvents() {
     $('ol-show-guides')?.addEventListener('change', () => renderCanvas());
     $('ol-show-borders')?.addEventListener('change', () => renderCanvas());
     $('ol-live-sync')?.addEventListener('change', () => {
+        renderLiveSyncState();
         const live = Boolean($('ol-live-sync')?.checked);
         try { localStorage.setItem(LIVESYNC_STORAGE_KEY, live ? '1' : '0'); } catch { /* ignore */ }
-        $('ol-confirm-apply').disabled = live;
-        if (!live && liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
         showNotice(live ? `Live Sync enabled for "${currentScene || 'the selected scene'}". Unlocked layer edits update that scene; motion previews stay local-only.` : 'Live Sync disabled. Layer edits are staged until you apply them.');
     });
     $('ol-confirm-apply')?.addEventListener('change', () => {
@@ -2839,6 +2872,7 @@ function bindEvents() {
         const savedLive = localStorage.getItem(LIVESYNC_STORAGE_KEY);
         if (savedLive !== null && $('ol-live-sync')) $('ol-live-sync').checked = savedLive === '1';
         $('ol-confirm-apply').disabled = Boolean($('ol-live-sync')?.checked);
+        renderLiveSyncState();
     } catch { /* ignore */ }
 })();
 sourceStatesStudio = createSourceStatesStudio({

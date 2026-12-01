@@ -61,17 +61,25 @@
     <!-- TAB 1: SCENE STAGE & MOTION DESIGNER -->
     <section id="ol-pane-stage" data-ol-pane="stage">
         <div class="ol-toolbar ol-canvas-toolbar">
-            <div class="ol-toolbar-group">
+            <div class="ol-toolbar-group ol-canvas-context">
                 <label for="ol-scene-select" style="font-size:0.78rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;">Scene</label>
                 <select id="ol-scene-select" class="input"></select>
                 <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-refresh">Sync Live OBS</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-undo" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-redo" disabled title="Redo (Cmd/Ctrl+Shift+Z)">Redo</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-revert" disabled title="Revert edits back to initial scene load">Revert</button>
+                <div class="ol-history-actions" role="group" aria-label="Edit history">
+                    <button type="button" class="ol-toolbar-icon" id="ol-btn-undo" disabled title="Undo (Cmd/Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v2"/></svg></button>
+                    <button type="button" class="ol-toolbar-icon" id="ol-btn-redo" disabled title="Redo (Cmd/Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M20 9h-9a7 7 0 0 0-7 7v2"/></svg></button>
+                    <button type="button" class="ol-toolbar-icon" id="ol-btn-revert" disabled title="Revert edits back to initial scene load" aria-label="Revert to scene load"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v6h6"/><path d="M12 8v5l3 2"/></svg></button>
+                </div>
             </div>
-            <div class="ol-toolbar-group ol-canvas-options">
-                <label class="ol-check" title="Push layer edits to the selected OBS scene immediately; motion previews remain local-only"><input type="checkbox" id="ol-live-sync"> Live Sync</label>
-                <label class="ol-check" title="Confirm Apply actions when Live Sync is off. Live Sync applies immediately without prompting."><input type="checkbox" id="ol-confirm-apply" checked> Confirm Apply</label>
+            <div class="ol-toolbar-group ol-canvas-modes">
+                <label class="ol-sync-control" title="Off: edits remain staged until Apply. On: unlocked layer edits update OBS immediately. Motion previews remain local-only.">
+                    <input type="checkbox" id="ol-live-sync">
+                    <span class="ol-sync-track" aria-hidden="true"><span></span></span>
+                    <span class="ol-sync-copy"><strong id="ol-sync-mode-label">Staged</strong><small id="ol-sync-mode-help">Apply when ready</small></span>
+                </label>
+                <label class="ol-check ol-confirm-control" id="ol-confirm-control" title="Show a confirmation dialog before staged actions are sent to OBS."><input type="checkbox" id="ol-confirm-apply" checked> Confirm Apply</label>
+            </div>
+            <div class="ol-toolbar-group ol-canvas-options" aria-label="Canvas view controls">
                 <label class="ol-check"><input type="checkbox" id="ol-snap-edges" checked> Snap</label>
                 <label class="ol-check"><input type="checkbox" id="ol-show-guides" checked> Guides</label>
                 <label class="ol-check" title="Selected source box distances to all four canvas edges, in canvas pixels. Negative values are outside. Local view only; OBS is unchanged."><input type="checkbox" id="ol-show-distances"> Distances</label>
@@ -85,6 +93,7 @@
         <div class="ol-workspace">
             <!-- LEFT COLUMN: LAYERS | STATES | LAYOUTS | HISTORY -->
             <aside class="ol-panel ol-layers-col">
+                <button type="button" class="ol-mobile-panel-toggle" data-mobile-panel-toggle aria-expanded="true" aria-label="Toggle layer browser">Layer Browser <span>Collapse</span></button>
                 <div class="ol-inspector-tabs ol-left-tabs" role="tablist" aria-label="Left Panel Views">
                     <button type="button" class="active" data-left-tab="layers" role="tab" aria-selected="true">Layers <span class="ol-pill" id="ol-layer-count" style="margin-left:2px;">0</span></button>
                     <button type="button" data-left-tab="states" role="tab" aria-selected="false">States <span class="ol-pill" id="ol-state-library-count">0</span></button>
@@ -135,8 +144,8 @@
             </aside>
 
             <!-- CENTER COLUMN: LARGE INTERACTIVE STAGE -->
-            <div class="ol-panel" style="padding:0.7rem;">
-                <div id="ol-preview-focus-bar" class="ol-preview-focus-bar" hidden><span id="ol-preview-focus-label"></span><span id="ol-preview-backdrop-note" class="ol-state-help" hidden>Backdrop image unchanged</span><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-show-selected" hidden>Show selected</button><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-reset">Show all</button></div>
+            <div class="ol-panel ol-stage-panel" style="padding:0.7rem;">
+                <div id="ol-preview-focus-bar" class="ol-preview-focus-bar" hidden><span class="ol-pill beta">Local preview</span><span id="ol-preview-focus-label"></span><span id="ol-preview-backdrop-note" class="ol-state-help" hidden>Backdrop image unchanged</span><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-show-selected" hidden>Show selected</button><button type="button" class="btn btn-secondary btn-sm" id="ol-preview-reset">Show all</button></div>
                 <div class="ol-pending-bar" id="ol-pending-bar" hidden>
                     <div class="ol-toolbar-group">
                         <strong style="color:#38bdf8;">Staged Scene Changes</strong>
@@ -149,6 +158,7 @@
                 </div>
                 <div class="ol-motion-bar" id="ol-motion-bar" hidden>
                     <div class="ol-toolbar-group">
+                        <span class="ol-pill beta">Local preview</span>
                         <strong style="color:#fbbf24;">Motion Path</strong>
                         <span id="ol-motion-target-label" style="color:var(--text-main);font-weight:600;">—</span>
                     </div>
@@ -164,7 +174,7 @@
                     </div>
                 </div>
                 <div id="ol-state-motion-bar" class="ol-motion-bar" hidden>
-                    <div class="ol-toolbar-group"><strong id="ol-state-view-title">Animation preview</strong><span id="ol-state-motion-label"></span><span class="ol-pill beta" id="ol-state-view-badge">Local only</span><button type="button" class="btn btn-secondary btn-sm" id="ol-state-exit-preview">Exit preview</button></div>
+                    <div class="ol-toolbar-group"><span class="ol-pill beta" id="ol-state-view-badge">Local preview</span><strong id="ol-state-view-title">Animation preview</strong><span id="ol-state-motion-label"></span><button type="button" class="btn btn-secondary btn-sm" id="ol-state-exit-preview">Exit preview</button></div>
                     <div class="ol-motion-scrub-row">
                         <button type="button" class="btn btn-primary btn-sm" id="ol-state-play">Play</button>
                         <button type="button" class="btn btn-secondary btn-sm" id="ol-state-restart">Restart</button>
@@ -174,21 +184,26 @@
                     </div>
                     <span class="ol-state-help" id="ol-state-path-hint"></span>
                 </div>
-                <div id="ol-layout-visibility-preview-bar" class="ol-preview-focus-bar" hidden><span id="ol-layout-visibility-preview-label">Canvas-edge animation preview</span><span class="ol-pill beta">Local only</span><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-exit-visibility-preview">Exit preview</button></div>
+                <div id="ol-layout-visibility-preview-bar" class="ol-preview-focus-bar" hidden><span class="ol-pill beta">Local preview</span><span id="ol-layout-visibility-preview-label">Canvas-edge animation preview</span><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-exit-visibility-preview">Exit preview</button></div>
                 <div class="ol-stage-wrap" id="ol-stage-wrap" tabindex="0">
                     <div class="ol-canvas" id="ol-canvas"></div>
                 </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--text-muted);flex-wrap:wrap;">
-                    <span id="ol-notice">Drag sources or handles to move/resize. Green outlines reflect live StreamPulse Border outer edges &amp; snap flush.</span>
-                    <span>Arrows: 1/10px &bull; ⌘Z/⇧Z: Undo/Redo &bull; ⌘[/]: Layer Order &bull; ⌘⌥C/V: Copy/Paste &bull; ⌘S: Save</span>
+                <div class="ol-stage-footer">
+                    <div class="ol-context-status" id="ol-context-status" role="status" aria-live="polite"><span class="ol-status-dot" aria-hidden="true"></span><span id="ol-notice">Drag sources or handles to move and resize. Green outlines reflect StreamPulse Border outer edges.</span></div>
+                    <details class="ol-shortcuts">
+                        <summary>Shortcuts</summary>
+                        <div>Arrows: 1/10px &bull; Shift+Arrows: 10px &bull; ⌘Z/⇧Z: Undo/Redo &bull; ⌘[/]: Layer Order &bull; ⌘⌥C/V: Copy/Paste &bull; ⌘S: Save</div>
+                    </details>
                 </div>
             </div>
 
             <!-- RIGHT COLUMN: STICKY 3-TAB INSPECTOR -->
             <aside class="ol-panel ol-inspector-sticky">
-                <div class="ol-micro-head">
-                    <span id="ol-sel-title">No Source Selected</span>
-                    <span class="ol-pill" id="ol-sel-kind">—</span>
+                <button type="button" class="ol-mobile-panel-toggle" data-mobile-panel-toggle aria-expanded="true" aria-label="Toggle inspector">Inspector <span>Collapse</span></button>
+                <div class="ol-selected-context">
+                    <span class="ol-selected-label">Selected source</span>
+                    <strong id="ol-sel-title">No Source Selected</strong>
+                    <div><span class="ol-pill" id="ol-sel-kind">—</span><span id="ol-sel-position" class="ol-selected-meta">Select a layer to edit</span></div>
                 </div>
                 <div class="ol-locked-banner" id="ol-locked-banner" hidden>
                     <span>Layer is locked in OBS</span>
@@ -228,36 +243,35 @@
 
                     <div id="ol-border-readout" style="font-size:11px;color:var(--text-muted);background:var(--bg-inset);padding:6px 8px;border-radius:6px;border:1px solid var(--border);" hidden></div>
 
-                    <div class="ol-micro-head"><span>Quick Align to Canvas</span></div>
-                    <div class="ol-grid3">
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-left">Left</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-ch">Center H</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-right">Right</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-top">Top</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-cv">Center V</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-bottom">Bottom</button>
-                    </div>
-                    <div class="ol-grid2">
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-align-fit">Fit Canvas</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-reset-crop">Reset Crop</button>
+                    <div class="ol-micro-head"><span>Align to Canvas</span></div>
+                    <div class="ol-align-section">
+                        <div class="ol-align-pad" role="group" aria-label="Align selected source to canvas">
+                            <button type="button" id="ol-align-left" class="ol-align-button" title="Align left" aria-label="Align left"><svg viewBox="0 0 24 24"><path d="M5 4v16M8 7h11v4H8zM8 14h8v3H8z"/></svg></button>
+                            <button type="button" id="ol-align-ch" class="ol-align-button" title="Center horizontally" aria-label="Center horizontally"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4 7h16v4H4zM8 14h8v3H8z"/></svg></button>
+                            <button type="button" id="ol-align-right" class="ol-align-button" title="Align right" aria-label="Align right"><svg viewBox="0 0 24 24"><path d="M19 4v16M5 7h11v4H5zM8 14h8v3H8z"/></svg></button>
+                            <button type="button" id="ol-align-top" class="ol-align-button" title="Align top" aria-label="Align top"><svg viewBox="0 0 24 24"><path d="M4 5h16M7 8h4v11H7zM14 8h3v8h-3z"/></svg></button>
+                            <button type="button" id="ol-align-fit" class="ol-align-button" title="Fit canvas" aria-label="Fit canvas"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg></button>
+                            <button type="button" id="ol-align-bottom" class="ol-align-button" title="Align bottom" aria-label="Align bottom"><svg viewBox="0 0 24 24"><path d="M4 19h16M7 5h4v11H7zM14 8h3v8h-3z"/></svg></button>
+                            <button type="button" id="ol-align-cv" class="ol-align-button" title="Center vertically" aria-label="Center vertically"><svg viewBox="0 0 24 24"><path d="M3 12h3M18 12h3M7 4v16h4V4zM14 8v8h3V8z"/></svg></button>
+                        </div>
+                        <div class="ol-align-actions"><button type="button" class="btn btn-secondary btn-sm" id="ol-reset-crop">Reset Crop</button><span>Pixel-aligned source edges</span></div>
                     </div>
 
-                    <div class="ol-micro-head" style="padding-top:8px;border-top:1px solid var(--border);">
-                        <span>Transform Clipboard &amp; Swap</span>
-                        <span class="ol-pill" id="ol-clip-badge">Empty</span>
-                    </div>
-                    <div class="ol-grid2">
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-copy-tx" title="Copy selected source transform (Cmd/Ctrl+Shift+C)">Copy Transform</button>
-                        <button type="button" class="btn btn-primary btn-sm" id="ol-btn-paste-tx" disabled title="Paste position, size, rotation &amp; bounds (Cmd/Ctrl+Shift+V)">Paste Full</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-paste-pos" disabled>Paste Position</button>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-paste-size" disabled>Paste Size</button>
-                    </div>
-                    <div style="display:flex;gap:6px;align-items:center;">
-                        <select id="ol-swap-target" class="input" style="flex:1;min-width:0;">
-                            <option value="">Swap with source…</option>
-                        </select>
-                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-swap-tx">Swap</button>
-                    </div>
+                    <details class="ol-inspector-advanced">
+                        <summary><span>Transform Clipboard &amp; Swap</span><span class="ol-pill" id="ol-clip-badge">Empty</span></summary>
+                        <div class="ol-grid2">
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-copy-tx" title="Copy selected source transform (Cmd/Ctrl+Shift+C)">Copy Transform</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-btn-paste-tx" disabled title="Paste position, size, rotation &amp; bounds (Cmd/Ctrl+Shift+V)">Paste Full</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-paste-pos" disabled>Paste Position</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-paste-size" disabled>Paste Size</button>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <select id="ol-swap-target" class="input" style="flex:1;min-width:0;">
+                                <option value="">Swap with source…</option>
+                            </select>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-swap-tx">Swap</button>
+                        </div>
+                    </details>
                 </div>
 
                 <!-- INSPECTOR SUB-TAB 2: ASPECT RATIO & ANCHOR MORPH -->
@@ -580,6 +594,10 @@
             <div class="ol-code-box"><code>GET /api/obs-layout/aspect?source=Facecam&amp;ratio=4:3&amp;resizeMode=lock-width&amp;anchor=tr&amp;durationMs=400</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/aspect?source=Facecam&amp;action=cycle</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/layouts/apply?id=&lt;layoutId&gt;&amp;transitionType=move&amp;pathType=arc-up&amp;durationMs=550</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/apply?id=&lt;stateId&gt;&amp;animation=auto</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/cycle?id=&lt;stateId&gt;&amp;dir=next&amp;animation=auto</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/toggle?a=&lt;stateId&gt;&amp;b=&lt;otherStateId&gt;&amp;animation=auto</code></div>
+            <p class="ol-state-help"><strong>Companion actions:</strong> Apply source state, Cycle source state and Toggle source states. Use <code>auto</code> to select a specific origin-to-destination animation when OBS uniquely matches a saved origin; use <code>default</code> to always use the destination's entrance. Choices identify the scene, source and item ID so duplicate source names remain safe.</p>
         </div>
     </section>
 </div>
@@ -628,12 +646,24 @@
         <div id="ol-state-pose-panel" class="ol-state-pane" role="tabpanel" aria-labelledby="ol-state-tab-pose">
         <div class="ol-micro-head"><span>Target pose</span><button type="button" id="ol-state-edit-pose" class="btn btn-secondary btn-sm">Edit target pose</button></div>
         <p id="ol-state-pose-status" class="ol-state-help" role="status"></p>
+        <button type="button" id="ol-state-recapture" class="btn btn-secondary btn-sm">Capture current stage pose</button>
         <div class="ol-grid2">
             <label class="ol-field" for="ol-state-pose-x">X<input id="ol-state-pose-x" class="input" type="number" step="1"></label>
             <label class="ol-field" for="ol-state-pose-y">Y<input id="ol-state-pose-y" class="input" type="number" step="1"></label>
             <label class="ol-field" for="ol-state-pose-w">Width<input id="ol-state-pose-w" class="input" type="number" min="16" step="1"></label>
             <label class="ol-field" for="ol-state-pose-h">Height<input id="ol-state-pose-h" class="input" type="number" min="16" step="1"></label>
+            <label class="ol-field" for="ol-state-pose-rotation">Rotation (deg)<input id="ol-state-pose-rotation" class="input" type="number" step="1"></label>
         </div>
+        <details class="ol-state-about">
+            <summary>Native crop</summary>
+            <div class="ol-grid2">
+                <label class="ol-field" for="ol-state-crop-left">Crop left<input id="ol-state-crop-left" class="input" type="number" min="0" step="1"></label>
+                <label class="ol-field" for="ol-state-crop-right">Crop right<input id="ol-state-crop-right" class="input" type="number" min="0" step="1"></label>
+                <label class="ol-field" for="ol-state-crop-top">Crop top<input id="ol-state-crop-top" class="input" type="number" min="0" step="1"></label>
+                <label class="ol-field" for="ol-state-crop-bottom">Crop bottom<input id="ol-state-crop-bottom" class="input" type="number" min="0" step="1"></label>
+            </div>
+            <p class="ol-state-help">Crop values are native source pixels. Capture from the stage to copy alignment, bounds and other advanced OBS transform fields.</p>
+        </details>
         <label class="ol-state-toggle"><span>Visible in OBS</span><input type="checkbox" id="ol-state-visible" checked></label>
         <details id="ol-state-details" class="ol-state-about">
         <summary>State details &amp; captured properties</summary>

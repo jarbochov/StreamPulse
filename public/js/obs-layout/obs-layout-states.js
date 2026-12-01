@@ -45,12 +45,14 @@ export function createSourceStatesStudio(hooks) {
     function row(state, library) {
         const live = observed(state);
         const badge = live.active ? 'Active' : live.label === 'Active' ? 'Modified' : live.label;
+        const statusBadge = !['Active', 'Unavailable', 'Checking'].includes(badge);
         const pending = applying.get(stateIdentity(state))?.id === state.id;
         const unavailable = !status?.enabled || !status?.obsConnected || badge === 'Unavailable';
         return `<div class="ol-state-row${editor.id === state.id ? ' is-selected' : ''}" data-state-row="${esc(state.id)}">
             <button type="button" class="ol-state-grip" draggable="true" data-state-drag="${esc(state.id)}" aria-label="Drag to reorder ${esc(state.name)}" title="Drag to reorder">${GRIP}</button>
             <button type="button" class="ol-state-select" data-state-action="apply" aria-pressed="${Boolean(live.active)}"${busy || unavailable ? ' disabled' : ''} title="${esc(unavailable ? live.error || 'Waiting for OBS' : `Apply saved "${state.name}" to OBS`)}"><span class="ol-state-info"><span class="ol-state-name">${esc(state.name)}</span>
                 ${library ? `<span class="ol-state-target">${esc(state.sceneName)} / ${esc(state.sourceName)} · #${state.sceneItemId}</span>` : ''}
+                ${statusBadge ? `<span class="ol-state-motion">${pending ? 'Applying to OBS' : badge}</span>` : ''}
             </span>${pending ? '<span class="ol-state-active-dot is-applying" title="Applying to OBS; another state can retarget it" aria-label="Applying to OBS"></span>' : live.active ? '<span class="ol-state-active-dot" title="Matches the live OBS pose" aria-label="Active in OBS"></span>' : badge === 'Unavailable' ? `<span class="ol-state-unavailable" title="${esc(live.error)}" aria-label="Unavailable in OBS">!</span>` : ''}</button>
             <div class="ol-state-actions">
                 <button type="button" class="ol-icon-btn" data-state-action="edit" title="Edit pose and animation" aria-label="Edit ${esc(state.name)}"${busy ? ' disabled' : ''}><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m16 3 5 5M3 21l5-1L21 7a2.1 2.1 0 0 0-5-5L3 15v6Z"/></svg></button>
@@ -162,7 +164,9 @@ export function createSourceStatesStudio(hooks) {
             if (action === 'rename') { $('ol-state-tab-pose').click(); $('ol-state-details').open = true; $('ol-state-name').focus(); $('ol-state-name').select(); }
         }
         if (action === 'duplicate') startCreate(state);
-        if (action === 'delete' && window.confirm(`Delete "${state.name}"? Companion triggers using its ID will stop working.`)) {
+        const affectedRules = states.reduce((count, candidate) => count + candidate.transitions.filter(rule =>
+            candidate.id === state.id || rule.fromStateId === state.id).length, 0);
+        if (action === 'delete' && window.confirm(`Delete "${state.name}"? Companion triggers using its ID will stop working.${affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} that reference this state will also be removed permanently.` : ''}`)) {
             if (editor.id === state.id && !editor.close()) return;
             await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'DELETE');
         }
@@ -170,7 +174,8 @@ export function createSourceStatesStudio(hooks) {
             const { sceneName, item } = hooks.getContext();
             if (!item) { hooks.notice('Select an existing source in Layers, then rebind this saved state.'); return; }
             if (editor.active && !editor.close()) return;
-            if (!window.confirm(`Rebind "${state.name}" to ${sceneName} / ${item.sourceName} (#${item.sceneItemId})? Its captured transform is preserved.`)) return;
+            const warning = affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} connected to this state will be removed if they are incompatible with the new target.` : '';
+            if (!window.confirm(`Rebind "${state.name}" to ${sceneName} / ${item.sourceName} (#${item.sceneItemId})? Its captured transform is preserved.${warning}`)) return;
             await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'PATCH', { sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName });
         }
         if (action === 'apply') {

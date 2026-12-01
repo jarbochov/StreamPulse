@@ -418,6 +418,27 @@ test('item motion permits concurrency and supersedes only the same item from liv
     assert.equal(engine.isActive(entry(1)), false);
 });
 
+test('motion ownership isolates identical group child IDs in different scenes', async () => {
+    const createMotion = require('../server/services/obs-layout-motion');
+    let finalX = 0;
+    const engine = createMotion({ obsService: {
+        async callRequest(type, data) {
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: finalX, positionY: 0 } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            if (type === 'SetSceneItemTransform') finalX = data.sceneItemTransform.positionX;
+            return {};
+        }
+    } });
+    const entry = (sceneName, x) => ({ sceneName, containerName: 'Camera Group', rootSceneName: sceneName, sceneItemId: 7, sourceName: 'Camera', to: { positionX: x } });
+    const [first, second] = await Promise.all([
+        engine.animate([entry('Main', 300)], { durationMs: 30, itemLocal: true }),
+        engine.animate([entry('Other', 700)], { durationMs: 30, itemLocal: true })
+    ]);
+    assert.equal(first.cancelled, false);
+    assert.equal(second.cancelled, false);
+    assert.ok([300, 700].includes(finalX));
+});
+
 test('motion batches concurrent writes and cancellation wakes a delayed item', async () => {
     const createMotion = require('../server/services/obs-layout-motion');
     const batches = [];
@@ -974,6 +995,11 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'mobile has no horizontal page overflow');
     await page.click('[data-left-tab="states"]');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'compact states also fit mobile');
+    await page.click('.ol-inspector-sticky [data-mobile-panel-toggle]');
+    assert.equal(await page.$eval('.ol-inspector-sticky [data-mobile-panel-toggle]', button => button.getAttribute('aria-expanded')), 'false', 'mobile inspector can collapse');
+    assert.equal(await page.$eval('.ol-inspector-sticky [data-mobile-panel-toggle]', button => getComputedStyle(button).display), 'flex', 'collapsed inspector keeps its expand control visible');
+    await page.click('.ol-inspector-sticky [data-mobile-panel-toggle]');
+    assert.equal(await page.$eval('.ol-inspector-sticky [data-mobile-panel-toggle]', button => button.getAttribute('aria-expanded')), 'true', 'mobile inspector expands again');
     await page.click(`${row} [data-state-action="edit"]`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'the inline motion editor and timeline fit mobile');
     if (process.env.SP_LAYOUT_ARTIFACTS) await page.screenshot({ path: path.join(process.env.SP_LAYOUT_ARTIFACTS, 'obs-states-animation-mobile.png'), fullPage: true });

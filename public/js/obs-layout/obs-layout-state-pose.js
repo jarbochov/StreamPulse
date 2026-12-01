@@ -51,7 +51,7 @@ export function createStatePoseEditor(hooks) {
         const target = hooks.atTarget();
         $('ol-state-view-title').textContent = 'Animation preview';
         const badge = $('ol-state-view-badge');
-        badge.textContent = target && hooks.isLive() ? 'Live edits ON' : 'Local only';
+        badge.textContent = target && hooks.isLive() ? 'Live edits ON' : 'Local preview';
         badge.className = `ol-pill ${target && hooks.isLive() ? 'live' : 'beta'}`;
         const box = model && canvas.querySelector(`.ol-item-box[data-id="${model.item.sceneItemId}"]`);
         if (!box) return;

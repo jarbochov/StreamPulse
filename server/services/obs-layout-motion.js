@@ -8,7 +8,7 @@ module.exports = function createLayoutMotion({ obsService, itemFade = null, befo
     const call = (type, data) => obsService.callRequest(type, data);
     let pendingWrites = [];
     let flushTimer = null;
-    const motionKey = target => JSON.stringify([target.containerName || target.sceneName, target.sceneItemId]);
+    const motionKey = target => JSON.stringify([target.sceneName, target.containerName || target.sceneName, target.sceneItemId]);
     function write(type, data, current) {
         if (typeof obsService.callRequestBatch !== 'function') return call(type, data);
         return new Promise((resolve, reject) => {

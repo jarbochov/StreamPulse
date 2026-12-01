@@ -80,8 +80,10 @@ export function createLayoutEntrances(hooks) {
     }
     for (const id of ['ol-show-tr-kind', 'ol-hide-tr-kind', 'ol-tr-scope', 'ol-tr-target-layout']) listen($(id), 'change', () => {
         if ($('ol-tr-scope').value !== 'layout' && hasCanvasEntrance(rule())) {
-            $('ol-tr-scope').value = 'layout';
-            hooks.notice('Canvas-edge slides are layout-specific. Choose an OBS native option before switching to a shared scene rule.');
+            for (const side of ['show', 'hide']) {
+                if ($(`ol-${side}-tr-kind`).value === canvasKind) $(`ol-${side}-tr-kind`).value = 'none';
+            }
+            hooks.notice('Switched to a shared scene rule. Canvas-edge transitions were set to None because they are layout-specific; choose OBS-native transitions if needed.');
         }
         stopPreview();
         refreshControls();
