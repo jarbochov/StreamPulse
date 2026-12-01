@@ -328,7 +328,6 @@
                         <span>Aspect Ratio</span>
                         <span class="ol-pill" id="ol-aspect-mode-badge">Native Crop</span>
                     </div>
-                    <div class="ol-state-help" id="ol-aspect-slot-target" hidden style="margin:0;"></div>
                     <div class="ol-ratio-chips" id="ol-ratio-chips">
                         <button type="button" class="btn btn-secondary btn-sm" data-ratio="native">Native</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-ratio="16:9">16:9</button>
@@ -350,6 +349,7 @@
                         <div class="ol-field">
                             <label for="ol-resize-mode">Space Mode</label>
                             <select id="ol-resize-mode" class="input">
+                                <option value="trim-edges">Trim Inward (Keep Scale)</option>
                                 <option value="lock-width">Lock Width (Grow Height)</option>
                                 <option value="lock-height">Lock Height (Adjust Width)</option>
                                 <option value="fit-slot">Fit Inside Current Box</option>
@@ -399,7 +399,10 @@
                     <div class="ol-card-section" id="ol-gpu-crop-box">
                         <div class="ol-micro-head">
                             <span>Edge Crop &amp; Auto-Trim (px)</span>
-                            <button type="button" class="ol-link-btn" id="ol-btn-clear-gpu-crop" title="Reset edge crop to 0">Reset</button>
+                            <span style="display:flex;align-items:center;gap:6px;">
+                                <span class="ol-pill" id="ol-gpu-crop-aspect" hidden></span>
+                                <button type="button" class="ol-link-btn" id="ol-btn-clear-gpu-crop" title="Reset edge crop to 0">Reset</button>
+                            </span>
                         </div>
                         <div class="ol-crop4-grid">
                             <div class="ol-field"><label for="ol-gpu-crop-left">L</label><input id="ol-gpu-crop-left" class="input" type="number" min="0" max="8192" step="1" value="0"></div>

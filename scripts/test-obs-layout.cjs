@@ -2220,7 +2220,7 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
                 if (params.sourceName === 'Bordered Cam') {
                     return { imageData: `data:image/bmp;base64,${directBorderedShot.toString('base64')}` };
                 }
-                if (params.sourceName === 'RetroTINK 4K') {
+                if (params.sourceName === 'RetroTINK 4K' || params.sourceName === 'Slot: Retro Console') {
                     return { imageData: `data:image/bmp;base64,${rawRetroShot.toString('base64')}` };
                 }
                 throw new Error(`Unexpected screenshot of wrapper scene: ${params.sourceName}`);
@@ -2231,6 +2231,8 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
                     Object.assign(retroSlotTx, params.sceneItemTransform || {});
                 } else if (params.sceneItemId === 1) {
                     Object.assign(directTx, params.sceneItemTransform || {});
+                } else if (params.sceneItemId === 2) {
+                    Object.assign(frameTx, params.sceneItemTransform || {});
                 }
                 return {};
             }
@@ -2246,7 +2248,8 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
-        // 3a. Direct bordered source: skips 48px outer border, auto-attaches StreamPulse Aspect above StreamPulse Border
+        // 3a. Direct bordered source: skips 48px outer border, auto-attaches StreamPulse Aspect above StreamPulse Border, trims inward with ZERO zoom
+        const origDirectScaleX = directTx.scaleX;
         const borderedRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sourceName: 'Bordered Cam', sceneName: 'Main', sceneItemId: 1 })
@@ -2263,6 +2266,9 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.equal(borderedRes.cropBottom, 20);
         assert.equal(borderedRes.sourceWidth, 1920);
         assert.equal(borderedRes.sourceHeight, 1080);
+        assert.ok(Math.abs(directTx.scaleX - origDirectScaleX) < 1e-5, 'trim-edges keeps exact 1:1 visual scale (zero zoom)');
+        assert.equal(directTx.positionX, 200, 'left edge shifts inward by cropLeft * scaleX (100 + 200*0.5)');
+        assert.equal(directTx.positionY, 70, 'top edge shifts inward by cropTop * scaleY (50 + 40*0.5)');
 
         // 3b. Frame wrapper scene without Aspect Lua loaded => unwraps to RetroTINK 4K and updates slot framing cleanly
         allowCreateAspectFilter = false;
@@ -2281,20 +2287,79 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.equal(screenshotCalls.includes('Frame: Retro Console [neon] (sp-1234567890ab)'), false, 'never screenshots the bordered Frame scene');
         assert.equal(slotTransformWrites.at(-1).cropLeft, 240, 'writes slot crop inside Slot scene without clipping Frame border');
 
-        // 3c. Frame wrapper scene WITH Aspect Lua loaded => attaches GPU filter to RetroTINK 4K & clears stale slot native crop
+        // 3c. Frame wrapper scene WITH Aspect Lua loaded => scans unbordered upstream Slot: scene and trims Frame: itself so StreamPulse Border hugs the custom aspect without slot zoom
         allowCreateAspectFilter = true;
+        const origFrameScaleX = frameTx.scaleX;
         const frameGpuRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)', sceneName: 'Main', sceneItemId: 2, savePreset: 'SNES 4:3' })
         }).then(r => r.json());
         assert.equal(frameGpuRes.ok, true);
-        assert.equal(frameGpuRes.resolvedSourceName, 'RetroTINK 4K');
+        assert.equal(frameGpuRes.resolvedSourceName, 'Frame: Retro Console [neon] (sp-1234567890ab)');
+        assert.equal(frameGpuRes.scannedSourceName, 'Slot: Retro Console', 'scans unbordered upstream Slot scene');
         assert.equal(frameGpuRes.mode, 'gpu');
-        assert.equal(frameGpuRes.preset.sourceName, 'RetroTINK 4K', 'saves preset against raw input, not Frame wrapper');
-        assert.equal(slotTransformWrites.at(-1).cropLeft, 0, 'clears stale slot native crop when switching to GPU crop');
-        assert.equal(svc.getState().sourceSlots[0].sources[0].cropLeft, 0);
+        assert.equal(frameGpuRes.cropLeft, 240);
+        assert.equal(frameGpuRes.cropRight, 200);
+        assert.equal(frameGpuRes.preset.sourceName, 'Frame: Retro Console [neon] (sp-1234567890ab)');
+        assert.ok(Math.abs(frameTx.scaleX - origFrameScaleX) < 1e-5, 'Frame trim-edges keeps exact 1:1 visual scale (zero zoom)');
+        assert.ok(Math.abs(frameTx.positionX - (200 + 240 * 0.6)) < 0.1, 'Frame left edge trims inward cleanly');
 
-        // 3d. Empty/Hidden slot returns a clear 400 error instead of failing cryptically
+        // 3d. Repeated manual trims & reset via POST /api/obs-layout/aspect preserve native width & never zoom
+        // Simulate OBS updating sourceWidth/sourceHeight after StreamPulse Aspect cropped to 1480x980 (+ 2*48 borderPad)
+        frameTx.sourceWidth = 1480 + 96;
+        frameTx.sourceHeight = 980 + 96;
+        const tweakRes = await fetch(`${base}/api/obs-layout/aspect`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)',
+                sceneName: 'Main',
+                ratio: 'native',
+                cropLeft: 300,
+                cropRight: 200,
+                cropTop: 60,
+                cropBottom: 40,
+                resizeMode: 'trim-edges',
+                durationMs: 0
+            })
+        }).then(r => r.json());
+        assert.equal(tweakRes.ok, true);
+        assert.ok(Math.abs(frameTx.scaleX - origFrameScaleX) < 1e-5, 'tweaking manual crop keeps 1:1 visual scale (no zoom)');
+        assert.ok(Math.abs(frameTx.positionX - (200 + 300 * 0.6)) < 0.1, 'tweaking cropLeft from 240 -> 300 trims left edge another 60*0.6px');
+
+        // Reset back to 0 restores original position & scale
+        frameTx.sourceWidth = 1420 + 96;
+        frameTx.sourceHeight = 980 + 96;
+        await fetch(`${base}/api/obs-layout/aspect`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sourceName: 'Frame: Retro Console [neon] (sp-1234567890ab)',
+                sceneName: 'Main',
+                ratio: 'native',
+                cropLeft: 0,
+                cropRight: 0,
+                cropTop: 0,
+                cropBottom: 0,
+                resizeMode: 'trim-edges',
+                durationMs: 0
+            })
+        }).then(r => r.json());
+        assert.ok(Math.abs(frameTx.positionX - 200) < 0.1, 'resetting crop restores exact original positionX');
+        assert.ok(Math.abs(frameTx.positionY - 100) < 0.1, 'resetting crop restores exact original positionY');
+
+        // 3e. Bounded item (OBS_BOUNDS_SCALE_INNER) also trims boundsWidth/boundsHeight at 1:1 scale with zero zoom
+        const { computeAnchoredTransform } = require('../shared/obs-layout.cjs');
+        const bounded = computeAnchoredTransform({
+            sourceWidth: 1920, sourceHeight: 1080,
+            positionX: 100, positionY: 50, alignment: 5,
+            boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0,
+            boundsWidth: 960, boundsHeight: 540,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+        }, 1620, 1080, { resizeMode: 'trim-edges', edgeDeltas: { dL: 300, dT: 0 } });
+        assert.equal(bounded.patch.boundsWidth, 810, 'bounded item shrinks boundsWidth to 1620*0.5 (no zoom)');
+        assert.equal(bounded.patch.boundsHeight, 540, 'bounded item keeps height 1080*0.5');
+        assert.equal(bounded.patch.positionX, 250, 'bounded item shifts left edge inward by 300*0.5');
+
+        // 3f. Empty/Hidden slot returns a clear 400 error instead of failing cryptically
         svc.setSourceSlotSelections([{ slotId: 'slot-retro', sourceName: '', emptyMode: 'hidden' }]);
         const emptyRes = await fetch(`${base}/api/obs-layout/auto-crop`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },

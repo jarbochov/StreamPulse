@@ -15,7 +15,7 @@ const ASPECT_PRESETS = {
     custom: { label: 'Custom', ratio: null }
 };
 
-const RESIZE_MODES = ['lock-width', 'lock-height', 'fit-slot', 'keep-area'];
+const RESIZE_MODES = ['trim-edges', 'lock-width', 'lock-height', 'fit-slot', 'keep-area'];
 
 const ANCHORS = {
     tl: { ax: 0, ay: 0, label: 'Top-Left' },
@@ -181,9 +181,11 @@ function sceneItemScreenRect(tx = {}) {
 /**
  * Given a scene item's current OBS transform and its new cropped source dimensions (newSrcW, newSrcH),
  * computes the exact OBS `sceneItemTransform` patch so the chosen 9-point anchor stays pinned
- * while resizing according to `resizeMode` ('lock-width', 'lock-height', 'fit-slot', 'keep-area').
+ * while resizing according to `resizeMode` ('trim-edges', 'lock-width', 'lock-height', 'fit-slot', 'keep-area').
+ * In `'trim-edges'` mode, visual pixel scale `(sx, sy)` is preserved 1:1 (zero zoom) and, when `edgeDeltas`
+ * (`{ dL, dT }`) are provided, edges trim inward in-place so the remaining video stays stationary on canvas.
  */
-function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'lock-width', anchor = 'c', slotW = 0, slotH = 0 } = {}) {
+function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'lock-width', anchor = 'c', slotW = 0, slotH = 0, edgeDeltas = null } = {}) {
     const rect = sceneItemScreenRect(currentTx);
     const targetSrcW = Math.max(2, Number(newSrcW) || 1920);
     const targetSrcH = Math.max(2, Number(newSrcH) || 1080);
@@ -191,35 +193,78 @@ function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'l
 
     let newW = rect.width;
     let newH = rect.height;
+    let nextLeft;
+    let nextTop;
 
-    if (resizeMode === 'lock-width') {
-        newW = rect.width;
-        newH = newW / newAspect;
-    } else if (resizeMode === 'lock-height') {
-        newH = rect.height;
-        newW = newH * newAspect;
-    } else if (resizeMode === 'keep-area') {
-        const area = Math.max(1, rect.width * rect.height);
-        newH = Math.sqrt(area / newAspect);
-        newW = newH * newAspect;
-    } else {
-        // 'fit-slot': fit max area inside slotW x slotH (defaults to current rect)
-        const boxW = slotW > 0 ? slotW : rect.width;
-        const boxH = slotH > 0 ? slotH : rect.height;
-        if (boxW / boxH > newAspect) {
-            newH = boxH;
-            newW = boxH * newAspect;
+    if (resizeMode === 'trim-edges') {
+        const sw = Math.max(1, Number(currentTx.sourceWidth) || 1920);
+        const sh = Math.max(1, Number(currentTx.sourceHeight) || 1080);
+        const curSrcW = Math.max(1, sw - (Number(currentTx.cropLeft) || 0) - (Number(currentTx.cropRight) || 0));
+        const curSrcH = Math.max(1, sh - (Number(currentTx.cropTop) || 0) - (Number(currentTx.cropBottom) || 0));
+        let sx;
+        let sy;
+        if (rect.hasBounds) {
+            const eff = resolveBoundsEffectiveScale(rect.boundsType, currentTx.boundsWidth, currentTx.boundsHeight, curSrcW, curSrcH);
+            sx = eff.sx;
+            sy = eff.sy;
         } else {
-            newW = boxW;
-            newH = boxW / newAspect;
+            sx = Math.abs(Number(currentTx.scaleX) || (rect.width / curSrcW));
+            sy = Math.abs(Number(currentTx.scaleY) || (rect.height / curSrcH));
         }
-    }
+        newW = Math.max(4, targetSrcW * sx);
+        newH = Math.max(4, targetSrcH * sy);
 
-    const pin = ANCHORS[anchor] || ANCHORS.c;
-    const pinX = rect.left + pin.ax * rect.width;
-    const pinY = rect.top + pin.ay * rect.height;
-    const nextLeft = pinX - pin.ax * newW;
-    const nextTop = pinY - pin.ay * newH;
+        const visW = curSrcW * sx;
+        const visH = curSrcH * sy;
+        let visLeft = rect.left;
+        let visTop = rect.top;
+        if (rect.hasBounds) {
+            const bAlign = alignmentRatios(currentTx.boundsAlignment ?? 0);
+            visLeft = rect.left + bAlign.ax * (rect.width - visW);
+            visTop = rect.top + bAlign.ay * (rect.height - visH);
+        }
+
+        if (edgeDeltas && (Number.isFinite(Number(edgeDeltas.dL)) || Number.isFinite(Number(edgeDeltas.dT)))) {
+            const dL = Number(edgeDeltas.dL) || 0;
+            const dT = Number(edgeDeltas.dT) || 0;
+            nextLeft = visLeft + dL * sx;
+            nextTop = visTop + dT * sy;
+        } else {
+            const pin = ANCHORS[anchor] || ANCHORS.c;
+            const pinX = visLeft + pin.ax * visW;
+            const pinY = visTop + pin.ay * visH;
+            nextLeft = pinX - pin.ax * newW;
+            nextTop = pinY - pin.ay * newH;
+        }
+    } else {
+        if (resizeMode === 'lock-width') {
+            newW = rect.width;
+            newH = newW / newAspect;
+        } else if (resizeMode === 'lock-height') {
+            newH = rect.height;
+            newW = newH * newAspect;
+        } else if (resizeMode === 'keep-area') {
+            const area = Math.max(1, rect.width * rect.height);
+            newH = Math.sqrt(area / newAspect);
+            newW = newH * newAspect;
+        } else {
+            // 'fit-slot': fit max area inside slotW x slotH (defaults to current rect)
+            const boxW = slotW > 0 ? slotW : rect.width;
+            const boxH = slotH > 0 ? slotH : rect.height;
+            if (boxW / boxH > newAspect) {
+                newH = boxH;
+                newW = boxH * newAspect;
+            } else {
+                newW = boxW;
+                newH = boxW / newAspect;
+            }
+        }
+        const pin = ANCHORS[anchor] || ANCHORS.c;
+        const pinX = rect.left + pin.ax * rect.width;
+        const pinY = rect.top + pin.ay * rect.height;
+        nextLeft = pinX - pin.ax * newW;
+        nextTop = pinY - pin.ay * newH;
+    }
 
     const nextPosX = nextLeft + rect.ax * newW;
     const nextPosY = nextTop + rect.ay * newH;

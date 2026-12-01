@@ -291,14 +291,17 @@ filter_def.destroy = function(data)
 end
 
 filter_def.get_width = function(data)
-    return math.max(2, math.floor((data.cur_w or 1920) + 0.5))
+    if data == nil then return 2 end
+    return clamp(math.floor((data.cur_w or 1920) + 0.5), 2, 8192)
 end
 
 filter_def.get_height = function(data)
-    return math.max(2, math.floor((data.cur_h or 1080) + 0.5))
+    if data == nil then return 2 end
+    return clamp(math.floor((data.cur_h or 1080) + 0.5), 2, 8192)
 end
 
 filter_def.video_tick = function(data, seconds)
+    if data == nil or data.context == nil then return end
     local target = obs.obs_filter_get_target(data.context) or obs.obs_filter_get_parent(data.context)
     if target == nil then return end
     local bw = obs.obs_source_get_base_width(target)
@@ -426,8 +429,32 @@ filter_def.video_tick = function(data, seconds)
     end
 end
 
+local function bind_aspect_uniforms(data, out_w, out_h)
+    local bw = math.max(2, data.base_w or 1920)
+    local bh = math.max(2, data.base_h or 1080)
+    local cl = clamp(data.cur_cl or 0, 0, bw - 2)
+    local cr = clamp(data.cur_cr or 0, 0, bw - cl - 2)
+    local ct = clamp(data.cur_ct or 0, 0, bh - 2)
+    local cb = clamp(data.cur_cb or 0, 0, bh - ct - 2)
+    local eff_w = math.max(2, bw - cl - cr)
+    local eff_h = math.max(2, bh - ct - cb)
+    local zoom = clamp(data.cur_zoom or 1, 1, 3)
+    local vis_w = out_w / zoom
+    local vis_h = out_h / zoom
+    local max_sx = math.max(0, (eff_w - vis_w) * 0.5)
+    local max_sy = math.max(0, (eff_h - vis_h) * 0.5)
+    local cx = cl + eff_w * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
+    local cy = ct + eff_h * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
+
+    obs.vec2_set(data.uv_min, clamp((cx - vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy - vis_h * 0.5) / bh, 0.0, 1.0))
+    obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
+    if data.p_uv_min ~= nil then obs.gs_effect_set_vec2(data.p_uv_min, data.uv_min) end
+    if data.p_uv_max ~= nil then obs.gs_effect_set_vec2(data.p_uv_max, data.uv_max) end
+end
+
 filter_def.video_render = function(data)
     drain_pending_effects()
+    if data == nil or data.context == nil then return end
     if data.effect == nil and not data.effect_failed then
         local ok_fx, fx = pcall(obs.gs_effect_create, EFFECT_SOURCE, "streampulse_aspect_effect", nil)
         if ok_fx and fx ~= nil then
@@ -448,28 +475,7 @@ filter_def.video_render = function(data)
         return
     end
 
-    pcall(function()
-        local bw = math.max(2, data.base_w or 1920)
-        local bh = math.max(2, data.base_h or 1080)
-        local cl = clamp(data.cur_cl or 0, 0, bw - 2)
-        local cr = clamp(data.cur_cr or 0, 0, bw - cl - 2)
-        local ct = clamp(data.cur_ct or 0, 0, bh - 2)
-        local cb = clamp(data.cur_cb or 0, 0, bh - ct - 2)
-        local eff_w = math.max(2, bw - cl - cr)
-        local eff_h = math.max(2, bh - ct - cb)
-        local zoom = clamp(data.cur_zoom or 1, 1, 3)
-        local vis_w = out_w / zoom
-        local vis_h = out_h / zoom
-        local max_sx = math.max(0, (eff_w - vis_w) * 0.5)
-        local max_sy = math.max(0, (eff_h - vis_h) * 0.5)
-        local cx = cl + eff_w * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
-        local cy = ct + eff_h * 0.5 + ((data.cur_pan_y or 0) / 100.0) * max_sy
-
-        obs.vec2_set(data.uv_min, clamp((cx - vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy - vis_h * 0.5) / bh, 0.0, 1.0))
-        obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
-        if data.p_uv_min ~= nil then obs.gs_effect_set_vec2(data.p_uv_min, data.uv_min) end
-        if data.p_uv_max ~= nil then obs.gs_effect_set_vec2(data.p_uv_max, data.uv_max) end
-    end)
+    pcall(bind_aspect_uniforms, data, out_w, out_h)
     obs.obs_source_process_filter_end(data.context, data.effect, out_w, out_h)
 end
 

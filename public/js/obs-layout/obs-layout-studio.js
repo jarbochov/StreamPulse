@@ -702,25 +702,29 @@ function renderLayers() {
     });
 }
 
-function resolveAspectTarget(item) {
-    if (!item) return { sourceName: '', hasAspectFilter: false, slot: null, unwrapped: false };
-    const slotId = item.slotId || item.wrappedSlotId || null;
-    const slot = slotId ? (studioState?.sourceSlots || []).find(s => s.id === slotId) : null;
-    const activeSrc = slot?.selectedSource || item.slotActiveSource || '';
-    if (slot && activeSrc) {
-        return {
-            sourceName: activeSrc,
-            hasAspectFilter: Boolean(item.slotActiveHasAspectFilter),
-            slot,
-            unwrapped: true
-        };
+function updateGpuCropReadout(item) {
+    const badge = $('ol-gpu-crop-aspect');
+    if (!badge) return;
+    if (!item) { badge.hidden = true; return; }
+    const cl = Math.max(0, Math.round(Number($('ol-gpu-crop-left')?.value) || 0));
+    const cr = Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0));
+    const ct = Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0));
+    const cb = Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0));
+    if (!cl && !cr && !ct && !cb) {
+        badge.hidden = true;
+        return;
     }
-    return {
-        sourceName: item.sourceName,
-        hasAspectFilter: Boolean(item.hasAspectFilter),
-        slot: null,
-        unwrapped: false
-    };
+    const natW = Math.max(2, Number(item.nativeWidth) || Math.max(2, (Number(item.transform?.sourceWidth) || 1920) - (Number(item.borderPad) || 0) * 2));
+    const natH = Math.max(2, Number(item.nativeHeight) || Math.max(2, (Number(item.transform?.sourceHeight) || 1080) - (Number(item.borderPad) || 0) * 2));
+    const effW = Math.max(2, natW - cl - cr);
+    const effH = Math.max(2, natH - ct - cb);
+    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+    const g = gcd(effW, effH);
+    const rw = effW / g;
+    const rh = effH / g;
+    const ratioLabel = (rw <= 32 && rh <= 32) ? `${rw}:${rh}` : `${(effW / effH).toFixed(2)}:1`;
+    badge.textContent = `${effW}×${effH} · ${ratioLabel}`;
+    badge.hidden = false;
 }
 
 function renderInspector() {
@@ -754,30 +758,18 @@ function renderInspector() {
         }
     }
 
-    const aspectTarget = resolveAspectTarget(item);
-    const slotTargetHelp = $('ol-aspect-slot-target');
-    if (slotTargetHelp) {
-        if (aspectTarget.unwrapped) {
-            slotTargetHelp.hidden = false;
-            slotTargetHelp.textContent = `Targeting active input in "${aspectTarget.slot.name}": ${aspectTarget.sourceName} (crops video inside frame)`;
-        } else {
-            slotTargetHelp.hidden = true;
-            slotTargetHelp.textContent = '';
-        }
-    }
-
     const modeBadge = $('ol-aspect-mode-badge');
     if (modeBadge) {
-        if (aspectTarget.hasAspectFilter) {
+        if (item.hasAspectFilter) {
             modeBadge.textContent = 'GPU Filter Active';
             modeBadge.className = 'ol-pill live';
         } else {
-            modeBadge.textContent = aspectTarget.unwrapped ? 'Slot Input Crop' : 'Native OBS Crop';
+            modeBadge.textContent = 'Native OBS Crop';
             modeBadge.className = 'ol-pill warn';
         }
     }
 
-    const cfg = (!aspectTarget.unwrapped && item.aspect) || studioState?.sources?.[aspectTarget.sourceName] || {
+    const cfg = item.aspect || studioState?.sources?.[item.sourceName] || {
         ratio: 'native', resizeMode: 'lock-width', anchor: 'c', panX: 0, panY: 0, zoom: 1, durationMs: 400
     };
     selectedRatio = cfg.ratio || 'native';
@@ -806,10 +798,11 @@ function renderInspector() {
     if ($('ol-placement-crop-details') && hasNativePlacementCrop) {
         $('ol-placement-crop-details').open = true;
     }
+    updateGpuCropReadout(item);
     const fpList = $('ol-fp-list');
     const fpCount = $('ol-fp-count');
     if (fpList) {
-        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === aspectTarget.sourceName);
+        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === item.sourceName);
         if (fpCount) fpCount.textContent = String(sourcePresets.length);
         const xSvg = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
         fpList.innerHTML = sourcePresets.length
@@ -864,8 +857,8 @@ function renderInspector() {
     if ($("ol-locked-banner")) $("ol-locked-banner").hidden = !isCanvasLocked(item);
     const attachBtn = $("ol-btn-attach-aspect");
     if (attachBtn) {
-        attachBtn.textContent = aspectTarget.hasAspectFilter ? "GPU Filter Attached" : "Attach GPU Filter";
-        attachBtn.disabled = Boolean(aspectTarget.hasAspectFilter);
+        attachBtn.textContent = item.hasAspectFilter ? "GPU Filter Attached" : "Attach GPU Filter";
+        attachBtn.disabled = Boolean(item.hasAspectFilter);
     }
 
     // Sync per-layer OBS Native Show/Hide Transition controls & explicit layout target
@@ -1148,9 +1141,8 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         showNotice('Apply or discard staged scene edits before changing an aspect ratio.');
         return;
     }
-    const target = resolveAspectTarget(sel);
-    const targetSourceName = target.sourceName;
-    const hasNativeCrop = !target.unwrapped && items.some(item => item.sourceName === targetSourceName
+    const targetSourceName = sel.sourceName;
+    const hasNativeCrop = items.some(item => item.sourceName === targetSourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
         if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) return;
@@ -1175,7 +1167,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
             method: 'POST',
             body: JSON.stringify({
                 sourceName: targetSourceName,
-                sceneName: target.unwrapped ? target.slot.slotScene : currentScene,
+                sceneName: currentScene,
                 ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
                 ...(selectedRatio === 'custom' ? { customW, customH } : {}),
@@ -2015,6 +2007,8 @@ function bindEvents() {
                         body: JSON.stringify({
                             sourceName: item.sourceName,
                             sceneName: currentScene,
+                            ratio: 'native',
+                            resizeMode: 'trim-edges',
                             replaceCrop: true,
                             ...nextCrop,
                             durationMs: 0
@@ -2029,9 +2023,11 @@ function bindEvents() {
                 }
                 return;
             }
-            Object.assign(item.transform, nextCrop);
+            const nextRectPatch = rectToObsPatch(item, item.rect);
+            const combined = { ...nextRectPatch, ...nextCrop };
+            Object.assign(item.transform, combined);
             recordHistory(`Crop ${item.sourceName}`);
-            await pushTransformNow(item, nextCrop, { refreshBackdrop: true });
+            await pushTransformNow(item, combined, { refreshBackdrop: true });
             showNotice(`Cropped ${item.sourceName} placement (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
             return;
         }
@@ -2236,13 +2232,12 @@ function bindEvents() {
     $('ol-btn-attach-aspect').addEventListener('click', async () => {
         const sel = getSelectedItem();
         if (!sel) return;
-        const target = resolveAspectTarget(sel);
         try {
             await api('/api/obs-layout/aspect/attach', {
                 method: 'POST',
-                body: JSON.stringify({ sourceName: target.sourceName })
+                body: JSON.stringify({ sourceName: sel.sourceName })
             });
-            showNotice(`Attached StreamPulse Aspect GPU filter to ${target.sourceName}`);
+            showNotice(`Attached StreamPulse Aspect GPU filter to ${sel.sourceName}`);
             await loadScene(currentScene, { preserveHistory: true });
         } catch (err) {
             showNotice(`Could not attach GPU filter (load streampulse-aspect.lua in OBS Tools -> Scripts first): ${err.message}`);
@@ -2250,20 +2245,44 @@ function bindEvents() {
     });
 
     $('ol-btn-apply-aspect').addEventListener('click', () => applyAspectNow());
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+        const el = $(`ol-gpu-crop-${side}`);
+        if (!el) continue;
+        el.addEventListener('input', () => {
+            // Manual edge crop defines the custom aspect and trims inward at 1:1 scale (no zoom)
+            selectedRatio = 'native';
+            $('ol-ratio-chips')?.querySelectorAll('[data-ratio]').forEach(b => {
+                b.classList.toggle('btn-primary', b.dataset.ratio === 'native');
+                b.classList.toggle('btn-secondary', b.dataset.ratio !== 'native');
+            });
+            if ($('ol-custom-ratio-fields')) $('ol-custom-ratio-fields').hidden = true;
+            if ($('ol-custom-ratio-help')) $('ol-custom-ratio-help').hidden = true;
+            if ($('ol-resize-mode')) $('ol-resize-mode').value = 'trim-edges';
+            updateGpuCropReadout(getSelectedItem());
+        });
+        el.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                void applyAspectNow();
+            }
+        });
+    }
     $('ol-btn-clear-gpu-crop')?.addEventListener('click', () => {
         for (const side of ['left', 'right', 'top', 'bottom']) {
             if ($(`ol-gpu-crop-${side}`)) $(`ol-gpu-crop-${side}`).value = '0';
         }
+        selectedRatio = 'native';
+        if ($('ol-resize-mode')) $('ol-resize-mode').value = 'trim-edges';
+        updateGpuCropReadout(getSelectedItem());
         void applyAspectNow();
     });
 
     async function runAutoCrop({ resetFirst = false } = {}) {
         const sel = getSelectedItem();
         if (!sel) return;
-        const target = resolveAspectTarget(sel);
         const btn = $(resetFirst ? 'ol-btn-auto-crop-reset' : 'ol-btn-auto-crop');
         if (btn) btn.disabled = true;
-        showNotice(`Scanning live frame from ${target.sourceName} for black bars…`);
+        showNotice(`Scanning live frame from ${sel.sourceName} for black bars…`);
         try {
             const res = await api('/api/obs-layout/auto-crop', {
                 method: 'POST',
@@ -2278,7 +2297,8 @@ function bindEvents() {
             for (const [id, val] of [['ol-gpu-crop-left', res.cropLeft], ['ol-gpu-crop-right', res.cropRight], ['ol-gpu-crop-top', res.cropTop], ['ol-gpu-crop-bottom', res.cropBottom]]) {
                 if ($(id)) $(id).value = String(val ?? 0);
             }
-            const resolvedName = res.resolvedSourceName || target.sourceName || sel.sourceName;
+            updateGpuCropReadout(sel);
+            const resolvedName = res.resolvedSourceName || sel.sourceName;
             const via = res.mode === 'gpu'
                 ? 'StreamPulse Aspect GPU filter'
                 : res.mode === 'slot'
@@ -2306,12 +2326,11 @@ function bindEvents() {
             showNotice('Select a source and enter a preset name (e.g. Sega Saturn).');
             return;
         }
-        const target = resolveAspectTarget(sel);
         try {
             const res = await api('/api/obs-layout/framing-presets', {
                 method: 'POST',
                 body: JSON.stringify({
-                    sourceName: target.sourceName,
+                    sourceName: sel.sourceName,
                     name,
                     ratio: selectedRatio,
                     customW: Number($('ol-custom-w')?.value) || 16,
@@ -2323,7 +2342,7 @@ function bindEvents() {
                     panX: Number($('ol-pan-x')?.value) || 0,
                     panY: Number($('ol-pan-y')?.value) || 0,
                     zoom: Number($('ol-zoom')?.value) || 1,
-                    resizeMode: $('ol-resize-mode')?.value || 'lock-width',
+                    resizeMode: $('ol-resize-mode')?.value || 'trim-edges',
                     anchor: selectedAnchor,
                     durationMs: Number($('ol-duration')?.value) || 400
                 })
@@ -2331,7 +2350,7 @@ function bindEvents() {
             studioState = res.state;
             if ($('ol-fp-name')) $('ol-fp-name').value = '';
             renderInspector();
-            showNotice(`Saved framing preset "${res.preset.name}" for ${target.sourceName}.`);
+            showNotice(`Saved framing preset "${res.preset.name}" for ${sel.sourceName}.`);
         } catch (err) {
             showNotice(`Could not save framing preset: ${err.message}`);
         }
@@ -2380,13 +2399,35 @@ function bindEvents() {
             patch[`crop${side[0].toUpperCase()}${side.slice(1)}`] = value;
         }
         const tx = getStagedWritableTransform(item);
-        if (patch.cropLeft + patch.cropRight >= Number(item.transform.sourceWidth)
-            || patch.cropTop + patch.cropBottom >= Number(item.transform.sourceHeight)
-            || !(Number(item.transform.sourceWidth) > 0 && Number(item.transform.sourceHeight) > 0)) {
+        const srcW = Number(item.transform.sourceWidth);
+        const srcH = Number(item.transform.sourceHeight);
+        if (patch.cropLeft + patch.cropRight >= srcW
+            || patch.cropTop + patch.cropBottom >= srcH
+            || !(srcW > 0 && srcH > 0)) {
             showNotice('Crop must leave at least one source pixel in each dimension.');
             return;
         }
+        const prevCl = Number(tx.cropLeft) || 0;
+        const prevCr = Number(tx.cropRight) || 0;
+        const prevCt = Number(tx.cropTop) || 0;
+        const prevCb = Number(tx.cropBottom) || 0;
         const next = { ...tx, ...patch };
+        // On bounded items, shrink/shift bounds proportionally so cropping trims inward at 1:1 scale instead of zooming in
+        if (tx.boundsType && tx.boundsType !== 'OBS_BOUNDS_NONE' && Number(tx.boundsWidth) > 0 && Number(tx.boundsHeight) > 0) {
+            const prevEffW = Math.max(1, srcW - prevCl - prevCr);
+            const prevEffH = Math.max(1, srcH - prevCt - prevCb);
+            const nextEffW = Math.max(1, srcW - patch.cropLeft - patch.cropRight);
+            const nextEffH = Math.max(1, srcH - patch.cropTop - patch.cropBottom);
+            const sx = item.rect.width / prevEffW;
+            const sy = item.rect.height / prevEffH;
+            const trimmedRect = {
+                left: item.rect.left + (patch.cropLeft - prevCl) * sx,
+                top: item.rect.top + (patch.cropTop - prevCt) * sy,
+                width: Math.max(8, nextEffW * sx),
+                height: Math.max(8, nextEffH * sy)
+            };
+            Object.assign(next, rectToObsPatch(item, trimmedRect));
+        }
         item.rect = getSavedItemTargetRect(item, { transform: next });
         item.transform = { ...item.transform, ...next };
         renderCanvas();
