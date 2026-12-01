@@ -12,7 +12,6 @@ const {
 const AUDIO_KIND_HINTS = [
     'wasapi_', 'coreaudio_', 'pulse_', 'alsa_', 'jack_', 'sck_audio', 'mac_sck_audio', 'audio'
 ];
-const SP_SEPARATOR_SCENE = '--- StreamPulse ---';
 
 function looksLikeAudioKind(kind = '') {
     const lower = String(kind || '').toLowerCase();
@@ -25,16 +24,11 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         return Array.isArray(res?.scenes) ? res.scenes.map(s => s.sceneName).filter(Boolean) : [];
     }
 
-    async function ensureSceneExists(sceneName, { underSeparator = true } = {}) {
+    async function ensureSceneExists(sceneName) {
         const scenes = await listObsScenes();
-        let separatorCreated = false;
-        if (underSeparator && sceneName !== SP_SEPARATOR_SCENE && !scenes.includes(SP_SEPARATOR_SCENE)) {
-            await obsService.callRequest('CreateScene', { sceneName: SP_SEPARATOR_SCENE });
-            separatorCreated = true;
-        }
-        if (scenes.includes(sceneName)) return { created: false, separatorCreated };
+        if (scenes.includes(sceneName)) return { created: false };
         await obsService.callRequest('CreateScene', { sceneName });
-        return { created: true, separatorCreated };
+        return { created: true };
     }
 
     const THUMB_TTL_MS = 1500;
@@ -466,7 +460,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
             const sceneSet = new Set(scenes);
             const slotSceneSet = new Set(slots.map(s => s.slotScene));
-            const nonSlotScenes = scenes.filter(sc => sc !== SP_SEPARATOR_SCENE && !slotSceneSet.has(sc));
+            const nonSlotScenes = scenes.filter(sc => !slotSceneSet.has(sc));
 
             // Inspect slot scenes, all other OBS scenes (detects both "Frame: ..." and custom-named wrappers), and linked audio mutes
             const linkedAudioNames = new Set();
@@ -809,7 +803,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                         const scenes = await listObsScenes();
                         // Remove any exclusive Frame wrapper scenes that only wrap this slotScene
                         for (const sc of scenes) {
-                            if (sc === targetSlot.slotScene || sc === SP_SEPARATOR_SCENE) continue;
+                            if (sc === targetSlot.slotScene) continue;
                             if (!sc.startsWith('Frame: ')) continue;
                             const items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(() => ({ sceneItems: [] })))?.sceneItems || [];
                             if (items.length === 1 && items[0].sourceName === targetSlot.slotScene) {

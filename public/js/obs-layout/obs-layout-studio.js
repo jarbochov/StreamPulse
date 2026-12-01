@@ -1130,7 +1130,7 @@ async function loadAll() {
         baseHeight = sc.baseHeight || 1080;
         const sel = $('ol-scene-select');
         const slotSceneNames = new Set((studioState?.sourceSlots || []).map(s => s.slotScene));
-        const isHelper = name => name === '--- StreamPulse ---' || name.startsWith('Slot: ') || name.startsWith('Frame: ') || slotSceneNames.has(name);
+        const isHelper = name => name.startsWith('Slot: ') || name.startsWith('Frame: ') || slotSceneNames.has(name);
         const regularScenes = (sc.scenes || []).filter(n => !isHelper(n));
         const helperScenes = (sc.scenes || []).filter(n => isHelper(n));
         sel.innerHTML = regularScenes.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')

@@ -1366,9 +1366,7 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         }).then(r => r.json());
         assert.equal(s1.ok, true);
         assert.equal(s1.obsProvision.created, true);
-        assert.equal(scenes.has('--- StreamPulse ---'), true, 'blank separator scene created before helper scenes');
-        const sceneOrder = [...scenes.keys()];
-        assert.ok(sceneOrder.indexOf('--- StreamPulse ---') < sceneOrder.indexOf('Slot: Main Cam'), 'Slot scene created after --- StreamPulse --- separator');
+        assert.equal(scenes.has('--- StreamPulse ---'), false, 'provisioning must not create a separator scene');
         assert.equal(scenes.has('Slot: Main Cam'), true);
         assert.equal(scenes.get('Fullscreen').some(i => i.sourceName === 'Slot: Main Cam'), true);
 
@@ -1380,7 +1378,7 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
 
         const legacyFrame = 'Frame: Main Cam (Gameplay)';
         const legacyItems = [{ sceneItemId: 99, sourceName: 'Slot: Main Cam', sceneItemEnabled: true }];
-        scenes.set(legacyFrame, structuredClone(legacyItems));
+        scenes.set(legacyFrame, legacyItems.map(item => ({ ...item })));
         assignments.set(legacyFrame, 'neon');
 
         // 3. Reuse one slot/profile frame across scenes without changing existing placements.
@@ -1390,6 +1388,7 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         }).then(r => r.json());
         assert.equal(placed.ok, true);
         const sharedFrame = placed.placement.placedSourceName;
+        assert.equal(scenes.has('--- StreamPulse ---'), false, 'placing a frame must not create a separator scene');
         assert.match(sharedFrame, /^Frame: Main Cam \[neon\] \(sp-[a-f0-9]{12}\)$/);
         assert.equal(placed.placement.borderApplied, true);
         assert.equal(assignments.get(sharedFrame), 'neon');

@@ -55,7 +55,7 @@ export function createSourceSlotsManager(hooks) {
 
     function isHelperScene(name) {
         if (!name) return false;
-        if (name === '--- StreamPulse ---' || name.startsWith('Slot: ') || name.startsWith('Frame: ')) return true;
+        if (name.startsWith('Slot: ') || name.startsWith('Frame: ')) return true;
         return slots().some(s => s.slotScene === name);
     }
 

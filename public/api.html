@@ -1682,7 +1682,7 @@
                     method: 'POST', path: '/api/obs-layout/source-slots/provision',
                     desc: 'Create a global Source Slot nested scene in OBS and optionally place it',
                     body: '{ "name":"Main Camera", "poolId":"pool-cams", "placeInScene":"Gameplay", "placementMode":"bordered", "borderProfileId":"neon" }',
-                    details: 'Creates the nested slot scene in OBS if missing, adds configured inputs via CreateSceneItem, applies normalized framing, and optionally places the slot bare or inside a reusable slot/border-profile frame. OBS inserts new scenes below its selected scene, not necessarily at the bottom. Move the --- StreamPulse --- separator and helpers manually in OBS; creation and Sync do not reorder the scene list or switch program/preview scenes.'
+                    details: 'Creates the nested slot scene in OBS if missing, adds configured inputs via CreateSceneItem, applies normalized framing, and optionally places the slot bare or inside a reusable slot/border-profile frame. OBS inserts new scenes below its selected scene, not necessarily at the bottom. Arrange helpers manually in OBS; creation and Sync do not reorder the scene list or switch program/preview scenes.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/source-slots/place',
