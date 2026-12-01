@@ -25,12 +25,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
     async function ensureSceneExists(sceneName, { underSeparator = true } = {}) {
         const scenes = await listObsScenes();
-        if (scenes.includes(sceneName)) return { created: false, separatorCreated: false };
         let separatorCreated = false;
         if (underSeparator && sceneName !== SP_SEPARATOR_SCENE && !scenes.includes(SP_SEPARATOR_SCENE)) {
             await obsService.callRequest('CreateScene', { sceneName: SP_SEPARATOR_SCENE });
             separatorCreated = true;
         }
+        if (scenes.includes(sceneName)) return { created: false, separatorCreated };
         await obsService.callRequest('CreateScene', { sceneName });
         return { created: true, separatorCreated };
     }
