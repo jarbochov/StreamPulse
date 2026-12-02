@@ -3433,14 +3433,16 @@ end
 
 function script_unload()
     obs.timer_remove(on_poll_tick)
-    stop_scene_scale_tracking()
-    if slot_presentation_rules ~= nil then
-        obs.obs_data_release(slot_presentation_rules)
-        slot_presentation_rules = nil
-    end
+    obs.timer_remove(flush_scene_scales)
     if frontend_callback_registered and obs.obs_frontend_remove_event_callback then
         pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
         frontend_callback_registered = false
+    end
+    -- Callback removal must finish before releases that can destroy Lua filters.
+    stop_scene_scale_tracking(true)
+    if slot_presentation_rules ~= nil then
+        obs.obs_data_release(slot_presentation_rules)
+        slot_presentation_rules = nil
     end
     if #pending_destroy > 0 and obs.obs_enter_graphics and obs.obs_leave_graphics then
         obs.obs_enter_graphics()

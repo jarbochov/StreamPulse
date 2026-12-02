@@ -24,27 +24,37 @@ local function on_scale_scene_rename(cd)
     queue_scene_scale_refresh()
 end
 
-local function release_scene_scale_bindings(keep)
+-- Releasing a source can destroy Lua-defined filters, whose callbacks clear
+-- OBS's current Lua script, so finish every disconnect before releasing.
+-- On script unload OBS drops our callbacks itself; only weak refs are released.
+local function release_scene_scale_bindings(keep, unloading)
+    local sources, weaks = {}, {}
     for name, binding in pairs(scale_bindings) do
         if keep == nil or not keep[name] then
-            local source = obs.obs_weak_source_get_source(binding.weak)
-            if source ~= nil then
-                local handler = obs.obs_source_get_signal_handler(source)
-                for _, signal in ipairs(scale_signals) do
-                    obs.signal_handler_disconnect(handler, signal, signal == "rename" and on_scale_scene_rename or queue_scene_scale_refresh)
+            if not unloading then
+                local source = obs.obs_weak_source_get_source(binding.weak)
+                if source ~= nil then
+                    local handler = obs.obs_source_get_signal_handler(source)
+                    if handler ~= nil then
+                        for _, signal in ipairs(scale_signals) do
+                            obs.signal_handler_disconnect(handler, signal, signal == "rename" and on_scale_scene_rename or queue_scene_scale_refresh)
+                        end
+                    end
+                    table.insert(sources, source)
                 end
-                obs.obs_source_release(source)
             end
-            obs.obs_weak_source_release(binding.weak)
+            table.insert(weaks, binding.weak)
             scale_bindings[name] = nil
         end
     end
+    for _, source in ipairs(sources) do obs.obs_source_release(source) end
+    for _, weak in ipairs(weaks) do obs.obs_weak_source_release(weak) end
 end
 
-local function stop_scene_scale_tracking()
-    obs.timer_remove(flush_scene_scales)
+local function stop_scene_scale_tracking(unloading)
+    if not unloading then obs.timer_remove(flush_scene_scales) end
     scale_refresh_pending = false
-    release_scene_scale_bindings()
+    release_scene_scale_bindings(nil, unloading)
     if scale_root_weak ~= nil then
         obs.obs_weak_source_release(scale_root_weak)
         scale_root_weak = nil

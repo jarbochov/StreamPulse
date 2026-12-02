@@ -197,17 +197,18 @@ local function fade_cleanup(job, rollback)
     return first_error
 end
 local function fade_finish(job, cancelled, err)
-    local cleanup_error = fade_cleanup(job, err ~= nil or (cancelled and not job.edge))
-    if cleanup_error then
-        fade_available, fade_reason = false, "Could not restore native item transitions: " .. cleanup_error
-    end
     fade_jobs[job.id] = nil
-    pcall(fade_result, job.id, cancelled, err or cleanup_error, cleanup_error ~= nil)
-    pcall(fade_reply)
+    -- Stop the timer before cleanup releases sources (see fade_unload).
     if next(fade_jobs) == nil and fade_tick_running then
         obs.timer_remove(fade_tick)
         fade_tick_running = false
     end
+    local cleanup_error = fade_cleanup(job, err ~= nil or (cancelled and not job.edge))
+    if cleanup_error then
+        fade_available, fade_reason = false, "Could not restore native item transitions: " .. cleanup_error
+    end
+    pcall(fade_result, job.id, cancelled, err or cleanup_error, cleanup_error ~= nil)
+    pcall(fade_reply)
 end
 local function fade_apply_pose(job)
     local patch = job.patch
@@ -595,10 +596,12 @@ local function fade_manifest(raw)
     if should_reply then pcall(fade_reply) end
 end
 local function fade_unload()
+    -- Remove the timer first: releasing job sources can destroy Lua filters,
+    -- which clears OBS's current Lua script for later callback removals.
+    if fade_tick_running then obs.timer_remove(fade_tick) fade_tick_running = false end
     fade_cancel_all("OBS helper unloaded; original item state restored")
     fade_available, fade_reason = false, "OBS Lua helper is unloaded; reload streampulse-aspect.lua"
     pcall(fade_reply)
-    if fade_tick_running then obs.timer_remove(fade_tick) fade_tick_running = false end
 end
 `;
 };
