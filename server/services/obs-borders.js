@@ -943,6 +943,7 @@ uniform float4 anim_color2;
 
 uniform float bg_mode;
 uniform float bg_standby;
+uniform float master_alpha;
 uniform float4 bg_color1;
 uniform float4 bg_color2;
 uniform float bg_angle_rad;
@@ -2385,7 +2386,7 @@ float4 PSDefault(VertDataOut v_in) : TARGET {
     // so semi-transparent glows don't get double-multiplied (darkened) by OBS compositing.
     float out_a = clamp(result.a, 0.0, 1.0);
     if (out_a > 0.0005) {
-        return float4(clamp(result.rgb / out_a, 0.0, 1.0), out_a);
+        return float4(clamp(result.rgb / out_a, 0.0, 1.0), out_a * clamp(master_alpha, 0.0, 1.0));
     }
     return float4(0.0, 0.0, 0.0, 0.0);
 }
@@ -2744,7 +2745,7 @@ local EFFECT_PARAM_NAMES = {
     "glow_enabled", "glow_color", "glow_blur", "glow_neon", "glow_inner",
     "shadow_enabled", "shadow_mode", "shadow_color", "shadow_offset", "shadow_blur", "shadow_spread", "shadow_multiply",
     "anim_type", "anim_time", "anim_speed", "anim_size", "anim_dir", "anim_color2",
-    "bg_mode", "bg_standby", "bg_color1", "bg_color2", "bg_angle_rad", "bg_icon_color",
+    "bg_mode", "bg_standby", "master_alpha", "bg_color1", "bg_color2", "bg_angle_rad", "bg_icon_color",
     "bg_static_noise", "bg_static_scale", "bg_static_speed", "bg_static_color", "bg_static_glitch",
     "inner_pal_mode", "inner_pal_count", "inner_grad_stepped", "inner_grad_spread", "inner_grad_perim",
     "in_pal0", "in_pal1", "in_pal2", "in_pal3", "in_pal4", "in_pal5", "in_pal6", "in_pal7",
@@ -3158,6 +3159,16 @@ filter_def.video_tick = function(data, seconds)
         t = t % 86400.0
     end
     data.anim_time = t
+    -- Hidden slots fade the whole frame out/in instead of popping.
+    local target = (resolve_slot_presentation(data) == 1) and 0.0 or 1.0
+    local a = data.master_alpha
+    if a == nil then
+        a = target
+    elseif a ~= target then
+        local step = (seconds or 0.0) / SLOT_HIDE_FADE_SECONDS
+        a = (a < target) and math.min(target, a + step) or math.max(target, a - step)
+    end
+    data.master_alpha = a
 end
 
 local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_tex)
@@ -3253,6 +3264,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     end
     set_float(p.bg_mode, eff_bg_mode)
     set_float(p.bg_standby, eff_bg_standby)
+    set_float(p.master_alpha, data.master_alpha or 1.0)
     set_vec4(v4, p.bg_color1, bg.color1Rgba or DEFAULT_BG1)
     set_vec4(v4, p.bg_color2, bg.color2Rgba or DEFAULT_BG2)
     set_float(p.bg_angle_rad, (bg.angle or 135.0) * 3.14159265 / 180.0)
@@ -3338,7 +3350,7 @@ end
 filter_def.video_render = function(data)
     drain_pending_destroy()
     if data == nil or data.context == nil then return end
-    if resolve_slot_presentation(data) == 1 then return end
+    if resolve_slot_presentation(data) == 1 and (data.master_alpha or 0.0) <= 0.001 then return end
 
     if not ensure_gpu_resources(data) then
         obs.obs_source_skip_video_filter(data.context)

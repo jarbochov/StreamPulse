@@ -2,6 +2,8 @@
 
 module.exports = `
 local slot_presentation_rules = nil
+-- Matches the default 300 ms Show/Hide transition.
+local SLOT_HIDE_FADE_SECONDS = 0.3
 -- Filters never own signal connections: item_remove fires under the scene lock
 -- (deadlock), and OBS destroys filters during script unload without a current
 -- script, so disconnecting from destroy crashes. Child changes are picked up by
