@@ -2686,6 +2686,85 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         const aspectManifest = JSON.parse(fs.readFileSync(svc.getState().manifestPath, 'utf8'));
         assert.equal(aspectManifest.sources['Bordered Cam'].rotation, 270);
         assert.equal(aspectManifest.sources['Bordered Cam'].flipH, 1);
+
+        // 3h. Regression checks: native crop fallback with manual crop + TATE, manifest array radii, global preset dedupe, saveOnly=1 on native crop, Lua safety
+        const { computeNativeObsCropPatch } = require('../shared/obs-layout.cjs');
+        const { computeBorderAutoCropInset } = require('../server/services/obs-auto-crop.js');
+        const nativeTrim = computeNativeObsCropPatch(1920, 1080, { ratio: 'native', cropLeft: 120, cropRight: 80, cropTop: 20, cropBottom: 10, rotation: 270 }, 0);
+        assert.equal(nativeTrim.cropLeft, 120, 'native crop fallback preserves manual edge crops on ratio:native');
+        assert.equal(nativeTrim.cropRight, 80);
+        assert.equal(nativeTrim.cropTop, 20);
+        assert.equal(nativeTrim.cropBottom, 10);
+        assert.equal(nativeTrim.effW, 1720, 'native crop fallback does not invert dimensions on 270° TATE');
+        assert.equal(nativeTrim.effH, 1050);
+
+        const insetArr = computeBorderAutoCropInset({ radius: 12, radii: [40, 0, 16, 8], placement: 'inside', stroke: { width: 6 } }, 1920, 1080, 1);
+        assert.equal(insetArr.cornerRadius, 40, 'computeBorderAutoCropInset reads array manifest radii');
+
+        const dupGlobal = svc.saveFramingPreset({ name: 'Saturn TATE 270', ratio: 'native', cropLeft: 260, cropRight: 260, rotation: 270 });
+        assert.equal(dupGlobal.preset.id, savedGlobal.preset.id, 'global framing preset deduplicates by case-insensitive name');
+        const aliasUpdate = svc.saveFramingPreset({ id: dupGlobal.preset.id, source: 'Bordered Cam' });
+        assert.equal(aliasUpdate.preset.sourceName, 'Bordered Cam', 'saveFramingPreset respects source alias when updating by id');
+
+        directTx.cropLeft = 30;
+        const saveOnlyRes = await fetch(`${base}/api/obs-layout/aspect`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Bordered Cam', saveOnly: true, resizeMode: 'fit-slot', anchor: 'tl' })
+        });
+        assert.equal(saveOnlyRes.status, 200, 'saveOnly=true must not 409 on natively cropped items');
+        const saveOnlyJson = await saveOnlyRes.json();
+        assert.equal(saveOnlyJson.aspect.resizeMode, 'fit-slot');
+        assert.equal(saveOnlyJson.aspect.anchor, 'tl');
+        directTx.cropLeft = 0;
+
+        assert.match(luaSrc, /pcall\(reload_aspect_rules, nil, false\)/, 'filter_def.update reloads aspect rules immediately');
+        assert.match(luaSrc, /obs\.obs_filter_get_target\(filter\) or obs\.obs_filter_get_parent\(filter\)/, 'dimension probe falls back to filter parent');
+        const cancelIdx = luaSrc.indexOf('local function fade_cancel_all(');
+        const timerRemoveIdx = luaSrc.indexOf('obs.timer_remove(fade_tick)', cancelIdx);
+        const loopFinishIdx = luaSrc.indexOf('fade_finish(job', cancelIdx);
+        assert.ok(cancelIdx >= 0 && timerRemoveIdx > cancelIdx && loopFinishIdx > timerRemoveIdx, 'fade_cancel_all removes fade_tick before calling fade_finish');
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('resolveFrameWrappers ignores multi-source nested scenes containing a Slot', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-wrappers-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    svc.saveSourceSlot({
+        id: 'slot-cam', name: 'Main Cam', slotScene: 'Slot: Main Cam',
+        width: 1920, height: 1080, selectedSource: 'Cam A',
+        sources: [{ sourceName: 'Cam A', fit: 'fill' }]
+    }, 'slot-cam');
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'BRB' }, { sceneName: 'Gameplay' }, { sceneName: 'Slot: Main Cam' }] };
+            if (type === 'GetSceneItemList') {
+                if (params.sceneName === 'BRB') return { sceneItems: [{ sceneItemId: 1, sourceName: 'Gameplay' }] };
+                if (params.sceneName === 'Gameplay') return { sceneItems: [{ sceneItemId: 2, sourceName: 'Slot: Main Cam' }, { sceneItemId: 3, sourceName: 'Overlay' }] };
+                if (params.sceneName === 'Slot: Main Cam') return { sceneItems: [{ sceneItemId: 4, sourceName: 'Cam A' }] };
+            }
+            if (type === 'GetSourceFilterList') return { filters: [] };
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const res = await fetch(`${base}/api/obs-layout/aspect`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceName: 'Slot: Main Cam', saveOnly: true, resizeMode: 'lock-width' })
+        }).then(r => r.json());
+        assert.equal(res.ok, true);
+        assert.equal(res.sourceName, 'Slot: Main Cam', 'must NOT redirect to multi-source nested Gameplay scene');
+        assert.equal(res.redirectedFrom, undefined);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

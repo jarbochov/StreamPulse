@@ -423,8 +423,13 @@ local function fade_start(cmd)
     end
 end
 local function fade_cancel_all(reason)
+    if fade_tick_running then
+        obs.timer_remove(fade_tick)
+        fade_tick_running = false
+    end
     local pending = {}
     for _, job in pairs(fade_jobs) do table.insert(pending, job) end
+    fade_jobs = {}
     for _, job in ipairs(pending) do fade_finish(job, true, reason) end
 end
 local function fade_ack_recoveries(bridge)

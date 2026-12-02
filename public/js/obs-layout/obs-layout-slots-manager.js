@@ -329,6 +329,11 @@ export function createSourceSlotsManager(hooks) {
     function renderSourceDraftRows(containerId, list, { withAudio = true, withFraming = false } = {}) {
         const el = $(containerId);
         if (!el) return;
+        const openFramingSources = new Set(
+            [...el.querySelectorAll('.ol-mgr-framing-details[open]')]
+                .map(d => d.dataset.draftFramingSource)
+                .filter(Boolean)
+        );
         if (!list.length) {
             el.innerHTML = '<div class="ol-state-help">No inputs added yet. Pick an OBS input above.</div>';
             return;
@@ -337,6 +342,7 @@ export function createSourceSlotsManager(hooks) {
         el.innerHTML = list.map((src, idx) => {
             const linkedAudio = Array.isArray(src.audioSources) ? src.audioSources.filter(Boolean) : [];
             const availableAudio = audioOpts.filter(name => !linkedAudio.includes(name));
+            const framingOpen = openFramingSources.has(src.sourceName);
             return `
             <div class="ol-mgr-source-row" data-draft-idx="${idx}" draggable="false">
                 <div class="ol-mgr-source-top">
@@ -368,7 +374,7 @@ export function createSourceSlotsManager(hooks) {
                     </div>
                 </div>` : ''}
                 ${withFraming ? `
-                <details class="ol-mgr-framing-details">
+                <details class="ol-mgr-framing-details" data-draft-framing-source="${esc(src.sourceName)}"${framingOpen ? ' open' : ''}>
                     <summary>Framing (Zoom ${Number(src.zoom || 1).toFixed(2)}x${(src.panX || src.panY) ? ` · Pan ${src.panX || 0}%,${src.panY || 0}%` : ''}${(src.cropLeft || src.cropRight || src.cropTop || src.cropBottom) ? ` · Crop ${src.cropLeft || 0}/${src.cropRight || 0}/${src.cropTop || 0}/${src.cropBottom || 0}` : ''})</summary>
                     <div class="ol-grid2" style="margin-top:6px;">
                         ${[['zoom', 'Zoom', 0.1, 5, 0.05], ['panX', 'Pan X %', -100, 100, 1], ['panY', 'Pan Y %', -100, 100, 1], ['cropLeft', 'Crop left', 0, 8192, 1], ['cropRight', 'Crop right', 0, 8192, 1], ['cropTop', 'Crop top', 0, 8192, 1], ['cropBottom', 'Crop bottom', 0, 8192, 1]]
@@ -991,7 +997,10 @@ export function createSourceSlotsManager(hooks) {
             if ($('ol-mgr-pool-form-title')) $('ol-mgr-pool-form-title').textContent = `Edit Pool: ${pool.name}`;
             if ($('ol-mgr-pool-name')) $('ol-mgr-pool-name').value = pool.name;
             if ($('ol-mgr-pool-conflict')) $('ol-mgr-pool-conflict').value = pool.conflictMode || 'swap';
-            if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = false;
+            if ($('ol-mgr-pool-editor')) {
+                $('ol-mgr-pool-editor').hidden = false;
+                $('ol-mgr-pool-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
             renderPoolEditor();
             return;
         }
@@ -1039,6 +1048,9 @@ export function createSourceSlotsManager(hooks) {
         if ($('ol-mgr-slot-conflict')) $('ol-mgr-slot-conflict').value = 'swap';
         if ($('ol-mgr-slot-width')) $('ol-mgr-slot-width').value = String(canvas.width || 1920);
         if ($('ol-mgr-slot-height')) $('ol-mgr-slot-height').value = String(canvas.height || 1080);
+        if ($('ol-mgr-slot-place-scene')) $('ol-mgr-slot-place-scene').value = '';
+        if ($('ol-mgr-slot-place-mode')) $('ol-mgr-slot-place-mode').value = 'bare';
+        if ($('ol-mgr-slot-border-profile')) $('ol-mgr-slot-border-profile').value = 'none';
         if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
         renderSlotWizard();
     });
@@ -1219,7 +1231,10 @@ export function createSourceSlotsManager(hooks) {
                 $('ol-mgr-slot-standby-source').value = slot.standbySource || '';
             }
             if ($('ol-mgr-slot-standby-fit')) $('ol-mgr-slot-standby-fit').value = slot.standbyFit || 'fit';
-            if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
+            if ($('ol-mgr-slot-wizard')) {
+                $('ol-mgr-slot-wizard').hidden = false;
+                $('ol-mgr-slot-wizard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
             renderSlotWizard();
             return;
         }

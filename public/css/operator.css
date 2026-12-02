@@ -2044,6 +2044,13 @@ html[data-op-touch="1"] .op-obs-tile { min-height: 44px; padding: .48rem .6rem; 
     gap: .5rem;
 }
 
+.op-obs-framing-row .op-select.sm {
+    height: 28px;
+    padding: 0 .5rem;
+    font-size: .76rem;
+    max-width: 220px;
+}
+
 .op-obs-domain-grid.is-single {
     grid-template-columns: minmax(0, 1fr);
 }
@@ -2327,7 +2334,7 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--bg-inset);
-    color: var(--text-main);
+    color: var(--text);
     text-align: left;
     cursor: pointer;
     transition: border-color .14s ease, background .14s ease;

@@ -769,7 +769,36 @@ function renderInspector() {
     $('ol-sel-position').textContent = item
         ? `${Math.round(item.rect.left)}, ${Math.round(item.rect.top)} · ${Math.round(item.rect.width)}×${Math.round(item.rect.height)} px`
         : 'Select a layer to edit';
-    if (!item) return;
+    const transformControlIds = [
+        'ol-x', 'ol-y', 'ol-w', 'ol-h', 'ol-rot', 'ol-bounds-type',
+        'ol-align-left', 'ol-align-ch', 'ol-align-right', 'ol-align-top', 'ol-align-fit', 'ol-align-bottom', 'ol-align-cv',
+        'ol-reset-crop'
+    ];
+    const aspectActionIds = [
+        'ol-btn-apply-aspect', 'ol-btn-attach-aspect', 'ol-btn-apply-gpu-crop', 'ol-btn-clear-gpu-crop',
+        'ol-btn-auto-crop', 'ol-btn-auto-crop-reset', 'ol-fp-save'
+    ];
+    if (!item) {
+        for (const id of [...transformControlIds, ...aspectActionIds, 'ol-btn-apply-crop', 'ol-crop-left', 'ol-crop-right', 'ol-crop-top', 'ol-crop-bottom']) {
+            if ($(id)) $(id).disabled = true;
+        }
+        if ($('ol-border-readout')) $('ol-border-readout').hidden = true;
+        if ($('ol-gpu-crop-aspect')) $('ol-gpu-crop-aspect').hidden = true;
+        if ($('ol-locked-banner')) $('ol-locked-banner').hidden = true;
+        const fpList = $('ol-fp-list');
+        if (fpList) {
+            fpList.querySelectorAll('[data-fp-apply]').forEach(btn => { btn.disabled = true; });
+        }
+        return;
+    }
+
+    const locked = isCanvasLocked(item);
+    for (const id of transformControlIds) {
+        if ($(id)) $(id).disabled = locked;
+    }
+    for (const id of aspectActionIds) {
+        if ($(id)) $(id).disabled = false;
+    }
 
     $('ol-x').value = Math.round(item.rect.left);
     $('ol-y').value = Math.round(item.rect.top);
@@ -845,6 +874,10 @@ function renderInspector() {
         fpList.innerHTML = allPresets.length
             ? allPresets.map(p => {
                 const isActive = p.ratio === cfg.ratio
+                    && (p.ratio !== 'custom' || (
+                        Math.abs((Number(p.customW) || 16) - (Number(cfg.customW) || 16)) < 0.01
+                        && Math.abs((Number(p.customH) || 9) - (Number(cfg.customH) || 9)) < 0.01
+                    ))
                     && (p.cropLeft || 0) === (cfg.cropLeft || 0)
                     && (p.cropRight || 0) === (cfg.cropRight || 0)
                     && (p.cropTop || 0) === (cfg.cropTop || 0)
@@ -1116,6 +1149,10 @@ async function loadScene(sceneName, { preserveHistory = false, historyLabel = ''
     workspace.setAttribute('aria-busy', 'true');
     if (sceneChanged) {
         previewLayoutId = null;
+        motionFromLayoutId = '';
+        itemMotionDrafts = {};
+        markMotionDirty(false);
+        activeLayoutId = null;
         customControlPoint = null;
         backdropDataUrl = '';
         snapshotSequence++;
@@ -1178,16 +1215,20 @@ async function refreshSnapshot() {
 
 async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}) {
     const sel = getSelectedItem();
-    if (!sel) return;
+    if (!sel) return false;
     if (pendingItemIds.size) {
         showNotice('Apply or discard staged scene edits before changing an aspect ratio.');
-        return;
+        renderInspector();
+        return false;
     }
     const targetSourceName = sel.sourceName;
     const hasNativeCrop = items.some(item => item.sourceName === targetSourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
-        if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) return;
+        if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) {
+            renderInspector();
+            return false;
+        }
         replaceCrop = true;
     }
     if (ratioOverride) {
@@ -1202,7 +1243,8 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
     if (selectedRatio === 'custom' && (!Number.isFinite(customW) || !Number.isFinite(customH)
         || customW < 1 || customW > 8192 || customH < 1 || customH > 8192 || customW / customH < 0.1)) {
         showNotice('Custom width and height must be 1–8192, with width / height at least 0.1.');
-        return;
+        renderInspector();
+        return false;
     }
     try {
         const res = await api('/api/obs-layout/aspect', {
@@ -1239,11 +1281,14 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
                 : `Cropped ${targetSourceName} to ${selectedRatio} (Native OBS Crop)`;
         showNotice(note);
         await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${targetSourceName})` });
+        return true;
     } catch (err) {
         if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`)) {
             return applyAspectNow(ratioOverride, { replaceCrop: true });
         }
         showNotice(err.message);
+        renderInspector();
+        return false;
     }
 }
 
@@ -1607,6 +1652,10 @@ function bindEvents() {
             const sel = getSelectedItem();
             if (!sel || !items.length) return;
             e.preventDefault();
+            if (pendingItemIds.size) {
+                showNotice('Apply or discard staged scene edits before changing layer order.');
+                return;
+            }
             const position = items.indexOf(sel);
             const target = items[e.key === ']'
                 ? (e.shiftKey ? items.length - 1 : Math.min(items.length - 1, position + 1))
@@ -1684,9 +1733,16 @@ function bindEvents() {
         if (boundsType !== 'OBS_BOUNDS_NONE') {
             extra.boundsWidth = Number(Math.max(8, sel.rect.width).toFixed(3));
             extra.boundsHeight = Number(Math.max(8, sel.rect.height).toFixed(3));
+            sel.transform.boundsWidth = extra.boundsWidth;
+            sel.transform.boundsHeight = extra.boundsHeight;
         }
-        await pushTransformNow(sel, extra, { refreshBackdrop: true });
-        await loadScene(currentScene, { preserveHistory: true, historyLabel: `Bounds ${sel.sourceName}` });
+        renderCanvas();
+        renderInspector();
+        recordHistory(`Bounds ${sel.sourceName}`);
+        const res = await pushTransformNow(sel, extra, { refreshBackdrop: true });
+        if (!res?.staged) {
+            await loadScene(currentScene, { preserveHistory: true });
+        }
     });
 
     $('ol-btn-copy-lua')?.addEventListener('click', () => {
@@ -1877,8 +1933,6 @@ function bindEvents() {
         const handle = e.target.closest('.ol-handle');
         const cropMode = Boolean(handle && e.altKey);
         const aspectCfg = studioState?.sources?.[item.sourceName] || {};
-        const srcW = Math.max(2, Number(item.transform?.sourceWidth) || Math.round(item.rect.width) || 1920);
-        const srcH = Math.max(2, Number(item.transform?.sourceHeight) || Math.round(item.rect.height) || 1080);
         const origCrop = cropMode
             ? (item.hasAspectFilter
                 ? {
@@ -1894,6 +1948,15 @@ function bindEvents() {
                     cropBottom: Number(item.transform?.cropBottom) || 0
                 })
             : null;
+        const rawSrcW = Math.max(2, Number(item.transform?.sourceWidth) || Math.round(item.rect.width) || 1920);
+        const rawSrcH = Math.max(2, Number(item.transform?.sourceHeight) || Math.round(item.rect.height) || 1080);
+        const pad2 = (Number(item.borderPad) || 0) * 2;
+        const srcW = item.hasAspectFilter
+            ? Math.max(2, Number(item.nativeWidth) || (Math.max(2, rawSrcW - pad2) + (origCrop ? origCrop.cropLeft + origCrop.cropRight : 0)))
+            : rawSrcW;
+        const srcH = item.hasAspectFilter
+            ? Math.max(2, Number(item.nativeHeight) || (Math.max(2, rawSrcH - pad2) + (origCrop ? origCrop.cropTop + origCrop.cropBottom : 0)))
+            : rawSrcH;
         dragState = {
             item,
             mode: handle ? handle.dataset.h : 'move',
@@ -2038,28 +2101,37 @@ function bindEvents() {
         window.removeEventListener('pointermove', onPointerMove);
         if (liveSyncTimer !== null) { clearTimeout(liveSyncTimer); liveSyncTimer = null; }
         if (!dragState) return;
-        const { item, mode, cropMode, nextCrop, moved } = dragState;
+        const { item, mode, cropMode, nextCrop, moved, orig } = dragState;
         dragState = null;
         renderCanvas([]);
         if (cropMode && moved && nextCrop) {
             if (item.hasAspectFilter) {
+                if (pendingItemIds.size) {
+                    item.rect = { ...orig };
+                    renderCanvas();
+                    renderInspector();
+                    showNotice('Apply or discard staged scene edits before GPU-cropping a source.');
+                    return;
+                }
                 for (const [id, val] of [['ol-gpu-crop-left', nextCrop.cropLeft], ['ol-gpu-crop-right', nextCrop.cropRight], ['ol-gpu-crop-top', nextCrop.cropTop], ['ol-gpu-crop-bottom', nextCrop.cropBottom]]) {
                     if ($(id)) $(id).value = String(val);
                 }
                 try {
+                    const currentAspect = item.aspect || studioState?.sources?.[item.sourceName] || {};
                     const res = await api('/api/obs-layout/aspect', {
                         method: 'POST',
                         body: JSON.stringify({
                             sourceName: item.sourceName,
                             sceneName: currentScene,
                             ratio: 'native',
-                            resizeMode: 'trim-edges',
+                            resizeMode: $('ol-resize-mode')?.value || currentAspect.resizeMode || 'trim-edges',
+                            anchor: selectedAnchor || currentAspect.anchor || 'c',
                             replaceCrop: true,
                             ...nextCrop,
                             durationMs: 0
                         })
                     });
-                    studioState = res.state;
+                    studioState = { ...studioState, ...res.state };
                     showNotice(`Cropped ${item.sourceName} via GPU filter (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
                     await loadScene(currentScene, { preserveHistory: true, historyLabel: `Crop ${item.sourceName}` });
                 } catch (err) {
@@ -2068,9 +2140,12 @@ function bindEvents() {
                 }
                 return;
             }
+            Object.assign(item.transform, nextCrop);
             const nextRectPatch = rectToObsPatch(item, item.rect);
             const combined = { ...nextRectPatch, ...nextCrop };
             Object.assign(item.transform, combined);
+            renderCanvas();
+            renderInspector();
             recordHistory(`Crop ${item.sourceName}`);
             await pushTransformNow(item, combined, { refreshBackdrop: true });
             showNotice(`Cropped ${item.sourceName} placement (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
@@ -2125,6 +2200,7 @@ function bindEvents() {
             }
             if (key === 'rotation') sel.transform.rotation = value;
             renderCanvas();
+            renderInspector();
             recordHistory(`Edit ${sel.sourceName}`);
             await pushTransformNow(sel, {}, { refreshBackdrop: true });
         });
@@ -2165,8 +2241,17 @@ function bindEvents() {
     $('ol-reset-crop')?.addEventListener('click', async () => {
         const sel = getSelectedItem();
         if (!sel || isCanvasLocked(sel)) return;
-        await pushTransformNow(sel, { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 }, { refreshBackdrop: true });
-        await loadScene(currentScene, { preserveHistory: true, historyLabel: `Reset Crop ${sel.sourceName}` });
+        const resetPatch = { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 };
+        const nextTx = { ...getStagedWritableTransform(sel), ...resetPatch };
+        sel.transform = { ...sel.transform, ...nextTx };
+        sel.rect = getSavedItemTargetRect(sel, { transform: nextTx });
+        renderCanvas();
+        renderInspector();
+        recordHistory(`Reset Placement Crop ${sel.sourceName}`);
+        const res = await pushTransformNow(sel, resetPatch, { refreshBackdrop: true });
+        if (!res?.staged) {
+            await loadScene(currentScene, { preserveHistory: true });
+        }
     });
 
     function copySelectedTransform() {
@@ -2226,22 +2311,41 @@ function bindEvents() {
         const rotB = Number(partner.transform?.rotation) || 0;
         const btA = sel.transform?.boundsType || 'OBS_BOUNDS_NONE';
         const btB = partner.transform?.boundsType || 'OBS_BOUNDS_NONE';
+        const baA = Number(sel.transform?.boundsAlignment) || 0;
+        const baB = Number(partner.transform?.boundsAlignment) || 0;
 
         sel.rect = rectB;
         sel.rect.rotation = rotB;
         sel.transform.rotation = rotB;
         sel.transform.boundsType = btB;
+        sel.transform.boundsAlignment = baB;
 
         partner.rect = rectA;
         partner.rect.rotation = rotA;
         partner.transform.rotation = rotA;
         partner.transform.boundsType = btA;
+        partner.transform.boundsAlignment = baA;
+
+        const extraSel = { boundsType: btB, boundsAlignment: baB };
+        if (btB !== 'OBS_BOUNDS_NONE') {
+            extraSel.boundsWidth = Number(Math.max(8, sel.rect.width).toFixed(3));
+            extraSel.boundsHeight = Number(Math.max(8, sel.rect.height).toFixed(3));
+            sel.transform.boundsWidth = extraSel.boundsWidth;
+            sel.transform.boundsHeight = extraSel.boundsHeight;
+        }
+        const extraPartner = { boundsType: btA, boundsAlignment: baA };
+        if (btA !== 'OBS_BOUNDS_NONE') {
+            extraPartner.boundsWidth = Number(Math.max(8, partner.rect.width).toFixed(3));
+            extraPartner.boundsHeight = Number(Math.max(8, partner.rect.height).toFixed(3));
+            partner.transform.boundsWidth = extraPartner.boundsWidth;
+            partner.transform.boundsHeight = extraPartner.boundsHeight;
+        }
 
         renderCanvas();
         renderInspector();
         recordHistory(`Swap ${sel.sourceName} ↔ ${partner.sourceName}`);
-        await pushTransformNow(sel, { boundsType: btB }, { refreshBackdrop: false });
-        await pushTransformNow(partner, { boundsType: btA }, { refreshBackdrop: true });
+        await pushTransformNow(sel, extraSel, { refreshBackdrop: false });
+        await pushTransformNow(partner, extraPartner, { refreshBackdrop: true });
         showNotice(`Swapped ${sel.sourceName} ↔ ${partner.sourceName}${$('ol-live-sync')?.checked ? " in OBS" : " (staged — click Apply to OBS)"}`);
     });
 
@@ -2301,6 +2405,10 @@ function bindEvents() {
     $('ol-btn-attach-aspect').addEventListener('click', async () => {
         const sel = getSelectedItem();
         if (!sel) return;
+        if (pendingItemIds.size) {
+            showNotice('Apply or discard staged scene edits before attaching the GPU filter.');
+            return;
+        }
         try {
             await api('/api/obs-layout/aspect/attach', {
                 method: 'POST',
@@ -2314,6 +2422,7 @@ function bindEvents() {
     });
 
     $('ol-btn-apply-aspect').addEventListener('click', () => applyAspectNow());
+    $('ol-btn-apply-gpu-crop')?.addEventListener('click', () => applyAspectNow());
     for (const side of ['left', 'right', 'top', 'bottom']) {
         const el = $(`ol-gpu-crop-${side}`);
         if (!el) continue;
@@ -2373,6 +2482,10 @@ function bindEvents() {
     async function runAutoCrop({ resetFirst = false } = {}) {
         const sel = getSelectedItem();
         if (!sel) return;
+        if (pendingItemIds.size) {
+            showNotice('Apply or discard staged scene edits before running Auto-Crop.');
+            return;
+        }
         const btn = $(resetFirst ? 'ol-btn-auto-crop-reset' : 'ol-btn-auto-crop');
         if (btn) btn.disabled = true;
         showNotice(`Scanning live frame from ${sel.sourceName} for black bars…`);
@@ -2386,7 +2499,7 @@ function bindEvents() {
                     resetFirst
                 })
             });
-            if (res.state) studioState = res.state;
+            if (res.state) studioState = { ...studioState, ...res.state };
             for (const [id, val] of [['ol-gpu-crop-left', res.cropLeft], ['ol-gpu-crop-right', res.cropRight], ['ol-gpu-crop-top', res.cropTop], ['ol-gpu-crop-bottom', res.cropBottom]]) {
                 if ($(id)) $(id).value = String(val ?? 0);
             }
@@ -2412,7 +2525,7 @@ function bindEvents() {
     $('ol-btn-auto-crop')?.addEventListener('click', () => runAutoCrop({ resetFirst: false }));
     $('ol-btn-auto-crop-reset')?.addEventListener('click', () => runAutoCrop({ resetFirst: true }));
 
-    $('ol-fp-save')?.addEventListener('click', async () => {
+    const saveFramingPresetFromInspector = async () => {
         const sel = getSelectedItem();
         const name = $('ol-fp-name')?.value.trim();
         if (!sel || !name) {
@@ -2443,12 +2556,19 @@ function bindEvents() {
                     durationMs: Number($('ol-duration')?.value) || 400
                 })
             });
-            studioState = res.state;
+            studioState = { ...studioState, ...res.state };
             if ($('ol-fp-name')) $('ol-fp-name').value = '';
             renderInspector();
-            showNotice(`Saved framing preset "${res.preset.name}" for ${sel.sourceName}.`);
+            showNotice(`Saved framing preset "${res.preset.name}".`);
         } catch (err) {
             showNotice(`Could not save framing preset: ${err.message}`);
+        }
+    };
+    $('ol-fp-save')?.addEventListener('click', saveFramingPresetFromInspector);
+    $('ol-fp-name')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            void saveFramingPresetFromInspector();
         }
     });
 
@@ -2457,13 +2577,17 @@ function bindEvents() {
         if (applyBtn) {
             const id = applyBtn.dataset.fpApply;
             const sel = getSelectedItem();
+            if (!sel) {
+                showNotice('Select a source on the stage before applying a framing preset.');
+                return;
+            }
             if (pendingItemIds.size) {
                 showNotice('Apply or discard staged scene edits before applying a framing preset.');
                 return;
             }
             try {
                 const apply = replaceCrop => api('/api/obs-layout/framing-presets/apply', {
-                    method: 'POST', body: JSON.stringify({ id, ...(sel?.sourceName ? { sourceName: sel.sourceName } : {}), ...(replaceCrop ? { replaceCrop: true } : {}) })
+                    method: 'POST', body: JSON.stringify({ id, sourceName: sel.sourceName, ...(replaceCrop ? { replaceCrop: true } : {}) })
                 });
                 let res;
                 try {
@@ -2473,8 +2597,8 @@ function bindEvents() {
                     if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
                     res = await apply(true);
                 }
-                studioState = res.state;
-                const appliedTo = res.targetSource || sel?.sourceName || res.preset.sourceName;
+                studioState = { ...studioState, ...res.state };
+                const appliedTo = res.targetSource || sel.sourceName || res.preset.sourceName;
                 showNotice(`Applied "${res.preset.name}" to ${appliedTo} (${res.mode === 'gpu-filter' ? 'GPU filter' : 'native crop'}).`);
                 await loadScene(currentScene, { preserveHistory: true, historyLabel: `Framing: ${res.preset.name}` });
             } catch (err) {
@@ -2485,14 +2609,23 @@ function bindEvents() {
         const delBtn = e.target.closest('[data-fp-del]');
         if (delBtn) {
             const id = delBtn.dataset.fpDel;
-            try {
-                const res = await api(`/api/obs-layout/framing-presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
-                studioState = res.state;
-                renderInspector();
-                showNotice('Removed framing preset.');
-            } catch (err) {
-                showNotice(`Could not remove framing preset: ${err.message}`);
-            }
+            const preset = (studioState?.framingPresets || []).find(p => p.id === id);
+            openConfirmModal({
+                title: `Delete Framing Preset "${preset?.name || 'Preset'}"?`,
+                desc: 'Companion triggers referencing this framing preset ID will stop working. Current source crops in OBS are unaffected.',
+                okLabel: 'Delete Preset',
+                danger: true,
+                onConfirm: async () => {
+                    try {
+                        const res = await api(`/api/obs-layout/framing-presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                        studioState = { ...studioState, ...res.state };
+                        renderInspector();
+                        showNotice(`Removed framing preset "${preset?.name || id}".`);
+                    } catch (err) {
+                        showNotice(`Could not remove framing preset: ${err.message}`);
+                    }
+                }
+            });
         }
     });
     $('ol-btn-apply-crop').addEventListener('click', async () => {
@@ -2780,7 +2913,7 @@ function bindEvents() {
     }
 
     // Saved Layout Snapshots (Save Points)
-    $('ol-btn-save-layout').addEventListener('click', async () => {
+    const saveLayoutFromInput = async () => {
         const name = $('ol-layout-name').value.trim();
         if (!name || !currentScene) return;
         try {
@@ -2790,6 +2923,18 @@ function bindEvents() {
         } catch (err) {
             showNotice(err.message);
         }
+    };
+    $('ol-btn-save-layout').addEventListener('click', saveLayoutFromInput);
+    $('ol-layout-name')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            void saveLayoutFromInput();
+        }
+    });
+    document.addEventListener('click', e => {
+        document.querySelectorAll('.ol-layout-more[open]').forEach(details => {
+            if (!details.contains(e.target)) details.open = false;
+        });
     });
 
     $('ol-layout-list')?.addEventListener('click', async e => {
@@ -2980,6 +3125,9 @@ function bindEvents() {
         if (lockBtn) {
             lockBtn.classList.toggle('is-locked', lockAspectRatio);
             lockBtn.setAttribute('aria-pressed', String(lockAspectRatio));
+            lockBtn.title = lockAspectRatio
+                ? 'Aspect ratio locked — hold Shift while dragging a handle to temporarily free-resize'
+                : 'Aspect ratio unlocked — hold Shift while dragging a handle to scale proportionally';
         }
         $('ol-confirm-apply').disabled = Boolean($('ol-live-sync')?.checked);
         renderLiveSyncState();
@@ -3081,6 +3229,7 @@ sourceSlotsStudio = createSourceSlotsStudio({
         sourceSlotsManager?.render();
     },
     refreshScene: () => loadScene(currentScene, { preserveHistory: true }),
+    refreshBackdrop: () => { if ($('ol-show-backdrop')?.checked) scheduleBackdropRefresh(160); },
     getCanvasSize: () => ({ width: baseWidth, height: baseHeight }),
     openSlotsManager: () => switchTopTab('slots')
 });

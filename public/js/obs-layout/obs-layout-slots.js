@@ -180,6 +180,7 @@ export function createSourceSlotsStudio(hooks) {
             hooks.setState(result.state || { ...hooks.getState(), sourceSlots: hooks.getState().sourceSlots.map(candidate => candidate.id === slot.id ? result.sourceSlot : candidate) });
             const swapped = (result.updatedSlots || []).length > 1 ? ` · swapped ${result.updatedSlots.length} slots` : '';
             const audioSynced = (result.audioChanges || []).filter(c => c.ok).length ? ' · synced audio' : '';
+            hooks.refreshBackdrop?.();
             hooks.notice(`Switched "${slot.name}" to ${result.sourceSlot.selectedSource || (result.sourceSlot.emptyMode === 'standby' ? 'Standby' : 'Hidden')}${swapped}${audioSynced}.`);
         } catch (error) { hooks.notice(`Source Slot: ${error.message}`); }
         finally { busy = false; render(); }

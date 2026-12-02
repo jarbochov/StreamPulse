@@ -1185,34 +1185,79 @@ registerOperatorModule({
                         framingHost.hidden = true;
                         framingHost.innerHTML = '';
                     } else {
+                        const globalList = [];
                         const bySource = new Map();
                         for (const p of presets) {
-                            if (!bySource.has(p.sourceName)) bySource.set(p.sourceName, []);
-                            bySource.get(p.sourceName).push(p);
+                            const sn = String(p.sourceName || '').trim();
+                            if (!sn) {
+                                globalList.push(p);
+                            } else {
+                                if (!bySource.has(sn)) bySource.set(sn, []);
+                                bySource.get(sn).push(p);
+                            }
                         }
+                        const knownTargets = [...new Set([
+                            ...Object.keys(sourcesMap),
+                            ...(Array.isArray(cfg?.sourceSlots) ? cfg.sourceSlots.map(s => s.slotScene) : []),
+                            ...bySource.keys(),
+                            ...(Array.isArray(cfg?.layouts) ? cfg.layouts.flatMap(l => (l.items || []).map(it => it.sourceName)) : [])
+                        ].filter(Boolean))];
+                        const prevTargetSel = framingHost.querySelector('[data-op-framing-target]');
+                        const selectedGlobalTarget = (prevTargetSel && knownTargets.includes(prevTargetSel.value))
+                            ? prevTargetSel.value
+                            : (knownTargets[0] || '');
+                        const isPresetActiveFor = (p, cur) => p.ratio === (cur.ratio || 'native')
+                            && (p.ratio !== 'custom' || (
+                                Math.abs((Number(p.customW) || 16) - (Number(cur.customW) || 16)) < 0.01
+                                && Math.abs((Number(p.customH) || 9) - (Number(cur.customH) || 9)) < 0.01
+                            ))
+                            && (p.cropLeft || 0) === (cur.cropLeft || 0)
+                            && (p.cropRight || 0) === (cur.cropRight || 0)
+                            && (p.cropTop || 0) === (cur.cropTop || 0)
+                            && (p.cropBottom || 0) === (cur.cropBottom || 0)
+                            && (p.rotation || 0) === (cur.rotation || 0)
+                            && Boolean(p.flipH) === Boolean(cur.flipH)
+                            && Boolean(p.flipV) === Boolean(cur.flipV)
+                            && Math.abs((Number(p.zoom) || 1) - (Number(cur.zoom) || 1)) < 0.01
+                            && Math.abs((Number(p.panX) || 0) - (Number(cur.panX) || 0)) < 0.5
+                            && Math.abs((Number(p.panY) || 0) - (Number(cur.panY) || 0)) < 0.5;
                         const readOnly = isEditLocked();
-                        framingHost.hidden = false;
-                        framingHost.innerHTML = [...bySource.entries()].map(([sourceName, list]) => {
+                        const rowsHtml = [];
+                        if (globalList.length) {
+                            const cur = selectedGlobalTarget ? (sourcesMap[selectedGlobalTarget] || {}) : {};
+                            rowsHtml.push(`<div class="op-obs-framing-row">
+                                <span class="op-obs-micro-label">Global Framing</span>
+                                <div class="op-obs-preset-strip">
+                                    <select class="op-select sm" data-op-framing-target aria-label="Target source for global framing presets" ${readOnly || !knownTargets.length ? 'disabled' : ''}>
+                                        ${knownTargets.length
+                                            ? knownTargets.map(name => `<option value="${esc(name)}"${name === selectedGlobalTarget ? ' selected' : ''}>${esc(name)}</option>`).join('')
+                                            : '<option value="">No OBS sources yet</option>'}
+                                    </select>
+                                    ${globalList.map(p => {
+                                        const active = Boolean(selectedGlobalTarget) && isPresetActiveFor(p, cur);
+                                        const orient = p.rotation ? ` · ${p.rotation}°` : '';
+                                        return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-framing-apply="${esc(p.id)}" data-op-framing-global="1" ${readOnly || !selectedGlobalTarget ? 'disabled' : ''} title="Apply ${esc(p.name)} framing${orient} to ${esc(selectedGlobalTarget || 'selected source')}">${active ? ICONS.check : ''}<span>${esc(p.name)}</span></button>`;
+                                    }).join('')}
+                                    ${selectedGlobalTarget ? `<button type="button" class="op-btn sm" data-op-framing-autocrop="${esc(selectedGlobalTarget)}" ${readOnly ? 'disabled' : ''} title="Auto-detect and trim black bars on ${esc(selectedGlobalTarget)}">Auto-Crop</button>` : ''}
+                                </div>
+                            </div>`);
+                        }
+                        for (const [sourceName, list] of bySource.entries()) {
                             const cur = sourcesMap[sourceName] || {};
-                            return `<div class="op-obs-framing-row">
+                            rowsHtml.push(`<div class="op-obs-framing-row">
                                 <span class="op-obs-micro-label">${esc(sourceName)}</span>
                                 <div class="op-obs-preset-strip">
                                     ${list.map(p => {
-                                        const active = p.ratio === (cur.ratio || 'native')
-                                            && (p.cropLeft || 0) === (cur.cropLeft || 0)
-                                            && (p.cropRight || 0) === (cur.cropRight || 0)
-                                            && (p.cropTop || 0) === (cur.cropTop || 0)
-                                            && (p.cropBottom || 0) === (cur.cropBottom || 0)
-                                            && (p.rotation || 0) === (cur.rotation || 0)
-                                            && Boolean(p.flipH) === Boolean(cur.flipH)
-                                            && Boolean(p.flipV) === Boolean(cur.flipV);
+                                        const active = isPresetActiveFor(p, cur);
                                         const orient = p.rotation ? ` · ${p.rotation}°` : '';
                                         return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-framing-apply="${esc(p.id)}" ${readOnly ? 'disabled' : ''} title="Apply ${esc(p.name)} framing${orient} to ${esc(sourceName)}">${active ? ICONS.check : ''}<span>${esc(p.name)}</span></button>`;
                                     }).join('')}
                                     <button type="button" class="op-btn sm" data-op-framing-autocrop="${esc(sourceName)}" ${readOnly ? 'disabled' : ''} title="Auto-detect and trim black bars on ${esc(sourceName)}">Auto-Crop</button>
                                 </div>
-                            </div>`;
-                        }).join('');
+                            </div>`);
+                        }
+                        framingHost.hidden = false;
+                        framingHost.innerHTML = rowsHtml.join('');
                     }
                 }
             } catch {}
@@ -1315,17 +1360,27 @@ registerOperatorModule({
             const fpBtn = e.target.closest('[data-op-framing-apply]');
             if (fpBtn && !isEditLocked()) {
                 const id = fpBtn.dataset.opFramingApply;
+                const isGlobal = fpBtn.dataset.opFramingGlobal === '1';
+                const targetSource = isGlobal
+                    ? (container.querySelector('[data-op-framing-target]')?.value || '').trim()
+                    : '';
+                if (isGlobal && !targetSource) {
+                    toast('Select a target source before applying a global framing preset.', 'error');
+                    return;
+                }
                 fpBtn.disabled = true;
                 try {
+                    const payload = { id, ...(targetSource ? { sourceName: targetSource } : {}) };
                     let res;
                     try {
-                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id });
+                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', payload);
                     } catch (error) {
                         if (!/native OBS crop/i.test(error.message)) throw error;
                         if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
-                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id, replaceCrop: true });
+                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', { ...payload, replaceCrop: true });
                     }
-                    toast(`Applied framing "${res?.preset?.name || id}"`, 'ok');
+                    const appliedTo = res?.targetSource || targetSource;
+                    toast(`Applied framing "${res?.preset?.name || id}"${appliedTo ? ` to ${appliedTo}` : ''}`, 'ok');
                     void refreshHeaderMeta();
                 } catch (err) {
                     toast(err.message || 'Failed to apply framing preset', 'error');
@@ -1368,7 +1423,14 @@ registerOperatorModule({
             renderSubtabContent();
         };
 
+        const onChange = e => {
+            if (e.target.closest('[data-op-framing-target]')) {
+                void refreshHeaderMeta();
+            }
+        };
+
         container.addEventListener('click', onClick);
+        container.addEventListener('change', onChange);
         renderSubtabContent();
         void refreshHeaderMeta();
 
@@ -1387,6 +1449,7 @@ registerOperatorModule({
             metaAbort = null;
             unmountControllers();
             container.removeEventListener('click', onClick);
+            container.removeEventListener('change', onChange);
         };
     },
     onSocket(type, data, ctx) {

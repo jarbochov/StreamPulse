@@ -22,7 +22,7 @@ module.exports = function createDimensionProbe({ responsePath, publish }) {
                                 throw new Error(reply.error || 'OBS could not determine the unfiltered source dimensions.');
                             }
                         } catch (error) {
-                            if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+                            if (error.code !== 'ENOENT' && error.code !== 'EPERM' && error.code !== 'EBUSY' && !(error instanceof SyntaxError)) throw error;
                         }
                         await new Promise(resolve => setTimeout(resolve, 50));
                     }

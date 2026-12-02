@@ -26,7 +26,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-state-about { color: var(--text-muted); font-size: 11px; }
 .ol-state-about summary { cursor: pointer; }
 .ol-state-about p { margin-top: 6px; }
-.ol-state-shortcut { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 7px; color: var(--text-main); text-align: left; cursor: pointer; font-size: 11px; }
+.ol-state-shortcut { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 7px; color: var(--text); text-align: left; cursor: pointer; font-size: 11px; }
 .ol-state-shortcut > span:first-child { font-weight: 650; }
 .ol-state-shortcut > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--text-muted); }
 .ol-state-shortcut:hover { border-color: var(--accent); }
@@ -40,7 +40,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-state-list { display: flex; flex-direction: column; gap: 5px; max-height: calc(100dvh - 350px); overflow: auto; padding: 2px; }
 .ol-state-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 5px; padding: 7px 5px; border: 1px solid var(--border); border-radius: 7px; min-width: 0; }
 .ol-state-row.is-selected { border-color: var(--accent); background: var(--bg-inset); }
-.ol-state-select { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; padding: 5px 0; border: 0; background: none; color: var(--text-main); text-align: left; cursor: pointer; font: inherit; }
+.ol-state-select { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; padding: 5px 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .ol-state-select .ol-state-info { flex: 1; }
 .ol-state-select:focus-visible, .ol-state-route:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 .ol-state-active-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #22c55e; }
@@ -62,9 +62,9 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-state-menu[open] { flex: 1; }
 .ol-state-menu[open] summary { justify-content: flex-end; }
 .ol-state-menu > div { display: flex; flex-direction: column; gap: 3px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 5px; }
-.ol-state-menu button { text-align: left; padding: 6px; background: none; border: none; border-radius: 4px; color: var(--text-main); cursor: pointer; font: inherit; font-size: 11px; }
+.ol-state-menu button { text-align: left; padding: 6px; background: none; border: none; border-radius: 4px; color: var(--text); cursor: pointer; font: inherit; font-size: 11px; }
 .ol-state-menu button:hover { background: var(--bg-card); }
-.ol-state-editor { min-width: 0; color: var(--text-main); }
+.ol-state-editor { min-width: 0; color: var(--text); }
 .ol-state-editor [hidden], .ol-source-inspector[hidden] { display: none !important; }
 .ol-source-inspector { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ol-inspector-sticky.is-state-editor { max-height: max(360px, calc(100dvh - 280px)); overflow: auto; }
@@ -262,7 +262,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-toolbar-icon:last-child { border-right: 0; }
-.ol-toolbar-icon:hover:not(:disabled) { color: var(--text-main); background: var(--bg-card); }
+.ol-toolbar-icon:hover:not(:disabled) { color: var(--text); background: var(--bg-card); }
 .ol-toolbar-icon:disabled { opacity: 0.35; cursor: default; }
 
 .ol-canvas-modes,
@@ -322,7 +322,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-sync-copy { display: flex; flex-direction: column; line-height: 1.15; }
-.ol-sync-copy strong { font-size: 11px; color: var(--text-main); }
+.ol-sync-copy strong { font-size: 11px; color: var(--text); }
 .ol-sync-copy small { font-size: 9px; color: var(--text-muted); white-space: nowrap; }
 .ol-sync-control:has(input:checked) .ol-sync-copy strong { color: #4ade80; }
 .ol-confirm-control { color: var(--text-muted); }
@@ -643,7 +643,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border: 1px solid var(--accent);
     border-radius: 4px;
     background: var(--bg-card);
-    color: var(--text-main);
+    color: var(--text);
     font: 600 11px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
     text-align: center;
     white-space: nowrap;
@@ -794,7 +794,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-icon-btn:hover {
-    color: var(--text-main);
+    color: var(--text);
     background: rgba(255, 255, 255, 0.08);
 }
 
@@ -925,7 +925,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border-radius: 7px;
     border: 1px solid transparent;
     background: var(--bg-inset);
-    color: var(--text-main);
+    color: var(--text);
     font-size: 11px;
     text-align: left;
     cursor: pointer;
@@ -1024,7 +1024,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
         border: 1px solid var(--border);
         border-radius: 7px;
         background: var(--bg-inset);
-        color: var(--text-main);
+        color: var(--text);
         font-size: 11px;
         font-weight: 700;
         cursor: pointer;
@@ -1100,7 +1100,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-layout-card-title {
     font-size: 0.92rem;
     font-weight: 700;
-    color: var(--text-main);
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1266,7 +1266,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     margin: 0;
     padding-left: 1.15rem;
     font-size: 0.82rem;
-    color: var(--text-main);
+    color: var(--text);
     max-height: 180px;
     overflow-y: auto;
     display: flex;
@@ -1411,7 +1411,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 
 .ol-selected-context > strong {
     overflow: hidden;
-    color: var(--text-main);
+    color: var(--text);
     font-size: 15px;
     line-height: 1.25;
     text-overflow: ellipsis;
@@ -1464,7 +1464,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-inspector-advanced summary::-webkit-details-marker { display: none; }
-.ol-inspector-advanced[open] summary { margin-bottom: 8px; color: var(--text-main); }
+.ol-inspector-advanced[open] summary { margin-bottom: 8px; color: var(--text); }
 .ol-inspector-advanced > *:not(summary) { margin-top: 7px; }
 
 .ol-stage-footer { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -1485,7 +1485,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-context-status.is-error .ol-status-dot { background: #f87171; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12); }
 .ol-shortcuts { position: relative; flex: none; color: var(--text-muted); font-size: 10px; }
 .ol-shortcuts summary { cursor: pointer; color: var(--text-muted); }
-.ol-shortcuts[open] { color: var(--text-main); }
+.ol-shortcuts[open] { color: var(--text); }
 .ol-shortcuts > div {
     position: absolute;
     right: 0;
@@ -1558,7 +1558,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 
 .ol-curve-chip:hover {
     border-color: var(--accent);
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-curve-chip.active {
@@ -1593,7 +1593,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border-radius: 7px;
     border: 1px solid transparent;
     background: var(--bg-inset);
-    color: var(--text-main);
+    color: var(--text);
     font-size: 11px;
     cursor: pointer;
     text-align: left;
@@ -1749,7 +1749,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 1px 5px;
-    color: var(--text-main);
+    color: var(--text);
     white-space: nowrap;
 }
 
@@ -1890,7 +1890,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 
 .ol-aspect-lock-btn:hover {
     border-color: var(--accent);
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-aspect-lock-btn.is-locked {
@@ -1941,7 +1941,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-fp-apply {
     border: 0;
     background: transparent;
-    color: var(--text-main);
+    color: var(--text);
     font: inherit;
     font-size: 11.5px;
     font-weight: 600;
@@ -2003,7 +2003,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-slots-help-details[open] summary {
-    color: var(--text-main);
+    color: var(--text);
     margin-bottom: 8px;
 }
 
@@ -2015,7 +2015,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-slots-help-grid strong {
-    color: var(--text-main);
+    color: var(--text);
 }
 
 @media (max-width: 780px) {
@@ -2075,13 +2075,13 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 
 .ol-slot-empty-btn:hover:not(:disabled) {
     border-color: var(--accent);
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-slot-empty-btn.is-hidden-tile.is-active {
     border-color: rgba(148, 163, 184, 0.65);
     background: color-mix(in srgb, #94a3b8 14%, var(--bg-card));
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-slot-empty-btn.is-standby-tile.is-active {
@@ -2399,7 +2399,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--bg-card);
-    color: var(--text-main);
+    color: var(--text);
     text-align: left;
     cursor: pointer;
     transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
@@ -2454,13 +2454,13 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-slot-tile.is-hidden-tile.is-active .ol-slot-tile-icon {
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-slot-tile-name {
     font-size: 12px;
     font-weight: 650;
-    color: var(--text-main);
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2529,7 +2529,7 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     font-weight: 600;
     border: 1px solid var(--border);
     background: var(--bg-inset);
-    color: var(--text-main);
+    color: var(--text);
 }
 
 .ol-placement-chip.is-bordered {
@@ -2602,7 +2602,7 @@ button.ol-placement-chip:hover {
 }
 
 .ol-preset-route-src {
-    color: var(--text-main);
+    color: var(--text);
     font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2803,7 +2803,7 @@ button.ol-placement-chip:hover {
 .ol-layout-more-menu button {
     border: 0;
     background: transparent;
-    color: var(--text-main);
+    color: var(--text);
     font: inherit;
     font-size: 11.5px;
     font-weight: 600;
@@ -2824,6 +2824,32 @@ button.ol-placement-chip:hover {
 .ol-layout-more-menu button.is-danger:hover {
     background: rgba(239, 68, 68, 0.14);
 }
+
+.ol-layout-item:not(:first-child):last-child .ol-layout-more-menu {
+    top: auto;
+    bottom: calc(100% + 4px);
+}
+
+.ol-side-layouts {
+    padding-bottom: 56px;
+}
+
+.ol-pending-title { color: #38bdf8; }
+.ol-motion-title { color: #fbbf24; }
+
+:root[data-theme="light"] .ol-pending-title { color: #0369a1; }
+:root[data-theme="light"] .ol-motion-title,
+:root[data-theme="light"] #ol-state-motion-bar strong { color: #b45309; }
+:root[data-theme="light"] .ol-pill.beta { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.3); background: rgba(59, 130, 246, 0.12); }
+:root[data-theme="light"] .ol-pill.advanced { color: #6d28d9; border-color: rgba(109, 40, 217, 0.3); background: rgba(139, 92, 246, 0.12); }
+:root[data-theme="light"] .ol-pill.live { color: #15803d; border-color: rgba(21, 128, 61, 0.35); background: rgba(34, 197, 94, 0.12); }
+:root[data-theme="light"] .ol-pill.warn { color: #b45309; border-color: rgba(180, 83, 9, 0.35); background: rgba(245, 158, 11, 0.14); }
+:root[data-theme="light"] .ol-sync-pill.is-ok { color: #15803d; }
+:root[data-theme="light"] .ol-sync-pill.is-warn { color: #b45309; }
+:root[data-theme="light"] .ol-sync-pill.is-err { color: #b91c1c; }
+:root[data-theme="light"] .ol-state-pill.move,
+:root[data-theme="light"] .ol-slot-safety.is-warning { color: #b45309; }
+:root[data-theme="light"] .ol-layout-more-menu button.is-danger { color: #dc2626; }
 
 /* Source State Aspect & Border group */
 .ol-state-ab-group {

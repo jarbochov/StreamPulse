@@ -456,8 +456,9 @@ function computeNativeObsCropPatch(sourceWidth, sourceHeight, rawCfg = {}, borde
     const innerW = Math.max(2, sw - pad * 2);
     const innerH = Math.max(2, sh - pad * 2);
     const cfg = normalizeAspectConfig(rawCfg);
+    const hasEdgeCrop = (cfg.cropLeft || 0) > 0 || (cfg.cropRight || 0) > 0 || (cfg.cropTop || 0) > 0 || (cfg.cropBottom || 0) > 0;
 
-    if (cfg.ratio === 'native' && Math.abs(cfg.zoom - 1) < 0.001 && Math.abs(cfg.panX) < 0.01 && Math.abs(cfg.panY) < 0.01) {
+    if (!hasEdgeCrop && cfg.ratio === 'native' && Math.abs(cfg.zoom - 1) < 0.001 && Math.abs(cfg.panX) < 0.01 && Math.abs(cfg.panY) < 0.01) {
         return {
             cropLeft: 0,
             cropRight: 0,
@@ -468,7 +469,8 @@ function computeNativeObsCropPatch(sourceWidth, sourceHeight, rawCfg = {}, borde
         };
     }
 
-    const crop = computeAspectCrop(innerW, innerH, cfg);
+    // Native OBS crop cannot rotate on GPU, so compute unrotated UV bounds
+    const crop = computeAspectCrop(innerW, innerH, { ...cfg, rotation: 0 });
     const cropLeft = Math.max(0, Math.round(pad + crop.uvLeft * innerW));
     const cropRight = Math.max(0, Math.round(pad + (1 - crop.uvRight) * innerW));
     const cropTop = Math.max(0, Math.round(pad + crop.uvTop * innerH));

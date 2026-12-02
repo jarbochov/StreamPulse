@@ -1578,13 +1578,17 @@
                         { name: 'ratio', desc: 'Target aspect ratio', values: 'native | 16:9 | 4:3 | 1:1 | 4:5 | 9:16 | 21:9 | custom', default: 'current' },
                         { name: 'customW / customH', desc: 'Custom ratio width and height (each 1–8192; width / height at least 0.1), e.g. 320 / 240 or 3840 / 2160', values: 'number', default: 'saved or 16 / 9' },
                         { name: 'action', desc: 'Set ratio or cycle through native → 16:9 → 4:3 → 1:1 → 9:16', values: 'set | cycle', default: 'set' },
-                        { name: 'resizeMode', desc: 'How the source scales during morph', values: 'lock-width | lock-height | fit-slot', default: 'saved' },
-                        { name: 'anchor', desc: '9-point pin anchor during resize', values: 'tl | tc | tr | ml | mc | mr | bl | bc | br', default: 'saved' },
-                        { name: 'panX', desc: 'Horizontal crop pan (-1..1)', values: 'number', default: '0' },
-                        { name: 'panY', desc: 'Vertical crop pan (-1..1)', values: 'number', default: '0' },
-                        { name: 'zoom', desc: 'Crop zoom factor', values: 'number', default: '1' },
+                        { name: 'resizeMode', desc: 'How the source scales during morph', values: 'trim-edges | lock-width | lock-height | fit-slot | keep-area', default: 'saved (trim-edges)' },
+                        { name: 'anchor', desc: '9-point pin anchor during resize', values: 'tl | tc | tr | ml | c | mr | bl | bc | br', default: 'saved (c)' },
+                        { name: 'cropLeft / cropRight / cropTop / cropBottom', desc: 'GPU inward pixel crop per edge (upstream of StreamPulse Border)', values: '0–8192', default: 'saved (0)' },
+                        { name: 'rotation', desc: 'GPU TATE / orientation rotation in degrees (upstream of StreamPulse Border)', values: '0 | 90 | 180 | 270', default: 'saved (0)' },
+                        { name: 'flipH / flipV', desc: 'GPU horizontal / vertical mirror (boolean or 0/1)', values: '0 | 1', default: 'saved (0)' },
+                        { name: 'panX', desc: 'Horizontal crop pan percentage (-100..100)', values: 'number', default: '0' },
+                        { name: 'panY', desc: 'Vertical crop pan percentage (-100..100)', values: 'number', default: '0' },
+                        { name: 'zoom', desc: 'Crop zoom factor (1..5)', values: 'number', default: '1' },
                         { name: 'durationMs', desc: 'Animation duration in milliseconds (0–3000)', values: 'number', default: 'saved' },
                         { name: 'scene', desc: 'Optional scene name filter', values: 'string', default: 'all scenes' },
+                        { name: 'saveOnly', desc: 'Persist source preferences (e.g. resizeMode/anchor) without mutating OBS (boolean true or query 1)', values: '0 | 1', default: '0' },
                         { name: 'replaceCrop', desc: 'Explicitly permit replacing existing native OBS crop (JSON boolean true or query 1)', values: '1', default: 'not permitted' }
                     ],
                     body: '{ "sourceName": "Retro", "sceneName": "Main", "ratio": "custom", "customW": 320, "customH": 240, "resizeMode": "lock-width", "anchor": "tr", "durationMs": 400 }',
@@ -1790,7 +1794,7 @@
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/framing-presets/:id',
-                    desc: 'Delete a saved per-source Framing Preset',
+                    desc: 'Delete a saved global or per-source Framing Preset',
                     details: 'Removes the saved preset without changing OBS. Returns {ok:true,state}.'
                 },
                 {
@@ -1799,15 +1803,16 @@
                     companion: true,
                     params: [
                         { name:'source', desc:'OBS source name (alias: sourceName)', values:'string', default:'required' },
-                        { name:'resetFirst', desc:'Clear existing GPU crop before scanning (use when switching to a wider console)', values:'0 | 1', default:'0' },
-                        { name:'threshold', desc:'Dark-pixel luma threshold (ignores analog noise)', values:'1–80', default:'16' },
+                        { name:'resetFirst', desc:'Clear existing GPU crop/ratio/zoom before scanning (use when switching to a wider console)', values:'0 | 1', default:'0' },
+                        { name:'threshold', desc:'Dark-pixel luma threshold (ignores analog noise)', values:'1–120', default:'16' },
                         { name:'margin', desc:'Extra inward trim pixels per edge', values:'0–100', default:'0' },
+                        { name:'evenPixels', desc:'Round detected edge crops to even pixel counts', values:'0 | 1', default:'1' },
                         { name:'mode', desc:'Target crop mode', values:'auto | gpu | placement | slot', default:'auto' },
                         { name:'dryRun', desc:'Return detected pixel bounds without modifying OBS', values:'0 | 1', default:'0' },
                         { name:'savePreset', desc:'Immediately save detected crop as a named preset for this source', values:'string', default:'optional' }
                     ],
                     body: '{ "sourceName":"RetroTINK 4K", "resetFirst":false, "threshold":16, "savePreset":"Sega Saturn" }',
-                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding, and applies the exact asymmetric crop. Automatically unwraps Frame: wrapper scenes and Slot: scenes to scan & crop their active input (returning resolvedSourceName and slotId), skips StreamPulse Border outer padding/inner strokes/corner icons cleanly, and auto-attaches StreamPulse Aspect upstream of StreamPulse Border when streampulse-aspect.lua is loaded (falling back to slot input framing or OBS placement crop otherwise). Companion action: obs_layout_auto_crop.'
+                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding (unmapping TATE rotation/flip if active), and applies the exact asymmetric crop across placements while respecting Space Mode and Anchor Pin. Automatically handles Frame: wrapper scenes and Slot: scenes (scanning the unbordered upstream Slot: scene when GPU Aspect is active, or unwrapping to slot input framing when Aspect Lua is not loaded), skips StreamPulse Border outer padding/inner strokes/corner icons cleanly, and auto-attaches StreamPulse Aspect upstream of StreamPulse Border when streampulse-aspect.lua is loaded. Companion action: obs_layout_auto_crop.'
                 },
                 {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',

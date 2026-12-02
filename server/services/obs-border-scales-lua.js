@@ -68,7 +68,9 @@ local function bind_scale_scene(source, seen)
     if scale_bindings[name] ~= nil then return end
     local handler = obs.obs_source_get_signal_handler(source)
     if handler == nil then return end
-    scale_bindings[name] = {weak = obs.obs_source_get_weak_source(source)}
+    local weak = obs.obs_source_get_weak_source(source)
+    if weak == nil then return end
+    scale_bindings[name] = {weak = weak}
     for _, signal in ipairs(scale_signals) do
         obs.signal_handler_connect(handler, signal, signal == "rename" and on_scale_scene_rename or queue_scene_scale_refresh)
     end
@@ -95,7 +97,7 @@ local function collect_live_scene_scales(scene_obj, scene_name, parent_scale, ou
                         obs.obs_sceneitem_get_bounds(item, bv)
                         obs.obs_sceneitem_get_crop(item, crop)
                         local sw, sh = obs.obs_source_get_width(src), obs.obs_source_get_height(src)
-                        if sw > 0 and sh > 0 then
+                        if sw > 0 and sh > 0 and bv.x > 0 and bv.y > 0 then
                             local x = bv.x / math.max(1, sw - crop.left - crop.right)
                             local y = bv.y / math.max(1, sh - crop.top - crop.bottom)
                             scale = math.min(x, y)

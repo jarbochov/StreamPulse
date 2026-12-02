@@ -259,13 +259,14 @@ function computeBorderAutoCropInset(profile, baseWidth = 1920, baseHeight = 1080
     const rawInset = Math.max(strokeInward, glowInward, iconInward);
     const innerInset = Math.ceil(rawInset * sizeScale) + 2;
 
-    const r = profile.radii || {};
+    const r = profile.radii;
+    const radiiList = Array.isArray(r)
+        ? r.map(v => Number(v) || 0)
+        : (r && typeof r === 'object' ? [Number(r.tl) || 0, Number(r.tr) || 0, Number(r.bl) || 0, Number(r.br) || 0] : []);
     const maxRadius = Math.max(
         Number(profile.cornerRadius) || 0,
-        Number(r.tl) || 0,
-        Number(r.tr) || 0,
-        Number(r.bl) || 0,
-        Number(r.br) || 0
+        Number(profile.radius) || 0,
+        ...radiiList
     );
     const cornerRadius = Math.ceil(Math.max(0, maxRadius) * sizeScale);
 

@@ -158,7 +158,7 @@ local function answer_dimension_probe(raw)
                 if source ~= nil then
                     filter = obs.obs_source_get_filter_by_name(source, obs.obs_data_get_string(probe, "filterName"))
                 end
-                local target = filter ~= nil and obs.obs_filter_get_target(filter) or nil
+                local target = filter ~= nil and (obs.obs_filter_get_target(filter) or obs.obs_filter_get_parent(filter)) or nil
                 local width = target ~= nil and obs.obs_source_get_base_width(target) or 0
                 local height = target ~= nil and obs.obs_source_get_base_height(target) or 0
                 obs.obs_data_set_int(response, "width", width)
@@ -176,13 +176,11 @@ local function answer_dimension_probe(raw)
     obs.obs_data_release(data)
 end
 
-local function reload_manifest(force, apply_fades)
-    local raw = read_file_text(MANIFEST_PATH)
-    if not raw or raw == "" then return end
-    answer_dimension_probe(raw)
-    if apply_fades then fade_manifest(raw) end
+local function reload_aspect_rules(raw_in, force)
+    local raw = raw_in or read_file_text(MANIFEST_PATH)
+    if not raw or raw == "" then return nil end
     local rev = extract_number(raw, "revision", 0)
-    if not force and rev == manifest_rev and rev > 0 then return end
+    if not force and rev == manifest_rev and rev > 0 then return raw end
     manifest_rev = rev
     local next_rules = {}
     local sources_block = string.match(raw, '"sources"%s*:%s*(%b{})')
@@ -205,6 +203,15 @@ local function reload_manifest(force, apply_fades)
         end
     end
     source_rules = next_rules
+    return raw
+end
+
+local function reload_manifest(force, apply_fades)
+    local raw = read_file_text(MANIFEST_PATH)
+    if not raw or raw == "" then return end
+    answer_dimension_probe(raw)
+    if apply_fades then fade_manifest(raw) end
+    reload_aspect_rules(raw, force)
 
     local tr_rev = extract_number(raw, "transitionRevision", 0)
     if tr_rev > 0 and (force or tr_rev ~= transition_rev) then
@@ -295,6 +302,7 @@ end
 
 filter_def.update = function(data, settings)
     -- Only reload aspect rules on filter update; scene-item transitions apply safely on timer thread
+    pcall(reload_aspect_rules, nil, false)
 end
 
 filter_def.create = function(settings, source)
@@ -1177,15 +1185,18 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const sourceName = String(input?.sourceName || input?.source || '').trim();
             const name = String(input?.name || '').trim();
             const existingById = lookupId ? state.framingPresets.find(p => p.id === lookupId) : null;
-            const existingByName = !existingById && sourceName && name
-                ? state.framingPresets.find(p => p.sourceName === sourceName && p.name.toLowerCase() === name.toLowerCase())
+            const existingByName = !existingById && name
+                ? state.framingPresets.find(p => (p.sourceName || '') === sourceName && p.name.toLowerCase() === name.toLowerCase())
                 : null;
             const base = existingById || existingByName;
             const currentAspect = sourceName ? (state.sources?.[sourceName] || {}) : {};
+            const hasExplicitSource = Object.prototype.hasOwnProperty.call(input || {}, 'sourceName')
+                || Object.prototype.hasOwnProperty.call(input || {}, 'source');
             const next = normalizeFramingPreset({
                 ...currentAspect,
                 ...base,
                 ...input,
+                ...(hasExplicitSource ? { sourceName } : {}),
                 ...(base?.id ? { id: base.id } : {}),
                 ...(idOverride ? { id: idOverride } : {})
             });
