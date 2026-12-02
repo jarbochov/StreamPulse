@@ -47,6 +47,9 @@ let items = [];
 let selectedItemId = null;
 let selectedRatio = 'native';
 let selectedAnchor = 'c';
+let selectedAspectRotation = 0;
+let selectedAspectFlipH = false;
+let selectedAspectFlipV = false;
 let backdropDataUrl = '';
 let snapshotSequence = 0;
 let dragState = null;
@@ -710,21 +713,49 @@ function updateGpuCropReadout(item) {
     const cr = Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0));
     const ct = Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0));
     const cb = Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0));
-    if (!cl && !cr && !ct && !cb) {
+    const rot = selectedAspectRotation || 0;
+    if (!cl && !cr && !ct && !cb && !rot && !selectedAspectFlipH && !selectedAspectFlipV) {
         badge.hidden = true;
         return;
     }
     const natW = Math.max(2, Number(item.nativeWidth) || Math.max(2, (Number(item.transform?.sourceWidth) || 1920) - (Number(item.borderPad) || 0) * 2));
     const natH = Math.max(2, Number(item.nativeHeight) || Math.max(2, (Number(item.transform?.sourceHeight) || 1080) - (Number(item.borderPad) || 0) * 2));
-    const effW = Math.max(2, natW - cl - cr);
-    const effH = Math.max(2, natH - ct - cb);
+    const rawEffW = Math.max(2, natW - cl - cr);
+    const rawEffH = Math.max(2, natH - ct - cb);
+    const quarter = rot === 90 || rot === 270;
+    const effW = quarter ? rawEffH : rawEffW;
+    const effH = quarter ? rawEffW : rawEffH;
     const gcd = (a, b) => (b ? gcd(b, a % b) : a);
     const g = gcd(effW, effH);
     const rw = effW / g;
     const rh = effH / g;
     const ratioLabel = (rw <= 32 && rh <= 32) ? `${rw}:${rh}` : `${(effW / effH).toFixed(2)}:1`;
-    badge.textContent = `${effW}×${effH} · ${ratioLabel}`;
+    const tags = [`${effW}×${effH}`, ratioLabel];
+    if (rot) tags.push(`${rot}°`);
+    if (selectedAspectFlipH) tags.push('H');
+    if (selectedAspectFlipV) tags.push('V');
+    badge.textContent = tags.join(' · ');
     badge.hidden = false;
+}
+
+function syncOrientationButtons() {
+    $('ol-aspect-orient-row')?.querySelectorAll('[data-aspect-rot]').forEach(btn => {
+        const active = Number(btn.dataset.aspectRot) === selectedAspectRotation;
+        btn.classList.toggle('btn-primary', active);
+        btn.classList.toggle('btn-secondary', !active);
+    });
+    const fh = $('ol-aspect-flip-h');
+    if (fh) {
+        fh.classList.toggle('btn-primary', selectedAspectFlipH);
+        fh.classList.toggle('btn-secondary', !selectedAspectFlipH);
+        fh.setAttribute('aria-pressed', String(selectedAspectFlipH));
+    }
+    const fv = $('ol-aspect-flip-v');
+    if (fv) {
+        fv.classList.toggle('btn-primary', selectedAspectFlipV);
+        fv.classList.toggle('btn-secondary', !selectedAspectFlipV);
+        fv.setAttribute('aria-pressed', String(selectedAspectFlipV));
+    }
 }
 
 function renderInspector() {
@@ -774,6 +805,10 @@ function renderInspector() {
     };
     selectedRatio = cfg.ratio || 'native';
     selectedAnchor = cfg.anchor || 'c';
+    selectedAspectRotation = Number(cfg.rotation) || 0;
+    selectedAspectFlipH = Boolean(cfg.flipH);
+    selectedAspectFlipV = Boolean(cfg.flipV);
+    syncOrientationButtons();
 
     $('ol-ratio-chips').querySelectorAll('[data-ratio]').forEach(btn => {
         btn.classList.toggle('btn-primary', btn.dataset.ratio === selectedRatio);
@@ -802,26 +837,30 @@ function renderInspector() {
     const fpList = $('ol-fp-list');
     const fpCount = $('ol-fp-count');
     if (fpList) {
-        const sourcePresets = (studioState?.framingPresets || []).filter(p => p.sourceName === item.sourceName);
-        if (fpCount) fpCount.textContent = String(sourcePresets.length);
+        const allPresets = studioState?.framingPresets || [];
+        if (fpCount) fpCount.textContent = String(allPresets.length);
         const xSvg = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>';
-        fpList.innerHTML = sourcePresets.length
-            ? sourcePresets.map(p => {
+        fpList.innerHTML = allPresets.length
+            ? allPresets.map(p => {
                 const isActive = p.ratio === cfg.ratio
                     && (p.cropLeft || 0) === (cfg.cropLeft || 0)
                     && (p.cropRight || 0) === (cfg.cropRight || 0)
                     && (p.cropTop || 0) === (cfg.cropTop || 0)
                     && (p.cropBottom || 0) === (cfg.cropBottom || 0)
+                    && (p.rotation || 0) === (cfg.rotation || 0)
+                    && Boolean(p.flipH) === Boolean(cfg.flipH)
+                    && Boolean(p.flipV) === Boolean(cfg.flipV)
                     && Math.abs((p.zoom || 1) - (cfg.zoom || 1)) < 0.01
                     && Math.abs((p.panX || 0) - (cfg.panX || 0)) < 0.5
                     && Math.abs((p.panY || 0) - (cfg.panY || 0)) < 0.5;
-                const title = `${p.name} — ${p.ratio} · Crop L:${p.cropLeft || 0} R:${p.cropRight || 0} T:${p.cropTop || 0} B:${p.cropBottom || 0}`;
+                const orientTag = [p.rotation ? `${p.rotation}°` : '', p.flipH ? 'Flip H' : '', p.flipV ? 'Flip V' : ''].filter(Boolean).join(' ');
+                const title = `${p.name} — ${p.ratio} · Crop L:${p.cropLeft || 0} R:${p.cropRight || 0} T:${p.cropTop || 0} B:${p.cropBottom || 0}${orientTag ? ` · ${orientTag}` : ''} (applies to ${item.sourceName})`;
                 return `<span class="ol-fp-chip${isActive ? ' is-active' : ''}">
                     <button type="button" class="ol-fp-apply" data-fp-apply="${esc(p.id)}" title="${esc(title)}">${esc(p.name)}</button>
                     <button type="button" class="ol-fp-del" data-fp-del="${esc(p.id)}" title="Delete preset ${esc(p.name)}" aria-label="Delete preset ${esc(p.name)}">${xSvg}</button>
                 </span>`;
             }).join('')
-            : '<div class="ol-state-help" style="margin:0;">Save console or camera calibrations (e.g. Sega Saturn, SNES) for this source.</div>';
+            : '<div class="ol-state-help" style="margin:0;">Global presets (crop, TATE rotation, flip) reusable on any source in any scene.</div>';
     }
     $('ol-btn-apply-crop').disabled = isCanvasLocked(item);
     $('ol-resize-mode').value = cfg.resizeMode || 'lock-width';
@@ -1175,6 +1214,9 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
                 cropRight: Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0)),
                 cropTop: Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0)),
                 cropBottom: Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0)),
+                rotation: selectedAspectRotation,
+                flipH: selectedAspectFlipH,
+                flipV: selectedAspectFlipV,
                 resizeMode: $('ol-resize-mode').value,
                 anchor: selectedAnchor,
                 panX: Number($('ol-pan-x').value) || 0,
@@ -2272,9 +2314,36 @@ function bindEvents() {
             if ($(`ol-gpu-crop-${side}`)) $(`ol-gpu-crop-${side}`).value = '0';
         }
         selectedRatio = 'native';
+        selectedAspectRotation = 0;
+        selectedAspectFlipH = false;
+        selectedAspectFlipV = false;
+        syncOrientationButtons();
         if ($('ol-resize-mode')) $('ol-resize-mode').value = 'trim-edges';
         updateGpuCropReadout(getSelectedItem());
         void applyAspectNow();
+    });
+    $('ol-aspect-orient-row')?.addEventListener('click', e => {
+        const rotBtn = e.target.closest('[data-aspect-rot]');
+        if (rotBtn) {
+            selectedAspectRotation = Number(rotBtn.dataset.aspectRot) || 0;
+            syncOrientationButtons();
+            updateGpuCropReadout(getSelectedItem());
+            void applyAspectNow();
+            return;
+        }
+        if (e.target.closest('#ol-aspect-flip-h')) {
+            selectedAspectFlipH = !selectedAspectFlipH;
+            syncOrientationButtons();
+            updateGpuCropReadout(getSelectedItem());
+            void applyAspectNow();
+            return;
+        }
+        if (e.target.closest('#ol-aspect-flip-v')) {
+            selectedAspectFlipV = !selectedAspectFlipV;
+            syncOrientationButtons();
+            updateGpuCropReadout(getSelectedItem());
+            void applyAspectNow();
+        }
     });
 
     async function runAutoCrop({ resetFirst = false } = {}) {
@@ -2339,6 +2408,9 @@ function bindEvents() {
                     cropRight: Math.max(0, Math.round(Number($('ol-gpu-crop-right')?.value) || 0)),
                     cropTop: Math.max(0, Math.round(Number($('ol-gpu-crop-top')?.value) || 0)),
                     cropBottom: Math.max(0, Math.round(Number($('ol-gpu-crop-bottom')?.value) || 0)),
+                    rotation: selectedAspectRotation,
+                    flipH: selectedAspectFlipH,
+                    flipV: selectedAspectFlipV,
                     panX: Number($('ol-pan-x')?.value) || 0,
                     panY: Number($('ol-pan-y')?.value) || 0,
                     zoom: Number($('ol-zoom')?.value) || 1,
@@ -2360,13 +2432,15 @@ function bindEvents() {
         const applyBtn = e.target.closest('[data-fp-apply]');
         if (applyBtn) {
             const id = applyBtn.dataset.fpApply;
+            const sel = getSelectedItem();
             try {
                 const res = await api('/api/obs-layout/framing-presets/apply', {
                     method: 'POST',
-                    body: JSON.stringify({ id })
+                    body: JSON.stringify({ id, ...(sel?.sourceName ? { sourceName: sel.sourceName } : {}) })
                 });
                 studioState = res.state;
-                showNotice(`Applied "${res.preset.name}" to ${res.preset.sourceName} (${res.mode === 'gpu-filter' ? 'GPU filter' : 'native crop'}).`);
+                const appliedTo = res.targetSource || sel?.sourceName || res.preset.sourceName;
+                showNotice(`Applied "${res.preset.name}" to ${appliedTo} (${res.mode === 'gpu-filter' ? 'GPU filter' : 'native crop'}).`);
                 await loadScene(currentScene, { preserveHistory: true, historyLabel: `Framing: ${res.preset.name}` });
             } catch (err) {
                 showNotice(`Could not apply framing preset: ${err.message}`);

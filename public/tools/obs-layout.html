@@ -414,15 +414,26 @@
                             <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-auto-crop" title="Scan a live OBS frame and trim asymmetric black bars (zero flash)">Auto-Crop Bars</button>
                             <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-auto-crop-reset" title="Clear existing crop first, then re-detect full frame (use when switching consoles)">Re-Detect Full</button>
                         </div>
+                        <div class="ol-micro-head" style="margin-top:4px;">
+                            <span>Orientation (TATE / Flip)</span>
+                        </div>
+                        <div class="ol-ratio-chips" id="ol-aspect-orient-row">
+                            <button type="button" class="btn btn-primary btn-sm" data-aspect-rot="0" title="Normal upright orientation">0°</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-aspect-rot="90" title="Rotate 90° clockwise (TATE CW) upstream of border">90° CW</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-aspect-rot="180" title="Rotate 180° (upside-down input)">180°</button>
+                            <button type="button" class="btn btn-secondary btn-sm" data-aspect-rot="270" title="Rotate 90° counter-clockwise (TATE CCW) upstream of border">270°</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-aspect-flip-h" aria-pressed="false" title="Mirror horizontally upstream of border">Flip H</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-aspect-flip-v" aria-pressed="false" title="Flip vertically upstream of border">Flip V</button>
+                        </div>
                     </div>
 
                     <div class="ol-card-section" id="ol-framing-presets-box">
                         <div class="ol-micro-head">
-                            <span>Source Framing Presets</span>
+                            <span>Framing Presets (Global)</span>
                             <span class="ol-pill" id="ol-fp-count">0</span>
                         </div>
                         <div style="display:flex;gap:5px;">
-                            <input type="text" id="ol-fp-name" class="input" placeholder="e.g. Sega Saturn, SNES…" maxlength="80" style="flex:1;min-width:0;">
+                            <input type="text" id="ol-fp-name" class="input" placeholder="e.g. Sega Saturn, Saturn TATE…" maxlength="80" style="flex:1;min-width:0;">
                             <button type="button" class="btn btn-secondary btn-sm" id="ol-fp-save">Save</button>
                         </div>
                         <div id="ol-fp-list" class="ol-fp-list"></div>

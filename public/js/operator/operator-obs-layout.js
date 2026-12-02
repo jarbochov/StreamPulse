@@ -1202,8 +1202,12 @@ registerOperatorModule({
                                             && (p.cropLeft || 0) === (cur.cropLeft || 0)
                                             && (p.cropRight || 0) === (cur.cropRight || 0)
                                             && (p.cropTop || 0) === (cur.cropTop || 0)
-                                            && (p.cropBottom || 0) === (cur.cropBottom || 0);
-                                        return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-framing-apply="${esc(p.id)}" ${readOnly ? 'disabled' : ''} title="Apply ${esc(p.name)} framing to ${esc(sourceName)}">${active ? ICONS.check : ''}<span>${esc(p.name)}</span></button>`;
+                                            && (p.cropBottom || 0) === (cur.cropBottom || 0)
+                                            && (p.rotation || 0) === (cur.rotation || 0)
+                                            && Boolean(p.flipH) === Boolean(cur.flipH)
+                                            && Boolean(p.flipV) === Boolean(cur.flipV);
+                                        const orient = p.rotation ? ` · ${p.rotation}°` : '';
+                                        return `<button type="button" class="op-btn sm op-obs-preset-btn${active ? ' active' : ''}" data-op-framing-apply="${esc(p.id)}" ${readOnly ? 'disabled' : ''} title="Apply ${esc(p.name)} framing${orient} to ${esc(sourceName)}">${active ? ICONS.check : ''}<span>${esc(p.name)}</span></button>`;
                                     }).join('')}
                                     <button type="button" class="op-btn sm" data-op-framing-autocrop="${esc(sourceName)}" ${readOnly ? 'disabled' : ''} title="Auto-detect and trim black bars on ${esc(sourceName)}">Auto-Crop</button>
                                 </div>

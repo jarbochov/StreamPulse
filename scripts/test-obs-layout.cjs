@@ -2368,6 +2368,49 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.equal(emptyRes.status, 400);
         const emptyJson = await emptyRes.json();
         assert.match(emptyJson.error, /currently empty/i);
+
+        // 3g. Global Framing Presets with TATE 90°/180°/270° GPU rotation & Flip H/V apply to any source
+        const { computeAspectCrop } = require('../shared/obs-layout.cjs');
+        const tateCrop = computeAspectCrop(1920, 1080, { ratio: 'native', cropLeft: 240, cropRight: 240, rotation: 270, flipH: true });
+        assert.equal(tateCrop.outW, 1080, '270° TATE swaps width and height to upright 3:4');
+        assert.equal(tateCrop.outH, 1440);
+        assert.equal(tateCrop.rotation, 270);
+        assert.equal(tateCrop.flipH, true);
+        const upsideDown = computeAspectCrop(1920, 1080, { ratio: 'native', rotation: 180, flipV: true });
+        assert.equal(upsideDown.outW, 1920);
+        assert.equal(upsideDown.outH, 1080);
+        assert.equal(upsideDown.rotation, 180);
+        assert.equal(upsideDown.flipV, true);
+
+        const luaSrc = fs.readFileSync(svc.getState().luaScriptPath, 'utf8');
+        assert.match(luaSrc, /uniform float rot_steps;/);
+        assert.match(luaSrc, /uniform float flip_h;/);
+        assert.match(luaSrc, /uniform float flip_v;/);
+
+        const savedGlobal = await fetch(`${base}/api/obs-layout/framing-presets`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Saturn TATE 270', ratio: 'native', cropLeft: 240, cropRight: 240, rotation: 270, flipH: true, resizeMode: 'trim-edges' })
+        }).then(r => r.json());
+        assert.equal(savedGlobal.ok, true);
+        assert.equal(savedGlobal.preset.sourceName, '', 'global framing preset does not require a bound sourceName');
+        assert.equal(savedGlobal.preset.rotation, 270);
+        assert.equal(savedGlobal.preset.flipH, true);
+
+        const missingTarget = await fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: savedGlobal.preset.id })
+        });
+        assert.equal(missingTarget.status, 400, 'global preset without target sourceName returns 400');
+
+        const appliedGlobal = await fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: savedGlobal.preset.id, sourceName: 'Bordered Cam' })
+        }).then(r => r.json());
+        assert.equal(appliedGlobal.ok, true);
+        assert.equal(appliedGlobal.targetSource, 'Bordered Cam');
+        const aspectManifest = JSON.parse(fs.readFileSync(svc.getState().manifestPath, 'utf8'));
+        assert.equal(aspectManifest.sources['Bordered Cam'].rotation, 270);
+        assert.equal(aspectManifest.sources['Bordered Cam'].flipH, 1);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

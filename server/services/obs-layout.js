@@ -69,6 +69,9 @@ uniform float4x4 ViewProj;
 uniform texture2d image;
 uniform float2 uv_min;
 uniform float2 uv_max;
+uniform float rot_steps;
+uniform float flip_h;
+uniform float flip_v;
 
 sampler_state textureSampler {
     Filter   = Linear;
@@ -89,7 +92,18 @@ VertData VSDefault(VertData v_in) {
 }
 
 float4 PSDefault(VertData v_in) : TARGET {
-    float2 sample_uv = lerp(uv_min, uv_max, v_in.uv);
+    float2 uv = v_in.uv;
+    if (flip_h > 0.5) uv.x = 1.0 - uv.x;
+    if (flip_v > 0.5) uv.y = 1.0 - uv.y;
+    float2 ruv = uv;
+    if (rot_steps > 0.5 && rot_steps < 1.5) {
+        ruv = float2(uv.y, 1.0 - uv.x);
+    } else if (rot_steps >= 1.5 && rot_steps < 2.5) {
+        ruv = float2(1.0 - uv.x, 1.0 - uv.y);
+    } else if (rot_steps >= 2.5) {
+        ruv = float2(1.0 - uv.y, uv.x);
+    }
+    float2 sample_uv = lerp(uv_min, uv_max, ruv);
     return image.Sample(textureSampler, clamp(sample_uv, 0.0, 1.0));
 }
 
@@ -137,6 +151,9 @@ local function reload_manifest(force, apply_fades)
                 cropRight = math.max(0, extract_number(body, "cropRight", 0)),
                 cropTop = math.max(0, extract_number(body, "cropTop", 0)),
                 cropBottom = math.max(0, extract_number(body, "cropBottom", 0)),
+                rotation = extract_number(body, "rotation", 0),
+                flipH = extract_number(body, "flipH", 0),
+                flipV = extract_number(body, "flipV", 0),
                 panX = extract_number(body, "panX", 0),
                 panY = extract_number(body, "panY", 0),
                 zoom = extract_number(body, "zoom", 1),
@@ -244,10 +261,16 @@ filter_def.create = function(settings, source)
         effect_failed = false,
         p_uv_min = nil,
         p_uv_max = nil,
+        p_rot_steps = nil,
+        p_flip_h = nil,
+        p_flip_v = nil,
         base_w = 1920,
         base_h = 1080,
         cur_w = 1920,
         cur_h = 1080,
+        cur_rot_steps = 0,
+        cur_flip_h = 0,
+        cur_flip_v = 0,
         cur_ratio = 0,
         cur_pan_x = 0,
         cur_pan_y = 0,
@@ -287,6 +310,9 @@ filter_def.destroy = function(data)
         data.effect = nil
         data.p_uv_min = nil
         data.p_uv_max = nil
+        data.p_rot_steps = nil
+        data.p_flip_h = nil
+        data.p_flip_v = nil
     end
 end
 
@@ -319,6 +345,9 @@ filter_def.video_tick = function(data, seconds)
     local want_cr = 0
     local want_ct = 0
     local want_cb = 0
+    local want_rot = 0
+    local want_fh = 0
+    local want_fv = 0
     local want_px = 0
     local want_py = 0
     local want_zoom = 1
@@ -328,16 +357,25 @@ filter_def.video_tick = function(data, seconds)
         want_cr = clamp(rule.cropRight or 0, 0, bw - want_cl - 2)
         want_ct = clamp(rule.cropTop or 0, 0, bh - 2)
         want_cb = clamp(rule.cropBottom or 0, 0, bh - want_ct - 2)
+        local raw_rot = math.floor(((rule.rotation or 0) + 45) / 90) % 4
+        if raw_rot < 0 then raw_rot = raw_rot + 4 end
+        want_rot = raw_rot
+        want_fh = (rule.flipH or 0) > 0.5 and 1 or 0
+        want_fv = (rule.flipV or 0) > 0.5 and 1 or 0
         want_px = rule.panX or 0
         want_py = rule.panY or 0
         want_zoom = clamp(rule.zoom or 1, 1, 3)
         want_dur = rule.durationSec or 0
     end
+    data.cur_rot_steps = want_rot
+    data.cur_flip_h = want_fh
+    data.cur_flip_v = want_fv
+    local quarter = (want_rot == 1 or want_rot == 3)
     local want_eff_w = math.max(2, bw - want_cl - want_cr)
     local want_eff_h = math.max(2, bh - want_ct - want_cb)
     local want_ratio = want_eff_w / want_eff_h
     if rule ~= nil and rule.targetRatio and rule.targetRatio > 0.05 then
-        want_ratio = rule.targetRatio
+        want_ratio = quarter and (1.0 / rule.targetRatio) or rule.targetRatio
     end
 
     if data.cur_ratio <= 0.05 then
@@ -417,15 +455,21 @@ filter_def.video_tick = function(data, seconds)
     local eff_ratio = eff_w / eff_h
 
     local r = math.max(0.1, data.cur_ratio)
+    local src_w = eff_w
+    local src_h = eff_h
     if r < eff_ratio - 0.0005 then
-        data.cur_h = eff_h
-        data.cur_w = math.max(2, eff_h * r)
+        src_h = eff_h
+        src_w = math.max(2, eff_h * r)
     elseif r > eff_ratio + 0.0005 then
-        data.cur_w = eff_w
-        data.cur_h = math.max(2, eff_w / r)
+        src_w = eff_w
+        src_h = math.max(2, eff_w / r)
+    end
+    if quarter then
+        data.cur_w = src_h
+        data.cur_h = src_w
     else
-        data.cur_w = eff_w
-        data.cur_h = eff_h
+        data.cur_w = src_w
+        data.cur_h = src_h
     end
 end
 
@@ -438,9 +482,13 @@ local function bind_aspect_uniforms(data, out_w, out_h)
     local cb = clamp(data.cur_cb or 0, 0, bh - ct - 2)
     local eff_w = math.max(2, bw - cl - cr)
     local eff_h = math.max(2, bh - ct - cb)
+    local rot_steps = data.cur_rot_steps or 0
+    local quarter = (rot_steps == 1 or rot_steps == 3)
+    local src_out_w = quarter and out_h or out_w
+    local src_out_h = quarter and out_w or out_h
     local zoom = clamp(data.cur_zoom or 1, 1, 3)
-    local vis_w = out_w / zoom
-    local vis_h = out_h / zoom
+    local vis_w = src_out_w / zoom
+    local vis_h = src_out_h / zoom
     local max_sx = math.max(0, (eff_w - vis_w) * 0.5)
     local max_sy = math.max(0, (eff_h - vis_h) * 0.5)
     local cx = cl + eff_w * 0.5 + ((data.cur_pan_x or 0) / 100.0) * max_sx
@@ -450,6 +498,9 @@ local function bind_aspect_uniforms(data, out_w, out_h)
     obs.vec2_set(data.uv_max, clamp((cx + vis_w * 0.5) / bw, 0.0, 1.0), clamp((cy + vis_h * 0.5) / bh, 0.0, 1.0))
     if data.p_uv_min ~= nil then obs.gs_effect_set_vec2(data.p_uv_min, data.uv_min) end
     if data.p_uv_max ~= nil then obs.gs_effect_set_vec2(data.p_uv_max, data.uv_max) end
+    if data.p_rot_steps ~= nil then obs.gs_effect_set_float(data.p_rot_steps, rot_steps) end
+    if data.p_flip_h ~= nil then obs.gs_effect_set_float(data.p_flip_h, data.cur_flip_h or 0) end
+    if data.p_flip_v ~= nil then obs.gs_effect_set_float(data.p_flip_v, data.cur_flip_v or 0) end
 end
 
 filter_def.video_render = function(data)
@@ -461,6 +512,9 @@ filter_def.video_render = function(data)
             data.effect = fx
             data.p_uv_min = obs.gs_effect_get_param_by_name(data.effect, "uv_min")
             data.p_uv_max = obs.gs_effect_get_param_by_name(data.effect, "uv_max")
+            data.p_rot_steps = obs.gs_effect_get_param_by_name(data.effect, "rot_steps")
+            data.p_flip_h = obs.gs_effect_get_param_by_name(data.effect, "flip_h")
+            data.p_flip_v = obs.gs_effect_get_param_by_name(data.effect, "flip_v")
         else
             data.effect_failed = true
         end
@@ -548,7 +602,6 @@ function normalizeFramingPreset(raw = {}) {
     if (!raw || typeof raw !== 'object') throw new Error('Missing framing preset');
     const sourceName = String(raw.sourceName || raw.source || '').trim().slice(0, 120);
     const name = String(raw.name || '').trim().slice(0, 80);
-    if (!sourceName) throw new Error('A framing preset requires a sourceName');
     if (!name) throw new Error('A framing preset requires a name');
     const rawId = String(raw.id || '').trim();
     const id = /^[a-z0-9_-]{1,60}$/i.test(rawId)
@@ -740,6 +793,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 cropRight: cfg.cropRight || 0,
                 cropTop: cfg.cropTop || 0,
                 cropBottom: cfg.cropBottom || 0,
+                rotation: cfg.rotation || 0,
+                flipH: cfg.flipH ? 1 : 0,
+                flipV: cfg.flipV ? 1 : 0,
                 panX: cfg.panX,
                 panY: cfg.panY,
                 zoom: cfg.zoom,

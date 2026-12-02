@@ -1767,23 +1767,23 @@
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/framing-presets',
-                    desc: 'List or save per-source Framing & Crop Presets (e.g. RetroTINK console calibrations)',
-                    params: [{ name:'source', desc:'Filter presets to a single OBS source name (GET)', values:'string', default:'optional' }],
-                    body: '{ "sourceName":"RetroTINK 4K", "name":"Sega Saturn", "ratio":"native", "cropLeft":248, "cropRight":232, "cropTop":16, "cropBottom":8, "zoom":1, "panX":0, "panY":0 }',
-                    details: 'Stores named per-source framing calibrations (asymmetric edge crop, aspect ratio, zoom, pan, anchor, and morph duration; limit 200). Applied upstream of StreamPulse Border when StreamPulse Aspect GPU filter is attached. Returns {ok:true,preset,state}.'
+                    desc: 'List or save global / per-source Framing, Crop & TATE Orientation Presets',
+                    params: [{ name:'source', desc:'Filter presets to global presets plus a specific OBS source (GET)', values:'string', default:'optional' }],
+                    body: '{ "name":"Saturn TATE 270°", "sourceName":"RetroTINK 4K", "ratio":"native", "cropLeft":248, "cropRight":232, "cropTop":16, "cropBottom":8, "rotation":270, "flipH":false, "flipV":false, "resizeMode":"trim-edges", "zoom":1, "panX":0, "panY":0 }',
+                    details: 'Stores reusable framing calibrations (asymmetric edge crop, 0°/90°/180°/270° GPU rotation for TATE/upside-down inputs, Flip H/V, aspect ratio, zoom, pan, anchor, and morph duration; limit 200). sourceName is optional (serves as default target for 1-click Operator/Companion recall, while every preset can be applied globally to any source on any scene). Applied upstream of StreamPulse Border so borders stay upright. Returns {ok:true,preset,state}.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/framing-presets/apply',
-                    desc: 'Recall a saved per-source Framing / Crop Preset',
+                    desc: 'Recall a saved Framing / Crop / TATE Preset on its default source or any target OBS source',
                     companion: true,
                     params: [
-                        { name:'id', desc:'Framing Preset ID (or provide source + name)', values:'string', default:'required' },
-                        { name:'source', desc:'Source name when matching by preset name', values:'string', default:'optional' },
+                        { name:'id', desc:'Framing Preset ID (or provide name)', values:'string', default:'required' },
+                        { name:'source', desc:'Target OBS source override (applies any preset globally to any source)', values:'string', default:'preset default' },
                         { name:'name', desc:'Preset name when matching without ID', values:'string', default:'optional' },
                         { name:'durationMs', desc:'Override morph duration in ms', values:'0–3000', default:'preset default' }
                     ],
-                    body: '{ "id":"frame-saturn", "durationMs":300 }',
-                    details: 'Applies the saved asymmetric crop, aspect ratio, zoom, and pan to the target source via StreamPulse Aspect GPU filter (preserving attached borders) or native OBS crop fallback. Companion action: obs_layout_framing_preset_apply; feedback: obs_framing_preset_active.'
+                    body: '{ "id":"frame-saturn-tate", "sourceName":"RetroTINK 4K", "durationMs":300 }',
+                    details: 'Applies the saved asymmetric crop, 0°/90°/180°/270° GPU rotation, Flip H/V, aspect ratio, zoom, and pan to targetSource via StreamPulse Aspect GPU filter (upstream of StreamPulse Border so shadows, gradients, and icons stay upright) or native OBS crop fallback. Companion action: obs_layout_framing_preset_apply; feedback: obs_framing_preset_active.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/framing-presets/:id',

@@ -35,6 +35,13 @@ function clamp(v, min, max, fallback) {
     return Math.min(max, Math.max(min, n));
 }
 
+function normalizeRotation(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 0;
+    const snapped = ((Math.round(n / 90) * 90) % 360 + 360) % 360;
+    return (snapped === 90 || snapped === 180 || snapped === 270) ? snapped : 0;
+}
+
 function normalizeAspectConfig(raw = {}) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const ratio = Object.prototype.hasOwnProperty.call(ASPECT_PRESETS, src.ratio) ? src.ratio : 'native';
@@ -46,6 +53,9 @@ function normalizeAspectConfig(raw = {}) {
         cropRight: Math.round(clamp(src.cropRight, 0, 8192, 0)),
         cropTop: Math.round(clamp(src.cropTop, 0, 8192, 0)),
         cropBottom: Math.round(clamp(src.cropBottom, 0, 8192, 0)),
+        rotation: normalizeRotation(src.rotation),
+        flipH: src.flipH === true || src.flipH === 1 || src.flipH === '1' || src.flipH === 'true',
+        flipV: src.flipV === true || src.flipV === 1 || src.flipV === '1' || src.flipV === 'true',
         panX: clamp(src.panX, -100, 100, 0),
         panY: clamp(src.panY, -100, 100, 0),
         zoom: clamp(src.zoom, 1, 3, 1),
@@ -67,7 +77,8 @@ function resolveTargetRatio(cfg, baseW = 1920, baseH = 1080) {
 /**
  * Computes cropped output dimensions and UV sub-rect for a source of size (baseW, baseH).
  * Per-edge asymmetric crop (cropLeft/Right/Top/Bottom in native pixels) trims black bars / overscan
- * first, then ratio, zoom, and pan apply cleanly inside the active cropped region.
+ * first, then ratio, zoom, pan, and 90°/180°/270° GPU rotation (swapping outW/outH on quarter turns)
+ * apply cleanly upstream of StreamPulse Border.
  */
 function computeAspectCrop(baseW, baseH, rawCfg = {}) {
     const bw = Math.max(2, Math.round(Number(baseW) || 1920));
@@ -81,26 +92,28 @@ function computeAspectCrop(baseW, baseH, rawCfg = {}) {
     const effW = Math.max(2, bw - cl - cr);
     const effH = Math.max(2, bh - ct - cb);
     const effRatio = effW / effH;
-    const targetRatio = resolveTargetRatio(cfg, effW, effH);
+    const quarterTurn = cfg.rotation === 90 || cfg.rotation === 270;
+    const orientedEffW = quarterTurn ? effH : effW;
+    const orientedEffH = quarterTurn ? effW : effH;
+    const targetRatio = resolveTargetRatio(cfg, orientedEffW, orientedEffH);
+    const srcTargetRatio = quarterTurn ? (1 / Math.max(0.05, targetRatio)) : targetRatio;
 
-    let outW = effW;
-    let outH = effH;
-    if (Math.abs(targetRatio - effRatio) > 0.0005) {
-        if (targetRatio < effRatio) {
-            // Narrower than active region (e.g. 16:9 -> 4:3, 1:1, 9:16): keep active height, crop width
-            outH = effH;
-            outW = Math.max(2, Math.round(effH * targetRatio));
+    let srcOutW = effW;
+    let srcOutH = effH;
+    if (Math.abs(srcTargetRatio - effRatio) > 0.0005) {
+        if (srcTargetRatio < effRatio) {
+            srcOutH = effH;
+            srcOutW = Math.max(2, Math.round(effH * srcTargetRatio));
         } else {
-            // Wider than active region (e.g. 16:9 -> 21:9): keep active width, crop height
-            outW = effW;
-            outH = Math.max(2, Math.round(effW / targetRatio));
+            srcOutW = effW;
+            srcOutH = Math.max(2, Math.round(effW / srcTargetRatio));
         }
     }
 
     // Apply zoom & pan inside the active cropped region [cl .. cl + effW] x [ct .. ct + effH]
     const zoom = cfg.zoom;
-    const visW = outW / zoom;
-    const visH = outH / zoom;
+    const visW = srcOutW / zoom;
+    const visH = srcOutH / zoom;
     const maxShiftX = Math.max(0, (effW - visW) * 0.5);
     const maxShiftY = Math.max(0, (effH - visH) * 0.5);
     const centerX = cl + effW * 0.5 + (cfg.panX / 100) * maxShiftX;
@@ -111,11 +124,17 @@ function computeAspectCrop(baseW, baseH, rawCfg = {}) {
     const uvTop = clamp((centerY - visH * 0.5) / bh, 0, 1, 0);
     const uvBottom = clamp((centerY + visH * 0.5) / bh, 0, 1, 1);
 
+    const outW = quarterTurn ? srcOutH : srcOutW;
+    const outH = quarterTurn ? srcOutW : srcOutH;
+
     return {
         outW,
         outH,
         effW,
         effH,
+        rotation: cfg.rotation,
+        flipH: cfg.flipH,
+        flipV: cfg.flipV,
         targetRatio,
         uvLeft,
         uvRight,

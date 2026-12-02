@@ -47,20 +47,24 @@ module.exports = function createObsLayoutRoutes({
         const prevCr = Number(prevCfg?.cropRight) || 0;
         const prevCt = Number(prevCfg?.cropTop) || 0;
         const prevCb = Number(prevCfg?.cropBottom) || 0;
+        const prevRot = Number(prevCfg?.rotation) || 0;
+        const prevQuarter = prevRot === 90 || prevRot === 270;
         const isNativeRatio = !prevCfg?.ratio || prevCfg.ratio === 'native';
-        if (!hadAspectFilter || (isNativeRatio && !prevCl && !prevCr && !prevCt && !prevCb)) {
+        if (!hadAspectFilter || (isNativeRatio && !prevCl && !prevCr && !prevCt && !prevCb && !prevQuarter)) {
             if (sourceName) nativeDimsBySource.set(sourceName, { w: bw, h: bh });
             return { w: bw, h: bh };
         }
         if (isNativeRatio) {
-            const w = bw + prevCl + prevCr;
-            const h = bh + prevCt + prevCb;
+            const rawW = prevQuarter ? bh : bw;
+            const rawH = prevQuarter ? bw : bh;
+            const w = rawW + prevCl + prevCr;
+            const h = rawH + prevCt + prevCb;
             if (sourceName) nativeDimsBySource.set(sourceName, { w, h });
             return { w, h };
         }
         const cached = sourceName ? nativeDimsBySource.get(sourceName) : null;
-        if (cached && cached.w >= bw && cached.h >= bh) return cached;
-        return { w: bw, h: bh };
+        if (cached) return cached;
+        return prevQuarter ? { w: bh, h: bw } : { w: bw, h: bh };
     }
 
     function isObsReady() {
@@ -475,6 +479,9 @@ module.exports = function createObsLayoutRoutes({
                     ...(url.searchParams.has('cropRight') || body.cropRight !== undefined ? { cropRight: Number(url.searchParams.get('cropRight') ?? body.cropRight) } : {}),
                     ...(url.searchParams.has('cropTop') || body.cropTop !== undefined ? { cropTop: Number(url.searchParams.get('cropTop') ?? body.cropTop) } : {}),
                     ...(url.searchParams.has('cropBottom') || body.cropBottom !== undefined ? { cropBottom: Number(url.searchParams.get('cropBottom') ?? body.cropBottom) } : {}),
+                    ...(url.searchParams.has('rotation') || body.rotation !== undefined ? { rotation: Number(url.searchParams.get('rotation') ?? body.rotation) } : {}),
+                    ...(url.searchParams.has('flipH') || body.flipH !== undefined ? { flipH: url.searchParams.has('flipH') ? (url.searchParams.get('flipH') === '1' || url.searchParams.get('flipH') === 'true') : Boolean(body.flipH) } : {}),
+                    ...(url.searchParams.has('flipV') || body.flipV !== undefined ? { flipV: url.searchParams.has('flipV') ? (url.searchParams.get('flipV') === '1' || url.searchParams.get('flipV') === 'true') : Boolean(body.flipV) } : {}),
                     ...(url.searchParams.has('panX') || body.panX !== undefined ? { panX: Number(url.searchParams.get('panX') ?? body.panX) } : {}),
                     ...(url.searchParams.has('panY') || body.panY !== undefined ? { panY: Number(url.searchParams.get('panY') ?? body.panY) } : {}),
                     ...(url.searchParams.has('zoom') || body.zoom !== undefined ? { zoom: Number(url.searchParams.get('zoom') ?? body.zoom) } : {}),
@@ -527,7 +534,8 @@ module.exports = function createObsLayoutRoutes({
                     const animEntries = [];
                     const prevNativeRatio = !curCfg.ratio || curCfg.ratio === 'native';
                     const nextNativeRatio = !saved.aspect.ratio || saved.aspect.ratio === 'native';
-                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio)
+                    const sameRotation = (Number(curCfg.rotation) || 0) === (Number(saved.aspect.rotation) || 0);
+                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio && sameRotation)
                         ? {
                             dL: (saved.aspect.cropLeft || 0) - (hadAspectFilter ? (curCfg.cropLeft || 0) : 0),
                             dT: (saved.aspect.cropTop || 0) - (hadAspectFilter ? (curCfg.cropTop || 0) : 0)
@@ -625,11 +633,11 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
 
-            // GET|POST /api/obs-layout/framing-presets — list or save per-source console/framing presets
+            // GET|POST /api/obs-layout/framing-presets — list or save global / per-source framing & TATE presets
             if (pathname === '/api/obs-layout/framing-presets' && req.method === 'GET') {
                 const filterSource = String(url.searchParams.get('source') ?? url.searchParams.get('sourceName') ?? '').trim();
                 const all = obsLayoutService.getState().framingPresets || [];
-                const framingPresets = filterSource ? all.filter(p => p.sourceName === filterSource) : all;
+                const framingPresets = filterSource ? all.filter(p => !p.sourceName || p.sourceName === filterSource) : all;
                 sendJson(res, { framingPresets });
                 return true;
             }
@@ -645,7 +653,7 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
 
-            // GET|POST /api/obs-layout/framing-presets/apply — recall a per-source framing preset (e.g. Sega Saturn)
+            // GET|POST /api/obs-layout/framing-presets/apply — recall a framing preset on its default source or any target sourceName
             if (pathname === '/api/obs-layout/framing-presets/apply' && (req.method === 'GET' || req.method === 'POST')) {
                 const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
                 const id = String(url.searchParams.get('id') ?? body.id ?? '').trim();
@@ -654,9 +662,15 @@ module.exports = function createObsLayoutRoutes({
                 const allPresets = obsLayoutService.getState().framingPresets || [];
                 const preset = id
                     ? allPresets.find(p => p.id === id)
-                    : allPresets.find(p => (!qSource || p.sourceName === qSource) && p.name.toLowerCase() === qName.toLowerCase());
+                    : (allPresets.find(p => (!qSource || !p.sourceName || p.sourceName === qSource) && p.name.toLowerCase() === qName.toLowerCase())
+                        || allPresets.find(p => p.name.toLowerCase() === qName.toLowerCase()));
                 if (!preset) {
                     sendError(res, 'Framing preset not found', 404);
+                    return true;
+                }
+                const targetSource = qSource || preset.sourceName;
+                if (!targetSource) {
+                    sendError(res, 'Specify a target sourceName to apply this global framing preset', 400);
                     return true;
                 }
                 const durationMs = url.searchParams.has('durationMs') || body.durationMs !== undefined
@@ -670,6 +684,9 @@ module.exports = function createObsLayoutRoutes({
                     cropRight: preset.cropRight,
                     cropTop: preset.cropTop,
                     cropBottom: preset.cropBottom,
+                    rotation: preset.rotation || 0,
+                    flipH: Boolean(preset.flipH),
+                    flipV: Boolean(preset.flipV),
                     panX: preset.panX,
                     panY: preset.panY,
                     zoom: preset.zoom,
@@ -677,15 +694,15 @@ module.exports = function createObsLayoutRoutes({
                     anchor: preset.anchor,
                     durationMs
                 };
-                const prevCfg = obsLayoutService.getState().sources?.[preset.sourceName] || { ratio: 'native' };
-                const prevFilterInfo = isObsReady() ? await inspectSourceFilters(preset.sourceName) : { hasAspectFilter: false };
+                const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
+                const prevFilterInfo = isObsReady() ? await inspectSourceFilters(targetSource) : { hasAspectFilter: false };
                 const hadAspectFilter = Boolean(prevFilterInfo.hasAspectFilter);
-                const saved = obsLayoutService.setSourceAspect(preset.sourceName, patch);
+                const saved = obsLayoutService.setSourceAspect(targetSource, patch);
                 let mode = 'saved-only';
                 let filterAttached = false;
                 let hasBorderFilter = false;
                 if (isObsReady()) {
-                    const fState = await ensureAndPokeAspectFilter(preset.sourceName);
+                    const fState = await ensureAndPokeAspectFilter(targetSource);
                     filterAttached = fState.attached;
                     hasBorderFilter = fState.hasBorderFilter;
                     mode = filterAttached ? 'gpu-filter' : 'native-crop';
@@ -694,7 +711,8 @@ module.exports = function createObsLayoutRoutes({
                     const targetScenes = ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
                     const prevNativeRatio = !prevCfg.ratio || prevCfg.ratio === 'native';
                     const nextNativeRatio = !saved.aspect.ratio || saved.aspect.ratio === 'native';
-                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio)
+                    const sameRotation = (Number(prevCfg.rotation) || 0) === (Number(saved.aspect.rotation) || 0);
+                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio && sameRotation)
                         ? {
                             dL: (saved.aspect.cropLeft || 0) - (hadAspectFilter ? (prevCfg.cropLeft || 0) : 0),
                             dT: (saved.aspect.cropTop || 0) - (hadAspectFilter ? (prevCfg.cropTop || 0) : 0)
@@ -705,7 +723,7 @@ module.exports = function createObsLayoutRoutes({
                         try {
                             const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
                             for (const it of (il?.sceneItems || [])) {
-                                if (it.sourceName !== preset.sourceName) continue;
+                                if (it.sourceName !== targetSource) continue;
                                 if (filterAttached && slotSceneNames.has(sc)) continue;
                                 const txRes = await obsService.callRequest('GetSceneItemTransform', { sceneName: sc, sceneItemId: it.sceneItemId });
                                 const curTx = txRes?.sceneItemTransform;
@@ -714,7 +732,7 @@ module.exports = function createObsLayoutRoutes({
                                 let curBaseW = curTx.sourceWidth || 1920;
                                 let curBaseH = curTx.sourceHeight || 1080;
                                 if (hasBorderFilter && obsBordersService && borderManifest) {
-                                    const prof = obsBordersService.resolveManifestProfileForSource(borderManifest, preset.sourceName, sc);
+                                    const prof = obsBordersService.resolveManifestProfileForSource(borderManifest, targetSource, sc);
                                     const bRects = prof ? computeBorderScreenRects(curTx, prof) : null;
                                     if (bRects) {
                                         borderPad = bRects.pad;
@@ -722,7 +740,7 @@ module.exports = function createObsLayoutRoutes({
                                         curBaseH = bRects.baseH;
                                     }
                                 }
-                                const origDims = resolveNativeSourceDims(preset.sourceName, curBaseW, curBaseH, prevCfg, hadAspectFilter);
+                                const origDims = resolveNativeSourceDims(targetSource, curBaseW, curBaseH, prevCfg, hadAspectFilter);
                                 let anchored;
                                 if (filterAttached) {
                                     const crop = computeAspectCrop(origDims.w, origDims.h, saved.aspect);
@@ -750,13 +768,13 @@ module.exports = function createObsLayoutRoutes({
                                     anchored.patch.cropTop = nativeCrop.cropTop;
                                     anchored.patch.cropBottom = nativeCrop.cropBottom;
                                 }
-                                animEntries.push({ sceneName: sc, sceneItemId: it.sceneItemId, sourceName: preset.sourceName, from: curTx, to: anchored.patch });
+                                animEntries.push({ sceneName: sc, sceneItemId: it.sceneItemId, sourceName: targetSource, from: curTx, to: anchored.patch });
                             }
                         } catch { /* ignore */ }
                     }
                     await animateTransforms(animEntries, { durationMs: saved.aspect.durationMs, transitionType: 'move', pathType: 'direct', easing: 'ease-in-out' });
                 }
-                sendJson(res, { ok: true, preset, mode, filterAttached, hasBorderFilter, ...saved });
+                sendJson(res, { ok: true, preset, targetSource, mode, filterAttached, hasBorderFilter, ...saved });
                 return true;
             }
 
@@ -1046,6 +1064,9 @@ module.exports = function createObsLayoutRoutes({
                         name: savePresetName,
                         ratio: 'native',
                         ...finalCrop,
+                        rotation: existingAspect.rotation || 0,
+                        flipH: Boolean(existingAspect.flipH),
+                        flipV: Boolean(existingAspect.flipV),
                         panX: 0,
                         panY: 0,
                         zoom: 1,
