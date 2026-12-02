@@ -256,7 +256,6 @@
                     <button type="button" class="active" data-insp-tab="transform" role="tab" aria-selected="true">Transform</button>
                     <button type="button" data-insp-tab="aspect" role="tab" aria-selected="false">Aspect</button>
                     <button type="button" data-insp-tab="motion" role="tab" aria-selected="false">Motion</button>
-                    <button type="button" data-insp-tab="scene" role="tab" aria-selected="false">Scene</button>
                 </div>
 
                 <!-- INSPECTOR SUB-TAB 1: TRANSFORM & ALIGNMENT -->
@@ -472,6 +471,51 @@
                         </div>
                     </div>
 
+                    <details class="ol-inspector-advanced ol-motion-card" id="ol-layout-timing-card" data-motion-card="timing" open>
+                        <summary><span>Layout Timing</span><span class="ol-pill" id="ol-layout-timing-summary">Move · 450ms</span></summary>
+                        <p class="ol-state-help">Duration, easing and path for moving into the <strong>To</strong> layout. Layers set to <strong>Scene Default</strong> use these; Save Path stores them with that layout.</p>
+                        <div class="ol-curve-chips" id="ol-scene-curve-chips">
+                            <button type="button" class="ol-curve-chip active" data-path-chip="direct" title="Direct Straight Line"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="2"/></svg><span>Direct</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="arc-up" title="Arc Upward"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12 Q12 -2 22 12"/></svg><span>Arc Up</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="arc-down" title="Arc Downward"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2 Q12 16 22 2"/></svg><span>Arc Dn</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="s-curve" title="Smooth S-Curve"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12 C9 12 9 2 15 2 C19 2 20 2 22 2"/></svg><span>S-Curve</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="elbow-hv" title="90° Horizontal then Vertical"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="2 2 21 2 21 12"/></svg><span>90° H&rarr;V</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="elbow-vh" title="90° Vertical then Horizontal"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 2 3 12 22 12"/></svg><span>90° V&rarr;H</span></button>
+                            <button type="button" class="ol-curve-chip" data-path-chip="custom" title="Drag directly on curve to bend"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 11 Q12 1 22 11"/><circle cx="12" cy="5" r="2.2" fill="currentColor"/></svg><span>Custom</span></button>
+                        </div>
+                    <input type="hidden" id="ol-path-type" value="direct">
+
+                    <div class="ol-grid2">
+                        <div class="ol-field">
+                            <label for="ol-trans-type">Transition</label>
+                            <select id="ol-trans-type" class="input">
+                                <option value="move">Move</option>
+                                <option value="fade">Fade</option>
+                                <option value="move-fade">Move + Fade</option>
+                                <option value="cut">Cut</option>
+                            </select>
+                        </div>
+                        <div class="ol-field">
+                            <label for="ol-easing">Easing</label>
+                            <select id="ol-easing" class="input">
+                                <option value="ease-in-out">Ease In-Out</option>
+                                <option value="ease-out">Ease Out</option>
+                                <option value="ease-in">Ease In</option>
+                                <option value="linear">Linear</option>
+                                <option value="overshoot">Overshoot</option>
+                            </select>
+                        </div>
+                        <div class="ol-field">
+                            <label for="ol-trans-dur">Duration (ms)</label>
+                            <input type="number" id="ol-trans-dur" class="input" min="0" max="3000" step="50" value="450">
+                        </div>
+                        <div class="ol-field" id="ol-curve-wrap">
+                            <label for="ol-path-curve">Arc (<span id="ol-path-curve-val">28</span>%)</label>
+                            <input type="range" id="ol-path-curve" min="0" max="100" value="28">
+                        </div>
+                    </div>
+                    </details>
+
                     <div id="ol-moving-sources-wrap" hidden style="display:flex;flex-direction:column;gap:4px;">
                         <div class="ol-micro-head">
                             <span>All Scene Layers</span>
@@ -522,24 +566,25 @@
                         </div>
                     </div>
 
-                    <details class="ol-inspector-advanced" id="ol-showhide-card" open>
-                        <summary><span>Show / Hide Animation</span><span class="ol-pill" id="ol-tr-engine-badge">OBS Native</span></summary>
-                        <div class="ol-field">
-                            <label for="ol-tr-scope">Apply Scope</label>
-                            <select id="ol-tr-scope" class="input">
-                                <option value="shared">Shared across all layouts (Scene)</option>
-                                <option value="layout">Independent for a specific layout</option>
-                            </select>
-                        </div>
-                        <div class="ol-field" id="ol-tr-layout-wrap" hidden>
-                            <label for="ol-tr-target-layout">Save To Layout</label>
-                            <select id="ol-tr-target-layout" class="input">
-                                <option value="">Pick a saved layout…</option>
-                            </select>
-                        </div>
-                        <div class="ol-scope-banner" id="ol-tr-scope-banner">
-                            <span id="ol-tr-scope-text">Applies to all layouts in this scene</span>
-                        </div>
+                    <div class="ol-micro-head"><span>Show / Hide</span><span class="ol-pill" id="ol-tr-engine-badge">OBS Native</span></div>
+                    <div class="ol-field">
+                        <label for="ol-tr-scope">Apply Scope</label>
+                        <select id="ol-tr-scope" class="input">
+                            <option value="shared">Shared across all layouts (Scene)</option>
+                            <option value="layout">Independent for a specific layout</option>
+                        </select>
+                    </div>
+                    <div class="ol-field" id="ol-tr-layout-wrap" hidden>
+                        <label for="ol-tr-target-layout">Save To Layout</label>
+                        <select id="ol-tr-target-layout" class="input">
+                            <option value="">Pick a saved layout…</option>
+                        </select>
+                    </div>
+                    <div class="ol-scope-banner" id="ol-tr-scope-banner">
+                        <span id="ol-tr-scope-text">Applies to all layouts in this scene</span>
+                    </div>
+                    <details class="ol-inspector-advanced ol-motion-card" id="ol-show-card" data-motion-card="show" open>
+                        <summary><span>Show Animation</span><span class="ol-pill" id="ol-show-tr-summary">None</span></summary>
                         <div class="ol-grid2">
                             <div class="ol-field">
                                 <label for="ol-show-tr-kind">Show (Appear)</label>
@@ -570,6 +615,9 @@
                         </div>
                         <p id="ol-show-tr-help" class="ol-state-help" hidden></p>
                         <div class="ol-field" id="ol-show-tr-easing-wrap" hidden><label for="ol-show-tr-easing">Show easing</label><select id="ol-show-tr-easing" class="input"><option value="ease-out">Ease out</option><option value="ease-in-out">Ease in / out</option><option value="ease-in">Ease in</option><option value="linear">Linear</option></select></div>
+                    </details>
+                    <details class="ol-inspector-advanced ol-motion-card" id="ol-hide-card" data-motion-card="hide" open>
+                        <summary><span>Hide Animation</span><span class="ol-pill" id="ol-hide-tr-summary">None</span></summary>
                         <div class="ol-grid2">
                             <div class="ol-field">
                                 <label for="ol-hide-tr-kind">Hide (Disappear)</label>
@@ -600,70 +648,30 @@
                         </div>
                         <p id="ol-hide-tr-help" class="ol-state-help" hidden></p>
                         <div class="ol-field" id="ol-hide-tr-easing-wrap" hidden><label for="ol-hide-tr-easing">Hide easing</label><select id="ol-hide-tr-easing" class="input"><option value="ease-in">Ease in</option><option value="ease-in-out">Ease in / out</option><option value="ease-out">Ease out</option><option value="linear">Linear</option></select></div>
-                        <p class="ol-state-help" id="ol-tr-canvas-availability"></p>
-                        <div id="ol-tr-canvas-help" hidden><p class="ol-state-help">Saved animations run when a layout changes visibility, and from StreamPulse's layer eye using the layout selected above. The eye keeps the current position; applying a layout uses its saved position. None is instant. OBS's own eye is not intercepted. Keep saved poses on-canvas. Items visible in both layouts move normally. Native Show/Hide transitions are restored afterward. Local preview never changes OBS.</p><p class="ol-state-help">Requires the <a href="/api/obs-layout/lua?download=1">updated Lua helper</a>. Replace and reload the existing streampulse-aspect.lua in OBS Tools &rarr; Scripts.</p><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-check-entrance-helper">Check helper</button><p class="ol-state-help" id="ol-entrance-helper-status" role="status"></p></div>
-                        <div class="ol-toolbar-group"><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-show-edge" hidden>Preview show locally</button><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-hide-edge" hidden>Preview hide locally</button></div>
-                        <div class="ol-grid2">
-                            <button type="button" class="btn btn-primary btn-sm" id="ol-btn-apply-showhide">Apply to OBS</button>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-test-showhide" title="Changes actual OBS visibility; this is not a local preview">Test in OBS</button>
-                        </div>
                     </details>
+                    <p class="ol-state-help" id="ol-tr-canvas-availability"></p>
+                    <div id="ol-tr-canvas-help" hidden>
+                        <p class="ol-state-help">Plays when a layout or the StreamPulse eye shows or hides this layer.</p>
+                        <details class="ol-help-more">
+                            <summary>How it works</summary>
+                            <ul class="ol-state-help">
+                                <li>The eye keeps the current position; applying a layout uses its saved position.</li>
+                                <li>Layers visible in both layouts move instead. OBS's own eye is not intercepted.</li>
+                                <li>Keep saved poses on-canvas. Native OBS transitions are restored afterward.</li>
+                                <li>Local preview never changes OBS.</li>
+                                <li>Needs the <a href="/api/obs-layout/lua?download=1">current streampulse-aspect.lua</a> loaded in OBS &rarr; Tools &rarr; Scripts.</li>
+                            </ul>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-check-entrance-helper">Check helper</button>
+                        </details>
+                        <p class="ol-state-help" id="ol-entrance-helper-status" role="status"></p>
+                    </div>
+                    <div class="ol-toolbar-group"><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-show-edge" hidden>Preview show locally</button><button type="button" class="btn btn-secondary btn-sm" id="ol-btn-preview-hide-edge" hidden>Preview hide locally</button></div>
+                    <div class="ol-grid2">
+                        <button type="button" class="btn btn-primary btn-sm" id="ol-btn-apply-showhide">Apply to OBS</button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-test-showhide" title="Changes actual OBS visibility; this is not a local preview">Test in OBS</button>
+                    </div>
 
                     <button type="button" class="btn btn-secondary btn-sm" id="ol-btn-open-layouts-tab">&larr; Manage Saved Layouts</button>
-                </div>
-
-                <!-- INSPECTOR SUB-TAB 4: SCENE TRANSITION DEFAULTS -->
-                <div id="ol-insp-scene" data-insp-pane="scene" hidden style="display:flex;flex-direction:column;gap:9px;">
-                    <div class="ol-micro-head">
-                        <span>Scene Transition Defaults</span>
-                        <span class="ol-pill beta">All Layers</span>
-                    </div>
-                    <div style="font-size:11px;color:var(--text-muted);line-height:1.4;">
-                        Used by any layer set to <strong>Auto</strong> / <strong>Scene Default</strong> when applying layouts in this scene.
-                    </div>
-                    
-                        <div class="ol-curve-chips" id="ol-scene-curve-chips">
-                            
-                            <button type="button" class="ol-curve-chip active" data-path-chip="direct" title="Direct Straight Line"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" y1="12" x2="22" y2="2"/></svg><span>Direct</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="arc-up" title="Arc Upward"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12 Q12 -2 22 12"/></svg><span>Arc Up</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="arc-down" title="Arc Downward"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2 Q12 16 22 2"/></svg><span>Arc Dn</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="s-curve" title="Smooth S-Curve"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12 C9 12 9 2 15 2 C19 2 20 2 22 2"/></svg><span>S-Curve</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="elbow-hv" title="90° Horizontal then Vertical"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="2 2 21 2 21 12"/></svg><span>90° H&rarr;V</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="elbow-vh" title="90° Vertical then Horizontal"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 2 3 12 22 12"/></svg><span>90° V&rarr;H</span></button>
-                            <button type="button" class="ol-curve-chip" data-path-chip="custom" title="Drag directly on curve to bend"><svg width="18" height="12" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 11 Q12 1 22 11"/><circle cx="12" cy="5" r="2.2" fill="currentColor"/></svg><span>Custom</span></button>
-                        </div>
-                    <input type="hidden" id="ol-path-type" value="direct">
-
-                    <div class="ol-grid2">
-                        <div class="ol-field">
-                            <label for="ol-trans-type">Transition</label>
-                            <select id="ol-trans-type" class="input">
-                                <option value="move">Move</option>
-                                <option value="fade">Fade</option>
-                                <option value="move-fade">Move + Fade</option>
-                                <option value="cut">Cut</option>
-                            </select>
-                        </div>
-                        <div class="ol-field">
-                            <label for="ol-easing">Easing</label>
-                            <select id="ol-easing" class="input">
-                                <option value="ease-in-out">Ease In-Out</option>
-                                <option value="ease-out">Ease Out</option>
-                                <option value="ease-in">Ease In</option>
-                                <option value="linear">Linear</option>
-                                <option value="overshoot">Overshoot</option>
-                            </select>
-                        </div>
-                        <div class="ol-field">
-                            <label for="ol-trans-dur">Duration (ms)</label>
-                            <input type="number" id="ol-trans-dur" class="input" min="0" max="3000" step="50" value="450">
-                        </div>
-                        <div class="ol-field" id="ol-curve-wrap">
-                            <label for="ol-path-curve">Arc (<span id="ol-path-curve-val">28</span>%)</label>
-                            <input type="range" id="ol-path-curve" min="0" max="100" value="28">
-                        </div>
-                    </div>
-
                     <details class="ol-inspector-advanced" style="margin-top:4px;">
                         <summary><span>Keyboard Shortcuts</span></summary>
                         <div class="ol-shortcut-grid">
@@ -679,6 +687,7 @@
                         </div>
                     </details>
                 </div>
+
             </aside>
         </div>
     </section>

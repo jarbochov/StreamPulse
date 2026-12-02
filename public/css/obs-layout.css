@@ -1466,6 +1466,18 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 .ol-inspector-advanced summary::-webkit-details-marker { display: none; }
 .ol-inspector-advanced[open] summary { margin-bottom: 8px; color: var(--text); }
 .ol-inspector-advanced > *:not(summary) { margin-top: 7px; }
+.ol-motion-card summary > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.ol-motion-card summary > span:first-child::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+}
+.ol-motion-card[open] summary > span:first-child::before { transform: rotate(45deg); }
+.ol-motion-card summary .ol-pill { text-transform: none; letter-spacing: 0; font-weight: 600; }
 
 .ol-stage-footer { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ol-context-status {
@@ -2885,3 +2897,9 @@ button.ol-placement-chip:hover {
 
 
 
+
+.ol-help-more { margin: 4px 0 6px; }
+.ol-help-more > summary { cursor: pointer; font-size: 11px; color: var(--text-muted); list-style: none; }
+.ol-help-more > summary::-webkit-details-marker { display: none; }
+.ol-help-more > summary:hover { color: var(--accent); }
+.ol-help-more ul { margin: 6px 0 8px; padding-left: 16px; display: grid; gap: 3px; }

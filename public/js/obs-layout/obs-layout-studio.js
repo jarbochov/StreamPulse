@@ -5,6 +5,7 @@ import { createLiveTransformSync } from './obs-layout-live-sync.js';
 import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 import { createCanvasDistances } from './obs-layout-distances.js';
+import { createMotionCards } from './obs-layout-motion-cards.js';
 import { snapCanvasRect, resizeRectProportionally, snapProportionalRect } from './obs-layout-pixels.js';
 import { createSourceSlotsStudio } from './obs-layout-slots.js';
 import { createSourceSlotsManager } from './obs-layout-slots-manager.js';
@@ -27,6 +28,7 @@ import { renderStageCanvas, renderLayersList } from './obs-layout-stage-renderer
 
 const TAB_STORAGE_KEY = 'sp_obs_layout_top_tab';
 const INSP_STORAGE_KEY = 'sp_obs_layout_insp_tab';
+let motionCards = null;
 const LEFT_TAB_STORAGE_KEY = 'sp_obs_layout_left_tab';
 const SCENE_STORAGE_KEY = 'sp_obs_layout_scene';
 const CONFIRM_STORAGE_KEY = 'sp_obs_layout_confirm_apply';
@@ -395,6 +397,7 @@ function updateShowHideScopeUI() {
 }
 
 function updateMotionModeUI() {
+    motionCards?.refresh();
     const layout = getTargetLayout();
     const fromL = getFromLayout();
     const sceneLayouts = (studioState?.layouts || []).filter(l => l.sceneName === currentScene);
@@ -1373,7 +1376,9 @@ function switchTopTab(tab) {
 }
 
 function switchInspectorTab(tab) {
-    const valid = ['transform', 'aspect', 'motion', 'scene'].includes(tab) ? tab : 'transform';
+    // Layout timing moved from the retired Scene tab into Motion.
+    const wanted = tab === 'scene' ? 'motion' : tab;
+    const valid = ['transform', 'aspect', 'motion'].includes(wanted) ? wanted : 'transform';
     layoutEntrances.stopPreview();
     try { localStorage.setItem(INSP_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('[data-insp-tab]').forEach(btn => {
@@ -1396,6 +1401,7 @@ function renderLiveSyncState() {
 }
 
 function bindEvents() {
+    motionCards = createMotionCards({ $ });
     document.querySelectorAll('[data-mobile-panel-toggle]').forEach(button => {
         button.addEventListener('click', () => {
             const panel = button.closest('.ol-panel');
