@@ -532,15 +532,6 @@ module.exports = function createObsLayoutRoutes({
                         ? [sceneNameFilter]
                         : ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
                     const animEntries = [];
-                    const prevNativeRatio = !curCfg.ratio || curCfg.ratio === 'native';
-                    const nextNativeRatio = !saved.aspect.ratio || saved.aspect.ratio === 'native';
-                    const sameRotation = (Number(curCfg.rotation) || 0) === (Number(saved.aspect.rotation) || 0);
-                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio && sameRotation)
-                        ? {
-                            dL: (saved.aspect.cropLeft || 0) - (hadAspectFilter ? (curCfg.cropLeft || 0) : 0),
-                            dT: (saved.aspect.cropTop || 0) - (hadAspectFilter ? (curCfg.cropTop || 0) : 0)
-                        }
-                        : null;
                     for (const sc of targetScenes.slice(0, 40)) {
                         try {
                             const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
@@ -584,8 +575,7 @@ module.exports = function createObsLayoutRoutes({
                                         resizeMode: saved.aspect.resizeMode,
                                         anchor: saved.aspect.anchor,
                                         slotW,
-                                        slotH,
-                                        edgeDeltas: gpuEdgeDeltas
+                                        slotH
                                     });
                                     anchored.patch.cropLeft = 0;
                                     anchored.patch.cropRight = 0;
@@ -593,18 +583,11 @@ module.exports = function createObsLayoutRoutes({
                                     anchored.patch.cropBottom = 0;
                                 } else {
                                     const nativeCrop = computeNativeObsCropPatch(curTx.sourceWidth || 1920, curTx.sourceHeight || 1080, saved.aspect, borderPad);
-                                    const nativeEdgeDeltas = nextNativeRatio
-                                        ? {
-                                            dL: nativeCrop.cropLeft - (Number(curTx.cropLeft) || 0),
-                                            dT: nativeCrop.cropTop - (Number(curTx.cropTop) || 0)
-                                        }
-                                        : null;
                                     anchored = computeAnchoredTransform(curTx, nativeCrop.effW, nativeCrop.effH, {
                                         resizeMode: saved.aspect.resizeMode,
                                         anchor: saved.aspect.anchor,
                                         slotW,
-                                        slotH,
-                                        edgeDeltas: nativeEdgeDeltas
+                                        slotH
                                     });
                                     anchored.patch.cropLeft = nativeCrop.cropLeft;
                                     anchored.patch.cropRight = nativeCrop.cropRight;
@@ -676,6 +659,9 @@ module.exports = function createObsLayoutRoutes({
                 const durationMs = url.searchParams.has('durationMs') || body.durationMs !== undefined
                     ? Number(url.searchParams.get('durationMs') ?? body.durationMs)
                     : preset.durationMs;
+                const anchor = url.searchParams.has('anchor') || body.anchor !== undefined
+                    ? String(url.searchParams.get('anchor') ?? body.anchor)
+                    : preset.anchor;
                 const patch = {
                     ratio: preset.ratio,
                     customW: preset.customW,
@@ -691,7 +677,7 @@ module.exports = function createObsLayoutRoutes({
                     panY: preset.panY,
                     zoom: preset.zoom,
                     resizeMode: preset.resizeMode,
-                    anchor: preset.anchor,
+                    anchor,
                     durationMs
                 };
                 const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
@@ -709,15 +695,6 @@ module.exports = function createObsLayoutRoutes({
                     const borderManifest = hasBorderFilter && obsBordersService ? obsBordersService.syncResolvedManifest() : null;
                     const slotSceneNames = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
                     const targetScenes = ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
-                    const prevNativeRatio = !prevCfg.ratio || prevCfg.ratio === 'native';
-                    const nextNativeRatio = !saved.aspect.ratio || saved.aspect.ratio === 'native';
-                    const sameRotation = (Number(prevCfg.rotation) || 0) === (Number(saved.aspect.rotation) || 0);
-                    const gpuEdgeDeltas = (prevNativeRatio && nextNativeRatio && sameRotation)
-                        ? {
-                            dL: (saved.aspect.cropLeft || 0) - (hadAspectFilter ? (prevCfg.cropLeft || 0) : 0),
-                            dT: (saved.aspect.cropTop || 0) - (hadAspectFilter ? (prevCfg.cropTop || 0) : 0)
-                        }
-                        : null;
                     const animEntries = [];
                     for (const sc of targetScenes.slice(0, 40)) {
                         try {
@@ -746,8 +723,7 @@ module.exports = function createObsLayoutRoutes({
                                     const crop = computeAspectCrop(origDims.w, origDims.h, saved.aspect);
                                     anchored = computeAnchoredTransform(curTx, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
                                         resizeMode: saved.aspect.resizeMode,
-                                        anchor: saved.aspect.anchor,
-                                        edgeDeltas: gpuEdgeDeltas
+                                        anchor: saved.aspect.anchor
                                     });
                                     anchored.patch.cropLeft = 0;
                                     anchored.patch.cropRight = 0;
@@ -757,11 +733,7 @@ module.exports = function createObsLayoutRoutes({
                                     const nativeCrop = computeNativeObsCropPatch(curTx.sourceWidth || 1920, curTx.sourceHeight || 1080, saved.aspect, borderPad);
                                     anchored = computeAnchoredTransform(curTx, nativeCrop.effW, nativeCrop.effH, {
                                         resizeMode: saved.aspect.resizeMode,
-                                        anchor: saved.aspect.anchor,
-                                        edgeDeltas: nextNativeRatio ? {
-                                            dL: nativeCrop.cropLeft - (Number(curTx.cropLeft) || 0),
-                                            dT: nativeCrop.cropTop - (Number(curTx.cropTop) || 0)
-                                        } : null
+                                        anchor: saved.aspect.anchor
                                     });
                                     anchored.patch.cropLeft = nativeCrop.cropLeft;
                                     anchored.patch.cropRight = nativeCrop.cropRight;
@@ -994,8 +966,6 @@ module.exports = function createObsLayoutRoutes({
                 let nextState = obsLayoutService.getState();
 
                 if (!dryRun && effectiveMode === 'gpu') {
-                    const prevCl = hadAspectFilter && !resetFirst ? (Number(existingAspect.cropLeft) || 0) : 0;
-                    const prevCt = hadAspectFilter && !resetFirst ? (Number(existingAspect.cropTop) || 0) : 0;
                     const saved = obsLayoutService.setSourceAspect(targetSourceName, {
                         ratio: 'native',
                         ...finalCrop,
@@ -1012,8 +982,7 @@ module.exports = function createObsLayoutRoutes({
                         const crop = computeAspectCrop(totalW, totalH, saved.aspect);
                         const anchored = computeAnchoredTransform(matchedItemTx.transform, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
                             resizeMode: 'trim-edges',
-                            anchor: saved.aspect.anchor,
-                            edgeDeltas: { dL: finalCrop.cropLeft - prevCl, dT: finalCrop.cropTop - prevCt }
+                            anchor: saved.aspect.anchor
                         });
                         anchored.patch.cropLeft = 0;
                         anchored.patch.cropRight = 0;
@@ -1046,10 +1015,7 @@ module.exports = function createObsLayoutRoutes({
                     const effH = Math.max(2, (Number(matchedItemTx.transform.sourceHeight) || totalH) - finalCrop.cropTop - finalCrop.cropBottom);
                     const anchored = computeAnchoredTransform(matchedItemTx.transform, effW, effH, {
                         resizeMode: 'trim-edges',
-                        edgeDeltas: {
-                            dL: finalCrop.cropLeft - (Number(matchedItemTx.transform.cropLeft) || 0),
-                            dT: finalCrop.cropTop - (Number(matchedItemTx.transform.cropTop) || 0)
-                        }
+                        anchor: existingAspect.anchor || 'c'
                     });
                     await obsService.callRequest('SetSceneItemTransform', {
                         sceneName: matchedItemTx.sceneName,

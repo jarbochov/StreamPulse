@@ -2267,8 +2267,9 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.equal(borderedRes.sourceWidth, 1920);
         assert.equal(borderedRes.sourceHeight, 1080);
         assert.ok(Math.abs(directTx.scaleX - origDirectScaleX) < 1e-5, 'trim-edges keeps exact 1:1 visual scale (zero zoom)');
-        assert.equal(directTx.positionX, 200, 'left edge shifts inward by cropLeft * scaleX (100 + 200*0.5)');
-        assert.equal(directTx.positionY, 70, 'top edge shifts inward by cropTop * scaleY (50 + 40*0.5)');
+        // Center anchor ('c') stays pinned while trimming L:200, R:200, T:40, B:20 => center shifts left by 200*0.5, top by 30*0.5
+        assert.equal(directTx.positionX, 200, 'center anchor stays pinned horizontally on symmetric L/R trim');
+        assert.equal(directTx.positionY, 65, 'center anchor stays pinned vertically (re-centers asymmetric T:40/B:20)');
 
         // 3b. Frame wrapper scene without Aspect Lua loaded => unwraps to RetroTINK 4K and updates slot framing cleanly
         allowCreateAspectFilter = false;
@@ -2302,10 +2303,10 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.equal(frameGpuRes.cropRight, 200);
         assert.equal(frameGpuRes.preset.sourceName, 'Frame: Retro Console [neon] (sp-1234567890ab)');
         assert.ok(Math.abs(frameTx.scaleX - origFrameScaleX) < 1e-5, 'Frame trim-edges keeps exact 1:1 visual scale (zero zoom)');
-        assert.ok(Math.abs(frameTx.positionX - (200 + 240 * 0.6)) < 0.1, 'Frame left edge trims inward cleanly');
+        // Center anchor ('c') stays pinned on asymmetric L:240, R:200 => total trim 440, half = 220 * 0.6 = 132
+        assert.ok(Math.abs(frameTx.positionX - (200 + 220 * 0.6)) < 0.1, 'Frame center anchor stays pinned while trimming L:240/R:200');
 
-        // 3d. Repeated manual trims & reset via POST /api/obs-layout/aspect preserve native width & never zoom
-        // Simulate OBS updating sourceWidth/sourceHeight after StreamPulse Aspect cropped to 1480x980 (+ 2*48 borderPad)
+        // 3d. Repeated manual trims & reset via POST /api/obs-layout/aspect respect Anchor Pin & never zoom
         frameTx.sourceWidth = 1480 + 96;
         frameTx.sourceHeight = 980 + 96;
         const tweakRes = await fetch(`${base}/api/obs-layout/aspect`, {
@@ -2318,15 +2319,16 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
                 cropRight: 200,
                 cropTop: 60,
                 cropBottom: 40,
+                anchor: 'c',
                 resizeMode: 'trim-edges',
                 durationMs: 0
             })
         }).then(r => r.json());
         assert.equal(tweakRes.ok, true);
         assert.ok(Math.abs(frameTx.scaleX - origFrameScaleX) < 1e-5, 'tweaking manual crop keeps 1:1 visual scale (no zoom)');
-        assert.ok(Math.abs(frameTx.positionX - (200 + 300 * 0.6)) < 0.1, 'tweaking cropLeft from 240 -> 300 trims left edge another 60*0.6px');
+        assert.ok(Math.abs(frameTx.positionX - (200 + 250 * 0.6)) < 0.1, 'center anchor stays pinned after tweaking cropLeft 240 -> 300');
 
-        // Reset back to 0 restores original position & scale
+        // Reset back to 0 restores exact original position & scale
         frameTx.sourceWidth = 1420 + 96;
         frameTx.sourceHeight = 980 + 96;
         await fetch(`${base}/api/obs-layout/aspect`, {
@@ -2339,6 +2341,7 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
                 cropRight: 0,
                 cropTop: 0,
                 cropBottom: 0,
+                anchor: 'c',
                 resizeMode: 'trim-edges',
                 durationMs: 0
             })
@@ -2346,18 +2349,30 @@ test('Auto-crop works cleanly on direct bordered sources and Frame/Slot wrapper 
         assert.ok(Math.abs(frameTx.positionX - 200) < 0.1, 'resetting crop restores exact original positionX');
         assert.ok(Math.abs(frameTx.positionY - 100) < 0.1, 'resetting crop restores exact original positionY');
 
-        // 3e. Bounded item (OBS_BOUNDS_SCALE_INNER) also trims boundsWidth/boundsHeight at 1:1 scale with zero zoom
+        // 3e. Bounded item (OBS_BOUNDS_SCALE_INNER) respects Top-Left ('tl') and Bottom-Right ('br') Anchor Pins at 1:1 scale
         const { computeAnchoredTransform } = require('../shared/obs-layout.cjs');
-        const bounded = computeAnchoredTransform({
+        const boundedTl = computeAnchoredTransform({
             sourceWidth: 1920, sourceHeight: 1080,
             positionX: 100, positionY: 50, alignment: 5,
             boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0,
             boundsWidth: 960, boundsHeight: 540,
             cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
-        }, 1620, 1080, { resizeMode: 'trim-edges', edgeDeltas: { dL: 300, dT: 0 } });
-        assert.equal(bounded.patch.boundsWidth, 810, 'bounded item shrinks boundsWidth to 1620*0.5 (no zoom)');
-        assert.equal(bounded.patch.boundsHeight, 540, 'bounded item keeps height 1080*0.5');
-        assert.equal(bounded.patch.positionX, 250, 'bounded item shifts left edge inward by 300*0.5');
+        }, 1620, 1080, { resizeMode: 'trim-edges', anchor: 'tl' });
+        assert.equal(boundedTl.patch.boundsWidth, 810, 'bounded item shrinks boundsWidth to 1620*0.5 (no zoom)');
+        assert.equal(boundedTl.patch.boundsHeight, 540, 'bounded item keeps height 1080*0.5');
+        assert.equal(boundedTl.patch.positionX, 100, 'Top-Left anchor stays pinned at x=100');
+
+        const boundedBr = computeAnchoredTransform({
+            sourceWidth: 1920, sourceHeight: 1080,
+            positionX: 100, positionY: 50, alignment: 5,
+            boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment: 0,
+            boundsWidth: 960, boundsHeight: 540,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+        }, 1620, 1000, { resizeMode: 'trim-edges', anchor: 'br' });
+        assert.equal(boundedBr.patch.boundsWidth, 810);
+        assert.equal(boundedBr.patch.boundsHeight, 500);
+        assert.equal(boundedBr.patch.positionX, 250, 'Bottom-Right anchor stays pinned at right=1060 (250+810)');
+        assert.equal(boundedBr.patch.positionY, 90, 'Bottom-Right anchor stays pinned at bottom=590 (90+500)');
 
         // 3f. Empty/Hidden slot returns a clear 400 error instead of failing cryptically
         svc.setSourceSlotSelections([{ slotId: 'slot-retro', sourceName: '', emptyMode: 'hidden' }]);
