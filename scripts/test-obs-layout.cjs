@@ -2770,3 +2770,18 @@ test('resolveFrameWrappers ignores multi-source nested scenes containing a Slot'
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('classifyObsSource groups OBS inputs and scenes cleanly for slot/pool pickers', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-source-picker.js'), 'utf8');
+    const { classifyObsSource } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    assert.equal(classifyObsSource({ name: 'Facecam', inputKind: 'macos-avcapture' }).category, 'camera');
+    assert.equal(classifyObsSource({ name: 'RetroTINK', inputKind: 'dshow_input' }).category, 'camera');
+    assert.equal(classifyObsSource({ name: 'Game', inputKind: 'game_capture' }).category, 'display');
+    assert.equal(classifyObsSource({ name: 'Monitor', inputKind: 'screen_capture' }).category, 'display');
+    assert.equal(classifyObsSource({ name: 'Alerts', inputKind: 'browser_source' }).category, 'browser');
+    assert.equal(classifyObsSource({ name: 'BG', inputKind: 'streampulse_pattern_source' }).category, 'media');
+    assert.equal(classifyObsSource({ name: 'Outro', inputKind: 'ffmpeg_source' }).category, 'media');
+    assert.equal(classifyObsSource({ name: 'Guest', isScene: true }).category, 'scene');
+    assert.equal(classifyObsSource({ name: 'Mic', inputKind: 'coreaudio_input_capture', isAudio: true }).category, 'audio');
+    assert.equal(classifyObsSource({ name: 'Plugin', inputKind: 'custom_fx_source' }).category, 'other');
+});

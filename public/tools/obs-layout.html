@@ -749,10 +749,8 @@
                         <div class="ol-field" id="ol-mgr-slot-conflict-wrap"><label for="ol-mgr-slot-conflict">Multi-slot rule</label><select id="ol-mgr-slot-conflict" class="input"><option value="swap">Swap</option><option value="exclusive">Exclusive</option><option value="allow">Allow duplicate</option></select></div>
                     </div>
                     <div id="ol-mgr-slot-custom-inputs">
-                        <div class="ol-slot-border-apply">
-                            <select id="ol-mgr-slot-add-select" class="input" aria-label="Choose OBS input to add to slot"></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slot-add-btn">Add Input</button>
-                        </div>
+                        <div class="ol-micro-head"><span>Select OBS inputs</span></div>
+                        <div id="ol-mgr-slot-source-picker"></div>
                         <div id="ol-mgr-slot-draft-sources" class="ol-slot-sources" style="margin-top:6px;"></div>
                     </div>
                     <div class="ol-grid2">
@@ -817,10 +815,7 @@
                             <div class="ol-field"><label for="ol-mgr-pool-conflict">Multi-slot rule</label><select id="ol-mgr-pool-conflict" class="input"><option value="swap">Swap with other slot</option><option value="exclusive">Exclusive (clear other slot)</option><option value="allow">Allow duplicate</option></select></div>
                         </div>
                         <div class="ol-micro-head"><span>Pool inputs</span></div>
-                        <div class="ol-slot-border-apply">
-                            <select id="ol-mgr-pool-add-select" class="input" aria-label="Choose OBS input to add to pool"></select>
-                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-pool-add-btn">Add Input</button>
-                        </div>
+                        <div id="ol-mgr-pool-source-picker"></div>
                         <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
                         <div class="ol-toolbar-group" style="justify-content:flex-end;">
                             <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>

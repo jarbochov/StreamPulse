@@ -1,3 +1,5 @@
+import { createObsSourcePicker } from './obs-layout-source-picker.js';
+
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
@@ -65,12 +67,44 @@ export function createSourceSlotsManager(hooks) {
         return regular.length ? regular : all;
     }
 
-    function allObsSourceChoices() {
-        const names = [
-            ...(catalog.inputs || []).map(i => i.inputName),
-            ...(catalog.scenes || []).filter(sc => !isHelperScene(sc))
-        ];
-        return [...new Set(names)].filter(Boolean);
+    function obsSourceCatalogItems(excludeName = '') {
+        const excluded = String(excludeName || '').trim();
+        const items = [];
+        for (const inp of (catalog.inputs || [])) {
+            if (!inp?.inputName || inp.inputName === excluded) continue;
+            items.push({
+                name: inp.inputName,
+                inputKind: inp.inputKind || '',
+                isAudio: Boolean(inp.isAudio),
+                isScene: false
+            });
+        }
+        for (const sc of (catalog.scenes || [])) {
+            if (!sc || sc === excluded || isHelperScene(sc)) continue;
+            items.push({
+                name: sc,
+                inputKind: 'scene',
+                isAudio: false,
+                isScene: true
+            });
+        }
+        return items;
+    }
+
+    function createDefaultDraftSource(sourceName) {
+        return {
+            sourceName,
+            fit: 'fill',
+            zoom: 1,
+            panX: 0,
+            panY: 0,
+            cropLeft: 0,
+            cropRight: 0,
+            cropTop: 0,
+            cropBottom: 0,
+            audioSources: [],
+            audioMode: 'follow'
+        };
     }
 
     function audioInputChoices() {
@@ -335,7 +369,7 @@ export function createSourceSlotsManager(hooks) {
                 .filter(Boolean)
         );
         if (!list.length) {
-            el.innerHTML = '<div class="ol-state-help">No inputs added yet. Pick an OBS input above.</div>';
+            el.innerHTML = '<div class="ol-state-help">No inputs selected yet. Check one or more OBS sources above.</div>';
             return;
         }
         const audioOpts = audioInputChoices();
@@ -388,14 +422,62 @@ export function createSourceSlotsManager(hooks) {
         }).join('');
     }
 
-    function renderPoolEditor() {
-        const select = $('ol-mgr-pool-add-select');
-        if (select) {
-            const choices = allObsSourceChoices();
-            select.innerHTML = choices.length
-                ? choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')
-                : '<option value="">Connect OBS to list inputs</option>';
+    const poolSourcePicker = createObsSourcePicker($('ol-mgr-pool-source-picker'), {
+        getItems: () => obsSourceCatalogItems(),
+        getSelectedNames: () => poolDraftSources.map(s => s.sourceName),
+        onToggle: (name, checked) => {
+            if (checked) {
+                if (!poolDraftSources.some(s => s.sourceName === name)) {
+                    poolDraftSources.push(createDefaultDraftSource(name));
+                }
+            } else {
+                poolDraftSources = poolDraftSources.filter(s => s.sourceName !== name);
+            }
+            renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
+        },
+        onBulkAdd: names => {
+            for (const name of names) {
+                if (!poolDraftSources.some(s => s.sourceName === name)) {
+                    poolDraftSources.push(createDefaultDraftSource(name));
+                }
+            }
+            renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
+        },
+        onClearAll: () => {
+            poolDraftSources = [];
+            renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
         }
+    });
+
+    const slotSourcePicker = createObsSourcePicker($('ol-mgr-slot-source-picker'), {
+        getItems: () => obsSourceCatalogItems($('ol-mgr-slot-scene')?.value || ''),
+        getSelectedNames: () => slotDraftSources.map(s => s.sourceName),
+        onToggle: (name, checked) => {
+            if (checked) {
+                if (!slotDraftSources.some(s => s.sourceName === name)) {
+                    slotDraftSources.push(createDefaultDraftSource(name));
+                }
+            } else {
+                slotDraftSources = slotDraftSources.filter(s => s.sourceName !== name);
+            }
+            renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
+        },
+        onBulkAdd: names => {
+            for (const name of names) {
+                if (!slotDraftSources.some(s => s.sourceName === name)) {
+                    slotDraftSources.push(createDefaultDraftSource(name));
+                }
+            }
+            renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
+        },
+        onClearAll: () => {
+            slotDraftSources = [];
+            renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
+        }
+    });
+
+    function renderPoolEditor() {
+        poolSourcePicker.render();
         renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
     }
 
@@ -420,13 +502,7 @@ export function createSourceSlotsManager(hooks) {
         if ($('ol-mgr-slot-custom-inputs')) $('ol-mgr-slot-custom-inputs').hidden = usingPool;
         if ($('ol-mgr-slot-conflict-wrap')) $('ol-mgr-slot-conflict-wrap').hidden = usingPool;
 
-        const addSel = $('ol-mgr-slot-add-select');
-        if (addSel) {
-            const choices = allObsSourceChoices();
-            addSel.innerHTML = choices.length
-                ? choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')
-                : '<option value="">Connect OBS to list inputs</option>';
-        }
+        slotSourcePicker.render();
         renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
 
         const placeSel = $('ol-mgr-slot-place-scene');
@@ -947,18 +1023,16 @@ export function createSourceSlotsManager(hooks) {
         if ($('ol-mgr-pool-name')) $('ol-mgr-pool-name').value = '';
         if ($('ol-mgr-pool-conflict')) $('ol-mgr-pool-conflict').value = 'swap';
         if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = false;
+        poolSourcePicker.resetFilters();
         renderPoolEditor();
     });
     listen($('ol-mgr-pool-cancel'), 'click', () => {
         if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = true;
     });
-    listen($('ol-mgr-pool-add-btn'), 'click', () => {
-        const name = $('ol-mgr-pool-add-select')?.value;
-        if (!name || poolDraftSources.some(s => s.sourceName === name)) return;
-        poolDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, audioSources: [], audioMode: 'follow' });
-        renderPoolEditor();
+    bindDraftSourceList('ol-mgr-pool-sources', () => poolDraftSources, () => {
+        renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
+        poolSourcePicker.syncSelection();
     });
-    bindDraftSourceList('ol-mgr-pool-sources', () => poolDraftSources, renderPoolEditor);
     listen($('ol-mgr-pool-save'), 'click', async () => {
         if (busy) return;
         const name = $('ol-mgr-pool-name')?.value.trim();
@@ -1001,6 +1075,7 @@ export function createSourceSlotsManager(hooks) {
                 $('ol-mgr-pool-editor').hidden = false;
                 $('ol-mgr-pool-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
+            poolSourcePicker.resetFilters();
             renderPoolEditor();
             return;
         }
@@ -1052,6 +1127,7 @@ export function createSourceSlotsManager(hooks) {
         if ($('ol-mgr-slot-place-mode')) $('ol-mgr-slot-place-mode').value = 'bare';
         if ($('ol-mgr-slot-border-profile')) $('ol-mgr-slot-border-profile').value = 'none';
         if ($('ol-mgr-slot-wizard')) $('ol-mgr-slot-wizard').hidden = false;
+        slotSourcePicker.resetFilters();
         renderSlotWizard();
     });
     listen($('ol-mgr-slot-cancel'), 'click', () => {
@@ -1071,13 +1147,10 @@ export function createSourceSlotsManager(hooks) {
     listen($('ol-mgr-slot-pool'), 'change', renderSlotWizard);
     listen($('ol-mgr-slot-place-scene'), 'change', renderSlotWizard);
     listen($('ol-mgr-slot-place-mode'), 'change', renderSlotWizard);
-    listen($('ol-mgr-slot-add-btn'), 'click', () => {
-        const name = $('ol-mgr-slot-add-select')?.value;
-        if (!name || slotDraftSources.some(s => s.sourceName === name)) return;
-        slotDraftSources.push({ sourceName: name, fit: 'fill', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, audioSources: [], audioMode: 'follow' });
-        renderSlotWizard();
+    bindDraftSourceList('ol-mgr-slot-draft-sources', () => slotDraftSources, () => {
+        renderSourceDraftRows('ol-mgr-slot-draft-sources', slotDraftSources, { withAudio: true, withFraming: true });
+        slotSourcePicker.syncSelection();
     });
-    bindDraftSourceList('ol-mgr-slot-draft-sources', () => slotDraftSources, renderSlotWizard);
     listen($('ol-mgr-slot-create-submit'), 'click', async () => {
         if (busy) return;
         const name = $('ol-mgr-slot-name')?.value.trim();
@@ -1235,6 +1308,7 @@ export function createSourceSlotsManager(hooks) {
                 $('ol-mgr-slot-wizard').hidden = false;
                 $('ol-mgr-slot-wizard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
+            slotSourcePicker.resetFilters();
             renderSlotWizard();
             return;
         }

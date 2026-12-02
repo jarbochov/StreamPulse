@@ -2895,6 +2895,217 @@ button.ol-placement-chip:hover {
     }
 }
 
+/* Searchable, type-grouped OBS Source Multi-Select Picker (Slots & Pools) */
+.ol-source-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+
+.ol-sp-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ol-sp-search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.ol-sp-search-icon {
+    position: absolute;
+    left: 8px;
+    display: inline-flex;
+    color: var(--text-muted);
+    pointer-events: none;
+}
+
+.ol-sp-search {
+    width: 100%;
+    padding: 5px 24px 5px 27px;
+    font-size: 12px;
+}
+
+.ol-sp-clear-btn {
+    position: absolute;
+    right: 5px;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    padding: 3px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ol-sp-clear-btn:hover {
+    color: var(--text);
+    background: var(--bg-card);
+}
+
+.ol-sp-audio-toggle {
+    flex: none;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.ol-sp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.ol-sp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color .12s ease, color .12s ease, background .12s ease;
+}
+
+.ol-sp-chip:hover {
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.ol-sp-chip.active {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-card));
+}
+
+.ol-sp-chip-cnt {
+    font-size: 9.5px;
+    opacity: 0.78;
+}
+
+.ol-sp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 210px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.ol-sp-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ol-sp-group + .ol-sp-group {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+}
+
+.ol-sp-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.ol-sp-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text);
+    min-width: 0;
+    transition: background .1s ease, border-color .1s ease;
+}
+
+.ol-sp-row:hover {
+    background: var(--bg-card);
+}
+
+.ol-sp-row.is-selected {
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.ol-sp-row input[type="checkbox"] {
+    flex: none;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.ol-sp-row-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.ol-sp-kind {
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.ol-sp-empty {
+    padding: 10px 6px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.ol-sp-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.ol-sp-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
 
 
 
