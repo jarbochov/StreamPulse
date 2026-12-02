@@ -1813,12 +1813,6 @@ html[data-operator-dock="1"] .op-board-grid {
     gap: .28rem;
     max-width: 100%;
 }
-.op-obs-preset-btn span,
-.op-obs-state-btn span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
 .op-obs-swap-row {
     display: flex;
     align-items: center;
@@ -1859,19 +1853,20 @@ html[data-operator-dock="1"] .op-board-grid {
 }
 .op-obs-tile-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    gap: .32rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    gap: .4rem;
     min-width: 0;
 }
 .op-obs-tile-grid.has-thumbs {
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
 }
 .op-obs-tile {
     display: grid;
-    gap: .26rem;
+    gap: .3rem;
     align-content: center;
-    padding: .36rem .46rem;
-    border-radius: 7px;
+    min-height: 36px;
+    padding: .45rem .6rem;
+    border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--bg-card);
     color: var(--text);
@@ -1935,11 +1930,19 @@ html[data-operator-dock="1"] .op-board-grid {
     align-items: center;
     flex: none;
 }
-.op-obs-tile-text {
+.op-obs-tile-text,
+.op-obs-layout-btn-name,
+.op-obs-state-btn span,
+.op-obs-preset-btn span {
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
 }
 .op-obs-state-target {
     display: inline-flex;
@@ -1963,9 +1966,17 @@ html[data-operator-dock="1"] .op-board-grid {
     text-overflow: ellipsis;
 }
 .op-obs-state-btns {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .3rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
+    gap: .4rem;
+}
+.op-obs-state-btn {
+    justify-content: flex-start;
+    min-height: 36px;
+    padding: .45rem .6rem;
+    border-radius: 8px;
+    text-align: left;
+    height: auto;
 }
 .op-obs-state-btn.is-applying {
     border-color: var(--accent);
@@ -1991,7 +2002,9 @@ html[data-operator-dense="1"] .op-obs-stack { gap: .36rem; }
 html[data-operator-dense="1"] .op-obs-slot-group,
 html[data-operator-dense="1"] .op-obs-state-group { padding: .34rem .42rem; gap: .26rem; }
 html[data-operator-dense="1"] .op-obs-tile { padding: .26rem .36rem; font-size: .71rem; }
-html[data-operator-dense="1"] .op-obs-tile-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: .24rem; }
+html[data-operator-dense="1"] .op-obs-tile-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: .28rem; }
+html[data-operator-dense="1"] .op-obs-state-btn,
+html[data-operator-dense="1"] .op-obs-empty-btn { min-height: 30px; padding: .28rem .45rem; }
 html[data-op-touch="1"] .op-obs-tile { min-height: 44px; padding: .48rem .6rem; font-size: .84rem; }
 
 /* OBS Layout Domain Tab & Scene Layouts Card */
@@ -2171,8 +2184,8 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
 .op-obs-empty-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .32rem;
-    padding-top: .32rem;
+    gap: .4rem;
+    padding-top: .4rem;
     border-top: 1px dashed var(--border);
 }
 
@@ -2181,8 +2194,9 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
     align-items: center;
     justify-content: center;
     gap: .32rem;
-    padding: .34rem .5rem;
-    border-radius: 7px;
+    min-height: 34px;
+    padding: .4rem .6rem;
+    border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--bg-inset);
     color: var(--text-muted);
@@ -2321,8 +2335,8 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
 
 .op-obs-layout-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-    gap: .42rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+    gap: .4rem;
 }
 
 .op-obs-layout-btn {
@@ -2330,11 +2344,12 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
     flex-direction: column;
     align-items: flex-start;
     gap: .28rem;
-    padding: .52rem .64rem;
+    padding: .5rem .6rem;
     border-radius: 8px;
     border: 1px solid var(--border);
     background: var(--bg-inset);
     color: var(--text);
+    font: inherit;
     text-align: left;
     cursor: pointer;
     transition: border-color .14s ease, background .14s ease;
@@ -2362,7 +2377,7 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
 
 .op-obs-layout-btn-top {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: .35rem;
     width: 100%;
     font-size: .8rem;
@@ -2370,11 +2385,9 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
     min-width: 0;
 }
 
-.op-obs-layout-btn-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+.op-obs-layout-btn-top > svg,
+.op-obs-tile-label > .op-obs-tile-icon { flex: none; margin-top: 1px; }
+.op-obs-tile-label { align-items: flex-start; }
 
 .op-obs-layout-btn-meta {
     display: flex;
@@ -2386,6 +2399,7 @@ html[data-operator-dock="1"] .op-obs-multi-grid {
 }
 
 html[data-operator-dense="1"] .op-obs-layout-btn { padding: .34rem .45rem; gap: .18rem; }
-html[data-operator-dense="1"] .op-obs-layout-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .28rem; }
+html[data-operator-dense="1"] .op-obs-layout-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr)); gap: .28rem; }
+html[data-op-touch="1"] .op-obs-state-btn { min-height: 44px; padding: .48rem .6rem; }
 html[data-op-touch="1"] .op-obs-layout-btn { min-height: 48px; padding: .58rem .7rem; }
 html[data-op-touch="1"] .op-obs-empty-btn { min-height: 42px; font-size: .8rem; }
