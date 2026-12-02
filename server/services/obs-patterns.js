@@ -1884,8 +1884,13 @@ local function refresh_active_scene_name()
 end
 
 local frontend_cb_registered = false
+local obs_exiting = false
 
 local function on_frontend_event(event)
+    if obs.OBS_FRONTEND_EVENT_EXIT ~= nil and event == obs.OBS_FRONTEND_EVENT_EXIT then
+        obs_exiting = true
+        return
+    end
     if event == obs.OBS_FRONTEND_EVENT_SCENE_CHANGED
         or event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED
         or event == obs.OBS_FRONTEND_EVENT_FINISHED_LOADING then
@@ -2753,11 +2758,12 @@ function script_update(settings)
 end
 
 local function on_poll_tick()
+    if obs_exiting then return end
     reload_manifest(false)
-    drain_pending_destroy(false)
 end
 
 function script_load(settings)
+    obs_exiting = false
     reload_manifest(true)
     pcall(refresh_active_scene_name)
     if obs.obs_frontend_add_event_callback then
@@ -2769,12 +2775,18 @@ function script_load(settings)
 end
 
 function script_unload()
+    local was_exiting = obs_exiting
+    obs_exiting = true
     obs.timer_remove(on_poll_tick)
     if frontend_cb_registered and obs.obs_frontend_remove_event_callback then
         pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
         frontend_cb_registered = false
     end
-    drain_pending_destroy(false)
+    if not was_exiting then
+        drain_pending_destroy(false)
+    else
+        pending_destroy = {}
+    end
 end
 `;
 }

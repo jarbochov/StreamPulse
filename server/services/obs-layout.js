@@ -588,14 +588,21 @@ function script_description()
     return "StreamPulse OBS Aspect & Frame Filter — smoothly morph aspect ratios, pan, and zoom on any OBS source."
 end
 
+local obs_exiting = false
+
 local function poll_manifest()
+    if obs_exiting then return end
     pcall(reload_manifest, false, true)
 end
 
 local function on_frontend_event(event)
     if event == nil then return end
-    if (obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING ~= nil and event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING)
-        or (obs.OBS_FRONTEND_EVENT_EXIT ~= nil and event == obs.OBS_FRONTEND_EVENT_EXIT) then
+    if obs.OBS_FRONTEND_EVENT_EXIT ~= nil and event == obs.OBS_FRONTEND_EVENT_EXIT then
+        obs_exiting = true
+        pcall(fade_unload)
+        return
+    end
+    if obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING ~= nil and event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING then
         pcall(fade_unload)
     elseif obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED ~= nil and event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED then
         fade_api_checked = false
@@ -604,6 +611,7 @@ local function on_frontend_event(event)
 end
 
 function script_load(settings)
+    obs_exiting = false
     pcall(reload_manifest, true, true)
     obs.obs_register_source(filter_def)
     if obs.obs_frontend_add_event_callback and not frontend_cb_registered then
@@ -614,6 +622,8 @@ function script_load(settings)
 end
 
 function script_unload()
+    local was_exiting = obs_exiting
+    obs_exiting = true
     if frontend_cb_registered and obs.obs_frontend_remove_event_callback then
         pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
     end
@@ -621,7 +631,7 @@ function script_unload()
     obs.timer_remove(poll_manifest)
     fade_unload()
     if #pending_destroy_effects > 0 then
-        if obs.obs_enter_graphics and obs.obs_leave_graphics then
+        if not was_exiting and obs.obs_enter_graphics and obs.obs_leave_graphics then
             local entered = pcall(obs.obs_enter_graphics)
             if entered then
                 pcall(drain_pending_effects)

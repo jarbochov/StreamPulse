@@ -265,11 +265,7 @@ profile=profiles_by_id.fixture
 profile.autoScale=0
 assert(update_render_layout(scale_data))
 assert(math.abs(scale_data.size_scale-1/expected)<1e-8, "fixed pixels must compensate host bounds")
-local enumerated_before=counts.lists
-local scheduled_before=counts.scheduled
 placement.bw=317.5; placement.bh=186
-for i=1,200 do root.callbacks.item_transform() end
-assert(counts.lists==enumerated_before and counts.scheduled==scheduled_before+1, "transform bursts must queue one refresh, not enumerate inside callbacks")
 flush_scene_scales()
 assert(not scale_refresh_pending and timers[flush_scene_scales]==nil, "idle must leave no scale timer running")
 assert(update_render_layout(scale_data))
@@ -279,31 +275,29 @@ assert(update_render_layout(scale_data) and scale_data.size_scale==1, "auto scal
 profile.autoScale=0
 placement.bounds_type=obs.OBS_BOUNDS_NONE
 placement.sx=-1; placement.sy=1
-root.callbacks.item_transform(); flush_scene_scales()
+flush_scene_scales()
 assert(update_render_layout(scale_data) and scale_data.size_scale==1, "returning to native size must clear old compensation")
 placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
 placement.bw=20; placement.bh=20
-root.callbacks.item_transform(); flush_scene_scales()
+flush_scene_scales()
 assert(update_render_layout(scale_data) and scale_data.size_scale==8, "tiny placements must use the safety cap, not silently lose compensation")
 placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
 placement.bw=635; placement.bh=372
 scaled_frame.output=scale_data
 for i=1,24 do
-    root.callbacks.item_transform(); flush_scene_scales(); assert(update_render_layout(scale_data))
+    flush_scene_scales(); assert(update_render_layout(scale_data))
 end
 local stable_scale=scale_data.size_scale
-root.callbacks.item_transform(); flush_scene_scales(); assert(update_render_layout(scale_data))
+flush_scene_scales(); assert(update_render_layout(scale_data))
 assert(math.abs(scale_data.size_scale-stable_scale)<1e-8, "bounds/padding compensation must converge without oscillating")
 assert(math.abs(scale_data.size_scale*live_scene_scales["Scale Scene::Scale Frame"]-1)<1e-8, "final fixed-pixel scale must equal one")
-local connections_before=counts.connected
 scaled_frame.name="Renamed Scale Frame"
-scaled_frame.callbacks.rename({prev_name="Scale Frame",new_name=scaled_frame.name})
 flush_scene_scales()
-assert(counts.connected==connections_before and live_scene_scales["Scale Scene::Renamed Scale Frame"]~=nil, "renaming must retain listeners without duplicate connections")
+assert(live_scene_scales["Scale Scene::Renamed Scale Frame"]~=nil, "renaming must refresh cleanly on poll/flush without signal handlers")
 filter_def.destroy(scale_data)
 current_scene=nil
 refresh_active_scene_name(); flush_scene_scales()
-assert(counts.connected==counts.disconnected and counts.weak==counts.weak_released, "scene changes must release graph listeners and weak references")
+assert(counts.connected==0 and counts.disconnected==0 and counts.weak==counts.weak_released, "border script must never connect C signal handlers and must release weak references")
 local releases=counts.released
 script_unload()
 assert(counts.released==releases+1, "unload must release the native rules object")

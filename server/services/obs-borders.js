@@ -2791,9 +2791,16 @@ local function drain_pending_destroy()
     end
 end
 
+local obs_exiting = false
+
 ${sceneScaleLua}
 
 local function on_frontend_event(event)
+    if obs.OBS_FRONTEND_EVENT_EXIT ~= nil and event == obs.OBS_FRONTEND_EVENT_EXIT then
+        obs_exiting = true
+        stop_scene_scale_tracking(true)
+        return
+    end
     if event == obs.OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING then
         stop_scene_scale_tracking()
         return
@@ -3423,11 +3430,14 @@ function script_update(settings)
 end
 
 local function on_poll_tick()
+    if obs_exiting then return end
     pcall(reload_manifest, false)
     tick_slot_presentation()
+    if scale_root_weak ~= nil then pcall(flush_scene_scales) end
 end
 
 function script_load(settings)
+    obs_exiting = false
     pcall(reload_manifest, true)
     pcall(refresh_active_scene_name)
     if obs.obs_frontend_add_event_callback then
@@ -3439,6 +3449,8 @@ function script_load(settings)
 end
 
 function script_unload()
+    local was_exiting = obs_exiting
+    obs_exiting = true
     obs.timer_remove(on_poll_tick)
     obs.timer_remove(flush_scene_scales)
     if frontend_callback_registered and obs.obs_frontend_remove_event_callback then
@@ -3451,10 +3463,15 @@ function script_unload()
         obs.obs_data_release(slot_presentation_rules)
         slot_presentation_rules = nil
     end
-    if #pending_destroy > 0 and obs.obs_enter_graphics and obs.obs_leave_graphics then
-        obs.obs_enter_graphics()
-        pcall(drain_pending_destroy)
-        obs.obs_leave_graphics()
+    if #pending_destroy > 0 then
+        if not was_exiting and obs.obs_enter_graphics and obs.obs_leave_graphics then
+            local entered = pcall(obs.obs_enter_graphics)
+            if entered then
+                pcall(drain_pending_destroy)
+                pcall(obs.obs_leave_graphics)
+            end
+        end
+        pending_destroy = {}
     end
 end
 `;
