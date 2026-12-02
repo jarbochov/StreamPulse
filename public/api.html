@@ -1742,6 +1742,12 @@
                     details: 'Advances or reverses through the slot allowed sources (following drag-and-drop input order) while applying Swap/Exclusive conflict resolution and linked audio mute sync.'
                 },
                 {
+                    method: 'POST', path: '/api/obs-layout/source-slots/reorder',
+                    desc: 'Persist the display order of Global Source Slots',
+                    body: '{ "ids": ["slot-pip", "slot-main", "slot-guest"] }',
+                    details: 'Reorders saved Global Source Slots using drag-and-drop order. Must include every saved slot ID exactly once; returns 400 otherwise. Broadcasts obs-layout-update so Layout Studio, Quick Swap, and Operator Mode share the updated order. Returns {ok:true,state}.'
+                },
+                {
                     method: 'DELETE', path: '/api/obs-layout/source-slots/:id',
                     desc: 'Remove a Source Slot definition (optionally deleting its helper OBS scenes)',
                     params: [{ name:'deleteObsScenes', desc:'Also delete the helper Slot: scene and unused exclusive Frame: wrapper scenes in OBS', values:'0 | 1', default:'0' }],

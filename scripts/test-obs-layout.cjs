@@ -2785,3 +2785,55 @@ test('classifyObsSource groups OBS inputs and scenes cleanly for slot/pool picke
     assert.equal(classifyObsSource({ name: 'Mic', inputKind: 'coreaudio_input_capture', isAudio: true }).category, 'audio');
     assert.equal(classifyObsSource({ name: 'Plugin', inputKind: 'custom_fx_source' }).category, 'other');
 });
+
+test('POST /api/obs-layout/source-slots/reorder persists slot order and rejects incomplete IDs', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-slot-order-'));
+    const broadcasts = [];
+    const svc = createObsLayoutService({
+        dataDir: dir,
+        broadcastToOverlays: (event, payload) => {
+            if (event === 'obs-layout-update') broadcasts.push(payload.sourceSlots.map(s => s.id));
+        }
+    });
+    svc.saveSourceSlot({ id: 'slot-a', name: 'Main Cam', slotScene: 'Slot: Main Cam', width: 1920, height: 1080, sources: [{ sourceName: 'Cam A', fit: 'fill' }] }, 'slot-a');
+    svc.saveSourceSlot({ id: 'slot-b', name: 'PiP Cam', slotScene: 'Slot: PiP Cam', width: 1920, height: 1080, sources: [{ sourceName: 'Cam B', fit: 'fill' }] }, 'slot-b');
+    svc.saveSourceSlot({ id: 'slot-c', name: 'Guest Cam', slotScene: 'Slot: Guest Cam', width: 1920, height: 1080, sources: [{ sourceName: 'Cam C', fit: 'fill' }] }, 'slot-c');
+
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService: { getStatus: () => ({ connected: false }) }, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const res = await fetch(`${base}/api/obs-layout/source-slots/reorder`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: ['slot-c', 'slot-a', 'slot-b'] })
+        });
+        assert.equal(res.status, 200);
+        const json = await res.json();
+        assert.equal(json.ok, true);
+        assert.deepEqual(json.state.sourceSlots.map(s => s.id), ['slot-c', 'slot-a', 'slot-b']);
+        assert.deepEqual(broadcasts[broadcasts.length - 1], ['slot-c', 'slot-a', 'slot-b']);
+
+        // Reload from disk to verify persistence
+        const reloaded = createObsLayoutService({ dataDir: dir });
+        assert.deepEqual(reloaded.getState().sourceSlots.map(s => s.id), ['slot-c', 'slot-a', 'slot-b']);
+
+        // Reject missing, duplicate, and unknown IDs
+        for (const badIds of [['slot-c', 'slot-a'], ['slot-c', 'slot-a', 'slot-a'], ['slot-c', 'slot-a', 'slot-x'], 'not-an-array']) {
+            const badRes = await fetch(`${base}/api/obs-layout/source-slots/reorder`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids: badIds })
+            });
+            assert.equal(badRes.status, 400);
+        }
+        assert.deepEqual(svc.getState().sourceSlots.map(s => s.id), ['slot-c', 'slot-a', 'slot-b']);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

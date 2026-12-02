@@ -1154,6 +1154,17 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             persist();
             return getPublicState();
         },
+        reorderSourceSlots(ids) {
+            const current = Array.isArray(state.sourceSlots) ? state.sourceSlots : [];
+            if (!Array.isArray(ids) || ids.length !== current.length || new Set(ids).size !== ids.length
+                || ids.some(id => !current.some(slot => slot.id === id))) {
+                throw Object.assign(new Error('Provide every source slot ID exactly once'), { statusCode: 400 });
+            }
+            const byId = new Map(current.map(slot => [slot.id, slot]));
+            state.sourceSlots = ids.map(id => byId.get(id));
+            persist();
+            return getPublicState();
+        },
         saveSourceSlotPreset(input, id = '') {
             if (!state.sourceSlotPresets) state.sourceSlotPresets = [];
             const lookupId = id || input?.id || '';

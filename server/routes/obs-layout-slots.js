@@ -442,6 +442,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             });
             return true;
         }
+        if (pathname === '/api/obs-layout/source-slots/reorder' && req.method === 'POST') {
+            const body = JSON.parse(await readRequestBody(req, 32 * 1024) || '{}');
+            const state = obsLayoutService.reorderSourceSlots(body.ids);
+            sendJson(res, { ok: true, state });
+            return true;
+        }
         if (pathname === '/api/obs-layout/source-slots/thumbnails' && ['GET', 'POST'].includes(req.method)) {
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
             const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};

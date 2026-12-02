@@ -726,6 +726,7 @@
                     <span>Global Source Slots</span>
                     <div class="ol-toolbar-group">
                         <span class="ol-pill" id="ol-mgr-slot-count">0</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slots-toggle-collapse" hidden>Collapse All</button>
                         <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-new-slot">Create Slot in OBS</button>
                     </div>
                 </div>
@@ -772,6 +773,11 @@
                     <div class="ol-toolbar-group" style="justify-content:flex-end;">
                         <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-slot-create-submit">Create Slot in OBS</button>
                     </div>
+                </div>
+                <div class="ol-slot-focus-bar" id="ol-mgr-slot-focus-bar" hidden>
+                    <span class="ol-pill beta">Focused</span>
+                    <select id="ol-mgr-slot-focus-select" class="input" aria-label="Switch focused source slot"></select>
+                    <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-slot-focus-clear">Show All</button>
                 </div>
                 <div id="ol-mgr-slot-list" class="ol-mgr-list"></div>
             </div>

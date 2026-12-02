@@ -2560,6 +2560,150 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     border-color: rgba(251, 191, 36, 0.45);
 }
 
+.ol-slot-focus-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg-inset));
+}
+
+.ol-slot-focus-bar[hidden] {
+    display: none;
+}
+
+.ol-slot-focus-bar select {
+    flex: 1;
+    min-width: 0;
+}
+
+.ol-mgr-card-head-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+}
+
+.ol-mgr-slot-grip {
+    flex: none;
+    margin-top: 1px;
+    border-radius: 5px;
+    transition: color 0.14s ease, background 0.14s ease;
+}
+
+.ol-mgr-slot-grip:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.ol-mgr-slot-grip:active {
+    cursor: grabbing;
+}
+
+.ol-mgr-collapse-btn {
+    flex: none;
+    margin-top: 1px;
+}
+
+.ol-mgr-collapse-btn svg {
+    transition: transform 0.16s ease;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-collapse-btn svg {
+    transform: rotate(-90deg);
+}
+
+.ol-mgr-card.is-collapsed {
+    gap: 0;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-card-head {
+    align-items: center;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-card-head-left {
+    align-items: center;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-slot-grip,
+.ol-mgr-card.is-collapsed .ol-mgr-collapse-btn {
+    margin-top: 0;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-card-title {
+    cursor: pointer;
+}
+
+.ol-mgr-card.is-collapsed .ol-mgr-card-title:hover strong {
+    color: var(--accent);
+}
+
+.ol-mgr-slot-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ol-mgr-slot-body[hidden] {
+    display: none;
+}
+
+.ol-mgr-slot-active-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 170px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, #4ade80 35%, var(--border));
+    background: color-mix(in srgb, #22c55e 10%, var(--bg-card));
+    color: #4ade80;
+    font-size: 11px;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ol-mgr-slot-active-pill.is-standby {
+    border-color: color-mix(in srgb, #38bdf8 38%, var(--border));
+    background: color-mix(in srgb, #38bdf8 10%, var(--bg-card));
+    color: #7dd3fc;
+}
+
+.ol-mgr-slot-active-pill.is-hidden-route {
+    border-color: var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+}
+
+.ol-mgr-focus-btn.is-active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.ol-mgr-card.is-focused {
+    border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+}
+
+.ol-mgr-card.is-dragging {
+    opacity: 0.48;
+    border-color: var(--accent);
+}
+
+.ol-mgr-card.is-drop-before {
+    box-shadow: 0 -2px 0 0 var(--accent);
+}
+
+.ol-mgr-card.is-drop-after {
+    box-shadow: 0 2px 0 0 var(--accent);
+}
+
 button.ol-placement-chip {
     cursor: pointer;
     transition: border-color 0.14s ease, transform 0.12s ease;
