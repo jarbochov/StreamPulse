@@ -3004,14 +3004,8 @@ local function ensure_icon_atlas(data, want_path)
     data.icon_atlas_retry_at = now + 2
 end
 
-filter_def.filter_remove = function(data, parent)
-    if data == nil then return end
-    release_slot_binding(data, parent)
-end
-
 filter_def.destroy = function(data)
     if data == nil then return end
-    release_slot_binding(data)
     if data.effect ~= nil or data.dummy_tex ~= nil or data.icon_tex ~= nil or data.icon_img ~= nil or data.icon_img_ex ~= nil then
         table.insert(pending_destroy, {
             effect = data.effect,

@@ -186,7 +186,7 @@ mode(1)
 local rendered=counts.rendered
 local camera={name="Fictional Camera"}
 frame.items[2]={source=camera}
-frame.callbacks.item_add()
+tick_slot_presentation()
 filter_def.video_render(data)
 assert(data.slot_mode==0 and counts.rendered==rendered+1, "never hide unrelated content in a multi-child scene")
 frame.items[2]=nil
@@ -208,8 +208,8 @@ assert(background.slot_mode==2 and uniforms.bg_standby==1)
 local media=filter_def.create({profile_id="fixture"}, {parent=scene("Slot: Media")})
 filter_def.video_render(media)
 assert(media.slot_mode==3 and uniforms.bg_standby==0)
+assert(counts.connected==0, "border filters must never own signal connections")
 for _,entry in ipairs({data,direct,raw,background,media}) do filter_def.destroy(entry) end
-assert(counts.connected==counts.disconnected, "filter destruction must disconnect every graph listener")
 if native then
     assert(native.obs_group_from_source and native.obs_scene_get_source and native.obs_sceneitem_get_crop
         and native.obs_source_get_weak_source and native.obs_weak_source_get_source, "scale tracking APIs must exist in OBS")
@@ -331,6 +331,26 @@ sys.exit(1 if rc else 0)
         }
         assert.equal(result.status, 0, `${result.error || ''}\n${result.stdout}\n${result.stderr}`);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('Lua filter destroy callbacks never touch OBS callback registries', () => {
+    // OBS 33 runs filter destroy during script unload without a current script;
+    // callback APIs there dereference NULL and crash OBS on Reload.
+    const forbidden = /timer_add|timer_remove|signal_handler_(dis)?connect|_event_callback|hotkey_(un)?register/;
+    const sources = ['obs-borders.js', 'obs-layout.js', 'obs-patterns.js', 'obs-slot-presentation-lua.js']
+        .map(name => fs.readFileSync(path.join(__dirname, '../server/services', name), 'utf8'));
+    let checked = 0;
+    for (const text of sources) {
+        for (const match of text.matchAll(/^(?:filter_def|source_def)\.(?:destroy|filter_remove) = function[\s\S]*?^end$/gm)) {
+            checked++;
+            assert.doesNotMatch(match[0], forbidden, match[0].split('\n')[0]);
+            for (const call of match[0].matchAll(/\b([a-z_]+)\(/g)) {
+                const helper = sources.join('\n').match(new RegExp(`^local function ${call[1]}\\([\\s\\S]*?^end$`, 'm'));
+                if (helper) assert.doesNotMatch(helper[0], forbidden, `${call[1]} is reachable from destroy`);
+            }
+        }
+    }
+    assert.ok(checked >= 3);
 });
 
 function requestJson(port, method, reqPath, body) {
@@ -1108,9 +1128,8 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         const lua = fs.readFileSync(service.getState().luaScriptPath, 'utf8');
         assert.match(lua, /source_standby_rules/);
         assert.match(lua, /source_bg_mode_rules/);
-        assert.match(lua, /filter_def\.filter_remove = function\(data, parent\)/);
+        assert.doesNotMatch(lua, /filter_def\.filter_remove = function/);
         assert.match(lua, /pcall\(update_render_layout, data\)/);
-        assert.match(lua, /pcall\(obs\.signal_handler_disconnect/);
         assert.match(lua, /if child ~= nil then/);
     });
 });
