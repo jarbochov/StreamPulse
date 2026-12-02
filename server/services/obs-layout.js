@@ -5,6 +5,7 @@ const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validate
 const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition, normalizeSlotPreset, slotInputs } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
+const createDimensionProbe = require('./obs-layout-dimensions');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const {
     ASPECT_PRESETS,
@@ -37,6 +38,9 @@ function buildObsAspectLuaScript({ manifestPath }) {
         .replace(/"/g, '\\"')
         .replace(/[\x00-\x1f\x7f]/g, ch => '\\' + String(ch.charCodeAt(0)).padStart(3, '0'));
     const fadeLua = buildItemFadeLua({ responsePath: manifestPath ? path.join(path.dirname(manifestPath), 'item-fade-response.json') : '' });
+    const dimensionPath = String(manifestPath ? path.join(path.dirname(manifestPath), 'native-dimensions-response.json') : '')
+        .replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+        .replace(/[\x00-\x1f\x7f]/g, ch => '\\' + String(ch.charCodeAt(0)).padStart(3, '0'));
     return `-- ============================================================================
 -- StreamPulse OBS Aspect & Frame Filter (macOS Metal / OpenGL / D3D11)
 -- ============================================================================
@@ -47,6 +51,7 @@ function buildObsAspectLuaScript({ manifestPath }) {
 
 local obs = obslua
 local MANIFEST_PATH = "${escapedPath}"
+local DIMENSION_RESPONSE_PATH = "${dimensionPath}"
 
 local manifest_rev = 0
 local transition_rev = 0
@@ -134,9 +139,47 @@ local function extract_string(block, key, fallback)
     return v or fallback
 end
 
+local last_dimension_probe = ""
+local function answer_dimension_probe(raw)
+    if not string.find(raw, '"dimensionProbe"', 1, true) then return end
+    local data = obs.obs_data_create_from_json(raw)
+    if data == nil then return end
+    local probe = obs.obs_data_get_obj(data, "dimensionProbe")
+    if probe ~= nil then
+        local id = obs.obs_data_get_string(probe, "id")
+        if id ~= "" and id ~= last_dimension_probe then
+            last_dimension_probe = id
+            local source = nil
+            local filter = nil
+            local response = obs.obs_data_create()
+            local ok = pcall(function()
+                obs.obs_data_set_string(response, "id", id)
+                source = obs.obs_get_source_by_name(obs.obs_data_get_string(probe, "sourceName"))
+                if source ~= nil then
+                    filter = obs.obs_source_get_filter_by_name(source, obs.obs_data_get_string(probe, "filterName"))
+                end
+                local target = filter ~= nil and obs.obs_filter_get_target(filter) or nil
+                local width = target ~= nil and obs.obs_source_get_base_width(target) or 0
+                local height = target ~= nil and obs.obs_source_get_base_height(target) or 0
+                obs.obs_data_set_int(response, "width", width)
+                obs.obs_data_set_int(response, "height", height)
+                if width <= 0 or height <= 0 then obs.obs_data_set_string(response, "error", "OBS could not determine the unfiltered source dimensions.") end
+                atomic_write(DIMENSION_RESPONSE_PATH, obs.obs_data_get_json(response))
+            end)
+            if filter ~= nil then obs.obs_source_release(filter) end
+            if source ~= nil then obs.obs_source_release(source) end
+            obs.obs_data_release(response)
+            if not ok then last_dimension_probe = "" end
+        end
+        obs.obs_data_release(probe)
+    end
+    obs.obs_data_release(data)
+end
+
 local function reload_manifest(force, apply_fades)
     local raw = read_file_text(MANIFEST_PATH)
     if not raw or raw == "" then return end
+    answer_dimension_probe(raw)
     if apply_fades then fade_manifest(raw) end
     local rev = extract_number(raw, "revision", 0)
     if not force and rev == manifest_rev and rev > 0 then return end
@@ -635,6 +678,10 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         previous: previousManifest,
         publish: syncManifest
     });
+    const dimensionProbe = createDimensionProbe({
+        responsePath: assetsDir ? path.join(assetsDir, 'native-dimensions-response.json') : '',
+        publish: syncManifest
+    });
 
     function normalizeItemTransition(raw) {
         if (!raw || typeof raw !== 'object') return null;
@@ -807,6 +854,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             transitionRevision: Number(state.transitionRevision) || 1,
             updatedAt: new Date().toISOString(),
             sources: manifestSources,
+            ...(dimensionProbe.current() ? { dimensionProbe: dimensionProbe.current() } : {}),
             itemFade: itemFade.snapshot(),
             itemFadeRecovery: itemFade.recoverySnapshot(),
             itemTransitions: state.itemTransitions || {}
@@ -980,6 +1028,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             persist();
             return { sourceName: clean, aspect: copy(state.sources[clean]), state: getPublicState() };
         },
+        getNativeFilterDimensions: (sourceName, filterName) => dimensionProbe.request(sourceName, filterName),
         saveSourcePool(input, id = '') {
             if (!state.sourcePools) state.sourcePools = [];
             const lookupId = id || input?.id || '';

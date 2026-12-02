@@ -2454,11 +2454,22 @@ function bindEvents() {
         if (applyBtn) {
             const id = applyBtn.dataset.fpApply;
             const sel = getSelectedItem();
+            if (pendingItemIds.size) {
+                showNotice('Apply or discard staged scene edits before applying a framing preset.');
+                return;
+            }
             try {
-                const res = await api('/api/obs-layout/framing-presets/apply', {
-                    method: 'POST',
-                    body: JSON.stringify({ id, ...(sel?.sourceName ? { sourceName: sel.sourceName } : {}) })
+                const apply = replaceCrop => api('/api/obs-layout/framing-presets/apply', {
+                    method: 'POST', body: JSON.stringify({ id, ...(sel?.sourceName ? { sourceName: sel.sourceName } : {}), ...(replaceCrop ? { replaceCrop: true } : {}) })
                 });
+                let res;
+                try {
+                    res = await apply(false);
+                } catch (err) {
+                    if (err.status !== 409 || !/native OBS crop/i.test(err.message)) throw err;
+                    if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
+                    res = await apply(true);
+                }
                 studioState = res.state;
                 const appliedTo = res.targetSource || sel?.sourceName || res.preset.sourceName;
                 showNotice(`Applied "${res.preset.name}" to ${appliedTo} (${res.mode === 'gpu-filter' ? 'GPU filter' : 'native crop'}).`);

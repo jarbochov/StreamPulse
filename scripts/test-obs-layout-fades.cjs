@@ -723,6 +723,10 @@ print("Lua native Fade and canvas-edge lifecycle fixtures passed")
 test('generated Lua executes native item-local lifecycle against isolated OBS API fixtures', t => {
     const embeddedRuntime = '/Applications/OBS.app/Contents/Frameworks/obs-scripting.dylib';
     const lua = buildFadeLua({ responsePath: 'fictional-fade-response.json' });
+    const service = createLayout({ dataDir: fixture(t) });
+    t.after(() => service.dispose());
+    const dimensionsLua = service.regenerateLuaScript().match(/local last_dimension_probe = ""[\s\S]*?\nend\n\nlocal function reload_manifest/)[0]
+        .replace(/\n\nlocal function reload_manifest$/, '');
     const nativeProbe = process.platform === 'darwin' && fs.existsSync(embeddedRuntime) ? `
 package.cpath = package.cpath .. ";/Applications/OBS.app/Contents/PlugIns/?.so"
 local native = require("obslua")
@@ -733,6 +737,9 @@ for _,name in ipairs(required) do
     -- sceneitem_list_release is injected by the OBS script host, not the SWIG module.
     if name ~= "sceneitem_list_release" then
         assert(type(value) == "function" or (meta and type(meta.__call) == "function"), "Installed OBS Lua API missing: " .. name)
+    end
+    for _,name in ipairs({"obs_source_get_filter_by_name", "obs_filter_get_target", "obs_source_get_base_width", "obs_source_get_base_height"}) do
+        assert(type(native[name]) == "function", "Installed OBS Lua API missing: " .. name)
     end
 end
 local info = native.obs_transform_info()
@@ -748,7 +755,29 @@ assert(native.obs_data_get_bool(native_json, "visible") == false)
 native.obs_data_release(native_json)
 print("Installed OBS Lua bindings verified without initializing OBS, loading scenes, or connecting WebSocket")
 ` : '';
-    const script = `${nativeProbe}\n${luaMock}\n${lua}\n${luaLifecycleTests}`;
+    const dimensionTests = String.raw`
+local dimension_filter=source("Fictional Aspect Filter", "filter")
+local dimension_target={width=1920,height=1080}
+obs.obs_source_get_filter_by_name=function(parent,name)
+    if parent==camera and name==dimension_filter.name then return ref(dimension_filter) end
+end
+obs.obs_filter_get_target=function(filter) return filter==dimension_filter and dimension_target or nil end
+obs.obs_source_get_base_width=function(target) return target.width end
+obs.obs_source_get_base_height=function(target) return target.height end
+local dimraw='"dimensionProbe":one'
+registry[dimraw]={dimensionProbe={id="probe-one",sourceName=camera.name,filterName=dimension_filter.name}}
+answer_dimension_probe(dimraw)
+local dimreply=registry[files[DIMENSION_RESPONSE_PATH]]
+assert(dimreply.id=="probe-one" and dimreply.width==1920 and dimreply.height==1080)
+assert(camera.refs==1 and dimension_filter.refs==1,"dimension probe leaked source references")
+local missing='"dimensionProbe":missing'
+registry[missing]={dimensionProbe={id="probe-two",sourceName=camera.name,filterName="Missing"}}
+answer_dimension_probe(missing)
+dimreply=registry[files[DIMENSION_RESPONSE_PATH]]
+assert(dimreply.id=="probe-two" and dimreply.width==0 and dimreply.error~="")
+assert(camera.refs==1 and dimension_filter.refs==1,"missing-filter probe leaked source references")
+`;
+    const script = `${nativeProbe}\n${luaMock}\n${lua}\nlocal DIMENSION_RESPONSE_PATH = "fictional-dimensions.json"\n${dimensionsLua}\n${dimensionTests}\n${luaLifecycleTests}`;
     const command = nativeProbe ? { error: { code: 'ENOENT' } } : spawnSync('lua', ['-'], { input: script, encoding: 'utf8' });
     let result = command;
     if (command.error?.code === 'ENOENT') {

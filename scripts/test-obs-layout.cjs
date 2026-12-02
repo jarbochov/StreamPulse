@@ -178,6 +178,19 @@ test('OBS Layout math computes exact aspect crops and 9-point anchored resize tr
     });
     assert.equal(boundedRect.width, 1920);
     assert.equal(boundedRect.height, 1080);
+
+    for (const [anchor, boundsAlignment] of Object.entries({ tl: 5, tc: 4, tr: 6, ml: 1, c: 0, mr: 2, bl: 9, bc: 8, br: 10 })) {
+        const fit = computeAnchoredTransform(txTR, 1440, 1080, { resizeMode: 'fit-slot', anchor });
+        assert.deepEqual(fit.patch, {
+            positionX: 1000, positionY: 100, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsAlignment,
+            boundsWidth: 800, boundsHeight: 450
+        }, `${anchor} pins the image inside a fixed box`);
+    }
+    const flipped = { sourceWidth: 1920, sourceHeight: 1080, scaleX: -0.5, scaleY: 0.5, positionX: 123, positionY: 456, alignment: 5, boundsType: 'OBS_BOUNDS_NONE' };
+    const flippedFit = computeAnchoredTransform(flipped, 1440, 1080, { resizeMode: 'fit-slot', anchor: 'br' });
+    assert.deepEqual([flippedFit.patch.boundsWidth, flippedFit.patch.boundsHeight], [960, 540]);
+    assert.deepEqual([flippedFit.patch.positionX, flippedFit.patch.positionY], [123, 456]);
+    assert.equal('scaleX' in flippedFit.patch, false, 'fit does not explicitly change the flip');
 });
 
 test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, morphs aspect, and applies saved layouts', async t => {
@@ -1857,6 +1870,124 @@ test('source slot provisioning reuses slot/profile frames across scenes and runs
         assert.equal(assignments.has(deletedFrameNames[0]), false, 'deleted Frame wrapper border assignment is cleared');
     } finally {
         server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('framing recalls preserve each fit box and protect native crops', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-framing-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const sourceName = 'Fixture Camera';
+    svc.setSourceAspect(sourceName, { ratio: 'native', resizeMode: 'fit-slot', anchor: 'tl', durationMs: 0 });
+    const wide = svc.saveFramingPreset({ sourceName, name: 'Wide', ratio: '16:9' }).preset;
+    const narrow = svc.saveFramingPreset({ sourceName, name: 'Narrow', ratio: '4:3' }).preset;
+    const makeTx = (width, height) => ({
+        sourceWidth: 1920, sourceHeight: 1080, positionX: 10, positionY: 20,
+        scaleX: 1, scaleY: 1, alignment: 5, boundsType: 'OBS_BOUNDS_SCALE_INNER',
+        boundsAlignment: 0, boundsWidth: width, boundsHeight: height,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    });
+    const scenes = { A: makeTx(960, 540), B: makeTx(640, 360) };
+    const writes = [];
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSourceFilterList') return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter' }] };
+            if (type === 'GetSceneList') return { scenes: Object.keys(scenes).map(sceneName => ({ sceneName })) };
+            if (type === 'GetSceneItemList') return { sceneItems: [{ sceneItemId: 1, sourceName }] };
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { ...scenes[params.sceneName] } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            if (type === 'SetSceneItemTransform') {
+                writes.push(params);
+                Object.assign(scenes[params.sceneName], params.sceneItemTransform);
+            }
+            return {};
+        }
+    };
+    let handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const probeTimer = setInterval(() => {
+        const manifest = JSON.parse(fs.readFileSync(svc.getState().manifestPath, 'utf8'));
+        if (manifest.dimensionProbe) {
+            assert.equal(manifest.dimensionProbe.sourceName, sourceName);
+            assert.equal(manifest.dimensionProbe.filterName, 'StreamPulse Aspect');
+            fs.writeFileSync(path.join(dir, 'obs-layout', 'native-dimensions-response.json'),
+                JSON.stringify({ id: manifest.dimensionProbe.id, width: 1920, height: 1080 }));
+        }
+    }, 10);
+    const apply = id => fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id })
+    });
+    try {
+        scenes.B.cropLeft = 30;
+        const before = svc.getState().sources[sourceName];
+        const blocked = await apply(narrow.id);
+        assert.equal(blocked.status, 409);
+        assert.deepEqual(svc.getState().sources[sourceName], before, 'crop conflict must not alter saved filter settings');
+        assert.equal(writes.length, 0, 'crop conflict must not modify any placement');
+        const confirmed = await fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: narrow.id, replaceCrop: true })
+        });
+        assert.equal(confirmed.status, 200);
+        assert.equal(scenes.B.cropLeft, 0, 'confirmation permits crop replacement');
+        for (const preset of [narrow, wide, narrow, wide]) {
+            const result = await apply(preset.id);
+            assert.equal(result.status, 200);
+            const size = computeAspectCrop(1920, 1080, svc.getState().sources[sourceName]);
+            for (const tx of Object.values(scenes)) Object.assign(tx, { sourceWidth: size.outW, sourceHeight: size.outH });
+            assert.deepEqual([scenes.A.boundsWidth, scenes.A.boundsHeight], [960, 540], 'fit keeps the box fixed at every ratio');
+            assert.deepEqual([scenes.B.boundsWidth, scenes.B.boundsHeight], [640, 360]);
+            assert.equal(scenes.A.boundsType, 'OBS_BOUNDS_SCALE_INNER');
+            assert.equal(scenes.A.boundsAlignment, 5, 'top-left pins the fitted content, not the box');
+        }
+        assert.deepEqual([scenes.A.boundsWidth, scenes.A.boundsHeight], [960, 540]);
+        assert.deepEqual([scenes.B.boundsWidth, scenes.B.boundsHeight], [640, 360], 'shared sources need independent fit boxes');
+        svc.reload();
+        handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+        assert.equal((await apply(narrow.id)).status, 200);
+        for (const tx of Object.values(scenes)) tx.sourceWidth = 1440;
+        assert.equal((await apply(wide.id)).status, 200);
+        assert.deepEqual([scenes.A.boundsWidth, scenes.A.boundsHeight], [960, 540], 'fit box survives server restart');
+        assert.deepEqual([scenes.B.boundsWidth, scenes.B.boundsHeight], [640, 360]);
+        assert.equal(scenes.A.positionX, 10, 'top-left anchor remains pinned');
+        assert.equal(scenes.A.positionY, 20, 'top-left anchor remains pinned');
+        Object.assign(scenes.A, { boundsWidth: 800, boundsHeight: 600 });
+        assert.equal((await apply(narrow.id)).status, 200);
+        assert.deepEqual([scenes.A.boundsWidth, scenes.A.boundsHeight], [800, 600], 'manual box resize becomes the new fit box');
+
+        svc.setSourceAspect(sourceName, { ratio: '4:3', resizeMode: 'trim-edges', anchor: 'tl', durationMs: 0 });
+        for (const tx of Object.values(scenes)) Object.assign(tx, {
+            sourceWidth: 1440, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_NONE',
+            positionX: 10, positionY: 20, scaleX: 0.5, scaleY: 0.5
+        });
+        svc.reload();
+        handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+        assert.equal((await apply(wide.id)).status, 200);
+        for (const tx of Object.values(scenes)) {
+            tx.sourceWidth = 1920;
+            assert.deepEqual([sceneItemScreenRect(tx).width, sceneItemScreenRect(tx).height], [960, 540],
+                'cold recall uses the helper’s unfiltered dimensions rather than the previous crop');
+            assert.deepEqual([tx.positionX, tx.positionY], [10, 20]);
+        }
+        clearInterval(probeTimer);
+        svc.setSourceAspect(sourceName, { ratio: '4:3' });
+        const beforeMissingHelper = svc.getState().sources[sourceName];
+        const writesBeforeMissingHelper = writes.length;
+        const missingHelper = await apply(wide.id);
+        assert.equal(missingHelper.status, 503);
+        assert.deepEqual(svc.getState().sources[sourceName], beforeMissingHelper);
+        assert.equal(writes.length, writesBeforeMissingHelper);
+        assert.equal(JSON.parse(fs.readFileSync(svc.getState().manifestPath, 'utf8')).dimensionProbe, undefined);
+    } finally {
+        clearInterval(probeTimer);
+        server.close();
+        svc.dispose();
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });

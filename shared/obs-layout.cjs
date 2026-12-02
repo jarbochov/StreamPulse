@@ -204,11 +204,33 @@ function sceneItemScreenRect(tx = {}) {
  * In `'trim-edges'` mode, visual pixel scale `(sx, sy)` is preserved 1:1 (zero zoom) and, when `edgeDeltas`
  * (`{ dL, dT }`) are provided, edges trim inward in-place so the remaining video stays stationary on canvas.
  */
-function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'lock-width', anchor = 'c', slotW = 0, slotH = 0, edgeDeltas = null } = {}) {
+function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'lock-width', anchor = 'c', edgeDeltas = null } = {}) {
     const rect = sceneItemScreenRect(currentTx);
     const targetSrcW = Math.max(2, Number(newSrcW) || 1920);
     const targetSrcH = Math.max(2, Number(newSrcH) || 1080);
     const newAspect = targetSrcW / targetSrcH;
+
+    if (resizeMode === 'fit-slot') {
+        const width = Math.max(1, rect.width);
+        const height = Math.max(1, rect.height);
+        const pin = ANCHORS[anchor] || ANCHORS.c;
+        const left = rect.left + pin.ax * (rect.width - width);
+        const top = rect.top + pin.ay * (rect.height - height);
+        const boundsAlignment = (pin.ax === 0 ? 1 : pin.ax === 1 ? 2 : 0)
+            + (pin.ay === 0 ? 4 : pin.ay === 1 ? 8 : 0);
+        return {
+            patch: {
+                positionX: Number((left + rect.ax * width).toFixed(3)),
+                positionY: Number((top + rect.ay * height).toFixed(3)),
+                boundsType: 'OBS_BOUNDS_SCALE_INNER',
+                boundsAlignment,
+                boundsWidth: Number(width.toFixed(3)),
+                boundsHeight: Number(height.toFixed(3))
+            },
+            prevRect: rect,
+            nextRect: { left, top, width, height }
+        };
+    }
 
     let newW = rect.width;
     let newH = rect.height;
@@ -266,17 +288,6 @@ function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'l
             const area = Math.max(1, rect.width * rect.height);
             newH = Math.sqrt(area / newAspect);
             newW = newH * newAspect;
-        } else {
-            // 'fit-slot': fit max area inside slotW x slotH (defaults to current rect)
-            const boxW = slotW > 0 ? slotW : rect.width;
-            const boxH = slotH > 0 ? slotH : rect.height;
-            if (boxW / boxH > newAspect) {
-                newH = boxH;
-                newW = boxH * newAspect;
-            } else {
-                newW = boxW;
-                newH = boxW / newAspect;
-            }
         }
         const pin = ANCHORS[anchor] || ANCHORS.c;
         const pinX = rect.left + pin.ax * rect.width;

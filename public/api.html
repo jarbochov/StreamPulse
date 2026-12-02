@@ -1780,10 +1780,13 @@
                         { name:'id', desc:'Framing Preset ID (or provide name)', values:'string', default:'required' },
                         { name:'source', desc:'Target OBS source override (applies any preset globally to any source)', values:'string', default:'preset default' },
                         { name:'name', desc:'Preset name when matching without ID', values:'string', default:'optional' },
-                        { name:'durationMs', desc:'Override morph duration in ms', values:'0–3000', default:'preset default' }
+                        { name:'durationMs', desc:'Override morph duration in ms', values:'0–3000', default:'source setting' },
+                        { name:'resizeMode', desc:'Override resize mode', values:'trim-edges | lock-width | lock-height | fit-slot | keep-area', default:'source setting' },
+                        { name:'anchor', desc:'Override anchor pin', values:'tl | tc | tr | ml | c | mr | bl | bc | br', default:'source setting' },
+                        { name:'replaceCrop', desc:'Explicitly permit replacing existing native OBS crop (JSON true or query 1)', values:'1', default:'not permitted' }
                     ],
                     body: '{ "id":"frame-saturn-tate", "sourceName":"RetroTINK 4K", "durationMs":300 }',
-                    details: 'Applies the saved asymmetric crop, 0°/90°/180°/270° GPU rotation, Flip H/V, aspect ratio, zoom, and pan to targetSource via StreamPulse Aspect GPU filter (upstream of StreamPulse Border so shadows, gradients, and icons stay upright) or native OBS crop fallback. Companion action: obs_layout_framing_preset_apply; feedback: obs_framing_preset_active.'
+                    details: 'Applies framing to targetSource via StreamPulse Aspect upstream of StreamPulse Border, or native crop fallback. Fit-slot preserves each placement’s current OBS bounds and aligns the image inside using anchor. Existing native crop returns 409 before changes unless replaceCrop explicitly authorizes replacement; fallback crops may require authorization on subsequent recalls. Non-fit recalls of already cropped GPU sources require the current streampulse-aspect.lua or return 503. GET example: ?id=frame-saturn-tate&source=Retro&replaceCrop=1. Returns {ok,preset,targetSource,mode,filterAttached,hasBorderFilter,aspect,state}. Companion action: obs_layout_framing_preset_apply; feedback: obs_framing_preset_active.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/framing-presets/:id',

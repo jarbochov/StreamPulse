@@ -1317,7 +1317,14 @@ registerOperatorModule({
                 const id = fpBtn.dataset.opFramingApply;
                 fpBtn.disabled = true;
                 try {
-                    const res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id });
+                    let res;
+                    try {
+                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id });
+                    } catch (error) {
+                        if (!/native OBS crop/i.test(error.message)) throw error;
+                        if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
+                        res = await api('/api/obs-layout/framing-presets/apply', 'POST', { id, replaceCrop: true });
+                    }
                     toast(`Applied framing "${res?.preset?.name || id}"`, 'ok');
                     void refreshHeaderMeta();
                 } catch (err) {
