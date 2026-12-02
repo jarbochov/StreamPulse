@@ -1909,9 +1909,11 @@ test('framing recalls preserve each fit box and protect native crops', async () 
     });
     const scenes = { A: makeTx(960, 540), B: makeTx(640, 360) };
     const writes = [];
+    const calls = [];
     const obsService = {
         getStatus: () => ({ connected: true }),
         async callRequest(type, params = {}) {
+            calls.push({ type, params });
             if (type === 'GetSourceFilterList') return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter' }] };
             if (type === 'GetSceneList') return { scenes: Object.keys(scenes).map(sceneName => ({ sceneName })) };
             if (type === 'GetSceneItemList') return { sceneItems: [{ sceneItemId: 1, sourceName }] };
@@ -1940,8 +1942,8 @@ test('framing recalls preserve each fit box and protect native crops', async () 
                 JSON.stringify({ id: manifest.dimensionProbe.id, width: 1920, height: 1080 }));
         }
     }, 10);
-    const apply = id => fetch(`${base}/api/obs-layout/framing-presets/apply`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id })
+    const apply = (id, extra = {}) => fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...extra })
     });
     try {
         scenes.B.cropLeft = 30;
@@ -1981,6 +1983,23 @@ test('framing recalls preserve each fit box and protect native crops', async () 
         assert.equal((await apply(narrow.id)).status, 200);
         assert.deepEqual([scenes.A.boundsWidth, scenes.A.boundsHeight], [800, 600], 'manual box resize becomes the new fit box');
 
+        // The preset's own Fit Inside wins over the source's last-used mode, and an unbounded
+        // (scale-only) item gets its current on-screen rect locked as a box before the filter changes.
+        svc.setSourceAspect(sourceName, { ratio: '16:9', resizeMode: 'trim-edges', anchor: 'c', durationMs: 0 });
+        Object.assign(scenes.A, {
+            sourceWidth: 1920, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0,
+            positionX: 10, positionY: 20, scaleX: 0.5, scaleY: 0.5
+        });
+        calls.length = 0;
+        assert.equal((await apply(narrow.id)).status, 200);
+        assert.equal(svc.getState().sources[sourceName].resizeMode, 'fit-slot');
+        assert.deepEqual([scenes.A.boundsType, scenes.A.boundsWidth, scenes.A.boundsHeight], ['OBS_BOUNDS_SCALE_INNER', 960, 540],
+            'an unbounded item keeps its on-screen size as the fit box');
+        assert.equal(scenes.A.boundsAlignment, 5, 'the preset pin is used, not the source’s last pin');
+        const firstBox = calls.findIndex(c => c.type === 'SetSceneItemTransform' && c.params.sceneName === 'A');
+        const firstPoke = calls.findIndex(c => c.type === 'SetSourceFilterSettings');
+        assert.ok(firstBox >= 0 && firstPoke > firstBox, 'box is fixed before the aspect filter changes the content');
+
         svc.setSourceAspect(sourceName, { ratio: '4:3', resizeMode: 'trim-edges', anchor: 'tl', durationMs: 0 });
         for (const tx of Object.values(scenes)) Object.assign(tx, {
             sourceWidth: 1440, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_NONE',
@@ -1988,7 +2007,7 @@ test('framing recalls preserve each fit box and protect native crops', async () 
         });
         svc.reload();
         handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
-        assert.equal((await apply(wide.id)).status, 200);
+        assert.equal((await apply(wide.id, { resizeMode: 'trim-edges' })).status, 200);
         for (const tx of Object.values(scenes)) {
             tx.sourceWidth = 1920;
             assert.deepEqual([sceneItemScreenRect(tx).width, sceneItemScreenRect(tx).height], [960, 540],
@@ -1999,7 +2018,7 @@ test('framing recalls preserve each fit box and protect native crops', async () 
         svc.setSourceAspect(sourceName, { ratio: '4:3' });
         const beforeMissingHelper = svc.getState().sources[sourceName];
         const writesBeforeMissingHelper = writes.length;
-        const missingHelper = await apply(wide.id);
+        const missingHelper = await apply(wide.id, { resizeMode: 'trim-edges' });
         assert.equal(missingHelper.status, 503);
         assert.deepEqual(svc.getState().sources[sourceName], beforeMissingHelper);
         assert.equal(writes.length, writesBeforeMissingHelper);

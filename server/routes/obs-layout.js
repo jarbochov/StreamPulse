@@ -522,6 +522,24 @@ module.exports = function createObsLayoutRoutes({
                 const saveOnly = body.saveOnly === true || url.searchParams.get('saveOnly') === '1';
                 const prevFilterInfo = !saveOnly && isObsReady() ? await inspectSourceFilters(sourceName) : { hasAspectFilter: false };
                 const hadAspectFilter = Boolean(prevFilterInfo.hasAspectFilter);
+                const nextResizeMode = patch.resizeMode ?? curCfg.resizeMode;
+                if (!saveOnly && isObsReady() && nextResizeMode === 'fit-slot') {
+                    // Same as framing recall: fix the box before the aspect changes the content.
+                    const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
+                    const scenes = sceneNameFilter ? [sceneNameFilter] : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+                    const boxEntries = [];
+                    for (const sceneName of scenes) {
+                        if (slotScenes.has(sceneName)) continue;
+                        const entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+                        for (const item of entries.filter(entry => entry.sourceName === sourceName)) {
+                            const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
+                            if (!tx) continue;
+                            const { patch: boxPatch } = computeAnchoredTransform(tx, 1, 1, { resizeMode: 'fit-slot', anchor: patch.anchor ?? curCfg.anchor ?? 'c' });
+                            boxEntries.push({ sceneName, sceneItemId: item.sceneItemId, sourceName, from: tx, to: boxPatch });
+                        }
+                    }
+                    if (boxEntries.length) await animateTransforms(boxEntries, { durationMs: 0, transitionType: 'move', pathType: 'direct' });
+                }
                 const saved = obsLayoutService.setSourceAspect(sourceName, patch);
                 let aspectMode = 'saved-only';
                 let filterAttached = false;
@@ -649,13 +667,14 @@ module.exports = function createObsLayoutRoutes({
                 const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
                 const durationMs = url.searchParams.has('durationMs') || body.durationMs !== undefined
                     ? Number(url.searchParams.get('durationMs') ?? body.durationMs)
-                    : (prevCfg.durationMs ?? preset.durationMs);
+                    : (preset.durationMs ?? prevCfg.durationMs);
+                // A preset recalls its own resize mode and pin; the source's last-used values are only fallbacks.
                 const resizeMode = url.searchParams.has('resizeMode') || body.resizeMode !== undefined
                     ? String(url.searchParams.get('resizeMode') ?? body.resizeMode)
-                    : (prevCfg.resizeMode || preset.resizeMode || 'trim-edges');
+                    : (preset.resizeMode || prevCfg.resizeMode || 'trim-edges');
                 const anchor = url.searchParams.has('anchor') || body.anchor !== undefined
                     ? String(url.searchParams.get('anchor') ?? body.anchor)
-                    : (prevCfg.anchor || preset.anchor || 'c');
+                    : (preset.anchor || prevCfg.anchor || 'c');
                 const patch = {
                     ratio: preset.ratio,
                     customW: preset.customW,
@@ -711,6 +730,19 @@ module.exports = function createObsLayoutRoutes({
                             throw Object.assign(new Error('This item has a native OBS crop. Applying a framing preset replaces that crop; explicitly confirm replaceCrop to continue.'), { statusCode: 409 });
                         }
                     }
+                }
+                if (isObsReady() && resizeMode === 'fit-slot' && targetItems.length) {
+                    // Lock each item's current on-screen rect as a native inner-bounds box before the
+                    // aspect changes, so unbounded (scale-only) items never resize with their content.
+                    const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
+                    const boxEntries = [];
+                    for (const target of targetItems) {
+                        if (slotScenes.has(target.sceneName)) continue;
+                        const { patch: boxPatch } = computeAnchoredTransform(target.transform, 1, 1, { resizeMode, anchor });
+                        boxEntries.push({ sceneName: target.sceneName, sceneItemId: target.item.sceneItemId, sourceName: targetSource, from: target.transform, to: boxPatch });
+                        target.transform = { ...target.transform, ...boxPatch };
+                    }
+                    if (boxEntries.length) await animateTransforms(boxEntries, { durationMs: 0, transitionType: 'move', pathType: 'direct' });
                 }
                 const saved = obsLayoutService.setSourceAspect(targetSource, patch);
                 let mode = 'saved-only';
