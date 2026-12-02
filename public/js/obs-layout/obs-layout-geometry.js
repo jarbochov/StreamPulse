@@ -294,40 +294,61 @@ export function computeSnapRect({ rect, item, enabled, items, baseWidth, baseHei
     return { left, top, guides };
 }
 
-export function computeResizeSnapRect({ rect, mode, item, enabled, items, baseWidth, baseHeight, isVisible }) {
+// Fitted bounds re-center the image as the box resizes, so the visible border edge does not
+// track the dragged box edge 1:1. Solve for the box size that puts that edge on the target.
+function solveResizeEdge(item, rect, side, target, size, apply) {
+    const edgeAt = value => getEffectiveSnapBox(item, apply(rect, value))[side];
+    let a = size;
+    let fa = edgeAt(a) - target;
+    let b = size + 1;
+    for (let i = 0; i < 8 && Math.abs(fa) > 0.01; i++) {
+        const fb = edgeAt(b) - target;
+        const slope = (fb - fa) / (b - a);
+        if (!Number.isFinite(slope) || Math.abs(slope) < 1e-6) break;
+        [a, fa] = [b, fb];
+        b = Math.max(16, a - fa / slope);
+    }
+    return Math.abs(fa) <= 0.5 ? apply(rect, a) : null;
+}
+
+export function computeResizeSnapRect({ rect, mode, item, enabled, items, baseWidth, baseHeight, isVisible, proportional = false }) {
     if (!enabled) return { rect, guides: [] };
     const { xTargets, yTargets } = collectSnapTargets({ items, excludeItemId: item.sceneItemId, baseWidth, baseHeight, isVisible });
     const guides = [];
-    const out = { ...rect };
-    const eff = getEffectiveSnapBox(item, out);
+    let out = { ...rect };
+    const ratio = Math.max(1e-6, rect.width) / Math.max(1e-6, rect.height);
+    const right = rect.left + rect.width;
+    const bottom = rect.top + rect.height;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const place = (r, width, height) => {
+        const next = { ...r, width, height };
+        if (mode.includes('w')) next.left = right - width;
+        else if (mode.includes('e')) next.left = rect.left;
+        else if (proportional) next.left = cx - width / 2;
+        if (mode.includes('n')) next.top = bottom - height;
+        else if (mode.includes('s')) next.top = rect.top;
+        else if (proportional) next.top = cy - height / 2;
+        return next;
+    };
+    const byWidth = (r, w) => place(r, w, proportional ? w / ratio : r.height);
+    const byHeight = (r, h) => place(r, proportional ? h * ratio : r.width, h);
 
-    if (mode.includes('e')) {
-        const hit = findNearest(eff.right, xTargets);
-        if (hit !== null && (hit + eff.insetRight) - out.left >= 16) {
-            out.width = (hit + eff.insetRight) - out.left;
-            guides.push({ axis: 'v', pos: hit });
-        }
-    } else if (mode.includes('w')) {
-        const right = out.left + out.width;
-        const hit = findNearest(eff.left, xTargets);
-        if (hit !== null && right - (hit - eff.insetLeft) >= 16) {
-            out.left = hit - eff.insetLeft;
-            out.width = right - out.left;
+    const xSide = mode.includes('e') ? 'right' : mode.includes('w') ? 'left' : null;
+    const ySide = mode.includes('s') ? 'bottom' : mode.includes('n') ? 'top' : null;
+    if (xSide) {
+        const hit = findNearest(getEffectiveSnapBox(item, out)[xSide], xTargets);
+        const solved = hit === null ? null : solveResizeEdge(item, out, xSide, hit, out.width, byWidth);
+        if (solved) {
+            out = solved;
             guides.push({ axis: 'v', pos: hit });
         }
     }
-    if (mode.includes('s')) {
-        const hit = findNearest(eff.bottom, yTargets);
-        if (hit !== null && (hit + eff.insetBottom) - out.top >= 16) {
-            out.height = (hit + eff.insetBottom) - out.top;
-            guides.push({ axis: 'h', pos: hit });
-        }
-    } else if (mode.includes('n')) {
-        const bottom = out.top + out.height;
-        const hit = findNearest(eff.top, yTargets);
-        if (hit !== null && bottom - (hit - eff.insetTop) >= 16) {
-            out.top = hit - eff.insetTop;
-            out.height = bottom - out.top;
+    if (ySide && !(proportional && guides.length)) {
+        const hit = findNearest(getEffectiveSnapBox(item, out)[ySide], yTargets);
+        const solved = hit === null ? null : solveResizeEdge(item, out, ySide, hit, out.height, byHeight);
+        if (solved) {
+            out = solved;
             guides.push({ axis: 'h', pos: hit });
         }
     }

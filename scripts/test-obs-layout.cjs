@@ -83,6 +83,34 @@ test('Stage draws the fitted image separately from its bounding box, and the bor
     assert.deepEqual(wider.outer, { left: 330, top: 40, width: 740, height: 560 }, 'widening the box re-centers the border without stretching it');
 });
 
+test('resize snapping puts the visible border of a fitted box exactly on the target edge', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-geometry.js'), 'utf8');
+    const { computeResizeSnapRect, getEffectiveSnapBox } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const box = { left: 100, top: 50, width: 960, height: 540 };
+    const frame = { sceneItemId: 1, visible: true, hasBorderFilter: true, _borderBaseRect: box,
+        borderOuterRect: { left: 90, top: 40, width: 980, height: 560 }, contentRect: { ...box },
+        transform: { sourceWidth: 1920, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 960, boundsHeight: 540, boundsAlignment: 0 } };
+    const strip = { sceneItemId: 2, visible: true, rect: { left: 0, top: 700, width: 1920, height: 130 }, transform: {} };
+    const items = [frame, strip];
+    const snap = (rect, mode, proportional) => computeResizeSnapRect({ rect, mode, item: frame, enabled: true, items, baseWidth: 1920, baseHeight: 1080, isVisible: () => true, proportional });
+
+    // Growing the box taller re-centers the image, so its border moves half as fast as the handle.
+    const tall = snap({ ...box, height: 735 }, 's');
+    assert.deepEqual(tall.guides, [{ axis: 'h', pos: 700 }]);
+    assert.ok(Math.abs(getEffectiveSnapBox(frame, tall.rect).bottom - 700) < 0.05, 'visible border lands on the strip');
+    assert.ok(Math.abs(tall.rect.height - 740) < 0.05);
+
+    const scaled = snap({ ...box, width: 960 * 1.19, height: 540 * 1.19 }, 'se', true);
+    const edge = getEffectiveSnapBox(frame, scaled.rect);
+    assert.equal(scaled.guides.length, 1, 'aspect-locked resize snaps a single axis');
+    assert.ok(Math.abs(edge[scaled.guides[0].axis === 'v' ? 'right' : 'bottom'] - scaled.guides[0].pos) < 0.05);
+    assert.ok(Math.abs(scaled.rect.width / scaled.rect.height - 960 / 540) < 1e-6, 'aspect is kept');
+
+    const plain = { sceneItemId: 3, visible: true, transform: {} };
+    const free = computeResizeSnapRect({ rect: { left: 0, top: 0, width: 300, height: 695 }, mode: 's', item: plain, enabled: true, items: [plain, strip], baseWidth: 1920, baseHeight: 1080, isVisible: () => true });
+    assert.equal(free.rect.height, 700, 'unbordered items still snap their edge directly');
+});
+
 test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-pixels.js'), 'utf8');
     const { snapCanvasRect, resizeRectProportionally, snapProportionalRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);

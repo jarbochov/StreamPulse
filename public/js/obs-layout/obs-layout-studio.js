@@ -990,11 +990,12 @@ function computeSnap(rect, item) {
     });
 }
 
-function computeResizeSnap(rect, mode, item) {
+function computeResizeSnap(rect, mode, item, proportional = false) {
     return computeResizeSnapRect({
         rect,
         mode,
         item,
+        proportional,
         enabled: Boolean($('ol-snap-edges')?.checked),
         items,
         baseWidth,
@@ -2005,7 +2006,7 @@ function bindEvents() {
             const keepAspect = lockAspectRatio ? !e.shiftKey : Boolean(e.shiftKey);
             if (keepAspect) {
                 next = resizeRectProportionally(orig, dx, dy, mode);
-                const snapped = computeResizeSnap(next, mode, item);
+                const snapped = computeResizeSnap(next, mode, item, true);
                 const hasV = snapped.guides.some(g => g.axis === 'v');
                 const hasH = snapped.guides.some(g => g.axis === 'h');
                 item.rect = snapProportionalRect(orig, snapped.rect, mode, { v: hasV, h: hasH });
