@@ -2,6 +2,13 @@
 
 module.exports = `
 local slot_presentation_rules = nil
+-- item_remove fires under the scene lock and would deadlock against rendering,
+-- so removals are picked up by this epoch, bumped from the 1 s poll tick.
+local slot_presentation_epoch = 0
+
+local function tick_slot_presentation()
+    slot_presentation_epoch = slot_presentation_epoch + 1
+end
 
 local function release_slot_binding(data, parent_hint)
     if data == nil then return end
@@ -24,7 +31,6 @@ local function release_slot_binding(data, parent_hint)
             local ok_h, handler = pcall(obs.obs_source_get_signal_handler, live_parent)
             if ok_h and handler ~= nil then
                 pcall(obs.signal_handler_disconnect, handler, "item_add", cb)
-                pcall(obs.signal_handler_disconnect, handler, "item_remove", cb)
             end
         end
         if release_temp ~= nil then
@@ -58,16 +64,14 @@ local function resolve_slot_presentation(data)
             local ok_h, handler = pcall(obs.obs_source_get_signal_handler, parent)
             if ok_h and handler ~= nil then
                 local cb = function() data.slot_dirty = true end
-                local ok_a = pcall(obs.signal_handler_connect, handler, "item_add", cb)
-                local ok_r = pcall(obs.signal_handler_connect, handler, "item_remove", cb)
-                if ok_a or ok_r then
+                if pcall(obs.signal_handler_connect, handler, "item_add", cb) then
                     data.slot_handler = handler
                     data.slot_dirty_callback = cb
                 end
             end
         end
     end
-    if data.slot_revision == manifest_revision and not data.slot_dirty then
+    if data.slot_revision == manifest_revision and data.slot_epoch == slot_presentation_epoch and not data.slot_dirty then
         return data.slot_mode or 0
     end
     local mode = slot_rule(name)
@@ -93,6 +97,7 @@ local function resolve_slot_presentation(data)
     end
     data.slot_mode = mode or 0
     data.slot_revision = manifest_revision
+    data.slot_epoch = slot_presentation_epoch
     data.slot_dirty = false
     return data.slot_mode
 end

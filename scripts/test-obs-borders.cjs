@@ -117,6 +117,7 @@ local obs = {
     sceneitem_list_release=function() counts.lists=counts.lists+1 end,
     obs_source_get_signal_handler=function(source) return source.callbacks end,
     signal_handler_connect=function(handler,name,callback)
+        assert(name~="item_remove", "item_remove fires under the scene lock; Lua listeners deadlock OBS")
         handler.listeners=handler.listeners or {}
         handler.listeners[name]=handler.listeners[name] or {}
         table.insert(handler.listeners[name],callback)
@@ -189,9 +190,11 @@ frame.callbacks.item_add()
 filter_def.video_render(data)
 assert(data.slot_mode==0 and counts.rendered==rendered+1, "never hide unrelated content in a multi-child scene")
 frame.items[2]=nil
-frame.callbacks.item_remove()
 filter_def.video_render(data)
-assert(data.slot_mode==1 and counts.rendered==rendered+1, "removing unrelated content must invalidate the wrapper cache")
+assert(data.slot_mode==0, "removals are not seen until the poll tick")
+tick_slot_presentation()
+filter_def.video_render(data)
+assert(data.slot_mode==1 and counts.rendered==rendered+2, "the poll tick must invalidate the wrapper cache after removals")
 
 local direct=filter_def.create({profile_id="fixture"}, {parent=slot})
 filter_def.video_render(direct)
@@ -223,23 +226,23 @@ flush_scene_scales=function()
     frontend_allowed=true
 end
 current_scene=root
-refresh_active_scene_name()
+refresh_active_scene_name(); flush_scene_scales()
 local expected=372/1202
 assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected)<1e-8, "bounds must override raw scale=1")
 assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "nested slot transforms must compose")
 local x,y=635/2042,372/1202
 for bounds_type,expected_scale in pairs({[1]=math.min(x,y),[2]=math.min(x,y),[3]=math.max(x,y),[4]=x,[5]=y,[6]=math.min(1,x,y)}) do
     placement.bounds_type=bounds_type
-    refresh_active_scene_name()
+    refresh_active_scene_name(); flush_scene_scales()
     assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected_scale)<1e-8, "all OBS bounds modes must match shared geometry")
 end
 placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
 placement.cropTop=300
-refresh_active_scene_name()
+refresh_active_scene_name(); flush_scene_scales()
 assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-x)<1e-8, "bounds must account for crop")
 placement.cropTop=nil
 nested.group=true
-refresh_active_scene_name()
+refresh_active_scene_name(); flush_scene_scales()
 assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "group scales must compose like nested scenes")
 nested.group=false
 local scale_data=filter_def.create({profile_id="fixture"}, {parent=scaled_frame})
@@ -284,7 +287,7 @@ flush_scene_scales()
 assert(counts.connected==connections_before and live_scene_scales["Scale Scene::Renamed Scale Frame"]~=nil, "renaming must retain listeners without duplicate connections")
 filter_def.destroy(scale_data)
 current_scene=nil
-refresh_active_scene_name()
+refresh_active_scene_name(); flush_scene_scales()
 assert(counts.connected==counts.disconnected and counts.weak==counts.weak_released, "scene changes must release graph listeners and weak references")
 local releases=counts.released
 script_unload()

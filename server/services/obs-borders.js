@@ -3418,6 +3418,7 @@ end
 
 local function on_poll_tick()
     pcall(reload_manifest, false)
+    tick_slot_presentation()
 end
 
 function script_load(settings)

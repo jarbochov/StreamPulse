@@ -6,7 +6,10 @@ local scale_refresh_pending = false
 local scale_root_weak = nil
 local refresh_active_scene_name
 local flush_scene_scales
-local scale_signals = {"item_transform", "item_add", "item_remove", "item_visible", "rename"}
+-- OBS emits item_remove while holding the scene lock, and Lua callbacks take the
+-- script mutex that Border filters hold while rendering nested scenes. Listening
+-- to it deadlocks OBS when an item is removed, so only lock-free signals are used.
+local scale_signals = {"item_transform", "item_add", "item_visible", "rename"}
 
 local function queue_scene_scale_refresh()
     if scale_refresh_pending then return end
@@ -138,6 +141,8 @@ local function refresh_scene_scales(sc)
 end
 
 -- Frontend access stays on the UI thread; timer callbacks use only a weak source.
+-- Enumeration is deferred to the graphics-thread timer so the UI thread never
+-- waits on a scene lock while holding the script mutex.
 refresh_active_scene_name = function()
     local sc = obs.obs_frontend_get_current_scene()
     if sc == nil then
@@ -147,8 +152,9 @@ refresh_active_scene_name = function()
     end
     if scale_root_weak ~= nil then obs.obs_weak_source_release(scale_root_weak) end
     scale_root_weak = obs.obs_source_get_weak_source(sc)
-    refresh_scene_scales(sc)
+    active_scene_name = obs.obs_source_get_name(sc) or ""
     obs.obs_source_release(sc)
+    queue_scene_scale_refresh()
 end
 
 flush_scene_scales = function()
