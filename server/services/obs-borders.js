@@ -3432,8 +3432,6 @@ end
 local function on_poll_tick()
     if obs_exiting then return end
     pcall(reload_manifest, false)
-    tick_slot_presentation()
-    if scale_root_weak ~= nil then pcall(flush_scene_scales) end
 end
 
 function script_load(settings)
@@ -3452,13 +3450,12 @@ function script_unload()
     local was_exiting = obs_exiting
     obs_exiting = true
     obs.timer_remove(on_poll_tick)
-    obs.timer_remove(flush_scene_scales)
     if frontend_callback_registered and obs.obs_frontend_remove_event_callback then
         pcall(obs.obs_frontend_remove_event_callback, on_frontend_event)
         frontend_callback_registered = false
     end
     -- Callback removal must finish before releases that can destroy Lua filters.
-    stop_scene_scale_tracking(true)
+    stop_scene_scale_tracking()
     if slot_presentation_rules ~= nil then
         obs.obs_data_release(slot_presentation_rules)
         slot_presentation_rules = nil
@@ -3503,6 +3500,7 @@ function createObsBordersService({
         sourceSceneMap: {},
         sourceKinds: {},
         sceneScales: {},
+        frameSlotWrappers: {},
         assignments: {}
     };
 
@@ -3642,6 +3640,7 @@ function createObsBordersService({
                         sourceSceneMap: raw.sourceSceneMap && typeof raw.sourceSceneMap === 'object' ? raw.sourceSceneMap : {},
                         sourceKinds: raw.sourceKinds && typeof raw.sourceKinds === 'object' ? raw.sourceKinds : {},
                         sceneScales: raw.sceneScales && typeof raw.sceneScales === 'object' ? raw.sceneScales : {},
+                        frameSlotWrappers: raw.frameSlotWrappers && typeof raw.frameSlotWrappers === 'object' ? raw.frameSlotWrappers : {},
                         assignments: normalizeAssignments(raw.assignments),
                         sourceBackgrounds: normalizeSourceBackgrounds(raw.sourceBackgrounds),
                         transformLock: normalizeTransformLock(raw.transformLock)
@@ -3700,12 +3699,25 @@ function createObsBordersService({
             const assignmentRules = buildAssignmentRulesMap();
             const { sourceStandbyRules, sourceBgModeRules } = buildSourceBackgroundRules();
             const sceneScales = state.sceneScales && typeof state.sceneScales === 'object' ? state.sceneScales : {};
+            const effectiveSlotPresentationRules = { ...slotPresentationRules };
+            const wrappers = state.frameSlotWrappers && typeof state.frameSlotWrappers === 'object' ? state.frameSlotWrappers : {};
+            for (const [wrapperName, childName] of Object.entries(wrappers)) {
+                if (effectiveSlotPresentationRules[wrapperName] !== undefined) continue;
+                let cur = childName;
+                for (let hop = 0; hop < 4 && cur; hop++) {
+                    if (effectiveSlotPresentationRules[cur] !== undefined) {
+                        effectiveSlotPresentationRules[wrapperName] = effectiveSlotPresentationRules[cur];
+                        break;
+                    }
+                    cur = wrappers[cur];
+                }
+            }
             const body = {
                 activeProfileId: state.activeProfileId,
                 assignmentRules,
                 sourceStandbyRules,
                 sourceBgModeRules,
-                slotPresentationRules,
+                slotPresentationRules: effectiveSlotPresentationRules,
                 sceneScales,
                 profiles: resolvedProfiles
             };
@@ -4031,10 +4043,17 @@ function createObsBordersService({
         const sourceMap = {};
         const sourceKinds = {};
         const nextSceneScales = {};
+        const nextFrameSlotWrappers = {};
         const visualSourcesSet = new Set();
 
         for (const [sceneName, items] of Object.entries(byScene || {})) {
             if (!Array.isArray(items)) continue;
+            if (items.length === 1) {
+                const soleName = String(items[0]?.sourceName || '').trim();
+                if (soleName && sceneSet.has(soleName) && soleName !== sceneName) {
+                    nextFrameSlotWrappers[sceneName] = soleName;
+                }
+            }
             for (const item of items) {
                 const name = String(item?.sourceName || '').trim();
                 if (!name) continue;
@@ -4059,6 +4078,32 @@ function createObsBordersService({
                     }
                 }
             }
+        }
+
+        // Compose nested scene scales in Node so Lua never calls obs_scene_enum_items()
+        const composeNestedScales = (rootScene, currentScene, parentScale, visited, depth) => {
+            if (depth > 32 || visited.has(currentScene)) return;
+            const childItems = byScene?.[currentScene];
+            if (!Array.isArray(childItems)) return;
+            visited.add(currentScene);
+            for (const item of childItems) {
+                const name = String(item?.sourceName || '').trim();
+                if (!name) continue;
+                const rawScale = Number(item?.sceneScale);
+                const itemScale = (Number.isFinite(rawScale) && rawScale > 0) ? Math.max(0.05, rawScale) : 1;
+                const cumulative = Number((itemScale * parentScale).toFixed(4));
+                const key = `${rootScene}::${name}`;
+                if (nextSceneScales[key] === undefined || item?.sceneItemEnabled !== false) {
+                    nextSceneScales[key] = cumulative;
+                }
+                if (sceneSet.has(name) && item?.sceneItemEnabled !== false) {
+                    composeNestedScales(rootScene, name, cumulative, visited, depth + 1);
+                }
+            }
+            visited.delete(currentScene);
+        };
+        for (const rootScene of Object.keys(byScene || {})) {
+            composeNestedScales(rootScene, rootScene, 1, new Set(), 0);
         }
 
         // Track scene containers cleanly without polluting visualSourcesSet
@@ -4107,6 +4152,7 @@ function createObsBordersService({
             sourceSceneMap: state.sourceSceneMap,
             sourceKinds: state.sourceKinds || {},
             sceneScales: state.sceneScales || {},
+            frameSlotWrappers: state.frameSlotWrappers || {},
             assignments: state.assignments || {}
         });
         const nextSnap = JSON.stringify({
@@ -4115,6 +4161,7 @@ function createObsBordersService({
             sourceSceneMap: sourceMap,
             sourceKinds,
             sceneScales: nextSceneScales,
+            frameSlotWrappers: nextFrameSlotWrappers,
             assignments: nextAssignments
         });
 
@@ -4123,6 +4170,7 @@ function createObsBordersService({
         state.sourceSceneMap = sourceMap;
         state.sourceKinds = sourceKinds;
         state.sceneScales = nextSceneScales;
+        state.frameSlotWrappers = nextFrameSlotWrappers;
         state.assignments = nextAssignments;
 
         if (prevSnap !== nextSnap) {
@@ -4226,10 +4274,31 @@ function createObsBordersService({
         resolveManifestProfileForSource,
         resetDefaults,
         syncResolvedManifest,
-        syncSlotPresentations(slots) {
+        syncSlotPresentations(slots, extraWrappers = null) {
+            let wrappersChanged = false;
+            if (extraWrappers && typeof extraWrappers === 'object') {
+                if (!state.frameSlotWrappers) state.frameSlotWrappers = {};
+                for (const [wrapName, childName] of Object.entries(extraWrappers)) {
+                    const w = String(wrapName || '').trim();
+                    const c = String(childName || '').trim();
+                    if (w && c && state.frameSlotWrappers[w] !== c) {
+                        state.frameSlotWrappers[w] = c;
+                        wrappersChanged = true;
+                    }
+                }
+            }
             const next = buildSlotPresentationRules(slots);
-            if (JSON.stringify(next) === JSON.stringify(slotPresentationRules)) return;
+            if (!wrappersChanged && JSON.stringify(next) === JSON.stringify(slotPresentationRules)) return;
             slotPresentationRules = next;
+            syncResolvedManifest();
+        },
+        registerFrameSlotWrapper(wrapperScene, childScene) {
+            const w = String(wrapperScene || '').trim();
+            const c = String(childScene || '').trim();
+            if (!w || !c) return;
+            if (!state.frameSlotWrappers) state.frameSlotWrappers = {};
+            if (state.frameSlotWrappers[w] === c) return;
+            state.frameSlotWrappers[w] = c;
             syncResolvedManifest();
         },
         regenerateLuaScript,

@@ -46,23 +46,52 @@ it('executes slot Hidden/Standby rendering, cache invalidation and cleanup in is
         engine.syncSlotPresentations(slots.map(slot => ({ ...slot, width: 1280 })));
         assert.equal(JSON.parse(fs.readFileSync(state.manifestPath, 'utf8')).revision, manifest.revision, 'unchanged presentation must not rewrite the manifest');
 
+        // Verify Node resolves both single-child Frame wrapper slotPresentationRules and nested sceneScales
+        // without Lua ever calling obs_scene_enum_items().
+        const frameWrapperName = 'Legacy Frame (Fictional Scene)';
+        const multiSceneName = 'Multi-Child Scene';
+        engine.syncFromObsDiscovery({
+            scenes: ['Scale Scene', 'Scale Frame', 'Scale Slot', frameWrapperName, multiSceneName, hiddenName],
+            sources: ['Scale Camera', 'Fictional Camera'],
+            byScene: {
+                'Scale Scene': [{ sourceName: 'Scale Frame', inputKind: 'scene', sceneScale: 372 / 1202, sceneItemEnabled: true }],
+                'Scale Frame': [{ sourceName: 'Scale Slot', inputKind: 'scene', sceneScale: 1, sceneItemEnabled: true }],
+                'Scale Slot': [{ sourceName: 'Scale Camera', inputKind: 'av_capture_input', sceneScale: 0.5, sceneItemEnabled: true }],
+                [frameWrapperName]: [{ sourceName: hiddenName, inputKind: 'scene', sceneScale: 1, sceneItemEnabled: true }],
+                [multiSceneName]: [
+                    { sourceName: hiddenName, inputKind: 'scene', sceneScale: 1, sceneItemEnabled: true },
+                    { sourceName: 'Fictional Camera', inputKind: 'av_capture_input', sceneScale: 1, sceneItemEnabled: true }
+                ],
+                [hiddenName]: []
+            }
+        });
+        const wrappedManifest = JSON.parse(fs.readFileSync(state.manifestPath, 'utf8'));
+        assert.equal(wrappedManifest.slotPresentationRules[frameWrapperName], 1, 'Node must propagate slotPresentationRules to single-child Frame wrapper');
+        assert.equal(wrappedManifest.slotPresentationRules[multiSceneName], undefined, 'Node must never hide multi-child scenes');
+        assert.ok(Math.abs(wrappedManifest.sceneScales['Scale Scene::Scale Frame'] - (372 / 1202)) < 1e-3, 'Node must publish direct scene scale');
+        assert.ok(Math.abs(wrappedManifest.sceneScales['Scale Scene::Scale Camera'] - (372 / 1202) * 0.5) < 1e-3, 'Node must compose nested scene scales');
+
         const embeddedRuntime = '/Applications/OBS.app/Contents/Frameworks/obs-scripting.dylib';
         const hasNative = process.platform === 'darwin' && fs.existsSync(embeddedRuntime);
         const mock = `
 local native = nil
 ${hasNative ? 'package.cpath = package.cpath .. ";/Applications/OBS.app/Contents/PlugIns/?.so"; native = require("obslua")' : ''}
 local hidden_name = ${JSON.stringify(hiddenName)}
-local rules = {[hidden_name] = 1, ["Slot: Background"] = 2, ["Slot: Media"] = 3}
-local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0, weak=0, weak_released=0, scheduled=0}
+local frame_wrapper_name = ${JSON.stringify(frameWrapperName)}
+local rules = {[hidden_name] = 1, [frame_wrapper_name] = 1, ["Slot: Background"] = 2, ["Slot: Media"] = 3}
+local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0, weak=0, weak_released=0, scheduled=0, enter_gfx=0}
 local uniforms = {}
 local current_scene = nil
 local frontend_allowed = true
 local timers = {}
 local obs = {
     OBS_SOURCE_TYPE_FILTER=1, OBS_SOURCE_VIDEO=1, GS_RGBA=1, OBS_NO_DIRECT_RENDERING=1,
+    OBS_FRONTEND_EVENT_EXIT=99,
     OBS_BOUNDS_NONE=0, OBS_BOUNDS_STRETCH=1, OBS_BOUNDS_SCALE_INNER=2, OBS_BOUNDS_SCALE_OUTER=3,
     OBS_BOUNDS_SCALE_TO_WIDTH=4, OBS_BOUNDS_SCALE_TO_HEIGHT=5, OBS_BOUNDS_MAX_ONLY=6,
     vec2=function() return {} end, vec4=function() return {} end,
+    obs_enter_graphics=function() counts.enter_gfx=counts.enter_gfx+1 end,
+    obs_leave_graphics=function() end,
     obs_data_create_from_json=function(text)
         if native then return native.obs_data_create_from_json(text) end
         return {slotPresentationRules=rules}
@@ -167,6 +196,7 @@ assert(counts.lists==enumerated, "unchanged wrappers must not enumerate scene it
 
 local function mode(value)
     obs.obs_data_set_int(slot_presentation_rules,hidden_name,value)
+    obs.obs_data_set_int(slot_presentation_rules,frame_wrapper_name,value)
     manifest_revision=manifest_revision+1
 end
 mode(2)
@@ -183,18 +213,10 @@ filter_def.video_render(data)
 assert(uniforms.bg_standby==1 and uniforms.bg_mode==2, "returning live must restore original profile settings")
 profile.background.standby=0
 mode(1)
-local rendered=counts.rendered
 local camera={name="Fictional Camera"}
-frame.items[2]={source=camera}
-tick_slot_presentation()
-filter_def.video_render(data)
-assert(data.slot_mode==0 and counts.rendered==rendered+1, "never hide unrelated content in a multi-child scene")
-frame.items[2]=nil
-filter_def.video_render(data)
-assert(data.slot_mode==0, "removals are not seen until the poll tick")
-tick_slot_presentation()
-filter_def.video_render(data)
-assert(data.slot_mode==1 and counts.rendered==rendered+2, "the poll tick must invalidate the wrapper cache after removals")
+local multi=filter_def.create({profile_id="fixture"}, {parent=scene("Multi-Child Scene", {{source=slot}, {source=camera}})})
+filter_def.video_render(multi)
+assert(multi.slot_mode==0, "never hide unrelated content in a multi-child scene")
 
 local direct=filter_def.create({profile_id="fixture"}, {parent=slot})
 filter_def.video_render(direct)
@@ -223,84 +245,37 @@ assert(counts.rendered==before_fade+1 and math.abs(uniforms.master_alpha-0.3)<1e
 filter_def.video_tick(direct, 1.0)
 filter_def.video_render(direct)
 assert(direct.master_alpha==0 and counts.rendered==before_fade+1, "Hidden stops drawing once the fade completes")
-assert(counts.connected==0, "border filters must never own signal connections")
-for _,entry in ipairs({data,direct,raw,background,media}) do filter_def.destroy(entry) end
-if native then
-    assert(native.obs_group_from_source and native.obs_scene_get_source and native.obs_sceneitem_get_crop
-        and native.obs_source_get_weak_source and native.obs_weak_source_get_source, "scale tracking APIs must exist in OBS")
-end
-local nested=scene("Scale Slot", {{source={name="Scale Camera"}, sx=0.5, sy=0.5}})
-local scaled_frame=scene("Scale Frame", {{source=nested}})
-scaled_frame.width=2042; scaled_frame.height=1202
-local placement={source=scaled_frame, bounds_type=obs.OBS_BOUNDS_SCALE_INNER, bw=635, bh=372}
-local root=scene("Scale Scene", {placement})
-local actual_flush=flush_scene_scales
-flush_scene_scales=function()
-    frontend_allowed=false
-    actual_flush()
-    frontend_allowed=true
-end
+assert(counts.connected==0 and counts.disconnected==0, "border script must never own C signal connections")
+assert(counts.lists==0, "border script must never call obs_scene_enum_items()")
+for _,entry in ipairs({data,multi,direct,raw,background,media}) do filter_def.destroy(entry) end
+
+local scaled_frame=scene("Scale Frame", {})
+local root=scene("Scale Scene", {})
 current_scene=root
-refresh_active_scene_name(); flush_scene_scales()
+refresh_active_scene_name()
 local expected=372/1202
-assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected)<1e-8, "bounds must override raw scale=1")
-assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "nested slot transforms must compose")
-local x,y=635/2042,372/1202
-for bounds_type,expected_scale in pairs({[1]=math.min(x,y),[2]=math.min(x,y),[3]=math.max(x,y),[4]=x,[5]=y,[6]=math.min(1,x,y)}) do
-    placement.bounds_type=bounds_type
-    refresh_active_scene_name(); flush_scene_scales()
-    assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-expected_scale)<1e-8, "all OBS bounds modes must match shared geometry")
-end
-placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
-placement.cropTop=300
-refresh_active_scene_name(); flush_scene_scales()
-assert(math.abs(live_scene_scales["Scale Scene::Scale Frame"]-x)<1e-8, "bounds must account for crop")
-placement.cropTop=nil
-nested.group=true
-refresh_active_scene_name(); flush_scene_scales()
-assert(math.abs(live_scene_scales["Scale Scene::Scale Camera"]-expected*0.5)<1e-8, "group scales must compose like nested scenes")
-nested.group=false
 local scale_data=filter_def.create({profile_id="fixture"}, {parent=scaled_frame})
 profile=profiles_by_id.fixture
 profile.autoScale=0
 assert(update_render_layout(scale_data))
-assert(math.abs(scale_data.size_scale-1/expected)<1e-8, "fixed pixels must compensate host bounds")
-placement.bw=317.5; placement.bh=186
-flush_scene_scales()
-assert(not scale_refresh_pending and timers[flush_scene_scales]==nil, "idle must leave no scale timer running")
+assert(math.abs(scale_data.size_scale-(1/expected))<1e-2, "fixed pixels must compensate manifest sceneScales")
+scene_scales["Scale Scene::Scale Frame"]=expected*0.5
 assert(update_render_layout(scale_data))
-assert(math.abs(scale_data.size_scale-2/expected)<1e-8, "resizing must refresh without changing scenes")
+assert(math.abs(scale_data.size_scale-(2/expected))<1e-2, "manifest scale update must refresh fixed-pixel compensation")
 profile.autoScale=1
 assert(update_render_layout(scale_data) and scale_data.size_scale==1, "auto scale must preserve native-reference behavior")
 profile.autoScale=0
-placement.bounds_type=obs.OBS_BOUNDS_NONE
-placement.sx=-1; placement.sy=1
-flush_scene_scales()
+scene_scales["Scale Scene::Scale Frame"]=1.0
 assert(update_render_layout(scale_data) and scale_data.size_scale==1, "returning to native size must clear old compensation")
-placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
-placement.bw=20; placement.bh=20
-flush_scene_scales()
-assert(update_render_layout(scale_data) and scale_data.size_scale==8, "tiny placements must use the safety cap, not silently lose compensation")
-placement.bounds_type=obs.OBS_BOUNDS_SCALE_INNER
-placement.bw=635; placement.bh=372
-scaled_frame.output=scale_data
-for i=1,24 do
-    flush_scene_scales(); assert(update_render_layout(scale_data))
-end
-local stable_scale=scale_data.size_scale
-flush_scene_scales(); assert(update_render_layout(scale_data))
-assert(math.abs(scale_data.size_scale-stable_scale)<1e-8, "bounds/padding compensation must converge without oscillating")
-assert(math.abs(scale_data.size_scale*live_scene_scales["Scale Scene::Scale Frame"]-1)<1e-8, "final fixed-pixel scale must equal one")
-scaled_frame.name="Renamed Scale Frame"
-flush_scene_scales()
-assert(live_scene_scales["Scale Scene::Renamed Scale Frame"]~=nil, "renaming must refresh cleanly on poll/flush without signal handlers")
+scene_scales["Scale Scene::Scale Frame"]=0.01
+assert(update_render_layout(scale_data) and scale_data.size_scale==8, "tiny placements must use the safety cap")
 filter_def.destroy(scale_data)
-current_scene=nil
-refresh_active_scene_name(); flush_scene_scales()
-assert(counts.connected==0 and counts.disconnected==0 and counts.weak==counts.weak_released, "border script must never connect C signal handlers and must release weak references")
+on_frontend_event(obs.OBS_FRONTEND_EVENT_EXIT)
 local releases=counts.released
 script_unload()
 assert(counts.released==releases+1, "unload must release the native rules object")
+assert(counts.enter_gfx==0, "script_unload must skip obs_enter_graphics during OBS exit")
+assert(counts.lists==0 and counts.connected==0 and counts.disconnected==0, "zero scene enumeration and zero signal hooks across entire lifecycle")
 print("Isolated slot rendering fixtures passed")
 `;
         const script = `${mock}\n${fs.readFileSync(state.luaScriptPath, 'utf8')}\n${fixtures}`;
@@ -784,11 +759,13 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         }
     });
 
-    it('enforces sharp 0px corners, live OBS scene scale detection, and Inside placement notes/guards', () => {
+    it('enforces sharp 0px corners, manifest scene scale lookup without Lua scene locks, and Inside placement notes/guards', () => {
         const luaText = fs.readFileSync(service.getState().luaScriptPath, 'utf8');
-        for (const token of ['sdShapeBox', 'collect_live_scene_scales', 'placement_code < 1.5']) {
+        for (const token of ['sdShapeBox', 'scene_scales', 'placement_code < 1.5']) {
             assert.ok(luaText.includes(token), `streampulse-borders.lua missing ${token}`);
         }
+        assert.doesNotMatch(luaText, /obs\.obs_scene_enum_items\s*\(/, 'streampulse-borders.lua must never call obs_scene_enum_items()');
+        assert.doesNotMatch(luaText, /obs\.signal_handler_(dis)?connect\s*\(/, 'streampulse-borders.lua must never connect C signal handlers');
         assert.ok(!luaText.includes('scene_scale > 4.0'), 'inverse scene scale cap should exceed 4.0');
 
         const htmlPath = path.join(__dirname, '..', 'public', 'tools', 'obs-borders.html');
@@ -1139,6 +1116,6 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         assert.match(lua, /source_bg_mode_rules/);
         assert.doesNotMatch(lua, /filter_def\.filter_remove = function/);
         assert.match(lua, /pcall\(update_render_layout, data\)/);
-        assert.match(lua, /if child ~= nil then/);
+        assert.doesNotMatch(lua, /obs\.obs_scene_enum_items\s*\(/);
     });
 });

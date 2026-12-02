@@ -366,12 +366,42 @@ const wsService = createOverlayWsServer({
     listOverlayVisibility: () => listOverlayVisibility(),
     log: console.log
 });
+let obsBordersSyncTimer = null;
+let lastObsConnectedForBorders = false;
+let lastObsSceneForBorders = '';
+const scheduleBordersObsDiscovery = (delayMs = 350) => {
+    if (!obsBordersService) return;
+    if (obsBordersSyncTimer) clearTimeout(obsBordersSyncTimer);
+    obsBordersSyncTimer = setTimeout(async () => {
+        obsBordersSyncTimer = null;
+        if (!obsBordersService || !obsService.getStatus().connected) return;
+        try {
+            const disc = await obsService.listScenesAndSources();
+            if (disc && disc.connected) {
+                obsBordersService.syncFromObsDiscovery({
+                    scenes: disc.scenes || [],
+                    sources: disc.sources || [],
+                    byScene: disc.byScene || {}
+                });
+            }
+        } catch { /* best-effort background border scale & wrapper sync */ }
+    }, delayMs);
+};
 const obsService = createObsService({
     getConfig: () => config?.obs || {},
     isSpeakerBadgesEnabled: () => config?.speaker_badges_enabled === true,
     isSceneSyncEnabled: () => config?.obs_scene_sync_enabled !== false,
     onAudioMeter: data => wsService.broadcastToOverlays('obs-audio-meter', data),
-    onStatusChange: status => wsService.broadcastToOverlays('obs-status', status),
+    onStatusChange: status => {
+        wsService.broadcastToOverlays('obs-status', status);
+        const nowConnected = Boolean(status?.connected);
+        const nowScene = String(status?.currentProgramScene || '');
+        if (nowConnected && (!lastObsConnectedForBorders || (nowScene && nowScene !== lastObsSceneForBorders))) {
+            scheduleBordersObsDiscovery(lastObsConnectedForBorders ? 300 : 150);
+        }
+        lastObsConnectedForBorders = nowConnected;
+        lastObsSceneForBorders = nowScene;
+    },
     log: console.log,
     warn: console.warn
 });

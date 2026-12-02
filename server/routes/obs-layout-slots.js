@@ -264,6 +264,9 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     }).catch(() => {});
                 }
             }
+            if (obsBordersService) {
+                obsBordersService.registerFrameSlotWrapper?.(wrapperName, slot.slotScene);
+            }
             if (profileId !== 'none' && obsBordersService) {
                 obsBordersService.setSourceAssignment({
                     sourceName: wrapperName,

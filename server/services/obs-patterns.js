@@ -2584,8 +2584,7 @@ local function is_profile_animated(prof)
 end
 
 source_def.video_tick = function(data, seconds)
-    if data == nil then return end
-    drain_pending_destroy(false)
+    if data == nil or obs_exiting then return end
     local dt = tonumber(seconds) or 0.016
     if dt < 0 then dt = 0 end
     data.anim_time = ((data.anim_time or 0) + dt) % 86400.0

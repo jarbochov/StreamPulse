@@ -4,16 +4,10 @@ module.exports = `
 local slot_presentation_rules = nil
 -- Matches the default 300 ms Show/Hide transition.
 local SLOT_HIDE_FADE_SECONDS = 0.3
--- Filters never own signal connections: item_remove fires under the scene lock
--- (deadlock), and OBS destroys filters during script unload without a current
--- script, so disconnecting from destroy crashes. Child changes are picked up by
--- this epoch, bumped from the 1 s poll tick.
-local slot_presentation_epoch = 0
 
-local function tick_slot_presentation()
-    slot_presentation_epoch = slot_presentation_epoch + 1
-end
-
+-- Pure manifest lookup: Node resolves both direct Slot scenes and single-child
+-- Frame wrapper scenes into slotPresentationRules in manifest.json. Never calls
+-- obs_scene_enum_items() inside video_render(), preventing AB-BA scene deadlocks.
 local function slot_rule(name)
     if slot_presentation_rules == nil or name == nil or name == "" then
         return nil
@@ -33,33 +27,12 @@ local function resolve_slot_presentation(data)
         data.slot_target = name
         data.slot_dirty = true
     end
-    if data.slot_revision == manifest_revision and data.slot_epoch == slot_presentation_epoch and not data.slot_dirty then
+    if data.slot_revision == manifest_revision and not data.slot_dirty then
         return data.slot_mode or 0
     end
     local mode = slot_rule(name)
-    if mode == nil then
-        local scene = obs.obs_scene_from_source(parent)
-        local items = scene ~= nil and obs.obs_scene_enum_items(scene) or nil
-        if items ~= nil then
-            local ok_i, child_mode = pcall(function()
-                if #items == 1 then
-                    local child = obs.obs_sceneitem_get_source(items[1])
-                    if child ~= nil then
-                        local cname = obs.obs_source_get_name(child)
-                        if cname ~= nil and cname ~= "" then
-                            return slot_rule(cname)
-                        end
-                    end
-                end
-                return nil
-            end)
-            obs.sceneitem_list_release(items)
-            if ok_i then mode = child_mode end
-        end
-    end
     data.slot_mode = mode or 0
     data.slot_revision = manifest_revision
-    data.slot_epoch = slot_presentation_epoch
     data.slot_dirty = false
     return data.slot_mode
 end
