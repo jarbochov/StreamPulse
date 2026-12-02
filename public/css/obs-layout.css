@@ -450,6 +450,29 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     background: rgba(56, 189, 248, 0.05);
 }
 
+/* Fit/fill bounds: the outer box is the OBS bounding box; the inner box is the rendered image. */
+.ol-item-box.has-fit-content {
+    border-style: dashed;
+    background: repeating-linear-gradient(135deg, rgba(148, 163, 184, 0.06) 0 6px, transparent 6px 12px);
+}
+
+.ol-item-box.has-fit-content.is-selected {
+    border-style: dashed;
+    background: repeating-linear-gradient(135deg, rgba(56, 189, 248, 0.08) 0 6px, transparent 6px 12px);
+}
+
+.ol-fit-content-box {
+    position: absolute;
+    border: 1.5px solid rgba(251, 191, 36, 0.85);
+    background: rgba(56, 189, 248, 0.1);
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.ol-item-box.is-selected .ol-fit-content-box {
+    background: rgba(56, 189, 248, 0.18);
+}
+
 .ol-item-label {
     position: absolute;
     left: 5px;

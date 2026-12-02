@@ -1,4 +1,4 @@
-import { ANCHOR_RATIOS, computeScaledBorderBoxes } from './obs-layout-geometry.js';
+import { ANCHOR_RATIOS, computeContentRect, computeScaledBorderBoxes } from './obs-layout-geometry.js';
 import { esc } from './obs-layout-modals.js';
 
 const SVG_EYE_ON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -86,6 +86,18 @@ export function renderStageCanvas({
         label.className = 'ol-item-label';
         label.textContent = item.sourceName;
         box.appendChild(label);
+
+        const content = computeContentRect(item, r);
+        if (content) {
+            box.classList.add('has-fit-content');
+            const cr = document.createElement('div');
+            cr.className = 'ol-fit-content-box';
+            cr.style.left = `${(content.left - r.left) * canvasScale}px`;
+            cr.style.top = `${(content.top - r.top) * canvasScale}px`;
+            cr.style.width = `${Math.max(2, content.width * canvasScale)}px`;
+            cr.style.height = `${Math.max(2, content.height * canvasScale)}px`;
+            box.insertBefore(cr, label);
+        }
 
         if (hasBorder && showBorders) {
             const boxes = computeScaledBorderBoxes(item, r);

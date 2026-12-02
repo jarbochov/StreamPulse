@@ -12,6 +12,7 @@ import { esc, showNotice, createLayoutModals } from './obs-layout-modals.js';
 import {
     ANCHOR_RATIOS,
     WRITABLE_TRANSFORM_FIELDS,
+    computeContentRect,
     computeScaledBorderBoxes,
     getEffectiveSnapBox,
     rectToObsPatch,
@@ -639,7 +640,8 @@ function updatePreviewItem(item, preview) {
     if (preview.rotation !== undefined) box.style.transform = `rotate(${preview.rotation}deg)`;
     if (preview.visible !== undefined) box.classList.toggle('is-hidden', !preview.visible);
     const boxes = computeScaledBorderBoxes(item, preview);
-    for (const [selector, rect] of [['.ol-border-outer-box', boxes.outer], ['.ol-border-content-box', boxes.content]]) {
+    const fitted = computeContentRect(item, preview);
+    for (const [selector, rect] of [['.ol-border-outer-box', boxes.outer], ['.ol-border-content-box', boxes.content], ['.ol-fit-content-box', fitted]]) {
         const border = box.querySelector(selector);
         if (!border || !rect) continue;
         border.style.left = `${(rect.left - preview.left) * canvasScale}px`;

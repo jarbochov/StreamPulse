@@ -10,16 +10,46 @@ export const WRITABLE_TRANSFORM_FIELDS = [
     'cropLeft', 'cropRight', 'cropTop', 'cropBottom'
 ];
 
+const FITTED_BOUNDS = new Set(['OBS_BOUNDS_SCALE_INNER', 'OBS_BOUNDS_SCALE_OUTER', 'OBS_BOUNDS_SCALE_TO_WIDTH', 'OBS_BOUNDS_SCALE_TO_HEIGHT', 'OBS_BOUNDS_MAX_ONLY']);
+
+/** Rendered image rectangle inside an OBS bounding box, or null when the image fills the box. */
+export function computeContentRect(item, rect = item?.rect) {
+    const tx = item?.transform || {};
+    const type = String(tx.boundsType || 'OBS_BOUNDS_NONE');
+    if (!rect || !FITTED_BOUNDS.has(type) || !(Number(tx.boundsWidth) > 0) || !(Number(tx.boundsHeight) > 0)) return null;
+    const cw = Math.max(1, (Number(tx.sourceWidth) || 0) - (Number(tx.cropLeft) || 0) - (Number(tx.cropRight) || 0));
+    const ch = Math.max(1, (Number(tx.sourceHeight) || 0) - (Number(tx.cropTop) || 0) - (Number(tx.cropBottom) || 0));
+    if (!(Number(tx.sourceWidth) > 0) || !(Number(tx.sourceHeight) > 0)) return null;
+    const bw = Math.max(1, rect.width);
+    const bh = Math.max(1, rect.height);
+    let s;
+    if (type === 'OBS_BOUNDS_SCALE_OUTER') s = Math.max(bw / cw, bh / ch);
+    else if (type === 'OBS_BOUNDS_SCALE_TO_WIDTH') s = bw / cw;
+    else if (type === 'OBS_BOUNDS_SCALE_TO_HEIGHT') s = bh / ch;
+    else if (type === 'OBS_BOUNDS_MAX_ONLY') s = Math.min(1, bw / cw, bh / ch);
+    else s = Math.min(bw / cw, bh / ch);
+    const width = cw * s;
+    const height = ch * s;
+    if (Math.abs(width - bw) < 0.5 && Math.abs(height - bh) < 0.5) return null;
+    const bits = Number(tx.boundsAlignment) || 0;
+    const ax = (bits & 1) ? 0 : (bits & 2) ? 1 : 0.5;
+    const ay = (bits & 4) ? 0 : (bits & 8) ? 1 : 0.5;
+    return { left: rect.left + ax * (bw - width), top: rect.top + ay * (bh - height), width, height };
+}
+
 export function computeScaledBorderBoxes(item, rect = item?.rect) {
-    const orig = item?._borderBaseRect || item?._origRect;
-    if (!item?.hasBorderFilter || !item.borderOuterRect || !orig) {
+    const baseRect = item?._borderBaseRect || item?._origRect;
+    if (!item?.hasBorderFilter || !item.borderOuterRect || !baseRect) {
         return { outer: null, content: null };
     }
-    const rx = rect.width / Math.max(1, orig.width);
-    const ry = rect.height / Math.max(1, orig.height);
+    // Fitted bounds keep the image's aspect, so the border follows the image rather than stretching with the box.
+    const orig = computeContentRect(item, baseRect) || baseRect;
+    const target = computeContentRect(item, rect) || rect;
+    const rx = target.width / Math.max(1, orig.width);
+    const ry = target.height / Math.max(1, orig.height);
     const mapBox = b => ({
-        left: rect.left + (b.left - orig.left) * rx,
-        top: rect.top + (b.top - orig.top) * ry,
+        left: target.left + (b.left - orig.left) * rx,
+        top: target.top + (b.top - orig.top) * ry,
         width: Math.max(2, b.width * rx),
         height: Math.max(2, b.height * ry)
     });

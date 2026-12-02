@@ -63,6 +63,26 @@ test('source slot source selection survives a synchronous UI rerender', () => {
     'capture the requested source before rebuilding the active-source dropdown');
 });
 
+test('Stage draws the fitted image separately from its bounding box, and the border follows the image', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-geometry.js'), 'utf8');
+    const { computeContentRect, computeScaledBorderBoxes } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const box = { left: 100, top: 50, width: 960, height: 540 };
+    const item = { rect: box, transform: { sourceWidth: 1440, sourceHeight: 1080, boundsType: 'OBS_BOUNDS_SCALE_INNER', boundsWidth: 960, boundsHeight: 540, boundsAlignment: 0 } };
+    assert.deepEqual(computeContentRect(item), { left: 220, top: 50, width: 720, height: 540 }, '4:3 is pillarboxed and centered');
+    item.transform.boundsAlignment = 5;
+    assert.deepEqual(computeContentRect(item), { left: 100, top: 50, width: 720, height: 540 }, 'top-left pin aligns the image');
+    item.transform.boundsAlignment = 10;
+    assert.equal(computeContentRect(item).left, 340, 'bottom-right pin aligns the image right');
+    assert.equal(computeContentRect({ rect: box, transform: { ...item.transform, sourceWidth: 1920 } }), null, 'matching aspect needs no separate image box');
+    assert.equal(computeContentRect({ rect: box, transform: { sourceWidth: 1440, sourceHeight: 1080, scaleX: 1, scaleY: 1 } }), null, 'unbounded items have no separate image box');
+
+    item.transform.boundsAlignment = 0;
+    Object.assign(item, { hasBorderFilter: true, _borderBaseRect: box,
+        borderOuterRect: { left: 210, top: 40, width: 740, height: 560 }, contentRect: { left: 220, top: 50, width: 720, height: 540 } });
+    const wider = computeScaledBorderBoxes(item, { left: 100, top: 50, width: 1200, height: 540 });
+    assert.deepEqual(wider.outer, { left: 330, top: 40, width: 740, height: 560 }, 'widening the box re-centers the border without stretching it');
+});
+
 test('manual canvas edits snap pixels without changing unedited sizes or opposite resize edges', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-pixels.js'), 'utf8');
     const { snapCanvasRect, resizeRectProportionally, snapProportionalRect } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
