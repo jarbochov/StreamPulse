@@ -801,7 +801,7 @@ function renderInspector() {
     }
 
     const cfg = item.aspect || studioState?.sources?.[item.sourceName] || {
-        ratio: 'native', resizeMode: 'lock-width', anchor: 'c', panX: 0, panY: 0, zoom: 1, durationMs: 400
+        ratio: 'native', resizeMode: 'trim-edges', anchor: 'c', panX: 0, panY: 0, zoom: 1, durationMs: 400
     };
     selectedRatio = cfg.ratio || 'native';
     selectedAnchor = cfg.anchor || 'c';
@@ -863,7 +863,7 @@ function renderInspector() {
             : '<div class="ol-state-help" style="margin:0;">Global presets (crop, TATE rotation, flip) reusable on any source in any scene.</div>';
     }
     $('ol-btn-apply-crop').disabled = isCanvasLocked(item);
-    $('ol-resize-mode').value = cfg.resizeMode || 'lock-width';
+    $('ol-resize-mode').value = cfg.resizeMode || 'trim-edges';
     $('ol-anchor-grid').querySelectorAll('[data-anchor]').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.anchor === selectedAnchor);
     });
@@ -2259,11 +2259,35 @@ function bindEvents() {
         applyAspectNow(btn.dataset.ratio);
     });
 
+    function persistSourceAspectPrefs(patch) {
+        const sel = getSelectedItem();
+        if (!sel) return;
+        const base = sel.aspect || studioState?.sources?.[sel.sourceName] || {
+            ratio: selectedRatio, resizeMode: $('ol-resize-mode')?.value || 'trim-edges', anchor: selectedAnchor, panX: 0, panY: 0, zoom: 1, durationMs: 400
+        };
+        const merged = { ...base, ...patch };
+        sel.aspect = merged;
+        if (!studioState) studioState = { sources: {} };
+        if (!studioState.sources) studioState.sources = {};
+        studioState.sources[sel.sourceName] = merged;
+        void api('/api/obs-layout/aspect', {
+            method: 'POST',
+            body: JSON.stringify({ sourceName: sel.sourceName, saveOnly: true, ...patch })
+        }).then(res => {
+            if (res?.state) studioState = { ...studioState, ...res.state };
+        }).catch(() => {});
+    }
+
+    $('ol-resize-mode').addEventListener('change', () => {
+        persistSourceAspectPrefs({ resizeMode: $('ol-resize-mode').value });
+    });
+
     $('ol-anchor-grid').addEventListener('click', e => {
         const btn = e.target.closest('[data-anchor]');
         if (!btn) return;
         selectedAnchor = btn.dataset.anchor;
         $('ol-anchor-grid').querySelectorAll('[data-anchor]').forEach(b => b.classList.toggle('active', b === btn));
+        persistSourceAspectPrefs({ anchor: selectedAnchor });
         renderCanvas();
     });
 
@@ -2291,7 +2315,6 @@ function bindEvents() {
         const el = $(`ol-gpu-crop-${side}`);
         if (!el) continue;
         el.addEventListener('input', () => {
-            // Manual edge crop defines the custom aspect and trims inward at 1:1 scale (no zoom)
             selectedRatio = 'native';
             $('ol-ratio-chips')?.querySelectorAll('[data-ratio]').forEach(b => {
                 b.classList.toggle('btn-primary', b.dataset.ratio === 'native');
@@ -2299,7 +2322,6 @@ function bindEvents() {
             });
             if ($('ol-custom-ratio-fields')) $('ol-custom-ratio-fields').hidden = true;
             if ($('ol-custom-ratio-help')) $('ol-custom-ratio-help').hidden = true;
-            if ($('ol-resize-mode')) $('ol-resize-mode').value = 'trim-edges';
             updateGpuCropReadout(getSelectedItem());
         });
         el.addEventListener('keydown', e => {
@@ -2318,7 +2340,6 @@ function bindEvents() {
         selectedAspectFlipH = false;
         selectedAspectFlipV = false;
         syncOrientationButtons();
-        if ($('ol-resize-mode')) $('ol-resize-mode').value = 'trim-edges';
         updateGpuCropReadout(getSelectedItem());
         void applyAspectNow();
     });

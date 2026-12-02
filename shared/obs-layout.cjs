@@ -59,7 +59,7 @@ function normalizeAspectConfig(raw = {}) {
         panX: clamp(src.panX, -100, 100, 0),
         panY: clamp(src.panY, -100, 100, 0),
         zoom: clamp(src.zoom, 1, 3, 1),
-        resizeMode: RESIZE_MODES.includes(src.resizeMode) ? src.resizeMode : 'lock-width',
+        resizeMode: RESIZE_MODES.includes(src.resizeMode) ? src.resizeMode : 'trim-edges',
         anchor: Object.prototype.hasOwnProperty.call(ANCHORS, src.anchor) ? src.anchor : 'c',
         durationMs: clamp(src.durationMs, 0, 3000, 400),
         slotW: clamp(src.slotW, 0, 10000, 0),

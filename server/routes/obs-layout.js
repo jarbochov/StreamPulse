@@ -514,13 +514,14 @@ module.exports = function createObsLayoutRoutes({
                         }
                     }
                 }
-                const prevFilterInfo = isObsReady() ? await inspectSourceFilters(sourceName) : { hasAspectFilter: false };
+                const saveOnly = body.saveOnly === true || url.searchParams.get('saveOnly') === '1';
+                const prevFilterInfo = !saveOnly && isObsReady() ? await inspectSourceFilters(sourceName) : { hasAspectFilter: false };
                 const hadAspectFilter = Boolean(prevFilterInfo.hasAspectFilter);
                 const saved = obsLayoutService.setSourceAspect(sourceName, patch);
                 let aspectMode = 'saved-only';
                 let filterAttached = false;
                 let hasBorderFilter = false;
-                if (isObsReady()) {
+                if (!saveOnly && isObsReady()) {
                     const fState = await ensureAndPokeAspectFilter(sourceName);
                     filterAttached = fState.attached;
                     hasBorderFilter = fState.hasBorderFilter;
@@ -656,12 +657,16 @@ module.exports = function createObsLayoutRoutes({
                     sendError(res, 'Specify a target sourceName to apply this global framing preset', 400);
                     return true;
                 }
+                const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
                 const durationMs = url.searchParams.has('durationMs') || body.durationMs !== undefined
                     ? Number(url.searchParams.get('durationMs') ?? body.durationMs)
-                    : preset.durationMs;
+                    : (prevCfg.durationMs ?? preset.durationMs);
+                const resizeMode = url.searchParams.has('resizeMode') || body.resizeMode !== undefined
+                    ? String(url.searchParams.get('resizeMode') ?? body.resizeMode)
+                    : (prevCfg.resizeMode || preset.resizeMode || 'trim-edges');
                 const anchor = url.searchParams.has('anchor') || body.anchor !== undefined
                     ? String(url.searchParams.get('anchor') ?? body.anchor)
-                    : preset.anchor;
+                    : (prevCfg.anchor || preset.anchor || 'c');
                 const patch = {
                     ratio: preset.ratio,
                     customW: preset.customW,
@@ -676,11 +681,10 @@ module.exports = function createObsLayoutRoutes({
                     panX: preset.panX,
                     panY: preset.panY,
                     zoom: preset.zoom,
-                    resizeMode: preset.resizeMode,
+                    resizeMode,
                     anchor,
                     durationMs
                 };
-                const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
                 const prevFilterInfo = isObsReady() ? await inspectSourceFilters(targetSource) : { hasAspectFilter: false };
                 const hadAspectFilter = Boolean(prevFilterInfo.hasAspectFilter);
                 const saved = obsLayoutService.setSourceAspect(targetSource, patch);
@@ -966,13 +970,14 @@ module.exports = function createObsLayoutRoutes({
                 let nextState = obsLayoutService.getState();
 
                 if (!dryRun && effectiveMode === 'gpu') {
+                    const effectiveResizeMode = existingAspect.resizeMode || 'trim-edges';
                     const saved = obsLayoutService.setSourceAspect(targetSourceName, {
                         ratio: 'native',
                         ...finalCrop,
                         panX: 0,
                         panY: 0,
                         zoom: 1,
-                        resizeMode: 'trim-edges',
+                        resizeMode: effectiveResizeMode,
                         durationMs: body.durationMs !== undefined ? Number(body.durationMs) : (existingAspect.durationMs ?? 250)
                     });
                     appliedAspect = saved.aspect;
@@ -981,7 +986,7 @@ module.exports = function createObsLayoutRoutes({
                     if (matchedItemTx) {
                         const crop = computeAspectCrop(totalW, totalH, saved.aspect);
                         const anchored = computeAnchoredTransform(matchedItemTx.transform, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
-                            resizeMode: 'trim-edges',
+                            resizeMode: saved.aspect.resizeMode,
                             anchor: saved.aspect.anchor
                         });
                         anchored.patch.cropLeft = 0;
