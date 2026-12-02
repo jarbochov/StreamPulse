@@ -161,6 +161,63 @@ module.exports = function createObsLayoutRoutes({
         }
     }
 
+    // A Slot wrapped in Frame scenes is framed on its wrappers: the wrapper's Border sits
+    // downstream of Aspect there, and the wrapper item is the box placed in program scenes.
+    async function resolveFrameWrappers(sourceName) {
+        const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
+        if (!isObsReady() || !slotScenes.has(sourceName)) return [];
+        const sceneNames = ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+        const children = new Map();
+        for (const sceneName of sceneNames) {
+            if (slotScenes.has(sceneName)) continue;
+            const items = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+            children.set(sceneName, items.map(item => item.sourceName));
+        }
+        const nested = new Set([...children.values()].flat().filter(name => children.has(name)));
+        return [...children].filter(([sceneName, kids]) => kids.includes(sourceName)
+            && (sceneName.startsWith('Frame: ') || nested.has(sceneName))).map(([sceneName]) => sceneName);
+    }
+
+    async function assertNoNativeCrop(sourceName, sceneNameFilter, message) {
+        const scenes = sceneNameFilter ? [sceneNameFilter] : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+        for (const sceneName of scenes) {
+            const entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+            for (const item of entries.filter(entry => entry.sourceName === sourceName)) {
+                const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
+                if (['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(tx?.[key]) > 0)) {
+                    throw Object.assign(new Error(message), { statusCode: 409 });
+                }
+            }
+        }
+    }
+
+    // Moves any framing saved on the Slot itself to wrappers that have none, then resets the
+    // Slot to native so content is never cropped twice.
+    async function migrateSlotFraming(slotScene, wrappers) {
+        const sources = obsLayoutService.getState().sources || {};
+        const slotCfg = sources[slotScene];
+        const isNeutral = cfg => !cfg || ((cfg.ratio || 'native') === 'native' && (Number(cfg.zoom) || 1) === 1
+            && !cfg.rotation && !cfg.flipH && !cfg.flipV
+            && !['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(cfg[key]) > 0));
+        if (isNeutral(slotCfg)) return;
+        for (const wrapper of wrappers) {
+            if (isNeutral(sources[wrapper])) obsLayoutService.setSourceAspect(wrapper, { ...slotCfg });
+        }
+        obsLayoutService.setSourceAspect(slotScene, {
+            ratio: 'native', zoom: 1, panX: 0, panY: 0, rotation: 0, flipH: false, flipV: false,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+        });
+        const info = await inspectSourceFilters(slotScene);
+        if (info.hasAspectFilter) {
+            await obsService.callRequest('SetSourceFilterSettings', {
+                sourceName: slotScene,
+                filterName: info.aspectFilterName || 'StreamPulse Aspect',
+                filterSettings: { sync_revision: Date.now() },
+                overlay: true
+            }).catch(() => {});
+        }
+    }
+
     return async function handleObsLayoutRoutes(req, res, url, pathname) {
         if (!pathname.startsWith('/api/obs-layout')) return false;
 
@@ -467,8 +524,20 @@ module.exports = function createObsLayoutRoutes({
             // GET|POST /api/obs-layout/aspect — set or cycle aspect ratio + animate anchored OBS transforms
             if (pathname === '/api/obs-layout/aspect' && (req.method === 'GET' || req.method === 'POST')) {
                 const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 32 * 1024) || '{}') : {};
-                const sourceName = String(url.searchParams.get('source') ?? body.sourceName ?? body.source ?? '').trim();
-                if (!sourceName) throw new Error('Missing sourceName');
+                const requestedSource = String(url.searchParams.get('source') ?? body.sourceName ?? body.source ?? '').trim();
+                if (!requestedSource) throw new Error('Missing sourceName');
+                const aspectWrappers = await resolveFrameWrappers(requestedSource);
+                const aspectTargets = aspectWrappers.length ? aspectWrappers : [requestedSource];
+                const aspectSaveOnly = body.saveOnly === true || url.searchParams.get('saveOnly') === '1';
+                if (isObsReady() && !aspectSaveOnly && body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1') {
+                    const sceneFilter = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
+                    for (const target of aspectTargets) {
+                        await assertNoNativeCrop(target, sceneFilter, 'This item has a native OBS crop. Applying Aspect replaces that crop; explicitly confirm replaceCrop to continue.');
+                    }
+                }
+                if (aspectWrappers.length) await migrateSlotFraming(requestedSource, aspectWrappers);
+                const aspectResults = [];
+                for (const sourceName of aspectTargets) {
                 const action = String(url.searchParams.get('action') ?? body.action ?? 'set');
                 const curCfg = obsLayoutService.getState().sources?.[sourceName] || { ratio: 'native' };
                 let ratio = url.searchParams.get('ratio') ?? body.ratio ?? curCfg.ratio;
@@ -618,7 +687,13 @@ module.exports = function createObsLayoutRoutes({
                     });
                 }
 
-                sendJson(res, { ok: true, mode: aspectMode, filterAttached, hasBorderFilter, ...saved });
+                aspectResults.push({ mode: aspectMode, filterAttached, hasBorderFilter, ...saved });
+                }
+                sendJson(res, {
+                    ok: true,
+                    ...aspectResults[0],
+                    ...(aspectWrappers.length ? { redirectedFrom: requestedSource, targets: aspectResults.map(r => ({ sourceName: r.sourceName, mode: r.mode, aspect: r.aspect })) } : {})
+                });
                 return true;
             }
 
@@ -657,11 +732,21 @@ module.exports = function createObsLayoutRoutes({
                     sendError(res, 'Framing preset not found', 404);
                     return true;
                 }
-                const targetSource = qSource || preset.sourceName;
-                if (!targetSource) {
+                const requestedTarget = qSource || preset.sourceName;
+                if (!requestedTarget) {
                     sendError(res, 'Specify a target sourceName to apply this global framing preset', 400);
                     return true;
                 }
+                const presetWrappers = await resolveFrameWrappers(requestedTarget);
+                const presetTargets = presetWrappers.length ? presetWrappers : [requestedTarget];
+                if (isObsReady() && body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1') {
+                    for (const target of presetTargets) {
+                        await assertNoNativeCrop(target, '', 'This item has a native OBS crop. Applying a framing preset replaces that crop; explicitly confirm replaceCrop to continue.');
+                    }
+                }
+                if (presetWrappers.length) await migrateSlotFraming(requestedTarget, presetWrappers);
+                const presetResults = [];
+                for (const targetSource of presetTargets) {
                 const unlock = await lockFraming(targetSource);
                 try {
                 const prevCfg = obsLayoutService.getState().sources?.[targetSource] || { ratio: 'native' };
@@ -798,11 +883,19 @@ module.exports = function createObsLayoutRoutes({
                     await animateTransforms(animEntries, { durationMs: saved.aspect.durationMs, transitionType: 'move', pathType: 'direct', easing: 'ease-in-out' });
                     if (filterAttached && animEntries.length && resizeMode !== 'fit-slot') await new Promise(resolve => setTimeout(resolve, 400));
                 }
-                sendJson(res, { ok: true, preset, targetSource, mode, filterAttached, hasBorderFilter, ...saved, state: obsLayoutService.getState() });
-                return true;
+                presetResults.push({ targetSource, mode, filterAttached, hasBorderFilter, ...saved });
                 } finally {
                     unlock();
                 }
+                }
+                sendJson(res, {
+                    ok: true,
+                    preset,
+                    ...presetResults[0],
+                    ...(presetWrappers.length ? { redirectedFrom: requestedTarget, targets: presetResults.map(r => ({ sourceName: r.targetSource, mode: r.mode, aspect: r.aspect })) } : {}),
+                    state: obsLayoutService.getState()
+                });
+                return true;
             }
 
             // GET|POST /api/obs-layout/auto-crop — detect asymmetric black bars from live OBS frame and trim inward via StreamPulse Aspect (or slot/placement fallback)

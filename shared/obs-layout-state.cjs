@@ -21,6 +21,11 @@ function writableTransform(raw = {}) {
                 : ['alignment', 'boundsAlignment'].includes(key) ? Math.max(0, Math.round(value)) : value;
         }
     }
+    // Unbounded items keep stale bounds sizes in OBS; never replay or compare them.
+    if (result.boundsType === 'OBS_BOUNDS_NONE') {
+        delete result.boundsWidth;
+        delete result.boundsHeight;
+    }
     return result;
 }
 

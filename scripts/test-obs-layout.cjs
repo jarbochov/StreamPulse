@@ -2031,6 +2031,68 @@ test('framing recalls preserve each fit box and protect native crops', async () 
     }
 });
 
+test('framing on a Slot inside Frame wrappers redirects to the wrappers and never crops twice', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-framing-wrap-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const slotScene = 'Slot: Cam';
+    const frame = 'Frame: Cam (Main)';
+    svc.saveSourceSlot({
+        id: 'slot-cam', name: 'Cam', slotScene, width: 1920, height: 1080, selectedSource: 'Webcam',
+        sources: [{ sourceName: 'Webcam', fit: 'cover', zoom: 1, panX: 0, panY: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 }]
+    }, 'slot-cam');
+    svc.setSourceAspect(slotScene, { ratio: '1:1', resizeMode: 'trim-edges', durationMs: 0 });
+    const preset = svc.saveFramingPreset({ sourceName: slotScene, name: '4:3', ratio: '4:3', resizeMode: 'fit-slot', anchor: 'c', durationMs: 0 }).preset;
+    const items = {
+        Main: [{ sceneItemId: 7, sourceName: frame, tx: { sourceWidth: 1920, sourceHeight: 1080, positionX: 100, positionY: 50, scaleX: 0.5, scaleY: 0.5, alignment: 5,
+            boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 467.5, boundsHeight: 274, boundsAlignment: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }],
+        [frame]: [{ sceneItemId: 1, sourceName: slotScene, tx: { sourceWidth: 1920, sourceHeight: 1080, positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, alignment: 5,
+            boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0, boundsAlignment: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }],
+        [slotScene]: [{ sceneItemId: 3, sourceName: 'Webcam', tx: { sourceWidth: 1920, sourceHeight: 1080, positionX: 960, positionY: 540, scaleX: 1, scaleY: 1, alignment: 0,
+            boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, boundsAlignment: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }]
+    };
+    const filtered = new Set([slotScene]);
+    const writes = [];
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSourceFilterList') return { filters: filtered.has(params.sourceName) ? [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter' }] : [] };
+            if (type === 'CreateSourceFilter') { filtered.add(params.sourceName); return {}; }
+            if (type === 'GetSceneList') return { scenes: Object.keys(items).map(sceneName => ({ sceneName })) };
+            if (type === 'GetSceneItemList') return { sceneItems: (items[params.sceneName] || []).map(({ sceneItemId, sourceName }) => ({ sceneItemId, sourceName })) };
+            const item = (items[params.sceneName] || []).find(entry => entry.sceneItemId === params.sceneItemId);
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { ...item.tx } };
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            if (type === 'SetSceneItemTransform') { writes.push(params); Object.assign(item.tx, params.sceneItemTransform); }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/obs-layout/framing-presets/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: preset.id })
+        });
+        const body = await res.json();
+        assert.equal(res.status, 200, JSON.stringify(body));
+        assert.equal(body.redirectedFrom, slotScene);
+        assert.equal(body.targetSource, frame);
+        assert.equal(svc.getState().sources[frame].ratio, '4:3', 'the wrapper carries the framing');
+        assert.equal(svc.getState().sources[slotScene].ratio, 'native', 'the Slot is reset so content is not cropped twice');
+        assert.ok(filtered.has(frame), 'Aspect is attached to the wrapper');
+        assert.deepEqual([items.Main[0].tx.boundsType, items.Main[0].tx.boundsWidth, items.Main[0].tx.boundsHeight], ['OBS_BOUNDS_SCALE_INNER', 960, 540],
+            'the box is the wrapper placement as seen, not its leftover bounds size');
+        assert.ok(!writes.some(w => w.sceneName === frame || w.sceneName === slotScene), 'wrapper and slot internals are untouched');
+    } finally {
+        server.close();
+        svc.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('Auto-crop black bars, upstream GPU per-edge crop, and per-source Framing Presets work end-to-end', async () => {
     const zlib = require('zlib');
     const { detectBlackBars } = require('../server/services/obs-auto-crop');
