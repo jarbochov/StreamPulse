@@ -402,6 +402,7 @@ const obsService = createObsService({
     getConfig: () => config?.obs || {},
     isSpeakerBadgesEnabled: () => config?.speaker_badges_enabled === true,
     isSceneSyncEnabled: () => config?.obs_scene_sync_enabled !== false,
+    isObsLayoutEnabled: () => config?.obs_layout_enabled === true,
     onAudioMeter: data => wsService.broadcastToOverlays('obs-audio-meter', data),
     onSceneItemEnableStateChanged: () => scheduleSlotAudioSceneSync(80),
     onStatusChange: status => {

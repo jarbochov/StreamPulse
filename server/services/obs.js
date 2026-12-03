@@ -83,6 +83,7 @@ function createObsService({
     config = {},
     isSpeakerBadgesEnabled = () => false,
     isSceneSyncEnabled = () => true,
+    isObsLayoutEnabled = () => false,
     onAudioMeter = () => {},
     onSceneItemEnableStateChanged = () => {},
     WebSocketImpl,
@@ -109,7 +110,8 @@ function createObsService({
 
     function desiredSubscriptions() {
         const isBadgesEnabled = typeof isSpeakerBadgesEnabled === 'function' ? isSpeakerBadgesEnabled() : false;
-        const baseSubscriptions = isSceneSyncEnabled() ? (1 << 2) | (1 << 7) : 0;
+        const needSceneEvents = isSceneSyncEnabled() || (typeof isObsLayoutEnabled === 'function' && isObsLayoutEnabled());
+        const baseSubscriptions = needSceneEvents ? (1 << 2) | (1 << 7) : 0;
         return isBadgesEnabled ? (baseSubscriptions | (1 << 16) | (1 << 3)) : baseSubscriptions;
     }
 
@@ -264,7 +266,8 @@ function createObsService({
                 state.obsVersion = ver.obsVersion || '';
                 state.websocketVersion = ver.obsWebSocketVersion || '';
             }
-            if (!isSceneSyncEnabled()) {
+            const needSceneEvents = isSceneSyncEnabled() || (typeof isObsLayoutEnabled === 'function' && isObsLayoutEnabled());
+            if (!needSceneEvents) {
                 onStatusChange(getStatus());
                 return;
             }

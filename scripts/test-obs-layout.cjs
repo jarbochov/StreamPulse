@@ -2879,6 +2879,12 @@ test('Linked audio provisions into Slot scenes, toggles with active input, and s
             if (type === 'GetSceneItemList') {
                 return { sceneItems: (sceneItemsByScene[params.sceneName] || []).map(item => ({ ...item })) };
             }
+            if (type === 'GetGroupSceneItemList') {
+                return { sceneItems: (sceneItemsByScene[`group::${params.sceneName}`] || []).map(item => ({ ...item })) };
+            }
+            if (type === 'GetCurrentProgramScene') {
+                return { currentProgramSceneName: programScene };
+            }
             if (type === 'CreateSceneItem') {
                 if (params.sourceName === 'Desktop Audio') throw new Error('Global audio cannot be added to scene');
                 const item = {
@@ -3012,6 +3018,11 @@ test('Linked audio provisions into Slot scenes, toggles with active input, and s
         sceneItemsByScene['Main Show'][0].sceneItemEnabled = false;
         await handler.syncSlotAudioForScene('Main Show');
         assert.equal(muteState['PS5 Audio'], false, 'auto-unmuted when Nested PiP is disabled inside Main Show');
+        // Nested PiP scene inside an OBS Group is also detected
+        sceneItemsByScene['Main Show'] = [{ sceneItemId: 903, sourceName: 'PiP Group', isGroup: true, sceneItemEnabled: true }];
+        sceneItemsByScene['group::PiP Group'] = [{ sceneItemId: 904, sourceName: 'Nested PiP', sceneItemEnabled: true }];
+        await handler.syncSlotAudioForScene('Main Show');
+        assert.equal(muteState['PS5 Audio'], true, 'auto-muted when Nested PiP is enabled inside an OBS Group');
         programScene = 'Gameplay';
 
         // 5. Saved Layout recalls per-slot audioMuted for same-scene PiP layouts

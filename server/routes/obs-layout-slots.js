@@ -183,32 +183,49 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         } catch {
             return active;
         }
-        const queue = [root];
+        const visitedGroups = new Set();
+        const queue = [{ name: root, isGroup: false }];
         while (queue.length) {
-            const sc = queue.shift();
+            const node = queue.shift();
             let items = [];
             try {
-                items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }))?.sceneItems || [];
+                items = node.isGroup
+                    ? ((await obsService.callRequest('GetGroupSceneItemList', { sceneName: node.name }))?.sceneItems || [])
+                    : ((await obsService.callRequest('GetSceneItemList', { sceneName: node.name }))?.sceneItems || []);
             } catch {
                 continue;
             }
             for (const item of items) {
                 if (item.sceneItemEnabled === false) continue;
                 const childName = String(item.sourceName || '').trim();
-                if (!childName || !allScenes.has(childName) || active.has(childName)) continue;
+                if (!childName) continue;
+                if (item.isGroup) {
+                    if (!visitedGroups.has(childName)) {
+                        visitedGroups.add(childName);
+                        queue.push({ name: childName, isGroup: true });
+                    }
+                    continue;
+                }
+                if (!allScenes.has(childName) || active.has(childName)) continue;
                 active.add(childName);
-                queue.push(childName);
+                queue.push({ name: childName, isGroup: false });
             }
         }
         return active;
     }
 
     async function applyAudioMutePlan(slots, { currentScene, activeScenes } = {}) {
-        const activeScene = currentScene !== undefined
+        let activeScene = currentScene !== undefined
             ? String(currentScene || '').trim()
             : String(obsService.getStatus?.()?.currentProgramScene || '').trim();
         let resolvedActiveScenes = activeScenes;
         const hasSceneMutes = (slots || []).some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
+        if (!activeScene && hasSceneMutes) {
+            try {
+                const curRes = await obsService.callRequest('GetCurrentProgramScene');
+                activeScene = String(curRes?.currentProgramSceneName || '').trim();
+            } catch { /* Best-effort fallback if program scene isn't cached yet. */ }
+        }
         if (!resolvedActiveScenes && activeScene && hasSceneMutes) {
             resolvedActiveScenes = await collectActiveProgramScenes(activeScene);
         }
