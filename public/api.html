@@ -1528,14 +1528,14 @@
             items: [
                 {
                     method: 'GET', path: '/api/obs-layout',
-                    desc: 'Get OBS Layout & Aspect Studio state, configured source aspects, and saved layouts',
-                    details: 'Returns { sources, layouts, itemTransitions, revision, enabled, obsConnected }. Opt-in module controlled by obs_layout_enabled in System Config (interactive/mutation endpoints return HTTP 403 while disabled).'
+                    desc: 'Get OBS Layout & Aspect Studio state, configured source aspects, saved layouts, and active layouts per scene',
+                    details: 'Returns { sources, layouts, activeLayoutsByScene, activeLayout, currentProgramScene, itemTransitions, revision, enabled, obsConnected }. Opt-in module controlled by obs_layout_enabled in System Config (interactive/mutation endpoints return HTTP 403 while disabled).'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/status',
                     desc: 'Companion-friendly status summary for OBS Layout & Aspect Studio',
                     companion: true,
-                    details: 'Returns { enabled, obsConnected, configuredSources, layoutsCount, revision }.'
+                    details: 'Returns { enabled, obsConnected, configuredSources, layoutsCount, sourceSlotsCount, sourcePoolsCount, currentProgramScene, activeLayout, activeLayoutsByScene, revision }. activeLayoutsByScene maps each scene name to { id, name, appliedAt } for the most recently applied Saved Layout; activeLayout is the active entry for currentProgramScene (or null).'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/lua?download=1',

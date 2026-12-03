@@ -655,6 +655,7 @@ function defaultState() {
         sourceSlotPresets: [],
         sourceStates: [],
         layouts: [],
+        activeLayoutsByScene: {},
         itemTransitions: {}
     };
 }
@@ -835,6 +836,21 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (!framingPresets.some(p => p.id === normalized.id)) framingPresets.push(normalized);
             } catch { /* Keep valid framing presets when a restored entry is malformed. */ }
         }
+        const layoutsById = new Map(layouts.map(l => [l.id, l]));
+        const activeLayoutsByScene = {};
+        if (raw.activeLayoutsByScene && typeof raw.activeLayoutsByScene === 'object') {
+            for (const [sceneKey, entry] of Object.entries(raw.activeLayoutsByScene)) {
+                const cleanScene = String(sceneKey || '').trim().slice(0, 120);
+                const layoutId = typeof entry === 'string' ? entry.trim() : String(entry?.id || '').trim();
+                const matched = cleanScene && layoutId ? layoutsById.get(layoutId) : null;
+                if (!matched || matched.sceneName !== cleanScene) continue;
+                activeLayoutsByScene[cleanScene] = {
+                    id: matched.id,
+                    name: matched.name,
+                    appliedAt: Number(entry?.appliedAt) || 0
+                };
+            }
+        }
         return {
             revision: Math.max(1, Number(raw.revision) || 1),
             transitionRevision: Math.max(1, Number(raw.transitionRevision) || 1),
@@ -845,6 +861,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             sourceSlotPresets,
             sourceStates,
             layouts,
+            activeLayoutsByScene,
             itemTransitions
         };
     }
@@ -1268,8 +1285,39 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const idx = state.layouts.findIndex(l => l.id === layout.id);
             if (idx >= 0) state.layouts[idx] = layout;
             else state.layouts.push(layout);
+            if (state.activeLayoutsByScene && typeof state.activeLayoutsByScene === 'object') {
+                for (const [sc, entry] of Object.entries(state.activeLayoutsByScene)) {
+                    if (entry?.id !== layout.id) continue;
+                    if (sc !== layout.sceneName) delete state.activeLayoutsByScene[sc];
+                    else state.activeLayoutsByScene[sc] = { ...entry, name: layout.name };
+                }
+            }
             persist();
             return { layout: copy(layout), state: getPublicState() };
+        },
+        setActiveLayoutForScene(sceneName, layoutId = '') {
+            const cleanScene = String(sceneName || '').trim().slice(0, 120);
+            if (!cleanScene) return getPublicState();
+            if (!state.activeLayoutsByScene || typeof state.activeLayoutsByScene !== 'object') {
+                state.activeLayoutsByScene = {};
+            }
+            const cleanId = String(layoutId || '').trim();
+            if (!cleanId) {
+                if (state.activeLayoutsByScene[cleanScene]) {
+                    delete state.activeLayoutsByScene[cleanScene];
+                    persist();
+                }
+                return getPublicState();
+            }
+            const layout = (state.layouts || []).find(l => l.id === cleanId);
+            if (!layout) return getPublicState();
+            state.activeLayoutsByScene[cleanScene] = {
+                id: layout.id,
+                name: layout.name,
+                appliedAt: Date.now()
+            };
+            persist();
+            return getPublicState();
         },
         deleteLayout(id) {
             const before = state.layouts.length;
@@ -1278,6 +1326,11 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 const err = new Error('Layout preset not found');
                 err.statusCode = 404;
                 throw err;
+            }
+            if (state.activeLayoutsByScene && typeof state.activeLayoutsByScene === 'object') {
+                for (const [sc, entry] of Object.entries(state.activeLayoutsByScene)) {
+                    if (entry?.id === id) delete state.activeLayoutsByScene[sc];
+                }
             }
             persist();
             return getPublicState();

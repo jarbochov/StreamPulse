@@ -1363,8 +1363,8 @@ Manual Studio moves, nudges, Quick Align, resize edges and numeric X/Y/Width/Hei
 
 | Endpoint | Methods | Description |
 | --- | --- | --- |
-| `/api/obs-layout` | `GET` | Return saved layout state plus `enabled` and `obsConnected` flags |
-| `/api/obs-layout/status` | `GET` | Companion status summary (`enabled`, `obsConnected`, `configuredSources`, `layoutsCount`, `revision`) |
+| `/api/obs-layout` | `GET` | Return saved layout state plus `enabled`, `obsConnected`, `currentProgramScene`, `activeLayout`, and `activeLayoutsByScene` (`{ [sceneName]: { id, name, appliedAt } }`) |
+| `/api/obs-layout/status` | `GET` | Companion status summary (`enabled`, `obsConnected`, `configuredSources`, `layoutsCount`, `sourceSlotsCount`, `sourcePoolsCount`, `currentProgramScene`, `activeLayout`, `activeLayoutsByScene`, `revision`) |
 | `/api/obs-layout/lua` | `GET` | View or download (`?download=1`) the generated `streampulse-aspect.lua` filter script |
 | `/api/obs-layout/scenes` | `GET` | List live OBS scenes, `currentProgramScene`, and canvas `baseWidth` / `baseHeight` |
 | `/api/obs-layout/scene` | `GET` | Inspect all items, transforms, border reach guides, aspect configs, and item transitions in a scene (`?name=<sceneName>`) |

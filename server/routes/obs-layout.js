@@ -252,12 +252,19 @@ module.exports = function createObsLayoutRoutes({
         if (!pathname.startsWith('/api/obs-layout')) return false;
 
         try {
-            // GET /api/obs-layout — state + enabled/OBS connection flags
+            // GET /api/obs-layout — state + enabled/OBS connection flags + active layout per scene
             if (pathname === '/api/obs-layout' && req.method === 'GET') {
+                const st = obsLayoutService.getState();
+                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const activeLayoutsByScene = st.activeLayoutsByScene || {};
+                const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {
-                    ...obsLayoutService.getState(),
+                    ...st,
                     enabled: isObsLayoutEnabled(),
-                    obsConnected: isObsReady()
+                    obsConnected: isObsReady(),
+                    currentProgramScene,
+                    activeLayout,
+                    activeLayoutsByScene
                 });
                 return true;
             }
@@ -265,6 +272,9 @@ module.exports = function createObsLayoutRoutes({
             // GET /api/obs-layout/status — Companion summary
             if (pathname === '/api/obs-layout/status' && req.method === 'GET') {
                 const st = obsLayoutService.getState();
+                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const activeLayoutsByScene = st.activeLayoutsByScene || {};
+                const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {
                     enabled: isObsLayoutEnabled(),
                     obsConnected: isObsReady(),
@@ -272,6 +282,9 @@ module.exports = function createObsLayoutRoutes({
                     layoutsCount: (st.layouts || []).length,
                     sourceSlotsCount: (st.sourceSlots || []).length,
                     sourcePoolsCount: (st.sourcePools || []).length,
+                    currentProgramScene,
+                    activeLayout,
+                    activeLayoutsByScene,
                     revision: st.revision
                 });
                 return true;
@@ -1362,7 +1375,7 @@ module.exports = function createObsLayoutRoutes({
                 const pathCurve = url.searchParams.has('pathCurve') ? Number(url.searchParams.get('pathCurve')) : (body.pathCurve ?? layout.pathCurve ?? 0.28);
                 const pathControlPoint = body.pathControlPoint ?? layout.pathControlPoint ?? null;
                 const easing = String(url.searchParams.get('easing') ?? body.easing ?? layout.easing ?? 'ease-in-out');
-                const prevLayoutId = lastAppliedLayoutByScene.get(layout.sceneName) || null;
+                const prevLayoutId = obsLayoutService.getState().activeLayoutsByScene?.[layout.sceneName]?.id || lastAppliedLayoutByScene.get(layout.sceneName) || null;
                 const prevLayout = prevLayoutId && prevLayoutId !== layout.id
                     ? (obsLayoutService.getState().layouts || []).find(l => l.id === prevLayoutId && l.sceneName === layout.sceneName)
                     : null;
@@ -1460,8 +1473,21 @@ module.exports = function createObsLayoutRoutes({
                     pathControlPoint,
                     easing
                 });
-                if (!result.cancelled) lastAppliedLayoutByScene.set(layout.sceneName, layout.id);
-                sendJson(res, { ok: true, applied: result.cancelled ? null : layout.id, cancelled: result.cancelled, itemsAnimated: animEntries.length, transitionType, pathType, durationMs });
+                if (!result.cancelled) {
+                    lastAppliedLayoutByScene.set(layout.sceneName, layout.id);
+                    obsLayoutService.setActiveLayoutForScene(layout.sceneName, layout.id);
+                }
+                const nextState = obsLayoutService.getState();
+                sendJson(res, {
+                    ok: true,
+                    applied: result.cancelled ? null : layout.id,
+                    cancelled: result.cancelled,
+                    itemsAnimated: animEntries.length,
+                    transitionType,
+                    pathType,
+                    durationMs,
+                    activeLayoutsByScene: nextState.activeLayoutsByScene || {}
+                });
                 } finally {
                     for (const token of tokens) motionEngine.release(token);
                 }

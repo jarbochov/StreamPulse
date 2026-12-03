@@ -3128,3 +3128,70 @@ test('Framing preset recall center-pins items across all scenes including OBS Gr
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Active layout per scene persists across reloads and is exposed on /api/obs-layout and /api/obs-layout/status', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-active-layout-'));
+    const broadcasts = [];
+    const svc = createObsLayoutService({
+        dataDir: dir,
+        broadcastToOverlays: (event, payload) => {
+            if (event === 'obs-layout-update') broadcasts.push(payload.activeLayoutsByScene || {});
+        }
+    });
+    let currentScene = 'Gameplay';
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: currentScene }),
+        async callRequest(type) {
+            if (type === 'GetSceneItemList') return { sceneItems: [] };
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const l1 = svc.saveLayout({ name: 'Main Full', sceneName: 'Gameplay', items: [], durationMs: 0 }).layout;
+        const l2 = svc.saveLayout({ name: 'Two-Up', sceneName: 'Talk Show', items: [], durationMs: 0 }).layout;
+
+        const apply1 = await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: l1.id })
+        }).then(r => r.json());
+        assert.equal(apply1.ok, true);
+        assert.equal(apply1.activeLayoutsByScene.Gameplay.id, l1.id);
+        assert.equal(apply1.activeLayoutsByScene.Gameplay.name, 'Main Full');
+
+        await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: l2.id })
+        });
+
+        const status1 = await fetch(`${base}/api/obs-layout/status`).then(r => r.json());
+        assert.equal(status1.currentProgramScene, 'Gameplay');
+        assert.equal(status1.activeLayout.id, l1.id);
+        assert.equal(status1.activeLayoutsByScene['Talk Show'].id, l2.id);
+
+        currentScene = 'Talk Show';
+        const fullState = await fetch(`${base}/api/obs-layout`).then(r => r.json());
+        assert.equal(fullState.activeLayout.id, l2.id);
+        assert.equal(fullState.activeLayout.name, 'Two-Up');
+        assert.equal(broadcasts[broadcasts.length - 1]['Talk Show'].id, l2.id);
+
+        // Renaming a layout updates activeLayoutsByScene.name and survives reload
+        svc.saveLayout({ ...l2, name: 'Interview Split' }, l2.id);
+        const reloaded = createObsLayoutService({ dataDir: dir });
+        assert.equal(reloaded.getState().activeLayoutsByScene['Talk Show'].name, 'Interview Split');
+
+        // Deleting a layout clears its activeLayoutsByScene entry
+        svc.deleteLayout(l2.id);
+        assert.equal(svc.getState().activeLayoutsByScene['Talk Show'], undefined);
+        assert.equal(svc.getState().activeLayoutsByScene.Gameplay.id, l1.id);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
