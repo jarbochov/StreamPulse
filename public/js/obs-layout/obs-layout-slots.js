@@ -1,5 +1,7 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const VOL_ON_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+const VOL_OFF_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 
 export function createSourceSlotsStudio(hooks) {
     let slot = null, isWrappedFrame = false, borderTargetName = '', busy = false, borderState = null;
@@ -55,6 +57,36 @@ export function createSourceSlotsStudio(hooks) {
         }
 
         const sceneName = hooks.getContext().sceneName || '';
+        const hasFollowAudio = (slot.sources || []).some(s => s.audioMode === 'follow' && (s.audioSources || []).length > 0);
+        const audioRow = $('ol-slot-audio-row');
+        if (audioRow) {
+            audioRow.hidden = !hasFollowAudio;
+            if (hasFollowAudio) {
+                const isMuted = Boolean(slot.audioMuted);
+                const isSceneMuted = Boolean(sceneName && Array.isArray(slot.mutedScenes) && slot.mutedScenes.includes(sceneName));
+                const muteBtn = $('ol-slot-audio-mute');
+                const sceneMuteBtn = $('ol-slot-scene-mute');
+                if (muteBtn) {
+                    muteBtn.innerHTML = `${isMuted ? VOL_OFF_ICON : VOL_ON_ICON}<span>${isMuted ? 'Slot Muted' : 'Slot Audio'}</span>`;
+                    muteBtn.classList.toggle('is-muted', isMuted);
+                    muteBtn.setAttribute('aria-pressed', String(isMuted));
+                    muteBtn.disabled = busy;
+                    muteBtn.title = isMuted
+                        ? 'Slot linked audio is muted (saved with Layouts) — click to unmute'
+                        : 'Mute this slot’s linked audio (captured by Saved Layouts for PiP)';
+                }
+                if (sceneMuteBtn) {
+                    sceneMuteBtn.hidden = !sceneName;
+                    sceneMuteBtn.innerHTML = `${isSceneMuted ? VOL_OFF_ICON : VOL_ON_ICON}<span>${isSceneMuted ? 'PiP Muted Here' : 'Mute in Scene'}</span>`;
+                    sceneMuteBtn.classList.toggle('is-muted', isSceneMuted);
+                    sceneMuteBtn.setAttribute('aria-pressed', String(isSceneMuted));
+                    sceneMuteBtn.disabled = busy;
+                    sceneMuteBtn.title = isSceneMuted
+                        ? `Audio auto-mutes whenever OBS is on "${sceneName}" — click to allow audio here`
+                        : `Auto-mute "${slot.name}" whenever OBS switches to "${sceneName}" (PiP scene)`;
+                }
+            }
+        }
         if ($('ol-slot-border-link')) {
             $('ol-slot-border-link').href = `/tools/obs-borders.html?source=${encodeURIComponent(borderTargetName)}&scene=${encodeURIComponent(sceneName)}`;
         }
@@ -168,6 +200,38 @@ export function createSourceSlotsStudio(hooks) {
                 ? `Removed the border from "${borderTargetName}".`
                 : `Applied "${borderState.profiles.find(profile => profile.id === profileId)?.name || profileId}" to "${borderTargetName}".`);
         } catch (error) { hooks.notice(`Source Slot border: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
+    listen($('ol-slot-audio-mute'), 'click', async () => {
+        if (!slot || busy) return;
+        busy = true; render();
+        try {
+            const result = await hooks.api('/api/obs-layout/source-slots/audio', {
+                method: 'POST',
+                body: JSON.stringify({ id: slot.id, muted: !slot.audioMuted })
+            });
+            hooks.setState(result.state);
+            hooks.notice(result.sourceSlot.audioMuted
+                ? `Muted "${slot.name}" linked audio (save a Layout to remember PiP mute).`
+                : `Unmuted "${slot.name}" linked audio.`);
+        } catch (error) { hooks.notice(`Slot audio: ${error.message}`); }
+        finally { busy = false; render(); }
+    });
+    listen($('ol-slot-scene-mute'), 'click', async () => {
+        const sceneName = hooks.getContext().sceneName || '';
+        if (!slot || !sceneName || busy) return;
+        busy = true; render();
+        try {
+            const result = await hooks.api('/api/obs-layout/source-slots/audio', {
+                method: 'POST',
+                body: JSON.stringify({ id: slot.id, scene: sceneName, sceneMuted: 'toggle' })
+            });
+            hooks.setState(result.state);
+            const mutedNow = (result.sourceSlot.mutedScenes || []).includes(sceneName);
+            hooks.notice(mutedNow
+                ? `"${slot.name}" audio will auto-mute whenever OBS is on "${sceneName}".`
+                : `"${slot.name}" audio allowed on "${sceneName}".`);
+        } catch (error) { hooks.notice(`Slot scene audio: ${error.message}`); }
         finally { busy = false; render(); }
     });
     listen($('ol-slot-selected'), 'change', async event => {

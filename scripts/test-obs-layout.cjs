@@ -2837,3 +2837,191 @@ test('POST /api/obs-layout/source-slots/reorder persists slot order and rejects 
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Linked audio provisions into Slot scenes, toggles with active input, and supports per-scene PiP + layout mute', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-slot-audio-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const sceneItemsByScene = {
+        Gameplay: [],
+        'Just Chatting': []
+    };
+    let nextItemId = 10;
+    let programScene = 'Gameplay';
+    const muteState = {};
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: programScene }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') {
+                return {
+                    currentProgramSceneName: programScene,
+                    scenes: Object.keys(sceneItemsByScene).map(sceneName => ({ sceneName }))
+                };
+            }
+            if (type === 'GetInputList') {
+                return {
+                    inputs: [
+                        { inputName: 'Switch', inputKind: 'macos-avcapture' },
+                        { inputName: 'PS5', inputKind: 'macos-avcapture' },
+                        { inputName: 'Switch Audio', inputKind: 'coreaudio_input_capture' },
+                        { inputName: 'PS5 Audio', inputKind: 'coreaudio_input_capture' },
+                        { inputName: 'Host Mic', inputKind: 'coreaudio_input_capture' },
+                        { inputName: 'Desktop Audio', inputKind: 'wasapi_output_capture' }
+                    ]
+                };
+            }
+            if (type === 'GetSpecialInputs') {
+                return { desktop1: 'Desktop Audio' };
+            }
+            if (type === 'CreateScene') {
+                if (!sceneItemsByScene[params.sceneName]) sceneItemsByScene[params.sceneName] = [];
+                return {};
+            }
+            if (type === 'GetSceneItemList') {
+                return { sceneItems: (sceneItemsByScene[params.sceneName] || []).map(item => ({ ...item })) };
+            }
+            if (type === 'CreateSceneItem') {
+                if (params.sourceName === 'Desktop Audio') throw new Error('Global audio cannot be added to scene');
+                const item = {
+                    sceneItemId: nextItemId++,
+                    sourceName: params.sourceName,
+                    sceneItemEnabled: params.sceneItemEnabled !== false,
+                    sceneItemTransform: {
+                        positionX: 0, positionY: 0, alignment: 5, boundsAlignment: 0,
+                        boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0,
+                        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+                    }
+                };
+                sceneItemsByScene[params.sceneName].push(item);
+                return { sceneItemId: item.sceneItemId };
+            }
+            if (type === 'SetSceneItemTransform') {
+                const list = sceneItemsByScene[params.sceneName] || [];
+                const found = list.find(i => i.sceneItemId === params.sceneItemId);
+                if (found) found.sceneItemTransform = { ...found.sceneItemTransform, ...params.sceneItemTransform };
+                return {};
+            }
+            if (type === 'SetSceneItemEnabled') {
+                const list = sceneItemsByScene[params.sceneName] || [];
+                const found = list.find(i => i.sceneItemId === params.sceneItemId);
+                if (found) found.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            if (type === 'RemoveSceneItem') {
+                sceneItemsByScene[params.sceneName] = (sceneItemsByScene[params.sceneName] || []).filter(i => i.sceneItemId !== params.sceneItemId);
+                return {};
+            }
+            if (type === 'SetInputMute') {
+                muteState[params.inputName] = Boolean(params.inputMuted);
+                return {};
+            }
+            if (type === 'GetInputMute') {
+                return { inputMuted: Boolean(muteState[params.inputName]) };
+            }
+            return {};
+        }
+    };
+
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 1. Provision slot with scene-based follow audio, always-on audio, and a Global Audio Device
+        const prov = await fetch(`${base}/api/obs-layout/source-slots/provision`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'slot-game',
+                name: 'Gameplay',
+                slotScene: 'Slot: Gameplay',
+                selectedSource: 'Switch',
+                sources: [
+                    { sourceName: 'Switch', fit: 'fill', audioSources: ['Switch Audio', 'Desktop Audio'], audioMode: 'follow' },
+                    { sourceName: 'PS5', fit: 'fill', audioSources: ['PS5 Audio'], audioMode: 'follow' },
+                    { sourceName: 'Host Mic', fit: 'fill', audioSources: ['Host Mic'], audioMode: 'always-on' }
+                ]
+            })
+        }).then(r => r.json());
+        assert.equal(prov.ok, true);
+        assert.deepEqual(prov.obsProvision.skippedGlobalAudio, ['Desktop Audio']);
+
+        const slotItems = sceneItemsByScene['Slot: Gameplay'];
+        const byName = name => slotItems.find(i => i.sourceName === name);
+        assert.ok(byName('Switch Audio'), 'scene-based linked audio must be provisioned inside Slot scene');
+        assert.ok(byName('PS5 Audio'), 'inactive linked audio must be provisioned inside Slot scene');
+        assert.equal(byName('Desktop Audio'), undefined, 'OBS global audio devices must be skipped gracefully');
+        assert.equal(byName('Switch Audio').sceneItemEnabled, true, 'active source audio enabled in Slot scene');
+        assert.equal(byName('PS5 Audio').sceneItemEnabled, false, 'inactive source audio disabled in Slot scene');
+        assert.equal(muteState['Switch Audio'], false);
+        assert.equal(muteState['PS5 Audio'], true);
+        assert.equal(muteState['Desktop Audio'], false, 'global audio still unmuted via SetInputMute');
+
+        // 2. obs-catalog reports in_sync (does not flag linked audio as extra or global audio as missing)
+        const cat = await fetch(`${base}/api/obs-layout/source-slots/obs-catalog`).then(r => r.json());
+        assert.equal(cat.slotSync['slot-game'].status, 'in_sync');
+        assert.deepEqual(cat.slotSync['slot-game'].missingSources, []);
+        assert.deepEqual(cat.slotSync['slot-game'].extraSources, []);
+
+        // 3. Switching source to PS5 swaps audio scene item visibility + mute state
+        const sel = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-game', sourceName: 'PS5' })
+        }).then(r => r.json());
+        assert.equal(sel.ok, true);
+        assert.equal(byName('Switch Audio').sceneItemEnabled, false);
+        assert.equal(byName('PS5 Audio').sceneItemEnabled, true);
+        assert.equal(muteState['Switch Audio'], true);
+        assert.equal(muteState['PS5 Audio'], false);
+
+        // 4. Mark "Just Chatting" as PiP audio-muted scene; switching Program Scene auto-mutes & auto-unmutes
+        const pipRes = await fetch(`${base}/api/obs-layout/source-slots/audio`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-game', scene: 'Just Chatting', sceneMuted: true })
+        }).then(r => r.json());
+        assert.equal(pipRes.ok, true);
+        assert.deepEqual(pipRes.sourceSlot.mutedScenes, ['Just Chatting']);
+        assert.equal(muteState['PS5 Audio'], false, 'still unmuted while on Gameplay scene');
+
+        programScene = 'Just Chatting';
+        await handler.syncSlotAudioForScene('Just Chatting');
+        assert.equal(muteState['PS5 Audio'], true, 'auto-muted when OBS switches to PiP scene Just Chatting');
+
+        programScene = 'Gameplay';
+        await handler.syncSlotAudioForScene('Gameplay');
+        assert.equal(muteState['PS5 Audio'], false, 'auto-unmuted when OBS returns to Gameplay scene');
+
+        // 5. Saved Layout recalls per-slot audioMuted for same-scene PiP layouts
+        const pipLayout = svc.saveLayout({
+            name: 'Gameplay PiP',
+            sceneName: 'Gameplay',
+            items: [],
+            slotSelections: [{ slotId: 'slot-game', sourceName: 'PS5', audioMuted: true }]
+        });
+        const mainLayout = svc.saveLayout({
+            name: 'Gameplay Full',
+            sceneName: 'Gameplay',
+            items: [],
+            slotSelections: [{ slotId: 'slot-game', sourceName: 'PS5', audioMuted: false }]
+        });
+        await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: pipLayout.layout.id })
+        });
+        assert.equal(muteState['PS5 Audio'], true, 'PiP Saved Layout silences slot follow audio');
+        await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: mainLayout.layout.id })
+        });
+        assert.equal(muteState['PS5 Audio'], false, 'Main Saved Layout restores slot follow audio');
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

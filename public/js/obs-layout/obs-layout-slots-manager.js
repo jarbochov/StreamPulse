@@ -32,11 +32,13 @@ const ICONS = {
     grip: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>',
     focus: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M3 9V5a2 2 0 0 1 2-2h4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M21 15v4a2 2 0 0 1-2 2h-4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/></svg>',
+    volumeOn: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+    volumeOff: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
     close: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>'
 };
 
 export function createSourceSlotsManager(hooks) {
-    let catalog = { connected: false, checkedAt: 0, scenes: [], inputs: [], audioInputs: [], slotSync: {}, audioMutes: {} };
+    let catalog = { connected: false, checkedAt: 0, currentProgramScene: '', scenes: [], inputs: [], audioInputs: [], slotSync: {}, audioMutes: {} };
     let borderState = null;
     let busy = false;
     let editingPoolId = null;
@@ -148,6 +150,7 @@ export function createSourceSlotsManager(hooks) {
             catalog = {
                 connected: true,
                 checkedAt: cat?.checkedAt || Date.now(),
+                currentProgramScene: cat?.currentProgramScene || '',
                 scenes: cat?.scenes || [],
                 inputs: cat?.inputs || [],
                 audioInputs: cat?.audioInputs || [],
@@ -703,6 +706,16 @@ export function createSourceSlotsManager(hooks) {
             const activeRouteClass = slot.selectedSource
                 ? ''
                 : (isStandbyActive ? ' is-standby' : ' is-hidden-route');
+            const hasFollowAudio = (slot.sources || []).some(s => s.audioMode === 'follow' && (s.audioSources || []).length > 0);
+            const mutedScenesSet = new Set(Array.isArray(slot.mutedScenes) ? slot.mutedScenes : []);
+            const mutedByProgramScene = Boolean(catalog.currentProgramScene && mutedScenesSet.has(catalog.currentProgramScene));
+            const audioBtnClass = slot.audioMuted ? ' is-muted' : (mutedByProgramScene ? ' is-scene-muted' : ' is-live');
+            const audioBtnLabel = slot.audioMuted ? 'Muted' : (mutedByProgramScene ? 'PiP Muted' : 'Audio');
+            const audioBtnTitle = slot.audioMuted
+                ? 'Slot linked audio is muted — click to unmute'
+                : (mutedByProgramScene
+                    ? `Auto-muted on live OBS scene "${catalog.currentProgramScene}" (PiP) — click to mute slot everywhere`
+                    : 'Linked follow audio is active — click to mute this slot');
 
             return `<div class="ol-mgr-card${isDrift ? ' is-drift' : ''}${isCollapsed ? ' is-collapsed' : ''}${isFocused ? ' is-focused' : ''}" data-mgr-slot-id="${esc(slot.id)}">
                 <div class="ol-mgr-card-head">
@@ -716,6 +729,7 @@ export function createSourceSlotsManager(hooks) {
                     </div>
                     <div class="ol-toolbar-group">
                         ${isCollapsed ? `<span class="ol-mgr-slot-active-pill${activeRouteClass}" title="Active route: ${esc(activeRouteLabel)}">${esc(activeRouteLabel)}</span>` : ''}
+                        ${hasFollowAudio ? `<button type="button" class="ol-slot-audio-pill${audioBtnClass}" data-mgr-slot-audio="${esc(slot.id)}" aria-pressed="${Boolean(slot.audioMuted)}" title="${esc(audioBtnTitle)}"${busy ? ' disabled' : ''}>${(slot.audioMuted || mutedByProgramScene) ? ICONS.volumeOff : ICONS.volumeOn}<span>${audioBtnLabel}</span></button>` : ''}
                         ${syncPill}
                         ${canFocus ? `<button type="button" class="ol-icon-btn ol-mgr-focus-btn${isFocused ? ' is-active' : ''}" data-mgr-slot-focus="${esc(slot.id)}" aria-pressed="${isFocused}" title="${isFocused ? 'Exit focus mode (show all slots)' : 'Focus only this slot'}" aria-label="${isFocused ? 'Exit focus for' : 'Focus'} ${esc(slot.name)}">${ICONS.focus}</button>` : ''}
                         <button type="button" class="btn btn-secondary btn-sm" data-mgr-edit-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Edit</button>
@@ -760,11 +774,14 @@ export function createSourceSlotsManager(hooks) {
                                     const profLabel = pl.borderProfileId && pl.borderProfileId !== 'none'
                                         ? ` · ${profileNameById.get(pl.borderProfileId) || pl.borderProfileId}`
                                         : '';
-                                    return `<button type="button" class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" data-mgr-inspect-scene="${esc(pl.sceneName)}" data-mgr-inspect-source="${esc(pl.sourceName)}" title="Inspect ${esc(pl.sourceName)} on Stage in ${esc(pl.sceneName)}">
+                                    const isSceneMuted = mutedScenesSet.has(pl.sceneName);
+                                    const chipHtml = `<button type="button" class="ol-placement-chip ${pl.mode === 'bordered' ? 'is-bordered' : 'is-bare'}" data-mgr-inspect-scene="${esc(pl.sceneName)}" data-mgr-inspect-source="${esc(pl.sourceName)}" title="Inspect ${esc(pl.sourceName)} on Stage in ${esc(pl.sceneName)}">
                                         ${pl.mode === 'bordered' ? ICONS.frame : ICONS.bare}
                                         <span>${esc(pl.sceneName)}</span>
                                         <span style="opacity:0.75;font-weight:500;">${pl.mode === 'bordered' ? `Border${esc(profLabel)}` : 'Bare'}</span>
                                     </button>`;
+                                    if (!hasFollowAudio) return chipHtml;
+                                    return `<span class="ol-placement-group">${chipHtml}<button type="button" class="ol-placement-audio-btn${isSceneMuted ? ' is-muted' : ''}" data-mgr-scene-mute-slot="${esc(slot.id)}" data-mgr-scene-mute-name="${esc(pl.sceneName)}" aria-pressed="${isSceneMuted}" title="${isSceneMuted ? `PiP audio muted on "${esc(pl.sceneName)}" — click to allow audio here` : `Mute "${esc(slot.name)}" audio when OBS is on "${esc(pl.sceneName)}" (PiP)`}"${busy ? ' disabled' : ''}>${isSceneMuted ? `${ICONS.volumeOff}<span>PiP</span>` : ICONS.volumeOn}</button></span>`;
                                 }).join('')}
                             </div>` : `<span class="ol-slot-placements-empty">${catalog.connected ? 'Not placed yet' : 'Connect OBS to inspect'}</span>`}
                         </div>
@@ -1442,6 +1459,54 @@ export function createSourceSlotsManager(hooks) {
     });
 
     listen($('ol-mgr-slot-list'), 'click', async e => {
+        const audioToggleBtn = e.target.closest('[data-mgr-slot-audio]');
+        if (audioToggleBtn && !busy) {
+            const id = audioToggleBtn.dataset.mgrSlotAudio;
+            const slot = slots().find(s => s.id === id);
+            if (!slot) return;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-slots/audio', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: slot.id, muted: !slot.audioMuted })
+                });
+                hooks.setState(res.state);
+                await refreshCatalog();
+                hooks.notice(res.sourceSlot.audioMuted
+                    ? `Muted "${slot.name}" linked audio.`
+                    : `Unmuted "${slot.name}" linked audio.`);
+            } catch (err) {
+                hooks.notice(`Slot Audio: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
+        const sceneMuteBtn = e.target.closest('[data-mgr-scene-mute-slot]');
+        if (sceneMuteBtn && !busy) {
+            const slotId = sceneMuteBtn.dataset.mgrSceneMuteSlot;
+            const sceneName = sceneMuteBtn.dataset.mgrSceneMuteName;
+            const slot = slots().find(s => s.id === slotId);
+            if (!slot || !sceneName) return;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-slots/audio', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: slot.id, scene: sceneName, sceneMuted: 'toggle' })
+                });
+                hooks.setState(res.state);
+                await refreshCatalog();
+                const mutedNow = (res.sourceSlot.mutedScenes || []).includes(sceneName);
+                hooks.notice(mutedNow
+                    ? `"${slot.name}" audio will auto-mute in "${sceneName}" (PiP).`
+                    : `"${slot.name}" audio enabled in "${sceneName}".`);
+            } catch (err) {
+                hooks.notice(`Scene Audio: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
         const collapseBtn = e.target.closest('[data-mgr-slot-collapse]');
         if (collapseBtn) {
             const id = collapseBtn.dataset.mgrSlotCollapse;

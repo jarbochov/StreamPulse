@@ -1748,6 +1748,19 @@
                     details: 'Reorders saved Global Source Slots using drag-and-drop order. Must include every saved slot ID exactly once; returns 400 otherwise. Broadcasts obs-layout-update so Layout Studio, Quick Swap, and Operator Mode share the updated order. Returns {ok:true,state}.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/source-slots/audio',
+                    desc: 'Mute/unmute a Source Slot’s linked follow audio or toggle per-scene PiP auto-mute',
+                    companion: true,
+                    params: [
+                        { name:'id', desc:'Source Slot ID', values:'string', default:'required' },
+                        { name:'muted', desc:'Slot-level audio mute (captured by Saved Layouts & Routing Presets)', values:'0 | 1 | toggle', default:'unchanged' },
+                        { name:'scene', desc:'OBS host scene name to mark/unmark as PiP audio-muted', values:'string', default:'optional' },
+                        { name:'sceneMuted', desc:'Whether to auto-mute this slot when OBS switches to scene', values:'0 | 1 | toggle', default:'toggle' }
+                    ],
+                    body: '{ "id":"slot-gameplay", "muted":false, "scene":"Just Chatting", "sceneMuted":true }',
+                    details: 'Controls linked follow audio for a single Global Source Slot without creating a duplicate PiP slot. Linked scene-based audio inputs are automatically provisioned inside the Slot: nested scene (Global Audio Devices are skipped gracefully). When OBS switches Program Scene to any scene in mutedScenes, StreamPulse automatically mutes that slot’s follow audio and unmutes it on return. Saved Layouts also store per-slot audioMuted so same-scene PiP layouts silence and restore audio in one click. Returns {ok:true,sourceSlot,audioChanges,state}.'
+                },
+                {
                     method: 'DELETE', path: '/api/obs-layout/source-slots/:id',
                     desc: 'Remove a Source Slot definition (optionally deleting its helper OBS scenes)',
                     params: [{ name:'deleteObsScenes', desc:'Also delete the helper Slot: scene and unused exclusive Frame: wrapper scenes in OBS', values:'0 | 1', default:'0' }],

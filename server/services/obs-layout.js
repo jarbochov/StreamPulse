@@ -761,7 +761,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             sceneName: String(src.sceneName || '').trim().slice(0, 120),
             slotSelections: Array.isArray(src.slotSelections) ? src.slotSelections.slice(0, 100)
                 .filter(selection => selection && String(selection.slotId || '').trim() && typeof selection.sourceName === 'string')
-                .map(selection => ({ slotId: String(selection.slotId).trim().slice(0, 60), sourceName: selection.sourceName.trim().slice(0, 120), ...(selection.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) })) : [],
+                .map(selection => ({
+                    slotId: String(selection.slotId).trim().slice(0, 60),
+                    sourceName: selection.sourceName.trim().slice(0, 120),
+                    ...(selection.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
+                    ...(typeof selection.audioMuted === 'boolean' ? { audioMuted: selection.audioMuted } : {})
+                })) : [],
             durationMs: Math.max(0, Math.min(3000, Number(src.durationMs ?? 450) || 0)),
             transitionType: TRANSITION_TYPES.includes(src.transitionType) ? src.transitionType : 'move',
             pathType: PATH_TYPES.includes(src.pathType) ? src.pathType : 'direct',
@@ -1125,9 +1130,21 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             persist();
             return { sourceSlot: copy(slot), state: getPublicState() };
         },
+        setSourceSlotAudio(id, { audioMuted, mutedScenes } = {}) {
+            const slot = (state.sourceSlots || []).find(candidate => candidate.id === id);
+            if (!slot) throw Object.assign(new Error('Source slot not found'), { statusCode: 404 });
+            if (typeof audioMuted === 'boolean') slot.audioMuted = audioMuted;
+            if (Array.isArray(mutedScenes)) {
+                slot.mutedScenes = [...new Set(mutedScenes
+                    .map(v => String(v || '').trim().slice(0, 120))
+                    .filter(Boolean))].slice(0, 60);
+            }
+            persist();
+            return { sourceSlot: copy(slot), state: getPublicState() };
+        },
         setSourceSlotSelections(updates = []) {
             const updatedSlots = [];
-            for (const { slotId, sourceName, emptyMode } of updates) {
+            for (const { slotId, sourceName, emptyMode, audioMuted } of updates) {
                 const slot = (state.sourceSlots || []).find(candidate => candidate.id === slotId);
                 if (!slot) throw Object.assign(new Error(`Source slot "${slotId}" not found`), { statusCode: 404 });
                 const clean = sourceName === '' ? '' : String(sourceName || '').trim();
@@ -1136,6 +1153,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 }
                 slot.selectedSource = clean;
                 slot.emptyMode = clean === '' && emptyMode === 'standby' ? 'standby' : 'hidden';
+                if (typeof audioMuted === 'boolean') slot.audioMuted = audioMuted;
                 updatedSlots.push(copy(slot));
             }
             persist();
@@ -1172,7 +1190,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const rawAssignments = Array.isArray(input?.assignments) && input.assignments.length
                 ? input.assignments
                 : (input?.captureCurrent !== false && !previous
-                    ? (state.sourceSlots || []).map(s => ({ slotId: s.id, sourceName: s.selectedSource ?? '', ...(s.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) }))
+                    ? (state.sourceSlots || []).map(s => ({
+                        slotId: s.id,
+                        sourceName: s.selectedSource ?? '',
+                        ...(s.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
+                        ...(s.audioMuted ? { audioMuted: true } : {})
+                    }))
                     : (previous?.assignments || []));
             const next = normalizeSlotPreset({ ...previous, ...input, assignments: rawAssignments, ...(id ? { id } : {}) });
             const index = state.sourceSlotPresets.findIndex(p => p.id === next.id);

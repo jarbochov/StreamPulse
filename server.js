@@ -369,6 +369,7 @@ const wsService = createOverlayWsServer({
 let obsBordersSyncTimer = null;
 let lastObsConnectedForBorders = false;
 let lastObsSceneForBorders = '';
+let handleObsLayoutRoutes = null;
 const scheduleBordersObsDiscovery = (delayMs = 350) => {
     if (!obsBordersService) return;
     if (obsBordersSyncTimer) clearTimeout(obsBordersSyncTimer);
@@ -398,6 +399,7 @@ const obsService = createObsService({
         const nowScene = String(status?.currentProgramScene || '');
         if (nowConnected && (!lastObsConnectedForBorders || (nowScene && nowScene !== lastObsSceneForBorders))) {
             scheduleBordersObsDiscovery(lastObsConnectedForBorders ? 300 : 150);
+            handleObsLayoutRoutes?.syncSlotAudioForScene?.(nowScene).catch(() => {});
         }
         lastObsConnectedForBorders = nowConnected;
         lastObsSceneForBorders = nowScene;
@@ -1385,7 +1387,7 @@ const palettesService = createPalettesService({
     onChange: state => broadcastToOverlays({ type: 'palettes-update', ...state })
 });
 const handlePalettesRoutes = createPalettesRoutes({ palettesService });
-const handleObsLayoutRoutes = require('./server/routes/obs-layout')({
+handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsLayoutService,
     obsService,
     obsBordersService,

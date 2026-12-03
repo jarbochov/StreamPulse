@@ -218,7 +218,7 @@ module.exports = function createObsLayoutRoutes({
         }
     }
 
-    return async function handleObsLayoutRoutes(req, res, url, pathname) {
+    const handler = async function handleObsLayoutRoutes(req, res, url, pathname) {
         if (!pathname.startsWith('/api/obs-layout')) return false;
 
         try {
@@ -1355,8 +1355,11 @@ module.exports = function createObsLayoutRoutes({
                         const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId);
                         if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
                         await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName, { skipConflict: true, skipAudio: true, emptyMode: selection.emptyMode });
+                        if (typeof selection.audioMuted === 'boolean') {
+                            obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: selection.audioMuted });
+                        }
                     }
-                    await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
+                    await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || [], { currentScene: layout.sceneName });
                 }
 
                 const animEntries = [];
@@ -1454,4 +1457,11 @@ module.exports = function createObsLayoutRoutes({
         }
         return true;
     };
+    handler.syncSlotAudioForScene = async (sceneName = '') => {
+        if (!isObsReady()) return [];
+        const slots = obsLayoutService.getState().sourceSlots || [];
+        if (!slots.some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0)) return [];
+        return sourceSlotRoutes.applyAudioMutePlan(slots, { currentScene: sceneName });
+    };
+    return handler;
 };

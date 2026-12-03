@@ -2908,7 +2908,12 @@ function bindEvents() {
                     }
                     return (studioState?.sourceSlots || [])
                         .filter(slot => placedSlotIds.has(slot.id) || items.some(it => it.sourceName === slot.slotScene))
-                        .map(slot => ({ slotId: slot.id, sourceName: slot.selectedSource, ...(slot.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) }));
+                        .map(slot => ({
+                            slotId: slot.id,
+                            sourceName: slot.selectedSource,
+                            ...(slot.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
+                            audioMuted: Boolean(slot.audioMuted)
+                        }));
                 })()
             })
         });

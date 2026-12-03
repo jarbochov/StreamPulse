@@ -107,6 +107,9 @@ function normalizeSourceSlot(raw) {
     const sceneItemId = Number.isInteger(Number(raw.sceneItemId)) && raw.sceneItemId !== null && raw.sceneItemId !== '' && Number(raw.sceneItemId) >= 0
         ? Number(raw.sceneItemId)
         : null;
+    const mutedScenes = [...new Set((Array.isArray(raw.mutedScenes) ? raw.mutedScenes : [])
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 60);
     return {
         id,
         name,
@@ -121,6 +124,8 @@ function normalizeSourceSlot(raw) {
         emptyMode: raw.emptyMode === 'standby' ? 'standby' : 'hidden',
         standbySource,
         standbyFit: FIT_MODES.includes(raw.standbyFit) ? raw.standbyFit : 'fit',
+        audioMuted: Boolean(raw.audioMuted),
+        mutedScenes,
         transition: normalizeSlotTransition(raw.transition),
         sources: unique
     };
@@ -136,6 +141,42 @@ function slotInputs(slot) {
         sources.push(normalizeSlotSource({ sourceName: slot.standbySource, fit: slot.standbyFit || 'fit' }));
     }
     return sources;
+}
+
+/**
+ * Unique linked audio input names configured on a slot's sources that are not already
+ * present among its visual inputs (or standby source).
+ */
+function slotLinkedAudioInputs(slot) {
+    const visualNames = new Set(slotInputs(slot).map(s => s.sourceName));
+    const audioNames = new Set();
+    for (const source of (slot.sources || [])) {
+        for (const audioName of (source.audioSources || [])) {
+            if (!audioName || visualNames.has(audioName)) continue;
+            audioNames.add(audioName);
+        }
+    }
+    return [...audioNames];
+}
+
+/**
+ * Linked audio scene items that should have sceneItemEnabled=true inside the slot scene
+ * for a given selected visual source (`always-on` audio stays enabled; `follow` audio
+ * is enabled only for the active visual source so OBS Audio Mixer stays uncluttered).
+ */
+function slotActiveAudioInputs(slot, selectedSource = slot.selectedSource) {
+    const visualNames = new Set(slotInputs(slot).map(s => s.sourceName));
+    const active = new Set();
+    for (const source of (slot.sources || [])) {
+        const isActiveSource = selectedSource !== '' && source.sourceName === selectedSource;
+        const shouldEnable = source.audioMode === 'always-on' || isActiveSource;
+        if (!shouldEnable) continue;
+        for (const audioName of (source.audioSources || [])) {
+            if (!audioName || visualNames.has(audioName)) continue;
+            active.add(audioName);
+        }
+    }
+    return active;
 }
 
 function buildSlotPresentationRules(slots = []) {
@@ -220,20 +261,24 @@ function resolveSlotSelectionPlan(slots, targetSlotId, nextSourceName, { pools =
 
 /**
  * Computes the desired mute state for all `follow` audio sources linked to slot inputs.
- * Active selections win over inactive ones; `always-on` or unlinked audio is left untouched.
+ * Active, unmuted selections win over inactive/muted ones; `always-on` or unlinked audio is left untouched.
+ * Slots with `audioMuted: true` or whose `mutedScenes` includes `currentScene` do not unmute their audio.
  */
-function computeAudioMutePlan(slots, { activeSlotIds = null } = {}) {
+function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '' } = {}) {
     const activeSet = activeSlotIds ? new Set(activeSlotIds) : null;
+    const cleanScene = String(currentScene || '').trim();
     const managedAudio = new Set();
     const shouldUnmute = new Set();
 
     for (const slot of (slots || [])) {
         const slotIsActive = !activeSet || activeSet.has(slot.id);
+        const mutedInScene = Boolean(cleanScene && Array.isArray(slot.mutedScenes) && slot.mutedScenes.includes(cleanScene));
+        const slotCarriesAudio = slotIsActive && !slot.audioMuted && !mutedInScene;
         for (const source of (slot.sources || [])) {
             if (source.audioMode !== 'follow') continue;
             for (const audioName of (source.audioSources || [])) {
                 managedAudio.add(audioName);
-                if (slotIsActive && slot.selectedSource === source.sourceName) {
+                if (slotCarriesAudio && slot.selectedSource === source.sourceName) {
                     shouldUnmute.add(audioName);
                 }
             }
@@ -262,7 +307,12 @@ function normalizeSlotPreset(raw) {
         if (!slotId || seen.has(slotId)) continue;
         seen.add(slotId);
         const sourceName = entry?.sourceName === '' ? '' : String(entry?.sourceName || '').trim().slice(0, 120);
-        assignments.push({ slotId, sourceName, ...(entry.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}) });
+        assignments.push({
+            slotId,
+            sourceName,
+            ...(entry.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
+            ...(typeof entry.audioMuted === 'boolean' ? { audioMuted: entry.audioMuted } : {})
+        });
     }
     return { id, name, description, assignments };
 }
@@ -293,6 +343,8 @@ module.exports = {
     normalizeSourceSlot,
     effectiveSlotSource,
     slotInputs,
+    slotLinkedAudioInputs,
+    slotActiveAudioInputs,
     buildSlotPresentationRules,
     normalizeSlotPreset,
     slotTransform,

@@ -9,6 +9,8 @@ const {
     slotTransformDiffers,
     effectiveSlotSource,
     slotInputs,
+    slotLinkedAudioInputs,
+    slotActiveAudioInputs,
     buildSlotPresentationRules,
     resolveSlotSelectionPlan,
     computeAudioMutePlan
@@ -18,6 +20,15 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
     async function listObsScenes() {
         const res = await obsService.callRequest('GetSceneList');
         return Array.isArray(res?.scenes) ? res.scenes.map(s => s.sceneName).filter(Boolean) : [];
+    }
+
+    async function listGlobalAudioInputs() {
+        try {
+            const res = await obsService.callRequest('GetSpecialInputs');
+            return new Set(Object.values(res || {}).map(v => String(v || '').trim()).filter(Boolean));
+        } catch {
+            return new Set();
+        }
     }
 
     async function ensureSceneExists(sceneName) {
@@ -33,12 +44,18 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
     async function ensureSlotSceneInObs(slot, { pruneRemoved = false } = {}) {
         const { created } = await ensureSceneExists(slot.slotScene);
-        const children = (await obsService.callRequest('GetSceneItemList', { sceneName: slot.slotScene }))?.sceneItems || [];
+        const [childrenRes, globalAudio] = await Promise.all([
+            obsService.callRequest('GetSceneItemList', { sceneName: slot.slotScene }),
+            listGlobalAudioInputs()
+        ]);
+        const children = childrenRes?.sceneItems || [];
         const inputs = slotInputs(slot);
-        const configuredNames = new Set(inputs.map(s => s.sourceName));
+        const linkedAudio = slotLinkedAudioInputs(slot);
+        const configuredNames = new Set([...inputs.map(s => s.sourceName), ...linkedAudio]);
         const existingNames = new Set(children.map(c => c.sourceName));
         const added = [];
         const removed = [];
+        const skippedGlobalAudio = [];
         for (const source of inputs) {
             if (existingNames.has(source.sourceName)) continue;
             await obsService.callRequest('CreateSceneItem', {
@@ -48,6 +65,25 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             });
             added.push(source.sourceName);
             existingNames.add(source.sourceName);
+        }
+        for (const audioName of linkedAudio) {
+            if (existingNames.has(audioName)) continue;
+            if (globalAudio.has(audioName)) {
+                skippedGlobalAudio.push(audioName);
+                continue;
+            }
+            try {
+                await obsService.callRequest('CreateSceneItem', {
+                    sceneName: slot.slotScene,
+                    sourceName: audioName,
+                    sceneItemEnabled: false
+                });
+                added.push(audioName);
+                existingNames.add(audioName);
+            } catch {
+                // OBS global audio inputs or non-scene-addable inputs cannot be added as scene items; SetInputMute still controls them.
+                skippedGlobalAudio.push(audioName);
+            }
         }
         if (pruneRemoved) {
             for (const child of children) {
@@ -61,7 +97,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 } catch { /* Ignore if already removed in OBS. */ }
             }
         }
-        return { created, added, removed };
+        return { created, added, removed, ...(skippedGlobalAudio.length ? { skippedGlobalAudio } : {}) };
     }
 
     async function inspectSlot(slot) {
@@ -84,7 +120,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         if (clean !== '' && !slot.sources.some(source => source.sourceName === clean)) {
             throw new Error('Selected source is not allowed in this slot');
         }
-        const { matches } = await inspectSlot(slot);
+        const { children, matches } = await inspectSlot(slot);
         const effectiveSource = effectiveSlotSource({ ...slot, selectedSource: clean, emptyMode });
         if (effectiveSource !== '') {
             const source = clean === '' && emptyMode === 'standby'
@@ -116,10 +152,31 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 sceneItemEnabled: false
             });
         }
+
+        // Toggle linked audio scene items inside the slot scene so only the active source's audio
+        // (plus any always-on linked audio) appears in the OBS Audio Mixer for scenes using this slot.
+        const linkedAudioSet = new Set(slotLinkedAudioInputs(slot));
+        if (linkedAudioSet.size) {
+            const activeAudioSet = slotActiveAudioInputs(slot, clean);
+            for (const child of children) {
+                if (!linkedAudioSet.has(child.sourceName)) continue;
+                const wantEnabled = activeAudioSet.has(child.sourceName);
+                const currentlyEnabled = child.sceneItemEnabled !== false;
+                if (currentlyEnabled === wantEnabled) continue;
+                await obsService.callRequest('SetSceneItemEnabled', {
+                    sceneName: slot.slotScene,
+                    sceneItemId: child.sceneItemId,
+                    sceneItemEnabled: wantEnabled
+                }).catch(() => {});
+            }
+        }
     }
 
-    async function applyAudioMutePlan(slots) {
-        const plan = computeAudioMutePlan(slots);
+    async function applyAudioMutePlan(slots, { currentScene } = {}) {
+        const activeScene = currentScene !== undefined
+            ? String(currentScene || '').trim()
+            : String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+        const plan = computeAudioMutePlan(slots, { currentScene: activeScene });
         const changes = [];
         for (const entry of plan) {
             try {
@@ -381,7 +438,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                     continue;
                 }
                 await applySingleSlotInObs(slot, targetSrc, entry.emptyMode || 'hidden');
-                validUpdates.push({ slotId: slot.id, sourceName: targetSrc, emptyMode: entry.emptyMode });
+                validUpdates.push({
+                    slotId: slot.id,
+                    sourceName: targetSrc,
+                    emptyMode: entry.emptyMode,
+                    audioMuted: Boolean(entry.audioMuted)
+                });
             }
             const saved = validUpdates.length
                 ? obsLayoutService.setSourceSlotSelections(validUpdates)
@@ -448,6 +510,49 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             sendJson(res, { ok: true, state });
             return true;
         }
+        if (pathname === '/api/obs-layout/source-slots/audio' && ['GET', 'POST'].includes(req.method)) {
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                id: url.searchParams.get('id') || url.searchParams.get('slotId'),
+                muted: url.searchParams.get('muted') ?? url.searchParams.get('audioMuted'),
+                scene: url.searchParams.get('scene') || url.searchParams.get('sceneName') || '',
+                sceneMuted: url.searchParams.get('sceneMuted') ?? url.searchParams.get('pip')
+            };
+            const id = String(body.id || body.slotId || '').trim();
+            if (!id) { sendError(res, 'Missing slot ID', 400); return true; }
+            const slot = slots.find(candidate => candidate.id === id);
+            if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
+
+            const parseToggleBool = (val, current) => {
+                if (val === undefined || val === null || val === '') return undefined;
+                if (typeof val === 'boolean') return val;
+                const clean = String(val).trim().toLowerCase();
+                if (clean === 'toggle') return !current;
+                if (['1', 'true', 'yes', 'on', 'mute', 'muted'].includes(clean)) return true;
+                if (['0', 'false', 'no', 'off', 'unmute', 'unmuted'].includes(clean)) return false;
+                return undefined;
+            };
+
+            const nextMuted = parseToggleBool(body.muted ?? body.audioMuted, Boolean(slot.audioMuted));
+            let nextMutedScenes;
+            if (Array.isArray(body.mutedScenes)) {
+                nextMutedScenes = body.mutedScenes;
+            } else if (body.scene) {
+                const targetScene = String(body.scene).trim();
+                const currentSet = new Set(Array.isArray(slot.mutedScenes) ? slot.mutedScenes : []);
+                const wantSceneMuted = parseToggleBool(body.sceneMuted ?? 'toggle', currentSet.has(targetScene));
+                if (wantSceneMuted) currentSet.add(targetScene);
+                else if (wantSceneMuted === false) currentSet.delete(targetScene);
+                nextMutedScenes = [...currentSet];
+            }
+
+            const result = obsLayoutService.setSourceSlotAudio(slot.id, {
+                ...(typeof nextMuted === 'boolean' ? { audioMuted: nextMuted } : {}),
+                ...(Array.isArray(nextMutedScenes) ? { mutedScenes: nextMutedScenes } : {})
+            });
+            const audioChanges = isObsReady() ? await applyAudioMutePlan(result.state.sourceSlots || []) : [];
+            sendJson(res, { ok: true, ...result, audioChanges });
+            return true;
+        }
         if (pathname === '/api/obs-layout/source-slots/thumbnails' && ['GET', 'POST'].includes(req.method)) {
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
             const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
@@ -488,13 +593,15 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         }
         if (pathname === '/api/obs-layout/source-slots/obs-catalog' && req.method === 'GET') {
             if (!isObsReady()) { sendError(res, 'OBS WebSocket is not connected', 503); return true; }
-            const [scenesRes, inputsRes] = await Promise.all([
+            const [scenesRes, inputsRes, globalAudio] = await Promise.all([
                 obsService.callRequest('GetSceneList'),
-                obsService.callRequest('GetInputList')
+                obsService.callRequest('GetInputList'),
+                listGlobalAudioInputs()
             ]);
             const scenes = Array.isArray(scenesRes?.scenes)
                 ? scenesRes.scenes.map(s => s.sceneName).filter(Boolean)
                 : [];
+            const currentProgramScene = String(scenesRes?.currentProgramSceneName || obsService.getStatus?.()?.currentProgramScene || '').trim();
             const inputs = Array.isArray(inputsRes?.inputs)
                 ? inputsRes.inputs.map(inp => ({
                     inputName: String(inp.inputName || '').trim(),
@@ -573,11 +680,15 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 const sceneExists = sceneSet.has(sl.slotScene) && rawItems !== null;
                 const obsSources = sceneExists ? rawItems.map(i => i.sourceName) : [];
                 const obsSourceSet = new Set(obsSources);
-                const configuredSet = new Set(slotInputs(sl).map(s => s.sourceName));
+                const visualNames = slotInputs(sl).map(s => s.sourceName);
+                const visualSet = new Set(visualNames);
+                const linkedAudioNames = slotLinkedAudioInputs(sl);
+                const expectedSceneAudio = linkedAudioNames.filter(name => !globalAudio.has(name));
+                const configuredSet = new Set([...visualNames, ...linkedAudioNames]);
                 const obsVisibleSources = sceneExists
-                    ? rawItems.filter(i => i.sceneItemEnabled !== false && configuredSet.has(i.sourceName)).map(i => i.sourceName)
+                    ? rawItems.filter(i => i.sceneItemEnabled !== false && visualSet.has(i.sourceName)).map(i => i.sourceName)
                     : [];
-                const missingSources = slotInputs(sl).map(s => s.sourceName).filter(n => !obsSourceSet.has(n));
+                const missingSources = [...visualNames, ...expectedSceneAudio].filter(n => !obsSourceSet.has(n));
                 const extraSources = sceneExists ? obsSources.filter(n => !configuredSet.has(n)) : [];
 
                 const placements = [];
@@ -630,6 +741,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             sendJson(res, {
                 connected: true,
                 checkedAt: Date.now(),
+                currentProgramScene,
                 scenes,
                 inputs,
                 audioInputs: inputs.filter(i => i.isAudio).map(i => i.inputName),
