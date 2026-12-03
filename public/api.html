@@ -1731,7 +1731,7 @@
                         { name:'skipAudio', desc:'Skip linked audio mute reconciliation', values:'0 | 1', default:'0' }
                     ],
                     body: '{ "slotA":"slot-main", "slotB":"slot-pip", "skipAudio":false }',
-                    details: 'Swaps the active inputs of slotA and slotB in one operation and reconciles all linked follow-mode audio mutes once. Both target inputs must be allowed in their destination slots. Companion action: OBS Studio: Swap two Source Slots (obs_layout_source_slot_swap). Returns {ok:true,swapped:[slotA,slotB],updatedSlots,audioChanges,state}.'
+                    details: 'Swaps the active inputs of slotA and slotB in one operation and reconciles all linked follow-mode audio mutes once. Both target inputs must be allowed in their destination slots. Companion action: OBS Layout: Swap source slot inputs (obs_layout_source_slot_swap). Returns {ok:true,swapped:[slotA,slotB],updatedSlots,audioChanges,state}.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-slots/cycle',
@@ -1781,7 +1781,7 @@
                         { name:'skipAudio', desc:'Skip linked audio mute reconciliation', values:'0 | 1', default:'0' }
                     ],
                     body: '{ "id":"preset-interview", "skipAudio":false }',
-                    details: 'Applies all slot assignments from the saved Routing Preset in one call and reconciles linked follow-mode audio mutes once. Companion action: OBS Studio: Recall Source Slot routing preset (obs_layout_slot_preset_apply); Companion feedback: OBS Layout: Slot routing preset active (obs_slot_preset_active); variables: obs_slot_<slug>_active, obs_slot_<slug>_pool, obs_slot_<slug>_count, obs_slot_presets_count, obs_slot_preset_active. Returns {ok:true,preset,updatedSlots,skipped,audioChanges,state}.'
+                    details: 'Applies all slot assignments from the saved Routing Preset in one call and reconciles linked follow-mode audio mutes once. Companion action: OBS Layout: Apply source slot routing preset (obs_layout_slot_preset_apply); Companion feedback: OBS Layout: Slot routing preset active (obs_slot_preset_active); variables: obs_slot_<slug>_active, obs_slot_<slug>_pool, obs_slot_<slug>_count, obs_slot_presets_count, obs_slot_preset_active. Returns {ok:true,preset,updatedSlots,skipped,audioChanges,state}.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-slot-presets/:id',
