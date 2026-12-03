@@ -1117,5 +1117,6 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         assert.doesNotMatch(lua, /filter_def\.filter_remove = function/);
         assert.match(lua, /pcall\(update_render_layout, data\)/);
         assert.doesNotMatch(lua, /obs\.obs_scene_enum_items\s*\(/);
+        assert.match(lua, /is_standby_graphic/, 'standby graphics must be gated against mid-fade alpha bleed');
     });
 });

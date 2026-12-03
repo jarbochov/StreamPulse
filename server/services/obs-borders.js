@@ -2173,11 +2173,20 @@ float4 PSDefault(VertDataOut v_in) : TARGET {
     video_col *= video_mask;
 
     if (bg_mode > 0.5) {
-        float4 bg_col = evalBackgroundFill(p, half_base, anim_time) * video_mask;
         if (bg_standby > 0.5) {
-            video_col = bg_col;
+            video_col = evalBackgroundFill(p, half_base, anim_time) * video_mask;
         } else {
-            video_col = video_col + bg_col * (1.0 - clamp(video_col.a, 0.0, 1.0));
+            // Standby graphics (1: Person Silhouette, 4: TV Static) should only appear when the
+            // source is genuinely empty/offline, never bleeding through a semi-transparent cross-fade.
+            float is_standby_graphic = (bg_mode < 1.5 || bg_mode > 3.5) ? 1.0 : 0.0;
+            float alpha_clamped = clamp(video_col.a, 0.0, 1.0);
+            float bg_vis = (is_standby_graphic > 0.5)
+                ? (1.0 - smoothstep(0.01, 0.06, alpha_clamped))
+                : (1.0 - alpha_clamped);
+            if (bg_vis > 0.001) {
+                float4 bg_col = evalBackgroundFill(p, half_base, anim_time) * video_mask;
+                video_col = video_col + bg_col * bg_vis;
+            }
         }
     }
 
