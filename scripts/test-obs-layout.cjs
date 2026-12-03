@@ -8,6 +8,124 @@ const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectTo
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
+test('crop reset targets exactly one GPU source, scene placement or slot input', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-crop-reset-'));
+    const service = createObsLayoutService({ dataDir: dir });
+    const originalAspect = service.setSourceAspect('Frame A', {
+        ratio: '4:3', zoom: 1.25, panX: 4, rotation: 90, cropLeft: 12, cropRight: 8, durationMs: 180
+    }).aspect;
+    service.setSourceAspect('Other', { cropLeft: 9 });
+    service.saveSourceSlot({
+        id: 'camera-slot', name: 'Camera', slotScene: 'Slot: Camera', width: 1920, height: 1080,
+        selectedSource: 'Camera A', sources: [
+            { sourceName: 'Camera A', cropLeft: 12, cropTop: 5, zoom: 1.2 },
+            { sourceName: 'Camera B', cropLeft: 16 }
+        ]
+    });
+    const transforms = {
+        'Main:1': { cropLeft: 10, cropRight: 4, cropTop: 2, cropBottom: 0, positionX: 100 },
+        'Main:2': { cropLeft: 33, cropRight: 0, cropTop: 0, cropBottom: 0, positionX: 200 },
+        'Slot: Camera:4': { cropLeft: 12, cropTop: 5, cropRight: 0, cropBottom: 0, scaleX: 0.5 },
+        'Inner Group:7': { cropLeft: 6, cropRight: 0, cropTop: 0, cropBottom: 0, rotation: 90 }
+    };
+    const items = {
+        Main: [{ sceneItemId: 1, sourceName: 'Frame A' }, { sceneItemId: 2, sourceName: 'Frame A' }, { sourceName: 'Outer Group', isGroup: true }],
+        'Outer Group': [{ sourceName: 'Inner Group', isGroup: true }],
+        'Inner Group': [{ sceneItemId: 7, sourceName: 'Grouped' }],
+        'Slot: Camera': [{ sceneItemId: 4, sourceName: 'Camera A' }]
+    };
+    let failPoke = false;
+    let changeSlotDuringWrite = false;
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params) {
+            if (type === 'GetSceneItemList' || type === 'GetGroupSceneItemList') return { sceneItems: items[params.sceneName] || [] };
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { ...transforms[`${params.sceneName}:${params.sceneItemId}`] } };
+            if (type === 'SetSceneItemTransform') {
+                Object.assign(transforms[`${params.sceneName}:${params.sceneItemId}`], params.sceneItemTransform);
+                if (changeSlotDuringWrite && params.sceneName === 'Slot: Camera') {
+                    changeSlotDuringWrite = false;
+                    const latest = service.getState().sourceSlots[0];
+                    latest.sources[0].cropLeft = 25;
+                    service.saveSourceSlot(latest, latest.id);
+                }
+                return {};
+            }
+            if (type === 'GetSourceFilterList') return { filters: params.sourceName === 'Frame A'
+                ? [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] : [] };
+            if (type === 'SetSourceFilterSettings' && failPoke) throw new Error('OBS rejected filter update');
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: service, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}/api/obs-layout/crop/reset`;
+    const post = async body => {
+        const response = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        return { status: response.status, data: await response.json() };
+    };
+    try {
+        const gpu = await post({ mode: 'gpu', sourceName: 'Frame A' });
+        assert.equal(gpu.data.ok, true);
+        assert.deepEqual(gpu.data.aspect, { ...originalAspect, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 });
+        assert.equal(service.getState().sources.Other.cropLeft, 9);
+        assert.equal(transforms['Main:1'].cropLeft, 10);
+        service.setSourceAspect('Frame A', { cropLeft: 21 });
+        failPoke = true;
+        assert.notEqual((await post({ mode: 'gpu', sourceName: 'Frame A' })).status, 200);
+        assert.equal(service.getState().sources['Frame A'].cropLeft, 21, 'failed filter update restores settings');
+        failPoke = false;
+        assert.equal((await post({ mode: 'gpu', sourceName: 'Other' })).status, 409);
+
+        assert.notEqual((await post({ mode: 'placement', sceneName: 'Main', sceneItemId: 1, sourceName: 'Wrong' })).status, 200);
+        const placement = await post({ mode: 'placement', sceneName: 'Main', sceneItemId: 1, sourceName: 'Frame A' });
+        assert.equal(placement.data.ok, true);
+        assert.deepEqual(transforms['Main:1'], { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, positionX: 100 });
+        assert.equal(transforms['Main:2'].cropLeft, 33);
+        assert.equal(service.getState().sources['Frame A'].cropLeft, 21);
+        assert.equal((await post({ mode: 'placement', sceneName: 'Main', containerName: 'Inner Group', sceneItemId: 7, sourceName: 'Grouped' })).status, 200);
+        assert.deepEqual(transforms['Inner Group:7'], { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, rotation: 90 });
+        assert.notEqual((await post({ mode: 'placement', sceneName: 'Other', containerName: 'Inner Group', sceneItemId: 7, sourceName: 'Grouped' })).status, 200);
+
+        assert.notEqual((await post({ mode: 'slot', slotId: 'camera-slot', sourceName: 'Camera B' })).status, 200);
+        changeSlotDuringWrite = true;
+        assert.equal((await post({ mode: 'slot', slotId: 'camera-slot', sourceName: 'Camera A' })).status, 409);
+        assert.equal(service.getState().sourceSlots[0].sources[0].cropLeft, 25);
+        assert.equal(transforms['Slot: Camera:4'].cropLeft, 12);
+        items['Slot: Camera'].push({ sceneItemId: 5, sourceName: 'Camera A' });
+        assert.notEqual((await post({ mode: 'slot', slotId: 'camera-slot', sourceName: 'Camera A' })).status, 200);
+        assert.equal(transforms['Slot: Camera:4'].cropLeft, 12);
+        items['Slot: Camera'].pop();
+        const saveSlot = service.saveSourceSlot.bind(service);
+        let failSave = true;
+        service.saveSourceSlot = (...args) => {
+            const result = saveSlot(...args);
+            if (failSave) { failSave = false; throw new Error('Save failed'); }
+            return result;
+        };
+        assert.notEqual((await post({ mode: 'slot', slotId: 'camera-slot', sourceName: 'Camera A' })).status, 200);
+        assert.equal(service.getState().sourceSlots[0].sources[0].cropLeft, 25);
+        assert.equal(transforms['Slot: Camera:4'].cropLeft, 12);
+        service.saveSourceSlot = saveSlot;
+        const slot = await fetch(`${base}?mode=slot&slotId=camera-slot&sourceName=Camera%20A`).then(r => r.json());
+        assert.equal(slot.ok, true);
+        assert.deepEqual(transforms['Slot: Camera:4'], { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, scaleX: 0.5 });
+        const stored = service.getState().sourceSlots[0];
+        assert.equal(stored.sources[0].cropLeft, 0);
+        assert.equal(stored.sources[0].zoom, 1.2);
+        assert.equal(stored.sources[1].cropLeft, 16);
+        assert.equal(stored.selectedSource, 'Camera A');
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        service.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('source slots normalize 4K and 1080p inputs to one fixed outer frame', () => {
     const { normalizeSourceSlot, slotTransform } = require('../server/services/obs-source-slots');
     const slot = normalizeSourceSlot({

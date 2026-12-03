@@ -1817,6 +1817,21 @@
                     details: 'Removes the saved preset without changing OBS. Returns {ok:true,state}.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/crop/reset',
+                    desc: 'Reset one explicitly selected OBS crop layer without scanning',
+                    companion: true,
+                    params: [
+                        { name:'mode', desc:'Crop layer to reset', values:'gpu | placement | slot', default:'required' },
+                        { name:'sourceName', desc:'Exact GPU source, scene item source, or Slot input (GPU also accepts source)', values:'string', default:'required' },
+                        { name:'sceneName', desc:'Scene containing the placement', values:'string', default:'placement only' },
+                        { name:'containerName', desc:'Group containing the placement; defaults to sceneName', values:'string', default:'optional' },
+                        { name:'sceneItemId', desc:'Exact scene item ID', values:'integer', default:'placement only' },
+                        { name:'slotId', desc:'Saved Source Slot ID', values:'string', default:'slot only' }
+                    ],
+                    body: '{ "mode":"placement", "sceneName":"Gameplay", "sourceName":"Retro", "sceneItemId":42 }',
+                    details: 'GET accepts the same query parameters, e.g. ?mode=slot&slotId=slot-main&sourceName=Camera. GPU resets only saved edge crop on the exact source and affects every use; Frame wrappers are not automatically resolved. It requires saved Aspect settings and an enabled StreamPulse Aspect filter. Placement resets one scene/group item; slot resets one matching item and its saved input crop. Other crop layers, zoom, position and selection are preserved. Returns {ok:true,mode,sourceName,aspect,state} for GPU or {ok:true,mode,sceneName,containerName,sourceName,sceneItemId,state?} for placement/slot. Missing saved target: 404; missing enabled filter or concurrent Slot crop edit: 409; OBS disconnected: 503. Invalid or ambiguous targets fail. Rollback after a failed save or OBS disconnect is best-effort; inspect the item and saved settings before retrying.'
+                },
+                {
                     method: 'GET / POST', path: '/api/obs-layout/auto-crop',
                     desc: 'Auto-detect and trim asymmetric black bars from a live OBS source frame',
                     companion: true,

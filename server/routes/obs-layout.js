@@ -9,6 +9,7 @@ const {
 const createLayoutMotion = require('../services/obs-layout-motion');
 const createSourceStateRoutes = require('./obs-layout-states');
 const createSourceSlotRoutes = require('./obs-layout-slots');
+const createCropResetRoutes = require('./obs-layout-crop-reset');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const { computeSceneItemScale } = require('../../shared/obs-border-transform.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
@@ -52,6 +53,8 @@ module.exports = function createObsLayoutRoutes({
             release();
         };
     }
+
+    const cropResetRoutes = createCropResetRoutes({ obsLayoutService, obsService, isObsReady, lockFraming });
 
     function resolveNativeSourceDims(sourceName, curBaseW, curBaseH, prevCfg = null, hadAspectFilter = false) {
         const bw = Math.max(2, Math.round(Number(curBaseW) || 1920));
@@ -310,6 +313,7 @@ module.exports = function createObsLayoutRoutes({
             }
             if (await sourceStateRoutes(req, res, url, pathname)) return true;
             if (await sourceSlotRoutes(req, res, url, pathname)) return true;
+            if (await cropResetRoutes(req, res, url, pathname)) return true;
 
             // GET /api/obs-layout/scenes — list live OBS scenes + canvas dimensions
             if (pathname === '/api/obs-layout/scenes' && req.method === 'GET') {
