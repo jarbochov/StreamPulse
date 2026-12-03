@@ -2995,6 +2995,25 @@ test('Linked audio provisions into Slot scenes, toggles with active input, and s
         await handler.syncSlotAudioForScene('Gameplay');
         assert.equal(muteState['PS5 Audio'], false, 'auto-unmuted when OBS returns to Gameplay scene');
 
+        // 4b. Nested PiP scene inside an outer Program Scene auto-mutes when enabled and unmutes when hidden
+        sceneItemsByScene['Nested PiP'] = [{ sceneItemId: 901, sourceName: 'Slot: Gameplay', sceneItemEnabled: true }];
+        sceneItemsByScene['Main Show'] = [{ sceneItemId: 902, sourceName: 'Nested PiP', sceneItemEnabled: true }];
+        await fetch(`${base}/api/obs-layout/source-slots/audio`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-game', scene: 'Nested PiP', sceneMuted: true })
+        });
+        programScene = 'Main Show';
+        await handler.syncSlotAudioForScene('Main Show');
+        assert.equal(muteState['PS5 Audio'], true, 'auto-muted when muted scene Nested PiP is enabled inside Main Show');
+        const nestedCat = await fetch(`${base}/api/obs-layout/source-slots/obs-catalog`).then(r => r.json());
+        assert.ok(nestedCat.activeProgramScenes.includes('Nested PiP'), 'obs-catalog reports enabled nested scenes in activeProgramScenes');
+        // Hiding the nested PiP scene inside Main Show restores audio
+        sceneItemsByScene['Main Show'][0].sceneItemEnabled = false;
+        await handler.syncSlotAudioForScene('Main Show');
+        assert.equal(muteState['PS5 Audio'], false, 'auto-unmuted when Nested PiP is disabled inside Main Show');
+        programScene = 'Gameplay';
+
         // 5. Saved Layout recalls per-slot audioMuted for same-scene PiP layouts
         const pipLayout = svc.saveLayout({
             name: 'Gameplay PiP',

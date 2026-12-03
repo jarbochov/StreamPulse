@@ -262,17 +262,27 @@ function resolveSlotSelectionPlan(slots, targetSlotId, nextSourceName, { pools =
 /**
  * Computes the desired mute state for all `follow` audio sources linked to slot inputs.
  * Active, unmuted selections win over inactive/muted ones; `always-on` or unlinked audio is left untouched.
- * Slots with `audioMuted: true` or whose `mutedScenes` includes `currentScene` do not unmute their audio.
+ * Slots with `audioMuted: true` or whose `mutedScenes` matches `currentScene` or any enabled nested scene
+ * in `activeScenes` do not unmute their audio.
  */
-function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '' } = {}) {
+function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', activeScenes = null } = {}) {
     const activeSet = activeSlotIds ? new Set(activeSlotIds) : null;
+    const sceneSet = new Set();
+    if (activeScenes) {
+        for (const sc of activeScenes) {
+            const name = String(sc || '').trim();
+            if (name) sceneSet.add(name);
+        }
+    }
     const cleanScene = String(currentScene || '').trim();
+    if (cleanScene) sceneSet.add(cleanScene);
+
     const managedAudio = new Set();
     const shouldUnmute = new Set();
 
     for (const slot of (slots || [])) {
         const slotIsActive = !activeSet || activeSet.has(slot.id);
-        const mutedInScene = Boolean(cleanScene && Array.isArray(slot.mutedScenes) && slot.mutedScenes.includes(cleanScene));
+        const mutedInScene = Boolean(sceneSet.size && Array.isArray(slot.mutedScenes) && slot.mutedScenes.some(sc => sceneSet.has(sc)));
         const slotCarriesAudio = slotIsActive && !slot.audioMuted && !mutedInScene;
         for (const source of (slot.sources || [])) {
             if (source.audioMode !== 'follow') continue;

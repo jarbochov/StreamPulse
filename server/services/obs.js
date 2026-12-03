@@ -84,6 +84,7 @@ function createObsService({
     isSpeakerBadgesEnabled = () => false,
     isSceneSyncEnabled = () => true,
     onAudioMeter = () => {},
+    onSceneItemEnableStateChanged = () => {},
     WebSocketImpl,
     onStatusChange = () => {},
     log = console.log,
@@ -395,6 +396,8 @@ function createObsService({
                     onStatusChange(getStatus());
                 } else if (d.eventType === 'SceneItemCreated' || d.eventType === 'SceneItemRemoved') {
                     sceneItemIdCache.clear();
+                } else if (d.eventType === 'SceneItemEnableStateChanged' && d.eventData) {
+                    onSceneItemEnableStateChanged(d.eventData);
                 } else if (d.eventType === 'InputVolumeMeters' && isSpeakerBadgesEnabled() && Array.isArray(d.eventData?.inputs)) {
                     const now = Date.now();
                     for (const input of d.eventData.inputs) {

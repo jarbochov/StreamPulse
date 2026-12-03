@@ -38,7 +38,7 @@ const ICONS = {
 };
 
 export function createSourceSlotsManager(hooks) {
-    let catalog = { connected: false, checkedAt: 0, currentProgramScene: '', scenes: [], inputs: [], audioInputs: [], slotSync: {}, audioMutes: {} };
+    let catalog = { connected: false, checkedAt: 0, currentProgramScene: '', activeProgramScenes: [], scenes: [], inputs: [], audioInputs: [], slotSync: {}, audioMutes: {} };
     let borderState = null;
     let busy = false;
     let editingPoolId = null;
@@ -151,6 +151,7 @@ export function createSourceSlotsManager(hooks) {
                 connected: true,
                 checkedAt: cat?.checkedAt || Date.now(),
                 currentProgramScene: cat?.currentProgramScene || '',
+                activeProgramScenes: Array.isArray(cat?.activeProgramScenes) ? cat.activeProgramScenes : (cat?.currentProgramScene ? [cat.currentProgramScene] : []),
                 scenes: cat?.scenes || [],
                 inputs: cat?.inputs || [],
                 audioInputs: cat?.audioInputs || [],
@@ -708,13 +709,17 @@ export function createSourceSlotsManager(hooks) {
                 : (isStandbyActive ? ' is-standby' : ' is-hidden-route');
             const hasFollowAudio = (slot.sources || []).some(s => s.audioMode === 'follow' && (s.audioSources || []).length > 0);
             const mutedScenesSet = new Set(Array.isArray(slot.mutedScenes) ? slot.mutedScenes : []);
-            const mutedByProgramScene = Boolean(catalog.currentProgramScene && mutedScenesSet.has(catalog.currentProgramScene));
+            const activeScenesList = Array.isArray(catalog.activeProgramScenes) && catalog.activeProgramScenes.length
+                ? catalog.activeProgramScenes
+                : (catalog.currentProgramScene ? [catalog.currentProgramScene] : []);
+            const matchedMutedScene = activeScenesList.find(sc => mutedScenesSet.has(sc)) || '';
+            const mutedByProgramScene = Boolean(matchedMutedScene);
             const audioBtnClass = slot.audioMuted ? ' is-muted' : (mutedByProgramScene ? ' is-scene-muted' : ' is-live');
             const audioBtnLabel = slot.audioMuted ? 'Muted' : (mutedByProgramScene ? 'PiP Muted' : 'Audio');
             const audioBtnTitle = slot.audioMuted
                 ? 'Slot linked audio is muted — click to unmute'
                 : (mutedByProgramScene
-                    ? `Auto-muted on live OBS scene "${catalog.currentProgramScene}" (PiP) — click to mute slot everywhere`
+                    ? `Auto-muted by active OBS scene "${matchedMutedScene}" (PiP) — click to mute slot everywhere`
                     : 'Linked follow audio is active — click to mute this slot');
 
             return `<div class="ol-mgr-card${isDrift ? ' is-drift' : ''}${isCollapsed ? ' is-collapsed' : ''}${isFocused ? ' is-focused' : ''}" data-mgr-slot-id="${esc(slot.id)}">

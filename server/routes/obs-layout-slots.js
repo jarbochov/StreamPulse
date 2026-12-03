@@ -172,11 +172,47 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         }
     }
 
-    async function applyAudioMutePlan(slots, { currentScene } = {}) {
+    async function collectActiveProgramScenes(programScene) {
+        const root = String(programScene || '').trim();
+        const active = new Set();
+        if (!root) return active;
+        active.add(root);
+        let allScenes;
+        try {
+            allScenes = new Set(await listObsScenes());
+        } catch {
+            return active;
+        }
+        const queue = [root];
+        while (queue.length) {
+            const sc = queue.shift();
+            let items = [];
+            try {
+                items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }))?.sceneItems || [];
+            } catch {
+                continue;
+            }
+            for (const item of items) {
+                if (item.sceneItemEnabled === false) continue;
+                const childName = String(item.sourceName || '').trim();
+                if (!childName || !allScenes.has(childName) || active.has(childName)) continue;
+                active.add(childName);
+                queue.push(childName);
+            }
+        }
+        return active;
+    }
+
+    async function applyAudioMutePlan(slots, { currentScene, activeScenes } = {}) {
         const activeScene = currentScene !== undefined
             ? String(currentScene || '').trim()
             : String(obsService.getStatus?.()?.currentProgramScene || '').trim();
-        const plan = computeAudioMutePlan(slots, { currentScene: activeScene });
+        let resolvedActiveScenes = activeScenes;
+        const hasSceneMutes = (slots || []).some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
+        if (!resolvedActiveScenes && activeScene && hasSceneMutes) {
+            resolvedActiveScenes = await collectActiveProgramScenes(activeScene);
+        }
+        const plan = computeAudioMutePlan(slots, { currentScene: activeScene, activeScenes: resolvedActiveScenes });
         const changes = [];
         for (const entry of plan) {
             try {
@@ -636,7 +672,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 Promise.all(nonSlotScenes.map(async sc => {
                     try {
                         const r = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
-                        return [sc, (r?.sceneItems || []).map(i => i.sourceName)];
+                        return [sc, Array.isArray(r?.sceneItems) ? r.sceneItems : []];
                     } catch {
                         return [sc, []];
                     }
@@ -652,10 +688,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             ]);
 
             const slotItemsMap = new Map(slotItemsList);
-            const sceneChildrenMap = new Map(nonSlotItemsList);
+            const nonSlotRawItemsMap = new Map(nonSlotItemsList);
+            const nonSlotNameItemsList = nonSlotItemsList.map(([sc, items]) => [sc, items.map(i => i.sourceName)]);
+            const sceneChildrenMap = new Map(nonSlotNameItemsList);
             // Identify wrapper scenes: either "Frame: *" or any non-slot scene that wraps a slotScene AND is nested inside another scene
             const nestedReferenceCount = new Map();
-            for (const [, children] of nonSlotItemsList) {
+            for (const [, children] of nonSlotNameItemsList) {
                 for (const childName of children) {
                     if (sceneChildrenMap.has(childName)) {
                         nestedReferenceCount.set(childName, (nestedReferenceCount.get(childName) || 0) + 1);
@@ -663,13 +701,31 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 }
             }
             const wrapperSceneSet = new Set();
-            for (const [sc, children] of nonSlotItemsList) {
+            for (const [sc, children] of nonSlotNameItemsList) {
                 const wrapsAnySlot = children.some(c => slotSceneSet.has(c));
                 if (sc.startsWith('Frame: ') || (wrapsAnySlot && (nestedReferenceCount.get(sc) || 0) > 0)) {
                     wrapperSceneSet.add(sc);
                 }
             }
-            const hostItemsList = nonSlotItemsList.filter(([sc]) => !sc.startsWith('Slot: ') && !wrapperSceneSet.has(sc));
+            const hostItemsList = nonSlotNameItemsList.filter(([sc]) => !sc.startsWith('Slot: ') && !wrapperSceneSet.has(sc));
+
+            // Walk active (enabled) nested scenes inside currentProgramScene so UI reflects nested PiP mutes
+            const activeProgramSceneSet = new Set();
+            if (currentProgramScene) {
+                activeProgramSceneSet.add(currentProgramScene);
+                const queue = [currentProgramScene];
+                while (queue.length) {
+                    const sc = queue.shift();
+                    const rawList = nonSlotRawItemsMap.get(sc) || [];
+                    for (const item of rawList) {
+                        if (item.sceneItemEnabled === false) continue;
+                        const childName = String(item.sourceName || '').trim();
+                        if (!childName || !sceneSet.has(childName) || activeProgramSceneSet.has(childName)) continue;
+                        activeProgramSceneSet.add(childName);
+                        queue.push(childName);
+                    }
+                }
+            }
 
             const audioMutes = Object.fromEntries(audioMuteEntries.filter(([, v]) => v !== null));
             const borderAssignments = obsBordersService?.getState?.()?.assignments || {};
@@ -742,6 +798,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 connected: true,
                 checkedAt: Date.now(),
                 currentProgramScene,
+                activeProgramScenes: [...activeProgramSceneSet],
                 scenes,
                 inputs,
                 audioInputs: inputs.filter(i => i.isAudio).map(i => i.inputName),

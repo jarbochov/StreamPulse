@@ -367,9 +367,19 @@ const wsService = createOverlayWsServer({
     log: console.log
 });
 let obsBordersSyncTimer = null;
+let obsSlotAudioSyncTimer = null;
 let lastObsConnectedForBorders = false;
 let lastObsSceneForBorders = '';
 let handleObsLayoutRoutes = null;
+const scheduleSlotAudioSceneSync = (delayMs = 80) => {
+    if (!handleObsLayoutRoutes?.syncSlotAudioForScene) return;
+    if (obsSlotAudioSyncTimer) clearTimeout(obsSlotAudioSyncTimer);
+    obsSlotAudioSyncTimer = setTimeout(() => {
+        obsSlotAudioSyncTimer = null;
+        const curScene = String(obsService.getStatus?.()?.currentProgramScene || '');
+        if (curScene) handleObsLayoutRoutes.syncSlotAudioForScene(curScene).catch(() => {});
+    }, delayMs);
+};
 const scheduleBordersObsDiscovery = (delayMs = 350) => {
     if (!obsBordersService) return;
     if (obsBordersSyncTimer) clearTimeout(obsBordersSyncTimer);
@@ -393,6 +403,7 @@ const obsService = createObsService({
     isSpeakerBadgesEnabled: () => config?.speaker_badges_enabled === true,
     isSceneSyncEnabled: () => config?.obs_scene_sync_enabled !== false,
     onAudioMeter: data => wsService.broadcastToOverlays('obs-audio-meter', data),
+    onSceneItemEnableStateChanged: () => scheduleSlotAudioSceneSync(80),
     onStatusChange: status => {
         wsService.broadcastToOverlays('obs-status', status);
         const nowConnected = Boolean(status?.connected);
