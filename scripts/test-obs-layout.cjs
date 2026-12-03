@@ -3055,3 +3055,76 @@ test('Linked audio provisions into Slot scenes, toggles with active input, and s
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Framing preset recall center-pins items across all scenes including OBS Groups', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-group-framing-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const baseTx = (posX, posY, w, h) => ({
+        positionX: posX, positionY: posY, alignment: 5,
+        sourceWidth: 1920, sourceHeight: 1080,
+        scaleX: w / 1920, scaleY: h / 1080,
+        width: w, height: h,
+        boundsType: 'OBS_BOUNDS_NONE', boundsAlignment: 0, boundsWidth: 0, boundsHeight: 0,
+        cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+    });
+    const transforms = {
+        'Main::1': baseTx(0, 0, 1920, 1080),
+        'PiP Group::2': baseTx(100, 100, 640, 360)
+    };
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Main' }, { sceneName: 'Other' }] };
+            if (type === 'GetSceneItemList') {
+                if (params.sceneName === 'Main') return { sceneItems: [{ sceneItemId: 1, sourceName: 'Console', sceneItemEnabled: true }] };
+                if (params.sceneName === 'Other') return { sceneItems: [{ sceneItemId: 99, sourceName: 'PiP Group', isGroup: true, sceneItemEnabled: true }] };
+            }
+            if (type === 'GetGroupSceneItemList' && params.sceneName === 'PiP Group') {
+                return { sceneItems: [{ sceneItemId: 2, sourceName: 'Console', sceneItemEnabled: true }] };
+            }
+            if (type === 'GetSceneItemTransform') {
+                return { sceneItemTransform: { ...transforms[`${params.sceneName}::${params.sceneItemId}`] } };
+            }
+            if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: true };
+            if (type === 'SetSceneItemTransform') {
+                const key = `${params.sceneName}::${params.sceneItemId}`;
+                transforms[key] = { ...transforms[key], ...params.sceneItemTransform };
+                return {};
+            }
+            if (type === 'GetSourceFilterList') return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] };
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const saved = svc.saveFramingPreset({
+            sourceName: 'Console',
+            name: '4:3 Center Fit',
+            ratio: '4:3',
+            resizeMode: 'fit-slot',
+            anchor: 'c',
+            durationMs: 0
+        });
+        const res = await fetch(`${base}/api/obs-layout/framing-presets/apply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: saved.preset.id, sourceName: 'Console' })
+        }).then(r => r.json());
+        assert.equal(res.ok, true);
+        assert.equal(transforms['Main::1'].boundsType, 'OBS_BOUNDS_SCALE_INNER');
+        assert.equal(transforms['Main::1'].boundsAlignment, 0, 'Main scene item center-pinned');
+        assert.equal(transforms['PiP Group::2'].boundsType, 'OBS_BOUNDS_SCALE_INNER', 'Grouped item on Other scene locked to fit-slot');
+        assert.equal(transforms['PiP Group::2'].boundsAlignment, 0, 'Grouped item on Other scene center-pinned');
+        assert.equal(transforms['PiP Group::2'].boundsWidth, 640);
+        assert.equal(transforms['PiP Group::2'].boundsHeight, 360);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

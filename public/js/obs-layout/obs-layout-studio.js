@@ -1254,7 +1254,6 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
             method: 'POST',
             body: JSON.stringify({
                 sourceName: targetSourceName,
-                sceneName: currentScene,
                 ...(replaceCrop ? { replaceCrop: true } : {}),
                 ratio: selectedRatio,
                 ...(selectedRatio === 'custom' ? { customW, customH } : {}),
@@ -2128,7 +2127,6 @@ function bindEvents() {
                         method: 'POST',
                         body: JSON.stringify({
                             sourceName: item.sourceName,
-                            sceneName: currentScene,
                             ratio: 'native',
                             resizeMode: $('ol-resize-mode')?.value || currentAspect.resizeMode || 'trim-edges',
                             anchor: selectedAnchor || currentAspect.anchor || 'c',

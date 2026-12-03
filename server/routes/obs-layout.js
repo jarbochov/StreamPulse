@@ -178,15 +178,45 @@ module.exports = function createObsLayoutRoutes({
             && (sceneName.startsWith('Frame: ') || nested.has(sceneName))).map(([sceneName]) => sceneName);
     }
 
-    async function assertNoNativeCrop(sourceName, sceneNameFilter, message) {
-        const scenes = sceneNameFilter ? [sceneNameFilter] : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+    async function findSourceItemsAcrossScenes(sourceName, sceneNameFilter = '') {
+        const scenes = sceneNameFilter
+            ? [sceneNameFilter]
+            : ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
+        const found = [];
+        const visitedGroups = new Set();
         for (const sceneName of scenes) {
-            const entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
-            for (const item of entries.filter(entry => entry.sourceName === sourceName)) {
-                const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
-                if (['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(tx?.[key]) > 0)) {
-                    throw Object.assign(new Error(message), { statusCode: 409 });
+            let entries = [];
+            try {
+                entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+            } catch {
+                continue;
+            }
+            for (const item of entries) {
+                if (item.sourceName === sourceName) {
+                    found.push({ sceneName, containerName: sceneName, item });
                 }
+                if (item.isGroup && item.sourceName && !visitedGroups.has(item.sourceName)) {
+                    visitedGroups.add(item.sourceName);
+                    try {
+                        const groupItems = (await obsService.callRequest('GetGroupSceneItemList', { sceneName: item.sourceName }))?.sceneItems || [];
+                        for (const gItem of groupItems) {
+                            if (gItem.sourceName === sourceName) {
+                                found.push({ sceneName, containerName: item.sourceName, item: gItem });
+                            }
+                        }
+                    } catch { /* Ignore unreadable group. */ }
+                }
+            }
+        }
+        return found;
+    }
+
+    async function assertNoNativeCrop(sourceName, sceneNameFilter, message) {
+        const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
+        for (const { containerName, item } of matches) {
+            const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName: containerName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
+            if (['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(tx?.[key]) > 0)) {
+                throw Object.assign(new Error(message), { statusCode: 409 });
             }
         }
     }
@@ -583,17 +613,14 @@ module.exports = function createObsLayoutRoutes({
                 if (!saveOnly && isObsReady() && nextResizeMode === 'fit-slot') {
                     // Same as framing recall: fix the box before the aspect changes the content.
                     const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
-                    const scenes = sceneNameFilter ? [sceneNameFilter] : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
+                    const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
                     const boxEntries = [];
-                    for (const sceneName of scenes) {
+                    for (const { sceneName, containerName, item } of matches) {
                         if (slotScenes.has(sceneName)) continue;
-                        const entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
-                        for (const item of entries.filter(entry => entry.sourceName === sourceName)) {
-                            const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
-                            if (!tx) continue;
-                            const { patch: boxPatch } = computeAnchoredTransform(tx, 1, 1, { resizeMode: 'fit-slot', anchor: patch.anchor ?? curCfg.anchor ?? 'c' });
-                            boxEntries.push({ sceneName, sceneItemId: item.sceneItemId, sourceName, from: tx, to: boxPatch });
-                        }
+                        const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName: containerName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
+                        if (!tx) continue;
+                        const { patch: boxPatch } = computeAnchoredTransform(tx, 1, 1, { resizeMode: 'fit-slot', anchor: patch.anchor ?? curCfg.anchor ?? 'c' });
+                        boxEntries.push({ sceneName, containerName, sceneItemId: item.sceneItemId, sourceName, from: tx, to: boxPatch });
                     }
                     if (boxEntries.length) await animateTransforms(boxEntries, { durationMs: 0, transitionType: 'move', pathType: 'direct' });
                 }
@@ -609,62 +636,57 @@ module.exports = function createObsLayoutRoutes({
 
                     const borderManifest = hasBorderFilter && obsBordersService ? obsBordersService.syncResolvedManifest() : null;
                     const slotSceneNames = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
-                    const targetScenes = sceneNameFilter
-                        ? [sceneNameFilter]
-                        : ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
+                    const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
                     const animEntries = [];
-                    for (const sc of targetScenes.slice(0, 40)) {
+                    for (const { sceneName: sc, containerName, item: it } of matches) {
                         try {
-                            const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
-                            for (const it of (il?.sceneItems || [])) {
-                                if (it.sourceName !== sourceName) continue;
-                                if (slotSceneNames.has(sc)) continue;
-                                const txRes = await obsService.callRequest('GetSceneItemTransform', { sceneName: sc, sceneItemId: it.sceneItemId });
-                                const curTx = txRes?.sceneItemTransform;
-                                if (!curTx) continue;
-                                let borderPad = 0;
-                                let curBaseW = curTx.sourceWidth || 1920;
-                                let curBaseH = curTx.sourceHeight || 1080;
-                                if (hasBorderFilter && obsBordersService && borderManifest) {
-                                    const prof = obsBordersService.resolveManifestProfileForSource(borderManifest, sourceName, sc);
-                                    const bRects = prof ? computeBorderScreenRects(curTx, prof) : null;
-                                    if (bRects) {
-                                        borderPad = bRects.pad;
-                                        curBaseW = bRects.baseW;
-                                        curBaseH = bRects.baseH;
-                                    }
+                            if (slotSceneNames.has(sc)) continue;
+                            const txRes = await obsService.callRequest('GetSceneItemTransform', { sceneName: containerName, sceneItemId: it.sceneItemId });
+                            const curTx = txRes?.sceneItemTransform;
+                            if (!curTx) continue;
+                            let borderPad = 0;
+                            let curBaseW = curTx.sourceWidth || 1920;
+                            let curBaseH = curTx.sourceHeight || 1080;
+                            if (hasBorderFilter && obsBordersService && borderManifest) {
+                                const prof = obsBordersService.resolveManifestProfileForSource(borderManifest, sourceName, sc);
+                                const bRects = prof ? computeBorderScreenRects(curTx, prof) : null;
+                                if (bRects) {
+                                    borderPad = bRects.pad;
+                                    curBaseW = bRects.baseW;
+                                    curBaseH = bRects.baseH;
                                 }
-                                const origDims = resolveNativeSourceDims(sourceName, curBaseW, curBaseH, curCfg, hadAspectFilter);
-                                let anchored;
-                                if (filterAttached) {
-                                    const crop = computeAspectCrop(origDims.w, origDims.h, saved.aspect);
-                                    anchored = computeAnchoredTransform(curTx, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
-                                        resizeMode: saved.aspect.resizeMode,
-                                        anchor: saved.aspect.anchor
-                                    });
-                                    anchored.patch.cropLeft = 0;
-                                    anchored.patch.cropRight = 0;
-                                    anchored.patch.cropTop = 0;
-                                    anchored.patch.cropBottom = 0;
-                                } else {
-                                    const nativeCrop = computeNativeObsCropPatch(curTx.sourceWidth || 1920, curTx.sourceHeight || 1080, saved.aspect, borderPad);
-                                    anchored = computeAnchoredTransform(curTx, nativeCrop.effW, nativeCrop.effH, {
-                                        resizeMode: saved.aspect.resizeMode,
-                                        anchor: saved.aspect.anchor
-                                    });
-                                    anchored.patch.cropLeft = nativeCrop.cropLeft;
-                                    anchored.patch.cropRight = nativeCrop.cropRight;
-                                    anchored.patch.cropTop = nativeCrop.cropTop;
-                                    anchored.patch.cropBottom = nativeCrop.cropBottom;
-                                }
-                                animEntries.push({
-                                    sceneName: sc,
-                                    sceneItemId: it.sceneItemId,
-                                    sourceName,
-                                    from: curTx,
-                                    to: anchored.patch
-                                });
                             }
+                            const origDims = resolveNativeSourceDims(sourceName, curBaseW, curBaseH, curCfg, hadAspectFilter);
+                            let anchored;
+                            if (filterAttached) {
+                                const crop = computeAspectCrop(origDims.w, origDims.h, saved.aspect);
+                                anchored = computeAnchoredTransform(curTx, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
+                                    resizeMode: saved.aspect.resizeMode,
+                                    anchor: saved.aspect.anchor
+                                });
+                                anchored.patch.cropLeft = 0;
+                                anchored.patch.cropRight = 0;
+                                anchored.patch.cropTop = 0;
+                                anchored.patch.cropBottom = 0;
+                            } else {
+                                const nativeCrop = computeNativeObsCropPatch(curTx.sourceWidth || 1920, curTx.sourceHeight || 1080, saved.aspect, borderPad);
+                                anchored = computeAnchoredTransform(curTx, nativeCrop.effW, nativeCrop.effH, {
+                                    resizeMode: saved.aspect.resizeMode,
+                                    anchor: saved.aspect.anchor
+                                });
+                                anchored.patch.cropLeft = nativeCrop.cropLeft;
+                                anchored.patch.cropRight = nativeCrop.cropRight;
+                                anchored.patch.cropTop = nativeCrop.cropTop;
+                                anchored.patch.cropBottom = nativeCrop.cropBottom;
+                            }
+                            animEntries.push({
+                                sceneName: sc,
+                                containerName,
+                                sceneItemId: it.sceneItemId,
+                                sourceName,
+                                from: curTx,
+                                to: anchored.patch
+                            });
                         } catch { /* ignore */ }
                     }
                     await animateTransforms(animEntries, {
@@ -771,21 +793,16 @@ module.exports = function createObsLayoutRoutes({
                 const hadAspectFilter = Boolean(prevFilterInfo.hasAspectFilter);
                 const targetItems = [];
                 if (isObsReady()) {
-                    const sceneList = await obsService.callRequest('GetSceneList');
-                    for (const scene of (sceneList?.scenes || [])) {
-                        const sc = scene.sceneName;
-                        const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc });
-                        for (const it of (il?.sceneItems || [])) {
-                            if (it.sourceName !== targetSource) continue;
-                            const txRes = await obsService.callRequest('GetSceneItemTransform', { sceneName: sc, sceneItemId: it.sceneItemId });
-                            const curTx = txRes?.sceneItemTransform;
-                            if (!curTx) throw new Error('OBS did not return a scene item transform');
-                            if (body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1'
-                                && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(curTx[key]) > 0)) {
-                                throw Object.assign(new Error('This item has a native OBS crop. Applying a framing preset replaces that crop; explicitly confirm replaceCrop to continue.'), { statusCode: 409 });
-                            }
-                            targetItems.push({ sceneName: sc, item: it, transform: curTx });
+                    const matches = await findSourceItemsAcrossScenes(targetSource);
+                    for (const { sceneName: sc, containerName, item: it } of matches) {
+                        const txRes = await obsService.callRequest('GetSceneItemTransform', { sceneName: containerName, sceneItemId: it.sceneItemId });
+                        const curTx = txRes?.sceneItemTransform;
+                        if (!curTx) throw new Error('OBS did not return a scene item transform');
+                        if (body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1'
+                            && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(curTx[key]) > 0)) {
+                            throw Object.assign(new Error('This item has a native OBS crop. Applying a framing preset replaces that crop; explicitly confirm replaceCrop to continue.'), { statusCode: 409 });
                         }
+                        targetItems.push({ sceneName: sc, containerName, item: it, transform: curTx });
                     }
                 }
                 if (targetItems.length && hadAspectFilter && resizeMode !== 'fit-slot' && prevCfg.ratio && prevCfg.ratio !== 'native') {
@@ -796,7 +813,7 @@ module.exports = function createObsLayoutRoutes({
                         throw Object.assign(error, { statusCode: 503 });
                     }
                     for (const target of targetItems) {
-                        const result = await obsService.callRequest('GetSceneItemTransform', { sceneName: target.sceneName, sceneItemId: target.item.sceneItemId });
+                        const result = await obsService.callRequest('GetSceneItemTransform', { sceneName: target.containerName, sceneItemId: target.item.sceneItemId });
                         if (!result?.sceneItemTransform) throw new Error('OBS did not return a scene item transform');
                         target.transform = result.sceneItemTransform;
                         if (body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1'
@@ -813,7 +830,7 @@ module.exports = function createObsLayoutRoutes({
                     for (const target of targetItems) {
                         if (slotScenes.has(target.sceneName)) continue;
                         const { patch: boxPatch } = computeAnchoredTransform(target.transform, 1, 1, { resizeMode, anchor });
-                        boxEntries.push({ sceneName: target.sceneName, sceneItemId: target.item.sceneItemId, sourceName: targetSource, from: target.transform, to: boxPatch });
+                        boxEntries.push({ sceneName: target.sceneName, containerName: target.containerName, sceneItemId: target.item.sceneItemId, sourceName: targetSource, from: target.transform, to: boxPatch });
                         target.transform = { ...target.transform, ...boxPatch };
                     }
                     if (boxEntries.length) await animateTransforms(boxEntries, { durationMs: 0, transitionType: 'move', pathType: 'direct' });
@@ -830,7 +847,7 @@ module.exports = function createObsLayoutRoutes({
                     const borderManifest = hasBorderFilter && obsBordersService ? obsBordersService.syncResolvedManifest() : null;
                     const slotSceneNames = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
                     const animEntries = [];
-                    for (const { sceneName: sc, item: it, transform: curTx } of targetItems) {
+                    for (const { sceneName: sc, containerName, item: it, transform: curTx } of targetItems) {
                         if (slotSceneNames.has(sc)) continue;
                         let borderPad = 0;
                         let curBaseW = curTx.sourceWidth || 1920;
@@ -867,7 +884,7 @@ module.exports = function createObsLayoutRoutes({
                             anchored.patch.cropTop = nativeCrop.cropTop;
                             anchored.patch.cropBottom = nativeCrop.cropBottom;
                         }
-                        animEntries.push({ sceneName: sc, sceneItemId: it.sceneItemId, sourceName: targetSource, from: curTx, to: anchored.patch });
+                        animEntries.push({ sceneName: sc, containerName, sceneItemId: it.sceneItemId, sourceName: targetSource, from: curTx, to: anchored.patch });
                     }
                     await animateTransforms(animEntries, { durationMs: saved.aspect.durationMs, transitionType: 'move', pathType: 'direct', easing: 'ease-in-out' });
                     if (filterAttached && animEntries.length && resizeMode !== 'fit-slot') await new Promise(resolve => setTimeout(resolve, 400));
