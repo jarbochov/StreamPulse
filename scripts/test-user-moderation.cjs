@@ -325,15 +325,16 @@ test('deletion signals traverse the SSN socket and refresh open archive/highligh
     });
     const sockets = new WebSocketServer({ server });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => {
+    let browser;
+    t.after(async () => {
+        await browser?.close();
         for (const socket of sockets.clients) socket.terminate();
         sockets.close();
-        return new Promise(resolve => server.close(resolve));
+        await new Promise(resolve => server.close(resolve));
     });
     const base = `http://127.0.0.1:${server.address().port}`;
     const { default: puppeteer } = await import('puppeteer');
-    const browser = await puppeteer.launch({ headless: true });
-    t.after(() => browser.close());
+    browser = await puppeteer.launch({ headless: true });
     const sessionsPage = await browser.newPage();
     const highlightsPage = await browser.newPage();
     const errors = [];
@@ -413,7 +414,10 @@ test('System Config enables ban sync and configures deletion sync through real e
     const messageDeletions = createMessageDeletionService({ dataDir: f.dataDir, getConfig: f.getConfig });
     const twitchRoutes = createTwitchRoutes({
         userModeration: f.service, messageDeletions,
-        twitchService: { getTokenScopes: () => [], getEventSubStatus: () => ({}) }
+        twitchService: {
+            getTokenScopes: () => [], getEventSubStatus: () => ({}),
+            getAccessToken: () => '', isBroadcasterSynced: () => false
+        }
     });
     const rootDir = path.resolve(__dirname, '..');
     const staticRouter = createStaticRouter({ rootDir });
@@ -425,10 +429,13 @@ test('System Config enables ban sync and configures deletion sync through real e
         staticRouter.handleRequest(req, res);
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    t.after(() => new Promise(resolve => server.close(resolve)));
+    let browser;
+    t.after(async () => {
+        await browser?.close();
+        await new Promise(resolve => server.close(resolve));
+    });
     const { default: puppeteer } = await import('puppeteer');
-    const browser = await puppeteer.launch({ headless: true });
-    t.after(() => browser.close());
+    browser = await puppeteer.launch({ headless: true });
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));

@@ -1056,17 +1056,23 @@ test('OBS wiring broadcasts connection, error, capability and scene status throu
     const wiring = source.slice(source.indexOf('const obsService = createObsService('), source.indexOf('const broadcastToOverlays ='));
     let onStatusChange;
     const messages = [];
+    const discoveryDelays = [];
     vm.runInNewContext(wiring, {
         config: { obs: {} },
         console,
         createObsService: options => { onStatusChange = options.onStatusChange; },
-        wsService: { broadcastToOverlays: (...args) => messages.push(args) }
+        wsService: { broadcastToOverlays: (...args) => messages.push(args) },
+        lastObsConnectedForBorders: false,
+        lastObsSceneForBorders: '',
+        scheduleBordersObsDiscovery: delay => discoveryDelays.push(delay),
+        handleObsLayoutRoutes: null
     });
     assert.equal(typeof onStatusChange, 'function');
     const status = { connected: true, currentProgramScene: 'Fixture', hasPassword: true };
     onStatusChange(status);
     assert.equal(messages[0][0], 'obs-status');
     assert.equal(messages[0][1], status);
+    assert.deepEqual(discoveryDelays, [150]);
 });
 
 test('OBS sync route reports unavailable bridges with a service-unavailable status', async () => {
