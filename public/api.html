@@ -1274,7 +1274,7 @@
                 {
                     method: 'GET', path: '/api/obs/status',
                     desc: 'OBS connection and motion-engine status',
-                    details: 'Returns enabled, sceneSyncEnabled, speakerBadgesEnabled, connected, connecting, host, port, hasPassword, syncOnSave, motionEngine, activeEngine, OBS/WebSocket versions, current scene, Move-plugin availability, and lastError. The global connection is independent of feature toggles. Password contents are never returned.'
+                    details: 'Returns enabled, sceneSyncEnabled, speakerBadgesEnabled, connected, connecting, host, port, hasPassword, syncOnSave, motionEngine, activeEngine, OBS/WebSocket versions, current scene, Move-plugin availability, and lastError. The global connection is independent of feature toggles. Password contents are never returned. StreamPulse serializes scene-item scans; after a four-second timeout it pauses further scans, reports the pause in lastError even if connected remains true, and resumes after the late response or reconnect. Affected Layout requests return 503. This reduces request buildup but cannot prevent OBS/Lua freezes or other clients triggering them.'
                 },
                 {
                     method: 'GET', path: '/api/obs/sources',

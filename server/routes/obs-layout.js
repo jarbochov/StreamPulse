@@ -13,6 +13,7 @@ const createCropResetRoutes = require('./obs-layout-crop-reset');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
 const { computeSceneItemScale } = require('../../shared/obs-border-transform.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
+const { isSceneScanFailure } = require('../services/obs-scene-scan');
 const { isAudioOnlyInputKind } = require('../services/obs-source-types');
 const { slotTransform } = require('../services/obs-source-slots');
 const { detectBlackBars, computeBorderAutoCropInset } = require('../services/obs-auto-crop');
@@ -166,14 +167,23 @@ module.exports = function createObsLayoutRoutes({
 
     // A Slot wrapped in Frame scenes is framed on its wrappers: the wrapper's Border sits
     // downstream of Aspect there, and the wrapper item is the box placed in program scenes.
-    async function resolveFrameWrappers(sourceName) {
+    function sceneItemReader() {
+        const lists = new Map();
+        return (sceneName, group = false) => {
+            const key = JSON.stringify([sceneName, group]);
+            if (!lists.has(key)) lists.set(key, obsService.callRequest(group ? 'GetGroupSceneItemList' : 'GetSceneItemList', { sceneName }));
+            return lists.get(key);
+        };
+    }
+
+    async function resolveFrameWrappers(sourceName, readItems = sceneItemReader()) {
         const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
         if (!isObsReady() || !slotScenes.has(sourceName)) return [];
         const sceneNames = ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
         const children = new Map();
         for (const sceneName of sceneNames) {
             if (slotScenes.has(sceneName)) continue;
-            const items = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
+            const items = (await readItems(sceneName))?.sceneItems || [];
             children.set(sceneName, items.map(item => item.sourceName));
         }
         const nested = new Set([...children.values()].flat().filter(name => children.has(name)));
@@ -181,17 +191,18 @@ module.exports = function createObsLayoutRoutes({
             && (sceneName.startsWith('Frame: ') || nested.has(sceneName))).map(([sceneName]) => sceneName);
     }
 
-    async function findSourceItemsAcrossScenes(sourceName, sceneNameFilter = '') {
+    async function findSourceItemsAcrossScenes(sourceName, sceneNameFilter = '', readItems = sceneItemReader()) {
         const scenes = sceneNameFilter
             ? [sceneNameFilter]
-            : ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
+            : ((await obsService.callRequest('GetSceneList'))?.scenes || []).map(s => s.sceneName);
         const found = [];
         const visitedGroups = new Set();
         for (const sceneName of scenes) {
             let entries = [];
             try {
-                entries = (await obsService.callRequest('GetSceneItemList', { sceneName }))?.sceneItems || [];
-            } catch {
+                entries = (await readItems(sceneName))?.sceneItems || [];
+            } catch (error) {
+                if (isSceneScanFailure(error)) throw error;
                 continue;
             }
             for (const item of entries) {
@@ -201,21 +212,23 @@ module.exports = function createObsLayoutRoutes({
                 if (item.isGroup && item.sourceName && !visitedGroups.has(item.sourceName)) {
                     visitedGroups.add(item.sourceName);
                     try {
-                        const groupItems = (await obsService.callRequest('GetGroupSceneItemList', { sceneName: item.sourceName }))?.sceneItems || [];
+                        const groupItems = (await readItems(item.sourceName, true))?.sceneItems || [];
                         for (const gItem of groupItems) {
                             if (gItem.sourceName === sourceName) {
                                 found.push({ sceneName, containerName: item.sourceName, item: gItem });
                             }
                         }
-                    } catch { /* Ignore unreadable group. */ }
+                    } catch (error) {
+                        if (isSceneScanFailure(error)) throw error;
+                    }
                 }
             }
         }
         return found;
     }
 
-    async function assertNoNativeCrop(sourceName, sceneNameFilter, message) {
-        const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
+    async function assertNoNativeCrop(sourceName, sceneNameFilter, message, readItems, knownMatches = null) {
+        const matches = knownMatches || await findSourceItemsAcrossScenes(sourceName, sceneNameFilter, readItems);
         for (const { containerName, item } of matches) {
             const tx = (await obsService.callRequest('GetSceneItemTransform', { sceneName: containerName, sceneItemId: item.sceneItemId }))?.sceneItemTransform;
             if (['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(tx?.[key]) > 0)) {
@@ -573,13 +586,19 @@ module.exports = function createObsLayoutRoutes({
                 const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 32 * 1024) || '{}') : {};
                 const requestedSource = String(url.searchParams.get('source') ?? body.sourceName ?? body.source ?? '').trim();
                 if (!requestedSource) throw new Error('Missing sourceName');
-                const aspectWrappers = await resolveFrameWrappers(requestedSource);
+                const readItems = sceneItemReader();
+                const aspectWrappers = await resolveFrameWrappers(requestedSource, readItems);
                 const aspectTargets = aspectWrappers.length ? aspectWrappers : [requestedSource];
                 const aspectSaveOnly = body.saveOnly === true || url.searchParams.get('saveOnly') === '1';
-                if (isObsReady() && !aspectSaveOnly && body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1') {
+                const aspectMatches = new Map();
+                if (isObsReady() && !aspectSaveOnly) {
                     const sceneFilter = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
                     for (const target of aspectTargets) {
-                        await assertNoNativeCrop(target, sceneFilter, 'This item has a native OBS crop. Applying Aspect replaces that crop; explicitly confirm replaceCrop to continue.');
+                        const matches = await findSourceItemsAcrossScenes(target, sceneFilter, readItems);
+                        aspectMatches.set(target, matches);
+                        if (body.replaceCrop !== true && url.searchParams.get('replaceCrop') !== '1') {
+                            await assertNoNativeCrop(target, sceneFilter, 'This item has a native OBS crop. Applying Aspect replaces that crop; explicitly confirm replaceCrop to continue.', readItems, matches);
+                        }
                     }
                 }
                 if (aspectWrappers.length) await migrateSlotFraming(requestedSource, aspectWrappers);
@@ -619,7 +638,6 @@ module.exports = function createObsLayoutRoutes({
                     }
                 }
 
-                const sceneNameFilter = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
                 const transitionType = String(url.searchParams.get('transitionType') ?? body.transitionType ?? 'move');
                 const pathType = String(url.searchParams.get('pathType') ?? body.pathType ?? 'direct');
                 const easing = String(url.searchParams.get('easing') ?? body.easing ?? 'ease-in-out');
@@ -630,7 +648,7 @@ module.exports = function createObsLayoutRoutes({
                 if (!saveOnly && isObsReady() && nextResizeMode === 'fit-slot') {
                     // Same as framing recall: fix the box before the aspect changes the content.
                     const slotScenes = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
-                    const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
+                    const matches = aspectMatches.get(sourceName) || [];
                     const boxEntries = [];
                     for (const { sceneName, containerName, item } of matches) {
                         if (slotScenes.has(sceneName)) continue;
@@ -653,7 +671,7 @@ module.exports = function createObsLayoutRoutes({
 
                     const borderManifest = hasBorderFilter && obsBordersService ? obsBordersService.syncResolvedManifest() : null;
                     const slotSceneNames = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
-                    const matches = await findSourceItemsAcrossScenes(sourceName, sceneNameFilter);
+                    const matches = aspectMatches.get(sourceName) || [];
                     const animEntries = [];
                     for (const { sceneName: sc, containerName, item: it } of matches) {
                         try {
@@ -954,7 +972,10 @@ module.exports = function createObsLayoutRoutes({
                     if (slotWrappers.length) effectiveSourceName = slotWrappers[0];
                 }
                 if (!wrappedSlot && allSlots.length) {
-                    const nested = await obsService.callRequest('GetSceneItemList', { sceneName: effectiveSourceName }).catch(() => null);
+                    const nested = await obsService.callRequest('GetSceneItemList', { sceneName: effectiveSourceName }).catch(error => {
+                        if (isSceneScanFailure(error)) throw error;
+                        return null;
+                    });
                     const nestedItems = Array.isArray(nested?.sceneItems) ? nested.sceneItems : [];
                     if (nestedItems.length === 1) {
                         wrappedSlot = allSlots.find(s => s.slotScene === nestedItems[0].sourceName) || null;
@@ -1002,7 +1023,10 @@ module.exports = function createObsLayoutRoutes({
                         : ((await obsService.callRequest('GetSceneList').catch(() => ({ scenes: [] })))?.scenes || []).map(s => s.sceneName);
                 for (const sc of lookupScenes.slice(0, 30)) {
                     if (!useSlotFallback && slotSceneNames.has(sc)) continue;
-                    const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(() => ({ sceneItems: [] }));
+                    const il = await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(error => {
+                        if (isSceneScanFailure(error)) throw error;
+                        return { sceneItems: [] };
+                    });
                     for (const found of (il?.sceneItems || [])) {
                         if (found.sourceName !== targetSourceName) continue;
                         if (!useSlotFallback && sceneItemId != null && found.sceneItemId !== sceneItemId) continue;

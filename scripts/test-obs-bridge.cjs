@@ -94,6 +94,66 @@ function createConnectedService(overrides = {}, features = {}) {
     return { service, socket };
 }
 
+test('scene list requests wait for the preceding scan to finish', async () => {
+    const { service, socket } = createConnectedService();
+    try {
+        await flush();
+        let held;
+        socket.handleRequest = request => {
+            if (request.requestType !== 'GetSceneItemList') return false;
+            held = request;
+            return true;
+        };
+        const first = service.callRequest('GetSceneItemList', { sceneName: 'Main' });
+        const second = service.callRequest('GetSceneItemList', { sceneName: 'Other' });
+        await flush();
+        assert.equal(socket.requests.filter(r => r.requestType === 'GetSceneItemList').length, 1);
+        socket.handleRequest = null;
+        socket.respond(held);
+        await Promise.all([first, second]);
+        assert.equal(socket.requests.filter(r => r.requestType === 'GetSceneItemList').length, 2);
+    } finally { service.disconnect(); }
+});
+
+test('scene list requests are serialized and resume only after a stalled response', async () => {
+    const { service, socket } = createConnectedService();
+    const keepAlive = setTimeout(() => {}, 6500);
+    try {
+        await flush();
+        let held;
+        socket.handleRequest = request => {
+            if (request.requestType !== 'GetSceneItemList' && request.requestType !== 'GetGroupSceneItemList') return false;
+            held = request;
+            return true;
+        };
+        const first = service.callRequest('GetSceneItemList', { sceneName: 'Main' });
+        const second = service.callRequest('GetGroupSceneItemList', { sceneName: 'Group' });
+        const outcomes = Promise.allSettled([first, second]);
+        await flush();
+        assert.equal(socket.requests.filter(r => r.requestType.includes('SceneItemList')).length, 1);
+        assert.deepEqual(await service.callRequest('GetVersion'), { obsVersion: '31.0', obsWebSocketVersion: '5.5' });
+        const [one, two] = await outcomes;
+        assert.match(one.reason.message, /timed out/);
+        assert.match(two.reason.message, /scene scan paused/);
+        assert.match(service.getStatus().lastError, /scene scan paused/);
+        await assert.rejects(service.callRequest('GetSceneItemList', { sceneName: 'Main' }), /scene scan paused/);
+        assert.equal(socket.requests.filter(r => r.requestType.includes('SceneItemList')).length, 1);
+        const responseFor = socket.responseFor.bind(socket);
+        socket.responseFor = type => type === 'GetSourceFilterList'
+            ? { filters: [{ filterName: 'StreamPulse_Move_55_Camera', filterSettings: { source: 'Camera' } }] }
+            : responseFor(type);
+        await assert.rejects(service.cleanupManagedFilters({ sceneName: 'Main' }), /scene scan paused/);
+        assert.equal(socket.requests.filter(r => r.requestType === 'RemoveSourceFilter').length, 0);
+        socket.respond(held);
+        assert.equal(service.getStatus().lastError, '');
+        socket.handleRequest = null;
+        assert.deepEqual(await service.callRequest('GetSceneItemList', { sceneName: 'Main' }), { sceneItems: [] });
+    } finally {
+        clearTimeout(keepAlive);
+        service.disconnect();
+    }
+});
+
 test('scene discovery rejects partial OBS failures rather than reporting empty scenes', async () => {
     const { service, socket } = createConnectedService();
     try {

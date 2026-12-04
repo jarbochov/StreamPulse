@@ -362,6 +362,7 @@ test('OBS Layout math computes exact aspect crops and 9-point anchored resize tr
 test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, morphs aspect, and applies saved layouts', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-layout-'));
     let enabled = false;
+    let failSceneScan = false;
     const obsCalls = [];
     const mockObs = {
         getStatus: () => ({ enabled: true, connected: true }),
@@ -370,6 +371,7 @@ test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, mor
             if (type === 'GetVideoSettings') return { baseWidth: 1920, baseHeight: 1080 };
             if (type === 'GetSceneList') return { currentProgramSceneName: 'Main', scenes: [{ sceneName: 'Main' }] };
             if (type === 'GetSceneItemList') {
+                if (failSceneScan) throw Object.assign(new Error('OBS scene scan paused after a timeout; wait for OBS or reconnect'), { code: 'OBS_SCENE_SCAN_STALLED', statusCode: 503 });
                 return {
                     sceneItems: [{
                         sceneItemId: 10, sceneItemIndex: 0, sourceName: 'Fictional Mic', inputKind: 'coreaudio_input_capture',
@@ -455,12 +457,26 @@ test('OBS Layout & Aspect Studio enforces opt-in gate, generates Lua script, mor
     assert.deepEqual(catalog.audioInputs, ['Fictional Mic']);
     assert.equal(catalog.inputs.find(input => input.inputName === 'Fictional Background').isAudio, false);
 
+    failSceneScan = true;
+    const blocked = await fetch(`${base}/api/obs-layout/aspect`, {
+        method: 'POST', body: JSON.stringify({ sourceName: 'Facecam', sceneName: 'Main', ratio: '4:3' })
+    });
+    assert.equal(blocked.status, 503);
+    assert.equal(service.getState().sources.Facecam, undefined, 'failed scene scans must not mutate saved framing');
+    const confirmedBlocked = await fetch(`${base}/api/obs-layout/aspect`, {
+        method: 'POST', body: JSON.stringify({ sourceName: 'Facecam', sceneName: 'Main', ratio: '4:3', replaceCrop: true })
+    });
+    assert.equal(confirmedBlocked.status, 503);
+    assert.equal(service.getState().sources.Facecam, undefined, 'confirmed crop replacement must also fail before saving');
+    failSceneScan = false;
+    const beforeMorph = obsCalls.length;
     const morphRes = await (await fetch(`${base}/api/obs-layout/aspect`, {
         method: 'POST',
         body: JSON.stringify({ sourceName: 'Facecam', sceneName: 'Main', ratio: '4:3', resizeMode: 'lock-width', anchor: 'tr', durationMs: 0 })
     })).json();
     assert.equal(morphRes.ok, true);
     assert.equal(morphRes.aspect.ratio, '4:3');
+    assert.equal(obsCalls.slice(beforeMorph).filter(c => c.type === 'GetSceneItemList').length, 1, 'one aspect change reads each scene only once');
     assert.ok(obsCalls.some(c => c.type === 'SetSceneItemTransform' && c.data.sceneItemId === 11));
 
     const customRes = await (await fetch(`${base}/api/obs-layout/aspect?source=Facecam&scene=Main&ratio=custom&customW=3840&customH=2160&durationMs=0`)).json();

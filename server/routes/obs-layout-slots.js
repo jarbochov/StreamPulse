@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { readRequestBody, sendJson, sendError } = require('./helpers');
 const { isAudioOnlyInputKind } = require('../services/obs-source-types');
+const { isSceneScanFailure } = require('../services/obs-scene-scan');
 const {
     normalizeSourceSlot,
     normalizeSlotSource,
@@ -192,7 +193,8 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 items = node.isGroup
                     ? ((await obsService.callRequest('GetGroupSceneItemList', { sceneName: node.name }))?.sceneItems || [])
                     : ((await obsService.callRequest('GetSceneItemList', { sceneName: node.name }))?.sceneItems || []);
-            } catch {
+            } catch (error) {
+                if (isSceneScanFailure(error)) throw error;
                 continue;
             }
             for (const item of items) {
@@ -1053,7 +1055,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                         for (const sc of scenes) {
                             if (sc === targetSlot.slotScene) continue;
                             if (!sc.startsWith('Frame: ')) continue;
-                            const items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }).catch(() => ({ sceneItems: [] })))?.sceneItems || [];
+                            const items = (await obsService.callRequest('GetSceneItemList', { sceneName: sc }))?.sceneItems || [];
                             if (items.length === 1 && items[0].sourceName === targetSlot.slotScene) {
                                 await obsService.callRequest('RemoveScene', { sceneName: sc }).catch(() => {});
                                 obsBordersService?.clearSourceAssignment?.(sc);

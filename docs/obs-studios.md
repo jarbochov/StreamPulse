@@ -5,6 +5,8 @@ StreamPulse includes three dedicated GPU-accelerated studios built directly arou
 > [!NOTE]
 > All three studios connect to OBS through the shared OBS WebSocket v5 setup under **System → Config → Connection & Security → OBS Connection**. You can enable or hide each studio independently under **System → Config → Modules & Services → OBS Studio Integrations**.
 
+**Freeze-risk mitigation:** StreamPulse serializes its OBS scene-item scans and reuses scene lists during an aspect change. If a scan times out, further scans pause until its late response arrives or OBS reconnects; check OBS connection `lastError`. This reduces concurrent requests but does **not** prevent OBS/Lua deadlocks, including those caused by other clients. If OBS freezes, capture an Activity Monitor sample before force-quitting, then inspect OBS before retrying. No Lua replacement is required for this mitigation.
+
 <div class="doc-gallery doc-gallery--2">
   <figure>
     <img src="images/obs-borders-studio.png" alt="OBS Border Studio showing dual rings, palettes, and live GPU border preview">

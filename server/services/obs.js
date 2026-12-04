@@ -101,6 +101,8 @@ function createObsService({
     const pendingSyncs = new Map();
     const overlayPages = new Map();
     let connectionGeneration = 0;
+    let sceneListTail = Promise.resolve();
+    let stalledSceneList = null;
     const sceneItemIdCache = new Map();
     const lastKnownTransforms = new Map();
     const lastAudioBroadcast = new Map();
@@ -205,7 +207,7 @@ function createObsService({
         lastKnownTransforms.clear();
     }
 
-    function request(requestType, requestData = {}, timeoutMs = 4000) {
+    function requestDirect(requestType, requestData = {}, timeoutMs = 4000, onTimeout = null) {
         const openState = WS.OPEN ?? 1;
         if (!ws || ws.readyState !== openState || !state.identified) {
             return Promise.reject(new Error('OBS WebSocket is not connected'));
@@ -214,7 +216,9 @@ function createObsService({
         return new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 pendingRequests.delete(requestId);
-                reject(new Error(`OBS request timed out: ${requestType}`));
+                const error = new Error(`OBS request timed out: ${requestType}`);
+                if (onTimeout) onTimeout(requestId, error);
+                reject(error);
             }, timeoutMs);
             timer.unref?.();
             pendingRequests.set(requestId, { resolve, reject, timer });
@@ -233,6 +237,27 @@ function createObsService({
                 reject(err);
             }
         });
+    }
+
+    function request(requestType, requestData = {}, timeoutMs = 4000) {
+        if (requestType !== 'GetSceneItemList' && requestType !== 'GetGroupSceneItemList') {
+            return requestDirect(requestType, requestData, timeoutMs);
+        }
+        const socket = ws;
+        const run = sceneListTail.then(() => {
+            if (!socket || socket !== ws || !state.identified) throw new Error('OBS WebSocket is not connected');
+            if (stalledSceneList) throw Object.assign(new Error('OBS scene scan paused after a timeout; wait for OBS or reconnect'), { code: 'OBS_SCENE_SCAN_STALLED', statusCode: 503 });
+            return requestDirect(requestType, requestData, timeoutMs, (requestId, error) => {
+                if (socket !== ws) return;
+                error.code = 'OBS_SCENE_SCAN_STALLED';
+                error.statusCode = 503;
+                stalledSceneList = { socket, requestId };
+                state.lastError = 'OBS scene scan paused after a timeout; wait for OBS or reconnect';
+                onStatusChange(getStatus());
+            });
+        });
+        sceneListTail = run.catch(() => {});
+        return run;
     }
 
     // Frame-synced batch: OBS applies one step per rendered frame, so Sleep(sleepFrames) paces the animation.
@@ -305,6 +330,7 @@ function createObsService({
         reconnectTimer = null;
         cancelAllInterpolations();
         clearPendingRequests('OBS disconnected');
+        stalledSceneList = null;
         sceneItemIdCache.clear();
         startedMoveFilters.clear();
         if (ws) {
@@ -436,6 +462,13 @@ function createObsService({
                 pending.resolve(Array.isArray(d.results) ? d.results : []);
             } else if (op === 7 && d) {
                 // RequestResponse
+                if (stalledSceneList?.socket === socket && stalledSceneList.requestId === d.requestId) {
+                    stalledSceneList = null;
+                    if (state.lastError === 'OBS scene scan paused after a timeout; wait for OBS or reconnect') {
+                        state.lastError = '';
+                        onStatusChange(getStatus());
+                    }
+                }
                 const pending = pendingRequests.get(d.requestId);
                 if (!pending) return;
                 clearTimeout(pending.timer);
@@ -459,6 +492,7 @@ function createObsService({
             cancelAllInterpolations('OBS socket closed');
             sceneItemIdCache.clear();
             clearPendingRequests('OBS socket closed');
+            stalledSceneList = null;
             if (code === 4006) {
                 state.lastError = 'Authentication failed — check your OBS WebSocket password.';
             } else if (!wasIdentified && !state.lastError) {
@@ -489,11 +523,12 @@ function createObsService({
 
         const sourcesSet = new Set();
         const byScene = {};
-        const sceneResults = await Promise.all(sceneNames.map(async (sName) => {
+        const sceneResults = [];
+        for (const sName of sceneNames) {
             const itemsRes = await request('GetSceneItemList', { sceneName: sName });
             if (!Array.isArray(itemsRes.sceneItems)) throw new Error(`OBS returned an invalid item list for scene "${sName}"`);
-            return { sName, sceneItems: itemsRes.sceneItems };
-        }));
+            sceneResults.push({ sName, sceneItems: itemsRes.sceneItems });
+        }
         for (const { sName, sceneItems } of sceneResults) {
             const items = sceneItems.map(item => {
                 const t = item.sceneItemTransform && typeof item.sceneItemTransform === 'object'
@@ -1040,7 +1075,7 @@ function createObsService({
             const filters = (await request('GetSourceFilterList', { sourceName: name }).catch(() => ({ filters: [] }))).filters || [];
             const managed = filters.filter(filter => /^StreamPulse_(Move|Fade)_/.test(filter.filterName || ''));
             if (!managed.length) continue;
-            const items = (await request('GetSceneItemList', { sceneName: name }).catch(() => ({ sceneItems: [] }))).sceneItems || [];
+            const items = (await request('GetSceneItemList', { sceneName: name })).sceneItems || [];
             const present = new Set(items.map(item => item.sourceName));
             const ids = new Set(items.map(item => String(item.sceneItemId)));
             for (const filter of managed) {

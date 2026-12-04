@@ -42,6 +42,8 @@ StreamPulse connects directly to OBS Studio via its built-in WebSocket v5 server
 | `POST /api/obs/cleanup-filters` | Remove orphaned StreamPulse-managed Move and Fade filters (`sceneName`, `all: boolean`). Loopback only. Returns `403` when Scene Sync is disabled |
 | `POST /api/obs/sync` | Manually sync linked OBS source transforms for an overlay page or scene state. Loopback only. Returns `403` when Scene Sync is disabled |
 
+StreamPulse serializes OBS scene-item list requests. A four-second timeout pauses further scene scans and reports `OBS scene scan paused after a timeout; wait for OBS or reconnect` in `lastError`; `connected` can remain true. A late response or reconnect clears the pause. Affected Layout requests return 503. This reduces request buildup but cannot guarantee OBS will not freeze or protect against other clients.
+
 **Module Independence & Security:**
 - **Loopback Enforcement:** Configuration, connection, filter cleanup, and manual sync endpoints require requests from the local loopback interface (`127.0.0.1` / `::1`).
 - **Protected Credentials:** Password values are write-only; `GET /api/obs/status` only returns `hasPassword: true/false` and never reveals secrets.
