@@ -7,6 +7,8 @@ StreamPulse includes three dedicated GPU-accelerated studios built directly arou
 
 **Freeze-risk mitigation:** StreamPulse serializes its OBS scene-item scans and reuses scene lists during an aspect change. If a scan times out, further scans pause until its late response arrives or OBS reconnects; check OBS connection `lastError`. This reduces concurrent requests but does **not** prevent OBS/Lua deadlocks, including those caused by other clients. If OBS freezes, capture an Activity Monitor sample before force-quitting, then inspect OBS before retrying. No Lua replacement is required for this mitigation.
 
+The Border filter also avoids querying source dimensions from its width/height callbacks; dimensions initialize on the next video tick. To use this additional hardening, restart StreamPulse and reload the regenerated `data/obs-borders/streampulse-borders.lua` in OBS **Tools → Scripts**. It does not remove OBS's Lua callback locks or guarantee against deadlocks.
+
 <div class="doc-gallery doc-gallery--2">
   <figure>
     <img src="images/obs-borders-studio.png" alt="OBS Border Studio showing dual rings, palettes, and live GPU border preview">

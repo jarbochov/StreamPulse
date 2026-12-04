@@ -79,7 +79,7 @@ ${hasNative ? 'package.cpath = package.cpath .. ";/Applications/OBS.app/Contents
 local hidden_name = ${JSON.stringify(hiddenName)}
 local frame_wrapper_name = ${JSON.stringify(frameWrapperName)}
 local rules = {[hidden_name] = 1, [frame_wrapper_name] = 1, ["Slot: Background"] = 2, ["Slot: Media"] = 3}
-local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0, weak=0, weak_released=0, scheduled=0, enter_gfx=0}
+local counts = {compiled=0, rendered=0, skipped=0, connected=0, disconnected=0, released=0, lists=0, weak=0, weak_released=0, scheduled=0, enter_gfx=0, base_reads=0}
 local uniforms = {}
 local current_scene = nil
 local frontend_allowed = true
@@ -120,8 +120,8 @@ local obs = {
     obs_filter_get_parent=function(context) return context.parent end,
     obs_filter_get_target=function(context) return context.parent end,
     obs_source_get_name=function(source) return source.name end,
-    obs_source_get_base_width=function() return 1920 end,
-    obs_source_get_base_height=function() return 1080 end,
+    obs_source_get_base_width=function() counts.base_reads=counts.base_reads+1; return 1920 end,
+    obs_source_get_base_height=function() counts.base_reads=counts.base_reads+1; return 1080 end,
     obs_source_get_width=function(source) return source.output and source.output.total_w or source.width or 1920 end,
     obs_source_get_height=function(source) return source.output and source.output.total_h or source.height or 1080 end,
     obs_source_release=function() end,
@@ -255,6 +255,23 @@ current_scene=root
 refresh_active_scene_name()
 local expected=372/1202
 local scale_data=filter_def.create({profile_id="fixture"}, {parent=scaled_frame})
+local reads=counts.base_reads
+assert(filter_def.get_width(scale_data)==0 and filter_def.get_height(scale_data)==0)
+assert(counts.base_reads==reads, "dimension callbacks must not call OBS to initialize layout")
+filter_def.video_tick(scale_data, 0.016)
+assert(filter_def.get_width(scale_data)>0 and filter_def.get_height(scale_data)>0, "video tick initializes dimensions")
+assert(counts.base_reads>reads, "layout initialization must still query the source outside dimension callbacks")
+reads=counts.base_reads
+filter_def.get_width(scale_data)
+filter_def.get_height(scale_data)
+assert(counts.base_reads==reads, "dimension callbacks must use cached layout")
+local pending_data=filter_def.create({profile_id="fixture"}, {parent=nil})
+filter_def.video_tick(pending_data, 0.016)
+assert(filter_def.get_width(pending_data)==0 and filter_def.get_height(pending_data)==0, "missing source must remain uninitialized")
+pending_data.context.parent=scaled_frame
+filter_def.video_tick(pending_data, 0.016)
+assert(filter_def.get_width(pending_data)>0 and filter_def.get_height(pending_data)>0, "layout initializes when the source becomes available")
+filter_def.destroy(pending_data)
 profile=profiles_by_id.fixture
 profile.autoScale=0
 assert(update_render_layout(scale_data))

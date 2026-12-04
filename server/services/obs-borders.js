@@ -3151,17 +3151,11 @@ end
 
 filter_def.get_width = function(data)
     if data == nil then return 0 end
-    if (data.total_w or 0) <= 0 then
-        pcall(update_render_layout, data)
-    end
     return data.total_w or 0
 end
 
 filter_def.get_height = function(data)
     if data == nil then return 0 end
-    if (data.total_h or 0) <= 0 then
-        pcall(update_render_layout, data)
-    end
     return data.total_h or 0
 end
 
