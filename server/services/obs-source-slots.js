@@ -101,6 +101,10 @@ function normalizeSourceSlot(raw) {
     const selectedSource = rawSelected === ''
         ? ''
         : (unique.some(source => source.sourceName === rawSelected) ? rawSelected : unique[0].sourceName);
+    const rawLastSelected = String(raw.lastSelectedSource || '').trim();
+    const lastSelectedSource = selectedSource !== ''
+        ? selectedSource
+        : (rawLastSelected && unique.some(source => source.sourceName === rawLastSelected) ? rawLastSelected : '');
     const sceneName = String(raw.sceneName || '').trim().slice(0, 120);
     const standbySource = String(raw.standbySource || '').trim().slice(0, 120);
     if (standbySource === slotScene) throw new Error('A slot cannot use itself as its standby source');
@@ -121,6 +125,7 @@ function normalizeSourceSlot(raw) {
         width: Math.max(8, Math.round(Number(raw.width) || 1920)),
         height: Math.max(8, Math.round(Number(raw.height) || 1080)),
         selectedSource,
+        lastSelectedSource,
         emptyMode: raw.emptyMode === 'standby' ? 'standby' : 'hidden',
         standbySource,
         standbyFit: FIT_MODES.includes(raw.standbyFit) ? raw.standbyFit : 'fit',

@@ -1142,6 +1142,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             if (clean !== '' && !slot.sources.some(source => source.sourceName === clean)) {
                 throw new Error('Source is not configured for this slot');
             }
+            if (clean !== '') slot.lastSelectedSource = clean;
+            else if (slot.selectedSource) slot.lastSelectedSource = slot.selectedSource;
             slot.selectedSource = clean;
             slot.emptyMode = 'hidden';
             persist();
@@ -1168,6 +1170,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 if (clean !== '' && !slot.sources.some(source => source.sourceName === clean)) {
                     throw new Error(`Source "${clean}" is not configured for slot "${slot.name}"`);
                 }
+                if (clean !== '') slot.lastSelectedSource = clean;
+                else if (slot.selectedSource) slot.lastSelectedSource = slot.selectedSource;
                 slot.selectedSource = clean;
                 slot.emptyMode = clean === '' && emptyMode === 'standby' ? 'standby' : 'hidden';
                 if (typeof audioMuted === 'boolean') slot.audioMuted = audioMuted;

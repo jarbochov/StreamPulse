@@ -987,15 +987,25 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 id: url.searchParams.get('id'),
                 sourceName: url.searchParams.get('sourceName') ?? url.searchParams.get('source') ?? '',
                 emptyMode: url.searchParams.get('emptyMode') || 'hidden',
+                toggle: url.searchParams.get('toggle') === '1' || url.searchParams.get('toggle') === 'true',
                 skipConflict: url.searchParams.get('skipConflict') === '1',
                 skipAudio: url.searchParams.get('skipAudio') === '1'
             };
             const slot = slots.find(candidate => candidate.id === body.id);
             if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
-            const result = await selectSlotSource(slot, body.sourceName, {
+            let targetSourceName = body.sourceName === '' ? '' : String(body.sourceName || '').trim();
+            const requestedEmptyMode = body.emptyMode === 'standby' ? 'standby' : 'hidden';
+            const shouldToggle = body.toggle === true || body.toggle === '1' || body.toggle === 'true';
+            if (shouldToggle && targetSourceName === '' && slot.selectedSource === '' && (slot.emptyMode || 'hidden') === requestedEmptyMode) {
+                const prev = slot.lastSelectedSource && slot.sources.some(s => s.sourceName === slot.lastSelectedSource)
+                    ? slot.lastSelectedSource
+                    : (slot.sources[0]?.sourceName || '');
+                targetSourceName = prev;
+            }
+            const result = await selectSlotSource(slot, targetSourceName, {
                 skipConflict: Boolean(body.skipConflict),
                 skipAudio: Boolean(body.skipAudio),
-                emptyMode: body.emptyMode
+                emptyMode: requestedEmptyMode
             });
             sendJson(res, { ok: true, ...result });
             return true;

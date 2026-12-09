@@ -3329,3 +3329,77 @@ test('Active layout per scene persists across reloads and is exposed on /api/obs
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('POST/GET /api/obs-layout/source-slots/select toggle=1 toggles standby/hidden and restores lastSelectedSource', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-slot-toggle-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const items = [
+        { sceneItemId: 1, sourceName: 'Cam A', sceneItemEnabled: false, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } },
+        { sceneItemId: 2, sourceName: 'Cam B', sceneItemEnabled: true, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+    ];
+    svc.saveSourceSlot({
+        id: 'slot-cam', name: 'Main Cam', slotScene: 'Slot: Main Cam',
+        width: 1920, height: 1080, selectedSource: 'Cam B',
+        sources: [{ sourceName: 'Cam A', fit: 'fill' }, { sourceName: 'Cam B', fit: 'fill' }]
+    }, 'slot-cam');
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: 'Main' }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneItemList') return { sceneItems: items.map(i => ({ ...i })) };
+            if (type === 'SetSceneItemEnabled') {
+                const it = items.find(i => i.sceneItemId === params.sceneItemId);
+                if (it) it.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            if (type === 'SetSceneItemTransform') return {};
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // First toggle standby press: enters standby, remembers Cam B
+        const r1 = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'standby', toggle: true })
+        }).then(r => r.json());
+        assert.equal(r1.ok, true);
+        assert.equal(r1.sourceSlot.selectedSource, '');
+        assert.equal(r1.sourceSlot.emptyMode, 'standby');
+        assert.equal(r1.sourceSlot.lastSelectedSource, 'Cam B');
+
+        // Second toggle standby press: restores Cam B
+        const r2 = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=&emptyMode=standby&toggle=1`).then(r => r.json());
+        assert.equal(r2.ok, true);
+        assert.equal(r2.sourceSlot.selectedSource, 'Cam B');
+
+        // Enter hidden via toggle, then press toggle standby -> switches to standby, then press toggle standby again -> restores Cam B
+        const r3 = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'hidden', toggle: true })
+        }).then(r => r.json());
+        assert.equal(r3.sourceSlot.selectedSource, '');
+        assert.equal(r3.sourceSlot.emptyMode, 'hidden');
+
+        const r4 = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'standby', toggle: true })
+        }).then(r => r.json());
+        assert.equal(r4.sourceSlot.selectedSource, '');
+        assert.equal(r4.sourceSlot.emptyMode, 'standby');
+
+        const r5 = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'standby', toggle: true })
+        }).then(r => r.json());
+        assert.equal(r5.sourceSlot.selectedSource, 'Cam B');
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
