@@ -3398,6 +3398,22 @@ test('POST/GET /api/obs-layout/source-slots/select toggle=1 toggles standby/hidd
             body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'standby', toggle: true })
         }).then(r => r.json());
         assert.equal(r5.sourceSlot.selectedSource, 'Cam B');
+
+        // Auto-crop by slotId rejects missing slot (404) and empty/hidden slot (400)
+        const missingAuto = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotId: 'slot-nope' })
+        });
+        assert.equal(missingAuto.status, 404);
+        await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cam', sourceName: '', emptyMode: 'hidden' })
+        });
+        const emptyAuto = await fetch(`${base}/api/obs-layout/auto-crop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slotId: 'slot-cam' })
+        });
+        assert.equal(emptyAuto.status, 400);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

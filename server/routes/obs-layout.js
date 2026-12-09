@@ -946,8 +946,16 @@ module.exports = function createObsLayoutRoutes({
                     return true;
                 }
                 const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
-                const sourceName = String(url.searchParams.get('source') ?? body.sourceName ?? body.source ?? '').trim();
-                if (!sourceName) throw new Error('Missing sourceName');
+                const layoutState = obsLayoutService.getState();
+                const reqSlotId = String(url.searchParams.get('slotId') ?? body.slotId ?? '').trim();
+                let sourceName = String(url.searchParams.get('source') ?? body.sourceName ?? body.source ?? '').trim();
+                if (!sourceName && reqSlotId) {
+                    const targetSlot = (layoutState.sourceSlots || []).find(s => s.id === reqSlotId);
+                    if (!targetSlot) throw Object.assign(new Error(`Source slot "${reqSlotId}" not found`), { statusCode: 404 });
+                    if (!targetSlot.selectedSource) throw Object.assign(new Error(`Source slot "${targetSlot.name}" has no active input to auto-crop`), { statusCode: 400 });
+                    sourceName = targetSlot.slotScene;
+                }
+                if (!sourceName) throw new Error('Missing sourceName or slotId');
                 const sceneName = String(url.searchParams.get('scene') ?? body.sceneName ?? '').trim();
                 const rawSceneItemId = body.sceneItemId ?? url.searchParams.get('sceneItemId');
                 const sceneItemId = rawSceneItemId !== undefined && rawSceneItemId !== null && rawSceneItemId !== '' && Number.isInteger(Number(rawSceneItemId))
@@ -962,7 +970,6 @@ module.exports = function createObsLayoutRoutes({
                 const savePresetName = String(url.searchParams.get('savePreset') ?? body.savePreset ?? '').trim();
 
                 // Detect if sourceName is a Slot: scene or a reusable Frame: wrapper scene wrapping a Slot: scene
-                const layoutState = obsLayoutService.getState();
                 const allSlots = layoutState.sourceSlots || [];
                 const slotSceneNames = new Set(allSlots.map(s => s.slotScene));
                 let effectiveSourceName = sourceName;

@@ -836,6 +836,7 @@ export function createSourceSlotsManager(hooks) {
                             </div>
                         </details>
                         <div class="ol-toolbar-group ol-mgr-quiet-actions">
+                            <button type="button" class="btn btn-secondary btn-sm" data-mgr-autocrop-btn="${esc(slot.id)}"${busy || !catalog.connected || !slot.selectedSource ? ' disabled' : ''} title="${slot.selectedSource ? `Auto-detect and trim black bars on ${esc(slot.name)}` : 'Select an input before auto-cropping'}">Auto-Crop</button>
                             ${!isDrift ? `<button type="button" class="btn btn-secondary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''} title="Re-sync slot scene inputs in OBS">${isInSync ? 'Re-sync' : 'Sync OBS'}</button>` : ''}
                             <button type="button" class="btn btn-secondary btn-sm" data-mgr-delete-btn="${esc(slot.id)}"${busy ? ' disabled' : ''}>Remove</button>
                         </div>
@@ -1581,6 +1582,28 @@ export function createSourceSlotsManager(hooks) {
                 hooks.notice(`Switched "${res.sourceSlot.name}" to ${res.sourceSlot.selectedSource || (res.sourceSlot.emptyMode === 'standby' ? 'Standby' : 'Hidden')}${swapped}${audioNote}.`);
             } catch (err) {
                 hooks.notice(`Source Slot: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
+        const autoCropBtn = e.target.closest('[data-mgr-autocrop-btn]');
+        if (autoCropBtn && !busy) {
+            const slotId = autoCropBtn.dataset.mgrAutocropBtn;
+            const slot = slots().find(s => s.id === slotId);
+            if (!slot || !slot.selectedSource) return;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/auto-crop', {
+                    method: 'POST',
+                    body: JSON.stringify({ slotId })
+                });
+                if (res?.state) hooks.setState(res.state);
+                hooks.notice(res?.detectedBars === false
+                    ? `No black bars detected on "${slot.name}".`
+                    : `Auto-cropped "${slot.name}" (L${res.cropLeft || 0} R${res.cropRight || 0} T${res.cropTop || 0} B${res.cropBottom || 0}).`);
+            } catch (err) {
+                hooks.notice(`Auto-Crop: ${err.message}`);
             } finally {
                 busy = false; render();
             }

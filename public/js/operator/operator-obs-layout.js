@@ -350,7 +350,10 @@ registerCardType({
                                 <strong class="op-obs-slot-name" title="${esc(slot.slotScene)}${pool ? ` · Pool: ${pool.name} (${modeLabel})` : ` · Rule: ${modeLabel}`}">${esc(slot.name)}</strong>
                                 ${pool ? `<span class="op-obs-slot-pool-tag" title="Shared pool: ${esc(pool.name)} (${esc(modeLabel)})">${esc(pool.name)}</span>` : ''}
                             </div>
-                            <span class="op-pill ${livePillCls}" title="Currently active in ${esc(slot.name)}">${esc(liveLabel)}</span>
+                            <div class="op-obs-slot-head-actions" style="display:inline-flex;align-items:center;gap:6px;">
+                                <button type="button" class="op-btn sm" data-op-slot-autocrop="${esc(slot.id)}" ${readOnly || busy || !selected ? 'disabled' : ''} title="${selected ? `Auto-detect and trim black bars on ${esc(slot.name)}` : 'Select an input before auto-cropping'}">Auto-Crop</button>
+                                <span class="op-pill ${livePillCls}" title="Currently active in ${esc(slot.name)}">${esc(liveLabel)}</span>
+                            </div>
                         </div>
                         <div class="op-obs-tile-grid${thumbsEnabled ? ' has-thumbs' : ''}" role="group" aria-label="Sources for ${esc(slot.name)}">
                             ${(slot.sources || []).map(src => {
@@ -423,6 +426,27 @@ registerCardType({
             }
 
             if (isEditLocked() || busy) return;
+
+            const autoCropBtn = e.target.closest('[data-op-slot-autocrop]');
+            if (autoCropBtn) {
+                const slotId = autoCropBtn.dataset.opSlotAutocrop;
+                const slotObj = slots.find(s => s.id === slotId);
+                if (!slotObj || !slotObj.selectedSource) return;
+                busy = true;
+                render();
+                try {
+                    const res = await api('/api/obs-layout/auto-crop', 'POST', { slotId });
+                    toast(res?.detectedBars === false
+                        ? `No black bars detected on "${slotObj.name}".`
+                        : `Auto-cropped "${slotObj.name}" (L${res?.cropLeft || 0} R${res?.cropRight || 0} T${res?.cropTop || 0} B${res?.cropBottom || 0}).`, 'success');
+                } catch (err) {
+                    toast(err.message || 'Auto-crop failed.', 'error');
+                } finally {
+                    busy = false;
+                    if (!disposed) render();
+                }
+                return;
+            }
 
             const presetBtn = e.target.closest('[data-op-slot-preset]');
             if (presetBtn) {

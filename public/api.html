@@ -1836,7 +1836,8 @@
                     desc: 'Auto-detect and trim asymmetric black bars from a live OBS source frame',
                     companion: true,
                     params: [
-                        { name:'source', desc:'OBS source name (alias: sourceName)', values:'string', default:'required' },
+                        { name:'source', desc:'OBS source name (alias: sourceName; optional if slotId is given)', values:'string', default:'required*' },
+                        { name:'slotId', desc:'Global Source Slot ID to auto-crop (resolves its Slot: scene automatically)', values:'string', default:'optional' },
                         { name:'resetFirst', desc:'Clear existing GPU crop/ratio/zoom before scanning (use when switching to a wider console)', values:'0 | 1', default:'0' },
                         { name:'threshold', desc:'Dark-pixel luma threshold (ignores analog noise)', values:'1–120', default:'16' },
                         { name:'margin', desc:'Extra inward trim pixels per edge', values:'0–100', default:'0' },
@@ -1846,7 +1847,7 @@
                         { name:'savePreset', desc:'Immediately save detected crop as a named preset for this source', values:'string', default:'optional' }
                     ],
                     body: '{ "sourceName":"RetroTINK 4K", "resetFirst":false, "threshold":16, "savePreset":"Sega Saturn" }',
-                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding (unmapping TATE rotation/flip if active), and applies the exact asymmetric crop across placements while respecting Space Mode and Anchor Pin. Automatically handles Frame: wrapper scenes and Slot: scenes (scanning the unbordered upstream Slot: scene when GPU Aspect is active, or unwrapping to slot input framing when Aspect Lua is not loaded), skips StreamPulse Border outer padding/inner strokes/corner icons cleanly, and auto-attaches StreamPulse Aspect upstream of StreamPulse Border when streampulse-aspect.lua is loaded. Companion action: obs_layout_auto_crop.'
+                    details: 'Captures a live PNG frame from OBS, scans inward from all 4 edges using pure-Node image decoding (unmapping TATE rotation/flip if active), and applies the exact asymmetric crop across placements while respecting Space Mode and Anchor Pin. Automatically handles Frame: wrapper scenes and Slot: scenes (accepts sourceName or slotId, scanning the unbordered upstream Slot: scene when GPU Aspect is active, or unwrapping to slot input framing when Aspect Lua is not loaded), skips StreamPulse Border outer padding/inner strokes/corner icons cleanly, and auto-attaches StreamPulse Aspect upstream of StreamPulse Border when streampulse-aspect.lua is loaded. Companion actions: obs_layout_auto_crop, obs_layout_source_slot_auto_crop.'
                 },
                 {
                     method: 'PATCH / DELETE', path: '/api/obs-layout/source-states/:id',
