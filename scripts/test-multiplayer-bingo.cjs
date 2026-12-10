@@ -560,3 +560,60 @@ test('freeSpaceLabel supports up to 120 characters in both Multiplayer Bingo and
     assert.equal(dispBingo.freeSpaceLabel, longLabel);
     assert.equal(normalizeDisplayBingo({ freeSpaceLabel: overLimit }).freeSpaceLabel.length, 120);
 });
+
+test('5x5 pack with freeSpace and 24 prompts never generates ghost Square N cells and repairs legacy orders', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-mp-bingo-24-'));
+    try {
+        const prompts24 = Array.from({ length: 24 }, (_, i) => `Prompt ${i + 1}`);
+        // Seed disk with a legacy 25-element card order containing ghost index 24 at slot 5 (like Square 6)
+        const legacyOrder = [10, 12, 19, 0, 1, 24, 7, 20, 5, 23, 15, 13, 3, 11, 2, 22, 17, 14, 9, 4, 8, 21, 6, 18, 16];
+        fs.writeFileSync(path.join(dir, 'multiplayer-bingo.json'), JSON.stringify({
+            activePackId: 'vga-24',
+            packs: [{
+                id: 'vga-24',
+                name: 'VGA 24',
+                size: 5,
+                freeSpace: true,
+                freeSpaceLabel: 'FREE',
+                claimMode: 'independent',
+                headerText: 'BINGO',
+                prompts: prompts24
+            }],
+            session: {
+                cards: [{
+                    id: 'card-legacy',
+                    name: 'Legacy',
+                    color: '#ef4444',
+                    token: 'abc123',
+                    order: legacyOrder,
+                    stamped: []
+                }]
+            }
+        }));
+
+        const service = createMultiplayerBingo({ dataDir: dir });
+        const state = service.getState();
+        const repairedCard = state.session.cards[0];
+        assert.equal(repairedCard.order.length, 24);
+        assert.equal(repairedCard.order[5], 16, 'replaces ghost index 24 in-place with displaced prompt 16');
+        assert.equal(repairedCard.order[0], 10, 'preserves all other square positions');
+
+        const resolvedRepaired = resolvePlayerCard(state.activePack, repairedCard, {}, {}, {});
+        assert.equal(resolvedRepaired.cells.some(c => /^Square \d+$/.test(c.label)), false);
+
+        // New player and shuffleAll also stay strictly within 0..23
+        const added = service.addPlayer({ name: 'NewPlayer', color: '#3b82f6' });
+        assert.equal(added.card.order.length, 24);
+        assert.equal(Math.max(...added.card.order), 23);
+        const resolvedNew = resolvePlayerCard(state.activePack, added.card, {}, {}, {});
+        assert.equal(resolvedNew.cells.some(c => /^Square \d+$/.test(c.label)), false);
+
+        const shuffled = service.shuffleAll();
+        for (const c of shuffled.session.cards) {
+            assert.equal(c.order.length, 24);
+            assert.equal(Math.max(...c.order), 23);
+        }
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

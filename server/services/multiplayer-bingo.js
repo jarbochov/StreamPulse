@@ -12,6 +12,64 @@ const {
 
 const copy = value => JSON.parse(JSON.stringify(value));
 
+function requiredPromptCount(pack) {
+    const size = pack && Number.isInteger(pack.size) ? pack.size : 5;
+    const total = size * size;
+    return pack && pack.freeSpace !== false && size % 2 === 1 ? total - 1 : total;
+}
+
+function promptPoolLength(pack) {
+    const count = Array.isArray(pack?.prompts) ? pack.prompts.length : 0;
+    return Math.max(requiredPromptCount(pack), count);
+}
+
+function normalizeCardOrder(rawOrder, pack) {
+    const poolLen = promptPoolLength(pack);
+    const raw = Array.isArray(rawOrder) ? rawOrder.map(Number).filter(n => Number.isInteger(n) && n >= 0) : [];
+    if (!raw.length) return [];
+    const hasOutOfRange = raw.some(n => n >= poolLen);
+    if (!hasOutOfRange) return raw;
+    const needed = requiredPromptCount(pack);
+    const seen = new Set();
+    const head = raw.slice(0, needed);
+    const spares = [];
+    for (const n of head) {
+        if (n < poolLen && !seen.has(n)) seen.add(n);
+    }
+    for (const n of raw.slice(needed)) {
+        if (n < poolLen && !seen.has(n)) {
+            seen.add(n);
+            spares.push(n);
+        }
+    }
+    for (let i = 0; i < poolLen; i++) {
+        if (!seen.has(i)) {
+            seen.add(i);
+            spares.push(i);
+        }
+    }
+    const used = new Set();
+    const repaired = [];
+    for (const n of head) {
+        if (n < poolLen && !used.has(n)) {
+            used.add(n);
+            repaired.push(n);
+        } else if (spares.length) {
+            const replacement = spares.shift();
+            used.add(replacement);
+            repaired.push(replacement);
+        }
+    }
+    while (spares.length) {
+        const next = spares.shift();
+        if (!used.has(next)) {
+            used.add(next);
+            repaired.push(next);
+        }
+    }
+    return repaired;
+}
+
 function shuffledOrder(length) {
     const arr = Array.from({ length: Math.max(0, length) }, (_, i) => i);
     for (let i = arr.length - 1; i > 0; i--) {
@@ -83,6 +141,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
             uniquePacks.push({ ...p, id });
         }
         const activePackId = uniquePacks.some(p => p.id === raw.activePackId) ? raw.activePackId : uniquePacks[0].id;
+        const activePack = uniquePacks.find(p => p.id === activePackId) || uniquePacks[0];
         const rawSession = raw.session && typeof raw.session === 'object' ? raw.session : {};
         const cards = Array.isArray(rawSession.cards)
             ? rawSession.cards.slice(0, 24).map((c, idx) => ({
@@ -90,7 +149,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 name: String(c.name || `Player ${idx + 1}`).trim().slice(0, 40) || `Player ${idx + 1}`,
                 color: String(c.color || MP_BINGO_PLAYER_COLORS[idx % MP_BINGO_PLAYER_COLORS.length]),
                 token: String(c.token || generateToken()),
-                order: Array.isArray(c.order) ? c.order.map(Number).filter(Number.isInteger) : [],
+                order: normalizeCardOrder(c.order, activePack),
                 stamped: Array.isArray(c.stamped) ? c.stamped.map(Number).filter(Number.isInteger) : []
             }))
             : [];
@@ -261,7 +320,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 err.statusCode = 404;
                 throw err;
             }
-            const poolLen = Math.max(pack.size * pack.size, pack.prompts.length);
+            const poolLen = promptPoolLength(pack);
             const nextCards = state.session.cards.map(c => ({
                 ...c,
                 stamped: [],
@@ -295,7 +354,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
             }
             const pack = getActivePack();
             const idx = state.session.cards.length;
-            const poolLen = Math.max(pack.size * pack.size, pack.prompts.length);
+            const poolLen = promptPoolLength(pack);
             const card = {
                 id: `card-${crypto.randomBytes(4).toString('hex')}`,
                 name: String(name || `Player ${idx + 1}`).trim().slice(0, 40) || `Player ${idx + 1}`,
@@ -592,7 +651,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
         },
         shuffleAll() {
             const pack = getActivePack();
-            const poolLen = Math.max(pack.size * pack.size, pack.prompts.length);
+            const poolLen = promptPoolLength(pack);
             const nextCards = state.session.cards.map(c => ({
                 ...c,
                 stamped: [],
