@@ -70,7 +70,7 @@ function normalizeDisplayBingo(input = {}) {
     const rawItems = Array.isArray(input.items)
         ? input.items
         : (typeof input.items === 'string' ? input.items.split(/\r?\n/) : def.items);
-    const items = rawItems.map(s => String(s ?? '').trim().slice(0, 80)).filter(Boolean).slice(0, 60);
+    const items = rawItems.map(s => String(s ?? '').trim().slice(0, 120)).filter(Boolean).slice(0, 60);
     const rawLabelField = String(input.labelField || '$label').trim();
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
 
@@ -82,7 +82,7 @@ function normalizeDisplayBingo(input = {}) {
         imageField: cleanKey(input.imageField),
         size,
         freeSpace: input.freeSpace !== false,
-        freeSpaceLabel: cleanText(input.freeSpaceLabel ?? def.freeSpaceLabel, 24) || 'FREE',
+        freeSpaceLabel: cleanText(input.freeSpaceLabel ?? def.freeSpaceLabel, 120) || 'FREE',
         showHeader: input.showHeader !== false,
         headerText: cleanText(input.headerText ?? def.headerText, 32),
         showBingoBanner: input.showBingoBanner !== false,

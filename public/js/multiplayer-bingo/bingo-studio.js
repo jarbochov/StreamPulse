@@ -381,9 +381,9 @@ function renderLiveTab() {
                     ${pendingPlayers.map(p => `<span class="mpb-caller-chip is-pending" title="${esc(p.name)} — Pending confirmation"><span class="mpb-caller-chip-dot" style="background:${esc(p.color)};"></span><span class="mpb-caller-chip-name">${esc(p.name)}</span><span class="mpb-caller-chip-tag">Pending</span></span>`).join('')}
                 </span>`
                 : '';
-            return `<button type="button" class="mpb-caller-btn${isCalled ? ' is-called' : ''}${pendingPlayers.length ? ' has-pending' : ''}" data-call-prompt="${idx}">
+            return `<button type="button" class="mpb-caller-btn${isCalled ? ' is-called' : ''}${pendingPlayers.length ? ' has-pending' : ''}" data-call-prompt="${idx}" title="${esc(label)}">
                 <span class="mpb-caller-btn-top">
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(label)}">${esc(label)}</span>
+                    <span class="mpb-caller-label">${esc(label)}</span>
                     <span class="mpb-caller-badge">${isCalled ? 'Called' : `${onCards}p`}</span>
                 </span>
                 ${chipsHtml}
@@ -484,10 +484,12 @@ function renderLiveTab() {
             <div class="mpb-override-grid" style="grid-template-columns:repeat(${pack.size}, minmax(0, 1fr));">
                 ${cells.map(c => {
                     const isPending = Boolean(cardPendingCells && !c.stamped && !c.lockedByOther && cardPendingCells.has(c.index));
+                    const len = String(c.label || '').length;
+                    const fontSize = len > 70 ? '7.5px' : len > 42 ? '8.5px' : len > 24 ? '9.25px' : '10px';
                     return `
                     <button type="button" class="mpb-override-cell${c.stamped ? ' is-stamped' : ''}${isPending ? ' is-pending' : ''}${c.winning ? ' is-winning' : ''}${c.lockedByOther ? ' is-locked-other' : ''}"
-                        data-act="toggle-cell" data-card="${esc(card.id)}" data-cell="${c.index}" title="${esc(c.label)}${isPending ? ' (Pending confirmation)' : ''}">
-                        ${esc(c.label)}
+                        data-act="toggle-cell" data-card="${esc(card.id)}" data-cell="${c.index}" title="${esc(c.label)}${isPending ? ' (Pending confirmation)' : ''}" style="font-size:${fontSize};">
+                        <span class="mpb-override-label">${esc(c.label)}</span>
                     </button>`;
                 }).join('')}
             </div>` : ''}

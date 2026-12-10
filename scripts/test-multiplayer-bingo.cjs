@@ -545,3 +545,18 @@ test('multiplayer bingo UI renders LAN share URL, pending player calls, Host Cal
 
     assert.deepEqual(errors, []);
 });
+
+test('freeSpaceLabel supports up to 120 characters in both Multiplayer Bingo and Display Library Bingo', () => {
+    const { normalizePack } = require('../shared/multiplayer-bingo.cjs');
+    const { normalizeDisplayBingo } = require('../shared/display-bingo.cjs');
+    const longLabel = 'Flute guy pops off like an absolute legend during the orchestral medley';
+    const overLimit = `${longLabel} ${'X'.repeat(80)}`;
+
+    const mpPack = normalizePack({ freeSpaceLabel: longLabel });
+    assert.equal(mpPack.freeSpaceLabel, longLabel);
+    assert.equal(normalizePack({ freeSpaceLabel: overLimit }).freeSpaceLabel.length, 120);
+
+    const dispBingo = normalizeDisplayBingo({ freeSpaceLabel: longLabel });
+    assert.equal(dispBingo.freeSpaceLabel, longLabel);
+    assert.equal(normalizeDisplayBingo({ freeSpaceLabel: overLimit }).freeSpaceLabel.length, 120);
+});

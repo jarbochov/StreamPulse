@@ -126,7 +126,7 @@ function normalizePack(input = {}, fallbackId = 'pack') {
         name: String(src.name || 'Untitled Bingo Pack').trim().slice(0, 80) || 'Untitled Bingo Pack',
         size,
         freeSpace: src.freeSpace !== false,
-        freeSpaceLabel: String(src.freeSpaceLabel ?? 'FREE').trim().slice(0, 24) || 'FREE',
+        freeSpaceLabel: String(src.freeSpaceLabel ?? 'FREE').trim().slice(0, 120) || 'FREE',
         claimMode: MP_BINGO_CLAIM_MODES.includes(src.claimMode) ? src.claimMode : 'lockout',
         headerText: String(src.headerText ?? 'BINGO').trim().slice(0, 40),
         prompts: prompts.length ? prompts : [...DEFAULT_PROMPTS]

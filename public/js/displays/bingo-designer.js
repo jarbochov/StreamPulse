@@ -120,7 +120,7 @@ export function createBingoDesigner(designRoot, appearanceRoot, { getDraft, getS
                     </select>
                 </div>
                 <div class="control-field"><label for="bingo-header-text">Header text</label><input id="bingo-header-text" class="input" type="text" maxlength="32" value="${esc(cfg.headerText)}" placeholder="BINGO" data-bingo-field="headerText"></div>
-                <div class="control-field"><label for="bingo-free-label">Free space label</label><input id="bingo-free-label" class="input" type="text" maxlength="24" value="${esc(cfg.freeSpaceLabel)}" placeholder="FREE" data-bingo-field="freeSpaceLabel"></div>
+                <div class="control-field"><label for="bingo-free-label">Free space label</label><input id="bingo-free-label" class="input" type="text" maxlength="120" value="${esc(cfg.freeSpaceLabel)}" placeholder="FREE" data-bingo-field="freeSpaceLabel"></div>
                 <div class="control-field"><label for="bingo-win-text">Bingo banner text</label><input id="bingo-win-text" class="input" type="text" maxlength="32" value="${esc(cfg.bingoBannerText)}" placeholder="BINGO!" data-bingo-field="bingoBannerText"></div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="bingo-free" type="checkbox" data-bingo-check="freeSpace"${cfg.freeSpace ? ' checked' : ''}><label for="bingo-free">Center free space (3×3 / 5×5)</label></div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="bingo-show-head" type="checkbox" data-bingo-check="showHeader"${cfg.showHeader ? ' checked' : ''}><label for="bingo-show-head">Show header row</label></div>

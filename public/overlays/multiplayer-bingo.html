@@ -113,11 +113,13 @@ html, body {
 .mp-cell-label {
     position: relative;
     z-index: 1;
+    width: 100%;
+    max-height: 100%;
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    hyphens: auto;
+    line-height: 1.12;
 }
 .mp-cell.is-winning {
     box-shadow: inset 0 0 0 2px var(--mp-win, #22c55e), 0 0 12px color-mix(in srgb, var(--mp-win, #22c55e) 50%, transparent);
@@ -497,7 +499,10 @@ html.sp-fx-paused .mp-bingo-banner {
                 });
                 const lbl = document.createElement('span');
                 lbl.className = 'mp-cell-label';
-                lbl.textContent = (pack.prompts && pack.prompts[i]) || `Square ${i + 1}`;
+                const labelText = (pack.prompts && pack.prompts[i]) || `Square ${i + 1}`;
+                lbl.textContent = labelText;
+                lbl.dataset.baseFont = String(app.fontSize);
+                lbl.style.fontSize = `${initialScaledFont(app.fontSize, labelText)}px`;
                 cell.appendChild(lbl);
                 if (owner && app.showPlayerNames) {
                     const pill = document.createElement('span');
@@ -511,6 +516,7 @@ html.sp-fx-paused .mp-bingo-banner {
             }
             board.appendChild(grid);
             root.appendChild(board);
+            scheduleFitCellLabels();
             return;
         }
 
@@ -627,6 +633,8 @@ html.sp-fx-paused .mp-bingo-banner {
                     const lbl = document.createElement('span');
                     lbl.className = 'mp-cell-label';
                     lbl.textContent = c.label;
+                    lbl.dataset.baseFont = String(cellFont);
+                    lbl.style.fontSize = `${initialScaledFont(cellFont, c.label)}px`;
                     el.appendChild(lbl);
                 } else if (c.isFree && app.showFreeMarker) {
                     const freeDot = document.createElement('span');
@@ -659,6 +667,55 @@ html.sp-fx-paused .mp-bingo-banner {
             wrap.appendChild(shell);
         }
         root.appendChild(wrap);
+        scheduleFitCellLabels();
+    }
+
+    function initialScaledFont(basePx, text) {
+        const len = String(text || '').trim().length;
+        if (len <= 18) return basePx;
+        if (len <= 34) return Math.max(7, Math.round(basePx * 0.9 * 10) / 10);
+        if (len <= 56) return Math.max(7, Math.round(basePx * 0.78 * 10) / 10);
+        if (len <= 85) return Math.max(7, Math.round(basePx * 0.68 * 10) / 10);
+        return Math.max(7, Math.round(basePx * 0.6 * 10) / 10);
+    }
+
+    let fitRaf = 0;
+    function scheduleFitCellLabels() {
+        if (fitRaf) cancelAnimationFrame(fitRaf);
+        fitRaf = requestAnimationFrame(() => {
+            fitRaf = 0;
+            fitCellLabels(root);
+        });
+    }
+
+    function fitCellLabels(container) {
+        if (!container) return;
+        const labels = container.querySelectorAll('.mp-cell-label');
+        for (const lbl of labels) {
+            const cell = lbl.parentElement;
+            if (!cell || cell.clientHeight < 12 || cell.clientWidth < 12) continue;
+            const style = getComputedStyle(cell);
+            const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+            const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+            const pill = cell.querySelector('.mp-claim-pill');
+            const reservedH = pill ? pill.offsetHeight + 4 : 0;
+            const availH = Math.max(10, cell.clientHeight - padY - reservedH);
+            const availW = Math.max(10, cell.clientWidth - padX);
+            let px = parseFloat(lbl.style.fontSize) || parseFloat(lbl.dataset.baseFont) || 13;
+            const minPx = 6.5;
+            for (let step = 0; step < 5; step++) {
+                const overH = lbl.scrollHeight > availH + 1;
+                const overW = lbl.scrollWidth > availW + 1;
+                if (!overH && !overW) break;
+                const ratioH = overH ? availH / Math.max(1, lbl.scrollHeight) : 1;
+                const ratioW = overW ? availW / Math.max(1, lbl.scrollWidth) : 1;
+                const factor = Math.min(0.92, Math.max(0.55, Math.min(Math.sqrt(ratioH), ratioW)));
+                const next = Math.max(minPx, Math.floor(px * factor * 2) / 2);
+                if (next >= px) break;
+                px = next;
+                lbl.style.fontSize = `${px}px`;
+            }
+        }
     }
 
     async function load() {

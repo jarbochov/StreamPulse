@@ -148,10 +148,12 @@ html, body {
 .cell-label {
     position: relative;
     z-index: 1;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical;
+    width: 100%;
+    max-height: 100%;
+    overflow-wrap: break-word;
+    word-break: break-word;
+    hyphens: auto;
+    line-height: 1.14;
     overflow: hidden;
 }
 .claim-tag {
@@ -374,7 +376,52 @@ html, body {
         app.querySelectorAll('.cell[data-cell]').forEach(btn => {
             btn.addEventListener('click', () => toggleCell(Number(btn.dataset.cell)));
         });
+        scheduleFitCells();
     }
+
+    let fitRaf = 0;
+    function scheduleFitCells() {
+        if (fitRaf) cancelAnimationFrame(fitRaf);
+        fitRaf = requestAnimationFrame(() => {
+            fitRaf = 0;
+            const labels = app.querySelectorAll('.cell .cell-label');
+            for (const lbl of labels) {
+                const cell = lbl.parentElement;
+                if (!cell || cell.clientHeight < 12 || cell.clientWidth < 12) continue;
+                lbl.style.fontSize = '';
+                const len = (lbl.textContent || '').trim().length;
+                const cs = getComputedStyle(cell);
+                const basePx = parseFloat(cs.fontSize) || 13;
+                let px = basePx;
+                if (len > 85) px = Math.max(7.5, basePx * 0.65);
+                else if (len > 56) px = Math.max(8, basePx * 0.74);
+                else if (len > 34) px = Math.max(8.5, basePx * 0.84);
+                else if (len > 20) px = Math.max(9, basePx * 0.92);
+                if (px !== basePx) lbl.style.fontSize = `${Math.round(px * 2) / 2}px`;
+
+                const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+                const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+                const tag = cell.querySelector('.claim-tag, .pending-tag');
+                const reservedH = tag ? tag.offsetHeight + 5 : 0;
+                const availH = Math.max(10, cell.clientHeight - padY - reservedH);
+                const availW = Math.max(10, cell.clientWidth - padX);
+                const minPx = 7;
+                for (let step = 0; step < 5; step++) {
+                    const overH = lbl.scrollHeight > availH + 1;
+                    const overW = lbl.scrollWidth > availW + 1;
+                    if (!overH && !overW) break;
+                    const ratioH = overH ? availH / Math.max(1, lbl.scrollHeight) : 1;
+                    const ratioW = overW ? availW / Math.max(1, lbl.scrollWidth) : 1;
+                    const factor = Math.min(0.92, Math.max(0.55, Math.min(Math.sqrt(ratioH), ratioW)));
+                    const next = Math.max(minPx, Math.floor(px * factor * 2) / 2);
+                    if (next >= px) break;
+                    px = next;
+                    lbl.style.fontSize = `${px}px`;
+                }
+            }
+        });
+    }
+    window.addEventListener('resize', scheduleFitCells);
 
     async function load() {
         if (!token) {

@@ -5225,7 +5225,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const def = defaultDisplayBingo();
         const size = BINGO_SIZES.includes(Number(input.size)) ? Number(input.size) : def.size;
         const rawItems = Array.isArray(input.items) ? input.items : typeof input.items === "string" ? input.items.split(/\r?\n/) : def.items;
-        const items = rawItems.map((s) => String(s ?? "").trim().slice(0, 80)).filter(Boolean).slice(0, 60);
+        const items = rawItems.map((s) => String(s ?? "").trim().slice(0, 120)).filter(Boolean).slice(0, 60);
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
@@ -5236,7 +5236,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           imageField: cleanKey(input.imageField),
           size,
           freeSpace: input.freeSpace !== false,
-          freeSpaceLabel: cleanText(input.freeSpaceLabel ?? def.freeSpaceLabel, 24) || "FREE",
+          freeSpaceLabel: cleanText(input.freeSpaceLabel ?? def.freeSpaceLabel, 120) || "FREE",
           showHeader: input.showHeader !== false,
           headerText: cleanText(input.headerText ?? def.headerText, 32),
           showBingoBanner: input.showBingoBanner !== false,
@@ -7161,14 +7161,20 @@ html.sp-fx-paused .sp-bingo-banner {
         cellEl.appendChild(img);
       }
       const label = document.createElement("span");
+      label.className = "sp-bingo-cell-label";
       label.textContent = cell.label;
+      const len = String(cell.label || "").trim().length;
+      const initFont = len > 85 ? Math.max(7, cfg.fontSize * 0.6) : len > 56 ? Math.max(7, cfg.fontSize * 0.7) : len > 34 ? Math.max(7.5, cfg.fontSize * 0.8) : len > 18 ? Math.max(8, cfg.fontSize * 0.9) : cfg.fontSize;
       Object.assign(label.style, {
         position: "relative",
         zIndex: "1",
-        overflowWrap: "anywhere",
-        display: "-webkit-box",
-        webkitLineClamp: "3",
-        webkitBoxOrient: "vertical",
+        width: "100%",
+        maxHeight: "100%",
+        fontSize: `${Math.round(initFont * 2) / 2}px`,
+        lineHeight: "1.14",
+        overflowWrap: "break-word",
+        wordBreak: "break-word",
+        hyphens: "auto",
         overflow: "hidden"
       });
       cellEl.appendChild(label);
@@ -7207,6 +7213,36 @@ html.sp-fx-paused .sp-bingo-banner {
     host._bingoPrevStamped = nextStamped;
     root2.appendChild(boardEl);
     host.appendChild(root2);
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        const labels = grid.querySelectorAll(".sp-bingo-cell-label");
+        for (const lbl of labels) {
+          const cellEl = lbl.parentElement;
+          if (!cellEl || cellEl.clientHeight < 12 || cellEl.clientWidth < 12) continue;
+          const cs = getComputedStyle(cellEl);
+          const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+          const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+          const img = cellEl.querySelector("img");
+          const reservedH = img ? img.offsetHeight + 4 : 0;
+          const availH = Math.max(10, cellEl.clientHeight - padY - reservedH);
+          const availW = Math.max(10, cellEl.clientWidth - padX);
+          let px = parseFloat(lbl.style.fontSize) || cfg.fontSize;
+          const minPx = 6.5;
+          for (let step = 0; step < 5; step++) {
+            const overH = lbl.scrollHeight > availH + 1;
+            const overW = lbl.scrollWidth > availW + 1;
+            if (!overH && !overW) break;
+            const ratioH = overH ? availH / Math.max(1, lbl.scrollHeight) : 1;
+            const ratioW = overW ? availW / Math.max(1, lbl.scrollWidth) : 1;
+            const factor = Math.min(0.92, Math.max(0.55, Math.min(Math.sqrt(ratioH), ratioW)));
+            const next = Math.max(minPx, Math.floor(px * factor * 2) / 2);
+            if (next >= px) break;
+            px = next;
+            lbl.style.fontSize = `${px}px`;
+          }
+        }
+      });
+    }
     return true;
   }
   var import_display_bingo, SVG_NS4;
