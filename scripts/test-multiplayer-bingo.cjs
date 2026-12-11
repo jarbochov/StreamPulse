@@ -524,7 +524,10 @@ test('multiplayer bingo UI renders LAN share URL, pending player calls, Host Cal
         const pendingItems = document.querySelectorAll('.mpb-pending-item').length;
         const stampedChips = document.querySelectorAll('.mpb-caller-chip.is-stamped').length;
         const pendingChips = document.querySelectorAll('.mpb-caller-chip.is-pending').length;
-        return { shareUrl, pendingBadge, lanOptions, pendingItems, stampedChips, pendingChips };
+        document.querySelector('.tab-btn[data-tab="history"]').click();
+        const historyVisible = !document.getElementById('pane-history').hidden;
+        document.querySelector('.tab-btn[data-tab="live"]').click();
+        return { shareUrl, pendingBadge, lanOptions, pendingItems, stampedChips, pendingChips, historyVisible };
     });
     assert.ok(studioCheck.shareUrl.startsWith(`http://192.168.50.10:${port}/bingo-play.html?t=`), `expected LAN share URL, got ${studioCheck.shareUrl}`);
     assert.equal(studioCheck.pendingBadge, '1');
@@ -532,6 +535,7 @@ test('multiplayer bingo UI renders LAN share URL, pending player calls, Host Cal
     assert.equal(studioCheck.pendingItems, 1);
     assert.equal(studioCheck.stampedChips, 3);
     assert.equal(studioCheck.pendingChips, 1);
+    assert.equal(studioCheck.historyVisible, true);
 
     // 3. Confirm the 4th corner -> overlay shows BINGO banner via Four Corners
     service.confirmPendingCalls({ all: true });

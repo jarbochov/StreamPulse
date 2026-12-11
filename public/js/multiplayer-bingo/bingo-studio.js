@@ -107,7 +107,7 @@ function showNotice(msg) {
 }
 
 function switchTab(tabName) {
-    const valid = ['live', 'packs', 'overlay'].includes(tabName) ? tabName : 'live';
+    const valid = ['live', 'packs', 'overlay', 'history'].includes(tabName) ? tabName : 'live';
     try { localStorage.setItem(TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
     document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
         const active = btn.dataset.tab === valid;
@@ -117,6 +117,9 @@ function switchTab(tabName) {
     document.querySelectorAll('section[data-pane]').forEach(sec => {
         sec.hidden = sec.dataset.pane !== valid;
     });
+    if (valid === 'history') {
+        renderHistoryTab();
+    }
     if (valid === 'overlay') {
         layoutPreviewStage();
         syncPreview();
