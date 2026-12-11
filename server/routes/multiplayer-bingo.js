@@ -1,5 +1,18 @@
 const os = require('os');
 const { readRequestBody, sendJson, sendError } = require('./helpers');
+const { generatePdf } = require('../services/pdf');
+const { buildBingoResultsPdfHtml } = require('../services/multiplayer-bingo-pdf');
+
+function safePdfFilename(title, dateIso) {
+    const slug = String(title || 'bingo-results')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48) || 'bingo-results';
+    const d = dateIso ? new Date(dateIso) : new Date();
+    const stamp = Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+    return `${slug}-${stamp}.pdf`;
+}
 
 function lanIpPriority(ip) {
     if (/^192\.168\./.test(ip)) return 0;
@@ -101,6 +114,62 @@ module.exports = function createMultiplayerBingoRoutes(service, { isMultiplayerB
             // GET /api/multiplayer-bingo/status -> Companion-friendly summary
             if (sub === '/status' && req.method === 'GET') {
                 sendJson(res, { ...service.getPublicStatus(), enabled: isMultiplayerBingoEnabled() });
+                return true;
+            }
+            // GET /api/multiplayer-bingo/export/pdf -> Export live game results & all player cards as PDF
+            if (sub === '/export/pdf' && req.method === 'GET') {
+                const title = url.searchParams.get('title') || '';
+                const snapshot = service.buildCurrentSnapshot({ title });
+                const html = buildBingoResultsPdfHtml(snapshot);
+                const pdfBuffer = await generatePdf(html);
+                const filename = safePdfFilename(snapshot.title, snapshot.finalizedAt || snapshot.exportedAt);
+                res.writeHead(200, {
+                    'Content-Type': 'application/pdf',
+                    'Content-Disposition': `attachment; filename="${filename}"`,
+                    'Content-Length': pdfBuffer.length
+                });
+                res.end(pdfBuffer);
+                return true;
+            }
+            // Results History archive & PDF export
+            if (sub === '/history' && req.method === 'GET') {
+                sendJson(res, { ok: true, history: service.getState().history || [] });
+                return true;
+            }
+            const historyPdfMatch = sub.match(/^\/history\/([a-z0-9_-]{1,60})\/pdf$/i);
+            if (historyPdfMatch && req.method === 'GET') {
+                const entry = service.getHistoryEntry(historyPdfMatch[1]);
+                if (!entry) {
+                    sendError(res, 'Archived game not found', 404);
+                    return true;
+                }
+                const html = buildBingoResultsPdfHtml(entry);
+                const pdfBuffer = await generatePdf(html);
+                const filename = safePdfFilename(entry.title, entry.finalizedAt);
+                res.writeHead(200, {
+                    'Content-Type': 'application/pdf',
+                    'Content-Disposition': `attachment; filename="${filename}"`,
+                    'Content-Length': pdfBuffer.length
+                });
+                res.end(pdfBuffer);
+                return true;
+            }
+            const historyIdMatch = sub.match(/^\/history\/([a-z0-9_-]{1,60})$/i);
+            if (historyIdMatch) {
+                if (req.method === 'GET') {
+                    const entry = service.getHistoryEntry(historyIdMatch[1]);
+                    if (!entry) {
+                        sendError(res, 'Archived game not found', 404);
+                        return true;
+                    }
+                    sendJson(res, { ok: true, entry });
+                    return true;
+                }
+                if (req.method === 'DELETE') {
+                    sendJson(res, { ok: true, state: service.deleteHistoryEntry(historyIdMatch[1]) });
+                    return true;
+                }
+                sendError(res, 'Method not allowed', 405);
                 return true;
             }
 
@@ -237,6 +306,11 @@ module.exports = function createMultiplayerBingoRoutes(service, { isMultiplayerB
                 }
                 if (sub === '/reset') {
                     sendJson(res, { ok: true, state: service.resetBoard() });
+                    return true;
+                }
+                if (sub === '/finalize') {
+                    const title = url.searchParams.get('title') ?? body.title ?? '';
+                    sendJson(res, { ok: true, ...service.finalizeGame({ title }) });
                     return true;
                 }
                 if (sub === '/call') {

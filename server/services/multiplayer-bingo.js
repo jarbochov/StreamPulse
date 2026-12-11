@@ -7,6 +7,7 @@ const {
     normalizePack,
     defaultAppearance,
     normalizeAppearance,
+    resolvePlayerCard,
     resolveStandings
 } = require('../../shared/multiplayer-bingo.cjs');
 
@@ -94,11 +95,13 @@ function defaultState() {
             fourCorners: false,
             confirmCalls: false,
             focusedCardId: '',
+            finalizedAt: '',
             cards: [],
             claims: {},
             calledPrompts: [],
             pendingCalls: []
         },
+        history: [],
         appearance: defaultAppearance()
     };
 }
@@ -176,6 +179,19 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 });
             }
         }
+        const history = Array.isArray(raw.history)
+            ? raw.history.slice(0, 50).filter(h => h && typeof h === 'object' && h.id).map(h => ({
+                id: String(h.id),
+                title: String(h.title || h.pack?.name || 'Bingo Game').trim().slice(0, 120) || 'Bingo Game',
+                finalizedAt: String(h.finalizedAt || ''),
+                fourCorners: Boolean(h.fourCorners),
+                confirmCalls: Boolean(h.confirmCalls),
+                calledPrompts: Array.isArray(h.calledPrompts) ? [...new Set(h.calledPrompts.map(Number).filter(Number.isInteger))] : [],
+                pack: normalizePack(h.pack || {}, 'archived-pack'),
+                standings: Array.isArray(h.standings) ? copy(h.standings) : [],
+                cards: Array.isArray(h.cards) ? copy(h.cards) : []
+            }))
+            : [];
         return {
             activePackId,
             packs: uniquePacks,
@@ -185,11 +201,13 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 fourCorners: Boolean(rawSession.fourCorners),
                 confirmCalls: Boolean(rawSession.confirmCalls),
                 focusedCardId,
+                finalizedAt: String(rawSession.finalizedAt || ''),
                 cards,
                 claims: rawSession.claims && typeof rawSession.claims === 'object' ? { ...rawSession.claims } : {},
                 calledPrompts: Array.isArray(rawSession.calledPrompts) ? [...new Set(rawSession.calledPrompts.map(Number).filter(Number.isInteger))] : [],
                 pendingCalls
             },
+            history,
             appearance: normalizeAppearance(raw.appearance)
         };
     }
@@ -222,11 +240,13 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 fourCorners: state.session.fourCorners,
                 confirmCalls: state.session.confirmCalls,
                 focusedCardId: state.session.focusedCardId,
+                finalizedAt: state.session.finalizedAt || '',
                 cards: state.session.cards.map(sanitizeCard),
                 claims: copy(state.session.claims),
                 calledPrompts: [...(state.session.calledPrompts || [])],
                 pendingCalls: copy(state.session.pendingCalls || [])
             },
+            historyCount: state.history.length,
             appearance: copy(state.appearance),
             revision
         };
@@ -265,6 +285,8 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 locked: state.session.locked,
                 fourCorners: state.session.fourCorners,
                 confirmCalls: state.session.confirmCalls,
+                finalizedAt: state.session.finalizedAt || '',
+                historyCount: state.history.length,
                 pendingCount: (state.session.pendingCalls || []).length,
                 focusedPlayer: focused ? focused.name : '',
                 leader: leader ? leader.name : '',
@@ -331,6 +353,8 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 activePackId: pack.id,
                 session: {
                     ...state.session,
+                    locked: false,
+                    finalizedAt: '',
                     claims: {},
                     calledPrompts: [],
                     pendingCalls: [],
@@ -410,7 +434,10 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
         setFlags(patch = {}) {
             const nextSession = { ...state.session };
             if (patch.hidden !== undefined) nextSession.hidden = Boolean(patch.hidden);
-            if (patch.locked !== undefined) nextSession.locked = Boolean(patch.locked);
+            if (patch.locked !== undefined) {
+                nextSession.locked = Boolean(patch.locked);
+                if (!nextSession.locked) nextSession.finalizedAt = '';
+            }
             if (patch.fourCorners !== undefined) nextSession.fourCorners = Boolean(patch.fourCorners);
             if (patch.confirmCalls !== undefined) nextSession.confirmCalls = Boolean(patch.confirmCalls);
             if (patch.focusedCardId !== undefined) {
@@ -661,6 +688,8 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 ...state,
                 session: {
                     ...state.session,
+                    locked: false,
+                    finalizedAt: '',
                     claims: {},
                     calledPrompts: [],
                     pendingCalls: [],
@@ -675,11 +704,67 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 ...state,
                 session: {
                     ...state.session,
+                    locked: false,
+                    finalizedAt: '',
                     claims: {},
                     calledPrompts: [],
                     pendingCalls: [],
                     cards: nextCards
                 }
+            });
+            return this.getState();
+        },
+        buildCurrentSnapshot({ title = '', finalizedAt = '' } = {}) {
+            const pack = getActivePack();
+            const fourCorners = Boolean(state.session.fourCorners);
+            const cardsById = Object.fromEntries(state.session.cards.map(c => [c.id, sanitizeCard(c)]));
+            const resolvedCards = state.session.cards.map(c => resolvePlayerCard(pack, sanitizeCard(c), state.session.claims, cardsById, { fourCorners }));
+            const standings = resolveStandings(pack, state.session.cards, state.session.claims, { fourCorners });
+            const cleanTitle = String(title || pack.name || 'Bingo Game').trim().slice(0, 120) || 'Bingo Game';
+            return {
+                id: `hist-${crypto.randomBytes(4).toString('hex')}`,
+                title: cleanTitle,
+                finalizedAt: finalizedAt || state.session.finalizedAt || '',
+                exportedAt: new Date().toISOString(),
+                fourCorners,
+                confirmCalls: Boolean(state.session.confirmCalls),
+                calledPrompts: [...(state.session.calledPrompts || [])],
+                pack: copy(pack),
+                standings,
+                cards: resolvedCards
+            };
+        },
+        finalizeGame({ title = '' } = {}) {
+            const finalizedAt = new Date().toISOString();
+            const entry = this.buildCurrentSnapshot({ title, finalizedAt });
+            delete entry.exportedAt;
+            const nextHistory = [entry, ...(state.history || [])].slice(0, 50);
+            persist({
+                ...state,
+                session: {
+                    ...state.session,
+                    locked: true,
+                    finalizedAt,
+                    pendingCalls: []
+                },
+                history: nextHistory
+            });
+            return { entry: copy(entry), state: this.getState() };
+        },
+        getHistoryEntry(id) {
+            const found = (state.history || []).find(h => h.id === id);
+            return found ? copy(found) : null;
+        },
+        deleteHistoryEntry(id) {
+            const exists = (state.history || []).some(h => h.id === id);
+            if (!exists) {
+                const err = new Error('Archived game not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            persist({
+                ...state,
+                history: (state.history || []).filter(h => h.id !== id)
             });
             return this.getState();
         },

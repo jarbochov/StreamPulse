@@ -73,4 +73,10 @@ Bind Stream Deck buttons to `/api/multiplayer-bingo/*` for hands-free live showr
 - Toggle overlay visibility, player lock, **Four Corners**, or **Confirm Mode** (`/api/multiplayer-bingo/flags?locked=1`, `?hidden=1`, `?fourCorners=1`, `?confirmCalls=1`).
 - Call prompts from the Host Caller (`/api/multiplayer-bingo/call?prompt=0`), approve or dismiss pending player calls (`/api/multiplayer-bingo/confirm?all=1`, `/api/multiplayer-bingo/dismiss?all=1`), focus/unfocus a player card (`/api/multiplayer-bingo/focus?card=<card-id>&toggle=1`), shuffle cards, or reset the board.
 
+## Finalize Game, Results History & PDF Export
+
+- **Finalize Game**: Locks the live board so players can no longer change squares and saves a permanent, token-free snapshot (standings, winners, called prompts, and every player's full Bingo card) to the **Results History** tab while keeping the live board visible until you click **Reset Stamps** or **Shuffle All**.
+- **Export PDF**: Click **Export PDF** on the Live tab (or on any archived game in **Results History**) to download a print-ready PDF containing the final standings table, winner highlight, called prompts, and every player's full visual Bingo grid with stamped squares and winning lines highlighted.
+- **API & Companion**: `GET` / `POST /api/multiplayer-bingo/finalize`, `GET /api/multiplayer-bingo/export/pdf`, `GET /api/multiplayer-bingo/history`, `GET /api/multiplayer-bingo/history/:id/pdf`, and `DELETE /api/multiplayer-bingo/history/:id`.
+
 For single-board Stream Bingo cards embedded inside Custom Overlays, see [Display Library](variable-displays.md#bingo-card-displays). Explore more [StreamPulse features](features.md) or [Bitfocus Companion controls](companion.md).

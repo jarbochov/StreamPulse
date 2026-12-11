@@ -901,6 +901,29 @@
                     details: 'Rejects one or more pending player calls by `id`, `prompt`, `card`, or `all: true` without stamping them and clears them from the host confirmation queue.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/multiplayer-bingo/finalize',
+                    desc: 'Finalize the live Bingo game, lock the board, and archive a results snapshot',
+                    companion: true,
+                    params: [
+                        { name: 'title', desc: 'Optional custom title for the archived results snapshot (defaults to active pack name)', values: 'string', default: 'activePack.name' }
+                    ],
+                    body: '{ "title": "VGA 2026" }',
+                    details: 'Locks player stamping (`locked: true`), records `session.finalizedAt`, and saves a permanent token-free snapshot (standings, called prompts, and every player\'s resolved Bingo card) to `history` (up to 50 games) while keeping the current board visible until reset.'
+                },
+                {
+                    method: 'GET', path: '/api/multiplayer-bingo/export/pdf',
+                    desc: 'Download a printable PDF report of the current Bingo game and all player cards',
+                    params: [
+                        { name: 'title', desc: 'Optional custom report title', values: 'string', default: 'activePack.name' }
+                    ],
+                    details: 'Returns an `application/pdf` attachment containing the standings summary, winners, called prompts, and every player\'s full visual Bingo grid with stamped squares and winning lines highlighted.'
+                },
+                {
+                    method: 'GET', path: '/api/multiplayer-bingo/history',
+                    desc: 'List finalized Bingo game snapshots (and GET/DELETE /api/multiplayer-bingo/history/:id, GET /api/multiplayer-bingo/history/:id/pdf)',
+                    details: 'Returns archived finalized Bingo games stored in `data/multiplayer-bingo.json`. Re-export any archived game as a printable PDF via `GET /api/multiplayer-bingo/history/:id/pdf` or remove it via `DELETE /api/multiplayer-bingo/history/:id`.'
+                },
+                {
                     method: 'GET', path: '/api/bingo/play/:token',
                     desc: 'Fetch a single player\'s scoped LAN Bingo card (opt-in)',
                     details: 'Requires multiplayer_bingo_enabled: true in System Config (returns HTTP 403 when disabled). Returns { pack, cardId, session, appearance } with sanitized cards (never exposing other players\' secret tokens). Companion mobile/desktop player UI: /bingo-play.html?t=<token>.'

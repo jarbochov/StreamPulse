@@ -271,6 +271,21 @@ function renderLiveTab() {
 
     $('btn-clear-zoom').hidden = !session.focusedCardId;
 
+    const finalizedBanner = $('mpb-finalized-banner');
+    if (finalizedBanner) {
+        const isFinalized = Boolean(session.finalizedAt);
+        finalizedBanner.hidden = !isFinalized;
+        if (isFinalized) {
+            const d = new Date(session.finalizedAt);
+            const when = Number.isNaN(d.getTime()) ? '' : ` at ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+            $('mpb-finalized-text').textContent = `Game finalized${when} — board is locked and results are archived in Results History.`;
+        }
+    }
+    const finalizeBtn = $('btn-finalize-game');
+    if (finalizeBtn) {
+        finalizeBtn.querySelector('span').textContent = session.finalizedAt ? 'Finalize Again' : 'Finalize Game';
+    }
+
     // Host Caller Board (mark/unmark a prompt across all player cards + show player calls & pending confirmations)
     const callerBtn = $('btn-toggle-caller');
     callerBtn.classList.toggle('btn-primary', showCallerPanel);
@@ -702,6 +717,103 @@ async function loadState() {
     renderLiveTab();
     renderPacksTab();
     renderAppearanceTab();
+    renderHistoryTab();
+}
+
+function formatHistoryDate(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function renderHistoryTab() {
+    if (!state) return;
+    const history = Array.isArray(state.history) ? state.history : [];
+    const badge = $('mpb-history-tab-count');
+    if (badge) {
+        badge.textContent = String(history.length);
+        badge.hidden = history.length === 0;
+    }
+    const countPill = $('mpb-history-count-pill');
+    if (countPill) {
+        countPill.textContent = `${history.length} archived`;
+    }
+    const listEl = $('mpb-history-list');
+    if (!listEl) return;
+    if (!history.length) {
+        listEl.innerHTML = '<div class="mpb-empty">No finalized games yet. Click <strong>Finalize Game</strong> on the Live tab to lock the board and archive a permanent snapshot here.</div>';
+        return;
+    }
+    listEl.innerHTML = `<div class="mpb-history-grid">${history.map(entry => {
+        const pack = entry.pack || {};
+        const standings = Array.isArray(entry.standings) ? entry.standings : [];
+        const winners = standings.filter(s => s.bingoCount > 0);
+        const rules = `${pack.size || 5}×${pack.size || 5} · ${pack.claimMode === 'lockout' ? 'Lockout' : 'Independent'}${entry.fourCorners ? ' · Four Corners' : ''}`;
+        return `
+        <article class="mpb-history-card" data-history-id="${esc(entry.id)}">
+            <div class="mpb-history-card-head">
+                <div>
+                    <div class="mpb-history-title">${esc(entry.title || pack.name || 'Bingo Game')}</div>
+                    <div class="mpb-history-meta">${esc(formatHistoryDate(entry.finalizedAt))} · ${esc(rules)} · ${(entry.cards || []).length} player${(entry.cards || []).length === 1 ? '' : 's'}</div>
+                </div>
+                <div class="mpb-toolbar-group">
+                    <button type="button" class="btn btn-primary btn-sm mpb-btn-icon" data-hist-act="pdf" data-hist-id="${esc(entry.id)}">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+                        <span>Export PDF</span>
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm" data-hist-act="delete" data-hist-id="${esc(entry.id)}">Delete</button>
+                </div>
+            </div>
+            ${winners.length ? `
+            <div class="mpb-history-winners">
+                <span class="mpb-history-winners-label">Winner${winners.length > 1 ? 's' : ''}:</span>
+                ${winners.map(w => `<span class="pill mpb-pill-win"><span class="mpb-dot" style="width:8px;height:8px;background:${esc(w.color)};"></span>${esc(w.name)}${w.bingoCount > 1 ? ` ×${w.bingoCount}` : ''} (${w.stampedCount}/${w.total})</span>`).join('')}
+            </div>` : ''}
+            <div class="mpb-history-standings">
+                ${standings.map((s, idx) => `
+                    <span class="mpb-history-player">
+                        <span class="mpb-history-rank">#${idx + 1}</span>
+                        <span class="mpb-dot" style="width:8px;height:8px;background:${esc(s.color)};"></span>
+                        <span class="mpb-history-player-name">${esc(s.name)}</span>
+                        <span class="mpb-history-player-score">${s.stampedCount}/${s.total}</span>
+                    </span>
+                `).join('')}
+            </div>
+        </article>`;
+    }).join('')}</div>`;
+}
+
+async function downloadPdf(url, btnEl) {
+    const labelSpan = btnEl?.querySelector('span');
+    const origText = labelSpan ? labelSpan.textContent : '';
+    if (btnEl) btnEl.disabled = true;
+    if (labelSpan) labelSpan.textContent = 'Generating PDF...';
+    try {
+        const res = await fetch(url);
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `PDF export failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const disp = res.headers.get('Content-Disposition') || '';
+        const match = disp.match(/filename="([^"]+)"/i);
+        const filename = match ? match[1] : 'bingo-results.pdf';
+        const objectUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objectUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+        showNotice(`Exported ${filename}`);
+    } catch (err) {
+        showNotice(err.message || 'PDF export failed');
+    } finally {
+        if (btnEl) btnEl.disabled = false;
+        if (labelSpan) labelSpan.textContent = origText;
+    }
 }
 
 function bindEvents() {
@@ -884,6 +996,49 @@ function bindEvents() {
         renderLiveTab();
         syncPreview();
         showNotice('Cleared all stamps');
+    });
+
+    $('btn-export-pdf').addEventListener('click', () => {
+        downloadPdf('/api/multiplayer-bingo/export/pdf', $('btn-export-pdf'));
+    });
+
+    $('btn-finalized-export-pdf').addEventListener('click', () => {
+        downloadPdf('/api/multiplayer-bingo/export/pdf', $('btn-finalized-export-pdf'));
+    });
+
+    $('btn-finalized-view-history').addEventListener('click', () => {
+        switchTab('history');
+    });
+
+    $('btn-finalize-game').addEventListener('click', async () => {
+        const btn = $('btn-finalize-game');
+        btn.disabled = true;
+        try {
+            const res = await api('/api/multiplayer-bingo/finalize', { method: 'POST', body: '{}' });
+            applyStateUpdate(res.state);
+            renderLiveTab();
+            renderHistoryTab();
+            syncPreview();
+            showNotice('Game finalized — board locked and saved to Results History');
+        } catch (err) {
+            showNotice(err.message || 'Failed to finalize game');
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    $('mpb-history-list').addEventListener('click', async e => {
+        const btn = e.target.closest('[data-hist-act]');
+        if (!btn) return;
+        const id = btn.dataset.histId;
+        if (btn.dataset.histAct === 'pdf') {
+            downloadPdf(`/api/multiplayer-bingo/history/${encodeURIComponent(id)}/pdf`, btn);
+        } else if (btn.dataset.histAct === 'delete') {
+            const res = await api(`/api/multiplayer-bingo/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            applyStateUpdate(res.state);
+            renderHistoryTab();
+            showNotice('Deleted archived game result');
+        }
     });
 
     $('btn-clear-zoom').addEventListener('click', async () => {

@@ -617,3 +617,65 @@ test('5x5 pack with freeSpace and 24 prompts never generates ghost Square N cell
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('finalizeGame archives token-free history, locks board, and PDF export endpoints return valid PDFs', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-mp-bingo-pdf-'));
+    const service = createMultiplayerBingo({ dataDir: dir });
+    const route = createRoutes(service, { isMultiplayerBingoEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        if (!await route(req, res, new URL(req.url, 'http://fixture.local'))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    service.savePack({
+        id: 'award-show',
+        name: 'Award Show 2026',
+        size: 3,
+        claimMode: 'independent',
+        freeSpace: true,
+        freeSpaceLabel: 'Flute guy pops off during the orchestral medley',
+        prompts: ['World Premiere', 'Shadow Drop', 'Sound Glitch', 'Muppets', 'Trailer Too Long', 'AI Mention', 'Weird Speech', 'Half Life 3']
+    });
+    service.selectPack('award-show');
+    const p1 = service.addPlayer({ name: 'Nova', color: '#ef4444' });
+    const p2 = service.addPlayer({ name: 'Echo', color: '#3b82f6' });
+    service.toggleCell(p1.card.id, 0, { isHost: true, forceState: true });
+    service.toggleCell(p1.card.id, 1, { isHost: true, forceState: true });
+    service.toggleCell(p1.card.id, 2, { isHost: true, forceState: true });
+
+    // Finalize locks board & archives snapshot without tokens
+    const finRes = await (await fetch(`${base}/api/multiplayer-bingo/finalize`, { method: 'POST', body: '{}' })).json();
+    assert.equal(finRes.ok, true);
+    assert.ok(finRes.entry.id);
+    assert.equal(finRes.state.session.locked, true);
+    assert.ok(finRes.state.session.finalizedAt);
+    assert.equal(finRes.state.history.length, 1);
+    assert.equal(JSON.stringify(finRes.entry).includes(p1.card.token), false, 'archived history never stores player tokens');
+    assert.equal(JSON.stringify(finRes.entry).includes(p2.card.token), false, 'archived history never stores player tokens');
+    assert.equal(finRes.entry.standings[0].name, 'Nova');
+    assert.equal(finRes.entry.standings[0].bingoCount, 1);
+
+    // Export live PDF & archived history PDF both return valid PDF bytes
+    const livePdfRes = await fetch(`${base}/api/multiplayer-bingo/export/pdf`);
+    assert.equal(livePdfRes.status, 200);
+    assert.equal(livePdfRes.headers.get('content-type'), 'application/pdf');
+    assert.match(livePdfRes.headers.get('content-disposition') || '', /award-show-2026-.*\.pdf/);
+    const livePdfBuf = Buffer.from(await livePdfRes.arrayBuffer());
+    assert.equal(livePdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+
+    const histPdfRes = await fetch(`${base}/api/multiplayer-bingo/history/${encodeURIComponent(finRes.entry.id)}/pdf`);
+    assert.equal(histPdfRes.status, 200);
+    assert.equal(histPdfRes.headers.get('content-type'), 'application/pdf');
+    const histPdfBuf = Buffer.from(await histPdfRes.arrayBuffer());
+    assert.equal(histPdfBuf.subarray(0, 5).toString('ascii'), '%PDF-');
+
+    // Delete archived entry
+    const delRes = await (await fetch(`${base}/api/multiplayer-bingo/history/${encodeURIComponent(finRes.entry.id)}`, { method: 'DELETE' })).json();
+    assert.equal(delRes.ok, true);
+    assert.equal(delRes.state.history.length, 0);
+});

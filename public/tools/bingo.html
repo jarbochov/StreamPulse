@@ -28,6 +28,7 @@
             <button type="button" class="tab-btn active" data-tab="live" role="tab" aria-selected="true">Live Game &amp; Players</button>
             <button type="button" class="tab-btn" data-tab="packs" role="tab" aria-selected="false">Prompt Packs</button>
             <button type="button" class="tab-btn" data-tab="overlay" role="tab" aria-selected="false">Overlay &amp; Appearance</button>
+            <button type="button" class="tab-btn" data-tab="history" role="tab" aria-selected="false">Results History <span class="mpb-tab-count" id="mpb-history-tab-count" hidden>0</span></button>
         </div>
     </header>
 
@@ -42,6 +43,20 @@
     <div class="mpb-banner-bingo" id="mpb-bingo-alert" hidden role="status" aria-live="polite">
         <div class="mpb-banner-bingo-who" id="mpb-bingo-alert-text"></div>
         <div class="mpb-toolbar-group" id="mpb-bingo-alert-actions"></div>
+    </div>
+
+    <div class="mpb-banner-finalized" id="mpb-finalized-banner" hidden role="status">
+        <div class="mpb-banner-finalized-text">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            <span id="mpb-finalized-text">Game finalized — board is locked and saved to Results History.</span>
+        </div>
+        <div class="mpb-toolbar-group">
+            <button type="button" class="btn btn-primary btn-sm mpb-btn-icon" id="btn-finalized-export-pdf">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+                <span>Export PDF</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-finalized-view-history">View History</button>
+        </div>
     </div>
 
     <!-- TAB 1: LIVE GAME & PLAYERS -->
@@ -67,6 +82,14 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-locked">Lock Board</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-shuffle-all">Shuffle All</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-board">Reset Stamps</button>
+                <button type="button" class="btn btn-secondary btn-sm mpb-btn-icon" id="btn-export-pdf" title="Download a printable PDF with standings, called prompts, and all player cards">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+                    <span>Export PDF</span>
+                </button>
+                <button type="button" class="btn btn-primary btn-sm mpb-btn-icon" id="btn-finalize-game" title="Lock the board and archive a permanent snapshot to Results History">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                    <span>Finalize Game</span>
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-zoom" hidden>Clear Zoom</button>
             </div>
         </div>
@@ -406,6 +429,18 @@
                 </div>
             </div>
         </div>
+    </section>
+
+    <!-- TAB 4: RESULTS HISTORY -->
+    <section id="pane-history" data-pane="history" hidden>
+        <div class="mpb-history-head">
+            <div>
+                <h2 style="margin:0;font-size:16px;">Finalized Game Results</h2>
+                <p style="margin:4px 0 0;font-size:12.5px;color:var(--text-muted);">Archived snapshots of finalized Bingo games. Re-export any game's full standings and player cards as a PDF at any time.</p>
+            </div>
+            <span class="pill" id="mpb-history-count-pill">0 archived</span>
+        </div>
+        <div id="mpb-history-list"></div>
     </section>
 </div>
 
