@@ -3565,6 +3565,14 @@ test('source states copy-to-scene remaps item IDs/groups/transitions and active-
         assert.equal(liveItems['Just Chatting'][0].sceneItemTransform.positionX, 0);
         assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 0);
         assert.equal(groupItems['Cam Group'][0].sceneItemTransform.positionX, 0);
+
+        // Cycle across all scenes simultaneously (lockstep from live Program Scene Full -> Corner)
+        const cycleAll = await fetch(`${base}/api/obs-layout/source-states/cycle?source=Facecam&dir=next&scene=all`, { method: 'POST' }).then(r => r.json());
+        assert.equal(cycleAll.ok, true);
+        assert.equal(cycleAll.count, 3);
+        assert.equal(liveItems['Just Chatting'][0].sceneItemTransform.positionX, 1200);
+        assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 1200);
+        assert.equal(groupItems['Cam Group'][0].sceneItemTransform.positionX, 1200);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

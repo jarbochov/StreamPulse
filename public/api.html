@@ -1929,17 +1929,17 @@
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-states/cycle',
-                    desc: 'Cycle ordered states for a single scene item or for a source on the active live scene',
+                    desc: 'Cycle ordered states for a scene item, active live scene, or across all scenes containing a source',
                     companion: true,
                     params: [
                         {name:'id',desc:'Reference state ID identifying the scene item (omit when using source)',values:'string',default:'required unless source'},
-                        {name:'source',desc:'OBS source name to cycle on the active live scene (or explicit scene)',values:'string',default:'none'},
-                        {name:'scene',desc:'Target scene when using source: active (live Program Scene) or explicit scene name',values:'active | string',default:'active'},
+                        {name:'source',desc:'OBS source name to cycle on the active live scene, all scenes, or explicit scene',values:'string',default:'none'},
+                        {name:'scene',desc:'Target scene when using source: active (live Program Scene), all (all scenes containing states for this source in lockstep), or explicit scene name',values:'active | all | string',default:'active'},
                         {name:'dir',desc:'Direction; starts at first/last state when OBS is modified',values:'next | prev',default:'next'},
                         {name:'animation',desc:'Automatic matching route or destination default; default bypasses rules',values:'auto | default',default:'auto'}
                     ],
-                    body: '{ "source":"Facecam", "dir":"next", "scene":"active" }',
-                    details: 'Query or JSON body. Cycles saved states in order for the targeted scene item (either via reference state id, or via source + active live scene). Same response and errors as apply.'
+                    body: '{ "source":"Facecam", "dir":"next", "scene":"all" }',
+                    details: 'Query or JSON body. Cycles saved states in order for the targeted scene item (via reference state id, or via source + scene). With scene=all, advances the live Program Scene item to the next/previous state name and applies that matching state name across every scene containing the source. Returns {ok:true,applied:[...],count} for scene=all, or single-apply response otherwise.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-states/toggle',

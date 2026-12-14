@@ -411,14 +411,48 @@ module.exports = function createSourceStateRoutes({
                     const live = await observe(a);
                     state = matchesState(a, live.transform, live.visible, live.extras) ? b : a;
                 } else {
-                    // /cycle by source on active scene
+                    // /cycle by source on active scene, explicit scene, or all scenes
                     if (!['next', 'prev', undefined, null].includes(arg('dir'))) throw new Error('dir must be next or prev');
+                    const step = arg('dir') === 'prev' ? -1 : 1;
                     const choices = matchStatesByName(sourceName, '', targetScene);
-                    if (!choices.length) throw Object.assign(new Error(`No states found for "${sourceName}" on scene "${targetScene}"`), { statusCode: 404 });
+                    if (!choices.length) throw Object.assign(new Error(`No states found for "${sourceName}"${scopeAll ? '' : ` on scene "${targetScene}"`}`), { statusCode: 404 });
+                    if (scopeAll) {
+                        const byTarget = new Map();
+                        for (const s of choices) {
+                            const k = targetKey(s);
+                            if (!byTarget.has(k)) byTarget.set(k, []);
+                            byTarget.get(k).push(s);
+                        }
+                        const groups = [...byTarget.values()];
+                        let desiredName = '';
+                        const liveScene = await resolveCurrentScene().catch(() => '');
+                        const liveGroup = liveScene ? groups.find(g => g[0].sceneName === liveScene) : null;
+                        if (liveGroup) {
+                            const live = await observe(liveGroup[0]);
+                            const active = liveGroup.findIndex(s => matchesState(s, live.transform, live.visible, live.extras));
+                            const idx = active < 0 ? (step < 0 ? 0 : -1) : active;
+                            desiredName = String(liveGroup[(idx + step + liveGroup.length) % liveGroup.length]?.name || '').trim().toLowerCase();
+                        }
+                        const results = [];
+                        for (const group of groups) {
+                            let chosen = desiredName
+                                ? group.find(s => String(s.name || '').trim().toLowerCase() === desiredName)
+                                : null;
+                            if (!chosen) {
+                                const live = await observe(group[0]);
+                                const active = group.findIndex(s => matchesState(s, live.transform, live.visible, live.extras));
+                                const idx = active < 0 ? (step < 0 ? 0 : -1) : active;
+                                chosen = group[(idx + step + group.length) % group.length];
+                            }
+                            results.push(await apply(chosen, false, animationMode));
+                        }
+                        sendJson(res, { ok: true, applied: results.map(r => r.applied).filter(Boolean), count: results.length });
+                        return true;
+                    }
                     const live = await observe(choices[0]);
                     const active = choices.findIndex(s => matchesState(s, live.transform, live.visible, live.extras));
-                    const index = active < 0 ? (arg('dir') === 'prev' ? 0 : -1) : active;
-                    state = choices[(index + (arg('dir') === 'prev' ? -1 : 1) + choices.length) % choices.length];
+                    const index = active < 0 ? (step < 0 ? 0 : -1) : active;
+                    state = choices[(index + step + choices.length) % choices.length];
                 }
             } else if (pathname.endsWith('/toggle')) {
                 const a = find(arg('a')), b = find(arg('b'));
