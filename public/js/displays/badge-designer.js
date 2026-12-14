@@ -204,8 +204,7 @@ function borderFxControls(container = {}, { glowKey = 'borderGlow', animKey = 'b
     return html;
 }
 
-const IG_SVG_UP = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>';
-const IG_SVG_DOWN = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+const IG_SVG_GRIP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>';
 const IG_SVG_REMOVE = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
 const IG_ROLE_LABELS = { title: 'Title', subtitle: 'Subtitle', badge: 'Badge pill', accent: 'Accent tag', caption: 'Caption' };
 const IG_SLOT_LABELS = {
@@ -731,14 +730,13 @@ function renderImageGroupFieldsModal() {
                     <label class="ig-grid-span2">Inline icon<span class="ig-color-mini"><button type="button" data-ig-pick-icon="${idx}" style="flex:1;min-width:0;display:inline-flex;align-items:center;gap:0.35rem;justify-content:flex-start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.icon === 'none' ? '<span>Hidden</span>' : f.icon ? `<i class="${esc(f.icon)}"></i> <span>${esc(f.icon)}</span>` : setFieldIcon ? `<i class="${esc(setFieldIcon)}"></i> <span>Auto (${esc(setFieldIcon)})</span>` : '<span>Pick icon…</span>'}</button>${f.icon ? `<button type="button" class="ig-var-pick-btn" data-ig-clear-icon="${idx}" title="Reset icon to Auto / None">&times;</button>` : ''}</span></label>
                 </div>`;
 
-            return `<div class="ig-field-row${isImg ? ' is-img-card' : ''}${idx === igSelectedFieldIdx ? ' is-selected' : ''}" data-ig-field-idx="${idx}" data-ig-field-key="${esc(f.key)}">
+            return `<div class="ig-field-row${isImg ? ' is-img-card' : ''}${idx === igSelectedFieldIdx ? ' is-selected' : ''}" draggable="true" data-ig-field-idx="${idx}" data-ig-field-key="${esc(f.key)}">
                 <div class="ig-field-head">
+                    <span class="ig-field-grip" title="Drag to reorder field" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;">${IG_SVG_GRIP}</span>
                     <span class="ig-kind-badge${isImg ? ' is-img' : ''}">${isImg ? 'IMG' : 'TXT'}</span>
                     <label class="ig-field-head-grow">Field source${buildKeySelect(f)}</label>
                     <label class="ig-field-head-zone">Zone / Position<select data-ig-fprop="slot">${IMAGE_GROUP_SLOTS.map(s => `<option value="${esc(s)}"${s === (f.slot || 'main') ? ' selected' : ''}>${esc(fieldSlotLabel(s, ig))}</option>`).join('')}</select></label>
                     <div class="ig-field-head-actions">
-                        <button type="button" data-ig-move="up" data-idx="${idx}" title="Move up"${idx === 0 ? ' disabled' : ''}>${IG_SVG_UP}</button>
-                        <button type="button" data-ig-move="down" data-idx="${idx}" title="Move down"${idx === list.length - 1 ? ' disabled' : ''}>${IG_SVG_DOWN}</button>
                         <button type="button" data-ig-remove="${idx}" title="Remove field" aria-label="Remove field">${IG_SVG_REMOVE}</button>
                     </div>
                 </div>
@@ -1006,21 +1004,6 @@ function addNextImageGroupField(el, { preferImage = false } = {}) {
                 });
                 return;
             }
-            const moveBtn = target.closest('[data-ig-move]');
-            if (moveBtn) {
-                const idx = Number(moveBtn.dataset.idx);
-                const dir = moveBtn.dataset.igMove === 'up' ? -1 : 1;
-                mutateImageGroupFields(el, list => {
-                    const swap = idx + dir;
-                    if (swap < 0 || swap >= list.length) return list;
-                    [list[idx], list[swap]] = [list[swap], list[idx]];
-                    if (igSelectedFieldIdx === idx) igSelectedFieldIdx = swap;
-                    else if (igSelectedFieldIdx === swap) igSelectedFieldIdx = idx;
-                    return list;
-                });
-                refreshIgAll(true, true);
-                return;
-            }
             const rmBtn = target.closest('[data-ig-remove]');
             if (rmBtn) {
                 const idx = Number(rmBtn.dataset.igRemove);
@@ -1028,6 +1011,65 @@ function addNextImageGroupField(el, { preferImage = false } = {}) {
                 if (idx < igSelectedFieldIdx) igSelectedFieldIdx--;
                 refreshIgAll(true, true);
             }
+        });
+        let dragIgFieldIdx = -1;
+        const clearIgFieldDrag = () => {
+            igDlg.querySelectorAll('.ig-field-row').forEach(r => {
+                r.style.opacity = '';
+                r.style.borderTop = '';
+            });
+        };
+        igDlg.addEventListener('dragstart', event => {
+            const row = event.target.closest('.ig-field-row[data-ig-field-idx]');
+            if (!row || event.target.closest('input, select, textarea, button, summary')) {
+                if (event.target.closest('input, select, textarea, button')) event.preventDefault();
+                return;
+            }
+            dragIgFieldIdx = Number(row.dataset.igFieldIdx);
+            row.style.opacity = '0.5';
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(dragIgFieldIdx));
+            }
+        });
+        igDlg.addEventListener('dragover', event => {
+            if (dragIgFieldIdx < 0) return;
+            const row = event.target.closest('.ig-field-row[data-ig-field-idx]');
+            if (!row || Number(row.dataset.igFieldIdx) === dragIgFieldIdx) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            igDlg.querySelectorAll('.ig-field-row').forEach(r => { r.style.borderTop = ''; });
+            row.style.borderTop = '2px solid var(--accent, #38bdf8)';
+        });
+        igDlg.addEventListener('dragleave', event => {
+            const row = event.target.closest('.ig-field-row[data-ig-field-idx]');
+            if (row && !row.contains(event.relatedTarget)) row.style.borderTop = '';
+        });
+        igDlg.addEventListener('drop', event => {
+            if (dragIgFieldIdx < 0) return;
+            const row = event.target.closest('.ig-field-row[data-ig-field-idx]');
+            const fromIdx = dragIgFieldIdx;
+            const toIdx = row ? Number(row.dataset.igFieldIdx) : -1;
+            clearIgFieldDrag();
+            dragIgFieldIdx = -1;
+            if (!row || fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+            event.preventDefault();
+            const el = primary();
+            if (!isImageGroup(el)) return;
+            mutateImageGroupFields(el, list => {
+                if (fromIdx >= list.length || toIdx >= list.length) return list;
+                const [moved] = list.splice(fromIdx, 1);
+                list.splice(toIdx, 0, moved);
+                if (igSelectedFieldIdx === fromIdx) igSelectedFieldIdx = toIdx;
+                else if (fromIdx < igSelectedFieldIdx && toIdx >= igSelectedFieldIdx) igSelectedFieldIdx--;
+                else if (fromIdx > igSelectedFieldIdx && toIdx <= igSelectedFieldIdx) igSelectedFieldIdx++;
+                return list;
+            });
+            refreshIgAll(true, true);
+        });
+        igDlg.addEventListener('dragend', () => {
+            clearIgFieldDrag();
+            dragIgFieldIdx = -1;
         });
         const onIgModalFieldEdit = event => {
             const el = primary();

@@ -6,8 +6,6 @@ const VAR_STORAGE_KEY = 'streampulse_var_operator_target';
 const GROUP_LAYOUT_PREFIX = 'streampulse_operator_group_';
 const SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 const SVG_PLUS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-const SVG_UP = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
-const SVG_DOWN = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const SVG_HIDE = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
 const SVG_GRIP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 
@@ -180,15 +178,12 @@ function renderCardsPopover(groupName, groupVars, cfg) {
     if (!pop) return;
     const byName = new Map(groupVars.map(v => [v.name, v]));
     const hiddenSet = new Set(cfg.hidden);
-    const rows = cfg.order.map((name, idx) => {
+    const rows = cfg.order.map(name => {
         const v = byName.get(name);
         if (!v) return '';
-        return `<div class="op-col-item" data-vo-card-cfg="${esc(name)}">
-            <label><input type="checkbox" data-vo-card-vis="${esc(name)}" ${hiddenSet.has(name) ? '' : 'checked'}><span>${esc(name)}</span></label>
-            <span class="op-col-arrows">
-                <button type="button" class="op-col-move" data-vo-card-move="up" data-vo-card-name="${esc(name)}" ${idx === 0 ? 'disabled' : ''}>${SVG_UP}</button>
-                <button type="button" class="op-col-move" data-vo-card-move="down" data-vo-card-name="${esc(name)}" ${idx === cfg.order.length - 1 ? 'disabled' : ''}>${SVG_DOWN}</button>
-            </span>
+        return `<div class="op-col-item" draggable="true" data-vo-card-cfg="${esc(name)}">
+            <span class="op-var-drag" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;">${SVG_GRIP}</span>
+            <label style="flex:1;"><input type="checkbox" data-vo-card-vis="${esc(name)}" ${hiddenSet.has(name) ? '' : 'checked'}><span>${esc(name)}</span></label>
         </div>`;
     }).join('');
     pop.innerHTML = `<div class="op-cols-head"><span>Cards &amp; Order</span><button type="button" class="op-btn sm" id="vo-cards-reset">Reset</button></div><div class="op-cols-list">${rows}</div>`;
@@ -311,17 +306,6 @@ async function saveListLines(name, items) {
     }
 }
 
-function mutateGroupOrder(name, dir) {
-    const groupVars = voState.variables.filter(v => !v.setId && !v.hidden && (v.group || '') === activeKey);
-    const cfg = getGroupLayout(activeKey, groupVars);
-    const idx = cfg.order.indexOf(name);
-    const swap = dir === 'up' ? idx - 1 : idx + 1;
-    if (idx < 0 || swap < 0 || swap >= cfg.order.length) return;
-    [cfg.order[idx], cfg.order[swap]] = [cfg.order[swap], cfg.order[idx]];
-    saveGroupLayout(activeKey, cfg);
-    renderVariableOperator();
-}
-
 export function initVariableOperator({ onReload, onBadge, onModeSync } = {}) {
     onReloadCb = onReload;
     onBadgeCb = onBadge;
@@ -370,10 +354,63 @@ export function initVariableOperator({ onReload, onBadge, onModeSync } = {}) {
         if (e.target.closest('#vo-cards-reset')) {
             localStorage.removeItem(`${GROUP_LAYOUT_PREFIX}${activeKey}`);
             renderVariableOperator();
+        }
+    });
+    let draggedPopCard = '';
+    const clearPopDrag = () => {
+        cardsPop?.querySelectorAll('.op-col-item').forEach(el => {
+            el.style.opacity = '';
+            el.style.borderTop = '';
+        });
+    };
+    cardsPop?.addEventListener('dragstart', e => {
+        const item = e.target.closest('.op-col-item[data-vo-card-cfg]');
+        if (!item || e.target.closest('input, button')) {
+            if (e.target.closest('input, button')) e.preventDefault();
             return;
         }
-        const moveBtn = e.target.closest('[data-vo-card-move]');
-        if (moveBtn) mutateGroupOrder(moveBtn.dataset.voCardName, moveBtn.dataset.voCardMove);
+        draggedPopCard = item.dataset.voCardCfg;
+        item.style.opacity = '0.5';
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', draggedPopCard);
+        }
+    });
+    cardsPop?.addEventListener('dragover', e => {
+        if (!draggedPopCard) return;
+        const item = e.target.closest('.op-col-item[data-vo-card-cfg]');
+        if (!item || item.dataset.voCardCfg === draggedPopCard) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        cardsPop.querySelectorAll('.op-col-item').forEach(el => { el.style.borderTop = ''; });
+        item.style.borderTop = '2px solid var(--accent, #38bdf8)';
+    });
+    cardsPop?.addEventListener('dragleave', e => {
+        const item = e.target.closest('.op-col-item[data-vo-card-cfg]');
+        if (item && !item.contains(e.relatedTarget)) item.style.borderTop = '';
+    });
+    cardsPop?.addEventListener('drop', e => {
+        if (!draggedPopCard) return;
+        const target = e.target.closest('.op-col-item[data-vo-card-cfg]');
+        const sourceName = draggedPopCard;
+        clearPopDrag();
+        draggedPopCard = '';
+        if (!target || target.dataset.voCardCfg === sourceName) return;
+        e.preventDefault();
+        const groupVars = voState.variables.filter(v => !v.setId && !v.hidden && (v.group || '') === activeKey);
+        const cfg = getGroupLayout(activeKey, groupVars);
+        const fromIdx = cfg.order.indexOf(sourceName);
+        const toIdx = cfg.order.indexOf(target.dataset.voCardCfg);
+        if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+            cfg.order.splice(fromIdx, 1);
+            cfg.order.splice(toIdx, 0, sourceName);
+            saveGroupLayout(activeKey, cfg);
+            renderVariableOperator();
+        }
+    });
+    cardsPop?.addEventListener('dragend', () => {
+        clearPopDrag();
+        draggedPopCard = '';
     });
 
     const host = document.getElementById('vo-host');
@@ -483,11 +520,6 @@ export function initVariableOperator({ onReload, onBadge, onModeSync } = {}) {
             setVariableOperatorTarget('var', openVar.dataset.voOpenVar);
             onModeSyncCb?.(getVariableOperatorHash(), 'var');
             renderVariableOperator();
-            return;
-        }
-        const moveBtn = t.closest('[data-vo-card-move]');
-        if (moveBtn) {
-            mutateGroupOrder(moveBtn.dataset.voCardName, moveBtn.dataset.voCardMove);
             return;
         }
         const hideBtn = t.closest('[data-vo-card-hide]');

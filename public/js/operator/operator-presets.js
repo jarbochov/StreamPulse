@@ -1,6 +1,18 @@
 'use strict';
 
 import { esc, toast } from '../shared/client-core.js';
+
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spPrompt(title, message, defaultValue = '') {
+    return window.StreamPulse?.prompt
+        ? window.StreamPulse.prompt(title, message, defaultValue)
+        : Promise.resolve(window.prompt(message, defaultValue));
+}
 import { listEnabledModules } from './operator-registry.js';
 import {
     activateProfileOnServer,
@@ -205,7 +217,7 @@ export async function openPresetsModal(onChanged) {
                 if (ren) {
                     const target = profiles.find(x => x.id === ren.dataset.prRename);
                     if (!target) return;
-                    const nextName = window.prompt('Preset name:', target.name);
+                    const nextName = await spPrompt('Rename Preset', 'Preset name:', target.name);
                     const clean = String(nextName || '').trim();
                     if (!clean) return;
                     await saveProfileToServer({ ...target, name: clean });
@@ -216,7 +228,7 @@ export async function openPresetsModal(onChanged) {
                 const rst = e.target.closest('[data-pr-reset]');
                 if (rst) {
                     const target = profiles.find(x => x.id === rst.dataset.prReset);
-                    if (!target || !confirm(`Reset preset "${target.name}" to an empty board?`)) return;
+                    if (!target || !(await spConfirm('Reset Preset', `Reset preset "${target.name}" to an empty board?`, { danger: true, confirmText: 'Reset' }))) return;
                     await saveProfileToServer({ ...target, board: { columns: target.board?.columns || 3, cards: [] }, overlays: [], displays: [], tabs: { hidden: [] } });
                     onChanged?.();
                     draw();
@@ -225,7 +237,7 @@ export async function openPresetsModal(onChanged) {
                 const del = e.target.closest('[data-pr-delete]');
                 if (del) {
                     const target = profiles.find(x => x.id === del.dataset.prDelete);
-                    if (!confirm(`Delete preset "${target?.name || del.dataset.prDelete}"?`)) return;
+                    if (!(await spConfirm('Delete Preset', `Delete preset "${target?.name || del.dataset.prDelete}"?`, { danger: true, confirmText: 'Delete' }))) return;
                     await deleteProfileOnServer(del.dataset.prDelete);
                     toast(`Deleted "${target?.name || del.dataset.prDelete}"`, 'success');
                     onChanged?.();
@@ -288,8 +300,20 @@ export async function openPresetsModal(onChanged) {
             try {
                 const text = await fileInput.files[0].text();
                 const parsed = JSON.parse(text);
-                const replace = confirm('Merge into existing presets?\n\nClick OK to Merge, or Cancel to Replace all presets.');
-                const res = await importProfilesOnServer(parsed, replace ? 'merge' : 'replace');
+                const merge = await spConfirm(
+                    'Import Presets',
+                    'Merge imported presets with your existing presets, or replace all existing presets?',
+                    { confirmText: 'Merge Presets', cancelText: 'Replace All' }
+                );
+                if (!merge) {
+                    const confirmReplace = await spConfirm(
+                        'Replace All Presets?',
+                        'This will overwrite all existing presets with the imported file. Cancel to abort the import.',
+                        { danger: true, confirmText: 'Replace All', cancelText: 'Cancel Import' }
+                    );
+                    if (!confirmReplace) return;
+                }
+                const res = await importProfilesOnServer(parsed, merge ? 'merge' : 'replace');
                 toast(`Imported ${res.importedCount} preset(s)`, 'success');
                 onChanged?.();
                 draw();

@@ -27,6 +27,18 @@ import {
     updateButtonLabel
 } from './randomizer-preview.js';
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spPrompt(title, message, defaultValue = '') {
+    return window.StreamPulse?.prompt
+        ? window.StreamPulse.prompt(title, message, defaultValue)
+        : Promise.resolve(window.prompt(message, defaultValue));
+}
+
 export function renderEliminationUI() {
     const toggle = $('elim-toggle');
     if (toggle) toggle.checked = state.currentEliminationMode;
@@ -842,7 +854,7 @@ export function bindPresetControls() {
     $('preset-select').onchange = loadSelectedChoicesPreset;
 
     $('btn-new-preset').onclick = async () => {
-        const name = prompt('Enter a name for the new choices preset:', 'Game Night Choices');
+        const name = await spPrompt('New Choices Preset', 'Enter a name for the new choices preset:', 'Game Night Choices');
         if (!name || !name.trim()) return;
         try {
             const res = await fetch('/api/randomizer/presets', {
@@ -869,7 +881,7 @@ export function bindPresetControls() {
         const id = existing ? existing.id : null;
 
         if (!existing) {
-            name = prompt('Enter preset name:', 'Custom Choices');
+            name = await spPrompt('Save Preset', 'Enter preset name:', 'Custom Choices');
             if (!name) return;
         }
 
@@ -910,7 +922,7 @@ export function bindPresetControls() {
         const selVal = $('preset-select').value;
         const existing = state.presetsList.find(p => p.id === selVal);
         if (!existing) return toast('Select a saved preset to rename');
-        const newName = prompt('Enter new preset name:', existing.name);
+        const newName = await spPrompt('Rename Preset', 'Enter new preset name:', existing.name);
         if (!newName || !newName.trim()) return;
 
         try {
@@ -931,7 +943,7 @@ export function bindPresetControls() {
         const selVal = $('preset-select').value;
         const existing = state.presetsList.find(p => p.id === selVal);
         if (!existing) return toast('Cannot delete built-in source');
-        if (!confirm(`Are you sure you want to delete preset "${existing.name}"?`)) return;
+        if (!(await spConfirm('Delete Preset', `Are you sure you want to delete preset "${existing.name}"?`, { danger: true, confirmText: 'Delete' }))) return;
 
         try {
             const res = await fetch('/api/randomizer/presets/delete', {
@@ -960,7 +972,7 @@ export function bindPresetControls() {
     $('btn-preset-select').onchange = loadSelectedButtonPreset;
 
     $('btn-new-btnpreset').onclick = async () => {
-        const name = prompt('Enter a name for the new button phrase preset:', 'Custom Phrases');
+        const name = await spPrompt('New Button Phrase Preset', 'Enter a name for the new button phrase preset:', 'Custom Phrases');
         if (!name || !name.trim()) return;
         try {
             const res = await fetch('/api/randomizer/button-presets', {
@@ -1004,7 +1016,7 @@ export function bindPresetControls() {
         const selVal = $('btn-preset-select').value;
         const existing = state.buttonPresetsList.find(p => p.id === selVal);
         if (!existing) return toast('Select a button phrase preset to rename');
-        const newName = prompt('Enter new button preset name:', existing.name);
+        const newName = await spPrompt('Rename Button Preset', 'Enter new button preset name:', existing.name);
         if (!newName || !newName.trim()) return;
 
         try {
@@ -1025,7 +1037,7 @@ export function bindPresetControls() {
         const selVal = $('btn-preset-select').value;
         const existing = state.buttonPresetsList.find(p => p.id === selVal);
         if (!existing) return toast('Cannot delete built-in preset');
-        if (!confirm(`Are you sure you want to delete button preset "${existing.name}"?`)) return;
+        if (!(await spConfirm('Delete Button Preset', `Are you sure you want to delete button preset "${existing.name}"?`, { danger: true, confirmText: 'Delete' }))) return;
 
         try {
             const res = await fetch('/api/randomizer/button-presets/delete', {
@@ -1045,7 +1057,7 @@ export function bindPresetControls() {
     $('quote-preset-select').onchange = loadSelectedQuotePreset;
 
     $('btn-new-quotepreset').onclick = async () => {
-        const name = prompt('Enter a name for the new quotes pool preset:', 'Custom Quotes');
+        const name = await spPrompt('New Quotes Preset', 'Enter a name for the new quotes pool preset:', 'Custom Quotes');
         if (!name || !name.trim()) return;
         try {
             const res = await fetch('/api/randomizer/quote-presets', {
@@ -1092,7 +1104,7 @@ export function bindPresetControls() {
         const selVal = $('quote-preset-select').value;
         const existing = state.quotePresetsList.find(p => p.id === selVal);
         if (!existing) return toast('Select a quotes preset to rename');
-        const newName = prompt('Enter new quote preset name:', existing.name);
+        const newName = await spPrompt('Rename Quote Preset', 'Enter new quote preset name:', existing.name);
         if (!newName || !newName.trim()) return;
 
         try {
@@ -1113,7 +1125,7 @@ export function bindPresetControls() {
         const selVal = $('quote-preset-select').value;
         const existing = state.quotePresetsList.find(p => p.id === selVal);
         if (!existing) return toast('Cannot delete built-in preset');
-        if (!confirm(`Are you sure you want to delete quote preset "${existing.name}"?`)) return;
+        if (!(await spConfirm('Delete Quote Preset', `Are you sure you want to delete quote preset "${existing.name}"?`, { danger: true, confirmText: 'Delete' }))) return;
 
         try {
             const res = await fetch('/api/randomizer/quote-presets/delete', {

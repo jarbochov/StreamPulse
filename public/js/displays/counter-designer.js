@@ -186,7 +186,8 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                     ${cfg.variables.length ? cfg.variables.map((item, idx) => {
                         const live = vars.find(v => v.name === item.name);
                         const liveText = live ? `Live: ${live.value ?? 0}${live.max !== '' && live.max != null ? ` / ${live.max}` : ''}` : 'Variable not found';
-                        return `<div class="counter-var-row" data-var-idx="${idx}">
+                        return `<div class="counter-var-row" draggable="true" data-var-idx="${idx}">
+                            <span class="counter-var-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg></span>
                             <div class="counter-var-info">
                                 <strong>${esc(item.name)}</strong>
                                 <small>${esc(liveText)}</small>
@@ -194,8 +195,6 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                             <input type="text" class="input input-sm" maxlength="60" placeholder="Display label (optional)" value="${esc(item.label || '')}" data-counter-var-prop="label" data-var-idx="${idx}" aria-label="Label for ${esc(item.name)}">
                             <input type="number" class="input input-sm counter-var-cap" min="1" max="100" step="1" placeholder="Cap (auto)" value="${item.cap != null ? esc(item.cap) : ''}" data-counter-var-prop="cap" data-var-idx="${idx}" aria-label="Cap override for ${esc(item.name)}">
                             <div class="counter-var-actions">
-                                <button type="button" class="btn btn-sm" data-counter-act="move-var" data-var-idx="${idx}" data-delta="-1"${idx === 0 ? ' disabled' : ''} aria-label="Move up">Up</button>
-                                <button type="button" class="btn btn-sm" data-counter-act="move-var" data-var-idx="${idx}" data-delta="1"${idx === cfg.variables.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
                                 <button type="button" class="btn btn-sm btn-danger" data-counter-act="remove-var" data-var-idx="${idx}" aria-label="Remove ${esc(item.name)}">Remove</button>
                             </div>
                         </div>`;
@@ -487,14 +486,6 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                 cfg.variables.splice(idx, 1);
                 renderDesign();
                 onChange();
-            } else if (act === 'move-var') {
-                const delta = Number(actBtn.dataset.delta) || 0;
-                const target = idx + delta;
-                if (target < 0 || target >= cfg.variables.length) return;
-                const [moved] = cfg.variables.splice(idx, 1);
-                cfg.variables.splice(target, 0, moved);
-                renderDesign();
-                onChange();
             }
         });
 
@@ -562,6 +553,62 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
 
     bindRoot(designRoot);
     bindRoot(appearanceRoot);
+
+    if (designRoot) {
+        let dragVarIdx = -1;
+        const clearCounterDrag = () => {
+            designRoot.querySelectorAll('.counter-var-row').forEach(r => {
+                r.style.opacity = '';
+                r.style.borderTop = '';
+            });
+        };
+        designRoot.addEventListener('dragstart', event => {
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (!row || event.target.closest('input, select, textarea, button')) {
+                if (event.target.closest('input, select, textarea, button')) event.preventDefault();
+                return;
+            }
+            dragVarIdx = Number(row.dataset.varIdx);
+            row.style.opacity = '0.5';
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(dragVarIdx));
+            }
+        });
+        designRoot.addEventListener('dragover', event => {
+            if (dragVarIdx < 0) return;
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (!row || Number(row.dataset.varIdx) === dragVarIdx) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            designRoot.querySelectorAll('.counter-var-row').forEach(r => { r.style.borderTop = ''; });
+            row.style.borderTop = '2px solid var(--accent, #38bdf8)';
+        });
+        designRoot.addEventListener('dragleave', event => {
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (row && !row.contains(event.relatedTarget)) row.style.borderTop = '';
+        });
+        designRoot.addEventListener('drop', event => {
+            if (dragVarIdx < 0) return;
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            const fromIdx = dragVarIdx;
+            const toIdx = row ? Number(row.dataset.varIdx) : -1;
+            clearCounterDrag();
+            dragVarIdx = -1;
+            if (!row || fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+            event.preventDefault();
+            const cfg = ensureCounter();
+            if (!cfg || fromIdx >= cfg.variables.length || toIdx >= cfg.variables.length) return;
+            const [moved] = cfg.variables.splice(fromIdx, 1);
+            cfg.variables.splice(toIdx, 0, moved);
+            renderDesign();
+            onChange();
+        });
+        designRoot.addEventListener('dragend', () => {
+            clearCounterDrag();
+            dragVarIdx = -1;
+        });
+    }
 
     return { render };
 }

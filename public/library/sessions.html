@@ -18,6 +18,11 @@
         .container { max-width: 1400px; margin: 0 auto; padding: 1.5rem 2rem; }
 
         .layout { display: grid; grid-template-columns: 300px 1fr; gap: 1rem; height: calc(100vh - 80px); }
+        @media (max-width: 860px) {
+            .layout { grid-template-columns: 1fr; height: auto; }
+            .sidebar { max-height: 360px; }
+            .detail-panel { min-height: 420px; }
+        }
 
         .sidebar { display: flex; flex-direction: column; gap: 0.5rem; overflow: hidden; min-height: 0; }
         .sidebar-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 9px; padding: 3px; flex-shrink: 0; }

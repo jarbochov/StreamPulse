@@ -9,6 +9,17 @@ import { getColorFieldValue, getHeaderFontSizeValue, updateObsUrl } from './triv
 
 export let modalChoices = [];
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spNotify(msg, type = 'error') {
+    if (window.StreamPulse?.toast) window.StreamPulse.toast(msg, type);
+    else toast(msg);
+}
+
 export function renderModalChoices(selectedIndex = 0) {
     const container = document.getElementById('edit-q-choices-container');
     if (!container) return;
@@ -111,9 +122,9 @@ export async function saveQuestionModal() {
     const funfact = document.getElementById('edit-q-funfact')?.value.trim();
     const isDone = document.getElementById('edit-q-done')?.checked;
 
-    if (!question) return alert('Please enter question text');
-    if (choices.length < 2) return alert('Please enter at least 2 choices');
-    if (choices.length > 6) return alert('Maximum 6 choices allowed');
+    if (!question) { spNotify('Please enter question text'); return; }
+    if (choices.length < 2) { spNotify('Please enter at least 2 choices'); return; }
+    if (choices.length > 6) { spNotify('Maximum 6 choices allowed'); return; }
 
     const payload = { category, question, choices, correctIndex, funfact, done: isDone };
     const success = await saveQuestion(payload, id || null);
@@ -287,7 +298,7 @@ export function initEditorListeners() {
     document.getElementById('btn-delete-preset')?.addEventListener('click', async () => {
         const id = document.getElementById('preset-select')?.value;
         if (!id) return;
-        if (!confirm('Delete this custom preset?')) return;
+        if (!(await spConfirm('Delete Preset', 'Delete this custom preset?', { danger: true, confirmText: 'Delete' }))) return;
         await deletePreset(id);
     });
 
@@ -309,7 +320,7 @@ export function initEditorListeners() {
     document.getElementById('btn-confirm-save-preset')?.addEventListener('click', async () => {
         const name = document.getElementById('save-preset-name')?.value.trim();
         const desc = document.getElementById('save-preset-desc')?.value.trim();
-        if (!name) return alert('Please enter a preset name');
+        if (!name) { spNotify('Please enter a preset name'); return; }
         const success = await savePreset(name, desc);
         if (success) {
             document.getElementById('preset-modal')?.classList.remove('open');
@@ -369,7 +380,7 @@ export function initEditorListeners() {
         const raw = document.getElementById('import-json')?.value.trim() || '';
         const replace = Boolean(document.getElementById('import-replace')?.checked);
         if (!raw) {
-            alert('Please upload a CSV or JSON file, or paste question data first.');
+            spNotify('Please upload a CSV or JSON file, or paste question data first.');
             return;
         }
         let payload;
@@ -378,7 +389,7 @@ export function initEditorListeners() {
                 const parsed = JSON.parse(raw);
                 payload = Array.isArray(parsed) ? parsed : (parsed.questions || []);
             } catch (err) {
-                alert('Invalid JSON format: ' + err.message);
+                spNotify('Invalid JSON format: ' + err.message);
                 return;
             }
         } else {
@@ -414,7 +425,7 @@ export function initEditorListeners() {
         const readVal = (id, fallback = '') => vb ? vb.readValue(id, document.getElementById(id)?.value ?? fallback) : (document.getElementById(id)?.value ?? fallback);
         const cardMaxWidth = String(readVal('cfg-theme-card-width', '1100px')).trim() || '1100px';
         if (!vb?.hasToken(cardMaxWidth) && !CSS.supports('max-width', cardMaxWidth)) {
-            alert('Enter a valid card width, such as 1400px, 85vw, or 100%.');
+            spNotify('Enter a valid card width, such as 1400px, 85vw, or 100%.');
             return;
         }
         const scaleRaw = readVal('cfg-theme-scale', '1');

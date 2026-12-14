@@ -19,6 +19,12 @@ let state = {
 
 const stateListeners = new Set();
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
 export function getState() {
     return state;
 }
@@ -129,7 +135,7 @@ export async function saveItem(payload, editId = null) {
 }
 
 export async function deleteItem(itemId) {
-    if (!confirm('Delete this item?')) return false;
+    if (!(await spConfirm('Delete Item', 'Delete this item?', { danger: true, confirmText: 'Delete' }))) return false;
     try {
         await fetch(`/api/tier-list/item/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
         showToast('Item deleted');
@@ -253,7 +259,7 @@ export async function clearFocus() {
 // ── Board Reset & Item Clearing ──────────────────────────────────────────────
 
 export async function resetPlacements() {
-    if (!confirm('Move all ranked items back to the unranked pool?')) return false;
+    if (!(await spConfirm('Reset Placements', 'Move all ranked items back to the unranked pool?', { danger: true, confirmText: 'Reset' }))) return false;
     await fetch('/api/tier-list/reset', { method: 'POST' });
     showToast('All items returned to pool');
     await fetchState();
@@ -261,7 +267,7 @@ export async function resetPlacements() {
 }
 
 export async function clearAllItems() {
-    if (!confirm('Delete all items from the tier list?')) return false;
+    if (!(await spConfirm('Clear All Items', 'Delete all items from the tier list?', { danger: true, confirmText: 'Delete All' }))) return false;
     await fetch('/api/tier-list/clear', { method: 'POST' });
     showToast('All items cleared');
     await fetchState();
@@ -269,7 +275,7 @@ export async function clearAllItems() {
 }
 
 export async function resetTiersToDefault() {
-    if (!confirm('Restore the default S–F tiers? Items in removed custom tiers will return to the unranked pool.')) return false;
+    if (!(await spConfirm('Restore Default Tiers', 'Restore the default S–F tiers? Items in removed custom tiers will return to the unranked pool.', { danger: true, confirmText: 'Restore' }))) return false;
     const res = await fetch('/api/tier-list/tiers/reset', { method: 'POST' });
     if (res.ok) {
         showToast('Default tiers restored');
@@ -301,7 +307,7 @@ export async function deletePreset(presetId) {
 }
 
 export async function restoreDefaultPresets() {
-    if (!confirm('Restore built-in default presets?')) return false;
+    if (!(await spConfirm('Restore Default Presets', 'Restore built-in default presets?', { confirmText: 'Restore' }))) return false;
     const res = await fetch('/api/tier-list/presets/reset', { method: 'POST' });
     if (res.ok) {
         showToast('Default presets restored');

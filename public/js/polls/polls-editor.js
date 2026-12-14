@@ -21,6 +21,12 @@ export { choiceCount, maxChoices, selectedDuration, setSelectedDuration, savedPr
 
 export const DRAFT_STORAGE_KEY = 'sp-polls-draft';
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
 export function savePollDraft() {
     try {
         const title = $('poll-question')?.value || '';
@@ -306,7 +312,7 @@ export async function saveCurrentAsTemplate() {
 }
 
 export async function deletePresetById(id) {
-    if (!confirm('Delete this template?')) return;
+    if (!(await spConfirm('Delete Template', 'Delete this template?', { danger: true, confirmText: 'Delete' }))) return;
     try {
         await fetch(`/api/polls/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
         toast('Template deleted.');
@@ -361,7 +367,7 @@ export function rerunPoll(poll) {
         }
 
 export async function clearPollHistory() {
-            if (!confirm('Clear all poll history?')) return;
+            if (!(await spConfirm('Clear Poll History', 'Clear all poll history?', { danger: true, confirmText: 'Clear All' }))) return;
             try {
                 await fetch('/api/polls/history', { method: 'DELETE' });
                 loadHistory();

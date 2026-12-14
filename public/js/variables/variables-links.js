@@ -8,8 +8,10 @@ function orderedItems(ids, items) {
     return ids.map(id => items.find(item => item.id === id) || { id, label: `Missing entry: ${id}` });
 }
 
+const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>';
+
 function orderControls(ids, items) {
-    return orderedItems(ids, items).map((item, index) => `<li data-link-selected="${esc(item.id)}"><span>${esc(item.label)}</span><button type="button" class="b sm" data-link-move="-1" aria-label="Move ${esc(item.label)} earlier"${index === 0 ? ' disabled' : ''}>Up</button><button type="button" class="b sm" data-link-move="1" aria-label="Move ${esc(item.label)} later"${index === ids.length - 1 ? ' disabled' : ''}>Down</button><button type="button" class="b sm" data-link-remove aria-label="Remove ${esc(item.label)}">Remove</button></li>`).join('');
+    return orderedItems(ids, items).map(item => `<li data-link-selected="${esc(item.id)}" draggable="true"><span class="variable-link-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;">${GRIP_SVG}</span><span>${esc(item.label)}</span><button type="button" class="b sm" data-link-remove aria-label="Remove ${esc(item.label)}">Remove</button></li>`).join('');
 }
 
 export function linkControl(field, value, sets, attributes) {
@@ -26,7 +28,7 @@ export function linkControl(field, value, sets, attributes) {
 }
 
 export function bindLinkControls(host) {
-    const commit = (control, ids, focusId, direction) => {
+    const commit = (control, ids) => {
         const options = [...control.querySelectorAll('[data-link-option] input')];
         const items = options.map(input => ({ id: input.value, label: input.parentElement.textContent.trim() }));
         const value = control.querySelector('[data-link-value]');
@@ -34,11 +36,6 @@ export function bindLinkControls(host) {
         control.querySelector('summary').textContent = selectionLabel(orderedItems(ids, items).map(item => item.label));
         control.querySelector('[data-link-order]').innerHTML = orderControls(ids, items);
         for (const input of options) input.checked = ids.includes(input.value);
-        if (focusId) {
-            const row = [...control.querySelectorAll('[data-link-selected]')].find(row => row.dataset.linkSelected === focusId);
-            const button = row?.querySelector(`[data-link-move="${direction}"]:not(:disabled)`) || row?.querySelector('button:not(:disabled)');
-            button?.focus();
-        }
         value.dispatchEvent(new Event('change', { bubbles: true }));
     };
     host.addEventListener('input', event => {
@@ -55,21 +52,70 @@ export function bindLinkControls(host) {
         commit(control, event.target.checked ? [...ids, event.target.value] : ids.filter(id => id !== event.target.value));
     });
     host.addEventListener('click', event => {
-        const button = event.target.closest('[data-link-move], [data-link-remove]');
+        const button = event.target.closest('[data-link-remove]');
         if (!button) return;
         const control = button.closest('[data-link-control]');
         const id = button.closest('[data-link-selected]').dataset.linkSelected;
         const ids = JSON.parse(control.querySelector('[data-link-value]').value || '[]');
         const index = ids.indexOf(id);
-        const direction = Number(button.dataset.linkMove);
-        if (button.hasAttribute('data-link-remove')) {
+        if (index >= 0) {
             ids.splice(index, 1);
             commit(control, ids);
-        } else {
-            const next = index + direction;
-            if (next < 0 || next >= ids.length) return;
-            [ids[index], ids[next]] = [ids[next], ids[index]];
-            commit(control, ids, id, direction);
         }
+    });
+    let dragLink = null;
+    const clearDragVisuals = () => {
+        host.querySelectorAll('[data-link-selected]').forEach(row => {
+            row.style.opacity = '';
+            row.style.borderTop = '';
+        });
+    };
+    host.addEventListener('dragstart', event => {
+        const row = event.target.closest('[data-link-selected]');
+        if (!row || event.target.closest('button, input')) {
+            if (event.target.closest('button, input')) event.preventDefault();
+            return;
+        }
+        const control = row.closest('[data-link-control]');
+        if (!control) return;
+        dragLink = { control, id: row.dataset.linkSelected };
+        row.style.opacity = '0.5';
+        if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', dragLink.id);
+        }
+    });
+    host.addEventListener('dragover', event => {
+        if (!dragLink) return;
+        const row = event.target.closest('[data-link-selected]');
+        if (!row || row.closest('[data-link-control]') !== dragLink.control || row.dataset.linkSelected === dragLink.id) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        dragLink.control.querySelectorAll('[data-link-selected]').forEach(el => { el.style.borderTop = ''; });
+        row.style.borderTop = '2px solid var(--accent, #38bdf8)';
+    });
+    host.addEventListener('dragleave', event => {
+        const row = event.target.closest('[data-link-selected]');
+        if (row && !row.contains(event.relatedTarget)) row.style.borderTop = '';
+    });
+    host.addEventListener('drop', event => {
+        if (!dragLink) return;
+        const row = event.target.closest('[data-link-selected]');
+        const { control, id: fromId } = dragLink;
+        clearDragVisuals();
+        dragLink = null;
+        if (!row || row.closest('[data-link-control]') !== control || row.dataset.linkSelected === fromId) return;
+        event.preventDefault();
+        const ids = JSON.parse(control.querySelector('[data-link-value]').value || '[]');
+        const fromIdx = ids.indexOf(fromId);
+        const toIdx = ids.indexOf(row.dataset.linkSelected);
+        if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+        const [moved] = ids.splice(fromIdx, 1);
+        ids.splice(toIdx, 0, moved);
+        commit(control, ids);
+    });
+    host.addEventListener('dragend', () => {
+        clearDragVisuals();
+        dragLink = null;
     });
 }

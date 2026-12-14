@@ -1227,7 +1227,11 @@ function initEventListeners() {
             await navigator.clipboard.writeText(runtimeUrl());
             toast(`Copied. Use a ${state.overlay.canvas.width} × ${state.overlay.canvas.height} browser source in OBS.${state.isNew ? ' Save first.' : ''}`, 'success', 4200);
         } catch {
-            window.prompt('Copy this OBS browser-source URL:', runtimeUrl());
+            if (window.StreamPulse?.prompt) {
+                await window.StreamPulse.prompt('Copy OBS Browser-Source URL', 'Copy this OBS browser-source URL:', runtimeUrl());
+            } else {
+                window.prompt('Copy this OBS browser-source URL:', runtimeUrl());
+            }
         }
     });
 

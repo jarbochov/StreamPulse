@@ -2168,7 +2168,9 @@ export function initInspectorEvents() {
                 const targets = getTargets(gradPath);
                 const cur = targets[0] ? (getPath(targets[0], gradPath) || {}) : {};
                 const stops = gradStopsOf(cur);
-                const name = window.prompt('Save color palette to Shared Library as:', 'My Custom Palette');
+                const name = window.StreamPulse?.prompt
+                    ? await window.StreamPulse.prompt('Save Color Palette', 'Save color palette to Shared Library as:', 'My Custom Palette')
+                    : window.prompt('Save color palette to Shared Library as:', 'My Custom Palette');
                 if (!name || !name.trim()) return;
                 try {
                     const created = await window.StreamPulsePalettes?.create({ name: name.trim(), colors: stops, angle: cur.angle ?? 135 });
@@ -2816,7 +2818,10 @@ export function initInspectorEvents() {
                     if (el.type !== 'alert') continue;
                     const list = [...(el.alert?.looks || [])];
                     if (rm) {
-                        if (!window.confirm('Remove this look? Its rules will inherit the base styling.')) return;
+                        const ok = window.StreamPulse?.confirm
+                            ? await window.StreamPulse.confirm('Remove Look', 'Remove this look? Its rules will inherit the base styling.', { danger: true, confirmText: 'Remove' })
+                            : window.confirm('Remove this look? Its rules will inherit the base styling.');
+                        if (!ok) return;
                         list.splice(Number(rm.dataset.removeLook), 1);
                         alertLookSelection.delete(el.id);
                     } else {

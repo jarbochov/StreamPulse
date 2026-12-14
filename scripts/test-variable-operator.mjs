@@ -119,13 +119,22 @@ try {
     await waitForLineup(['sam', 'alex', 'taylor']);
     assert.equal(writes.at(-1).path, '/api/variables/sets/show/entry/set');
     assert.deepEqual(writes.at(-1).body.expected, ['sam', 'alex']);
-    await page.focus(`${picker} [data-link-selected="taylor"] [data-link-move="-1"]`);
-    await page.keyboard.press('Enter');
+    const dragLink = async (fromId, toId) => {
+        await page.evaluate((p, a, b) => {
+            const from = document.querySelector(`${p} [data-link-selected="${a}"]`);
+            const to = document.querySelector(`${p} [data-link-selected="${b}"]`);
+            const dt = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            from.dispatchEvent(new window.DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        }, picker, fromId, toId);
+    };
+    await dragLink('taylor', 'alex');
     await waitForLineup(['sam', 'taylor', 'alex']);
-    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-link-selected]')?.dataset.linkSelected), 'taylor');
-    await page.keyboard.press('Enter');
+    await dragLink('taylor', 'sam');
     await waitForLineup(['taylor', 'sam', 'alex']);
-    await page.keyboard.press('Enter'); // At the first position, focus moves to the usable Down button.
+    await dragLink('taylor', 'sam');
     await waitForLineup(['sam', 'taylor', 'alex']);
     await page.$eval(`${picker} [data-link-search]`, input => {
         input.value = '';

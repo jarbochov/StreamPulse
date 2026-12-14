@@ -17,6 +17,16 @@ import { endActivePoll, renderActivePollMonitor } from './polls-monitor.js';
 import { switchTab } from './polls-main.js';
 
         // --- Tournament Studio Actions ---
+        function spConfirm(title, message, options) {
+            return window.StreamPulse?.confirm
+                ? window.StreamPulse.confirm(title, message, options)
+                : Promise.resolve(window.confirm(message));
+        }
+        function spPrompt(title, message, defaultValue = '') {
+            return window.StreamPulse?.prompt
+                ? window.StreamPulse.prompt(title, message, defaultValue)
+                : Promise.resolve(window.prompt(message, defaultValue));
+        }
         let currentCreateTourneyMode = 'vote';
         let pollTournamentTemplates = [];
         let pollTournamentSavedBrackets = [];
@@ -100,7 +110,7 @@ export async function savePollTournamentTemplate(source, historyId) {
             const settings = source === 'form' ? tournamentFormSettings() :
                 source === 'active' ? activeTourneyData : pollTournamentSavedBrackets.find(t => t.id === historyId);
             if (!settings) { toast('No tournament to save.'); return; }
-            const name = prompt('Tournament template name:', settings.title || 'Tournament Template');
+            const name = await spPrompt('Save Tournament Template', 'Tournament template name:', settings.title || 'Tournament Template');
             if (name === null || !name.trim()) return;
             try {
                 await tournamentLibraryCall('presets', 'POST', {
@@ -113,7 +123,7 @@ export async function savePollTournamentTemplate(source, historyId) {
         }
 
 export async function savePollTournamentCheckpoint() {
-            const name = prompt('Checkpoint name (bracket progress; no live ballot):', activeTourneyData?.title || 'Bracket Checkpoint');
+            const name = await spPrompt('Save Checkpoint', 'Checkpoint name (bracket progress; no live ballot):', activeTourneyData?.title || 'Bracket Checkpoint');
             if (name === null || !name.trim()) return;
             try {
                 await tournamentLibraryCall('checkpoints', 'POST', { name: name.trim() });
@@ -158,7 +168,7 @@ export function tournamentEntrantLabel(entrant) {
             const action = button.dataset.libraryAction;
             if (action === 'copy-id') {
                 try { await navigator.clipboard.writeText(id); toast('Saved item ID copied.'); }
-                catch { prompt('Copy saved item ID:', id); }
+                catch { await spPrompt('Copy Saved Item ID', 'Copy saved item ID:', id); }
                 return;
             }
             if (action === 'load-template') { loadPollTournamentTemplate(id); return; }
@@ -167,10 +177,15 @@ export function tournamentEntrantLabel(entrant) {
                 toast('End the current poll before loading a saved bracket.');
                 return;
             }
-            const message = action === 'load-history'
+            const isLoadHistory = action === 'load-history';
+            const message = isLoadHistory
                 ? 'Load this saved bracket and replace the current bracket? Save a checkpoint first if you want to preserve its exact current progress. Unfinished match votes must be started again.'
                 : 'Delete this saved item? The current tournament and poll will not change.';
-            if (!confirm(message)) return;
+            if (!(await spConfirm(
+                isLoadHistory ? 'Load Saved Bracket' : 'Delete Saved Item',
+                message,
+                { danger: true, confirmText: isLoadHistory ? 'Load Bracket' : 'Delete' }
+            ))) return;
             button.disabled = true;
             try {
                 if (action === 'load-history') {
@@ -267,7 +282,7 @@ export async function launchTournament() {
                 return;
             }
             if (activePollData?.status === 'ACTIVE') { toast('End the current poll before creating a new bracket.'); return; }
-            if (activeTourneyData && !confirm('Replace the current tournament with a fresh bracket? Save a checkpoint first to preserve its exact progress.')) return;
+            if (activeTourneyData && !(await spConfirm('Replace Tournament', 'Replace the current tournament with a fresh bracket? Save a checkpoint first to preserve its exact progress.', { danger: true, confirmText: 'Replace' }))) return;
 
             const isManual = false;
             const payload = {
@@ -583,7 +598,7 @@ export async function repairPollBracket() {
                     return;
                 }
                 const preview = previewData.preview;
-                if (!confirm(`Restore ${preview.losersMatches} losers matches and Grand Finals using ${preview.completedWinners} completed winners results?\n\n${preview.readyLosersMatches} losers matches will be ready. Existing results and any running vote will be preserved. A backup will be saved before changes are applied.`)) return;
+                if (!(await spConfirm('Repair Bracket', `Restore ${preview.losersMatches} losers matches and Grand Finals using ${preview.completedWinners} completed winners results?\n\n${preview.readyLosersMatches} losers matches will be ready. Existing results and any running vote will be preserved. A backup will be saved before changes are applied.`, { confirmText: 'Restore Bracket' }))) return;
                 const response = await fetch('/api/polls/tournament/repair', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -624,7 +639,7 @@ export async function setLiveTourneyDuration(sec) {
 
 export async function promptCustomTourneyDuration() {
             const cur = activeTourneyData?.matchDuration || 60;
-            const input = prompt('Enter match duration in seconds (e.g. 45, 90, 150):', cur);
+            const input = await spPrompt('Custom Match Duration', 'Enter match duration in seconds (e.g. 45, 90, 150):', String(cur));
             if (!input) return;
             const sec = parseInt(input, 10);
             if (sec >= 10 && sec <= 86400) {
@@ -748,7 +763,7 @@ export async function updatePollTourneyEntrantColor(side, color) {
 export async function resetCurrentMatch() {
             const m = getCurrentMatch();
             if (!m) return;
-            if (!confirm(`Reset scores and winner for ${m.roundName}?`)) return;
+            if (!(await spConfirm('Reset Match', `Reset scores and winner for ${m.roundName}?`, { danger: true, confirmText: 'Reset' }))) return;
             try {
                 const res = await fetch('/api/polls/tournament/reset-match', {
                     method: 'POST',
@@ -866,7 +881,7 @@ export async function quickTieBreak(mode) {
         }
 
 export async function resetCurrentTournament() {
-            if (!confirm('Are you sure you want to end and reset this tournament?')) return;
+            if (!(await spConfirm('End Tournament', 'Are you sure you want to end and reset this tournament?', { danger: true, confirmText: 'End & Reset' }))) return;
             try {
                 await fetch('/api/polls/tournament/reset', { method: 'POST' });
                 setActiveTourneyData(null);

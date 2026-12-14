@@ -111,7 +111,7 @@ body{overflow:hidden}
 .props-title{font-weight:700;font-size:13px;margin-bottom:.6rem}
 .statusbar #stage-hint{margin:0;max-width:none;text-align:right}
 .statusbar #status{margin:0}
-@media(max-width:1000px){.app{grid-template-columns:240px minmax(0,1fr)}.rail.right{display:none}}
+@media(max-width:1000px){body{overflow:auto}.app{grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto minmax(420px,1fr) auto;height:auto;min-height:100dvh}.rail.right{grid-column:1 / -1;display:block;border-left:0;border-top:1px solid var(--border);overflow:visible}}
 
 #stage{position:relative;overflow:hidden;touch-action:none;outline:none;border-radius:4px;box-shadow:0 12px 35px #0006;background:repeating-conic-gradient(#ffffff0c 0% 25%,#0000000c 0% 50%) 0 0/18px 18px}
 label{display:flex;flex-direction:column;gap:.25rem;font-size:11px;color:var(--text-muted)}

@@ -25,6 +25,12 @@ import {
     saveStudioState
 } from './randomizer-state.js';
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
 import {
     updateDeckVisuals,
     drawWheel,
@@ -393,8 +399,8 @@ function bindStudioControls() {
         updateObsUrl();
         saveStudioState();
     };
-    $('btn-reset-studio').onclick = () => {
-        if (!confirm('Reset all Randomizer Studio settings to defaults?')) return;
+    $('btn-reset-studio').onclick = async () => {
+        if (!(await spConfirm('Reset Randomizer Studio', 'Reset all Randomizer Studio settings to defaults?', { danger: true, confirmText: 'Reset' }))) return;
         try {
             localStorage.removeItem(STORAGE_KEY);
         } catch {}
@@ -616,7 +622,7 @@ function bindStudioControls() {
 
     $('btn-clear-history').onclick = async () => {
         if (!state.currentSpinHistory.length) return;
-        if (!confirm('Clear the spin history for this preset?')) return;
+        if (!(await spConfirm('Clear Spin History', 'Clear the spin history for this preset?', { danger: true, confirmText: 'Clear' }))) return;
         if (state.currentPresetId && state.presetsList.some(p => p.id === state.currentPresetId)) {
             try {
                 const res = await fetch(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/clear-history`, { method: 'POST' }).then(r => r.json());

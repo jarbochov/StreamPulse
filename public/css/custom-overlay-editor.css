@@ -780,7 +780,17 @@ dialog h3 { margin: 0 0 .4rem; }
 .dialog-actions { display: flex; justify-content: flex-end; margin-top: 1rem; }
 
 @media (max-width: 1180px) { .app { grid-template-columns: 224px minmax(0, 1fr) 292px; } }
-@media (max-width: 900px) { .app { grid-template-columns: 200px minmax(0, 1fr) 260px; } .topbar .hide-narrow { display: none; } }
+@media (max-width: 900px) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto minmax(420px, 65vh) auto; height: auto; min-height: 100vh; }
+    .topbar { flex-wrap: wrap; padding: .4rem .75rem; min-height: 48px; }
+    .topbar .hide-narrow { display: none; }
+    .inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
+}
+@media (max-width: 680px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(340px, 55vh) auto auto; }
+    .rail, .layers-rail { border-right: 0; border-bottom: 1px solid var(--border); max-height: 360px; }
+}
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
 /* Canvas Context Menu */
 #canvas-ctx-menu { position: fixed; z-index: 1000; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 4px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); min-width: 190px; display: none; flex-direction: column; gap: 2px; user-select: none; }

@@ -372,18 +372,19 @@ function renderFixedSlots(section) {
     return `<div class="fixed-slots" style="--slot-columns:${state.draft.layout.columns}" aria-label="Fixed slot map">${placeholders}</div>`;
 }
 
+const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>';
+
 function renderSections() {
     const options = state.draft.sections.map(section => ({
         id: section.id,
         html: `<option value="${esc(section.id)}">${esc(section.title || 'Untitled section')}</option>`
     }));
     $('#section-editor').innerHTML = state.draft.sections.map((section, sectionIndex) => `
-        <article class="display-section" data-section="${esc(section.id)}">
+        <article class="display-section" draggable="true" data-section="${esc(section.id)}">
             <div class="section-head">
+                <span class="section-grip" title="Drag to reorder section" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;">${GRIP_SVG}</span>
                 <input class="input" type="text" maxlength="80" placeholder="Section title (optional)" aria-label="Section ${sectionIndex + 1} title" data-section-title="${esc(section.id)}" value="${esc(section.title)}">
                 <div class="section-actions">
-                    <button class="btn btn-sm" type="button" data-action="section-up" data-section-id="${esc(section.id)}" aria-label="Move section up" ${sectionIndex === 0 ? 'disabled' : ''}>Move up</button>
-                    <button class="btn btn-sm" type="button" data-action="section-down" data-section-id="${esc(section.id)}" aria-label="Move section down" ${sectionIndex === state.draft.sections.length - 1 ? 'disabled' : ''}>Move down</button>
                     <button class="btn btn-sm btn-danger" type="button" data-action="remove-section" data-section-id="${esc(section.id)}" aria-label="Remove section">Remove</button>
                 </div>
             </div>
@@ -391,13 +392,11 @@ function renderSections() {
                 ${section.items.length ? section.items.map((placement, itemIndex) => {
                     const item = itemById(placement.itemId);
                     return `<div class="placed-item" draggable="true" data-placed-item="${esc(item?.id || placement.itemId)}" data-section-id="${esc(section.id)}">
-                        <span class="placed-grip" aria-hidden="true">⋮⋮</span>
+                        <span class="placed-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;" aria-hidden="true">${GRIP_SVG}</span>
                         ${itemImage(item) ? `<img class="placed-thumb" src="${esc(itemImage(item))}" alt="" referrerpolicy="no-referrer">` : '<span class="placed-thumb-placeholder">No image</span>'}
                         <span class="placed-name" title="${esc(itemName(item))}">${esc(itemName(item))}</span>
                         ${state.draft.layout.mode === 'fixed' ? `<label class="sr-only" for="cell-${esc(section.id)}-${itemIndex}">Slot number</label><input id="cell-${esc(section.id)}-${itemIndex}" class="input input-sm placed-cell" type="number" min="0" max="255" step="1" value="${Number(placement.cell) || 0}" data-cell-section="${esc(section.id)}" data-cell-item="${esc(item?.id || placement.itemId)}">` : '<span class="display-tag">Flow</span>'}
                         <div class="placed-actions">
-                            <button type="button" class="btn btn-sm" data-action="item-up" data-section-id="${esc(section.id)}" data-item-id="${esc(item?.id || placement.itemId)}" aria-label="Move ${esc(itemName(item))} up" ${itemIndex === 0 ? 'disabled' : ''}>Up</button>
-                            <button type="button" class="btn btn-sm" data-action="item-down" data-section-id="${esc(section.id)}" data-item-id="${esc(item?.id || placement.itemId)}" aria-label="Move ${esc(itemName(item))} down" ${itemIndex === section.items.length - 1 ? 'disabled' : ''}>Down</button>
                             ${state.draft.sections.length > 1 ? `<label class="sr-only" for="move-${esc(section.id)}-${itemIndex}">Move ${esc(itemName(item))} to section</label><select id="move-${esc(section.id)}-${itemIndex}" class="select input input-sm" data-move-item="${esc(item?.id || placement.itemId)}" data-from-section="${esc(section.id)}"><option value="">Move to…</option>${options.filter(target => target.id !== section.id).map(target => target.html).join('')}</select>` : ''}
                             <button type="button" class="btn btn-sm btn-danger" data-action="remove-item" data-section-id="${esc(section.id)}" data-item-id="${esc(item?.id || placement.itemId)}" aria-label="Remove ${esc(itemName(item))}">Remove</button>
                         </div>
@@ -720,25 +719,12 @@ function moveItem(itemId, fromId, toId, targetIndex = null) {
     saveChanged();
 }
 
-function moveItemWithin(sectionId, itemId, delta) {
-    const section = sectionById(sectionId);
-    const index = section?.items.findIndex(item => item.itemId === itemId) ?? -1;
-    if (index < 0) return;
-    const target = Math.max(0, Math.min(section.items.length - 1, index + delta));
-    if (target === index) return;
-    const [placement] = section.items.splice(index, 1);
-    section.items.splice(target, 0, placement);
-    normalizeFlowCells();
-    renderSections();
-    saveChanged();
-}
-
-function moveSection(sectionId, delta) {
-    const index = state.draft.sections.findIndex(section => section.id === sectionId);
-    const target = index + delta;
-    if (index < 0 || target < 0 || target >= state.draft.sections.length) return;
-    const [section] = state.draft.sections.splice(index, 1);
-    state.draft.sections.splice(target, 0, section);
+function reorderSection(fromId, toId) {
+    const fromIndex = state.draft.sections.findIndex(section => section.id === fromId);
+    const toIndex = state.draft.sections.findIndex(section => section.id === toId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    const [section] = state.draft.sections.splice(fromIndex, 1);
+    state.draft.sections.splice(toIndex, 0, section);
     renderSections();
     saveChanged();
 }
@@ -1034,10 +1020,6 @@ function onBuilderClick(event) {
     const { action, id, itemId, sectionId, mode } = button.dataset;
     if (action === 'add-item') addItem(itemId);
     else if (action === 'remove-item') removeItem(sectionId, itemId);
-    else if (action === 'item-up') moveItemWithin(sectionId, itemId, -1);
-    else if (action === 'item-down') moveItemWithin(sectionId, itemId, 1);
-    else if (action === 'section-up') moveSection(sectionId, -1);
-    else if (action === 'section-down') moveSection(sectionId, 1);
     else if (action === 'remove-section') removeSection(sectionId);
     else if (action === 'layout-mode') changeLayoutMode(mode);
     else if (action === 'create') addNewDisplay();
@@ -1052,33 +1034,79 @@ function onBuilderClick(event) {
 function onDragStart(event) {
     const catalogCard = event.target.closest('[data-catalog-item]');
     const placed = event.target.closest('[data-placed-item]');
+    const sectionEl = event.target.closest('.display-section[data-section]');
     if (catalogCard && !catalogCard.classList.contains('is-added')) {
         state.dragged = { kind: 'catalog', itemId: catalogCard.dataset.catalogItem };
         event.dataTransfer?.setData('text/plain', catalogCard.dataset.catalogItem);
     } else if (placed) {
+        if (event.target.closest('input, select, textarea, button')) {
+            event.preventDefault();
+            return;
+        }
         state.dragged = { kind: 'placed', itemId: placed.dataset.placedItem, sectionId: placed.dataset.sectionId };
+        placed.style.opacity = '0.5';
         event.dataTransfer?.setData('text/plain', placed.dataset.placedItem);
+    } else if (sectionEl) {
+        if (event.target.closest('input, select, textarea, button')) {
+            event.preventDefault();
+            return;
+        }
+        state.dragged = { kind: 'section', sectionId: sectionEl.dataset.section };
+        sectionEl.style.opacity = '0.5';
+        event.dataTransfer?.setData('text/plain', sectionEl.dataset.section);
     }
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 }
 
 function onDragOver(event) {
+    if (!state.dragged) return;
+    if (state.dragged.kind === 'section') {
+        const targetSection = event.target.closest('.display-section[data-section]');
+        if (!targetSection || targetSection.dataset.section === state.dragged.sectionId) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        document.querySelectorAll('.display-section.is-drop-target').forEach(element => element.classList.remove('is-drop-target'));
+        targetSection.classList.add('is-drop-target');
+        return;
+    }
     const section = event.target.closest('[data-drop-section]');
     const row = event.target.closest('[data-placed-item]');
-    if (!state.dragged || (!section && !row)) return;
+    if (!section && !row) return;
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
     document.querySelectorAll('.display-section.is-drop-target').forEach(element => element.classList.remove('is-drop-target'));
     (section || row.closest('.display-section'))?.classList.add('is-drop-target');
 }
 
+function onDragLeave(event) {
+    const sectionEl = event.target.closest('.display-section');
+    if (sectionEl && !sectionEl.contains(event.relatedTarget)) {
+        sectionEl.classList.remove('is-drop-target');
+    }
+}
+
 function onDrop(event) {
+    if (!state.dragged) return;
+    const drag = state.dragged;
+    if (drag.kind === 'section') {
+        const targetSection = event.target.closest('.display-section[data-section]');
+        state.dragged = null;
+        document.querySelectorAll('.display-section').forEach(element => {
+            element.classList.remove('is-drop-target');
+            element.style.opacity = '';
+        });
+        if (!targetSection || targetSection.dataset.section === drag.sectionId) return;
+        event.preventDefault();
+        reorderSection(drag.sectionId, targetSection.dataset.section);
+        return;
+    }
     const sectionTarget = event.target.closest('[data-drop-section]');
     const rowTarget = event.target.closest('[data-placed-item]');
-    if (!state.dragged || (!sectionTarget && !rowTarget)) return;
+    if (!sectionTarget && !rowTarget) return;
     event.preventDefault();
-    const drag = state.dragged;
     state.dragged = null;
     document.querySelectorAll('.display-section.is-drop-target').forEach(element => element.classList.remove('is-drop-target'));
+    document.querySelectorAll('.placed-item').forEach(element => { element.style.opacity = ''; });
     if (drag.kind === 'catalog') {
         const section = rowTarget?.dataset.sectionId || sectionTarget.dataset.dropSection;
         const targetIndex = rowTarget ? sectionById(section).items.findIndex(item => item.itemId === rowTarget.dataset.placedItem) : null;
@@ -1155,10 +1183,15 @@ function installEvents() {
     builderView.addEventListener('change', onBuilderChange);
     builderView.addEventListener('dragstart', onDragStart);
     builderView.addEventListener('dragover', onDragOver);
+    builderView.addEventListener('dragleave', onDragLeave);
     builderView.addEventListener('drop', onDrop);
     builderView.addEventListener('dragend', () => {
         state.dragged = null;
-        document.querySelectorAll('.display-section.is-drop-target').forEach(element => element.classList.remove('is-drop-target'));
+        document.querySelectorAll('.display-section').forEach(element => {
+            element.classList.remove('is-drop-target');
+            element.style.opacity = '';
+        });
+        document.querySelectorAll('.placed-item').forEach(element => { element.style.opacity = ''; });
     });
     window.addEventListener('beforeunload', event => {
         if (state.draft && markDirty()) {

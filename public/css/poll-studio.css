@@ -53,7 +53,7 @@ body {
     gap: 1.25rem;
     align-items: start;
 }
-@media (max-width: 960px) {
+@media (max-width: 1080px) {
     .layout-grid { grid-template-columns: 1fr; }
     .preview-col { order: -1; }
 }

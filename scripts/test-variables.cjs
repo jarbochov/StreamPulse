@@ -887,7 +887,9 @@ test('Linked selection retains explicit order through additions, removals and ke
     const html = linkControl({ type: 'ref_list', targetSet: 'people', label: 'Lineup' }, ['b', 'a'],
         [{ id: 'people', roster: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }, { id: 'c', label: 'Charlie' }] }], '');
     assert.ok(html.indexOf('data-link-selected="b"') < html.indexOf('data-link-selected="a"'));
-    assert.match(html, /aria-label="Move Beta later"/);
+    assert.match(html, /data-link-selected="b" draggable="true"/);
+    assert.match(html, /class="variable-link-grip"/);
+    assert.doesNotMatch(html, /data-link-move/);
     const handlers = {};
     const value = { value: '["b","a"]', dispatchEvent() {} };
     const order = {}, summary = {};
@@ -899,18 +901,18 @@ test('Linked selection retains explicit order through additions, removals and ke
         querySelector: selector => selector === '[data-link-value]' ? value : selector === 'summary' ? summary : order,
         querySelectorAll: selector => selector === '[data-link-option] input' ? inputs : []
     };
-    bindLinkControls({ addEventListener: (name, handler) => { handlers[name] = handler; } });
+    bindLinkControls({ addEventListener: (name, handler) => { handlers[name] = handler; }, querySelectorAll: () => [] });
     inputs[2].checked = true;
     handlers.change({ target: inputs[2] });
     assert.equal(value.value, '["b","a","c"]', 'New selections append; catalog order cannot reorder the lineup');
     inputs[0].checked = false;
     handlers.change({ target: inputs[0] });
     assert.equal(value.value, '["b","c"]');
-    const button = {
-        dataset: { linkMove: '-1' }, hasAttribute: () => false,
-        closest: selector => selector === '[data-link-control]' ? control : { dataset: { linkSelected: 'c' } }
-    };
-    handlers.click({ target: { closest: () => button } });
+    const rowC = { dataset: { linkSelected: 'c' }, style: {}, closest: selector => selector === '[data-link-control]' ? control : selector === '[data-link-selected]' ? rowC : null };
+    const rowB = { dataset: { linkSelected: 'b' }, style: {}, closest: selector => selector === '[data-link-control]' ? control : selector === '[data-link-selected]' ? rowB : null };
+    const dt = { setData() {} };
+    handlers.dragstart({ target: rowC, dataTransfer: dt, preventDefault() {} });
+    handlers.drop({ target: rowB, preventDefault() {} });
     assert.equal(value.value, '["c","b"]');
 });
 
@@ -1651,7 +1653,15 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.click('#vp-entry-form [data-link-control] summary');
         await page.click('#vp-entry-form [data-link-option] input[value="sword"]');
         assert.equal(await page.$eval('#vp-entry-form [data-entry-field="choices"]', input => input.value), '["badge","sword"]', 'Adding to a lineup must append without reordering saved choices');
-        await page.click('#vp-entry-form [data-link-selected="sword"] [data-link-move="-1"]');
+        await page.evaluate(() => {
+            const from = document.querySelector('#vp-entry-form [data-link-selected="sword"]');
+            const to = document.querySelector('#vp-entry-form [data-link-selected="badge"]');
+            const dt = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            from.dispatchEvent(new window.DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        });
         await page.$eval('[data-entry-check-item="sword"]', select => {
             select.value = '3'; select.dispatchEvent(new Event('change', { bubbles: true }));
         });

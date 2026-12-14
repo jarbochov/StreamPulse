@@ -28,6 +28,18 @@ import { renderMatchupStudio, matchCategory } from './versus-matchup.js';
 
 let currentEntrantMode = 'text';
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spPrompt(title, message, defaultValue = '') {
+    return window.StreamPulse?.prompt
+        ? window.StreamPulse.prompt(title, message, defaultValue)
+        : Promise.resolve(window.prompt(message, defaultValue));
+}
+
 export function setTourneyStudioViewMode(mode) {
     setTourneyStudioViewModeState(mode === 'multi' ? 'multi' : 'single');
     try { localStorage.setItem('versus-tourney-view-mode', tourneyStudioViewMode); } catch {}
@@ -71,7 +83,7 @@ export async function updateTournamentLiveSeries(seriesVal) {
         bestOf = 0;
         targetScore = 10;
     } else if (seriesVal === 'firstTo-custom') {
-        const customVal = prompt('Enter custom target score to win set:', String(activeTourneyData.targetScore || 5));
+        const customVal = await spPrompt('Custom Target Score', 'Enter custom target score to win set:', String(activeTourneyData.targetScore || 5));
         if (!customVal) return;
         scoringType = 'firstTo';
         bestOf = 0;
@@ -393,7 +405,7 @@ export function renderTournamentStudio(t) {
 
 export async function rollbackTourneyMatch(matchId, e) {
     if (e) e.stopPropagation();
-    if (!confirm('Undo this match advancement and roll back downstream bracket matches? The match winner will be cleared and subsequent matches will revert to TBD.')) return;
+    if (!(await spConfirm('Undo Match Advancement', 'Undo this match advancement and roll back downstream bracket matches? The match winner will be cleared and subsequent matches will revert to TBD.', { danger: true, confirmText: 'Roll Back' }))) return;
 
     try {
         const res = await fetch('/api/tournament/rollback', {
@@ -479,7 +491,7 @@ export async function saveTourneyDraftPrompt() {
         return;
     }
     const defaultName = `${activeTourneyData.title || 'Tournament'} — Checkpoint`;
-    const name = prompt('Checkpoint Name / Note:', defaultName);
+    const name = await spPrompt('Save Checkpoint', 'Checkpoint Name / Note:', defaultName);
     if (!name) return;
 
     try {
@@ -499,7 +511,7 @@ export async function saveTourneyDraftPrompt() {
 }
 
 export async function restoreTourneyDraft(draftId) {
-    if (!confirm('Resume this saved tournament checkpoint? Any unsaved live progress will be replaced.')) return;
+    if (!(await spConfirm('Resume Checkpoint', 'Resume this saved tournament checkpoint? Any unsaved live progress will be replaced.', { danger: true, confirmText: 'Resume' }))) return;
     try {
         const res = await fetch('/api/tournament/drafts/restore', {
             method: 'POST',
@@ -519,7 +531,7 @@ export async function restoreTourneyDraft(draftId) {
 }
 
 export async function deleteTourneyDraft(draftId) {
-    if (!confirm('Delete this saved checkpoint?')) return;
+    if (!(await spConfirm('Delete Checkpoint', 'Delete this saved checkpoint?', { danger: true, confirmText: 'Delete' }))) return;
     try {
         const res = await fetch(`/api/tournament/drafts/${encodeURIComponent(draftId)}`, { method: 'DELETE' });
         const data = await res.json();
@@ -911,12 +923,12 @@ export async function handleCreateTournament(e) {
     const parsedEntrants = parseEntrantsInput(entrantsText);
     const entrants = parsedEntrants.map(item => (item.tag ? `${item.name} [${item.tag}]` : item.name));
     if (entrants.length < 2) {
-        alert('Please enter at least 2 entrants (one per line, CSV, or JSON array).');
+        toast('Please enter at least 2 entrants (one per line, CSV, or JSON array).', 'error');
         return;
     }
     const entrantLimit = format === 'double' ? 16 : (format === 'single' ? 32 : null);
     if (entrantLimit && entrants.length > entrantLimit) {
-        alert(`${format === 'double' ? 'Double' : 'Single'} elimination supports up to ${entrantLimit} entrants. The current tournament has not been changed.`);
+        toast(`${format === 'double' ? 'Double' : 'Single'} elimination supports up to ${entrantLimit} entrants. The current tournament has not been changed.`, 'error');
         return;
     }
 
@@ -1117,7 +1129,7 @@ export async function advanceActiveTournamentMatch() {
         if (s1 > s2) winner = e1;
         else if (s2 > s1) winner = e2;
         else {
-            winner = prompt(`Select match winner (${e1} or ${e2}):`, e1);
+            winner = await spPrompt('Select Winner', `Select match winner (${e1} or ${e2}):`, e1);
             if (!winner) return;
         }
     }
@@ -1182,7 +1194,7 @@ export async function resetTournamentActiveMatch() {
 }
 
 export async function endTournament() {
-    if (!confirm('End and reset this tournament?')) return;
+    if (!(await spConfirm('End Tournament', 'End and reset this tournament?', { danger: true, confirmText: 'End & Reset' }))) return;
     try {
         const res = await fetch('/api/tournament/reset', { method: 'POST' });
         const data = await res.json();
@@ -1407,7 +1419,7 @@ export async function advanceMultiMatch(matchId) {
         if (s1 > s2) winner = e1;
         else if (s2 > s1) winner = e2;
         else {
-            winner = prompt(`Select match winner (${e1} or ${e2}):`, e1);
+            winner = await spPrompt('Select Winner', `Select match winner (${e1} or ${e2}):`, e1);
             if (!winner) return;
         }
     }
@@ -1544,7 +1556,7 @@ export async function submitEditTournamentPreset(e) {
 export async function duplicateBuiltInTournamentPreset(presetId) {
     const p = activeTourneyPresetsList.find(x => x.id === presetId);
     if (!p) return;
-    const newName = prompt('New preset name:', `${p.name} (Copy)`);
+    const newName = await spPrompt('Duplicate Preset', 'New preset name:', `${p.name} (Copy)`);
     if (!newName) return;
     try {
         const res = await fetch('/api/tournament/presets', {
@@ -1633,10 +1645,10 @@ export async function saveCurrentTournamentAsPreset() {
         const entrantsText = ($('tourney-entrants-text')?.value || '').trim();
         const entrants = entrantsText.split('\n').map(s => s.trim()).filter(Boolean);
         if (!title || entrants.length < 2) {
-            alert('Launch a tournament or fill out the tournament form with at least 2 entrants first.');
+            toast('Launch a tournament or fill out the tournament form with at least 2 entrants first.', 'error');
             return;
         }
-        const name = prompt('Preset Name:', title);
+        const name = await spPrompt('Save Tournament Preset', 'Preset Name:', title);
         if (!name) return;
         try {
             const res = await fetch('/api/tournament/presets', {
@@ -1662,7 +1674,7 @@ export async function saveCurrentTournamentAsPreset() {
         return;
     }
 
-    const name = prompt('Preset Name:', activeTourneyData.title || 'Tournament Preset');
+    const name = await spPrompt('Save Tournament Preset', 'Preset Name:', activeTourneyData.title || 'Tournament Preset');
     if (!name) return;
 
     try {
@@ -1690,7 +1702,7 @@ export async function saveCurrentTournamentAsPreset() {
 }
 
 export async function deleteTournamentPreset(id) {
-    if (!confirm('Delete this tournament preset?')) return;
+    if (!(await spConfirm('Delete Preset', 'Delete this tournament preset?', { danger: true, confirmText: 'Delete' }))) return;
     try {
         const res = await fetch(`/api/tournament/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
         const data = await res.json();
@@ -1900,7 +1912,7 @@ export async function restoreTournamentFromHistory(historyId) {
 }
 
 export async function deleteTournamentHistoryItem(historyId) {
-    if (!confirm('Delete this tournament record?')) return;
+    if (!(await spConfirm('Delete Record', 'Delete this tournament record?', { danger: true, confirmText: 'Delete' }))) return;
     try {
         const res = await fetch(`/api/tournament/history/${encodeURIComponent(historyId)}`, { method: 'DELETE' });
         const data = await res.json();
@@ -1914,7 +1926,7 @@ export async function deleteTournamentHistoryItem(historyId) {
 }
 
 export async function clearAllTournamentHistory() {
-    if (!confirm('Clear all tournament history? This cannot be undone.')) return;
+    if (!(await spConfirm('Clear Tournament History', 'Clear all tournament history? This cannot be undone.', { danger: true, confirmText: 'Clear All' }))) return;
     try {
         const res = await fetch('/api/tournament/history/clear', { method: 'POST' });
         const data = await res.json();

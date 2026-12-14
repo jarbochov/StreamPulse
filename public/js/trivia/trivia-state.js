@@ -22,6 +22,17 @@ export function onStateChange(fn) {
     return () => stateListeners.delete(fn);
 }
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spNotify(msg, type = 'error') {
+    if (window.StreamPulse?.toast) window.StreamPulse.toast(msg, type);
+    else toast(msg);
+}
+
 export function toast(msg) {
     const el = document.getElementById('toast');
     if (!el) return;
@@ -170,7 +181,7 @@ export async function moveQuestion(id, direction) {
 }
 
 export async function deleteQuestion(id) {
-    if (!confirm('Are you sure you want to delete this question?')) return false;
+    if (!(await spConfirm('Delete Question', 'Are you sure you want to delete this question?', { danger: true, confirmText: 'Delete' }))) return false;
     try {
         const res = await fetch(`/api/trivia/question/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (res.ok) {
@@ -213,7 +224,7 @@ export async function saveQuestion(payload, id = null) {
             return true;
         }
     } catch (err) {
-        alert('Failed to save question: ' + err.message);
+        spNotify('Failed to save question: ' + err.message);
     }
     return false;
 }
@@ -272,7 +283,7 @@ export async function importQuestions(questionsOrCsv, replace = false) {
         return true;
     }
     const err = await res.json().catch(() => ({}));
-    alert(err.error || 'Import failed');
+    spNotify(err.error || 'Import failed');
     return false;
 }
 
@@ -310,7 +321,7 @@ export async function deletePreset(id) {
         return true;
     }
     const err = await res.json();
-    alert(err.error || 'Failed to delete preset');
+    spNotify(err.error || 'Failed to delete preset');
     return false;
 }
 
@@ -373,7 +384,7 @@ export async function importLeaderboard(data, { replace = false, scope = 'season
         return true;
     }
     const err = await res.json().catch(() => ({}));
-    alert(err.error || 'Failed to import leaderboard');
+    spNotify(err.error || 'Failed to import leaderboard');
     return false;
 }
 

@@ -29,6 +29,18 @@ import { updateMatchupOverlayUrl } from './versus-preview.js';
 
 let studioTickN = 0;
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spPrompt(title, message, defaultValue = '') {
+    return window.StreamPulse?.prompt
+        ? window.StreamPulse.prompt(title, message, defaultValue)
+        : Promise.resolve(window.prompt(message, defaultValue));
+}
+
 // --- Undo Stack (Bounded 20-entry history) ---
 const MAX_MATCHUP_UNDO = 20;
 const matchupUndoStack = [];
@@ -548,7 +560,7 @@ export async function pauseAllRunnersRace() {
 }
 
 export async function resetAllRunnersRace() {
-    if (!confirm('Reset all runner timers to 0:00?')) return;
+    if (!(await spConfirm('Reset Race Timers', 'Reset all runner timers to 0:00?', { danger: true, confirmText: 'Reset' }))) return;
     try {
         const res = await fetch('/api/matchup/clock/race/reset-all', { method: 'POST' });
         const data = await res.json();
@@ -1347,7 +1359,7 @@ export async function swapMatchupSides() {
 }
 
 export async function resetMatchupScores() {
-    if (!confirm('Reset current scores back to 0-0?')) return;
+    if (!(await spConfirm('Reset Scores', 'Reset current scores back to 0-0?', { danger: true, confirmText: 'Reset' }))) return;
     pushMatchupUndoSnapshot('Reset scores');
     if (isTournamentMatchActive()) {
         const activeMatch = getTourneyActiveMatch();
@@ -1730,7 +1742,7 @@ export async function duplicateMatchupQueue(id) {
 }
 
 export async function clearMatchupQueue() {
-    if (!confirm('Clear all queued matches in the fight card?')) return;
+    if (!(await spConfirm('Clear Fight Card Queue', 'Clear all queued matches in the fight card?', { danger: true, confirmText: 'Clear Queue' }))) return;
     try {
         const res = await fetch('/api/matchup/queue', { method: 'DELETE' });
         const data = await res.json();
@@ -1780,7 +1792,7 @@ export async function saveCurrentMatchupAsPreset() {
     await saveMatchupSettings();
     const currentTitle = $('matchup-title')?.value.trim() || activeMatchupData.title || 'Matchup';
     const currentPhase = $('matchup-phase')?.value.trim() || activeMatchupData.phase || 'Set';
-    const name = prompt('Preset Name:', `${currentTitle} — ${currentPhase}`);
+    const name = await spPrompt('Save Matchup Preset', 'Preset Name:', `${currentTitle} — ${currentPhase}`);
     if (!name) return;
 
     try {
@@ -1828,7 +1840,7 @@ export async function loadMatchupPreset(id) {
 }
 
 export async function deleteMatchupPreset(id) {
-    if (!confirm('Delete this preset?')) return;
+    if (!(await spConfirm('Delete Preset', 'Delete this preset?', { danger: true, confirmText: 'Delete' }))) return;
     try {
         const res = await fetch(`/api/matchup/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
         const data = await res.json();
@@ -2046,7 +2058,7 @@ export async function deleteMatchupHistoryItem(id) {
 }
 
 export async function clearAllMatchupHistory() {
-    if (!confirm('Clear all matchup history?')) return;
+    if (!(await spConfirm('Clear Matchup History', 'Clear all matchup history?', { danger: true, confirmText: 'Clear All' }))) return;
     try {
         const res = await fetch('/api/matchup/history/clear', { method: 'POST' });
         const data = await res.json();

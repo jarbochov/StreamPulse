@@ -15,6 +15,12 @@ let assetModalMode = 'items';
 let bannerPickCallback = null;
 let tierSoundPreviewAudio = null;
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
 export function openModal(id) {
     const el = $(id);
     if (el) el.classList.add('open');
@@ -260,7 +266,7 @@ export function initModalListeners() {
             showToast('Cannot delete the last remaining tier');
             return;
         }
-        if (confirm('Delete this tier? (Any items placed in this tier will be returned to the pool)')) {
+        if (await spConfirm('Delete Tier', 'Delete this tier? (Any items placed in this tier will be returned to the pool)', { danger: true, confirmText: 'Delete' })) {
             const updatedTiers = state.tiers.filter(t => t.id !== tierId);
             await updateTiers(updatedTiers);
             closeModal('modal-tier-edit');
@@ -377,7 +383,7 @@ export function initModalListeners() {
             const state = getState();
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'preset';
-            if (confirm(`Load preset "${name}"? This will update your tier structure.`)) {
+            if (await spConfirm('Load Preset', `Load preset "${name}"? This will update your tier structure.`, { confirmText: 'Load Preset' })) {
                 await loadPreset(presetId);
                 closeModal('modal-presets');
             }
@@ -390,7 +396,7 @@ export function initModalListeners() {
             const state = getState();
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'this preset';
-            if (confirm(`Delete preset "${name}"?`)) {
+            if (await spConfirm('Delete Preset', `Delete preset "${name}"?`, { danger: true, confirmText: 'Delete' })) {
                 await deletePreset(presetId);
                 renderPresetsList();
             }

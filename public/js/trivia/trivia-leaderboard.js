@@ -23,6 +23,17 @@ let previewSample = true;
 let previewCheckerboard = false;
 let lbFormSignature = '';
 
+function spConfirm(title, message, options) {
+    return window.StreamPulse?.confirm
+        ? window.StreamPulse.confirm(title, message, options)
+        : Promise.resolve(window.confirm(message));
+}
+
+function spNotify(msg, type = 'error') {
+    if (window.StreamPulse?.toast) window.StreamPulse.toast(msg, type);
+    else toast(msg);
+}
+
 const PREVIEW_SAMPLE_ENTRIES = [
     { rank: 1, key: 'pixelvalkyrie', name: 'PixelValkyrie', points: 640, correct: 6, answered: 7, accuracy: 86, streak: 4, bestStreak: 4 },
     { rank: 2, key: 'arcadeknight', name: 'ArcadeKnight', points: 520, correct: 5, answered: 6, accuracy: 83, streak: 2, bestStreak: 3 },
@@ -349,12 +360,12 @@ export function initLeaderboardListeners() {
     });
 
     document.getElementById('btn-lb-reset-session')?.addEventListener('click', async () => {
-        if (!confirm('Clear current session leaderboard scores? Season/all-time stats will be preserved.')) return;
+        if (!(await spConfirm('Clear Session Leaderboard', 'Clear current session leaderboard scores? Season/all-time stats will be preserved.', { danger: true, confirmText: 'Clear Session' }))) return;
         await resetLeaderboard('session');
     });
 
     document.getElementById('btn-lb-reset-season')?.addEventListener('click', async () => {
-        if (!confirm('Start a new Trivia Season and clear ALL persisted season stats?')) return;
+        if (!(await spConfirm('Start New Trivia Season', 'Start a new Trivia Season and clear ALL persisted season stats?', { danger: true, confirmText: 'Clear Season' }))) return;
         await resetLeaderboard('season');
     });
 
@@ -388,13 +399,13 @@ export function initLeaderboardListeners() {
         const raw = document.getElementById('lb-import-json')?.value.trim();
         const replace = Boolean(document.getElementById('lb-import-replace')?.checked);
         const scope = document.getElementById('lb-import-scope')?.value || 'season';
-        if (!raw) return alert('Paste exported leaderboard JSON or upload a file.');
+        if (!raw) { spNotify('Paste exported leaderboard JSON or upload a file.'); return; }
         try {
             const parsed = JSON.parse(raw);
             const ok = await importLeaderboard(parsed, { replace, scope });
             if (ok) document.getElementById('lb-import-modal')?.classList.remove('open');
         } catch (err) {
-            alert('Invalid JSON: ' + err.message);
+            spNotify('Invalid JSON: ' + err.message);
         }
     });
 
@@ -459,7 +470,7 @@ export function initLeaderboardListeners() {
     });
 
     document.getElementById('btn-lb-reset-theme')?.addEventListener('click', async () => {
-        if (!confirm('Reset leaderboard overlay customization back to defaults?')) return;
+        if (!(await spConfirm('Reset Leaderboard Theme', 'Reset leaderboard overlay customization back to defaults?', { danger: true, confirmText: 'Reset' }))) return;
         if (window.WizardVariableBinder) {
             ['cfg-lb-limit', 'cfg-lb-title', 'cfg-lb-scale', 'cfg-lb-bg-color', 'cfg-lb-card-bg', 'cfg-lb-accent-color', 'cfg-lb-text-color'].forEach(id => window.WizardVariableBinder.unbindControl(id, true));
         }

@@ -92,8 +92,8 @@ export function renderState(currentState) {
             const choicesStr = (q.choices || []).join(' · ');
             return `
                 <div class="question-item ${isActive ? 'active-item' : ''}" data-id="${esc(q.id)}" draggable="true">
-                    <span class="drag-handle" title="Drag to reorder">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="14" height="14">
+                    <span class="drag-handle" title="Drag to reorder" style="cursor:grab;">
+                        <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
                             <circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>
                             <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
                             <circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/>
@@ -113,12 +113,6 @@ export function renderState(currentState) {
                         <button type="button" class="btn" onclick="window.triviaApp.startSpecificQuestion('${esc(q.id)}')">Start</button>
                         <button type="button" class="icon-btn ${isDone ? 'btn-done-active' : ''}" onclick="window.triviaApp.toggleQuestionDone('${esc(q.id)}')" title="${isDone ? 'Marked as Done (click to mark Unplayed)' : 'Mark as Done'}">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="14" height="14" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        </button>
-                        <button type="button" class="icon-btn" onclick="window.triviaApp.moveQuestion('${esc(q.id)}', -1)" title="Move Up" ${idx === 0 ? 'disabled style="opacity:0.3;cursor:not-allowed;"' : ''}>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                        </button>
-                        <button type="button" class="icon-btn" onclick="window.triviaApp.moveQuestion('${esc(q.id)}', 1)" title="Move Down" ${idx === questions.length - 1 ? 'disabled style="opacity:0.3;cursor:not-allowed;"' : ''}>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="6 9 12 15 18 9"></polyline></svg>
                         </button>
                         <button type="button" class="icon-btn" onclick="window.triviaApp.openEditModal('${esc(q.id)}')" title="Edit">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>

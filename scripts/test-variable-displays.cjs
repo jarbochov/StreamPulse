@@ -330,8 +330,19 @@ test('table library, overlay editor and production share ordered typed rows and 
         input.value = 'Goes live';
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await builder.click('#table-column-editor [data-column="0"] [data-table-move="1"]');
-    await builder.click('[data-row="later"][data-row-move="-1"]');
+    await builder.evaluate(() => {
+        const dragDrop = (fromSel, toSel) => {
+            const from = document.querySelector(fromSel);
+            const to = document.querySelector(toSel);
+            const dt = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+            from.dispatchEvent(new window.DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        };
+        dragDrop('#table-column-editor [data-column="0"]', '#table-column-editor [data-column="1"]');
+        dragDrop('.table-row-item[data-row="later"]', '.table-row-item[data-row="tonight"]');
+    });
     await builder.click('#save-display');
     await builder.waitForFunction(() => document.querySelector('#dirty-state').textContent === 'Saved');
     assert.equal(table.table.columns[1].label, 'Goes live');

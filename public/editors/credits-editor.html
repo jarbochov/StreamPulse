@@ -274,8 +274,7 @@
     <script>
     IconPicker.ensureFont();
 
-    const CHEVRON_UP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>`;
-    const CHEVRON_DOWN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+    const GRIP_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>`;
     const CLOSE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
     const PENCIL_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
 
@@ -567,13 +566,10 @@
         });
     }
 
-    function specialThanksRow(name, index) {
+    function specialThanksRow(name) {
         return `
-            <div class="st-row" style="display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;border-bottom:1px solid var(--bg-raised);">
-                <span style="display:flex;flex-direction:column;gap:1px;">
-                    <button type="button" class="icon-btn" onclick="moveSpecialThanks(${index},-1)" title="Move up">${CHEVRON_UP}</button>
-                    <button type="button" class="icon-btn" onclick="moveSpecialThanks(${index},1)" title="Move down">${CHEVRON_DOWN}</button>
-                </span>
+            <div class="st-row" draggable="true" style="display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;border-bottom:1px solid var(--bg-raised);">
+                <span class="drag-handle" title="Drag to reorder" style="cursor:grab;color:var(--text-muted);display:inline-flex;align-items:center;flex-shrink:0;">${GRIP_ICON}</span>
                 <input type="text" class="st-name" value="${escapeHtml(name)}" placeholder="Name" style="flex:1;padding:0.35rem 0.6rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:0.82rem;">
                 <button type="button" class="icon-btn danger" onclick="removeSpecialThanks(this)" title="Remove">${CLOSE_ICON}</button>
             </div>`;
@@ -612,11 +608,8 @@
 
     function customSectionNameRow(name, index, nameIndex) {
         return `
-            <div class="custom-section-name-row" style="display:flex;align-items:center;gap:0.5rem;padding:0.3rem 0;border-bottom:1px solid var(--bg-raised);">
-                <span style="display:flex;flex-direction:column;gap:1px;">
-                    <button type="button" class="icon-btn" onclick="moveCustomSectionName(${index},${nameIndex},-1)" title="Move up">${CHEVRON_UP}</button>
-                    <button type="button" class="icon-btn" onclick="moveCustomSectionName(${index},${nameIndex},1)" title="Move down">${CHEVRON_DOWN}</button>
-                </span>
+            <div class="custom-section-name-row" draggable="true" data-section-idx="${index}" data-name-idx="${nameIndex}" style="display:flex;align-items:center;gap:0.5rem;padding:0.3rem 0;border-bottom:1px solid var(--bg-raised);">
+                <span class="drag-handle" title="Drag to reorder" style="cursor:grab;color:var(--text-muted);display:inline-flex;align-items:center;flex-shrink:0;">${GRIP_ICON}</span>
                 <input type="text" class="custom-section-name" value="${escapeHtml(name)}" placeholder="Name or credit line" style="flex:1;padding:0.35rem 0.6rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:0.82rem;">
                 <button type="button" class="icon-btn danger" onclick="removeCustomSectionName(${index},${nameIndex})" title="Remove">${CLOSE_ICON}</button>
             </div>`;
@@ -805,11 +798,8 @@
 
     function socialLinkRow(link, index) {
         return `
-            <div class="social-link-row" data-index="${index}" style="display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;border-bottom:1px solid var(--bg-raised);">
-                <span style="display:flex;flex-direction:column;gap:1px;">
-                    <button type="button" class="icon-btn" onclick="moveSocialLink(${index},-1)" title="Move up">${CHEVRON_UP}</button>
-                    <button type="button" class="icon-btn" onclick="moveSocialLink(${index},1)" title="Move down">${CHEVRON_DOWN}</button>
-                </span>
+            <div class="social-link-row" draggable="true" data-index="${index}" style="display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0;border-bottom:1px solid var(--bg-raised);">
+                <span class="drag-handle" title="Drag to reorder" style="cursor:grab;color:var(--text-muted);display:inline-flex;align-items:center;flex-shrink:0;">${GRIP_ICON}</span>
                 <button type="button" class="sl-pick" onclick="pickSocialIcon(this)" title="Pick an icon" aria-label="Pick an icon" style="width:2.2rem;height:2.2rem;flex:none;background:var(--bg-inset);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer;font-size:1rem;display:inline-flex;align-items:center;justify-content:center;">${socialIconPreview(link.icon)}</button>
                 <input type="text" class="sl-icon" oninput="refreshSocialPreview(this)" value="${escapeHtml(link.icon || '')}" placeholder="fab fa-twitch or icon class" style="width:170px;padding:0.35rem 0.6rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:0.82rem;">
                 <input type="text" class="sl-handle" value="${escapeHtml(link.handle || '')}" placeholder="@username" style="flex:1;padding:0.35rem 0.6rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:4px;color:var(--text);font-size:0.82rem;">
@@ -1018,6 +1008,86 @@
     if (['order', 'header', 'custom', 'closing'].includes(initialTab)) {
         switchTab(initialTab);
     }
+
+    function bindRowDragAndDrop(containerId, rowSelector, onReorder) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+        let draggedRow = null;
+        const clearDropStyles = () => {
+            container.querySelectorAll(rowSelector).forEach(r => {
+                r.style.opacity = '';
+                r.style.borderTop = '';
+            });
+        };
+        container.addEventListener('dragstart', e => {
+            const row = e.target.closest(rowSelector);
+            if (!row || e.target.closest('input, textarea, select, button')) {
+                if (e.target.closest('input, textarea, select, button')) e.preventDefault();
+                return;
+            }
+            draggedRow = row;
+            row.style.opacity = '0.5';
+            if (e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', 'row');
+            }
+        });
+        container.addEventListener('dragover', e => {
+            if (!draggedRow) return;
+            const target = e.target.closest(rowSelector);
+            if (!target || target === draggedRow || target.parentElement !== draggedRow.parentElement) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+            target.parentElement.querySelectorAll(`:scope > ${rowSelector}`).forEach(r => { r.style.borderTop = ''; });
+            target.style.borderTop = '2px solid var(--accent)';
+        });
+        container.addEventListener('dragleave', e => {
+            const target = e.target.closest(rowSelector);
+            if (target && !target.contains(e.relatedTarget)) target.style.borderTop = '';
+        });
+        container.addEventListener('drop', e => {
+            if (!draggedRow) return;
+            const target = e.target.closest(rowSelector);
+            if (!target || target === draggedRow || target.parentElement !== draggedRow.parentElement) return;
+            e.preventDefault();
+            const parent = target.parentElement;
+            const rows = [...parent.querySelectorAll(`:scope > ${rowSelector}`)];
+            const fromIdx = rows.indexOf(draggedRow);
+            const toIdx = rows.indexOf(target);
+            clearDropStyles();
+            const source = draggedRow;
+            draggedRow = null;
+            if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+            onReorder(parent, source, target, fromIdx, toIdx);
+        });
+        container.addEventListener('dragend', () => {
+            clearDropStyles();
+            draggedRow = null;
+        });
+    }
+
+    bindRowDragAndDrop('special-thanks-editor', '.st-row', (parent, source, target, fromIdx, toIdx) => {
+        if (fromIdx < toIdx) parent.insertBefore(source, target.nextSibling);
+        else parent.insertBefore(source, target);
+        markDirty();
+    });
+
+    bindRowDragAndDrop('custom-sections-editor', '.custom-section-name-row', (parent, source, target, fromIdx, toIdx) => {
+        const card = parent.closest('.custom-section-card');
+        const secIdx = Number(card?.dataset.index);
+        const rows = [...parent.querySelectorAll(':scope > .custom-section-name-row')];
+        const rawNames = rows.map(r => r.querySelector('.custom-section-name')?.value ?? '');
+        const [moved] = rawNames.splice(fromIdx, 1);
+        rawNames.splice(toIdx, 0, moved);
+        parent.innerHTML = rawNames.map((n, i) => customSectionNameRow(n, secIdx, i)).join('');
+        markDirty();
+    });
+
+    bindRowDragAndDrop('social-links-editor', '.social-link-row', (parent, source, target, fromIdx, toIdx) => {
+        if (fromIdx < toIdx) parent.insertBefore(source, target.nextSibling);
+        else parent.insertBefore(source, target);
+        markDirty();
+    });
 
     loadCreditsEditor();
     </script>
