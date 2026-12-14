@@ -104,6 +104,10 @@ const checklistDesigner = createChecklistDesigner($('#checklist-design-controls'
 const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), $('#carousel-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getDisplays: () => state.displays,
     onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    onPreviewSlide: idx => {
+        state.carouselPreviewIndex = Math.max(0, Number(idx) || 0);
+        schedulePreview();
+    },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker,
     pickAsset: pickBadgeAsset

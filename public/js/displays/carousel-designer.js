@@ -108,6 +108,7 @@ const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentC
 const PLUS_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 const TRASH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const EYE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const CHEV_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 const IMAGE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
 const ALIGN_LEFT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="18" y2="18"/></svg>';
@@ -252,14 +253,18 @@ const BP_STYLES = [
     ['color', 'Color Swatch']
 ];
 
-export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, pickColor, pickFont, pickAsset }) {
+export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, onPreviewSlide, pickColor, pickFont, pickAsset }) {
     let dragSlideIndex = null;
     let selectedBpIdx = 0;
     const TAB_KEY = 'streampulse:carousel-designer:tab';
+    const APP_TAB_KEY = 'streampulse:carousel-designer:appearance-tab';
     let activeSection = 'slides';
+    let activeAppearanceTab = 'surface';
     try {
         const saved = localStorage.getItem(TAB_KEY);
         if (['slides', 'arrangement', 'playback'].includes(saved)) activeSection = saved;
+        const savedApp = localStorage.getItem(APP_TAB_KEY);
+        if (['surface', 'colors', 'typography'].includes(savedApp)) activeAppearanceTab = savedApp;
     } catch { /* ignore */ }
     const expandedSlides = new Set([0]);
 
@@ -600,6 +605,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             ${slide.gradientColors?.length >= 2 ? '<span class="carousel-slide-pill">Gradient</span>' : (slide.background ? '<span class="carousel-slide-pill">Custom BG</span>' : '')}
                         </div>
                         <div class="carousel-slide-head-acts">
+                            ${onPreviewSlide ? `<button type="button" class="btn btn-sm" data-slide-preview="${idx}" title="Preview this slide" aria-label="Preview slide ${idx + 1}">${EYE_SVG}</button>` : ''}
                             <button type="button" class="btn btn-sm" data-slide-dup="${idx}" title="Duplicate slide" aria-label="Duplicate slide" ${cfg.slides.length >= 30 ? 'disabled' : ''}>${COPY_SVG}</button>
                             <button type="button" class="btn btn-sm" data-slide-remove="${idx}" title="Remove slide" aria-label="Remove slide" style="color:var(--danger,#f85149);">${TRASH_SVG}</button>
                             <span class="carousel-slide-chev" aria-hidden="true">${CHEV_SVG}</span>
@@ -858,8 +864,8 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         `;
 
         const playbackSectionHtml = `
-            <div class="builder-card-heading"><div><h3>Rotation, transitions &amp; visibility</h3><p class="display-muted">Control rotation order, animation style, timing, and visible elements.</p></div></div>
-            <div class="control-grid">
+            <div class="builder-card-heading"><div><h3>Playback &amp; rotation</h3><p class="display-muted">Control transition animation, rotation order, and default slide timing.</p></div></div>
+            <div class="control-grid" style="margin-bottom:18px;">
                 <div class="control-field">
                     <label for="carousel-transition">Transition animation</label>
                     <select id="carousel-transition" class="select input" data-carousel-field="transition">
@@ -871,18 +877,22 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     <select id="carousel-order-mode" class="select input" data-carousel-field="orderMode">
                         ${ORDER_OPTIONS.map(([id, label]) => `<option value="${esc(id)}"${cfg.orderMode === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}
                     </select>
+                    ${cfg.orderMode === 'weighted' ? '<small>Set per-slide weights in the Slides tab — live odds % update automatically.</small>' : ''}
                 </div>
                 <div class="control-field">
                     <label for="carousel-interval">Default interval (seconds)</label>
                     <input id="carousel-interval" class="input" type="number" min="2" max="120" value="${cfg.intervalSeconds}" data-carousel-num="intervalSeconds">
                 </div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-autoplay" type="checkbox" data-carousel-check="autoPlay"${cfg.autoPlay ? ' checked' : ''}><label for="carousel-autoplay">Auto-advance slides</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-title" type="checkbox" data-carousel-check="showTitle"${cfg.showTitle ? ' checked' : ''}><label for="carousel-show-title">Show title</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-sub" type="checkbox" data-carousel-check="showSubtitle"${cfg.showSubtitle ? ' checked' : ''}><label for="carousel-show-sub">Show subtitle</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-badge" type="checkbox" data-carousel-check="showBadge"${cfg.showBadge ? ' checked' : ''}><label for="carousel-show-badge">Show badge</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-img" type="checkbox" data-carousel-check="showImage"${cfg.showImage ? ' checked' : ''}><label for="carousel-show-img">Show image</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-dots" type="checkbox" data-carousel-check="showDots"${cfg.showDots ? ' checked' : ''}><label for="carousel-show-dots">Show dot indicators</label></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-prog" type="checkbox" data-carousel-check="showProgress"${cfg.showProgress ? ' checked' : ''}><label for="carousel-show-prog">Show progress bar</label></div>
+            </div>
+            <div class="builder-card-heading"><div><h3>Visible elements</h3><p class="display-muted">Toggle which elements appear on standard cards and indicators.</p></div></div>
+            <div class="control-grid">
+                <div class="control-field toggle-field"><input id="carousel-show-title" type="checkbox" data-carousel-check="showTitle"${cfg.showTitle ? ' checked' : ''}><label for="carousel-show-title">Show title</label></div>
+                <div class="control-field toggle-field"><input id="carousel-show-sub" type="checkbox" data-carousel-check="showSubtitle"${cfg.showSubtitle ? ' checked' : ''}><label for="carousel-show-sub">Show subtitle</label></div>
+                <div class="control-field toggle-field"><input id="carousel-show-badge" type="checkbox" data-carousel-check="showBadge"${cfg.showBadge ? ' checked' : ''}><label for="carousel-show-badge">Show badge</label></div>
+                <div class="control-field toggle-field"><input id="carousel-show-img" type="checkbox" data-carousel-check="showImage"${cfg.showImage ? ' checked' : ''}><label for="carousel-show-img">Show image</label></div>
+                <div class="control-field toggle-field"><input id="carousel-show-dots" type="checkbox" data-carousel-check="showDots"${cfg.showDots ? ' checked' : ''}><label for="carousel-show-dots">Show dot indicators</label></div>
+                <div class="control-field toggle-field"><input id="carousel-show-prog" type="checkbox" data-carousel-check="showProgress"${cfg.showProgress ? ' checked' : ''}><label for="carousel-show-prog">Show progress bar</label></div>
             </div>
         `;
 
@@ -901,14 +911,138 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (!cfg || !appearanceRoot) return;
         const titleFontBound = isVarToken(cfg.fontFamily);
         const subFontBound = isVarToken(cfg.subtitleFontFamily);
-        appearanceRoot.innerHTML = `
-            <div class="builder-card-heading"><div><h3>Broadcast theme</h3><p class="display-muted">Apply a cohesive broadcast palette, then fine-tune any color, gradient, or variable binding.</p></div></div>
-            <div class="counter-theme-grid" role="radiogroup" aria-label="Broadcast theme" style="margin-bottom:20px;">
+        const isOverlay = cfg.layout === 'overlay';
+        const showMediaControls = cfg.showImage || cfg.layout === 'image-only';
+
+        const surfaceTabHtml = `
+            <div class="builder-card-heading"><div><h3>Broadcast theme</h3><p class="display-muted">Apply a cohesive broadcast palette, then fine-tune fill, border, or effects below.</p></div></div>
+            <div class="counter-theme-grid" role="radiogroup" aria-label="Broadcast theme" style="margin-bottom:18px;">
                 ${THEME_SWATCHES.map(([id, label, bg, accent, border]) => `<button type="button" class="counter-theme-swatch${(cfg.theme || 'modern') === id ? ' active' : ''}" data-carousel-theme="${esc(id)}" aria-pressed="${(cfg.theme || 'modern') === id}"><span class="counter-theme-bar" style="background:${esc(bg)};border-color:${esc(border)};"><i style="background:${esc(accent)};border-radius:3px;"></i><i style="background:${esc(accent)};border-radius:3px;opacity:0.45;"></i><i style="background:${esc(accent)};border-radius:3px;opacity:0.25;"></i></span><span>${esc(label)}</span></button>`).join('')}
+            </div>
+            <div class="builder-card-heading"><div><h3>Card fill &amp; gradient</h3><p class="display-muted">Use Shared Palettes, Linear/Radial gradients, brightness/contrast, or <code>{}</code> variable bindings.</p></div></div>
+            ${renderFillPanel(cfg)}
+            <div class="builder-card-heading"><div><h3>Surface, border &amp; spacing</h3><p class="display-muted">Control frame depth, accent stripe, blur, and outer spacing.</p></div></div>
+            <div class="control-grid">
+                ${colorField('carousel-col-borderColor', 'Border color', 'borderColor', cfg.borderColor, '#ffffff24', false)}
+                <div class="control-field"><label for="carousel-border-width">Border width (px)</label><input id="carousel-border-width" class="input" type="number" min="0" max="8" step="0.5" value="${cfg.borderWidth}" data-carousel-num="borderWidth"></div>
+                <div class="control-field"><label for="carousel-radius">Card radius (px)</label><input id="carousel-radius" class="input" type="number" min="0" max="48" value="${cfg.radius}" data-carousel-num="radius"></div>
+                <div class="control-field"><label for="carousel-padding">Card padding (px)</label><input id="carousel-padding" class="input" type="number" min="0" max="48" value="${cfg.padding}" data-carousel-num="padding"></div>
+                <div class="control-field">
+                    <label for="carousel-accent-bar">Accent stripe</label>
+                    <select id="carousel-accent-bar" class="select input" data-carousel-field="accentBar">
+                        <option value="none"${cfg.accentBar === 'none' ? ' selected' : ''}>None</option>
+                        <option value="left"${cfg.accentBar === 'left' ? ' selected' : ''}>Left edge</option>
+                        <option value="top"${cfg.accentBar === 'top' ? ' selected' : ''}>Top edge</option>
+                        <option value="bottom"${cfg.accentBar === 'bottom' ? ' selected' : ''}>Bottom edge</option>
+                        <option value="right"${cfg.accentBar === 'right' ? ' selected' : ''}>Right edge</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-shadow">Card shadow</label>
+                    <select id="carousel-shadow" class="select input" data-carousel-field="cardShadow">
+                        <option value="none"${cfg.cardShadow === 'none' ? ' selected' : ''}>None</option>
+                        <option value="soft"${cfg.cardShadow === 'soft' ? ' selected' : ''}>Soft</option>
+                        <option value="elevated"${cfg.cardShadow === 'elevated' ? ' selected' : ''}>Elevated</option>
+                        <option value="glow"${cfg.cardShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-blur">Backdrop blur (px)</label><input id="carousel-blur" class="input" type="number" min="0" max="24" value="${cfg.backdropBlur}" data-carousel-num="backdropBlur"></div>
+                ${isOverlay ? `
+                    ${colorField('carousel-col-scrimColor', 'Overlay scrim color', 'scrimColor', cfg.scrimColor, '#000000', false)}
+                    <div class="control-field"><label for="carousel-scrim-op">Overlay scrim opacity (%)</label><input id="carousel-scrim-op" class="input" type="number" min="0" max="100" value="${cfg.scrimOpacity}" data-carousel-num="scrimOpacity"></div>
+                ` : ''}
+            </div>
+        `;
+
+        const colorsTabHtml = `
+            <div class="builder-card-heading"><div><h3>Text &amp; badge colors</h3><p class="display-muted">Colors support 8-digit #RRGGBBAA opacity and variable bindings via <code>{}</code>.</p></div></div>
+            <div class="control-grid" style="margin-bottom:18px;">
+                ${colorField('carousel-col-titleColor', 'Title color', 'titleColor', cfg.titleColor, '#f8fafc', false)}
+                ${colorField('carousel-col-subtitleColor', 'Subtitle color', 'subtitleColor', cfg.subtitleColor, '#cbd5e1', false)}
+                ${colorField('carousel-col-badgeBackground', 'Badge background', 'badgeBackground', cfg.badgeBackground, '#6366f1', false)}
+                ${colorField('carousel-col-badgeTextColor', 'Badge text', 'badgeTextColor', cfg.badgeTextColor, '#ffffff', false)}
+            </div>
+            <div class="builder-card-heading"><div><h3>Accents, indicators &amp; media backdrop</h3><p class="display-muted">Only active indicator colors are shown based on your Playback &amp; Visibility settings.</p></div></div>
+            <div class="control-grid">
+                ${colorField('carousel-col-accentColor', 'Accent / progress fill', 'accentColor', cfg.accentColor, '#818cf8', false)}
+                ${cfg.showProgress ? colorField('carousel-col-progressTrackColor', 'Progress track', 'progressTrackColor', cfg.progressTrackColor, '#ffffff1f', false) : ''}
+                ${cfg.showDots ? colorField('carousel-col-dotActiveColor', 'Active dot (auto = accent)', 'dotActiveColor', cfg.dotActiveColor, '', true) : ''}
+                ${cfg.showDots ? colorField('carousel-col-dotColor', 'Inactive dot color', 'dotColor', cfg.dotColor, '#ffffff55', false) : ''}
+                ${showMediaControls ? colorField('carousel-col-imageBackground', 'Image backdrop', 'imageBackground', cfg.imageBackground, '#00000000', false) : ''}
+            </div>
+        `;
+
+        const typographyTabHtml = `
+            <div class="builder-card-heading"><div><h3>Typography &amp; fonts</h3><p class="display-muted">Choose Broadcast or Google Fonts independently for titles and subtitles.</p></div></div>
+            <div class="control-grid" style="margin-bottom:20px;">
+                <div class="control-field">
+                    <label for="carousel-font-select">Title font family</label>
+                    <div class="display-font-combo">
+                        <select id="carousel-font-select" class="select input" data-carousel-font-select="fontFamily">${fontOptionsHtml(cfg.fontFamily, false)}</select>
+                        <div class="display-font-custom-row">
+                            <input id="carousel-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-carousel-field="fontFamily" placeholder="sans-serif">
+                            <button type="button" class="btn btn-sm counter-var-btn${titleFontBound ? ' active' : ''}" data-carousel-pick-font="fontFamily" title="Bind font variable">{}</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-subfont-select">Subtitle font family</label>
+                    <div class="display-font-combo">
+                        <select id="carousel-subfont-select" class="select input" data-carousel-font-select="subtitleFontFamily">${fontOptionsHtml(cfg.subtitleFontFamily, true)}</select>
+                        <div class="display-font-custom-row">
+                            <input id="carousel-subfont" class="input" type="text" maxlength="120" value="${esc(cfg.subtitleFontFamily)}" data-carousel-field="subtitleFontFamily" placeholder="Same as title">
+                            <button type="button" class="btn btn-sm counter-var-btn${subFontBound ? ' active' : ''}" data-carousel-pick-font="subtitleFontFamily" title="Bind font variable">{}</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-text-fit">Auto-fit text scaling</label>
+                    <select id="carousel-text-fit" class="select input" data-carousel-field="textFit">
+                        <option value="fit"${(cfg.textFit || 'fit') === 'fit' ? ' selected' : ''}>Fill box (Scale up &amp; down)</option>
+                        <option value="shrink"${cfg.textFit === 'shrink' ? ' selected' : ''}>Shrink to fit (No ellipses)</option>
+                        <option value="none"${cfg.textFit === 'none' ? ' selected' : ''}>Fixed pixel sizes</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-font-size">Title size (px)</label><input id="carousel-font-size" class="input" type="number" min="10" max="72" value="${cfg.fontSize}" data-carousel-num="fontSize"></div>
+                <div class="control-field"><label for="carousel-sub-size">Subtitle size (px)</label><input id="carousel-sub-size" class="input" type="number" min="9" max="48" value="${cfg.subtitleSize}" data-carousel-num="subtitleSize"></div>
+                <div class="control-field"><label for="carousel-badge-size">Badge size (px)</label><input id="carousel-badge-size" class="input" type="number" min="8" max="28" value="${cfg.badgeSize}" data-carousel-num="badgeSize"></div>
+                <div class="control-field">
+                    <label for="carousel-title-weight">Title weight</label>
+                    <select id="carousel-title-weight" class="select input" data-carousel-num="titleWeight">
+                        ${[400, 500, 600, 700, 750, 800, 900].map(w => `<option value="${w}"${Number(cfg.titleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-sub-weight">Subtitle weight</label>
+                    <select id="carousel-sub-weight" class="select input" data-carousel-num="subtitleWeight">
+                        ${[300, 400, 500, 600, 700, 800].map(w => `<option value="${w}"${Number(cfg.subtitleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-text-shadow">Text shadow</label>
+                    <select id="carousel-text-shadow" class="select input" data-carousel-field="textShadow">
+                        <option value="none"${cfg.textShadow === 'none' ? ' selected' : ''}>None</option>
+                        <option value="soft"${cfg.textShadow === 'soft' ? ' selected' : ''}>Soft Drop</option>
+                        <option value="crisp"${cfg.textShadow === 'crisp' ? ' selected' : ''}>Crisp Broadcast</option>
+                        <option value="glow"${cfg.textShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-title-transform">Title case</label>
+                    <select id="carousel-title-transform" class="select input" data-carousel-field="titleTransform">
+                        <option value="none"${cfg.titleTransform === 'none' ? ' selected' : ''}>Normal</option>
+                        <option value="uppercase"${cfg.titleTransform === 'uppercase' ? ' selected' : ''}>UPPERCASE</option>
+                        <option value="capitalize"${cfg.titleTransform === 'capitalize' ? ' selected' : ''}>Capitalize</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-letter-spacing">Title letter spacing (px)</label><input id="carousel-letter-spacing" class="input" type="number" min="-2" max="10" step="0.5" value="${cfg.titleLetterSpacing}" data-carousel-num="titleLetterSpacing"></div>
+                <div class="control-field"><label for="carousel-badge-radius">Badge radius (px)</label><input id="carousel-badge-radius" class="input" type="number" min="0" max="999" value="${cfg.badgeRadius}" data-carousel-num="badgeRadius"></div>
+                <div class="control-field"><label for="carousel-title-lines">Title max lines (0 = no ellipses)</label><input id="carousel-title-lines" class="input" type="number" min="0" max="6" value="${cfg.titleLines}" data-carousel-num="titleLines"></div>
+                <div class="control-field"><label for="carousel-sub-lines">Subtitle max lines (0 = no ellipses)</label><input id="carousel-sub-lines" class="input" type="number" min="0" max="8" value="${cfg.subtitleLines}" data-carousel-num="subtitleLines"></div>
             </div>
 
             <div class="builder-card-heading"><div><h3>Alignment &amp; media framing</h3><p class="display-muted">Align text horizontally and vertically, and frame images or transparent logos cleanly.</p></div></div>
-            <div class="control-grid" style="margin-bottom:20px;">
+            <div class="control-grid">
                 <div class="control-field">
                     <span class="control-label">Text alignment</span>
                     <div class="tabs-nav" role="group" aria-label="Text alignment">
@@ -925,6 +1059,9 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <button type="button" class="tab-btn${cfg.verticalAlign === 'bottom' ? ' active' : ''}" data-carousel-set-field="verticalAlign" data-val="bottom" title="Align bottom">${VALIGN_BOT_SVG}</button>
                     </div>
                 </div>
+                <div class="control-field"><label for="carousel-content-gap">Media / text gap (px)</label><input id="carousel-content-gap" class="input" type="number" min="0" max="40" value="${cfg.contentGap}" data-carousel-num="contentGap"></div>
+                <div class="control-field"><label for="carousel-text-gap">Text line gap (px)</label><input id="carousel-text-gap" class="input" type="number" min="0" max="24" value="${cfg.textGap}" data-carousel-num="textGap"></div>
+                ${showMediaControls ? `
                 <div class="control-field">
                     <label for="carousel-img-fit">Image fit</label>
                     <select id="carousel-img-fit" class="select input" data-carousel-field="imageFit">
@@ -950,107 +1087,17 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 <div class="control-field"><label for="carousel-img-size">Image area % (15–80)</label><input id="carousel-img-size" class="input" type="number" min="15" max="80" value="${cfg.imageSize}" data-carousel-num="imageSize"></div>
                 <div class="control-field"><label for="carousel-img-pad">Image padding (px)</label><input id="carousel-img-pad" class="input" type="number" min="0" max="32" value="${cfg.imagePadding}" data-carousel-num="imagePadding"></div>
                 <div class="control-field"><label for="carousel-img-radius">Image radius (px)</label><input id="carousel-img-radius" class="input" type="number" min="0" max="48" value="${cfg.imageRadius}" data-carousel-num="imageRadius"></div>
-                <div class="control-field"><label for="carousel-content-gap">Media / text gap (px)</label><input id="carousel-content-gap" class="input" type="number" min="0" max="40" value="${cfg.contentGap}" data-carousel-num="contentGap"></div>
-                <div class="control-field"><label for="carousel-text-gap">Text line gap (px)</label><input id="carousel-text-gap" class="input" type="number" min="0" max="24" value="${cfg.textGap}" data-carousel-num="textGap"></div>
+                ` : ''}
             </div>
+        `;
 
-            <div class="builder-card-heading"><div><h3>Typography &amp; fonts</h3><p class="display-muted">Choose Broadcast or Google Fonts independently for titles and subtitles.</p></div></div>
-            <div class="control-grid" style="margin-bottom:20px;">
-                <div class="control-field">
-                    <label for="carousel-font-select">Title font family</label>
-                    <div class="display-font-combo">
-                        <select id="carousel-font-select" class="select input" data-carousel-font-select="fontFamily">${fontOptionsHtml(cfg.fontFamily, false)}</select>
-                        <div class="display-font-custom-row">
-                            <input id="carousel-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-carousel-field="fontFamily" placeholder="sans-serif">
-                            <button type="button" class="btn btn-sm counter-var-btn${titleFontBound ? ' active' : ''}" data-carousel-pick-font="fontFamily" title="Bind font variable">{}</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="control-field">
-                    <label for="carousel-subfont-select">Subtitle font family</label>
-                    <div class="display-font-combo">
-                        <select id="carousel-subfont-select" class="select input" data-carousel-font-select="subtitleFontFamily">${fontOptionsHtml(cfg.subtitleFontFamily, true)}</select>
-                        <div class="display-font-custom-row">
-                            <input id="carousel-subfont" class="input" type="text" maxlength="120" value="${esc(cfg.subtitleFontFamily)}" data-carousel-field="subtitleFontFamily" placeholder="Same as title">
-                            <button type="button" class="btn btn-sm counter-var-btn${subFontBound ? ' active' : ''}" data-carousel-pick-font="subtitleFontFamily" title="Bind font variable">{}</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="control-field">
-                    <label for="carousel-text-shadow">Text shadow</label>
-                    <select id="carousel-text-shadow" class="select input" data-carousel-field="textShadow">
-                        <option value="none"${cfg.textShadow === 'none' ? ' selected' : ''}>None</option>
-                        <option value="soft"${cfg.textShadow === 'soft' ? ' selected' : ''}>Soft Drop</option>
-                        <option value="crisp"${cfg.textShadow === 'crisp' ? ' selected' : ''}>Crisp Broadcast</option>
-                        <option value="glow"${cfg.textShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
-                    </select>
-                </div>
-                <div class="control-field"><label for="carousel-font-size">Title size (px)</label><input id="carousel-font-size" class="input" type="number" min="10" max="72" value="${cfg.fontSize}" data-carousel-num="fontSize"></div>
-                <div class="control-field"><label for="carousel-sub-size">Subtitle size (px)</label><input id="carousel-sub-size" class="input" type="number" min="9" max="48" value="${cfg.subtitleSize}" data-carousel-num="subtitleSize"></div>
-                <div class="control-field"><label for="carousel-badge-size">Badge size (px)</label><input id="carousel-badge-size" class="input" type="number" min="8" max="28" value="${cfg.badgeSize}" data-carousel-num="badgeSize"></div>
-                <div class="control-field">
-                    <label for="carousel-title-weight">Title weight</label>
-                    <select id="carousel-title-weight" class="select input" data-carousel-num="titleWeight">
-                        ${[400, 500, 600, 700, 750, 800, 900].map(w => `<option value="${w}"${Number(cfg.titleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="control-field">
-                    <label for="carousel-sub-weight">Subtitle weight</label>
-                    <select id="carousel-sub-weight" class="select input" data-carousel-num="subtitleWeight">
-                        ${[300, 400, 500, 600, 700, 800].map(w => `<option value="${w}"${Number(cfg.subtitleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="control-field">
-                    <label for="carousel-title-transform">Title case</label>
-                    <select id="carousel-title-transform" class="select input" data-carousel-field="titleTransform">
-                        <option value="none"${cfg.titleTransform === 'none' ? ' selected' : ''}>Normal</option>
-                        <option value="uppercase"${cfg.titleTransform === 'uppercase' ? ' selected' : ''}>UPPERCASE</option>
-                        <option value="capitalize"${cfg.titleTransform === 'capitalize' ? ' selected' : ''}>Capitalize</option>
-                    </select>
-                </div>
-                <div class="control-field"><label for="carousel-letter-spacing">Title letter spacing (px)</label><input id="carousel-letter-spacing" class="input" type="number" min="-2" max="10" step="0.5" value="${cfg.titleLetterSpacing}" data-carousel-num="titleLetterSpacing"></div>
-                <div class="control-field"><label for="carousel-title-lines">Title max lines (0 = no ellipses)</label><input id="carousel-title-lines" class="input" type="number" min="0" max="6" value="${cfg.titleLines}" data-carousel-num="titleLines"></div>
-                <div class="control-field"><label for="carousel-sub-lines">Subtitle max lines (0 = no ellipses)</label><input id="carousel-sub-lines" class="input" type="number" min="0" max="8" value="${cfg.subtitleLines}" data-carousel-num="subtitleLines"></div>
-                <div class="control-field"><label for="carousel-badge-radius">Badge radius (px)</label><input id="carousel-badge-radius" class="input" type="number" min="0" max="999" value="${cfg.badgeRadius}" data-carousel-num="badgeRadius"></div>
-                <div class="control-field">
-                    <label for="carousel-text-fit">Auto-fit text scaling</label>
-                    <select id="carousel-text-fit" class="select input" data-carousel-field="textFit">
-                        <option value="fit"${(cfg.textFit || 'fit') === 'fit' ? ' selected' : ''}>Fill box (Scale up &amp; down)</option>
-                        <option value="shrink"${cfg.textFit === 'shrink' ? ' selected' : ''}>Shrink to fit (No ellipses)</option>
-                        <option value="none"${cfg.textFit === 'none' ? ' selected' : ''}>Fixed pixel sizes</option>
-                    </select>
-                </div>
+        appearanceRoot.innerHTML = `
+            <div class="tabs-nav carousel-design-tabs" role="tablist" aria-label="Carousel appearance sections">
+                <button type="button" class="tab-btn${activeAppearanceTab === 'surface' ? ' active' : ''}" data-carousel-app-tab="surface" role="tab" aria-selected="${activeAppearanceTab === 'surface'}">Theme &amp; Surface</button>
+                <button type="button" class="tab-btn${activeAppearanceTab === 'colors' ? ' active' : ''}" data-carousel-app-tab="colors" role="tab" aria-selected="${activeAppearanceTab === 'colors'}">Colors</button>
+                <button type="button" class="tab-btn${activeAppearanceTab === 'typography' ? ' active' : ''}" data-carousel-app-tab="typography" role="tab" aria-selected="${activeAppearanceTab === 'typography'}">Typography &amp; Framing</button>
             </div>
-
-            <div class="builder-card-heading"><div><h3>Colors, gradient &amp; card surface</h3><p class="display-muted">Use Shared Palettes, Linear/Radial gradients, 8-digit #RRGGBBAA colors, or <code>{}</code> variable bindings.</p></div></div>
-            ${renderFillPanel(cfg)}
-            <div class="control-grid">
-                ${COLOR_FIELDS.map(([key, label, fallback, opt]) => colorField(`carousel-col-${key}`, label, key, cfg[key], fallback, opt)).join('')}
-                <div class="control-field"><label for="carousel-scrim-op">Overlay scrim opacity (%)</label><input id="carousel-scrim-op" class="input" type="number" min="0" max="100" value="${cfg.scrimOpacity}" data-carousel-num="scrimOpacity"></div>
-                <div class="control-field">
-                    <label for="carousel-accent-bar">Accent stripe</label>
-                    <select id="carousel-accent-bar" class="select input" data-carousel-field="accentBar">
-                        <option value="none"${cfg.accentBar === 'none' ? ' selected' : ''}>None</option>
-                        <option value="left"${cfg.accentBar === 'left' ? ' selected' : ''}>Left edge</option>
-                        <option value="top"${cfg.accentBar === 'top' ? ' selected' : ''}>Top edge</option>
-                        <option value="bottom"${cfg.accentBar === 'bottom' ? ' selected' : ''}>Bottom edge</option>
-                        <option value="right"${cfg.accentBar === 'right' ? ' selected' : ''}>Right edge</option>
-                    </select>
-                </div>
-                <div class="control-field">
-                    <label for="carousel-shadow">Card shadow</label>
-                    <select id="carousel-shadow" class="select input" data-carousel-field="cardShadow">
-                        <option value="none"${cfg.cardShadow === 'none' ? ' selected' : ''}>None</option>
-                        <option value="soft"${cfg.cardShadow === 'soft' ? ' selected' : ''}>Soft</option>
-                        <option value="elevated"${cfg.cardShadow === 'elevated' ? ' selected' : ''}>Elevated</option>
-                        <option value="glow"${cfg.cardShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
-                    </select>
-                </div>
-                <div class="control-field"><label for="carousel-blur">Backdrop blur (px)</label><input id="carousel-blur" class="input" type="number" min="0" max="24" value="${cfg.backdropBlur}" data-carousel-num="backdropBlur"></div>
-                <div class="control-field"><label for="carousel-padding">Card padding (px)</label><input id="carousel-padding" class="input" type="number" min="0" max="48" value="${cfg.padding}" data-carousel-num="padding"></div>
-                <div class="control-field"><label for="carousel-radius">Card radius (px)</label><input id="carousel-radius" class="input" type="number" min="0" max="48" value="${cfg.radius}" data-carousel-num="radius"></div>
-                <div class="control-field"><label for="carousel-border-width">Border width (px)</label><input id="carousel-border-width" class="input" type="number" min="0" max="8" step="0.5" value="${cfg.borderWidth}" data-carousel-num="borderWidth"></div>
-            </div>
+            ${activeAppearanceTab === 'colors' ? colorsTabHtml : activeAppearanceTab === 'typography' ? typographyTabHtml : surfaceTabHtml}
         `;
     }
 
@@ -1067,6 +1114,19 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             activeSection = secBtn.dataset.carouselSection;
             try { localStorage.setItem(TAB_KEY, activeSection); } catch { /* ignore */ }
             renderDesign();
+            return;
+        }
+        const appTabBtn = event.target.closest('[data-carousel-app-tab]');
+        if (appTabBtn) {
+            activeAppearanceTab = appTabBtn.dataset.carouselAppTab;
+            try { localStorage.setItem(APP_TAB_KEY, activeAppearanceTab); } catch { /* ignore */ }
+            renderAppearance();
+            return;
+        }
+        const previewBtn = event.target.closest('[data-slide-preview]');
+        if (previewBtn && onPreviewSlide) {
+            event.stopPropagation();
+            onPreviewSlide(Number(previewBtn.dataset.slidePreview) || 0);
             return;
         }
         if (event.target.closest('[data-slides-expand-all]')) {
@@ -1183,6 +1243,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (layoutBtn) {
             cfg.layout = layoutBtn.dataset.carouselLayout;
             renderDesign();
+            renderAppearance();
             onChange();
             return;
         }
@@ -1673,8 +1734,9 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (target.dataset.carouselCheck) {
             const key = target.dataset.carouselCheck;
             cfg[key] = target.checked;
-            if (['autoPlay', 'showBadge', 'showDots', 'showProgress'].includes(key)) {
+            if (['autoPlay', 'showBadge', 'showDots', 'showProgress', 'showImage'].includes(key)) {
                 renderDesign();
+                renderAppearance();
             }
             onChange();
             return;
@@ -1760,6 +1822,12 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             const [moved] = cfg.slides.splice(fromIndex, 1);
             if (!moved) return;
             cfg.slides.splice(targetIndex, 0, moved);
+            const wasOpen = expandedSlides.has(fromIndex);
+            const openSlides = new Set([...expandedSlides].map(i => cfg.slides[i === fromIndex ? targetIndex : (i > fromIndex && i <= targetIndex ? i - 1 : i < fromIndex && i >= targetIndex ? i + 1 : i)]).filter(Boolean));
+            expandedSlides.clear();
+            cfg.slides.forEach((s, idx) => {
+                if (openSlides.has(s) || (wasOpen && s === moved)) expandedSlides.add(idx);
+            });
             renderDesign();
             onChange();
         });
