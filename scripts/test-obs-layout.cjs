@@ -3419,3 +3419,154 @@ test('POST/GET /api/obs-layout/source-slots/select toggle=1 toggles standby/hidd
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('source states copy-to-scene remaps item IDs/groups/transitions and active-scene triggers follow live Program Scene', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-state-copy-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    let currentScene = 'Just Chatting';
+    const liveItems = {
+        'Just Chatting': [
+            { sceneItemId: 10, sourceName: 'Facecam', sceneItemEnabled: true, sceneItemTransform: { positionX: 100, positionY: 100, scaleX: 1, scaleY: 1, sourceWidth: 1920, sourceHeight: 1080, width: 1920, height: 1080, rotation: 0, alignment: 5, boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+        ],
+        'Gameplay': [
+            { sceneItemId: 22, sourceName: 'Facecam', sceneItemEnabled: true, sceneItemTransform: { positionX: 100, positionY: 100, scaleX: 1, scaleY: 1, sourceWidth: 1920, sourceHeight: 1080, width: 1920, height: 1080, rotation: 0, alignment: 5, boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+        ],
+        'Intermission': [
+            { sceneItemId: 30, sourceName: 'Cam Group', isGroup: true, sceneItemEnabled: true, sceneItemTransform: {} }
+        ]
+    };
+    const groupItems = {
+        'Cam Group': [
+            { sceneItemId: 35, sourceName: 'Facecam', sceneItemEnabled: true, sceneItemTransform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, sourceWidth: 1920, sourceHeight: 1080, width: 1920, height: 1080, rotation: 0, alignment: 5, boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+        ]
+    };
+    const allContainers = { ...liveItems, ...groupItems };
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: currentScene }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetCurrentProgramScene') return { currentProgramSceneName: currentScene };
+            if (type === 'GetSceneList') return { scenes: Object.keys(liveItems).map(sceneName => ({ sceneName })) };
+            if (type === 'GetSceneItemList') return { sceneItems: (liveItems[params.sceneName] || []).map(i => ({ ...i })) };
+            if (type === 'GetGroupSceneItemList') return { sceneItems: (groupItems[params.sceneName] || []).map(i => ({ ...i })) };
+            if (type === 'GetSceneItemTransform') {
+                const it = (allContainers[params.sceneName] || []).find(i => i.sceneItemId === params.sceneItemId);
+                return { sceneItemTransform: { ...(it?.sceneItemTransform || {}) } };
+            }
+            if (type === 'GetSceneItemEnabled') {
+                const it = (allContainers[params.sceneName] || []).find(i => i.sceneItemId === params.sceneItemId);
+                return { sceneItemEnabled: Boolean(it?.sceneItemEnabled) };
+            }
+            if (type === 'GetSceneItemLocked') return { sceneItemLocked: false };
+            if (type === 'SetSceneItemTransform') {
+                const it = (allContainers[params.sceneName] || []).find(i => i.sceneItemId === params.sceneItemId);
+                if (it) Object.assign(it.sceneItemTransform, params.sceneItemTransform);
+                return {};
+            }
+            if (type === 'SetSceneItemEnabled') {
+                const it = (allContainers[params.sceneName] || []).find(i => i.sceneItemId === params.sceneItemId);
+                if (it) it.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // Create two states on Just Chatting with a specific transition rule between them
+        const corner = await fetch(`${base}/api/obs-layout/source-states`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'Corner', sceneName: 'Just Chatting', sceneItemId: 10, sourceName: 'Facecam',
+                transform: { positionX: 1200, positionY: 700, scaleX: 0.3, scaleY: 0.3 }, visible: true,
+                transitionType: 'cut', durationMs: 0
+            })
+        }).then(r => r.json());
+        const full = await fetch(`${base}/api/obs-layout/source-states`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'Full', sceneName: 'Just Chatting', sceneItemId: 10, sourceName: 'Facecam',
+                transform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1 }, visible: true,
+                transitionType: 'cut', durationMs: 0,
+                transitions: [{ fromStateId: corner.sourceState.id, transitionType: 'cut', durationMs: 0 }]
+            })
+        }).then(r => r.json());
+
+        // 1. Discover matching scenes (including nested group)
+        const scenesRes = await fetch(`${base}/api/obs-layout/source-states/scenes-for-source?sourceName=Facecam&excludeScene=Just%20Chatting`).then(r => r.json());
+        assert.equal(scenesRes.ok, true);
+        assert.deepEqual(
+            scenesRes.scenes.map(s => [s.sceneName, s.containerName, s.sceneItemId]),
+            [['Gameplay', 'Gameplay', 22], ['Intermission', 'Cam Group', 35]]
+        );
+
+        // 2. Copy both states to Gameplay and Intermission
+        const copyRes = await fetch(`${base}/api/obs-layout/source-states/copy`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [corner.sourceState.id, full.sourceState.id], targetScenes: ['Gameplay', 'Intermission'] })
+        }).then(r => r.json());
+        assert.equal(copyRes.ok, true);
+        assert.equal(copyRes.copied.length, 4);
+        assert.equal(copyRes.skipped.length, 0);
+
+        const gpCorner = copyRes.copied.find(s => s.sceneName === 'Gameplay' && s.name === 'Corner');
+        const gpFull = copyRes.copied.find(s => s.sceneName === 'Gameplay' && s.name === 'Full');
+        const intCorner = copyRes.copied.find(s => s.sceneName === 'Intermission' && s.name === 'Corner');
+        assert.equal(gpCorner.sceneItemId, 22);
+        assert.equal(intCorner.containerName, 'Cam Group');
+        assert.equal(intCorner.sceneItemId, 35);
+        // Specific transition rule fromStateId was remapped to Gameplay's Corner ID!
+        assert.equal(gpFull.transitions[0].fromStateId, gpCorner.id);
+
+        // Copying again without overwrite skips existing names
+        const skipRes = await fetch(`${base}/api/obs-layout/source-states/copy`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [corner.sourceState.id], targetScenes: ['Gameplay'], overwrite: false })
+        }).then(r => r.json());
+        assert.equal(skipRes.copied.length, 0);
+        assert.equal(skipRes.skipped.length, 1);
+
+        // Copying with overwrite replaces matching name
+        const ovRes = await fetch(`${base}/api/obs-layout/source-states/copy`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: [corner.sourceState.id], targetScenes: ['Gameplay'], overwrite: true })
+        }).then(r => r.json());
+        assert.equal(ovRes.copied.length, 1);
+
+        // 3. Status exposes currentSceneName
+        currentScene = 'Gameplay';
+        const statusRes = await fetch(`${base}/api/obs-layout/source-states/status`).then(r => r.json());
+        assert.equal(statusRes.currentSceneName, 'Gameplay');
+
+        // 4. Same-button active-scene apply, toggle, and cycle
+        const applyActive = await fetch(`${base}/api/obs-layout/source-states/apply?source=Facecam&name=Corner&scene=active`, { method: 'POST' }).then(r => r.json());
+        assert.equal(applyActive.ok, true);
+        assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 1200);
+        assert.equal(liveItems['Just Chatting'][0].sceneItemTransform.positionX, 100);
+
+        const toggleActive = await fetch(`${base}/api/obs-layout/source-states/toggle?source=Facecam&nameA=Corner&nameB=Full&scene=active`, { method: 'POST' }).then(r => r.json());
+        assert.equal(toggleActive.ok, true);
+        assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 0);
+
+        const cycleActive = await fetch(`${base}/api/obs-layout/source-states/cycle?source=Facecam&dir=next&scene=active`, { method: 'POST' }).then(r => r.json());
+        assert.equal(cycleActive.ok, true);
+        assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 1200);
+
+        // Apply across all scenes simultaneously
+        const applyAll = await fetch(`${base}/api/obs-layout/source-states/apply?source=Facecam&name=Full&scene=all`, { method: 'POST' }).then(r => r.json());
+        assert.equal(applyAll.ok, true);
+        assert.equal(applyAll.count, 3);
+        assert.equal(applyAll.applied.length, 3);
+        assert.equal(liveItems['Just Chatting'][0].sceneItemTransform.positionX, 0);
+        assert.equal(liveItems['Gameplay'][0].sceneItemTransform.positionX, 0);
+        assert.equal(groupItems['Cam Group'][0].sceneItemTransform.positionX, 0);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

@@ -124,7 +124,7 @@
                         <p id="ol-state-create-error" class="ol-state-error" role="alert"></p>
                         <div class="ol-toolbar-group"><button type="submit" id="ol-state-create-save" class="btn btn-primary btn-sm">Create state</button><button type="button" id="ol-state-create-cancel" class="btn btn-secondary btn-sm">Cancel</button></div>
                     </form>
-                    <div class="ol-state-context"><span id="ol-state-source-label">Select a source in Layers</span><span id="ol-state-count" class="ol-pill">0</span></div>
+                    <div class="ol-state-context"><span id="ol-state-source-label">Select a source in Layers</span><div class="ol-state-context-right"><button type="button" id="ol-state-copy-all" class="btn btn-secondary btn-sm" hidden title="Copy all saved states for this source to other OBS scenes containing it">Copy to scene…</button><span id="ol-state-count" class="ol-pill">0</span></div></div>
                     <div id="ol-state-selected">
                         <label id="ol-state-context-search-wrap" class="ol-field" hidden>Find states<input type="search" class="input" id="ol-state-context-search" placeholder="State name"></label>
                         <div id="ol-state-list" class="ol-state-list"></div>
@@ -862,8 +862,11 @@
             <div class="ol-code-box"><code>GET /api/obs-layout/auto-crop?source=&lt;sourceName&gt;&amp;resetFirst=1</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/layouts/apply?id=&lt;layoutId&gt;&amp;transitionType=move&amp;pathType=arc-up&amp;durationMs=550</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/apply?id=&lt;stateId&gt;&amp;animation=auto</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/apply?source=Facecam&amp;name=Corner&amp;scene=active&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/cycle?id=&lt;stateId&gt;&amp;dir=next&amp;animation=auto</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/cycle?source=Facecam&amp;dir=next&amp;scene=active&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-states/toggle?a=&lt;stateId&gt;&amp;b=&lt;otherStateId&gt;&amp;animation=auto</code></div>
+            <div class="ol-code-box"><code>GET /api/obs-layout/source-states/toggle?source=Facecam&amp;nameA=Corner&amp;nameB=Full&amp;scene=active&amp;animation=auto</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/select?id=&lt;slotId&gt;&amp;source=&lt;sourceName&gt;</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/cycle?id=&lt;slotId&gt;&amp;dir=next</code></div>
             <div class="ol-code-box"><code>GET /api/obs-layout/source-slots/swap?slotA=&lt;slotAId&gt;&amp;slotB=&lt;slotBId&gt;</code></div>
@@ -906,6 +909,27 @@
         <div class="ol-modal-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="ol-delete-cancel">Cancel</button>
             <button type="button" class="btn btn-danger btn-sm" id="ol-delete-confirm">Delete Layout</button>
+        </div>
+    </div>
+</div>
+
+<!-- Copy Source States to Other Scenes Modal -->
+<div class="ol-modal-backdrop" id="ol-state-copy-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ol-state-copy-title">
+    <div class="ol-modal is-confirm">
+        <div class="ol-modal-head is-confirm">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span id="ol-state-copy-title">Copy Source States to Scene</span>
+        </div>
+        <p class="ol-modal-body" id="ol-state-copy-desc">Choose destination OBS scenes containing this source. Transforms, animations, and specific transition rules are remapped automatically.</p>
+        <div id="ol-state-copy-scenes" class="ol-copy-scene-list"></div>
+        <label class="ol-check ol-confirm-extra-check">
+            <input type="checkbox" id="ol-state-copy-overwrite">
+            <span>Overwrite existing states with the same name in destination scenes</span>
+        </label>
+        <p id="ol-state-copy-error" class="ol-state-error" role="alert"></p>
+        <div class="ol-modal-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="ol-state-copy-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" id="ol-state-copy-confirm" disabled>Copy States</button>
         </div>
     </div>
 </div>

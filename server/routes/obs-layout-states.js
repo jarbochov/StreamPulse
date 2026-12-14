@@ -1,6 +1,6 @@
 const { readRequestBody, sendJson } = require('./helpers');
 const { targetKey, statePatch, matchesState } = require('../../shared/obs-layout-state.cjs');
-const { resolveTarget } = require('../services/obs-layout-targets');
+const { resolveTarget, findSourceInScene } = require('../services/obs-layout-targets');
 const { normalizeSourceState, sameSourceTarget, validateSourceTransitions } = require('../services/obs-source-states');
 
 module.exports = function createSourceStateRoutes({
@@ -145,7 +145,104 @@ module.exports = function createSourceStateRoutes({
         const itemFade = isObsReady() && obsLayoutService.getItemFadeCapability
             ? await obsLayoutService.getItemFadeCapability({ checkHelper })
             : { available: false, reason: 'Connect OBS WebSocket and reload the current streampulse-aspect.lua helper in OBS Tools → Scripts.' };
-        return { states, items, obsConnected: isObsReady(), enabled: true, capabilities: { itemFade } };
+        let currentSceneName = '';
+        if (isObsReady()) {
+            try {
+                const prog = await obsService.callRequest('GetCurrentProgramScene');
+                currentSceneName = String(prog?.currentProgramSceneName || prog?.sceneName || '');
+            } catch { /* ignore */ }
+        }
+        return { states, items, currentSceneName, obsConnected: isObsReady(), enabled: true, capabilities: { itemFade } };
+    }
+
+    async function resolveCurrentScene() {
+        if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
+        const prog = await obsService.callRequest('GetCurrentProgramScene');
+        const name = String(prog?.currentProgramSceneName || prog?.sceneName || '').trim();
+        if (!name) throw new Error('Could not determine the current OBS Program scene');
+        return name;
+    }
+
+    function matchStatesByName(sourceName, stateName, sceneFilter) {
+        const src = String(sourceName || '').trim().toLowerCase();
+        const nm = String(stateName || '').trim().toLowerCase();
+        const scn = sceneFilter && sceneFilter !== 'all' ? String(sceneFilter).trim().toLowerCase() : '';
+        return allStates().filter(s =>
+            s.sourceName.toLowerCase() === src
+            && (!nm || s.name.toLowerCase() === nm)
+            && (!scn || s.sceneName.toLowerCase() === scn)
+        );
+    }
+
+    async function copyStatesToScenes({ ids = [], targetScenes = [], overwrite = false }) {
+        if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
+        const idList = Array.isArray(ids) ? ids.filter(Boolean) : [];
+        const scenes = Array.isArray(targetScenes) ? [...new Set(targetScenes.map(s => String(s || '').trim()).filter(Boolean))] : [];
+        if (!idList.length) throw new Error('Provide at least one source state ID to copy');
+        if (!scenes.length) throw new Error('Select at least one destination scene');
+        const originals = idList.map(find);
+        const cache = new Map();
+        const copied = [];
+        const skipped = [];
+
+        for (const targetScene of scenes) {
+            const bySource = new Map();
+            for (const orig of originals) {
+                if (!bySource.has(orig.sourceName)) bySource.set(orig.sourceName, []);
+                bySource.get(orig.sourceName).push(orig);
+            }
+            for (const [sourceName, list] of bySource.entries()) {
+                const found = await findSourceInScene(obsService, targetScene, sourceName, cache);
+                if (!found) {
+                    skipped.push({ sceneName: targetScene, sourceName, reason: 'Source not found in destination scene' });
+                    continue;
+                }
+                const idMap = new Map();
+                const savedPairs = [];
+                for (const orig of list) {
+                    if (orig.sceneName === targetScene && orig.sceneItemId === found.sceneItemId) {
+                        skipped.push({ sceneName: targetScene, sourceName, name: orig.name, reason: 'Same scene item' });
+                        continue;
+                    }
+                    const existing = allStates().find(s =>
+                        s.sceneName === targetScene
+                        && (s.containerName || s.sceneName) === found.containerName
+                        && s.sourceName === sourceName
+                        && s.sceneItemId === found.sceneItemId
+                        && s.name.toLowerCase() === orig.name.toLowerCase()
+                    );
+                    if (existing && !overwrite) {
+                        idMap.set(orig.id, existing.id);
+                        skipped.push({ sceneName: targetScene, sourceName, name: orig.name, reason: 'Already exists (overwrite disabled)' });
+                        continue;
+                    }
+                    const payload = {
+                        ...orig,
+                        id: existing ? existing.id : undefined,
+                        sceneName: targetScene,
+                        containerName: found.containerName,
+                        sceneItemId: found.sceneItemId,
+                        transitions: []
+                    };
+                    const res = obsLayoutService.saveSourceState(payload, existing ? existing.id : undefined);
+                    idMap.set(orig.id, res.sourceState.id);
+                    savedPairs.push({ orig, created: res.sourceState });
+                    copied.push(res.sourceState);
+                }
+                // Second pass: remap transition rules whose origin was also copied
+                for (const { orig, created } of savedPairs) {
+                    const remapped = (orig.transitions || [])
+                        .map(rule => (idMap.has(rule.fromStateId) ? { ...rule, fromStateId: idMap.get(rule.fromStateId) } : null))
+                        .filter(rule => rule && rule.fromStateId !== created.id);
+                    if (remapped.length) {
+                        const updated = obsLayoutService.saveSourceState({ ...created, transitions: remapped }, created.id);
+                        const idx = copied.findIndex(entry => entry.id === created.id);
+                        if (idx !== -1 && updated?.sourceState) copied[idx] = updated.sourceState;
+                    }
+                }
+            }
+        }
+        return { ok: true, copied, skipped, state: obsLayoutService.getState() };
     }
 
     async function apply(state, draft = false, animationMode = 'auto') {
@@ -219,6 +316,25 @@ module.exports = function createSourceStateRoutes({
         const arg = key => url.searchParams.get(key) ?? body[key];
         if (pathname === `${base}/status` && req.method === 'GET') {
             sendJson(res, await status({ checkHelper: url.searchParams.get('checkHelper') === '1' }));
+        } else if (pathname === `${base}/scenes-for-source` && req.method === 'GET') {
+            if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
+            const sourceName = String(url.searchParams.get('sourceName') || '').trim();
+            if (!sourceName) throw new Error('sourceName is required');
+            const excludeScene = String(url.searchParams.get('excludeScene') || '').trim();
+            const sceneList = await obsService.callRequest('GetSceneList');
+            const cache = new Map();
+            const scenes = [];
+            for (const sc of (sceneList?.scenes || [])) {
+                const scName = sc.sceneName;
+                if (!scName || scName === excludeScene) continue;
+                const found = await findSourceInScene(obsService, scName, sourceName, cache);
+                if (found) scenes.push({ sceneName: scName, containerName: found.containerName, sceneItemId: found.sceneItemId });
+            }
+            sendJson(res, { ok: true, sourceName, scenes });
+        } else if (pathname === `${base}/copy` && req.method === 'POST') {
+            const ids = Array.isArray(body.ids) ? body.ids : (body.id ? [body.id] : []);
+            const targetScenes = Array.isArray(body.targetScenes) ? body.targetScenes : (body.targetSceneName ? [body.targetSceneName] : []);
+            sendJson(res, await copyStatesToScenes({ ids, targetScenes, overwrite: Boolean(body.overwrite) }));
         } else if (pathname === base && req.method === 'GET') {
             sendJson(res, { states: allStates() });
         } else if (pathname === base && req.method === 'POST') {
@@ -230,10 +346,62 @@ module.exports = function createSourceStateRoutes({
             const animationMode = arg('animation') ?? 'auto';
             if (!['auto', 'default'].includes(animationMode)) throw new Error('animation must be auto or default');
             const draft = pathname === `${base}/apply` && req.method === 'POST' && body.draft !== undefined;
+            const bySource = !draft && !arg('id') && !arg('a') && Boolean(arg('source'));
             if (draft) {
                 if (arg('id') != null) throw new Error('Provide either id or draft, not both');
                 state = normalizeSourceState({ ...body.draft, id: body.draft?.id || 'draft', name: body.draft?.name || 'Unsaved source state' });
                 validateSourceTransitions(state, allStates());
+            } else if (bySource) {
+                const sourceName = String(arg('source') || '').trim();
+                const rawScene = String(arg('scene') || 'active').trim();
+                const scopeAll = rawScene === 'all';
+                const targetScene = scopeAll ? 'all' : (rawScene === 'active' || !rawScene ? await resolveCurrentScene() : rawScene);
+                if (pathname.endsWith('/apply')) {
+                    const stateName = String(arg('name') || '').trim();
+                    if (!stateName) throw new Error('Provide state name');
+                    const matches = matchStatesByName(sourceName, stateName, targetScene);
+                    if (!matches.length) throw Object.assign(new Error(`No state "${stateName}" found for "${sourceName}"${scopeAll ? '' : ` on scene "${targetScene}"`}`), { statusCode: 404 });
+                    if (scopeAll && matches.length > 1) {
+                        const results = await Promise.all(matches.map(m => apply(m, false, animationMode)));
+                        sendJson(res, { ok: true, applied: results.map(r => r.applied).filter(Boolean), count: results.length });
+                        return true;
+                    }
+                    state = matches[0];
+                } else if (pathname.endsWith('/toggle')) {
+                    const nameA = String(arg('nameA') || '').trim();
+                    const nameB = String(arg('nameB') || '').trim();
+                    if (!nameA || !nameB) throw new Error('Provide both nameA and nameB');
+                    const matchesA = matchStatesByName(sourceName, nameA, targetScene);
+                    const matchesB = matchStatesByName(sourceName, nameB, targetScene);
+                    const pairs = [];
+                    for (const a of matchesA) {
+                        const b = matchesB.find(cand => sameSourceTarget(a, cand));
+                        if (b && a.id !== b.id) pairs.push([a, b]);
+                    }
+                    if (!pairs.length) throw Object.assign(new Error(`No matching "${nameA}" / "${nameB}" pair found for "${sourceName}"${scopeAll ? '' : ` on scene "${targetScene}"`}`), { statusCode: 404 });
+                    if (scopeAll && pairs.length > 1) {
+                        const results = [];
+                        for (const [a, b] of pairs) {
+                            const live = await observe(a);
+                            const chosen = matchesState(a, live.transform, live.visible, live.extras) ? b : a;
+                            results.push(await apply(chosen, false, animationMode));
+                        }
+                        sendJson(res, { ok: true, applied: results.map(r => r.applied).filter(Boolean), count: results.length });
+                        return true;
+                    }
+                    const [a, b] = pairs[0];
+                    const live = await observe(a);
+                    state = matchesState(a, live.transform, live.visible, live.extras) ? b : a;
+                } else {
+                    // /cycle by source on active scene
+                    if (!['next', 'prev', undefined, null].includes(arg('dir'))) throw new Error('dir must be next or prev');
+                    const choices = matchStatesByName(sourceName, '', targetScene);
+                    if (!choices.length) throw Object.assign(new Error(`No states found for "${sourceName}" on scene "${targetScene}"`), { statusCode: 404 });
+                    const live = await observe(choices[0]);
+                    const active = choices.findIndex(s => matchesState(s, live.transform, live.visible, live.extras));
+                    const index = active < 0 ? (arg('dir') === 'prev' ? 0 : -1) : active;
+                    state = choices[(index + (arg('dir') === 'prev' ? -1 : 1) + choices.length) % choices.length];
+                }
             } else if (pathname.endsWith('/toggle')) {
                 const a = find(arg('a')), b = find(arg('b'));
                 if (a.id === b.id || targetKey(a) !== targetKey(b) || a.sourceName !== b.sourceName) throw new Error('Toggle needs two different states for the same scene item');

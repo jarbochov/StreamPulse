@@ -30,4 +30,31 @@ async function resolveTarget(obsService, target, cache = new Map()) {
     return matches[0];
 }
 
-module.exports = { resolveTarget };
+async function findSourceInScene(obsService, sceneName, sourceName, cache = new Map()) {
+    const list = async (name, group) => {
+        const key = `${group}:${name}`;
+        if (!cache.has(key)) cache.set(key, obsService.callRequest(group ? 'GetGroupSceneItemList' : 'GetSceneItemList', { sceneName: name }));
+        return (await cache.get(key))?.sceneItems || [];
+    };
+    const visited = new Set([sceneName]);
+    const walk = async (containerName, entries, depth = 0) => {
+        if (depth > 12) return null;
+        for (const entry of entries) {
+            if (entry.sourceName === sourceName && !entry.isGroup) {
+                return { sceneName, containerName, sourceName, sceneItemId: entry.sceneItemId };
+            }
+        }
+        for (const entry of entries) {
+            if (!entry.isGroup || visited.has(entry.sourceName)) continue;
+            visited.add(entry.sourceName);
+            const children = await list(entry.sourceName, true).catch(() => []);
+            const found = await walk(entry.sourceName, children, depth + 1);
+            if (found) return found;
+        }
+        return null;
+    };
+    const rootItems = await list(sceneName, false).catch(() => []);
+    return walk(sceneName, rootItems, 0);
+}
+
+module.exports = { resolveTarget, findSourceInScene };

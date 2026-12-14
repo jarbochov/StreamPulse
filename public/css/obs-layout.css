@@ -1312,6 +1312,53 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     color: #ffffff;
 }
 
+.ol-copy-scene-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 12px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+}
+
+.ol-copy-scene-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.ol-copy-scene-item:hover {
+    background: var(--bg-card);
+}
+
+.ol-copy-scene-item-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ol-copy-scene-item-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.ol-state-context-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
 /* Proportion & Compactness Polish: wider Layers/Layouts, narrower Inspector, compact layout buttons */
 .ol-layers-col .ol-inspector-tabs button {
     font-size: 11px;
