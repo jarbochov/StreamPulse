@@ -1925,7 +1925,7 @@
                         { name:'animation', desc:'Automatic matching route or destination default; default bypasses all specific transitions', values:'auto | default', default:'auto' }
                     ],
                     body: '{ "source":"Facecam", "name":"Corner", "scene":"active" }',
-                    details: 'Supports single-ID apply ({id}), unsaved draft apply ({draft}), or same-button active-scene control ({source, name, scene:"active"|"all"|sceneName}). Saved-id success returns {ok:true,applied:"state-corner",cancelled:false,animation:{mode:"default",fromStateId:null}}; scene:"all" returns {ok:true,applied:[...],count}. Auto requires exactly one saved origin matching actual native pose and visibility. Companion provides both pinned-ID actions and active-scene actions (obs_source_state_apply_active) plus live-scene feedback (obs_source_state_active_by_name).'
+                    details: 'Supports single-ID apply ({id}), unsaved draft apply ({draft}), or same-button active-scene control ({source, name, scene:"active"|"all"|sceneName}). Saved-id success returns {ok:true,applied:"state-corner",cancelled:false,animation:{mode:"default",fromStateId:null}}; scene:"all" returns {ok:true,applied:[...],count}. Auto requires exactly one saved origin matching actual native pose and visibility. Companion’s obs_source_state_apply supports All Scenes, Active Live Scene, or a specific scene, plus live-scene feedback (obs_source_state_active_by_name).'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-states/cycle',
@@ -1955,7 +1955,7 @@
                         {name:'animation',desc:'Automatic matching route or destination default; default bypasses rules',values:'auto | default',default:'auto'}
                     ],
                     body: '{ "source":"Facecam", "nameA":"Corner", "nameB":"Full", "scene":"active" }',
-                    details: 'Query or JSON body. If OBS currently matches A, applies B; otherwise applies A. With source+nameA+nameB and scene=active, a single Companion button toggles the source across every scene where those state names exist. Companion offers obs_source_state_toggle_active and obs_source_state_active_by_name feedback.'
+                    details: 'Query or JSON body. If OBS currently matches A, applies B; otherwise applies A. With source+nameA+nameB and scene=active, a single Companion button toggles the source across every scene where those state names exist. Companion’s obs_source_state_toggle supports All Scenes, Active Live Scene, or a specific scene, plus obs_source_state_active_by_name feedback.'
                 }
             ]
         },
