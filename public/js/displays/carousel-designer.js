@@ -249,6 +249,9 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 repeat: false,
                 animate: false,
                 speed: 8,
+                brightness: 100,
+                contrast: 100,
+                saturate: 100,
                 from: cfg.background || '#0f172ad9',
                 mid: '',
                 to: cfg.backgroundEnd || '#1e1b4bd9',
@@ -277,6 +280,11 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             ? lib.buildGradientCss(stops, { type: 'linear', angle: 90, blendMode: g.blendMode, spread: g.spread, repeat: g.repeat })
             : `linear-gradient(90deg, ${stops.join(', ')})`;
 
+        const previewFilter = [
+            (g.brightness ?? 100) !== 100 ? `brightness(${g.brightness}%)` : '',
+            (g.contrast ?? 100) !== 100 ? `contrast(${g.contrast}%)` : '',
+            (g.saturate ?? 100) !== 100 ? `saturate(${g.saturate}%)` : ''
+        ].filter(Boolean).join(' ');
         const bodyHtml = g.enabled
             ? `
                 <div class="sp-pal-inline" style="margin-top:10px;">
@@ -294,7 +302,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         ${custom.length ? `<optgroup label="My Custom Palettes">${custom.map(p => `<option value="${esc(p.id)}"${selId === p.id ? ' selected' : ''}>${esc(p.name)} (${p.colors.length})</option>`).join('')}</optgroup>` : ''}
                         ${builtin.length ? `<optgroup label="Curated Presets">${builtin.map(p => `<option value="${esc(p.id)}"${selId === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}
                     </select>
-                    <div class="sp-pal-preview-bar" data-cgrad-preview="1" style="background:${esc(previewCss)};"></div>
+                    <div class="sp-pal-preview-bar" data-cgrad-preview="1" style="background:${esc(previewCss)};${previewFilter ? `filter:${esc(previewFilter)};` : ''}"></div>
                     ${isMulti ? `<div class="sp-pal-stops-grid">${stops.map((col, idx) => `
                         <span class="sp-pal-stop-chip">
                             <input type="color" data-cgrad-stop-color="${idx}" value="${esc(colorHex(col, '#6366f1'))}" title="Stop ${idx + 1}: ${esc(col)}">
@@ -325,6 +333,9 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         </select>
                     </div>
                     <div class="control-field"><label for="cgrad-spread">Width / Spread (%)</label><input id="cgrad-spread" class="input" type="number" min="10" max="400" step="5" value="${g.spread ?? 100}" data-cgrad-num="spread"></div>
+                    <div class="control-field"><label for="cgrad-bright">Brightness (%)</label><input id="cgrad-bright" class="input" type="number" min="10" max="200" step="5" value="${g.brightness ?? 100}" data-cgrad-num="brightness"></div>
+                    <div class="control-field"><label for="cgrad-contrast">Contrast (%)</label><input id="cgrad-contrast" class="input" type="number" min="10" max="200" step="5" value="${g.contrast ?? 100}" data-cgrad-num="contrast"></div>
+                    <div class="control-field"><label for="cgrad-sat">Saturation (%)</label><input id="cgrad-sat" class="input" type="number" min="0" max="200" step="5" value="${g.saturate ?? 100}" data-cgrad-num="saturate"></div>
                     ${isMulti ? '' : `
                         <div class="control-field">
                             <label for="cgrad-from">From color</label>
@@ -557,8 +568,22 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             <label>Slide background override</label>
                             <span class="display-color-pair">
                                 <input type="color" value="${esc(colorHex(slide.background, cfg.background || '#0f172a'))}" data-slide-color="background" data-slide-idx="${idx}">
-                                <input class="input" type="text" maxlength="40" value="${esc(slide.background || '')}" placeholder="Theme default" data-slide-field="background" data-slide-idx="${idx}">
+                                <input class="input" type="text" maxlength="40" value="${esc(slide.background || '')}" placeholder="Solid hex (optional)" data-slide-field="background" data-slide-idx="${idx}">
                             </span>
+                        </div>
+                        <div class="control-field" style="grid-column:1 / -1;">
+                            <label>Slide gradient palette override</label>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <select class="select input" style="flex:1;min-width:0;" data-slide-palette="${idx}" aria-label="Slide gradient palette">
+                                    <option value=""${!(slide.gradientColors?.length >= 2) ? ' selected' : ''}>Use card fill / solid override</option>
+                                    ${slide.gradientColors?.length >= 2 && !slide.gradientPalette ? `<option value="__custom__" selected>Custom gradient (${slide.gradientColors.length} stops)</option>` : ''}
+                                    ${(window.StreamPulsePalettes?.getCustom?.() || []).length ? `<optgroup label="My Custom Palettes">${(window.StreamPulsePalettes.getCustom() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)} (${p.colors.length})</option>`).join('')}</optgroup>` : ''}
+                                    ${(window.StreamPulsePalettes?.getBuiltin?.() || []).length ? `<optgroup label="Curated Presets">${(window.StreamPulsePalettes.getBuiltin() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}
+                                </select>
+                                <button type="button" class="btn btn-sm" data-slide-palette-lib="${idx}" title="Pick gradient palette from Shared Library">Library</button>
+                                ${slide.gradientColors?.length >= 2 ? `<button type="button" class="btn btn-sm counter-var-btn" data-slide-palette-clear="${idx}" title="Clear slide gradient">&times;</button>` : ''}
+                            </div>
+                            ${slide.gradientColors?.length >= 2 ? `<div class="sp-pal-preview-bar" style="margin-top:4px;background:${esc(window.StreamPulsePalettes?.buildGradientCss ? window.StreamPulsePalettes.buildGradientCss(slide.gradientColors, { type: 'linear', angle: 90 }) : `linear-gradient(90deg, ${slide.gradientColors.join(', ')})`)};"></div>` : ''}
                         </div>
                     </div>
                     <button type="button" class="btn btn-sm" data-slide-remove="${idx}" title="Remove slide" aria-label="Remove slide" style="color:var(--danger,#f85149);">${TRASH_SVG}</button>
@@ -1003,6 +1028,34 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             onChange();
             return;
         }
+        const slidePalLib = event.target.closest('[data-slide-palette-lib]');
+        if (slidePalLib && window.StreamPulsePalettes?.openManagerModal) {
+            const idx = Number(slidePalLib.dataset.slidePaletteLib);
+            if (!Number.isInteger(idx) || !cfg.slides[idx]) return;
+            window.StreamPulsePalettes.openManagerModal({
+                currentColors: cfg.slides[idx].gradientColors?.length >= 2 ? cfg.slides[idx].gradientColors : [cfg.slides[idx].background || cfg.background || '#0f172a', '#6366f1'],
+                currentPaletteId: cfg.slides[idx].gradientPalette || '',
+                onSelect: picked => {
+                    if (!picked?.colors?.length) return;
+                    cfg.slides[idx].gradientColors = picked.colors.slice(0, 8);
+                    cfg.slides[idx].gradientPalette = picked.paletteId || '';
+                    cfg.slides[idx].background = '';
+                    renderDesign();
+                    onChange();
+                }
+            });
+            return;
+        }
+        const slidePalClear = event.target.closest('[data-slide-palette-clear]');
+        if (slidePalClear) {
+            const idx = Number(slidePalClear.dataset.slidePaletteClear);
+            if (!Number.isInteger(idx) || !cfg.slides[idx]) return;
+            cfg.slides[idx].gradientColors = [];
+            cfg.slides[idx].gradientPalette = '';
+            renderDesign();
+            onChange();
+            return;
+        }
         const addBtn = event.target.closest('[data-slide-add]');
         if (addBtn) {
             if (cfg.slides.length >= 30) return;
@@ -1294,6 +1347,16 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             if (Number.isFinite(val)) {
                 const g = ensureGradient(cfg);
                 g[target.dataset.cgradNum] = val;
+                if (['brightness', 'contrast', 'saturate'].includes(target.dataset.cgradNum)) {
+                    const bar = appearanceRoot?.querySelector('[data-cgrad-preview]');
+                    if (bar) {
+                        bar.style.filter = [
+                            (g.brightness ?? 100) !== 100 ? `brightness(${g.brightness}%)` : '',
+                            (g.contrast ?? 100) !== 100 ? `contrast(${g.contrast}%)` : '',
+                            (g.saturate ?? 100) !== 100 ? `saturate(${g.saturate}%)` : ''
+                        ].filter(Boolean).join(' ');
+                    }
+                }
                 onChange();
             }
             return;
@@ -1349,11 +1412,36 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             }
             return;
         }
+        if (target.dataset.slidePalette != null) {
+            const idx = Number(target.dataset.slidePalette);
+            if (!Number.isInteger(idx) || !cfg.slides[idx]) return;
+            const palId = target.value;
+            if (!palId) {
+                cfg.slides[idx].gradientColors = [];
+                cfg.slides[idx].gradientPalette = '';
+                renderDesign();
+                onChange();
+                return;
+            }
+            const pal = window.StreamPulsePalettes?.getById?.(palId);
+            if (pal?.colors?.length >= 2) {
+                cfg.slides[idx].gradientColors = pal.colors.slice(0, 8);
+                cfg.slides[idx].gradientPalette = palId;
+                cfg.slides[idx].background = '';
+                renderDesign();
+                onChange();
+            }
+            return;
+        }
         if (target.dataset.slideColor) {
             const idx = Number(target.dataset.slideIdx);
             const field = target.dataset.slideColor;
             if (Number.isInteger(idx) && cfg.slides[idx]) {
                 cfg.slides[idx][field] = target.value;
+                if (field === 'background') {
+                    cfg.slides[idx].gradientColors = [];
+                    cfg.slides[idx].gradientPalette = '';
+                }
                 const txt = target.closest('.display-color-pair')?.querySelector('input[type="text"]');
                 if (txt) txt.value = target.value;
                 onChange();
@@ -1486,7 +1574,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         appearanceRoot.addEventListener('change', handleInput);
     }
     window.StreamPulsePalettes?.subscribe?.(() => {
-        if (getDraft()?.kind === 'carousel') renderAppearance();
+        if (getDraft()?.kind === 'carousel') render();
     });
 
     return { render, renderDesign, renderAppearance };

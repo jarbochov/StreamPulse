@@ -85,8 +85,16 @@ function ensureCarouselStyles() {
 .sp-carousel-accent-bar.pos-right { right: 0; top: 0; bottom: 0; width: 4px; }
 .sp-carousel-accent-bar.pos-top { left: 0; right: 0; top: 0; height: 4px; }
 .sp-carousel-accent-bar.pos-bottom { left: 0; right: 0; bottom: 0; height: 4px; }
+.sp-carousel-bg-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: inherit;
+}
 .sp-carousel-stage {
     position: relative;
+    z-index: 1;
     flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
@@ -715,7 +723,37 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     const card = document.createElement('div');
     card.className = 'sp-carousel-card';
 
+    const bgLayer = document.createElement('div');
+    bgLayer.className = 'sp-carousel-bg-layer';
+    card.appendChild(bgLayer);
+
     function resolveGradient(g, slide) {
+        const slideStops = Array.isArray(slide?.gradientColors) && slide.gradientColors.length >= 2
+            ? slide.gradientColors
+            : null;
+        if (slideStops) {
+            const base = g || {};
+            const entry = slide?.entry || firstEntry;
+            return {
+                ...base,
+                enabled: true,
+                type: base.type || 'linear',
+                angle: base.angle ?? 135,
+                position: base.position || 'center',
+                blendMode: base.blendMode || 'smooth',
+                spread: base.spread ?? 100,
+                repeat: Boolean(base.repeat),
+                animate: Boolean(base.animate),
+                speed: base.speed || 8,
+                brightness: base.brightness ?? 100,
+                contrast: base.contrast ?? 100,
+                saturate: base.saturate ?? 100,
+                from: resolveColor(slideStops[0], bgColor, status, entry),
+                mid: '',
+                to: resolveColor(slideStops[slideStops.length - 1], bgColor, status, entry),
+                colors: slideStops.map(c => resolveColor(c, c, status, entry)).filter(Boolean)
+            };
+        }
         if (!g || !g.enabled) return null;
         const entry = slide?.entry || firstEntry;
         return {
@@ -732,18 +770,32 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     function applyCardSurface(slide) {
         const effBg = slide?.background ? resolveColor(slide.background, bgColor, status, slide.entry) : bgColor;
         const effAccent = slide?.accentColor ? resolveColor(slide.accentColor, accentColor, status, slide.entry) : accentColor;
-        const grad = !slide?.background ? resolveGradient(cfg.gradient, slide) : null;
+        const hasSlideGrad = Array.isArray(slide?.gradientColors) && slide.gradientColors.length >= 2;
+        const grad = (hasSlideGrad || !slide?.background) ? resolveGradient(cfg.gradient, slide) : null;
         if (grad) {
-            Object.assign(card.style, { backgroundSize: '', backgroundPosition: '', animation: '' }, gradientStyle(grad));
-        } else {
-            Object.assign(card.style, {
-                background: (!slide?.background && bgEndColor)
-                    ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)`
-                    : effBg,
+            card.style.background = 'transparent';
+            const b = grad.brightness ?? 100;
+            const c = grad.contrast ?? 100;
+            const s = grad.saturate ?? 100;
+            const filterParts = [];
+            if (b !== 100) filterParts.push(`brightness(${b}%)`);
+            if (c !== 100) filterParts.push(`contrast(${c}%)`);
+            if (s !== 100) filterParts.push(`saturate(${s}%)`);
+            Object.assign(bgLayer.style, {
+                display: 'block',
                 backgroundSize: '',
                 backgroundPosition: '',
-                animation: ''
-            });
+                animation: '',
+                filter: filterParts.join(' ')
+            }, gradientStyle(grad));
+        } else {
+            bgLayer.style.display = 'none';
+            bgLayer.style.background = '';
+            bgLayer.style.filter = '';
+            bgLayer.style.animation = '';
+            card.style.background = (!slide?.background && bgEndColor)
+                ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)`
+                : effBg;
         }
         card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none';
         card.style.borderRadius = `${cfg.radius}px`;
@@ -1104,7 +1156,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
                 const mini = document.createElement('div');
                 mini.className = `sp-carousel-mini-card${offset === 0 ? ' is-focus' : ' is-dim'}`;
                 if (offset === 0) mini.style.borderColor = miniAccent;
-                if (s.background) mini.style.background = resolveColor(s.background, '', status, s.entry);
+                if (Array.isArray(s.gradientColors) && s.gradientColors.length >= 2) {
+                    Object.assign(mini.style, gradientStyle(resolveGradient(cfg.gradient, s)));
+                } else if (s.background) {
+                    mini.style.background = resolveColor(s.background, '', status, s.entry);
+                }
                 mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
                 if (isBadgeCard && renderBadgeSlideInto(mini, s)) {
                     el.appendChild(mini);

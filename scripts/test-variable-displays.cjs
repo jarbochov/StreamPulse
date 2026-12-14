@@ -964,7 +964,7 @@ test('checklist and carousel displays persist, handle live Companion/API control
         textShadow: 'crisp',
         showTitle: false,
         slides: [
-            { title: 'Rare', weight: 1, image: '/assets/a.png', accentColor: '#ff0055' },
+            { title: 'Rare', weight: 1, image: '/assets/a.png', accentColor: '#ff0055', gradientColors: ['#ff0055', '#38bdf8'], gradientPalette: 'neon_pulse' },
             { title: 'Heavy', weight: 99, image: '/assets/b.png', background: '#112233ee' }
         ]
     });
@@ -991,6 +991,8 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(imgOnly.textShadow, 'crisp');
     assert.equal(imgOnly.showTitle, false);
     assert.equal(imgOnly.slides[0].accentColor, '#ff0055');
+    assert.deepEqual(imgOnly.slides[0].gradientColors, ['#ff0055', '#38bdf8']);
+    assert.equal(imgOnly.slides[0].gradientPalette, 'neon_pulse');
     assert.equal(imgOnly.slides[1].weight, 99);
     assert.equal(imgOnly.slides[1].background, '#112233ee');
     // Random never repeats current index when > 1 slide
@@ -1036,7 +1038,7 @@ test('checklist and carousel displays persist, handle live Companion/API control
         sourceMode: 'set',
         cardMode: 'badge',
         badgeDisplayId: 'player_card',
-        gradient: { enabled: true, type: 'radial', position: 'top', blendMode: 'stepped', spread: 120, repeat: true, animate: true, speed: 6, colors: ['#ff0055', '#38bdf8', '#a855f7'] }
+        gradient: { enabled: true, type: 'radial', position: 'top', blendMode: 'stepped', spread: 120, repeat: true, animate: true, speed: 6, brightness: 75, contrast: 125, saturate: 90, colors: ['#ff0055', '#38bdf8', '#a855f7'] }
     });
     assert.equal(badgeNorm.cardMode, 'badge');
     assert.equal(badgeNorm.badgeDisplayId, 'player_card');
@@ -1047,5 +1049,8 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(badgeNorm.gradient.type, 'radial');
     assert.equal(badgeNorm.gradient.position, 'top');
     assert.equal(badgeNorm.gradient.blendMode, 'stepped');
+    assert.equal(badgeNorm.gradient.brightness, 75);
+    assert.equal(badgeNorm.gradient.contrast, 125);
+    assert.equal(badgeNorm.gradient.saturate, 90);
     assert.equal(badgeNorm.gradient.colors.length, 3);
 });

@@ -246,6 +246,9 @@ function defaultCarouselGradient(from = '#0f172ad9', to = '#1e1b4bd9') {
         repeat: false,
         animate: false,
         speed: 8,
+        brightness: 100,
+        contrast: 100,
+        saturate: 100,
         from,
         mid: '',
         to,
@@ -275,6 +278,9 @@ function normalizeCarouselGradient(raw, fallbackFrom, legacyEnd = '', legacyAngl
         repeat: Boolean(raw.repeat),
         animate: Boolean(raw.animate),
         speed: Math.round(bound(raw.speed, def.speed, 1, 120)),
+        brightness: Math.round(bound(raw.brightness, def.brightness, 10, 200)),
+        contrast: Math.round(bound(raw.contrast, def.contrast, 10, 200)),
+        saturate: Math.round(bound(raw.saturate, def.saturate, 0, 200)),
         from: cleanColor(raw.from, fallbackFrom || def.from),
         mid: cleanOptionalColor(raw.mid),
         to: cleanColor(raw.to, def.to),
@@ -379,8 +385,22 @@ function normalizeSlide(raw) {
     const weight = Math.round(bound(raw.weight, 1, 1, 100));
     const accentColor = cleanOptionalColor(raw.accentColor);
     const background = cleanOptionalColor(raw.background);
+    const gradientColors = Array.isArray(raw.gradientColors)
+        ? raw.gradientColors.map(c => cleanOptionalColor(c)).filter(Boolean).slice(0, 8)
+        : [];
+    const gradientPalette = cleanKey(raw.gradientPalette);
     if (!title && !subtitle && !badge && !image) return null;
-    return { title, subtitle, badge, image, weight, accentColor, background };
+    return {
+        title,
+        subtitle,
+        badge,
+        image,
+        weight,
+        accentColor,
+        background,
+        gradientColors: gradientColors.length >= 2 ? gradientColors : [],
+        gradientPalette
+    };
 }
 
 function normalizeBlueprintField(raw) {
@@ -582,6 +602,8 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                 weight: slide.weight || 1,
                 accentColor: slide.accentColor || '',
                 background: slide.background || '',
+                gradientColors: Array.isArray(slide.gradientColors) ? slide.gradientColors : [],
+                gradientPalette: slide.gradientPalette || '',
                 entry: null
             });
         });
