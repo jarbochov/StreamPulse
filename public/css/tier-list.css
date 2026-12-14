@@ -191,15 +191,16 @@
     font-weight: 600;
     padding: 1px 6px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: #c9d1d9;
+    background: var(--bg-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
     margin-left: 4px;
 }
 
 .hud-stat-pill.accent {
-    background: rgba(88, 166, 255, 0.18);
-    color: #58a6ff;
-    border: 1px solid rgba(88, 166, 255, 0.3);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .hud-voters-ticker {
@@ -342,7 +343,7 @@ main {
 }
 
 .tier-action-btn {
-    background: rgba(22, 27, 34, 0.85);
+    background: var(--bg-card);
     border: 1px solid var(--border);
     border-radius: 4px;
     color: var(--text-muted);
@@ -354,7 +355,8 @@ main {
 }
 
 .tier-action-btn:hover {
-    color: #fff;
+    color: var(--text);
+    background: var(--bg-raised);
     border-color: var(--accent);
 }
 
@@ -363,8 +365,8 @@ main {
     width: var(--tl-card-size);
     height: var(--tl-card-size);
     border-radius: 6px;
-    background: #1c2128;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
     position: relative;
     overflow: hidden;
     cursor: grab;

@@ -34,6 +34,14 @@ export function closeModal(id) {
     if (el) el.classList.remove('open');
 }
 
+document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    document.querySelectorAll('.modal-backdrop.open').forEach(el => {
+        if (el.id) closeModal(el.id);
+        else el.classList.remove('open');
+    });
+});
+
 async function openAssetLibraryModal(mode = 'items', onPick = null) {
     assetModalMode = mode === 'banner' ? 'banner' : (mode === 'audio' ? 'audio' : 'items');
     bannerPickCallback = (assetModalMode === 'banner' || assetModalMode === 'audio') ? onPick : null;

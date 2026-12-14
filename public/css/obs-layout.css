@@ -3111,6 +3111,9 @@ button.ol-placement-chip:hover {
 :root[data-theme="light"] .ol-state-pill.move,
 :root[data-theme="light"] .ol-slot-safety.is-warning { color: #b45309; }
 :root[data-theme="light"] .ol-layout-more-menu button.is-danger { color: #dc2626; }
+:root[data-theme="light"] .ol-scope-banner { color: #0369a1; }
+:root[data-theme="light"] .ol-scope-banner.is-layout,
+:root[data-theme="light"] .ol-locked-banner { color: #92400e; }
 
 /* Source State Aspect & Border group */
 .ol-state-ab-group {

@@ -12,6 +12,11 @@ import { initLeaderboardListeners, updateLeaderboardPreview } from './trivia-lea
 let currentTab = 'studio';
 let currentThemingSubTab = 'questions';
 
+document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape') return;
+    document.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
+});
+
 function updateOpenOverlayLink() {
     const link = document.getElementById('tab-open-overlay-link');
     if (!link) return;

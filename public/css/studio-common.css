@@ -454,34 +454,42 @@ select:focus {
 }
 
 .btn.primary {
-    background: #1f6feb;
-    border-color: #1f6feb;
+    background: var(--accent-strong, #1f6feb);
+    border-color: var(--accent-strong, #1f6feb);
     color: #fff;
 }
 
 .btn.primary:hover {
-    background: #388bfd;
+    background: var(--accent, #388bfd);
+    border-color: var(--accent, #388bfd);
 }
 
 .btn.success {
-    background: #238636;
-    border-color: #238636;
+    background: var(--success-strong, #238636);
+    border-color: var(--success-strong, #238636);
     color: #fff;
 }
 
 .btn.success:hover {
-    background: #2ea043;
+    background: var(--success-hover, #2ea043);
+    border-color: var(--success-hover, #2ea043);
 }
 
 .btn.danger {
-    background: rgba(248, 81, 73, 0.1);
-    border-color: rgba(248, 81, 73, 0.4);
-    color: #f85149;
+    background: color-mix(in srgb, var(--danger, #f85149) 12%, transparent);
+    border-color: color-mix(in srgb, var(--danger, #f85149) 42%, transparent);
+    color: var(--danger, #f85149);
 }
 
 .btn.danger:hover {
-    background: #da3633;
+    background: var(--danger, #da3633);
+    border-color: var(--danger, #da3633);
     color: #fff;
+}
+
+.btn:focus-visible, .icon-btn:focus-visible, .tab-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .btn svg {

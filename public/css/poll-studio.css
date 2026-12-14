@@ -386,7 +386,6 @@ input:checked + .slider:before {
     font-weight: 700;
     text-transform: uppercase;
 }
-@media (max-width: 1380px) { .header .badge-studio { display: none; } }
 .badge-winner {
     background: color-mix(in srgb, var(--success, #10b981) 18%, transparent);
     color: var(--success, #10b981);
@@ -406,11 +405,13 @@ input:checked + .slider:before {
     box-shadow: 0 8px 24px rgba(0,0,0,0.25);
     font-size: 0.85rem;
     font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
     transform: translateY(120%);
-    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    z-index: 9999;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+    z-index: 10000;
 }
-.toast.show { transform: translateY(0); }
+.toast.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
 
 /* Tabs */
 .studio-tabs {

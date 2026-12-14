@@ -57,7 +57,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sa
 .btn.primary { background: var(--success-strong); border-color: var(--success-strong); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: var(--success-hover); border-color: var(--success-hover); }
 .btn.danger { background: var(--danger-soft-bg); border-color: color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); }
-.btn.danger:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-bg); color: #fff; }
+.btn.danger:hover:not(:disabled) { border-color: var(--danger); background: var(--danger); color: #fff; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
 .btn.ghost:hover:not(:disabled) { border-color: var(--border); color: var(--text); background: var(--bg-inset); }
 .btn.sm { padding: 0.24rem 0.52rem; font-size: 0.74rem; border-radius: 5px; }
@@ -1005,7 +1005,7 @@ dialog.lib::backdrop { background: rgba(0,0,0,0.65); backdrop-filter: blur(2px);
 .lib-item .nm { font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; }
 
 /* Toast */
-#toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--success-strong); color: #fff; padding: 0.65rem 1.05rem; border-radius: 7px; font-size: 0.84rem; font-weight: 600; display: none; z-index: 99; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
+#toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--success-strong); color: #fff; padding: 0.65rem 1.05rem; border-radius: 7px; font-size: 0.84rem; font-weight: 600; display: none; z-index: 10000; box-shadow: 0 6px 20px rgba(0,0,0,0.35); }
 #toast.err { background: var(--danger); }
 .empty-state { text-align: center; color: var(--text-muted); padding: 3rem 1.5rem; font-size: 0.84rem; display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }
 .vthumb { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 6px; background: var(--bg-inset); border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; color: var(--text-muted); }

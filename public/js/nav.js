@@ -3,53 +3,96 @@
     // Inject nav active styles once
     const style = document.createElement('style');
     style.textContent = `
-        .nav { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
-        .nav a { color: var(--text-muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.75rem; border-radius: 6px; transition: all 0.2s; }
+        /* Normalized global header + single-row responsive nav */
+        .header { position: relative; z-index: 400; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; flex-wrap: nowrap !important; }
+        .header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
+        .nav { display: flex; gap: 0.35rem; align-items: center; flex-wrap: nowrap !important; flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+        .nav-primary-items { display: flex; align-items: center; gap: 0.35rem; flex-wrap: nowrap; min-width: 0; }
+        .nav-utility-items { display: inline-flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
+        .nav a { color: var(--text-muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.65rem; border-radius: 6px; transition: background 0.18s, color 0.18s; white-space: nowrap; }
         .nav a:hover { color: var(--text); background: var(--bg-raised); }
-        .nav .dropdown { position: relative; display: flex; align-items: center; }
-        .nav .dropdown-toggle { color: var(--text-muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.75rem; border-radius: 6px; transition: all 0.2s; cursor: pointer; display: block; user-select: none; }
+        .nav a:focus-visible, .nav button:focus-visible, .nav .dropdown-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .nav .dropdown { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+        .nav .dropdown-toggle { color: var(--text-muted); text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.65rem; border-radius: 6px; transition: background 0.18s, color 0.18s; cursor: pointer; display: inline-flex; align-items: center; user-select: none; white-space: nowrap; }
         .nav .dropdown-toggle:hover { color: var(--text); background: var(--bg-raised); }
-        .nav .dropdown-menu { display: none; position: absolute; top: 100%; right: 0; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0; min-width: 210px; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
-        @media (max-height: 480px) { .nav .dropdown-menu { max-height: 80vh; overflow-y: auto; } }
+        .nav .dropdown-menu { display: none; position: absolute; top: 100%; right: 0; left: auto; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0; min-width: 215px; max-width: calc(100vw - 16px); z-index: 450; box-shadow: 0 10px 28px rgba(0,0,0,0.4); }
+        .nav .dropdown-menu.align-left { left: 0; right: auto; }
+        @media (max-height: 540px) { .nav .dropdown-menu { max-height: 80vh; overflow-y: auto; } }
         .nav .dropdown::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 8px; }
-        .nav .dropdown:hover .dropdown-menu, .nav .dropdown.open .dropdown-menu { display: block; }
-        .nav .dropdown-menu a { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: all 0.15s; }
+        .nav .dropdown:hover > .dropdown-menu, .nav .dropdown.open > .dropdown-menu { display: block; }
+        .nav .dropdown-menu a { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: background 0.15s, color 0.15s; white-space: nowrap; }
         .nav .dropdown-menu a:hover { color: var(--text); background: var(--bg-raised); }
         .nav .ext-icon { font-size: 0.75em; opacity: 0.5; margin-left: 0.4rem; display: inline-block; vertical-align: 1px; }
         .nav .menu-heading { padding: 0.55rem 1rem 0.2rem; margin-top: 0.25rem; border-top: 1px solid var(--bg-raised); color: var(--text-faint); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+        .nav .menu-heading:first-child { margin-top: 0; border-top: none; }
         .nav a.active, .nav .dropdown-toggle.active { color: var(--text) !important; background: var(--bg-raised); }
-        .nav .dropdown-menu a.active { color: var(--accent) !important; background: var(--bg-card); }
+        .nav .dropdown-menu a.active { color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 10%, var(--bg-card)); }
+        .nav [data-nav-overflowed="1"] { display: none !important; }
+        #nav-more-dropdown[hidden] { display: none !important; }
+        #nav-more-dropdown .dropdown-menu { max-height: 78vh; overflow-y: auto; }
 
-        /* Nested submenus */
+        /* Nested submenus (auto-flips left when near right viewport edge) */
         .nav .dropdown-submenu { position: relative; }
-        .nav .dropdown-submenu-toggle { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: all 0.15s; cursor: pointer; }
+        .nav .dropdown-submenu-toggle { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: background 0.15s, color 0.15s; cursor: pointer; white-space: nowrap; }
         .nav .dropdown-submenu-toggle:hover, .nav .dropdown-submenu.open > .dropdown-submenu-toggle { color: var(--text); background: var(--bg-raised); }
-        .nav .dropdown-submenu-toggle.active { color: var(--accent) !important; background: var(--bg-card); }
-        .nav .dropdown-submenu-menu { display: none; position: absolute; top: -0.35rem; left: 100%; margin-left: 2px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0; min-width: 200px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); z-index: 60; }
+        .nav .dropdown-submenu-toggle.active { color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 10%, var(--bg-card)); }
+        .nav .dropdown-submenu-menu { display: none; position: absolute; top: -0.35rem; left: 100%; right: auto; margin-left: 2px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.4rem 0; min-width: 205px; box-shadow: 0 10px 28px rgba(0,0,0,0.4); z-index: 460; }
+        .nav .dropdown-submenu-menu.flip-left { left: auto; right: 100%; margin-left: 0; margin-right: 2px; }
         .nav .dropdown-submenu:hover > .dropdown-submenu-menu, .nav .dropdown-submenu.open > .dropdown-submenu-menu { display: block; }
         .nav .dropdown-submenu::after { content: ''; position: absolute; top: 0; left: 100%; width: 8px; height: 100%; }
-        .nav .dropdown-submenu-menu a { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: all 0.15s; }
+        .nav .dropdown-submenu.flip-left::after { left: auto; right: 100%; }
+        .nav .dropdown-submenu-menu a { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: background 0.15s, color 0.15s; }
         .nav .dropdown-submenu-menu a:hover { color: var(--text); background: var(--bg-raised); }
-        .nav .dropdown-submenu-menu a.active { color: var(--accent) !important; background: var(--bg-card); }
-        
-        /* Status pill */
-        .nav-status-pill { display: inline-flex; align-items: center; gap: 0.38rem; font-size: 0.72rem; font-weight: 600; padding: 0.22rem 0.55rem; border-radius: 999px; text-decoration: none; color: var(--text-muted); background: var(--bg-card); border: 1px solid var(--border); transition: all 0.2s; white-space: nowrap; }
+        .nav .dropdown-submenu-menu a.active { color: var(--accent) !important; background: color-mix(in srgb, var(--accent) 10%, var(--bg-card)); }
+
+        /* Status pills (theme-safe contrast in both dark and light modes) */
+        .nav-status-pill { display: inline-flex; align-items: center; gap: 0.38rem; font-size: 0.72rem; font-weight: 600; padding: 0.22rem 0.55rem; border-radius: 999px; text-decoration: none; color: var(--text-muted); background: var(--bg-card); border: 1px solid var(--border); transition: all 0.2s; white-space: nowrap; flex-shrink: 0; }
         .nav-status-pill:hover { border-color: var(--accent); color: var(--text); }
         .nav-status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
-        .nav-status-pill.live { color: #fff; background: color-mix(in srgb, #f85149 18%, var(--bg-card)); border-color: #f85149; }
-        .nav-status-pill.live .dot { background: #f85149; box-shadow: 0 0 6px #f85149; animation: nav-pulse 2s infinite; }
+        .nav-status-pill.live { color: var(--danger, #f85149); background: color-mix(in srgb, var(--danger, #f85149) 15%, var(--bg-card)); border-color: var(--danger, #f85149); }
+        .nav-status-pill.live .dot { background: var(--danger, #f85149); box-shadow: 0 0 6px var(--danger, #f85149); animation: nav-pulse 2s infinite; }
         .nav-status-pill.connected { color: var(--text); border-color: color-mix(in srgb, #3fb950 40%, var(--border)); }
         .nav-status-pill.connected .dot { background: #3fb950; box-shadow: 0 0 5px rgba(63,185,80,0.6); }
         .nav-status-pill.warn { color: var(--text); border-color: color-mix(in srgb, #d29922 40%, var(--border)); }
         .nav-status-pill.warn .dot { background: #d29922; box-shadow: 0 0 4px rgba(210,153,34,0.5); }
         .nav-status-pill.twitch.connected { border-color: color-mix(in srgb, #9146ff 50%, var(--border)); }
         .nav-status-pill.twitch.connected .dot { background: #9146ff; box-shadow: 0 0 5px rgba(145,70,255,0.7); }
+        .nav.is-compact-pills .nav-status-pill { padding: 0.3rem 0.38rem; }
+        .nav.is-compact-pills .nav-status-pill .label { display: none; }
         @keyframes nav-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.85); } }
 
         /* Command palette trigger */
-        .nav-cmd-btn { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.55rem; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; transition: all 0.2s; }
+        .nav-cmd-btn { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.55rem; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; transition: all 0.2s; flex-shrink: 0; }
         .nav-cmd-btn:hover { border-color: var(--accent); color: var(--text); background: var(--bg-raised); }
         .nav-cmd-btn kbd { font: 10px ui-monospace, Menlo, monospace; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 4px; padding: 0.05rem 0.3rem; color: var(--text-muted); }
+
+        /* Mobile hamburger toggle & slide-down drawer */
+        .nav-mobile-toggle { display: none; align-items: center; justify-content: center; width: 34px; height: 32px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; flex-shrink: 0; transition: background 0.15s, border-color 0.15s; }
+        .nav-mobile-toggle:hover { border-color: var(--accent); background: var(--bg-raised); }
+        #nav-mobile-drawer { display: none; position: fixed; left: 0; right: 0; top: 56px; max-height: calc(100vh - 56px); overflow-y: auto; background: var(--bg-card); border-bottom: 1px solid var(--border); box-shadow: 0 16px 40px rgba(0,0,0,0.45); z-index: 440; padding: 0.65rem 1rem 1rem; box-sizing: border-box; }
+        #nav-mobile-drawer.open { display: block; }
+        .nav-drawer-link { display: flex; align-items: center; justify-content: space-between; padding: 0.55rem 0.75rem; border-radius: 7px; color: var(--text-muted); text-decoration: none; font-size: 0.9rem; font-weight: 500; }
+        .nav-drawer-link:hover, .nav-drawer-link.active { color: var(--text); background: var(--bg-raised); }
+        .nav-drawer-link.active { color: var(--accent); }
+        .nav-drawer-group { border-top: 1px solid var(--border); margin-top: 0.35rem; padding-top: 0.35rem; }
+        .nav-drawer-group:first-child { border-top: none; margin-top: 0; padding-top: 0; }
+        .nav-drawer-group-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0.55rem 0.75rem; border: none; background: transparent; color: var(--text); font: 650 0.9rem inherit; border-radius: 7px; cursor: pointer; text-align: left; }
+        .nav-drawer-group-btn:hover { background: var(--bg-raised); }
+        .nav-drawer-group-btn .nav-chevron { transition: transform 0.18s ease; }
+        .nav-drawer-group.open > .nav-drawer-group-btn .nav-chevron { transform: rotate(180deg); }
+        .nav-drawer-group-items { display: none; padding: 0.15rem 0 0.35rem 0.65rem; }
+        .nav-drawer-group.open > .nav-drawer-group-items { display: block; }
+        .nav-drawer-heading { padding: 0.45rem 0.75rem 0.15rem; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); }
+        .nav-drawer-sub { padding-left: 0.75rem; border-left: 2px solid var(--border); margin: 0.15rem 0 0.3rem 0.75rem; }
+
+        @media (max-width: 768px) {
+            .header { padding-left: 1rem !important; padding-right: 1rem !important; flex-direction: row !important; align-items: center !important; }
+            .nav-primary-items { display: none !important; }
+            .nav-mobile-toggle { display: inline-flex; }
+            .nav-cmd-btn kbd { display: none; }
+            .nav-status-pill { padding: 0.3rem 0.38rem; }
+            .nav-status-pill .label { display: none; }
+        }
 
         /* Command Palette modal */
         #nav-palette-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 99999; backdrop-filter: blur(3px); place-items: start center; padding-top: 12vh; box-sizing: border-box; }
@@ -68,12 +111,12 @@
 
         /* Konami Dev Mode Nav & Toast */
         .nav-dev-group { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
-        .nav-dev-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; background: color-mix(in srgb, #a371f7 14%, var(--bg-card)); border: 1px solid color-mix(in srgb, #a371f7 45%, var(--border)); border-radius: 6px; padding: 0.28rem 0.42rem; color: #c4b5fd; font-size: 0.74rem; font-weight: 650; cursor: pointer; transition: all 0.2s; line-height: 1; }
-        .nav.has-dev { gap: 0.4rem; }
-        .nav-dev-btn:hover { background: color-mix(in srgb, #a371f7 24%, var(--bg-card)); border-color: #a371f7; color: #fff; }
+        .nav-dev-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; background: color-mix(in srgb, var(--purple, #a371f7) 14%, var(--bg-card)); border: 1px solid color-mix(in srgb, var(--purple, #a371f7) 45%, var(--border)); border-radius: 6px; padding: 0.28rem 0.42rem; color: var(--purple, #a371f7); font-size: 0.74rem; font-weight: 650; cursor: pointer; transition: all 0.2s; line-height: 1; }
+        .nav.has-dev { gap: 0.3rem; }
+        .nav-dev-btn:hover { background: var(--purple, #a371f7); border-color: var(--purple, #a371f7); color: #fff; }
         .nav-dev-btn.is-spinning svg { animation: nav-spin 0.8s linear infinite; }
         @keyframes nav-spin { to { transform: rotate(360deg); } }
-        .nav-dev-toast { position: fixed; right: 18px; bottom: 18px; z-index: 99998; display: inline-flex; align-items: center; gap: 8px; padding: 0.6rem 0.95rem; border-radius: 10px; background: var(--bg-card, #111827); border: 1px solid color-mix(in srgb, #a371f7 55%, var(--border, #334155)); color: var(--text, #f8fafc); font-size: 0.82rem; font-weight: 600; box-shadow: 0 12px 32px rgba(0,0,0,0.45); opacity: 0; transform: translateY(8px); transition: opacity 0.2s ease, transform 0.2s ease; pointer-events: none; }
+        .nav-dev-toast { position: fixed; right: 18px; bottom: 18px; z-index: 99998; display: inline-flex; align-items: center; gap: 8px; padding: 0.6rem 0.95rem; border-radius: 10px; background: var(--bg-card, #111827); border: 1px solid color-mix(in srgb, var(--purple, #a371f7) 55%, var(--border, #334155)); color: var(--text, #f8fafc); font-size: 0.82rem; font-weight: 600; box-shadow: 0 12px 32px rgba(0,0,0,0.45); opacity: 0; transform: translateY(8px); transition: opacity 0.2s ease, transform 0.2s ease; pointer-events: none; }
         .nav-dev-toast.show { opacity: 1; transform: translateY(0); }
     `;
     document.head.appendChild(style);
@@ -643,19 +686,250 @@
                 ssnPill.title = ssnHasSession ? 'SocialStream disconnected — Click to configure' : 'SocialStream not configured — Click to configure';
             }
         }
+        scheduleNavOverflowLayout();
+    }
+
+    let navResizeObserver = null;
+    let navLayoutRaf = 0;
+
+    function closeAllNavMenus() {
+        document.querySelectorAll('.nav .dropdown.open').forEach(d => {
+            d.classList.remove('open');
+            d.querySelector('.dropdown-toggle')?.setAttribute('aria-expanded', 'false');
+        });
+        document.querySelectorAll('.nav .dropdown-submenu.open').forEach(s => s.classList.remove('open'));
+        const drawer = document.getElementById('nav-mobile-drawer');
+        const mobileBtn = document.getElementById('nav-mobile-toggle');
+        if (drawer) drawer.classList.remove('open');
+        if (mobileBtn) mobileBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function clampDropdownMenu(dropdown) {
+        const menu = dropdown?.querySelector(':scope > .dropdown-menu');
+        if (!menu) return;
+        menu.classList.remove('align-left');
+        const rect = menu.getBoundingClientRect();
+        if (rect.width === 0) return;
+        if (rect.left < 8) {
+            menu.classList.add('align-left');
+        }
+    }
+
+    function clampSubmenu(submenu) {
+        const menu = submenu?.querySelector(':scope > .dropdown-submenu-menu');
+        if (!menu) return;
+        submenu.classList.remove('flip-left');
+        menu.classList.remove('flip-left');
+        const rect = menu.getBoundingClientRect();
+        if (rect.width === 0) return;
+        if (rect.right > window.innerWidth - 8) {
+            submenu.classList.add('flip-left');
+            menu.classList.add('flip-left');
+        }
+    }
+
+    function syncHashActive() {
+        const container = document.getElementById('main-nav');
+        if (!container) return;
+        container.querySelectorAll('.dropdown-menu a[href], .nav-primary-items > a[href]').forEach(link => {
+            const href = link.getAttribute('href');
+            if (href && href !== '#') link.classList.toggle('active', isActive(href));
+        });
+        document.querySelectorAll('#nav-mobile-drawer a[href]').forEach(link => {
+            const href = link.getAttribute('href');
+            if (href && href !== '#') link.classList.toggle('active', isActive(href));
+        });
+    }
+
+    function layoutNavOverflow() {
+        const container = document.getElementById('main-nav');
+        if (!container) return;
+        const primaryWrap = container.querySelector('.nav-primary-items');
+        const utilWrap = container.querySelector('.nav-utility-items');
+        const moreDropdown = document.getElementById('nav-more-dropdown');
+        const moreMenu = document.getElementById('nav-more-menu');
+        if (!primaryWrap || !utilWrap || !moreDropdown || !moreMenu) return;
+
+        // Close mobile drawer if resized back to desktop
+        if (window.innerWidth > 768) {
+            const drawer = document.getElementById('nav-mobile-drawer');
+            const mobileBtn = document.getElementById('nav-mobile-toggle');
+            if (drawer?.classList.contains('open')) {
+                drawer.classList.remove('open');
+                mobileBtn?.setAttribute('aria-expanded', 'false');
+            }
+        }
+
+        const items = Array.from(primaryWrap.querySelectorAll(':scope > [data-nav-item="1"]'));
+        // Reset overflow & pill compaction before measuring
+        for (const el of items) el.removeAttribute('data-nav-overflowed');
+        moreDropdown.hidden = true;
+        moreMenu.innerHTML = '';
+        container.classList.remove('is-compact-pills');
+
+        if (window.innerWidth <= 768) return;
+
+        const gap = 6;
+        const availForPrimary = () => {
+            const totalW = container.clientWidth;
+            const utilW = utilWrap.offsetWidth;
+            return Math.max(0, totalW - utilW - gap);
+        };
+
+        const measureItemsWidth = () => {
+            let sum = 0;
+            let visibleCount = 0;
+            for (const el of items) {
+                if (el.getAttribute('data-nav-overflowed') === '1') continue;
+                sum += el.offsetWidth;
+                visibleCount++;
+            }
+            if (visibleCount > 1) sum += (visibleCount - 1) * gap;
+            return sum;
+        };
+
+        // First compact status pill labels if tight
+        if (measureItemsWidth() > availForPrimary()) {
+            container.classList.add('is-compact-pills');
+        }
+
+        if (measureItemsWidth() <= availForPrimary()) return;
+
+        // Overflow rightmost primary items into "More" dropdown until remaining items + "More" fit
+        moreDropdown.hidden = false;
+        const moreWidth = moreDropdown.offsetWidth + gap;
+        const overflowed = [];
+        for (let i = items.length - 1; i >= 0; i--) {
+            if (measureItemsWidth() + moreWidth <= availForPrimary()) break;
+            items[i].setAttribute('data-nav-overflowed', '1');
+            overflowed.unshift(items[i]);
+        }
+
+        if (!overflowed.length) {
+            moreDropdown.hidden = true;
+            return;
+        }
+
+        let anyOverflowActive = false;
+        for (const el of overflowed) {
+            if (el.tagName === 'A') {
+                const clone = el.cloneNode(true);
+                clone.removeAttribute('data-nav-overflowed');
+                clone.removeAttribute('data-nav-item');
+                if (clone.classList.contains('active')) anyOverflowActive = true;
+                moreMenu.appendChild(clone);
+            } else if (el.classList.contains('dropdown')) {
+                const label = el.querySelector(':scope > .dropdown-toggle span')?.textContent || 'Menu';
+                const heading = document.createElement('div');
+                heading.className = 'menu-heading';
+                heading.textContent = label;
+                moreMenu.appendChild(heading);
+                const origMenu = el.querySelector(':scope > .dropdown-menu');
+                if (origMenu) {
+                    for (const child of Array.from(origMenu.children)) {
+                        if (child.classList.contains('menu-heading')) continue;
+                        if (child.classList.contains('dropdown-submenu')) {
+                            const subToggle = child.querySelector(':scope > .dropdown-submenu-toggle');
+                            if (subToggle) {
+                                const a = document.createElement('a');
+                                a.href = subToggle.getAttribute('href') || '#';
+                                a.innerHTML = `<span>${subToggle.querySelector('span')?.textContent || ''}</span>`;
+                                if (subToggle.classList.contains('active')) {
+                                    a.classList.add('active');
+                                    anyOverflowActive = true;
+                                }
+                                moreMenu.appendChild(a);
+                            }
+                            child.querySelectorAll(':scope > .dropdown-submenu-menu > a').forEach(subLink => {
+                                const subClone = subLink.cloneNode(true);
+                                subClone.style.paddingLeft = '1.6rem';
+                                if (subClone.classList.contains('active')) anyOverflowActive = true;
+                                moreMenu.appendChild(subClone);
+                            });
+                        } else {
+                            const childClone = child.cloneNode(true);
+                            if (childClone.classList?.contains('active')) anyOverflowActive = true;
+                            moreMenu.appendChild(childClone);
+                        }
+                    }
+                }
+            }
+        }
+        moreDropdown.querySelector(':scope > .dropdown-toggle')?.classList.toggle('active', anyOverflowActive);
+    }
+
+    function scheduleNavOverflowLayout() {
+        if (navLayoutRaf) cancelAnimationFrame(navLayoutRaf);
+        navLayoutRaf = requestAnimationFrame(() => {
+            navLayoutRaf = 0;
+            layoutNavOverflow();
+        });
+    }
+
+    function buildMobileDrawer(itemsSpec) {
+        let drawer = document.getElementById('nav-mobile-drawer');
+        if (!drawer) {
+            drawer = document.createElement('div');
+            drawer.id = 'nav-mobile-drawer';
+            drawer.setAttribute('role', 'navigation');
+            drawer.setAttribute('aria-label', 'Mobile navigation');
+            document.body.appendChild(drawer);
+        }
+        let html = '';
+        for (const item of itemsSpec) {
+            if (item.cleaned) {
+                const anyActive = item.cleaned.some(c => !c.heading && (isActive(c.href) || (c.children && c.children.some(sc => isActive(sc.href)))));
+                html += `<div class="nav-drawer-group${anyActive ? ' open' : ''}">`;
+                html += `<button type="button" class="nav-drawer-group-btn" aria-expanded="${anyActive ? 'true' : 'false'}"><span>${item.label}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-chevron"><polyline points="6 9 12 15 18 9"/></svg></button>`;
+                html += `<div class="nav-drawer-group-items">`;
+                for (const child of item.cleaned) {
+                    if (child.heading) {
+                        html += `<div class="nav-drawer-heading">${child.heading}</div>`;
+                        continue;
+                    }
+                    const active = isActive(child.href) ? ' active' : '';
+                    const target = child.target ? ` target="${child.target}" rel="noopener"` : '';
+                    html += `<a href="${child.href}"${target} class="nav-drawer-link${active}"><span>${child.label}</span></a>`;
+                    if (child.children && child.children.length > 0) {
+                        const subVisible = child.children.filter(sc => isModuleActive(sc.module));
+                        if (subVisible.length > 1) {
+                            html += `<div class="nav-drawer-sub">`;
+                            for (const sub of subVisible) {
+                                const subActive = isActive(sub.href) ? ' active' : '';
+                                html += `<a href="${sub.href}" class="nav-drawer-link${subActive}"><span>${sub.label}</span></a>`;
+                            }
+                            html += `</div>`;
+                        }
+                    }
+                }
+                html += `</div></div>`;
+            } else {
+                const active = isActive(item.href) ? ' active' : '';
+                html += `<a href="${item.href}" class="nav-drawer-link${active}"><span>${item.label}</span></a>`;
+            }
+        }
+        drawer.innerHTML = html;
+        drawer.querySelectorAll('.nav-drawer-group-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const group = btn.closest('.nav-drawer-group');
+                const open = group.classList.toggle('open');
+                btn.setAttribute('aria-expanded', String(open));
+            });
+        });
+        drawer.querySelectorAll('a[href]').forEach(a => {
+            a.addEventListener('click', () => closeAllNavMenus());
+        });
     }
 
     function buildNav() {
         const container = document.getElementById('main-nav');
         if (!container) return;
 
-        let html = '';
+        let primaryHtml = '';
+        const drawerSpec = [];
         for (const item of nav) {
             if (item.children) {
-                // Filter items by module active state
                 const visible = item.children.filter(c => c.heading || isModuleActive(c.module));
-
-                // Clean up orphan headings (headings that have no visible items before next heading or end)
                 const cleaned = [];
                 for (let i = 0; i < visible.length; i++) {
                     const child = visible[i];
@@ -671,95 +945,120 @@
                         cleaned.push(child);
                     }
                 }
-
                 if (!cleaned.some(c => !c.heading)) continue;
+                drawerSpec.push({ label: item.label, cleaned });
 
                 const anyActive = cleaned.some(c => !c.heading && (isActive(c.href) || (c.children && c.children.some(sc => isActive(sc.href)))));
-                html += `<div class="dropdown">`;
-                html += `<a href="#" class="dropdown-toggle${anyActive ? ' active' : ''}" role="button" aria-haspopup="true" aria-expanded="false"><span>${item.label}</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-chevron" style="margin-left:0.35rem;opacity:0.6;"><polyline points="6 9 12 15 18 9"/></svg></a>`;
-                html += `<div class="dropdown-menu">`;
+                primaryHtml += `<div class="dropdown" data-nav-item="1">`;
+                primaryHtml += `<a href="#" class="dropdown-toggle${anyActive ? ' active' : ''}" role="button" aria-haspopup="true" aria-expanded="false"><span>${item.label}</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-chevron" style="margin-left:0.3rem;opacity:0.6;"><polyline points="6 9 12 15 18 9"/></svg></a>`;
+                primaryHtml += `<div class="dropdown-menu">`;
                 for (const child of cleaned) {
-                    if (child.heading) { html += `<div class="menu-heading">${child.heading}</div>`; continue; }
+                    if (child.heading) { primaryHtml += `<div class="menu-heading">${child.heading}</div>`; continue; }
                     if (child.children && child.children.length > 0) {
                         const subVisible = child.children.filter(sc => isModuleActive(sc.module));
                         if (subVisible.length > 1) {
                             const subAnyActive = isActive(child.href) || subVisible.some(sc => isActive(sc.href));
-                            html += `<div class="dropdown-submenu">`;
-                            html += `<a href="${child.href}" class="dropdown-submenu-toggle${subAnyActive ? ' active' : ''}"><span>${child.label}</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="submenu-arrow" style="margin-left: 0.5rem; opacity: 0.6;"><polyline points="9 18 15 12 9 6"></polyline></svg></a>`;
-                            html += `<div class="dropdown-submenu-menu">`;
+                            primaryHtml += `<div class="dropdown-submenu">`;
+                            primaryHtml += `<a href="${child.href}" class="dropdown-submenu-toggle${subAnyActive ? ' active' : ''}"><span>${child.label}</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="submenu-arrow" style="margin-left: 0.5rem; opacity: 0.6;"><polyline points="9 18 15 12 9 6"></polyline></svg></a>`;
+                            primaryHtml += `<div class="dropdown-submenu-menu">`;
                             for (const sub of subVisible) {
                                 const subActive = isActive(sub.href) ? ' class="active"' : '';
-                                html += `<a href="${sub.href}"${subActive}><span>${sub.label}</span></a>`;
+                                primaryHtml += `<a href="${sub.href}"${subActive}><span>${sub.label}</span></a>`;
                             }
-                            html += `</div></div>`;
+                            primaryHtml += `</div></div>`;
                             continue;
                         }
                     }
                     const active = isActive(child.href) ? ' class="active"' : '';
                     const target = child.target ? ` target="${child.target}" rel="noopener"` : '';
                     const ext = child.target === '_blank' ? `<span class="ext-icon" aria-hidden="true" style="margin-left:0.35rem;opacity:0.6;display:inline-flex;align-items:center;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>` : '';
-                    html += `<a href="${child.href}"${target}${active}><span>${child.label}</span>${ext}</a>`;
+                    primaryHtml += `<a href="${child.href}"${target}${active}><span>${child.label}</span>${ext}</a>`;
                 }
-                html += `</div></div>`;
+                primaryHtml += `</div></div>`;
             } else {
                 if (!isModuleActive(item.module)) continue;
+                drawerSpec.push({ label: item.label, href: item.href });
                 const active = isActive(item.href) ? ' class="active"' : '';
-                html += `<a href="${item.href}"${active}>${item.label}</a>`;
+                primaryHtml += `<a href="${item.href}" data-nav-item="1"${active}>${item.label}</a>`;
             }
         }
 
-        // Live stream & integration status indicators
-        html += `<a href="/dashboard.html" id="nav-live-indicator" class="nav-status-pill" title="Stream status" style="display:none;"><span class="dot"></span><span class="label"></span></a>`;
-        html += `<a href="/config-editor.html#connection" id="nav-twitch-indicator" class="nav-status-pill twitch" title="Twitch connection status" style="display:none;"><span class="dot"></span><span class="label">Twitch</span></a>`;
-        html += `<a href="/config-editor.html#connection" id="nav-ssn-indicator" class="nav-status-pill" title="SocialStream connection status" style="display:none;"><span class="dot"></span><span class="label">SocialStream</span></a>`;
+        // Overflow "More" dropdown for narrow desktop widths
+        primaryHtml += `<div class="dropdown" id="nav-more-dropdown" hidden><a href="#" class="dropdown-toggle" role="button" aria-haspopup="true" aria-expanded="false"><span>More</span><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="nav-chevron" style="margin-left:0.3rem;opacity:0.6;"><polyline points="6 9 12 15 18 9"/></svg></a><div class="dropdown-menu" id="nav-more-menu"></div></div>`;
 
-        // Konami Dev Mode controls (compact icon pair so nav stays single-row)
+        let utilHtml = '';
+        // Live stream & integration status indicators
+        utilHtml += `<a href="/dashboard.html" id="nav-live-indicator" class="nav-status-pill" title="Stream status" style="display:none;"><span class="dot"></span><span class="label"></span></a>`;
+        utilHtml += `<a href="/config-editor.html#connection" id="nav-twitch-indicator" class="nav-status-pill twitch" title="Twitch connection status" style="display:none;"><span class="dot"></span><span class="label">Twitch</span></a>`;
+        utilHtml += `<a href="/config-editor.html#connection" id="nav-ssn-indicator" class="nav-status-pill" title="SocialStream connection status" style="display:none;"><span class="dot"></span><span class="label">SocialStream</span></a>`;
+
+        // Konami Dev Mode controls
         container.classList.toggle('has-dev', devModeEnabled);
         if (devModeEnabled) {
-            html += `<span class="nav-dev-group"><button type="button" id="nav-dev-restart-quick" class="nav-dev-btn${devRestarting ? ' is-spinning' : ''}" title="Restart StreamPulse Server" aria-label="Restart StreamPulse Server"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button><div class="dropdown" id="nav-dev-dropdown"><a href="#" class="dropdown-toggle nav-dev-btn" role="button" aria-haspopup="true" aria-expanded="false" title="Developer Tools" aria-label="Developer Tools"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></a><div class="dropdown-menu"><div class="menu-heading">Developer Tools</div><a href="#" id="nav-dev-restart-item"><span>Restart Server</span></a><a href="#" id="nav-dev-reload-item"><span>Reload Page</span></a><a href="#" id="nav-dev-hide-item" style="color:#f87171;"><span>Hide Dev Mode</span></a></div></div></span>`;
+            utilHtml += `<span class="nav-dev-group"><button type="button" id="nav-dev-restart-quick" class="nav-dev-btn${devRestarting ? ' is-spinning' : ''}" title="Restart StreamPulse Server" aria-label="Restart StreamPulse Server"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button><div class="dropdown" id="nav-dev-dropdown"><a href="#" class="dropdown-toggle nav-dev-btn" role="button" aria-haspopup="true" aria-expanded="false" title="Developer Tools" aria-label="Developer Tools"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></a><div class="dropdown-menu"><div class="menu-heading">Developer Tools</div><a href="#" id="nav-dev-restart-item"><span>Restart Server</span></a><a href="#" id="nav-dev-reload-item"><span>Reload Page</span></a><a href="#" id="nav-dev-hide-item" style="color:var(--danger, #f87171);"><span>Hide Dev Mode</span></a></div></div></span>`;
         }
 
         // Command palette button
-        html += `<button type="button" id="nav-cmd-k" class="nav-cmd-btn" title="Quick Jump (Ctrl/⌘+K)" aria-label="Search pages"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg> <kbd>⌘K</kbd></button>`;
+        utilHtml += `<button type="button" id="nav-cmd-k" class="nav-cmd-btn" title="Quick Jump (Ctrl/⌘+K)" aria-label="Search pages"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-1px"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg> <kbd>⌘K</kbd></button>`;
 
         // Theme toggle
-        html += `<a href="#" id="nav-theme-toggle" title="Switch light / dark" style="padding:0.4rem 0.6rem;"></a>`;
-        container.innerHTML = html;
+        utilHtml += `<a href="#" id="nav-theme-toggle" title="Switch light / dark" aria-label="Switch light or dark theme" style="padding:0.4rem 0.55rem;"></a>`;
 
-        const syncHashActive = () => {
-            container.querySelectorAll('.dropdown-menu a[href], :scope > a[href]:not(.nav-status-pill)').forEach(link => {
-                const href = link.getAttribute('href');
-                if (href && href !== '#') link.classList.toggle('active', isActive(href));
-            });
-        };
-        window.addEventListener('hashchange', syncHashActive);
+        // Mobile hamburger toggle
+        utilHtml += `<button type="button" id="nav-mobile-toggle" class="nav-mobile-toggle" aria-label="Toggle navigation menu" aria-expanded="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>`;
 
-        // Command palette click
+        container.innerHTML = `<div class="nav-primary-items">${primaryHtml}</div><div class="nav-utility-items">${utilHtml}</div>`;
+        buildMobileDrawer(drawerSpec);
+
+        // Command palette & dev controls
         document.getElementById('nav-cmd-k')?.addEventListener('click', openCommandPalette);
         document.getElementById('nav-dev-restart-quick')?.addEventListener('click', () => triggerServerRestart());
         document.getElementById('nav-dev-restart-item')?.addEventListener('click', e => { e.preventDefault(); triggerServerRestart(); });
         document.getElementById('nav-dev-reload-item')?.addEventListener('click', e => { e.preventDefault(); window.location.reload(); });
         document.getElementById('nav-dev-hide-item')?.addEventListener('click', e => { e.preventDefault(); setDevMode(false, true); });
 
-        // Dropdown click & tap toggle support
+        // Mobile drawer toggle
+        document.getElementById('nav-mobile-toggle')?.addEventListener('click', event => {
+            event.stopPropagation();
+            const drawer = document.getElementById('nav-mobile-drawer');
+            const header = container.closest('.header');
+            if (!drawer) return;
+            if (header) {
+                const topPx = Math.max(44, Math.round(header.getBoundingClientRect().bottom));
+                drawer.style.top = `${topPx}px`;
+                drawer.style.maxHeight = `calc(100vh - ${topPx}px)`;
+            }
+            const nextOpen = !drawer.classList.contains('open');
+            closeAllNavMenus();
+            if (nextOpen) {
+                drawer.classList.add('open');
+                event.currentTarget.setAttribute('aria-expanded', 'true');
+            }
+        });
+
+        // Dropdown click, hover clamp & tap toggle support
+        container.querySelectorAll('.dropdown').forEach(dropdown => {
+            dropdown.addEventListener('mouseenter', () => clampDropdownMenu(dropdown));
+        });
         container.querySelectorAll('.dropdown-toggle').forEach(btn => {
             btn.addEventListener('click', event => {
                 event.preventDefault();
                 event.stopPropagation();
                 const dropdown = btn.closest('.dropdown');
                 const wasOpen = dropdown.classList.contains('open');
-                document.querySelectorAll('.nav .dropdown.open').forEach(d => {
-                    d.classList.remove('open');
-                    d.querySelector('.dropdown-toggle')?.setAttribute('aria-expanded', 'false');
-                });
+                closeAllNavMenus();
                 if (!wasOpen) {
                     dropdown.classList.add('open');
                     btn.setAttribute('aria-expanded', 'true');
+                    clampDropdownMenu(dropdown);
                 }
             });
         });
 
-        // Submenu click & tap toggle support
+        // Submenu hover clamp & tap toggle support
+        container.querySelectorAll('.dropdown-submenu').forEach(submenu => {
+            submenu.addEventListener('mouseenter', () => clampSubmenu(submenu));
+        });
         container.querySelectorAll('.dropdown-submenu-toggle').forEach(btn => {
             btn.addEventListener('click', event => {
                 const submenu = btn.closest('.dropdown-submenu');
@@ -769,7 +1068,10 @@
                     event.stopPropagation();
                     const wasOpen = submenu.classList.contains('open');
                     container.querySelectorAll('.dropdown-submenu.open').forEach(s => s.classList.remove('open'));
-                    if (!wasOpen) submenu.classList.add('open');
+                    if (!wasOpen) {
+                        submenu.classList.add('open');
+                        clampSubmenu(submenu);
+                    }
                 }
             });
         });
@@ -786,18 +1088,27 @@
         }
 
         renderNavStatusPills();
+
+        // Observe header/nav width changes once (disconnects cleanly on pagehide)
+        if (typeof ResizeObserver === 'function') {
+            if (navResizeObserver) navResizeObserver.disconnect();
+            navResizeObserver = new ResizeObserver(() => scheduleNavOverflowLayout());
+            navResizeObserver.observe(container);
+            const header = container.closest('.header');
+            if (header) navResizeObserver.observe(header);
+        }
+        scheduleNavOverflowLayout();
     }
 
-    // Close dropdowns on outside click (registered once)
+    // Registered once: hashchange active sync, outside click, Escape key, window resize
+    window.addEventListener('hashchange', syncHashActive);
+    window.addEventListener('resize', scheduleNavOverflowLayout);
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeAllNavMenus();
+    });
     document.addEventListener('click', event => {
-        if (!event.target.closest('.nav .dropdown')) {
-            document.querySelectorAll('.nav .dropdown.open').forEach(d => {
-                d.classList.remove('open');
-                d.querySelector('.dropdown-toggle')?.setAttribute('aria-expanded', 'false');
-            });
-            document.querySelectorAll('.nav .dropdown-submenu.open').forEach(s => {
-                s.classList.remove('open');
-            });
+        if (!event.target.closest('.nav .dropdown') && !event.target.closest('#nav-mobile-drawer') && !event.target.closest('#nav-mobile-toggle')) {
+            closeAllNavMenus();
         }
     });
 
@@ -976,6 +1287,14 @@
     window.addEventListener('pagehide', () => {
         pageActive = false;
         stopNavStatus();
+        if (navResizeObserver) {
+            navResizeObserver.disconnect();
+            navResizeObserver = null;
+        }
+        if (navLayoutRaf) {
+            cancelAnimationFrame(navLayoutRaf);
+            navLayoutRaf = 0;
+        }
     });
     window.addEventListener('pageshow', () => {
         pageActive = true;

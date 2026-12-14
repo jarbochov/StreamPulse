@@ -266,7 +266,16 @@
 
         const setStatus = msg => { if (statusEl) statusEl.textContent = msg; };
 
+        const onKeyDown = ev => {
+            if (ev.key === 'Escape') {
+                ev.preventDefault();
+                close();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+
         function close() {
+            document.removeEventListener('keydown', onKeyDown);
             unsub();
             backdrop.remove();
         }
