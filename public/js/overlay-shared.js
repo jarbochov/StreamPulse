@@ -5739,6 +5739,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var CAROUSEL_TEXT_SHADOWS = ["none", "soft", "crisp", "glow"];
       var CAROUSEL_TEXT_TRANSFORMS = ["none", "uppercase", "capitalize"];
       var CAROUSEL_TEXT_FITS = ["shrink", "fit", "none"];
+      var CAROUSEL_GRADIENT_TYPES = ["linear", "radial"];
+      var CAROUSEL_GRADIENT_POSITIONS = ["center", "top", "bottom", "left", "right"];
+      var CAROUSEL_GRADIENT_BLENDS = ["smooth", "stepped"];
       var CAROUSEL_CARD_MODES = ["standard", "blueprint", "badge"];
       var CAROUSEL_ZONES = [
         "top-left",
@@ -5912,6 +5915,50 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           background: ""
         }
       ];
+      function defaultCarouselGradient(from = "#0f172ad9", to = "#1e1b4bd9") {
+        return {
+          enabled: false,
+          type: "linear",
+          angle: 135,
+          position: "center",
+          blendMode: "smooth",
+          spread: 100,
+          repeat: false,
+          animate: false,
+          speed: 8,
+          from,
+          mid: "",
+          to,
+          colors: [],
+          paletteId: ""
+        };
+      }
+      function normalizeCarouselGradient(raw, fallbackFrom, legacyEnd = "", legacyAngle = 135) {
+        const def = defaultCarouselGradient(fallbackFrom || "#0f172ad9", legacyEnd || "#1e1b4bd9");
+        if (!raw || typeof raw !== "object") {
+          if (legacyEnd) {
+            return { ...def, enabled: true, angle: Math.round(bound(legacyAngle, 135, 0, 360)), from: fallbackFrom || def.from, to: legacyEnd };
+          }
+          return def;
+        }
+        const colors = Array.isArray(raw.colors) ? raw.colors.map((c) => cleanOptionalColor(c)).filter(Boolean).slice(0, 8) : [];
+        return {
+          enabled: Boolean(raw.enabled),
+          type: CAROUSEL_GRADIENT_TYPES.includes(raw.type) ? raw.type : def.type,
+          angle: Math.round(bound(raw.angle, def.angle, 0, 360)),
+          position: CAROUSEL_GRADIENT_POSITIONS.includes(raw.position) ? raw.position : def.position,
+          blendMode: CAROUSEL_GRADIENT_BLENDS.includes(raw.blendMode) ? raw.blendMode : def.blendMode,
+          spread: Math.round(bound(raw.spread, def.spread, 10, 400)),
+          repeat: Boolean(raw.repeat),
+          animate: Boolean(raw.animate),
+          speed: Math.round(bound(raw.speed, def.speed, 1, 120)),
+          from: cleanColor(raw.from, fallbackFrom || def.from),
+          mid: cleanOptionalColor(raw.mid),
+          to: cleanColor(raw.to, def.to),
+          colors: colors.length >= 2 ? colors : [],
+          paletteId: cleanKey(raw.paletteId)
+        };
+      }
       function defaultDisplayCarousel() {
         const preset = CAROUSEL_THEME_PRESETS2.modern;
         return {
@@ -5963,6 +6010,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           background: preset.background,
           backgroundEnd: preset.backgroundEnd,
           gradientAngle: 135,
+          gradient: defaultCarouselGradient(preset.background, "#1e1b4bd9"),
           scrimColor: "#000000",
           scrimOpacity: 75,
           accentColor: preset.accentColor,
@@ -5982,7 +6030,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           // Typography
           fontFamily: "sans-serif",
           subtitleFontFamily: "",
-          textFit: "shrink",
+          textFit: "fit",
           autoScale: true,
           fontSize: 20,
           subtitleSize: 14,
@@ -6085,6 +6133,12 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           background: cleanColor(input.background, def.background),
           backgroundEnd: cleanOptionalColor(input.backgroundEnd),
           gradientAngle: Math.round(bound(input.gradientAngle, def.gradientAngle, 0, 360)),
+          gradient: normalizeCarouselGradient(
+            input.gradient,
+            cleanColor(input.background, def.background),
+            cleanOptionalColor(input.backgroundEnd),
+            bound(input.gradientAngle, def.gradientAngle, 0, 360)
+          ),
           scrimColor: cleanColor(input.scrimColor, def.scrimColor),
           scrimOpacity: Math.round(bound(input.scrimOpacity, def.scrimOpacity, 0, 100)),
           accentColor: cleanColor(input.accentColor, def.accentColor),
@@ -9242,10 +9296,31 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.style.fontFamily = fontFamily;
     const card = document.createElement("div");
     card.className = "sp-carousel-card";
+    function resolveGradient(g, slide) {
+      if (!g || !g.enabled) return null;
+      const entry = slide?.entry || firstEntry;
+      return {
+        ...g,
+        from: resolveColor4(g.from, bgColor, status, entry),
+        mid: g.mid ? resolveColor4(g.mid, "", status, entry) : "",
+        to: resolveColor4(g.to, bgEndColor || "#1e1b4bd9", status, entry),
+        colors: Array.isArray(g.colors) && g.colors.length >= 2 ? g.colors.map((c) => resolveColor4(c, c, status, entry)).filter(Boolean) : []
+      };
+    }
     function applyCardSurface(slide) {
       const effBg = slide?.background ? resolveColor4(slide.background, bgColor, status, slide.entry) : bgColor;
       const effAccent = slide?.accentColor ? resolveColor4(slide.accentColor, accentColor, status, slide.entry) : accentColor;
-      card.style.background = !slide?.background && bgEndColor ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)` : effBg;
+      const grad = !slide?.background ? resolveGradient(cfg.gradient, slide) : null;
+      if (grad) {
+        Object.assign(card.style, { backgroundSize: "", backgroundPosition: "", animation: "" }, gradientStyle(grad));
+      } else {
+        Object.assign(card.style, {
+          background: !slide?.background && bgEndColor ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)` : effBg,
+          backgroundSize: "",
+          backgroundPosition: "",
+          animation: ""
+        });
+      }
       card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none";
       card.style.borderRadius = `${cfg.radius}px`;
       card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
@@ -9685,7 +9760,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       fitFrame = 0;
       const slideEl = stage.firstElementChild;
       if (!slideEl || !root2.isConnected) return;
-      const mode = cfg.textFit || (cfg.autoScale === false ? "none" : "shrink");
+      const mode = cfg.textFit || (cfg.autoScale === false ? "none" : "fit");
       if (mode === "none" || cfg.layout === "image-only" || cfg.sourceMode === "set" && cfg.cardMode === "badge") {
         slideEl.style.setProperty("--sp-car-scale", "1");
         return;
@@ -9851,6 +9926,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_display_carousel = __toESM(require_display_carousel());
       init_fonts();
       init_display_badges();
+      init_styles();
       carouselStyleInjected = false;
     }
   });

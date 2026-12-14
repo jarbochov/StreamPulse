@@ -6,6 +6,7 @@ import {
 } from '../../../shared/display-carousel.cjs';
 import { loadGoogleFont } from './fonts.js';
 import { renderSavedBadge } from './display-badges.js';
+import { gradientStyle } from './styles.js';
 
 let carouselStyleInjected = false;
 function ensureCarouselStyles() {
@@ -714,12 +715,36 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     const card = document.createElement('div');
     card.className = 'sp-carousel-card';
 
+    function resolveGradient(g, slide) {
+        if (!g || !g.enabled) return null;
+        const entry = slide?.entry || firstEntry;
+        return {
+            ...g,
+            from: resolveColor(g.from, bgColor, status, entry),
+            mid: g.mid ? resolveColor(g.mid, '', status, entry) : '',
+            to: resolveColor(g.to, bgEndColor || '#1e1b4bd9', status, entry),
+            colors: Array.isArray(g.colors) && g.colors.length >= 2
+                ? g.colors.map(c => resolveColor(c, c, status, entry)).filter(Boolean)
+                : []
+        };
+    }
+
     function applyCardSurface(slide) {
         const effBg = slide?.background ? resolveColor(slide.background, bgColor, status, slide.entry) : bgColor;
         const effAccent = slide?.accentColor ? resolveColor(slide.accentColor, accentColor, status, slide.entry) : accentColor;
-        card.style.background = (!slide?.background && bgEndColor)
-            ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)`
-            : effBg;
+        const grad = !slide?.background ? resolveGradient(cfg.gradient, slide) : null;
+        if (grad) {
+            Object.assign(card.style, { backgroundSize: '', backgroundPosition: '', animation: '' }, gradientStyle(grad));
+        } else {
+            Object.assign(card.style, {
+                background: (!slide?.background && bgEndColor)
+                    ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)`
+                    : effBg,
+                backgroundSize: '',
+                backgroundPosition: '',
+                animation: ''
+            });
+        }
         card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none';
         card.style.borderRadius = `${cfg.radius}px`;
         card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
@@ -1195,7 +1220,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         fitFrame = 0;
         const slideEl = stage.firstElementChild;
         if (!slideEl || !root.isConnected) return;
-        const mode = cfg.textFit || (cfg.autoScale === false ? 'none' : 'shrink');
+        const mode = cfg.textFit || (cfg.autoScale === false ? 'none' : 'fit');
         if (mode === 'none' || cfg.layout === 'image-only' || (cfg.sourceMode === 'set' && cfg.cardMode === 'badge')) {
             slideEl.style.setProperty('--sp-car-scale', '1');
             return;

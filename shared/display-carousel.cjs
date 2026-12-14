@@ -51,6 +51,9 @@ const CAROUSEL_SHADOWS = ['none', 'soft', 'elevated', 'glow'];
 const CAROUSEL_TEXT_SHADOWS = ['none', 'soft', 'crisp', 'glow'];
 const CAROUSEL_TEXT_TRANSFORMS = ['none', 'uppercase', 'capitalize'];
 const CAROUSEL_TEXT_FITS = ['shrink', 'fit', 'none'];
+const CAROUSEL_GRADIENT_TYPES = ['linear', 'radial'];
+const CAROUSEL_GRADIENT_POSITIONS = ['center', 'top', 'bottom', 'left', 'right'];
+const CAROUSEL_GRADIENT_BLENDS = ['smooth', 'stepped'];
 const CAROUSEL_CARD_MODES = ['standard', 'blueprint', 'badge'];
 const CAROUSEL_ZONES = [
     'top-left',
@@ -232,6 +235,54 @@ const DEFAULT_CAROUSEL_SLIDES = [
     }
 ];
 
+function defaultCarouselGradient(from = '#0f172ad9', to = '#1e1b4bd9') {
+    return {
+        enabled: false,
+        type: 'linear',
+        angle: 135,
+        position: 'center',
+        blendMode: 'smooth',
+        spread: 100,
+        repeat: false,
+        animate: false,
+        speed: 8,
+        from,
+        mid: '',
+        to,
+        colors: [],
+        paletteId: ''
+    };
+}
+
+function normalizeCarouselGradient(raw, fallbackFrom, legacyEnd = '', legacyAngle = 135) {
+    const def = defaultCarouselGradient(fallbackFrom || '#0f172ad9', legacyEnd || '#1e1b4bd9');
+    if (!raw || typeof raw !== 'object') {
+        if (legacyEnd) {
+            return { ...def, enabled: true, angle: Math.round(bound(legacyAngle, 135, 0, 360)), from: fallbackFrom || def.from, to: legacyEnd };
+        }
+        return def;
+    }
+    const colors = Array.isArray(raw.colors)
+        ? raw.colors.map(c => cleanOptionalColor(c)).filter(Boolean).slice(0, 8)
+        : [];
+    return {
+        enabled: Boolean(raw.enabled),
+        type: CAROUSEL_GRADIENT_TYPES.includes(raw.type) ? raw.type : def.type,
+        angle: Math.round(bound(raw.angle, def.angle, 0, 360)),
+        position: CAROUSEL_GRADIENT_POSITIONS.includes(raw.position) ? raw.position : def.position,
+        blendMode: CAROUSEL_GRADIENT_BLENDS.includes(raw.blendMode) ? raw.blendMode : def.blendMode,
+        spread: Math.round(bound(raw.spread, def.spread, 10, 400)),
+        repeat: Boolean(raw.repeat),
+        animate: Boolean(raw.animate),
+        speed: Math.round(bound(raw.speed, def.speed, 1, 120)),
+        from: cleanColor(raw.from, fallbackFrom || def.from),
+        mid: cleanOptionalColor(raw.mid),
+        to: cleanColor(raw.to, def.to),
+        colors: colors.length >= 2 ? colors : [],
+        paletteId: cleanKey(raw.paletteId)
+    };
+}
+
 function defaultDisplayCarousel() {
     const preset = CAROUSEL_THEME_PRESETS.modern;
     return {
@@ -283,6 +334,7 @@ function defaultDisplayCarousel() {
         background: preset.background,
         backgroundEnd: preset.backgroundEnd,
         gradientAngle: 135,
+        gradient: defaultCarouselGradient(preset.background, '#1e1b4bd9'),
         scrimColor: '#000000',
         scrimOpacity: 75,
         accentColor: preset.accentColor,
@@ -302,7 +354,7 @@ function defaultDisplayCarousel() {
         // Typography
         fontFamily: 'sans-serif',
         subtitleFontFamily: '',
-        textFit: 'shrink',
+        textFit: 'fit',
         autoScale: true,
         fontSize: 20,
         subtitleSize: 14,
@@ -411,6 +463,12 @@ function normalizeDisplayCarousel(input = {}) {
         background: cleanColor(input.background, def.background),
         backgroundEnd: cleanOptionalColor(input.backgroundEnd),
         gradientAngle: Math.round(bound(input.gradientAngle, def.gradientAngle, 0, 360)),
+        gradient: normalizeCarouselGradient(
+            input.gradient,
+            cleanColor(input.background, def.background),
+            cleanOptionalColor(input.backgroundEnd),
+            bound(input.gradientAngle, def.gradientAngle, 0, 360)
+        ),
         scrimColor: cleanColor(input.scrimColor, def.scrimColor),
         scrimOpacity: Math.round(bound(input.scrimOpacity, def.scrimOpacity, 0, 100)),
         accentColor: cleanColor(input.accentColor, def.accentColor),

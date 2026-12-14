@@ -1032,10 +1032,20 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(bpResolved.slides.length, 1);
     assert.equal(bpResolved.slides[0].resolvedFields.length, 3);
     assert.equal(bpResolved.slides[0].resolvedFields[2].value, '42');
-    const badgeNorm = normalizeDisplayCarousel({ sourceMode: 'set', cardMode: 'badge', badgeDisplayId: 'player_card', textFit: 'fit' });
+    const badgeNorm = normalizeDisplayCarousel({
+        sourceMode: 'set',
+        cardMode: 'badge',
+        badgeDisplayId: 'player_card',
+        gradient: { enabled: true, type: 'radial', position: 'top', blendMode: 'stepped', spread: 120, repeat: true, animate: true, speed: 6, colors: ['#ff0055', '#38bdf8', '#a855f7'] }
+    });
     assert.equal(badgeNorm.cardMode, 'badge');
     assert.equal(badgeNorm.badgeDisplayId, 'player_card');
     assert.equal(badgeNorm.textFit, 'fit');
     assert.equal(badgeNorm.titleLines, 0);
     assert.equal(badgeNorm.subtitleLines, 0);
+    assert.equal(badgeNorm.gradient.enabled, true);
+    assert.equal(badgeNorm.gradient.type, 'radial');
+    assert.equal(badgeNorm.gradient.position, 'top');
+    assert.equal(badgeNorm.gradient.blendMode, 'stepped');
+    assert.equal(badgeNorm.gradient.colors.length, 3);
 });

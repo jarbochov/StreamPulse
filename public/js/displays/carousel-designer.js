@@ -76,8 +76,6 @@ const SCOPE_OPTIONS = [
 ];
 
 const COLOR_FIELDS = [
-    ['background', 'Card background', '#0f172ad9', false],
-    ['backgroundEnd', 'Gradient end (optional)', '', true],
     ['accentColor', 'Accent / progress fill', '#818cf8', false],
     ['titleColor', 'Title color', '#f8fafc', false],
     ['subtitleColor', 'Subtitle color', '#cbd5e1', false],
@@ -193,7 +191,7 @@ export function defaultCarousel() {
         padding: 16,
         fontFamily: 'sans-serif',
         subtitleFontFamily: '',
-        textFit: 'shrink',
+        textFit: 'fit',
         autoScale: true,
         fontSize: 20,
         subtitleSize: 14,
@@ -238,6 +236,142 @@ const BP_STYLES = [
 export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, pickColor, pickFont, pickAsset }) {
     let dragSlideIndex = null;
     let selectedBpIdx = 0;
+
+    function ensureGradient(cfg) {
+        if (!cfg.gradient || typeof cfg.gradient !== 'object') {
+            cfg.gradient = {
+                enabled: Boolean(cfg.backgroundEnd),
+                type: 'linear',
+                angle: cfg.gradientAngle || 135,
+                position: 'center',
+                blendMode: 'smooth',
+                spread: 100,
+                repeat: false,
+                animate: false,
+                speed: 8,
+                from: cfg.background || '#0f172ad9',
+                mid: '',
+                to: cfg.backgroundEnd || '#1e1b4bd9',
+                colors: [],
+                paletteId: ''
+            };
+        }
+        return cfg.gradient;
+    }
+
+    function gradStopsOf(g) {
+        if (Array.isArray(g.colors) && g.colors.length >= 2) return g.colors.slice(0, 8);
+        return [g.from || '#0f172ad9', g.mid || '', g.to || '#1e1b4bd9'].filter(Boolean);
+    }
+
+    function renderFillPanel(cfg) {
+        const g = ensureGradient(cfg);
+        const stops = gradStopsOf(g);
+        const isMulti = Array.isArray(g.colors) && g.colors.length >= 3;
+        const hasMid = !isMulti && Boolean(g.mid && g.mid !== 'transparent' && g.mid !== 'none');
+        const lib = window.StreamPulsePalettes;
+        const custom = lib?.getCustom?.() || [];
+        const builtin = lib?.getBuiltin?.() || [];
+        const selId = g.paletteId || '';
+        const previewCss = lib?.buildGradientCss
+            ? lib.buildGradientCss(stops, { type: 'linear', angle: 90, blendMode: g.blendMode, spread: g.spread, repeat: g.repeat })
+            : `linear-gradient(90deg, ${stops.join(', ')})`;
+
+        const bodyHtml = g.enabled
+            ? `
+                <div class="sp-pal-inline" style="margin-top:10px;">
+                    <div class="sp-pal-inline-head">
+                        <span class="sp-pal-inline-title">Palette (${stops.length})</span>
+                        <div class="sp-pal-inline-acts">
+                            <button type="button" class="sp-pal-btn icon-only" data-cgrad-stop-add="1" title="Add color stop (up to 8)" aria-label="Add color stop" ${stops.length >= 8 ? 'disabled' : ''}>${PLUS_SVG}</button>
+                            <button type="button" class="sp-pal-btn icon-only" data-cgrad-stop-rev="1" title="Reverse stop order" aria-label="Reverse stops"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="17 2 21 6 17 10"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 22 3 18 7 14"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+                            <button type="button" class="sp-pal-btn icon-only" data-cgrad-palette-save="1" title="Save current stops to Shared Palettes Library" aria-label="Save to Library"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg></button>
+                            <button type="button" class="sp-pal-btn primary" data-cgrad-palette-lib="1" title="Open Shared Color Palettes Library">Library</button>
+                        </div>
+                    </div>
+                    <select data-cgrad-palette="1" aria-label="Choose color palette">
+                        <option value=""${!selId ? ' selected' : ''}>Custom Stops</option>
+                        ${custom.length ? `<optgroup label="My Custom Palettes">${custom.map(p => `<option value="${esc(p.id)}"${selId === p.id ? ' selected' : ''}>${esc(p.name)} (${p.colors.length})</option>`).join('')}</optgroup>` : ''}
+                        ${builtin.length ? `<optgroup label="Curated Presets">${builtin.map(p => `<option value="${esc(p.id)}"${selId === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}
+                    </select>
+                    <div class="sp-pal-preview-bar" data-cgrad-preview="1" style="background:${esc(previewCss)};"></div>
+                    ${isMulti ? `<div class="sp-pal-stops-grid">${stops.map((col, idx) => `
+                        <span class="sp-pal-stop-chip">
+                            <input type="color" data-cgrad-stop-color="${idx}" value="${esc(colorHex(col, '#6366f1'))}" title="Stop ${idx + 1}: ${esc(col)}">
+                            ${stops.length > 2 ? `<button type="button" class="sp-pal-stop-remove" data-cgrad-stop-del="${idx}" title="Remove stop">&times;</button>` : ''}
+                        </span>`).join('')}</div>` : ''}
+                </div>
+                <div class="control-grid" style="margin-top:10px;">
+                    <div class="control-field">
+                        <label for="cgrad-type">Gradient type</label>
+                        <select id="cgrad-type" class="select input" data-cgrad-field="type">
+                            <option value="linear"${g.type === 'linear' ? ' selected' : ''}>Linear</option>
+                            <option value="radial"${g.type === 'radial' ? ' selected' : ''}>Radial</option>
+                        </select>
+                    </div>
+                    ${g.type === 'radial'
+                        ? `<div class="control-field">
+                            <label for="cgrad-pos">Radial center</label>
+                            <select id="cgrad-pos" class="select input" data-cgrad-field="position">
+                                ${[['center', 'Center'], ['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']].map(([v, lbl]) => `<option value="${v}"${g.position === v ? ' selected' : ''}>${lbl}</option>`).join('')}
+                            </select>
+                        </div>`
+                        : `<div class="control-field"><label for="cgrad-angle">Angle (°)</label><input id="cgrad-angle" class="input" type="number" min="0" max="360" value="${g.angle}" data-cgrad-num="angle"></div>`}
+                    <div class="control-field">
+                        <label for="cgrad-blend">Blend mode</label>
+                        <select id="cgrad-blend" class="select input" data-cgrad-field="blendMode">
+                            <option value="smooth"${g.blendMode !== 'stepped' ? ' selected' : ''}>Smooth</option>
+                            <option value="stepped"${g.blendMode === 'stepped' ? ' selected' : ''}>Hard Steps</option>
+                        </select>
+                    </div>
+                    <div class="control-field"><label for="cgrad-spread">Width / Spread (%)</label><input id="cgrad-spread" class="input" type="number" min="10" max="400" step="5" value="${g.spread ?? 100}" data-cgrad-num="spread"></div>
+                    ${isMulti ? '' : `
+                        <div class="control-field">
+                            <label for="cgrad-from">From color</label>
+                            <span class="display-color-pair">
+                                <input type="color" value="${esc(colorHex(g.from, '#0f172a'))}" data-cgrad-color="from">
+                                <input id="cgrad-from" class="input" type="text" maxlength="90" value="${esc(g.from || '#0f172ad9')}" data-cgrad-field="from">
+                            </span>
+                        </div>
+                        <div class="control-field">
+                            <label for="cgrad-to">To color</label>
+                            <span class="display-color-pair">
+                                <input type="color" value="${esc(colorHex(g.to, '#1e1b4b'))}" data-cgrad-color="to">
+                                <input id="cgrad-to" class="input" type="text" maxlength="90" value="${esc(g.to || '#1e1b4bd9')}" data-cgrad-field="to">
+                            </span>
+                        </div>
+                        <div class="control-field toggle-field" style="align-self:end;">
+                            <input id="cgrad-mid-on" type="checkbox" data-cgrad-mid-toggle="1"${hasMid ? ' checked' : ''}>
+                            <label for="cgrad-mid-on">Middle stop</label>
+                        </div>
+                        ${hasMid ? `<div class="control-field">
+                            <label for="cgrad-mid">Middle color</label>
+                            <span class="display-color-pair">
+                                <input type="color" value="${esc(colorHex(g.mid, '#6366f1'))}" data-cgrad-color="mid">
+                                <input id="cgrad-mid" class="input" type="text" maxlength="90" value="${esc(g.mid)}" data-cgrad-field="mid">
+                            </span>
+                        </div>` : ''}
+                    `}
+                    <div class="control-field toggle-field" style="align-self:end;"><input id="cgrad-repeat" type="checkbox" data-cgrad-check="repeat"${g.repeat ? ' checked' : ''}><label for="cgrad-repeat">Repeat bands</label></div>
+                    <div class="control-field toggle-field" style="align-self:end;"><input id="cgrad-animate" type="checkbox" data-cgrad-check="animate"${g.animate ? ' checked' : ''}><label for="cgrad-animate">Animate sweep</label></div>
+                    ${g.animate ? `<div class="control-field"><label for="cgrad-speed">Sweep speed (sec)</label><input id="cgrad-speed" class="input" type="number" min="1" max="120" value="${g.speed || 8}" data-cgrad-num="speed"></div>` : ''}
+                </div>
+            `
+            : `<div class="control-grid" style="margin-top:10px;">${colorField('carousel-col-background', 'Card background', 'background', cfg.background, '#0f172ad9', false)}</div>`;
+
+        return `
+            <div style="padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-inset);margin-bottom:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <span class="control-label">Card fill</span>
+                    <div class="tabs-nav" role="tablist" aria-label="Card fill type">
+                        <button type="button" class="tab-btn${!g.enabled ? ' active' : ''}" data-carousel-fill-mode="solid">Solid</button>
+                        <button type="button" class="tab-btn${g.enabled ? ' active' : ''}" data-carousel-fill-mode="gradient">Gradient</button>
+                    </div>
+                </div>
+                ${bodyHtml}
+            </div>
+        `;
+    }
 
     function ensureCarousel() {
         const draft = getDraft();
@@ -731,17 +865,17 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 <div class="control-field">
                     <label for="carousel-text-fit">Auto-fit text scaling</label>
                     <select id="carousel-text-fit" class="select input" data-carousel-field="textFit">
-                        <option value="shrink"${(cfg.textFit || 'shrink') === 'shrink' ? ' selected' : ''}>Shrink to fit (No ellipses)</option>
-                        <option value="fit"${cfg.textFit === 'fit' ? ' selected' : ''}>Fill box (Scale up &amp; down)</option>
+                        <option value="fit"${(cfg.textFit || 'fit') === 'fit' ? ' selected' : ''}>Fill box (Scale up &amp; down)</option>
+                        <option value="shrink"${cfg.textFit === 'shrink' ? ' selected' : ''}>Shrink to fit (No ellipses)</option>
                         <option value="none"${cfg.textFit === 'none' ? ' selected' : ''}>Fixed pixel sizes</option>
                     </select>
                 </div>
             </div>
 
-            <div class="builder-card-heading"><div><h3>Colors, gradient &amp; card surface</h3><p class="display-muted">Colors support 8-digit #RRGGBBAA opacity and variable bindings via <code>{}</code>.</p></div></div>
+            <div class="builder-card-heading"><div><h3>Colors, gradient &amp; card surface</h3><p class="display-muted">Use Shared Palettes, Linear/Radial gradients, 8-digit #RRGGBBAA colors, or <code>{}</code> variable bindings.</p></div></div>
+            ${renderFillPanel(cfg)}
             <div class="control-grid">
                 ${COLOR_FIELDS.map(([key, label, fallback, opt]) => colorField(`carousel-col-${key}`, label, key, cfg[key], fallback, opt)).join('')}
-                <div class="control-field"><label for="carousel-grad-angle">Gradient angle (°)</label><input id="carousel-grad-angle" class="input" type="number" min="0" max="360" value="${cfg.gradientAngle}" data-carousel-num="gradientAngle"></div>
                 <div class="control-field"><label for="carousel-scrim-op">Overlay scrim opacity (%)</label><input id="carousel-scrim-op" class="input" type="number" min="0" max="100" value="${cfg.scrimOpacity}" data-carousel-num="scrimOpacity"></div>
                 <div class="control-field">
                     <label for="carousel-accent-bar">Accent stripe</label>
@@ -899,12 +1033,129 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             }
             return;
         }
+        const fillModeBtn = event.target.closest('[data-carousel-fill-mode]');
+        if (fillModeBtn) {
+            const g = ensureGradient(cfg);
+            g.enabled = fillModeBtn.dataset.carouselFillMode === 'gradient';
+            if (g.enabled && !g.from) g.from = cfg.background || '#0f172ad9';
+            if (g.enabled && !g.to) g.to = '#1e1b4bd9';
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (event.target.closest('[data-cgrad-stop-add]')) {
+            const g = ensureGradient(cfg);
+            const stops = gradStopsOf(g);
+            if (stops.length >= 8) return;
+            const next = [...stops, '#38bdf8'];
+            g.colors = next;
+            g.from = next[0];
+            g.to = next[next.length - 1];
+            g.mid = '';
+            g.paletteId = '';
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (event.target.closest('[data-cgrad-stop-rev]')) {
+            const g = ensureGradient(cfg);
+            const rev = gradStopsOf(g).reverse();
+            if (rev.length >= 3) {
+                g.colors = rev;
+                g.from = rev[0];
+                g.to = rev[rev.length - 1];
+                g.mid = '';
+            } else {
+                g.colors = [];
+                g.from = rev[0] || g.from;
+                g.to = rev[1] || g.to;
+            }
+            g.paletteId = '';
+            renderAppearance();
+            onChange();
+            return;
+        }
+        const delStopBtn = event.target.closest('[data-cgrad-stop-del]');
+        if (delStopBtn) {
+            const g = ensureGradient(cfg);
+            const idx = Number(delStopBtn.dataset.cgradStopDel);
+            const stops = gradStopsOf(g);
+            if (stops.length <= 2 || !Number.isInteger(idx)) return;
+            stops.splice(idx, 1);
+            if (stops.length >= 3) {
+                g.colors = stops;
+            } else {
+                g.colors = [];
+                g.from = stops[0];
+                g.to = stops[1];
+                g.mid = '';
+            }
+            g.paletteId = '';
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (event.target.closest('[data-cgrad-palette-save]')) {
+            const g = ensureGradient(cfg);
+            const stops = gradStopsOf(g);
+            (async () => {
+                const name = window.StreamPulse?.prompt
+                    ? await window.StreamPulse.prompt('Save Color Palette', 'Save color palette to Shared Library as:', 'Carousel Palette')
+                    : null;
+                if (!name || !name.trim()) return;
+                const created = await window.StreamPulsePalettes?.create?.({ name: name.trim(), colors: stops, angle: g.angle ?? 135 });
+                if (created?.id) g.paletteId = created.id;
+                renderAppearance();
+                onChange();
+            })();
+            return;
+        }
+        if (event.target.closest('[data-cgrad-palette-lib]') && window.StreamPulsePalettes?.openManagerModal) {
+            const g = ensureGradient(cfg);
+            window.StreamPulsePalettes.openManagerModal({
+                currentColors: gradStopsOf(g),
+                currentPaletteId: g.paletteId || '',
+                onSelect: picked => {
+                    if (!picked?.colors?.length) return;
+                    g.enabled = true;
+                    g.paletteId = picked.paletteId || '';
+                    if (picked.angle != null) g.angle = Number(picked.angle) || 135;
+                    if (picked.colors.length >= 3) {
+                        g.colors = picked.colors.slice(0, 8);
+                        g.from = g.colors[0];
+                        g.to = g.colors[g.colors.length - 1];
+                        g.mid = '';
+                    } else {
+                        g.colors = [];
+                        g.from = picked.colors[0];
+                        g.to = picked.colors[1] || picked.colors[0];
+                        g.mid = '';
+                    }
+                    renderAppearance();
+                    onChange();
+                }
+            });
+            return;
+        }
         const themeBtn = event.target.closest('[data-carousel-theme]');
         if (themeBtn) {
             const id = themeBtn.dataset.carouselTheme;
             if (THEME_PRESETS[id]) {
                 cfg.theme = id;
                 Object.assign(cfg, THEME_PRESETS[id]);
+                const g = ensureGradient(cfg);
+                if (THEME_PRESETS[id].backgroundEnd) {
+                    g.enabled = true;
+                    g.type = 'linear';
+                    g.angle = 135;
+                    g.colors = [];
+                    g.paletteId = '';
+                    g.from = THEME_PRESETS[id].background;
+                    g.to = THEME_PRESETS[id].backgroundEnd;
+                    g.mid = '';
+                } else {
+                    g.enabled = false;
+                }
                 renderAppearance();
                 onChange();
             }
@@ -955,6 +1206,106 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const cfg = ensureCarousel();
         if (!cfg) return;
         const target = event.target;
+        if (target.dataset.cgradPalette) {
+            const g = ensureGradient(cfg);
+            const palId = target.value;
+            if (!palId) {
+                g.paletteId = '';
+                onChange();
+                return;
+            }
+            const pal = window.StreamPulsePalettes?.getById?.(palId);
+            if (pal?.colors?.length >= 2) {
+                g.paletteId = palId;
+                if (pal.angle != null) g.angle = Number(pal.angle) || 135;
+                if (pal.colors.length >= 3) {
+                    g.colors = pal.colors.slice(0, 8);
+                    g.from = g.colors[0];
+                    g.to = g.colors[g.colors.length - 1];
+                    g.mid = '';
+                } else {
+                    g.colors = [];
+                    g.from = pal.colors[0];
+                    g.to = pal.colors[1];
+                    g.mid = '';
+                }
+                renderAppearance();
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.cgradStopColor != null) {
+            const g = ensureGradient(cfg);
+            const idx = Number(target.dataset.cgradStopColor);
+            const stops = gradStopsOf(g);
+            if (Number.isInteger(idx) && idx >= 0 && idx < stops.length) {
+                stops[idx] = target.value;
+                g.colors = stops;
+                g.from = stops[0];
+                g.to = stops[stops.length - 1];
+                g.paletteId = '';
+                const bar = appearanceRoot?.querySelector('[data-cgrad-preview]');
+                if (bar) {
+                    bar.style.background = window.StreamPulsePalettes?.buildGradientCss
+                        ? window.StreamPulsePalettes.buildGradientCss(stops, { type: 'linear', angle: 90, blendMode: g.blendMode, spread: g.spread, repeat: g.repeat })
+                        : `linear-gradient(90deg, ${stops.join(', ')})`;
+                }
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.cgradMidToggle) {
+            const g = ensureGradient(cfg);
+            g.mid = target.checked ? (g.mid || '#6366f1') : '';
+            g.paletteId = '';
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (target.dataset.cgradCheck) {
+            const g = ensureGradient(cfg);
+            g[target.dataset.cgradCheck] = target.checked;
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (target.dataset.cgradColor) {
+            const g = ensureGradient(cfg);
+            const key = target.dataset.cgradColor;
+            const cur = String(g[key] || '');
+            const alpha = /^#[a-f0-9]{8}$/i.test(cur) ? cur.slice(7) : '';
+            g[key] = `${target.value}${alpha}`;
+            g.paletteId = '';
+            const txt = target.closest('.display-color-pair')?.querySelector(`[data-cgrad-field="${key}"]`);
+            if (txt) txt.value = g[key];
+            const bar = appearanceRoot?.querySelector('[data-cgrad-preview]');
+            if (bar) {
+                const stops = gradStopsOf(g);
+                bar.style.background = window.StreamPulsePalettes?.buildGradientCss
+                    ? window.StreamPulsePalettes.buildGradientCss(stops, { type: 'linear', angle: 90, blendMode: g.blendMode, spread: g.spread, repeat: g.repeat })
+                    : `linear-gradient(90deg, ${stops.join(', ')})`;
+            }
+            onChange();
+            return;
+        }
+        if (target.dataset.cgradNum) {
+            if (target.value === '') return;
+            const val = Number(target.value);
+            if (Number.isFinite(val)) {
+                const g = ensureGradient(cfg);
+                g[target.dataset.cgradNum] = val;
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.cgradField) {
+            const g = ensureGradient(cfg);
+            const key = target.dataset.cgradField;
+            g[key] = target.value;
+            if (key === 'type') renderAppearance();
+            onChange();
+            return;
+        }
         if (target.dataset.bpColor && cfg.fieldLayout[selectedBpIdx]) {
             const field = target.dataset.bpColor;
             cfg.fieldLayout[selectedBpIdx][field] = target.value;
@@ -1134,6 +1485,9 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         appearanceRoot.addEventListener('input', handleInput);
         appearanceRoot.addEventListener('change', handleInput);
     }
+    window.StreamPulsePalettes?.subscribe?.(() => {
+        if (getDraft()?.kind === 'carousel') renderAppearance();
+    });
 
     return { render, renderDesign, renderAppearance };
 }
