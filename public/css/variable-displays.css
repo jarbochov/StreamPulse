@@ -343,6 +343,23 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .carousel-weight-bar { display: flex; height: 7px; border-radius: 999px; overflow: hidden; gap: 2px; background: var(--bg-card); }
 .carousel-weight-bar > span { height: 100%; border-radius: 999px; background: var(--accent); min-width: 4px; transition: flex-grow .15s ease; }
 .carousel-weight-pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: 10px; font-weight: 700; margin-left: 4px; }
+/* Collapsible Carousel Slide Cards */
+.carousel-design-tabs { margin-bottom: 16px; }
+.carousel-slide-card { border: 1px solid var(--border); border-radius: 9px; background: var(--bg-inset); margin-bottom: 8px; overflow: hidden; transition: border-color .15s; }
+.carousel-slide-card.is-open { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); }
+.carousel-slide-head { display: grid; grid-template-columns: 20px auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; user-select: none; }
+.carousel-slide-head:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.carousel-slide-thumb { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-card); overflow: hidden; display: grid; place-items: center; flex: none; font-size: 10px; font-weight: 700; color: var(--text-muted); }
+.carousel-slide-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.carousel-slide-summary { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.carousel-slide-summary strong { font-size: 12.5px; font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.carousel-slide-pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted); font-size: 10px; font-weight: 600; white-space: nowrap; }
+.carousel-slide-pill.is-accent { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-bg); color: var(--accent); }
+.carousel-slide-head-acts { display: flex; align-items: center; gap: 4px; flex: none; }
+.carousel-slide-chev { transition: transform .15s ease; color: var(--text-muted); display: inline-flex; }
+.carousel-slide-card.is-open .carousel-slide-chev { transform: rotate(180deg); color: var(--accent); }
+.carousel-slide-body { padding: 12px; border-top: 1px solid var(--border); background: var(--bg-card); display: grid; gap: 12px; }
+.carousel-slide-subhead { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 6px; }
 @media (max-width: 600px) {
     .carousel-bp-core { grid-template-columns: minmax(0, 1fr); }
     .carousel-layout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

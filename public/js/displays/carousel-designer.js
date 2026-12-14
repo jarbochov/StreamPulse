@@ -107,6 +107,8 @@ const COLOR_FIELDS = [
 const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.6"/><circle cx="15" cy="5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="19" r="1.6"/><circle cx="15" cy="19" r="1.6"/></svg>';
 const PLUS_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 const TRASH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+const COPY_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const CHEV_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 const IMAGE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
 const ALIGN_LEFT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="18" y2="18"/></svg>';
 const ALIGN_CENTER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="5" y1="18" x2="19" y2="18"/></svg>';
@@ -251,6 +253,13 @@ const BP_STYLES = [
 export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, pickColor, pickFont, pickAsset }) {
     let dragSlideIndex = null;
     let selectedBpIdx = 0;
+    const TAB_KEY = 'streampulse:carousel-designer:tab';
+    let activeSection = 'slides';
+    try {
+        const saved = localStorage.getItem(TAB_KEY);
+        if (['slides', 'arrangement', 'playback'].includes(saved)) activeSection = saved;
+    } catch { /* ignore */ }
+    const expandedSlides = new Set([0]);
 
     function ensureGradient(cfg) {
         if (!cfg.gradient || typeof cfg.gradient !== 'object') {
@@ -570,54 +579,84 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             : '';
 
         const slidesHtml = cfg.slides.length
-            ? cfg.slides.map((slide, idx) => `
-                <div class="carousel-slide-row" draggable="true" data-slide-index="${idx}" style="display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:start;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-inset);margin-bottom:8px;">
-                    <span class="carousel-slide-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted);padding-top:6px;">${GRIP_SVG}</span>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;min-width:0;">
-                        <div class="control-field"><label>Title</label><input class="input" type="text" maxlength="120" value="${esc(slide.title || '')}" placeholder="Slide headline" data-slide-field="title" data-slide-idx="${idx}"></div>
-                        <div class="control-field"><label>Badge</label><input class="input" type="text" maxlength="40" value="${esc(slide.badge || '')}" placeholder="SPONSOR" data-slide-field="badge" data-slide-idx="${idx}"></div>
-                        <div class="control-field" style="grid-column:1 / -1;"><label>Subtitle</label><input class="input" type="text" maxlength="220" value="${esc(slide.subtitle || '')}" placeholder="Supporting details or callout" data-slide-field="subtitle" data-slide-idx="${idx}"></div>
-                        <div class="control-field" style="${showWeights ? '' : 'grid-column:1 / -1;'}">
-                            <label>Image URL</label>
-                            <div style="display:flex;gap:6px;align-items:center;">
-                                <input class="input" style="flex:1;min-width:0;" type="text" maxlength="500" value="${esc(slide.image || '')}" placeholder="/assets/logo.png or https://..." data-slide-field="image" data-slide-idx="${idx}">
-                                ${pickAsset ? `<button type="button" class="btn btn-sm" data-slide-pick-image="${idx}" title="Pick from Asset Library">${IMAGE_SVG}</button>` : ''}
-                            </div>
+            ? cfg.slides.map((slide, idx) => {
+                const isOpen = expandedSlides.has(idx);
+                const thumbStyle = !slide.image && slide.gradientColors?.length >= 2
+                    ? `background:linear-gradient(135deg, ${slide.gradientColors.join(', ')});color:#fff;`
+                    : (!slide.image && slide.background ? `background:${slide.background};color:#fff;` : '');
+                const titlePreview = slide.title || slide.badge || `Slide ${idx + 1}`;
+                return `
+                <div class="carousel-slide-card carousel-slide-row${isOpen ? ' is-open' : ''}" draggable="true" data-slide-index="${idx}">
+                    <div class="carousel-slide-head" data-slide-toggle="${idx}">
+                        <span class="carousel-slide-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted);">${GRIP_SVG}</span>
+                        <span class="carousel-slide-thumb" style="${esc(thumbStyle)}">${slide.image ? `<img src="${esc(slide.image)}" alt="" referrerpolicy="no-referrer">` : `${idx + 1}`}</span>
+                        <div class="carousel-slide-summary">
+                            <strong data-slide-head-title="${idx}">${esc(titlePreview)}</strong>
+                            ${slide.badge ? `<span class="carousel-slide-pill">${esc(slide.badge)}</span>` : ''}
+                            ${Number(slide.duration) >= 2 ? `<span class="carousel-slide-pill">${Number(slide.duration)}s</span>` : ''}
+                            ${showWeights ? `<span class="carousel-slide-pill is-accent" data-slide-weight-pct="${idx}">~${sharePct(slide.weight)}%</span>` : ''}
+                            ${slide.gradientColors?.length >= 2 ? '<span class="carousel-slide-pill">Gradient</span>' : (slide.background ? '<span class="carousel-slide-pill">Custom BG</span>' : '')}
                         </div>
-                        <div class="control-field"><label>Duration (sec, 0=default)</label><input class="input" type="number" min="0" max="120" value="${Number(slide.duration) || 0}" placeholder="Default" data-slide-field="duration" data-slide-idx="${idx}"></div>
-                        ${showWeights ? `<div class="control-field"><label>Weight <span class="carousel-weight-pill" data-slide-weight-pct="${idx}">~${sharePct(slide.weight)}%</span></label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
-                        <div class="control-field">
-                            <label>Slide accent override</label>
-                            <span class="display-color-pair">
-                                <input type="color" value="${esc(colorHex(slide.accentColor, cfg.accentColor || '#818cf8'))}" data-slide-color="accentColor" data-slide-idx="${idx}">
-                                <input class="input" type="text" maxlength="40" value="${esc(slide.accentColor || '')}" placeholder="Theme default" data-slide-field="accentColor" data-slide-idx="${idx}">
-                            </span>
-                        </div>
-                        <div class="control-field">
-                            <label>Slide background override</label>
-                            <span class="display-color-pair">
-                                <input type="color" value="${esc(colorHex(slide.background, cfg.background || '#0f172a'))}" data-slide-color="background" data-slide-idx="${idx}">
-                                <input class="input" type="text" maxlength="40" value="${esc(slide.background || '')}" placeholder="Solid hex (optional)" data-slide-field="background" data-slide-idx="${idx}">
-                            </span>
-                        </div>
-                        <div class="control-field" style="grid-column:1 / -1;">
-                            <label>Slide gradient palette override</label>
-                            <div style="display:flex;gap:6px;align-items:center;">
-                                <select class="select input" style="flex:1;min-width:0;" data-slide-palette="${idx}" aria-label="Slide gradient palette">
-                                    <option value=""${!(slide.gradientColors?.length >= 2) ? ' selected' : ''}>Use card fill / solid override</option>
-                                    ${slide.gradientColors?.length >= 2 && !slide.gradientPalette ? `<option value="__custom__" selected>Custom gradient (${slide.gradientColors.length} stops)</option>` : ''}
-                                    ${(window.StreamPulsePalettes?.getCustom?.() || []).length ? `<optgroup label="My Custom Palettes">${(window.StreamPulsePalettes.getCustom() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)} (${p.colors.length})</option>`).join('')}</optgroup>` : ''}
-                                    ${(window.StreamPulsePalettes?.getBuiltin?.() || []).length ? `<optgroup label="Curated Presets">${(window.StreamPulsePalettes.getBuiltin() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}
-                                </select>
-                                <button type="button" class="btn btn-sm" data-slide-palette-lib="${idx}" title="Pick gradient palette from Shared Library">Library</button>
-                                ${slide.gradientColors?.length >= 2 ? `<button type="button" class="btn btn-sm counter-var-btn" data-slide-palette-clear="${idx}" title="Clear slide gradient">&times;</button>` : ''}
-                            </div>
-                            ${slide.gradientColors?.length >= 2 ? `<div class="sp-pal-preview-bar" style="margin-top:4px;background:${esc(window.StreamPulsePalettes?.buildGradientCss ? window.StreamPulsePalettes.buildGradientCss(slide.gradientColors, { type: 'linear', angle: 90 }) : `linear-gradient(90deg, ${slide.gradientColors.join(', ')})`)};"></div>` : ''}
+                        <div class="carousel-slide-head-acts">
+                            <button type="button" class="btn btn-sm" data-slide-dup="${idx}" title="Duplicate slide" aria-label="Duplicate slide" ${cfg.slides.length >= 30 ? 'disabled' : ''}>${COPY_SVG}</button>
+                            <button type="button" class="btn btn-sm" data-slide-remove="${idx}" title="Remove slide" aria-label="Remove slide" style="color:var(--danger,#f85149);">${TRASH_SVG}</button>
+                            <span class="carousel-slide-chev" aria-hidden="true">${CHEV_SVG}</span>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-sm" data-slide-remove="${idx}" title="Remove slide" aria-label="Remove slide" style="color:var(--danger,#f85149);">${TRASH_SVG}</button>
-                </div>
-            `).join('')
+                    ${isOpen ? `<div class="carousel-slide-body">
+                        <div>
+                            <div class="carousel-slide-subhead">Content &amp; Media</div>
+                            <div class="control-grid">
+                                <div class="control-field"><label>Title</label><input class="input" type="text" maxlength="120" value="${esc(slide.title || '')}" placeholder="Slide headline" data-slide-field="title" data-slide-idx="${idx}"></div>
+                                <div class="control-field"><label>Badge</label><input class="input" type="text" maxlength="40" value="${esc(slide.badge || '')}" placeholder="SPONSOR" data-slide-field="badge" data-slide-idx="${idx}"></div>
+                                <div class="control-field">
+                                    <label>Image URL</label>
+                                    <div style="display:flex;gap:6px;align-items:center;">
+                                        <input class="input" style="flex:1;min-width:0;" type="text" maxlength="500" value="${esc(slide.image || '')}" placeholder="/assets/logo.png or https://..." data-slide-field="image" data-slide-idx="${idx}">
+                                        ${pickAsset ? `<button type="button" class="btn btn-sm" data-slide-pick-image="${idx}" title="Pick from Asset Library">${IMAGE_SVG}</button>` : ''}
+                                    </div>
+                                </div>
+                                <div class="control-field" style="grid-column:1 / -1;"><label>Subtitle</label><input class="input" type="text" maxlength="220" value="${esc(slide.subtitle || '')}" placeholder="Supporting details or callout" data-slide-field="subtitle" data-slide-idx="${idx}"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="carousel-slide-subhead">Timing &amp; Per-Slide Overrides</div>
+                            <div class="control-grid">
+                                <div class="control-field"><label>Duration (sec, 0=default)</label><input class="input" type="number" min="0" max="120" value="${Number(slide.duration) || 0}" placeholder="Default" data-slide-field="duration" data-slide-idx="${idx}"></div>
+                                ${showWeights ? `<div class="control-field"><label>Weight <span class="carousel-weight-pill" data-slide-weight-pct-in="${idx}">~${sharePct(slide.weight)}%</span></label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
+                                <div class="control-field">
+                                    <label>Slide accent override</label>
+                                    <span class="display-color-pair">
+                                        <input type="color" value="${esc(colorHex(slide.accentColor, cfg.accentColor || '#818cf8'))}" data-slide-color="accentColor" data-slide-idx="${idx}">
+                                        <input class="input" type="text" maxlength="40" value="${esc(slide.accentColor || '')}" placeholder="Theme default" data-slide-field="accentColor" data-slide-idx="${idx}">
+                                    </span>
+                                </div>
+                                <div class="control-field">
+                                    <label>Slide solid background</label>
+                                    <span class="display-color-pair">
+                                        <input type="color" value="${esc(colorHex(slide.background, cfg.background || '#0f172a'))}" data-slide-color="background" data-slide-idx="${idx}">
+                                        <input class="input" type="text" maxlength="40" value="${esc(slide.background || '')}" placeholder="Solid hex (optional)" data-slide-field="background" data-slide-idx="${idx}">
+                                    </span>
+                                </div>
+                                <div class="control-field" style="grid-column:1 / -1;">
+                                    <label>Slide gradient palette override</label>
+                                    <div style="display:flex;gap:6px;align-items:center;">
+                                        <select class="select input" style="flex:1;min-width:0;" data-slide-palette="${idx}" aria-label="Slide gradient palette">
+                                            <option value=""${!(slide.gradientColors?.length >= 2) ? ' selected' : ''}>Use card fill / solid override</option>
+                                            ${slide.gradientColors?.length >= 2 && !slide.gradientPalette ? `<option value="__custom__" selected>Custom gradient (${slide.gradientColors.length} stops)</option>` : ''}
+                                            ${(window.StreamPulsePalettes?.getCustom?.() || []).length ? `<optgroup label="My Custom Palettes">${(window.StreamPulsePalettes.getCustom() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)} (${p.colors.length})</option>`).join('')}</optgroup>` : ''}
+                                            ${(window.StreamPulsePalettes?.getBuiltin?.() || []).length ? `<optgroup label="Curated Presets">${(window.StreamPulsePalettes.getBuiltin() || []).map(p => `<option value="${esc(p.id)}"${slide.gradientPalette === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : ''}
+                                        </select>
+                                        <button type="button" class="btn btn-sm" data-slide-palette-lib="${idx}" title="Pick gradient palette from Shared Library">Library</button>
+                                        ${slide.gradientColors?.length >= 2 ? `<button type="button" class="btn btn-sm counter-var-btn" data-slide-palette-clear="${idx}" title="Clear slide gradient">&times;</button>` : ''}
+                                    </div>
+                                    ${slide.gradientColors?.length >= 2 ? `<div class="sp-pal-preview-bar" style="margin-top:4px;background:${esc(window.StreamPulsePalettes?.buildGradientCss ? window.StreamPulsePalettes.buildGradientCss(slide.gradientColors, { type: 'linear', angle: 90 }) : `linear-gradient(90deg, ${slide.gradientColors.join(', ')})`)};"></div>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    </div>` : ''}
+                </div>`;
+            }).join('')
             : '<div class="display-muted" style="padding:10px 0;">No slides yet. Click “Add slide” to create your first card.</div>';
 
         const savedBadges = (typeof getDisplays === 'function' ? getDisplays() : []).filter(d => d && d.kind === 'badge');
@@ -713,9 +752,12 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 ${setModeBody}
             `
             : `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                    <span class="display-muted" style="font-size:12px;">Drag the handle to reorder slides (${cfg.slides.length}/30).</span>
-                    <button type="button" class="btn btn-sm btn-primary" data-slide-add ${cfg.slides.length >= 30 ? 'disabled' : ''}>${PLUS_SVG} Add slide</button>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                    <span class="display-muted" style="font-size:12px;">Click a card to expand · Drag handle to reorder (${cfg.slides.length}/30).</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        ${cfg.slides.length > 1 ? `<button type="button" class="btn btn-sm" data-slides-expand-all="1">Expand all</button><button type="button" class="btn btn-sm" data-slides-collapse-all="1">Collapse all</button>` : ''}
+                        <button type="button" class="btn btn-sm btn-primary" data-slide-add ${cfg.slides.length >= 30 ? 'disabled' : ''}>${PLUS_SVG} Add slide</button>
+                    </div>
                 </div>
                 ${weightBannerHtml}
                 <div class="carousel-slides-list" data-carousel-slides>${slidesHtml}</div>
@@ -727,17 +769,21 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const showDotsPos = cfg.showDots;
         const showProgControls = cfg.showProgress && cfg.autoPlay;
         const hasArrangementControls = isMulti || showElementOrder || showBadgePos || showDotsPos || showProgControls;
+        const slideCountLabel = cfg.sourceMode === 'set' ? 'Set' : String(cfg.slides.length);
 
-        designRoot.innerHTML = `
+        const slidesSectionHtml = `
             <div class="builder-card-heading">
-                <div><h3>1. Carousel slides</h3><p class="display-muted">Create custom broadcast slides or auto-cycle through any Variable Set roster.</p></div>
+                <div><h3>Carousel slides</h3><p class="display-muted">Create custom broadcast slides or auto-cycle through any Variable Set roster.</p></div>
                 <div class="tabs-nav" role="tablist" aria-label="Carousel source mode">
                     <button type="button" class="tab-btn${cfg.sourceMode !== 'set' ? ' active' : ''}" data-carousel-source="custom" role="tab" aria-selected="${cfg.sourceMode !== 'set'}">Custom Slides</button>
                     <button type="button" class="tab-btn${cfg.sourceMode === 'set' ? ' active' : ''}" data-carousel-source="set" role="tab" aria-selected="${cfg.sourceMode === 'set'}">Variable Set</button>
                 </div>
             </div>
             ${sourceHtml}
-            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>2. Card arrangement</h3><p class="display-muted">Pick a card layout — only relevant positioning controls are shown below.</p></div></div>
+        `;
+
+        const arrangementSectionHtml = `
+            <div class="builder-card-heading"><div><h3>Card arrangement</h3><p class="display-muted">Pick a card layout — only relevant positioning controls are shown below.</p></div></div>
             <div role="radiogroup" aria-label="Card arrangement" style="margin-bottom:10px;">
                 ${LAYOUT_GROUPS.map(group => `
                     <div class="carousel-layout-group">
@@ -799,7 +845,10 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     <input id="carousel-prog-h" class="input" type="number" min="2" max="12" value="${cfg.progressHeight}" data-carousel-num="progressHeight">
                 </div>` : ''}
             </div>` : ''}
-            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>3. Rotation, transitions &amp; visibility</h3><p class="display-muted">Control rotation order, animation style, timing, and visible elements.</p></div></div>
+        `;
+
+        const playbackSectionHtml = `
+            <div class="builder-card-heading"><div><h3>Rotation, transitions &amp; visibility</h3><p class="display-muted">Control rotation order, animation style, timing, and visible elements.</p></div></div>
             <div class="control-grid">
                 <div class="control-field">
                     <label for="carousel-transition">Transition animation</label>
@@ -814,7 +863,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     </select>
                 </div>
                 <div class="control-field">
-                    <label for="carousel-interval">Interval (seconds)</label>
+                    <label for="carousel-interval">Default interval (seconds)</label>
                     <input id="carousel-interval" class="input" type="number" min="2" max="120" value="${cfg.intervalSeconds}" data-carousel-num="intervalSeconds">
                 </div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-autoplay" type="checkbox" data-carousel-check="autoPlay"${cfg.autoPlay ? ' checked' : ''}><label for="carousel-autoplay">Auto-advance slides</label></div>
@@ -825,6 +874,15 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-dots" type="checkbox" data-carousel-check="showDots"${cfg.showDots ? ' checked' : ''}><label for="carousel-show-dots">Show dot indicators</label></div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-show-prog" type="checkbox" data-carousel-check="showProgress"${cfg.showProgress ? ' checked' : ''}><label for="carousel-show-prog">Show progress bar</label></div>
             </div>
+        `;
+
+        designRoot.innerHTML = `
+            <div class="tabs-nav carousel-design-tabs" role="tablist" aria-label="Carousel design sections">
+                <button type="button" class="tab-btn${activeSection === 'slides' ? ' active' : ''}" data-carousel-section="slides" role="tab" aria-selected="${activeSection === 'slides'}">Slides (${esc(slideCountLabel)})</button>
+                <button type="button" class="tab-btn${activeSection === 'arrangement' ? ' active' : ''}" data-carousel-section="arrangement" role="tab" aria-selected="${activeSection === 'arrangement'}">Card Arrangement</button>
+                <button type="button" class="tab-btn${activeSection === 'playback' ? ' active' : ''}" data-carousel-section="playback" role="tab" aria-selected="${activeSection === 'playback'}">Playback &amp; Visibility</button>
+            </div>
+            ${activeSection === 'arrangement' ? arrangementSectionHtml : activeSection === 'playback' ? playbackSectionHtml : slidesSectionHtml}
         `;
     }
 
@@ -994,6 +1052,46 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
     function handleClick(event) {
         const cfg = ensureCarousel();
         if (!cfg) return;
+        const secBtn = event.target.closest('[data-carousel-section]');
+        if (secBtn) {
+            activeSection = secBtn.dataset.carouselSection;
+            try { localStorage.setItem(TAB_KEY, activeSection); } catch { /* ignore */ }
+            renderDesign();
+            return;
+        }
+        if (event.target.closest('[data-slides-expand-all]')) {
+            cfg.slides.forEach((_, i) => expandedSlides.add(i));
+            renderDesign();
+            return;
+        }
+        if (event.target.closest('[data-slides-collapse-all]')) {
+            expandedSlides.clear();
+            renderDesign();
+            return;
+        }
+        const dupBtn = event.target.closest('[data-slide-dup]');
+        if (dupBtn) {
+            event.stopPropagation();
+            const idx = Number(dupBtn.dataset.slideDup);
+            if (cfg.slides.length >= 30 || !Number.isInteger(idx) || !cfg.slides[idx]) return;
+            const clone = JSON.parse(JSON.stringify(cfg.slides[idx]));
+            clone.title = clone.title ? `${clone.title} (Copy)`.slice(0, 120) : `Slide ${cfg.slides.length + 1}`;
+            cfg.slides.splice(idx + 1, 0, clone);
+            expandedSlides.add(idx + 1);
+            renderDesign();
+            onChange();
+            return;
+        }
+        const toggleHead = event.target.closest('[data-slide-toggle]');
+        if (toggleHead && !event.target.closest('button, input, select')) {
+            const idx = Number(toggleHead.dataset.slideToggle);
+            if (Number.isInteger(idx)) {
+                if (expandedSlides.has(idx)) expandedSlides.delete(idx);
+                else expandedSlides.add(idx);
+                renderDesign();
+            }
+            return;
+        }
         const cardModeBtn = event.target.closest('[data-carousel-card-mode]');
         if (cardModeBtn) {
             cfg.cardMode = cardModeBtn.dataset.carouselCardMode;
@@ -1117,6 +1215,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (addBtn) {
             if (cfg.slides.length >= 30) return;
             cfg.slides.push({ title: `Slide ${cfg.slides.length + 1}`, subtitle: '', badge: '', image: '', weight: 1, duration: 0, accentColor: '', background: '', gradientColors: [], gradientPalette: '' });
+            expandedSlides.add(cfg.slides.length - 1);
             renderDesign();
             onChange();
             return;
@@ -1135,9 +1234,17 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         }
         const remBtn = event.target.closest('[data-slide-remove]');
         if (remBtn) {
+            event.stopPropagation();
             const idx = Number(remBtn.dataset.slideRemove);
             if (Number.isInteger(idx) && idx >= 0 && idx < cfg.slides.length) {
                 cfg.slides.splice(idx, 1);
+                const nextOpen = new Set();
+                expandedSlides.forEach(i => {
+                    if (i < idx) nextOpen.add(i);
+                    else if (i > idx) nextOpen.add(i - 1);
+                });
+                expandedSlides.clear();
+                nextOpen.forEach(i => expandedSlides.add(i));
                 renderDesign();
                 onChange();
             }
@@ -1523,14 +1630,21 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         }).join('');
                     }
                     cfg.slides.forEach((s, i) => {
+                        const txt = `~${Math.round((Math.max(1, Number(s.weight) || 1) / total) * 100)}%`;
                         const pill = designRoot?.querySelector(`[data-slide-weight-pct="${i}"]`);
-                        if (pill) pill.textContent = `~${Math.round((Math.max(1, Number(s.weight) || 1) / total) * 100)}%`;
+                        if (pill) pill.textContent = txt;
+                        const pillIn = designRoot?.querySelector(`[data-slide-weight-pct-in="${i}"]`);
+                        if (pillIn) pillIn.textContent = txt;
                     });
                 } else if (field === 'duration') {
                     const n = Number(target.value);
                     cfg.slides[idx].duration = Number.isFinite(n) && n > 0 ? Math.min(120, Math.max(2, Math.round(n))) : 0;
                 } else {
                     cfg.slides[idx][field] = target.value;
+                    if (field === 'title') {
+                        const headTitle = designRoot?.querySelector(`[data-slide-head-title="${idx}"]`);
+                        if (headTitle) headTitle.textContent = target.value || cfg.slides[idx].badge || `Slide ${idx + 1}`;
+                    }
                 }
                 onChange();
             }
