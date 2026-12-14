@@ -5893,6 +5893,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badge: "DISCORD",
           image: "",
           weight: 1,
+          duration: 0,
           accentColor: "",
           background: ""
         },
@@ -5902,6 +5903,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badge: "SCHEDULE",
           image: "",
           weight: 1,
+          duration: 0,
           accentColor: "",
           background: ""
         },
@@ -5911,6 +5913,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badge: "PARTNER",
           image: "",
           weight: 1,
+          duration: 0,
           accentColor: "",
           background: ""
         }
@@ -5979,6 +5982,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeField: "",
           imageField: "image",
           weightField: "",
+          durationField: "",
           // Arrangement & layout
           layout: "auto",
           visibleCards: 3,
@@ -6058,6 +6062,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const badge = cleanText(raw.badge, 40);
         const image = cleanUrl(raw.image);
         const weight = Math.round(bound(raw.weight, 1, 1, 100));
+        const rawDur = Number(raw.duration);
+        const duration = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(bound(rawDur, 0, 2, 120)) : 0;
         const accentColor = cleanOptionalColor(raw.accentColor);
         const background = cleanOptionalColor(raw.background);
         const gradientColors = Array.isArray(raw.gradientColors) ? raw.gradientColors.map((c) => cleanOptionalColor(c)).filter(Boolean).slice(0, 8) : [];
@@ -6069,6 +6075,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badge,
           image,
           weight,
+          duration,
           accentColor,
           background,
           gradientColors: gradientColors.length >= 2 ? gradientColors : [],
@@ -6114,6 +6121,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeField: cleanKey(input.badgeField),
           imageField: cleanKey(input.imageField || def.imageField),
           weightField: cleanKey(input.weightField),
+          durationField: cleanKey(input.durationField),
           // Arrangement & layout
           layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
           visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 6)),
@@ -6240,11 +6248,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
               const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
               const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
               const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
+              const rawDur = cfg.durationField ? Number(fieldValue(entry, cfg.durationField, sets, set)) : 0;
+              const duration = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(Math.min(120, Math.max(2, rawDur))) : 0;
               const resolvedFields = cfg.cardMode === "blueprint" && cfg.fieldLayout.length ? cfg.fieldLayout.map((f) => ({
                 ...f,
                 value: f.style === "image" ? cleanUrl(fieldValue(entry, f.key, sets, set)) : cleanText(fieldValue(entry, f.key, sets, set), 220)
               })) : [];
-              slides.push({ index, title, subtitle, badge, image, weight, accentColor: "", background: "", entry, set, resolvedFields });
+              slides.push({ index, title, subtitle, badge, image, weight, duration, accentColor: "", background: "", entry, set, resolvedFields });
             });
           }
         } else {
@@ -6256,6 +6266,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
               badge: slide.badge,
               image: slide.image,
               weight: slide.weight || 1,
+              duration: slide.duration || 0,
               accentColor: slide.accentColor || "",
               background: slide.background || "",
               gradientColors: Array.isArray(slide.gradientColors) ? slide.gradientColors : [],
@@ -9886,6 +9897,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       void progressBar.offsetWidth;
       progressBar.style.animation = "";
     }
+    function currentSlideDurationSec() {
+      const s = slides[activeIndex];
+      return s && Number(s.duration) >= 2 ? Number(s.duration) : cfg.intervalSeconds;
+    }
     function paintSlide(animateIn) {
       stage.replaceChildren();
       lastFitKey = "";
@@ -9904,6 +9919,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         return;
       }
       const currentSlide = slides[activeIndex];
+      root2.style.setProperty("--sp-carousel-interval", `${currentSlideDurationSec()}s`);
       const effAccent = applyCardSurface(currentSlide);
       stage.appendChild(buildSlideEl(currentSlide, animateIn, effAccent));
       scheduleFitSlide();
@@ -9932,7 +9948,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     let timer = null;
     function clearTimer() {
       if (timer !== null) {
-        clearInterval(timer);
+        clearTimeout(timer);
         timer = null;
       }
     }
@@ -9940,13 +9956,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       clearTimer();
       if (!cfg.autoPlay || isPaused || total <= 1) return;
       if (typeof document !== "undefined" && document.hidden) return;
-      timer = setInterval(() => {
+      const delayMs = currentSlideDurationSec() * 1e3;
+      timer = setTimeout(() => {
+        timer = null;
         if (typeof document !== "undefined" && (document.hidden || document.documentElement.classList.contains("sp-fx-paused"))) {
+          startTimer();
           return;
         }
         activeIndex = (0, import_display_carousel.pickNextCarouselIndex)(slides, activeIndex, cfg.orderMode, 1);
         paintSlide(true);
-      }, cfg.intervalSeconds * 1e3);
+        startTimer();
+      }, delayMs);
     }
     function resetTimer() {
       clearTimer();

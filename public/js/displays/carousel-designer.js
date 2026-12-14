@@ -556,6 +556,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                                 ${pickAsset ? `<button type="button" class="btn btn-sm" data-slide-pick-image="${idx}" title="Pick from Asset Library">${IMAGE_SVG}</button>` : ''}
                             </div>
                         </div>
+                        <div class="control-field"><label>Duration (sec, 0=default)</label><input class="input" type="number" min="0" max="120" value="${Number(slide.duration) || 0}" placeholder="Default" data-slide-field="duration" data-slide-idx="${idx}"></div>
                         ${showWeights ? `<div class="control-field"><label>Weight (1–100)</label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
                         <div class="control-field">
                             <label>Slide accent override</label>
@@ -654,6 +655,13 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <label for="carousel-scope">Entries to cycle</label>
                         <select id="carousel-scope" class="select input" data-carousel-field="rowScope">
                             ${SCOPE_OPTIONS.map(([id, label]) => `<option value="${esc(id)}"${cfg.rowScope === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="control-field">
+                        <label for="carousel-duration-field">Duration field (optional sec)</label>
+                        <select id="carousel-duration-field" class="select input" data-carousel-field="durationField">
+                            <option value="">Default interval</option>
+                            ${numFields.map(f => `<option value="${esc(f.key)}"${cfg.durationField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
                         </select>
                     </div>
                     ${showWeights ? `
@@ -1059,7 +1067,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const addBtn = event.target.closest('[data-slide-add]');
         if (addBtn) {
             if (cfg.slides.length >= 30) return;
-            cfg.slides.push({ title: `Slide ${cfg.slides.length + 1}`, subtitle: '', badge: '', image: '', weight: 1, accentColor: '', background: '' });
+            cfg.slides.push({ title: `Slide ${cfg.slides.length + 1}`, subtitle: '', badge: '', image: '', weight: 1, duration: 0, accentColor: '', background: '', gradientColors: [], gradientPalette: '' });
             renderDesign();
             onChange();
             return;
@@ -1452,7 +1460,14 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             const idx = Number(target.dataset.slideIdx);
             const field = target.dataset.slideField;
             if (Number.isInteger(idx) && cfg.slides[idx]) {
-                cfg.slides[idx][field] = field === 'weight' ? Math.min(100, Math.max(1, Math.round(Number(target.value) || 1))) : target.value;
+                if (field === 'weight') {
+                    cfg.slides[idx].weight = Math.min(100, Math.max(1, Math.round(Number(target.value) || 1)));
+                } else if (field === 'duration') {
+                    const n = Number(target.value);
+                    cfg.slides[idx].duration = Number.isFinite(n) && n > 0 ? Math.min(120, Math.max(2, Math.round(n))) : 0;
+                } else {
+                    cfg.slides[idx][field] = target.value;
+                }
                 onChange();
             }
             return;

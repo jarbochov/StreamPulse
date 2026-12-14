@@ -964,7 +964,7 @@ test('checklist and carousel displays persist, handle live Companion/API control
         textShadow: 'crisp',
         showTitle: false,
         slides: [
-            { title: 'Rare', weight: 1, image: '/assets/a.png', accentColor: '#ff0055', gradientColors: ['#ff0055', '#38bdf8'], gradientPalette: 'neon_pulse' },
+            { title: 'Rare', weight: 1, duration: 15, image: '/assets/a.png', accentColor: '#ff0055', gradientColors: ['#ff0055', '#38bdf8'], gradientPalette: 'neon_pulse' },
             { title: 'Heavy', weight: 99, image: '/assets/b.png', background: '#112233ee' }
         ]
     });
@@ -991,6 +991,7 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(imgOnly.textShadow, 'crisp');
     assert.equal(imgOnly.showTitle, false);
     assert.equal(imgOnly.slides[0].accentColor, '#ff0055');
+    assert.equal(imgOnly.slides[0].duration, 15);
     assert.deepEqual(imgOnly.slides[0].gradientColors, ['#ff0055', '#38bdf8']);
     assert.equal(imgOnly.slides[0].gradientPalette, 'neon_pulse');
     assert.equal(imgOnly.slides[1].weight, 99);

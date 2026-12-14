@@ -1335,6 +1335,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         progressBar.style.animation = '';
     }
 
+    function currentSlideDurationSec() {
+        const s = slides[activeIndex];
+        return s && Number(s.duration) >= 2 ? Number(s.duration) : cfg.intervalSeconds;
+    }
+
     function paintSlide(animateIn) {
         stage.replaceChildren();
         lastFitKey = '';
@@ -1353,6 +1358,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             return;
         }
         const currentSlide = slides[activeIndex];
+        root.style.setProperty('--sp-carousel-interval', `${currentSlideDurationSec()}s`);
         const effAccent = applyCardSurface(currentSlide);
         stage.appendChild(buildSlideEl(currentSlide, animateIn, effAccent));
         scheduleFitSlide();
@@ -1382,7 +1388,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     let timer = null;
     function clearTimer() {
         if (timer !== null) {
-            clearInterval(timer);
+            clearTimeout(timer);
             timer = null;
         }
     }
@@ -1390,13 +1396,17 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         clearTimer();
         if (!cfg.autoPlay || isPaused || total <= 1) return;
         if (typeof document !== 'undefined' && document.hidden) return;
-        timer = setInterval(() => {
+        const delayMs = currentSlideDurationSec() * 1000;
+        timer = setTimeout(() => {
+            timer = null;
             if (typeof document !== 'undefined' && (document.hidden || document.documentElement.classList.contains('sp-fx-paused'))) {
+                startTimer();
                 return;
             }
             activeIndex = pickNextCarouselIndex(slides, activeIndex, cfg.orderMode, 1);
             paintSlide(true);
-        }, cfg.intervalSeconds * 1000);
+            startTimer();
+        }, delayMs);
     }
     function resetTimer() {
         clearTimer();

@@ -212,6 +212,7 @@ const DEFAULT_CAROUSEL_SLIDES = [
         badge: 'DISCORD',
         image: '',
         weight: 1,
+        duration: 0,
         accentColor: '',
         background: ''
     },
@@ -221,6 +222,7 @@ const DEFAULT_CAROUSEL_SLIDES = [
         badge: 'SCHEDULE',
         image: '',
         weight: 1,
+        duration: 0,
         accentColor: '',
         background: ''
     },
@@ -230,6 +232,7 @@ const DEFAULT_CAROUSEL_SLIDES = [
         badge: 'PARTNER',
         image: '',
         weight: 1,
+        duration: 0,
         accentColor: '',
         background: ''
     }
@@ -303,6 +306,7 @@ function defaultDisplayCarousel() {
         badgeField: '',
         imageField: 'image',
         weightField: '',
+        durationField: '',
         // Arrangement & layout
         layout: 'auto',
         visibleCards: 3,
@@ -383,6 +387,8 @@ function normalizeSlide(raw) {
     const badge = cleanText(raw.badge, 40);
     const image = cleanUrl(raw.image);
     const weight = Math.round(bound(raw.weight, 1, 1, 100));
+    const rawDur = Number(raw.duration);
+    const duration = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(bound(rawDur, 0, 2, 120)) : 0;
     const accentColor = cleanOptionalColor(raw.accentColor);
     const background = cleanOptionalColor(raw.background);
     const gradientColors = Array.isArray(raw.gradientColors)
@@ -396,6 +402,7 @@ function normalizeSlide(raw) {
         badge,
         image,
         weight,
+        duration,
         accentColor,
         background,
         gradientColors: gradientColors.length >= 2 ? gradientColors : [],
@@ -446,6 +453,7 @@ function normalizeDisplayCarousel(input = {}) {
         badgeField: cleanKey(input.badgeField),
         imageField: cleanKey(input.imageField || def.imageField),
         weightField: cleanKey(input.weightField),
+        durationField: cleanKey(input.durationField),
         // Arrangement & layout
         layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
         visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 6)),
@@ -580,6 +588,8 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                 const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
                 const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
                 const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
+                const rawDur = cfg.durationField ? Number(fieldValue(entry, cfg.durationField, sets, set)) : 0;
+                const duration = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(Math.min(120, Math.max(2, rawDur))) : 0;
                 const resolvedFields = cfg.cardMode === 'blueprint' && cfg.fieldLayout.length
                     ? cfg.fieldLayout.map(f => ({
                         ...f,
@@ -588,7 +598,7 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                             : cleanText(fieldValue(entry, f.key, sets, set), 220)
                     }))
                     : [];
-                slides.push({ index, title, subtitle, badge, image, weight, accentColor: '', background: '', entry, set, resolvedFields });
+                slides.push({ index, title, subtitle, badge, image, weight, duration, accentColor: '', background: '', entry, set, resolvedFields });
             });
         }
     } else {
@@ -600,6 +610,7 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                 badge: slide.badge,
                 image: slide.image,
                 weight: slide.weight || 1,
+                duration: slide.duration || 0,
                 accentColor: slide.accentColor || '',
                 background: slide.background || '',
                 gradientColors: Array.isArray(slide.gradientColors) ? slide.gradientColors : [],
