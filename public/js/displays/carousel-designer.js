@@ -171,6 +171,8 @@ export function defaultCarousel() {
         weightField: '',
         layout: 'auto',
         visibleCards: 3,
+        queueOpacity: 42,
+        queueBlur: 0,
         contentOrder: 'badge-title-sub',
         badgePosition: 'inline',
         dotsPosition: 'bottom-center',
@@ -800,6 +802,14 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 <div class="control-field">
                     <label for="carousel-visible-cards">Visible cards (2–6)</label>
                     <input id="carousel-visible-cards" class="input" type="number" min="2" max="6" value="${cfg.visibleCards}">
+                </div>
+                <div class="control-field">
+                    <label for="carousel-queue-opacity">Queue opacity (%)</label>
+                    <input id="carousel-queue-opacity" class="input" type="number" min="10" max="100" step="5" value="${cfg.queueOpacity ?? 42}" data-carousel-num="queueOpacity">
+                </div>
+                <div class="control-field">
+                    <label for="carousel-queue-blur">Queue blur (px)</label>
+                    <input id="carousel-queue-blur" class="input" type="number" min="0" max="12" step="0.5" value="${cfg.queueBlur ?? 0}" data-carousel-num="queueBlur">
                 </div>` : ''}
                 ${showElementOrder ? `
                 <div class="control-field">

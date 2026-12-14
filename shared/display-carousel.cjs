@@ -310,6 +310,8 @@ function defaultDisplayCarousel() {
         // Arrangement & layout
         layout: 'auto',
         visibleCards: 3,
+        queueOpacity: 42,
+        queueBlur: 0,
         contentOrder: 'badge-title-sub',
         badgePosition: 'inline',
         dotsPosition: 'bottom-center',
@@ -457,6 +459,8 @@ function normalizeDisplayCarousel(input = {}) {
         // Arrangement & layout
         layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
         visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 6)),
+        queueOpacity: Math.round(bound(input.queueOpacity, def.queueOpacity, 10, 100)),
+        queueBlur: bound(input.queueBlur, def.queueBlur, 0, 12),
         contentOrder: CAROUSEL_CONTENT_ORDERS.includes(input.contentOrder) ? input.contentOrder : def.contentOrder,
         badgePosition: CAROUSEL_BADGE_POSITIONS.includes(input.badgePosition) ? input.badgePosition : def.badgePosition,
         dotsPosition: CAROUSEL_DOTS_POSITIONS.includes(input.dotsPosition) ? input.dotsPosition : def.dotsPosition,

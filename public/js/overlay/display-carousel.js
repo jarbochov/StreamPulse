@@ -276,8 +276,8 @@ function ensureCarouselStyles() {
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
 }
 .sp-carousel-mini-card.is-dim {
-    opacity: 0.42;
-    filter: saturate(0.75);
+    opacity: var(--sp-car-queue-opacity, 0.42);
+    filter: var(--sp-car-queue-filter, saturate(0.75));
     transform: scale(0.97);
 }
 .sp-carousel-mini-card.is-exiting {
@@ -290,7 +290,7 @@ function ensureCarouselStyles() {
 }
 @keyframes sp-carousel-grid-enter-dim {
     from { opacity: 0; transform: translate3d(32px, 0, 0) scale(0.93); }
-    to { opacity: 0.42; transform: translate3d(0, 0, 0) scale(0.97); }
+    to { opacity: var(--sp-car-queue-opacity, 0.42); transform: translate3d(0, 0, 0) scale(0.97); }
 }
 .sp-carousel-slide.layout-grid.is-shifting .sp-carousel-mini-card.is-focus {
     animation: sp-carousel-grid-in 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -299,7 +299,7 @@ function ensureCarouselStyles() {
     animation: sp-carousel-grid-enter-dim 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .sp-carousel-mini-media {
-    flex: 1 1 55%;
+    flex: 0 1 52%;
     min-height: 0;
     overflow: hidden;
     display: flex;
@@ -312,6 +312,11 @@ function ensureCarouselStyles() {
     display: block;
 }
 .sp-carousel-mini-body {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
     padding: clamp(6px, 2cqmin, 12px);
     display: flex;
     flex-direction: column;
@@ -367,6 +372,7 @@ function ensureCarouselStyles() {
     min-height: 0;
     max-height: 100%;
     height: 100%;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: var(--sp-car-text-gap, 6px);
@@ -798,6 +804,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     root.style.setProperty('--sp-car-media-size', `${cfg.imageSize}%`);
     root.style.setProperty('--sp-car-gap', `${cfg.contentGap}px`);
     root.style.setProperty('--sp-car-text-gap', `${cfg.textGap}px`);
+    root.style.setProperty('--sp-car-queue-opacity', (cfg.queueOpacity / 100).toFixed(2));
+    const qFilterParts = [];
+    if (cfg.queueBlur > 0) qFilterParts.push(`blur(${cfg.queueBlur}px)`);
+    if (cfg.queueOpacity < 95) qFilterParts.push('saturate(0.75)');
+    root.style.setProperty('--sp-car-queue-filter', qFilterParts.length ? qFilterParts.join(' ') : 'none');
     root.style.fontFamily = fontFamily;
 
     const card = document.createElement('div');
@@ -1428,38 +1439,58 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         if (lastFitKey === key) return;
         lastFitKey = key;
 
-        const targets = [...slideEl.querySelectorAll('.sp-carousel-body, .sp-carousel-bp, .sp-carousel-mini-body')];
-        if (!targets.length) return;
-
-        const fitsAt = scale => {
-            slideEl.style.setProperty('--sp-car-scale', scale.toFixed(3));
-            if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
-            const stageRect = slideEl.getBoundingClientRect();
-            for (const box of targets) {
-                if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
-                const r = box.getBoundingClientRect();
-                if (r.bottom > stageRect.bottom + 2 || r.top < stageRect.top - 2 || r.right > stageRect.right + 2) return false;
-            }
-            return true;
-        };
-
         const minScale = 0.32;
         const maxScale = mode === 'fit' ? 2.4 : 1.0;
-        if (mode === 'shrink' && fitsAt(1.0)) {
+
+        function solveScale(targetEl, fitsFn) {
+            if (mode === 'shrink' && fitsFn(1.0)) {
+                targetEl.style.setProperty('--sp-car-scale', '1');
+                return;
+            }
+            let lo = minScale;
+            let hi = maxScale;
+            if (!fitsFn(lo)) {
+                targetEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
+                return;
+            }
+            for (let i = 0; i < 8; i++) {
+                const mid = (lo + hi) * 0.5;
+                if (fitsFn(mid)) lo = mid;
+                else hi = mid;
+            }
+            targetEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
+        }
+
+        // Fit each mini-card independently against its own bounds (immune to conveyor translate3d & scale(0.97))
+        if (cfg.layout === 'multi' || cfg.layout === 'grid') {
+            const cards = [...slideEl.querySelectorAll('.sp-carousel-mini-card')];
+            if (!cards.length) return;
+            for (const c of cards) {
+                const innerBoxes = [...c.querySelectorAll('.sp-carousel-mini-body, .sp-carousel-bp')];
+                if (!innerBoxes.length || c.clientWidth < 20 || c.clientHeight < 20) continue;
+                solveScale(c, scale => {
+                    c.style.setProperty('--sp-car-scale', scale.toFixed(3));
+                    if (c.scrollHeight > c.clientHeight + 2 || c.scrollWidth > c.clientWidth + 2) return false;
+                    for (const box of innerBoxes) {
+                        if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+                    }
+                    return true;
+                });
+            }
             return;
         }
-        let lo = minScale;
-        let hi = maxScale;
-        if (!fitsAt(lo)) {
-            slideEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
-            return;
-        }
-        for (let i = 0; i < 8; i++) {
-            const mid = (lo + hi) * 0.5;
-            if (fitsAt(mid)) lo = mid;
-            else hi = mid;
-        }
-        slideEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
+
+        const targets = [...slideEl.querySelectorAll('.sp-carousel-body, .sp-carousel-bp')];
+        if (!targets.length) return;
+
+        solveScale(slideEl, scale => {
+            slideEl.style.setProperty('--sp-car-scale', scale.toFixed(3));
+            if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
+            for (const box of targets) {
+                if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+            }
+            return true;
+        });
     }
 
     function scheduleFitSlide() {
