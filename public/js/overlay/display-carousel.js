@@ -72,7 +72,17 @@ function ensureCarouselStyles() {
     flex-direction: column;
     overflow: hidden;
     box-sizing: border-box;
+    transition: background 260ms ease, box-shadow 260ms ease;
 }
+.sp-carousel-accent-bar {
+    position: absolute;
+    z-index: 5;
+    pointer-events: none;
+}
+.sp-carousel-accent-bar.pos-left { left: 0; top: 0; bottom: 0; width: 4px; }
+.sp-carousel-accent-bar.pos-right { right: 0; top: 0; bottom: 0; width: 4px; }
+.sp-carousel-accent-bar.pos-top { left: 0; right: 0; top: 0; height: 4px; }
+.sp-carousel-accent-bar.pos-bottom { left: 0; right: 0; bottom: 0; height: 4px; }
 .sp-carousel-stage {
     position: relative;
     flex: 1 1 auto;
@@ -82,6 +92,7 @@ function ensureCarouselStyles() {
     overflow: hidden;
 }
 .sp-carousel-slide {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;
@@ -118,17 +129,17 @@ function ensureCarouselStyles() {
     animation: sp-carousel-blur-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Layouts — responsive to any container size via container units */
+/* Layouts — responsive to any container size */
 .sp-carousel-slide.layout-horizontal,
 .sp-carousel-slide.layout-auto {
     flex-direction: row;
     align-items: center;
-    gap: clamp(8px, 3cqi, 22px);
+    gap: var(--sp-car-gap, 14px);
 }
 .sp-carousel-slide.layout-horizontal-reverse {
     flex-direction: row-reverse;
     align-items: center;
-    gap: clamp(8px, 3cqi, 22px);
+    gap: var(--sp-car-gap, 14px);
 }
 .sp-carousel-slide.layout-horizontal .sp-carousel-media,
 .sp-carousel-slide.layout-horizontal-reverse .sp-carousel-media,
@@ -142,20 +153,20 @@ function ensureCarouselStyles() {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: clamp(6px, 2.5cqh, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-vertical-reverse {
     flex-direction: column-reverse;
     align-items: stretch;
     justify-content: center;
-    gap: clamp(6px, 2.5cqh, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-vertical .sp-carousel-media,
 .sp-carousel-slide.layout-vertical-reverse .sp-carousel-media {
     width: 100%;
     height: var(--sp-car-media-size, 52%);
     flex: 0 1 var(--sp-car-media-size, 52%);
-    min-height: 24%;
+    min-height: 22%;
     overflow: hidden;
 }
 .sp-carousel-slide.layout-overlay {
@@ -175,7 +186,6 @@ function ensureCarouselStyles() {
     position: absolute;
     inset: 0;
     z-index: 1;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.45) 48%, rgba(0, 0, 0, 0.86) 100%);
     pointer-events: none;
 }
 .sp-carousel-slide.layout-overlay .sp-carousel-body {
@@ -187,10 +197,10 @@ function ensureCarouselStyles() {
 .sp-carousel-slide.layout-compact {
     flex-direction: row;
     align-items: center;
-    gap: clamp(8px, 2cqi, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-compact .sp-carousel-media {
-    height: clamp(28px, 72cqh, 96px);
+    height: clamp(28px, 74cqh, 96px);
     aspect-ratio: 1 / 1;
     flex: none;
     overflow: hidden;
@@ -199,7 +209,7 @@ function ensureCarouselStyles() {
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: 4px var(--sp-car-text-gap, 10px);
 }
 .sp-carousel-slide.layout-image-only {
     position: relative;
@@ -211,18 +221,14 @@ function ensureCarouselStyles() {
     height: 100%;
     overflow: hidden;
 }
-.sp-carousel-slide.layout-image-only .sp-carousel-floating-badge {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    z-index: 3;
-}
-.sp-carousel-slide.layout-multi {
+.sp-carousel-slide.layout-multi,
+.sp-carousel-slide.layout-grid {
     display: grid;
-    gap: clamp(6px, 2cqi, 14px);
+    gap: var(--sp-car-gap, 12px);
     align-items: stretch;
 }
 .sp-carousel-mini-card {
+    position: relative;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -238,12 +244,15 @@ function ensureCarouselStyles() {
     transform: translateY(-2px);
 }
 .sp-carousel-mini-card.is-dim {
-    opacity: 0.68;
+    opacity: 0.7;
 }
 .sp-carousel-mini-media {
     flex: 1 1 55%;
     min-height: 0;
     overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .sp-carousel-mini-media img {
     width: 100%;
@@ -254,7 +263,7 @@ function ensureCarouselStyles() {
     padding: clamp(6px, 2cqmin, 12px);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-car-text-gap, 4px);
     min-width: 0;
 }
 
@@ -293,6 +302,7 @@ function ensureCarouselStyles() {
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
 }
 .sp-carousel-media img {
     width: 100%;
@@ -305,53 +315,59 @@ function ensureCarouselStyles() {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: clamp(3px, 1.5cqh, 8px);
+    gap: var(--sp-car-text-gap, 6px);
+    box-sizing: border-box;
 }
 .sp-carousel-badge {
     display: inline-flex;
     align-items: center;
     padding: 3px 9px;
-    border-radius: 999px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     line-height: 1.25;
     white-space: nowrap;
 }
+.sp-carousel-floating-badge {
+    position: absolute;
+    z-index: 4;
+}
+.sp-carousel-floating-badge.pos-top-left { top: 10px; left: 10px; }
+.sp-carousel-floating-badge.pos-top-right { top: 10px; right: 10px; }
+.sp-carousel-floating-badge.pos-bottom-left { bottom: 10px; left: 10px; }
+.sp-carousel-floating-badge.pos-bottom-right { bottom: 10px; right: 10px; }
 .sp-carousel-title {
     margin: 0;
-    font-weight: 750;
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
 }
 .sp-carousel-subtitle {
     margin: 0;
-    font-weight: 500;
     line-height: 1.35;
-    opacity: 0.88;
+    opacity: 0.9;
     overflow: hidden;
     text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
 }
-.sp-carousel-slide.layout-compact .sp-carousel-title,
-.sp-carousel-slide.layout-compact .sp-carousel-subtitle {
-    -webkit-line-clamp: 1;
+.sp-carousel-clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
 }
 .sp-carousel-dots {
     position: relative;
-    z-index: 3;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     padding: 0 12px 9px;
     flex: none;
+}
+.sp-carousel-dots.align-left { justify-content: flex-start; }
+.sp-carousel-dots.align-right { justify-content: flex-end; }
+.sp-carousel-dots.is-top {
+    order: -1;
+    padding: 9px 12px 0;
 }
 .sp-carousel-dots.is-floating {
     position: absolute;
@@ -360,6 +376,10 @@ function ensureCarouselStyles() {
     bottom: 6px;
     padding: 4px 10px;
 }
+.sp-carousel-dots.is-floating.is-top {
+    top: 6px;
+    bottom: auto;
+}
 .sp-carousel-dot {
     width: 7px;
     height: 7px;
@@ -367,22 +387,22 @@ function ensureCarouselStyles() {
     border: none;
     border-radius: 999px;
     cursor: pointer;
-    opacity: 0.35;
     transition: width 200ms ease, opacity 200ms ease;
 }
 .sp-carousel-dot.is-active {
     width: 20px;
-    opacity: 1;
 }
 .sp-carousel-progress-track {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 3px;
-    background: rgba(255, 255, 255, 0.12);
     overflow: hidden;
-    z-index: 4;
+    z-index: 5;
+}
+.sp-carousel-progress-track.is-top {
+    top: 0;
+    bottom: auto;
 }
 .sp-carousel-progress-bar {
     width: 100%;
@@ -432,9 +452,18 @@ function resolveColor(raw, fallback, status, entry) {
     return fallback;
 }
 
-function resolveFont(raw, status, entry) {
+function resolveFont(raw, status, entry, fallback = 'sans-serif') {
     const resolved = resolveVarToken(raw, status, entry).replace(/[;<>]/g, '');
-    return resolved || 'sans-serif';
+    return resolved || fallback;
+}
+
+function hexToRgba(hex, alpha01) {
+    const clean = String(hex || '#000000').replace('#', '');
+    if (clean.length < 6) return `rgba(0, 0, 0, ${alpha01})`;
+    const r = parseInt(clean.slice(0, 2), 16) || 0;
+    const g = parseInt(clean.slice(2, 4), 16) || 0;
+    const b = parseInt(clean.slice(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha01)).toFixed(3)})`;
 }
 
 function alignItemsFor(textAlign) {
@@ -447,6 +476,26 @@ function justifyFor(verticalAlign) {
     if (verticalAlign === 'top') return 'flex-start';
     if (verticalAlign === 'bottom') return 'flex-end';
     return 'center';
+}
+
+function cardShadowCss(mode, accentColor) {
+    if (mode === 'soft') return '0 8px 24px rgba(0, 0, 0, 0.28)';
+    if (mode === 'elevated') return '0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.24)';
+    if (mode === 'glow') return `0 0 24px ${hexToRgba(accentColor, 0.42)}, 0 8px 24px rgba(0, 0, 0, 0.36)`;
+    return 'none';
+}
+
+function textShadowCss(mode, accentColor) {
+    if (mode === 'soft') return '0 2px 8px rgba(0, 0, 0, 0.55)';
+    if (mode === 'crisp') return '0 2px 0 rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.65)';
+    if (mode === 'glow') return `0 0 12px ${hexToRgba(accentColor, 0.72)}, 0 2px 6px rgba(0, 0, 0, 0.65)`;
+    return 'none';
+}
+
+function applyLineClamp(el, lines) {
+    if (!lines || lines <= 0) return;
+    el.classList.add('sp-carousel-clamp');
+    el.style.webkitLineClamp = String(lines);
 }
 
 export function renderDisplayCarousel(host, element, status = {}, definition = {}) {
@@ -462,16 +511,23 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     let activeIndex = total > 0 ? ((Math.floor(Number(control.index) || 0) % total) + total) % total : 0;
 
     const firstEntry = slides[activeIndex]?.entry || null;
-    const fontFamily = resolveFont(cfg.fontFamily, status, firstEntry);
+    const fontFamily = resolveFont(cfg.fontFamily, status, firstEntry, 'sans-serif');
+    const subFontFamily = cfg.subtitleFontFamily ? resolveFont(cfg.subtitleFontFamily, status, firstEntry, fontFamily) : fontFamily;
     loadGoogleFont(fontFamily);
+    if (subFontFamily && subFontFamily !== fontFamily) loadGoogleFont(subFontFamily);
 
     const bgColor = resolveColor(cfg.background, preset.background, status, firstEntry);
+    const bgEndColor = cfg.backgroundEnd ? resolveColor(cfg.backgroundEnd, '', status, firstEntry) : '';
     const accentColor = resolveColor(cfg.accentColor, preset.accentColor, status, firstEntry);
     const titleColor = resolveColor(cfg.titleColor, preset.titleColor, status, firstEntry);
     const subtitleColor = resolveColor(cfg.subtitleColor, preset.subtitleColor, status, firstEntry);
     const badgeBg = resolveColor(cfg.badgeBackground, preset.badgeBackground, status, firstEntry);
     const badgeText = resolveColor(cfg.badgeTextColor, preset.badgeTextColor, status, firstEntry);
     const borderColor = resolveColor(cfg.borderColor, preset.borderColor, status, firstEntry);
+    const imageBg = resolveColor(cfg.imageBackground, '#00000000', status, firstEntry);
+    const scrimBase = resolveColor(cfg.scrimColor, '#000000', status, firstEntry);
+    const dotInactive = resolveColor(cfg.dotColor, '#ffffff55', status, firstEntry);
+    const progressTrack = resolveColor(cfg.progressTrackColor, '#ffffff1f', status, firstEntry);
 
     const root = document.createElement('div');
     root.className = `sp-variable-display sp-display-carousel${isPaused ? ' is-paused' : ''}`;
@@ -481,15 +537,36 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     root.dataset.carouselTransition = cfg.transition;
     root.style.setProperty('--sp-carousel-interval', `${cfg.intervalSeconds}s`);
     root.style.setProperty('--sp-car-media-size', `${cfg.imageSize}%`);
+    root.style.setProperty('--sp-car-gap', `${cfg.contentGap}px`);
+    root.style.setProperty('--sp-car-text-gap', `${cfg.textGap}px`);
     root.style.fontFamily = fontFamily;
 
     const card = document.createElement('div');
     card.className = 'sp-carousel-card';
-    Object.assign(card.style, {
-        background: bgColor,
-        border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none',
-        borderRadius: `${cfg.radius}px`
-    });
+
+    function applyCardSurface(slide) {
+        const effBg = slide?.background ? resolveColor(slide.background, bgColor, status, slide.entry) : bgColor;
+        const effAccent = slide?.accentColor ? resolveColor(slide.accentColor, accentColor, status, slide.entry) : accentColor;
+        card.style.background = (!slide?.background && bgEndColor)
+            ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)`
+            : effBg;
+        card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none';
+        card.style.borderRadius = `${cfg.radius}px`;
+        card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+        card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
+        card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
+        if (accentBarEl) accentBarEl.style.background = effAccent;
+        if (progressBar) progressBar.style.background = effAccent;
+        return effAccent;
+    }
+
+    let accentBarEl = null;
+    if (cfg.accentBar && cfg.accentBar !== 'none') {
+        accentBarEl = document.createElement('div');
+        accentBarEl.className = `sp-carousel-accent-bar pos-${cfg.accentBar}`;
+        accentBarEl.style.background = accentColor;
+        card.appendChild(accentBarEl);
+    }
 
     const stage = document.createElement('div');
     stage.className = 'sp-carousel-stage';
@@ -499,14 +576,19 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     let dotsWrap = null;
     if (cfg.showDots && total > 1) {
         dotsWrap = document.createElement('div');
-        dotsWrap.className = `sp-carousel-dots${isOverlayOrImageOnly ? ' is-floating' : ''}`;
+        const pos = cfg.dotsPosition || 'bottom-center';
+        const isTop = pos.startsWith('top-');
+        const alignCls = pos.endsWith('-left') ? ' align-left' : pos.endsWith('-right') ? ' align-right' : '';
+        dotsWrap.className = `sp-carousel-dots${isOverlayOrImageOnly ? ' is-floating' : ''}${isTop ? ' is-top' : ''}${alignCls}`;
         card.appendChild(dotsWrap);
     }
 
     let progressBar = null;
     if (cfg.showProgress && cfg.autoPlay && total > 1) {
         const track = document.createElement('div');
-        track.className = 'sp-carousel-progress-track';
+        track.className = `sp-carousel-progress-track${cfg.progressPosition === 'top' ? ' is-top' : ''}`;
+        track.style.height = `${cfg.progressHeight}px`;
+        track.style.background = progressTrack;
         progressBar = document.createElement('div');
         progressBar.className = 'sp-carousel-progress-bar';
         progressBar.style.background = accentColor;
@@ -514,11 +596,94 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         card.appendChild(track);
     }
 
-    const titleFluid = `clamp(${Math.max(11, Math.round(cfg.fontSize * 0.65))}px, ${+(cfg.fontSize * 0.22).toFixed(2)}cqmin, ${cfg.fontSize}px)`;
-    const subFluid = `clamp(${Math.max(10, Math.round(cfg.fontSize * 0.55))}px, ${+(cfg.fontSize * 0.16).toFixed(2)}cqmin, ${Math.max(11, Math.round(cfg.fontSize * 0.72))}px)`;
-    const badgeFluid = `clamp(9px, ${+(cfg.fontSize * 0.12).toFixed(2)}cqmin, ${Math.max(10, Math.round(cfg.fontSize * 0.58))}px)`;
+    const titleFontSize = cfg.autoScale
+        ? `clamp(${Math.max(10, Math.round(cfg.fontSize * 0.62))}px, ${+(cfg.fontSize * 0.22).toFixed(2)}cqmin, ${cfg.fontSize}px)`
+        : `${cfg.fontSize}px`;
+    const subFontSize = cfg.autoScale
+        ? `clamp(${Math.max(9, Math.round(cfg.subtitleSize * 0.72))}px, ${+(cfg.subtitleSize * 0.18).toFixed(2)}cqmin, ${cfg.subtitleSize}px)`
+        : `${cfg.subtitleSize}px`;
+    const badgeFontSize = cfg.autoScale
+        ? `clamp(8px, ${+(cfg.badgeSize * 0.16).toFixed(2)}cqmin, ${cfg.badgeSize}px)`
+        : `${cfg.badgeSize}px`;
 
-    function buildSlideEl(slide, animateIn) {
+    function makeBadgeEl(text, bg, fg, floatingPos) {
+        const badge = document.createElement('span');
+        badge.className = floatingPos ? `sp-carousel-badge sp-carousel-floating-badge pos-${floatingPos}` : 'sp-carousel-badge';
+        badge.textContent = text;
+        Object.assign(badge.style, {
+            background: bg,
+            color: fg,
+            fontSize: badgeFontSize,
+            borderRadius: `${cfg.badgeRadius}px`
+        });
+        return badge;
+    }
+
+    function makeMediaEl(slide, extraClass = 'sp-carousel-media') {
+        const media = document.createElement('div');
+        media.className = extraClass;
+        media.style.borderRadius = `${cfg.imageRadius}px`;
+        if (imageBg && imageBg !== '#00000000') media.style.background = imageBg;
+        if (cfg.imagePadding > 0 && cfg.layout !== 'overlay') {
+            media.style.padding = `${cfg.imagePadding}px`;
+        }
+        const img = document.createElement('img');
+        img.src = slide.image;
+        img.alt = slide.title || '';
+        img.referrerPolicy = 'no-referrer';
+        img.style.objectFit = cfg.imageFit;
+        img.style.objectPosition = cfg.imagePosition;
+        if (cfg.imagePadding > 0 && cfg.imageRadius > 0 && cfg.layout !== 'overlay') {
+            img.style.borderRadius = `${Math.max(0, cfg.imageRadius - 2)}px`;
+        }
+        media.appendChild(img);
+        return media;
+    }
+
+    function buildTextParts(slide, colors, effAccent) {
+        const tShadow = textShadowCss(cfg.textShadow, effAccent);
+        const parts = {};
+        if (cfg.showBadge && slide.badge && cfg.badgePosition === 'inline') {
+            parts.badge = makeBadgeEl(slide.badge, colors.badgeBg, colors.badgeText, '');
+        }
+        if (cfg.showTitle && slide.title) {
+            const titleEl = document.createElement('div');
+            titleEl.className = 'sp-carousel-title';
+            titleEl.textContent = slide.title;
+            Object.assign(titleEl.style, {
+                color: colors.titleColor,
+                fontSize: titleFontSize,
+                fontWeight: String(cfg.titleWeight),
+                textTransform: cfg.titleTransform,
+                letterSpacing: cfg.titleLetterSpacing ? `${cfg.titleLetterSpacing}px` : '',
+                textShadow: tShadow
+            });
+            applyLineClamp(titleEl, cfg.layout === 'compact' ? 1 : cfg.titleLines);
+            parts.title = titleEl;
+        }
+        if (cfg.showSubtitle && slide.subtitle) {
+            const subEl = document.createElement('div');
+            subEl.className = 'sp-carousel-subtitle';
+            subEl.textContent = slide.subtitle;
+            Object.assign(subEl.style, {
+                color: colors.subtitleColor,
+                fontFamily: subFontFamily,
+                fontSize: subFontSize,
+                fontWeight: String(cfg.subtitleWeight),
+                textShadow: tShadow
+            });
+            applyLineClamp(subEl, cfg.layout === 'compact' ? 1 : cfg.subtitleLines);
+            parts.sub = subEl;
+        }
+        const order = cfg.contentOrder === 'title-sub-badge'
+            ? ['title', 'sub', 'badge']
+            : cfg.contentOrder === 'title-badge-sub'
+                ? ['title', 'badge', 'sub']
+                : ['badge', 'title', 'sub'];
+        return order.map(k => parts[k]).filter(Boolean);
+    }
+
+    function buildSlideEl(slide, animateIn, effAccent) {
         const el = document.createElement('div');
         el.className = `sp-carousel-slide layout-${cfg.layout}${animateIn ? ' is-entering' : ''}`;
         el.dataset.carouselSlide = String(slide.index);
@@ -526,59 +691,55 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             el.style.padding = `${cfg.padding}px`;
         }
 
-        const slideBadgeBg = resolveColor(cfg.badgeBackground, badgeBg, status, slide.entry);
-        const slideBadgeText = resolveColor(cfg.badgeTextColor, badgeText, status, slide.entry);
-        const slideTitleColor = resolveColor(cfg.titleColor, titleColor, status, slide.entry);
-        const slideSubColor = resolveColor(cfg.subtitleColor, subtitleColor, status, slide.entry);
+        const slideColors = {
+            badgeBg: slide.accentColor ? resolveColor(slide.accentColor, badgeBg, status, slide.entry) : resolveColor(cfg.badgeBackground, badgeBg, status, slide.entry),
+            badgeText: resolveColor(cfg.badgeTextColor, badgeText, status, slide.entry),
+            titleColor: resolveColor(cfg.titleColor, titleColor, status, slide.entry),
+            subtitleColor: resolveColor(cfg.subtitleColor, subtitleColor, status, slide.entry)
+        };
 
-        // Multi-card strip arrangement (shows 2..4 cards at once, spotlighting activeIndex)
-        if (cfg.layout === 'multi') {
+        // Multi-card strip OR Multi-card grid
+        if (cfg.layout === 'multi' || cfg.layout === 'grid') {
             const visible = Math.min(cfg.visibleCards || 3, Math.max(1, total));
-            el.style.gridTemplateColumns = `repeat(${visible}, minmax(0, 1fr))`;
+            if (cfg.layout === 'grid') {
+                const cols = visible <= 2 ? 2 : visible <= 4 ? 2 : 3;
+                const rows = Math.ceil(visible / cols);
+                el.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+                el.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+            } else {
+                el.style.gridTemplateColumns = `repeat(${visible}, minmax(0, 1fr))`;
+            }
             for (let offset = 0; offset < visible; offset++) {
                 const sIdx = (activeIndex + offset) % total;
                 const s = slides[sIdx];
+                const miniAccent = s.accentColor ? resolveColor(s.accentColor, accentColor, status, s.entry) : accentColor;
                 const mini = document.createElement('div');
                 mini.className = `sp-carousel-mini-card${offset === 0 ? ' is-focus' : ' is-dim'}`;
-                if (offset === 0) mini.style.borderColor = accentColor;
+                if (offset === 0) mini.style.borderColor = miniAccent;
+                if (s.background) mini.style.background = resolveColor(s.background, '', status, s.entry);
                 mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
                 if (cfg.showImage && s.image) {
-                    const media = document.createElement('div');
-                    media.className = 'sp-carousel-mini-media';
-                    const img = document.createElement('img');
-                    img.src = s.image;
-                    img.alt = s.title || '';
-                    img.referrerPolicy = 'no-referrer';
-                    img.style.objectFit = cfg.imageFit;
-                    media.appendChild(img);
+                    const media = makeMediaEl(s, 'sp-carousel-mini-media');
+                    media.style.borderRadius = '0';
                     mini.appendChild(media);
                 }
-                if (cfg.showBadge || cfg.showTitle || cfg.showSubtitle) {
+                const miniColors = {
+                    badgeBg: s.accentColor ? miniAccent : resolveColor(cfg.badgeBackground, badgeBg, status, s.entry),
+                    badgeText: resolveColor(cfg.badgeTextColor, badgeText, status, s.entry),
+                    titleColor: resolveColor(cfg.titleColor, titleColor, status, s.entry),
+                    subtitleColor: resolveColor(cfg.subtitleColor, subtitleColor, status, s.entry)
+                };
+                if (cfg.showBadge && s.badge && cfg.badgePosition !== 'inline') {
+                    mini.appendChild(makeBadgeEl(s.badge, miniColors.badgeBg, miniColors.badgeText, cfg.badgePosition));
+                }
+                const parts = buildTextParts(s, miniColors, miniAccent);
+                if (parts.length) {
                     const b = document.createElement('div');
                     b.className = 'sp-carousel-mini-body';
                     b.style.textAlign = cfg.textAlign;
                     b.style.alignItems = alignItemsFor(cfg.textAlign);
-                    if (cfg.showBadge && s.badge) {
-                        const badge = document.createElement('span');
-                        badge.className = 'sp-carousel-badge';
-                        badge.textContent = s.badge;
-                        Object.assign(badge.style, { background: slideBadgeBg, color: slideBadgeText, fontSize: badgeFluid });
-                        b.appendChild(badge);
-                    }
-                    if (cfg.showTitle && s.title) {
-                        const h = document.createElement('div');
-                        h.className = 'sp-carousel-title';
-                        h.textContent = s.title;
-                        Object.assign(h.style, { color: slideTitleColor, fontSize: titleFluid });
-                        b.appendChild(h);
-                    }
-                    if (cfg.showSubtitle && s.subtitle) {
-                        const p = document.createElement('div');
-                        p.className = 'sp-carousel-subtitle';
-                        p.textContent = s.subtitle;
-                        Object.assign(p.style, { color: slideSubColor, fontSize: subFluid });
-                        b.appendChild(p);
-                    }
+                    b.style.justifyContent = justifyFor(cfg.verticalAlign);
+                    parts.forEach(node => b.appendChild(node));
                     mini.appendChild(b);
                 }
                 el.appendChild(mini);
@@ -589,53 +750,38 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         // Image-only arrangement
         if (cfg.layout === 'image-only') {
             if (slide.image) {
-                const media = document.createElement('div');
-                media.className = 'sp-carousel-media';
-                media.style.borderRadius = `${cfg.imageRadius}px`;
-                const img = document.createElement('img');
-                img.src = slide.image;
-                img.alt = slide.title || '';
-                img.referrerPolicy = 'no-referrer';
-                img.style.objectFit = cfg.imageFit;
-                media.appendChild(img);
-                el.appendChild(media);
+                el.appendChild(makeMediaEl(slide));
             } else {
                 const ph = document.createElement('div');
                 ph.textContent = slide.title || 'Add slide image';
-                Object.assign(ph.style, { color: slideSubColor, fontSize: subFluid, opacity: '0.65', textAlign: 'center' });
+                Object.assign(ph.style, { color: slideColors.subtitleColor, fontSize: subFontSize, opacity: '0.65', textAlign: 'center' });
                 el.appendChild(ph);
             }
             if (cfg.showBadge && slide.badge) {
-                const badge = document.createElement('span');
-                badge.className = 'sp-carousel-badge sp-carousel-floating-badge';
-                badge.textContent = slide.badge;
-                Object.assign(badge.style, { background: slideBadgeBg, color: slideBadgeText, fontSize: badgeFluid });
-                el.appendChild(badge);
+                const floatPos = cfg.badgePosition === 'inline' ? 'top-left' : cfg.badgePosition;
+                el.appendChild(makeBadgeEl(slide.badge, slideColors.badgeBg, slideColors.badgeText, floatPos));
             }
             return el;
         }
 
         const hasImage = cfg.showImage && Boolean(slide.image);
         if (hasImage) {
-            const media = document.createElement('div');
-            media.className = 'sp-carousel-media';
-            media.style.borderRadius = `${cfg.imageRadius}px`;
-            const img = document.createElement('img');
-            img.src = slide.image;
-            img.alt = slide.title || '';
-            img.referrerPolicy = 'no-referrer';
-            img.style.objectFit = cfg.imageFit;
-            media.appendChild(img);
-            el.appendChild(media);
+            el.appendChild(makeMediaEl(slide));
             if (cfg.layout === 'overlay') {
                 const scrim = document.createElement('div');
                 scrim.className = 'sp-carousel-scrim';
+                const op = cfg.scrimOpacity / 100;
+                scrim.style.background = `linear-gradient(180deg, ${hexToRgba(scrimBase, op * 0.16)} 0%, ${hexToRgba(scrimBase, op * 0.56)} 50%, ${hexToRgba(scrimBase, Math.min(1, op * 1.05))} 100%)`;
                 el.appendChild(scrim);
             }
         }
 
-        const hasText = (cfg.showBadge && slide.badge) || (cfg.showTitle && slide.title) || (cfg.showSubtitle && slide.subtitle);
-        if (hasText) {
+        if (cfg.showBadge && slide.badge && cfg.badgePosition !== 'inline') {
+            el.appendChild(makeBadgeEl(slide.badge, slideColors.badgeBg, slideColors.badgeText, cfg.badgePosition));
+        }
+
+        const parts = buildTextParts(slide, slideColors, effAccent);
+        if (parts.length) {
             const body = document.createElement('div');
             body.className = 'sp-carousel-body';
             body.style.textAlign = cfg.textAlign;
@@ -648,38 +794,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             if (cfg.layout === 'overlay') {
                 body.style.padding = `${cfg.padding}px`;
             }
-
-            if (cfg.showBadge && slide.badge) {
-                const badge = document.createElement('span');
-                badge.className = 'sp-carousel-badge';
-                badge.textContent = slide.badge;
-                Object.assign(badge.style, {
-                    background: slideBadgeBg,
-                    color: slideBadgeText,
-                    fontSize: badgeFluid
-                });
-                body.appendChild(badge);
-            }
-            if (cfg.showTitle && slide.title) {
-                const titleEl = document.createElement('div');
-                titleEl.className = 'sp-carousel-title';
-                titleEl.textContent = slide.title;
-                Object.assign(titleEl.style, {
-                    color: slideTitleColor,
-                    fontSize: titleFluid
-                });
-                body.appendChild(titleEl);
-            }
-            if (cfg.showSubtitle && slide.subtitle) {
-                const subEl = document.createElement('div');
-                subEl.className = 'sp-carousel-subtitle';
-                subEl.textContent = slide.subtitle;
-                Object.assign(subEl.style, {
-                    color: slideSubColor,
-                    fontSize: subFluid
-                });
-                body.appendChild(subEl);
-            }
+            parts.forEach(node => body.appendChild(node));
             el.appendChild(body);
         }
 
@@ -696,6 +811,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
     function paintSlide(animateIn) {
         stage.replaceChildren();
         if (!total) {
+            applyCardSurface(null);
             const empty = document.createElement('div');
             empty.textContent = 'No carousel slides available';
             Object.assign(empty.style, {
@@ -708,8 +824,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             stage.appendChild(empty);
             return;
         }
-        stage.appendChild(buildSlideEl(slides[activeIndex], animateIn));
+        const currentSlide = slides[activeIndex];
+        const effAccent = applyCardSurface(currentSlide);
+        stage.appendChild(buildSlideEl(currentSlide, animateIn, effAccent));
         if (dotsWrap) {
+            const activeDotCol = cfg.dotActiveColor ? resolveColor(cfg.dotActiveColor, effAccent, status, currentSlide.entry) : effAccent;
             dotsWrap.replaceChildren();
             for (let i = 0; i < total; i++) {
                 const dot = document.createElement('button');
@@ -717,7 +836,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
                 dot.className = `sp-carousel-dot${i === activeIndex ? ' is-active' : ''}`;
                 dot.dataset.carouselDot = String(i);
                 dot.setAttribute('aria-label', `Slide ${i + 1}`);
-                dot.style.background = i === activeIndex ? accentColor : titleColor;
+                dot.style.background = i === activeIndex ? activeDotCol : dotInactive;
                 dot.addEventListener('click', event => {
                     event.stopPropagation();
                     if (i === activeIndex) return;

@@ -5,14 +5,15 @@ const { resolveDisplayOwner } = require('./display-source.cjs');
 const CAROUSEL_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const CAROUSEL_LAYOUTS = [
     'auto',
+    'image-only',
     'horizontal',
     'horizontal-reverse',
     'vertical',
     'vertical-reverse',
     'overlay',
     'compact',
-    'image-only',
-    'multi'
+    'multi',
+    'grid'
 ];
 const CAROUSEL_TRANSITIONS = [
     'fade',
@@ -27,9 +28,28 @@ const CAROUSEL_TRANSITIONS = [
     'none'
 ];
 const CAROUSEL_ORDER_MODES = ['sequential', 'random', 'weighted'];
-const CAROUSEL_IMAGE_FITS = ['cover', 'contain'];
+const CAROUSEL_IMAGE_FITS = ['cover', 'contain', 'scale-down'];
+const CAROUSEL_IMAGE_POSITIONS = [
+    'center',
+    'top',
+    'bottom',
+    'left',
+    'right',
+    'top left',
+    'top right',
+    'bottom left',
+    'bottom right'
+];
 const CAROUSEL_TEXT_ALIGNS = ['left', 'center', 'right'];
 const CAROUSEL_VERTICAL_ALIGNS = ['top', 'center', 'bottom'];
+const CAROUSEL_CONTENT_ORDERS = ['badge-title-sub', 'title-sub-badge', 'title-badge-sub'];
+const CAROUSEL_BADGE_POSITIONS = ['inline', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const CAROUSEL_DOTS_POSITIONS = ['bottom-center', 'bottom-left', 'bottom-right', 'top-center', 'top-right'];
+const CAROUSEL_PROGRESS_POSITIONS = ['bottom', 'top'];
+const CAROUSEL_ACCENT_BARS = ['none', 'left', 'top', 'bottom', 'right'];
+const CAROUSEL_SHADOWS = ['none', 'soft', 'elevated', 'glow'];
+const CAROUSEL_TEXT_SHADOWS = ['none', 'soft', 'crisp', 'glow'];
+const CAROUSEL_TEXT_TRANSFORMS = ['none', 'uppercase', 'capitalize'];
 const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 const MAX_SLIDES = 30;
 
@@ -52,11 +72,22 @@ const cleanColor = (value, fallback) => {
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
     return fallback;
 };
+const cleanOptionalColor = value => {
+    const str = String(value || '').trim();
+    if (!str) return '';
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    return '';
+};
+const cleanFont = (value, fallback = 'sans-serif') => {
+    const str = cleanText(value, 120).replace(/[;<>]/g, '');
+    return str || fallback;
+};
 
 const CAROUSEL_THEME_PRESETS = {
     modern: {
         label: 'Modern Glass',
         background: '#0f172ad9',
+        backgroundEnd: '',
         accentColor: '#818cf8',
         titleColor: '#f8fafc',
         subtitleColor: '#cbd5e1',
@@ -64,11 +95,15 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#ffffff',
         borderColor: '#ffffff24',
         borderWidth: 1,
-        radius: 12
+        radius: 12,
+        backdropBlur: 8,
+        cardShadow: 'soft',
+        accentBar: 'none'
     },
     esports: {
         label: 'Esports Broadcast',
         background: '#090d16eb',
+        backgroundEnd: '#111c33eb',
         accentColor: '#38bdf8',
         titleColor: '#f8fafc',
         subtitleColor: '#94a3b8',
@@ -76,11 +111,15 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#090d16',
         borderColor: '#38bdf844',
         borderWidth: 1,
-        radius: 6
+        radius: 6,
+        backdropBlur: 6,
+        cardShadow: 'elevated',
+        accentBar: 'left'
     },
     sports: {
         label: 'Broadcast Sports',
         background: '#0d1a33f2',
+        backgroundEnd: '#172554f2',
         accentColor: '#f59e0b',
         titleColor: '#ffffff',
         subtitleColor: '#dbeafe',
@@ -88,11 +127,15 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#091122',
         borderColor: '#f59e0b55',
         borderWidth: 1,
-        radius: 6
+        radius: 6,
+        backdropBlur: 0,
+        cardShadow: 'elevated',
+        accentBar: 'top'
     },
     arcade: {
         label: 'Retro Arcade',
         background: '#120824f2',
+        backgroundEnd: '#240b3bf2',
         accentColor: '#e879f9',
         titleColor: '#fef08a',
         subtitleColor: '#e9d5ff',
@@ -100,11 +143,15 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#120824',
         borderColor: '#22d3ee99',
         borderWidth: 2,
-        radius: 4
+        radius: 4,
+        backdropBlur: 0,
+        cardShadow: 'glow',
+        accentBar: 'none'
     },
     minimal: {
         label: 'Minimal HUD',
         background: '#00000000',
+        backgroundEnd: '',
         accentColor: '#38bdf8',
         titleColor: '#ffffff',
         subtitleColor: '#e2e8f0',
@@ -112,11 +159,15 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#ffffff',
         borderColor: '#00000000',
         borderWidth: 0,
-        radius: 0
+        radius: 0,
+        backdropBlur: 0,
+        cardShadow: 'none',
+        accentBar: 'none'
     },
     cozy: {
         label: 'Cozy Lounge',
         background: '#1c1124e6',
+        backgroundEnd: '#2b1633e6',
         accentColor: '#fb7185',
         titleColor: '#fff1f2',
         subtitleColor: '#fecdd3',
@@ -124,7 +175,10 @@ const CAROUSEL_THEME_PRESETS = {
         badgeTextColor: '#ffffff',
         borderColor: '#fb718555',
         borderWidth: 1,
-        radius: 16
+        radius: 16,
+        backdropBlur: 10,
+        cardShadow: 'soft',
+        accentBar: 'none'
     }
 };
 
@@ -134,21 +188,27 @@ const DEFAULT_CAROUSEL_SLIDES = [
         subtitle: 'Chat, squad up, and vote on upcoming stream games',
         badge: 'DISCORD',
         image: '',
-        weight: 1
+        weight: 1,
+        accentColor: '',
+        background: ''
     },
     {
         title: 'Weekly Stream Schedule',
         subtitle: 'Live Tuesdays, Thursdays & Saturdays at 7 PM EST',
         badge: 'SCHEDULE',
         image: '',
-        weight: 1
+        weight: 1,
+        accentColor: '',
+        background: ''
     },
     {
         title: 'Support the Broadcast',
         subtitle: 'Use code STREAM for 15% off partner gear',
         badge: 'PARTNER',
         image: '',
-        weight: 1
+        weight: 1,
+        accentColor: '',
+        background: ''
     }
 ];
 
@@ -163,36 +223,74 @@ function defaultDisplayCarousel() {
         badgeField: '',
         imageField: 'image',
         weightField: '',
+        // Arrangement & layout
         layout: 'auto',
         visibleCards: 3,
+        contentOrder: 'badge-title-sub',
+        badgePosition: 'inline',
+        dotsPosition: 'bottom-center',
+        progressPosition: 'bottom',
+        progressHeight: 3,
+        accentBar: preset.accentBar,
+        // Playback & transitions
         transition: 'fade',
         orderMode: 'sequential',
         autoPlay: true,
         intervalSeconds: 8,
+        // Media framing & alignment
         imageFit: 'cover',
+        imagePosition: 'center',
         imageSize: 38,
+        imagePadding: 0,
         imageRadius: 8,
+        imageBackground: '#00000000',
         textAlign: 'left',
         verticalAlign: 'center',
+        contentGap: 14,
+        textGap: 6,
+        // Visibility toggles
         showTitle: true,
         showSubtitle: true,
         showDots: true,
         showProgress: true,
         showBadge: true,
         showImage: true,
+        // Theme & colors
         theme: 'modern',
         background: preset.background,
+        backgroundEnd: preset.backgroundEnd,
+        gradientAngle: 135,
+        scrimColor: '#000000',
+        scrimOpacity: 75,
         accentColor: preset.accentColor,
         titleColor: preset.titleColor,
         subtitleColor: preset.subtitleColor,
         badgeBackground: preset.badgeBackground,
         badgeTextColor: preset.badgeTextColor,
+        dotActiveColor: '',
+        dotColor: '#ffffff55',
+        progressTrackColor: '#ffffff1f',
         borderColor: preset.borderColor,
         borderWidth: preset.borderWidth,
         radius: preset.radius,
         padding: 16,
-        fontSize: 18,
-        fontFamily: 'sans-serif'
+        backdropBlur: preset.backdropBlur,
+        cardShadow: preset.cardShadow,
+        // Typography
+        fontFamily: 'sans-serif',
+        subtitleFontFamily: '',
+        autoScale: true,
+        fontSize: 20,
+        subtitleSize: 14,
+        badgeSize: 11,
+        badgeRadius: 999,
+        titleWeight: 750,
+        subtitleWeight: 500,
+        titleTransform: 'none',
+        titleLetterSpacing: 0,
+        titleLines: 2,
+        subtitleLines: 3,
+        textShadow: 'none'
     };
 }
 
@@ -203,8 +301,10 @@ function normalizeSlide(raw) {
     const badge = cleanText(raw.badge, 40);
     const image = cleanUrl(raw.image);
     const weight = Math.round(bound(raw.weight, 1, 1, 100));
+    const accentColor = cleanOptionalColor(raw.accentColor);
+    const background = cleanOptionalColor(raw.background);
     if (!title && !subtitle && !badge && !image) return null;
-    return { title, subtitle, badge, image, weight };
+    return { title, subtitle, badge, image, weight, accentColor, background };
 }
 
 function normalizeDisplayCarousel(input = {}) {
@@ -212,6 +312,9 @@ function normalizeDisplayCarousel(input = {}) {
     const rawSlides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide).filter(Boolean) : null;
     const rawTitleField = String(input.titleField || '$label').trim();
     const titleField = rawTitleField === '$label' ? '$label' : (cleanKey(rawTitleField) || '$label');
+    const fontSize = Math.round(bound(input.fontSize, def.fontSize, 10, 72));
+    const defaultSubSize = Math.max(10, Math.round(fontSize * 0.72));
+    const defaultBadgeSize = Math.max(9, Math.round(fontSize * 0.56));
 
     return {
         sourceMode: ['custom', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
@@ -222,36 +325,74 @@ function normalizeDisplayCarousel(input = {}) {
         badgeField: cleanKey(input.badgeField),
         imageField: cleanKey(input.imageField || def.imageField),
         weightField: cleanKey(input.weightField),
+        // Arrangement & layout
         layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
-        visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 4)),
+        visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 6)),
+        contentOrder: CAROUSEL_CONTENT_ORDERS.includes(input.contentOrder) ? input.contentOrder : def.contentOrder,
+        badgePosition: CAROUSEL_BADGE_POSITIONS.includes(input.badgePosition) ? input.badgePosition : def.badgePosition,
+        dotsPosition: CAROUSEL_DOTS_POSITIONS.includes(input.dotsPosition) ? input.dotsPosition : def.dotsPosition,
+        progressPosition: CAROUSEL_PROGRESS_POSITIONS.includes(input.progressPosition) ? input.progressPosition : def.progressPosition,
+        progressHeight: Math.round(bound(input.progressHeight, def.progressHeight, 2, 12)),
+        accentBar: CAROUSEL_ACCENT_BARS.includes(input.accentBar) ? input.accentBar : def.accentBar,
+        // Playback & transitions
         transition: CAROUSEL_TRANSITIONS.includes(input.transition) ? input.transition : def.transition,
         orderMode: CAROUSEL_ORDER_MODES.includes(input.orderMode) ? input.orderMode : def.orderMode,
         autoPlay: input.autoPlay !== false,
         intervalSeconds: Math.round(bound(input.intervalSeconds, def.intervalSeconds, 2, 120)),
+        // Media framing & alignment
         imageFit: CAROUSEL_IMAGE_FITS.includes(input.imageFit) ? input.imageFit : def.imageFit,
-        imageSize: Math.round(bound(input.imageSize, def.imageSize, 20, 70)),
-        imageRadius: Math.round(bound(input.imageRadius, def.imageRadius, 0, 32)),
+        imagePosition: CAROUSEL_IMAGE_POSITIONS.includes(input.imagePosition) ? input.imagePosition : def.imagePosition,
+        imageSize: Math.round(bound(input.imageSize, def.imageSize, 15, 80)),
+        imagePadding: Math.round(bound(input.imagePadding, def.imagePadding, 0, 32)),
+        imageRadius: Math.round(bound(input.imageRadius, def.imageRadius, 0, 48)),
+        imageBackground: cleanColor(input.imageBackground, def.imageBackground),
         textAlign: CAROUSEL_TEXT_ALIGNS.includes(input.textAlign) ? input.textAlign : def.textAlign,
         verticalAlign: CAROUSEL_VERTICAL_ALIGNS.includes(input.verticalAlign) ? input.verticalAlign : def.verticalAlign,
+        contentGap: Math.round(bound(input.contentGap, def.contentGap, 0, 40)),
+        textGap: Math.round(bound(input.textGap, def.textGap, 0, 24)),
+        // Visibility toggles
         showTitle: input.showTitle !== false,
         showSubtitle: input.showSubtitle !== false,
         showDots: input.showDots !== false,
         showProgress: input.showProgress !== false,
         showBadge: input.showBadge !== false,
         showImage: input.showImage !== false,
+        // Theme & colors
         theme: CAROUSEL_THEMES.includes(input.theme) ? input.theme : def.theme,
         background: cleanColor(input.background, def.background),
+        backgroundEnd: cleanOptionalColor(input.backgroundEnd),
+        gradientAngle: Math.round(bound(input.gradientAngle, def.gradientAngle, 0, 360)),
+        scrimColor: cleanColor(input.scrimColor, def.scrimColor),
+        scrimOpacity: Math.round(bound(input.scrimOpacity, def.scrimOpacity, 0, 100)),
         accentColor: cleanColor(input.accentColor, def.accentColor),
         titleColor: cleanColor(input.titleColor, def.titleColor),
         subtitleColor: cleanColor(input.subtitleColor, def.subtitleColor),
         badgeBackground: cleanColor(input.badgeBackground, def.badgeBackground),
         badgeTextColor: cleanColor(input.badgeTextColor, def.badgeTextColor),
+        dotActiveColor: cleanOptionalColor(input.dotActiveColor),
+        dotColor: cleanColor(input.dotColor, def.dotColor),
+        progressTrackColor: cleanColor(input.progressTrackColor, def.progressTrackColor),
         borderColor: cleanColor(input.borderColor, def.borderColor),
-        borderWidth: bound(input.borderWidth, def.borderWidth, 0, 6),
-        radius: Math.round(bound(input.radius, def.radius, 0, 32)),
-        padding: Math.round(bound(input.padding, def.padding, 0, 40)),
-        fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 48)),
-        fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, '') || def.fontFamily
+        borderWidth: bound(input.borderWidth, def.borderWidth, 0, 8),
+        radius: Math.round(bound(input.radius, def.radius, 0, 48)),
+        padding: Math.round(bound(input.padding, def.padding, 0, 48)),
+        backdropBlur: Math.round(bound(input.backdropBlur, def.backdropBlur, 0, 24)),
+        cardShadow: CAROUSEL_SHADOWS.includes(input.cardShadow) ? input.cardShadow : def.cardShadow,
+        // Typography
+        fontFamily: cleanFont(input.fontFamily, def.fontFamily),
+        subtitleFontFamily: cleanFont(input.subtitleFontFamily, ''),
+        autoScale: input.autoScale !== false,
+        fontSize,
+        subtitleSize: Math.round(bound(input.subtitleSize, defaultSubSize, 9, 48)),
+        badgeSize: Math.round(bound(input.badgeSize, defaultBadgeSize, 8, 28)),
+        badgeRadius: Math.round(bound(input.badgeRadius, def.badgeRadius, 0, 999)),
+        titleWeight: Math.round(bound(input.titleWeight, def.titleWeight, 300, 900)),
+        subtitleWeight: Math.round(bound(input.subtitleWeight, def.subtitleWeight, 300, 900)),
+        titleTransform: CAROUSEL_TEXT_TRANSFORMS.includes(input.titleTransform) ? input.titleTransform : def.titleTransform,
+        titleLetterSpacing: bound(input.titleLetterSpacing, def.titleLetterSpacing, -2, 10),
+        titleLines: Math.round(bound(input.titleLines, def.titleLines, 0, 6)),
+        subtitleLines: Math.round(bound(input.subtitleLines, def.subtitleLines, 0, 8)),
+        textShadow: CAROUSEL_TEXT_SHADOWS.includes(input.textShadow) ? input.textShadow : def.textShadow
     };
 }
 
@@ -300,7 +441,7 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                 const image = cleanUrl(fieldValue(entry, cfg.imageField));
                 const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField)) : 1;
                 const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
-                slides.push({ index, title, subtitle, badge, image, weight, entry });
+                slides.push({ index, title, subtitle, badge, image, weight, accentColor: '', background: '', entry });
             });
         }
     } else {
@@ -312,6 +453,8 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                 badge: slide.badge,
                 image: slide.image,
                 weight: slide.weight || 1,
+                accentColor: slide.accentColor || '',
+                background: slide.background || '',
                 entry: null
             });
         });
@@ -353,8 +496,17 @@ module.exports = {
     CAROUSEL_TRANSITIONS,
     CAROUSEL_ORDER_MODES,
     CAROUSEL_IMAGE_FITS,
+    CAROUSEL_IMAGE_POSITIONS,
     CAROUSEL_TEXT_ALIGNS,
     CAROUSEL_VERTICAL_ALIGNS,
+    CAROUSEL_CONTENT_ORDERS,
+    CAROUSEL_BADGE_POSITIONS,
+    CAROUSEL_DOTS_POSITIONS,
+    CAROUSEL_PROGRESS_POSITIONS,
+    CAROUSEL_ACCENT_BARS,
+    CAROUSEL_SHADOWS,
+    CAROUSEL_TEXT_SHADOWS,
+    CAROUSEL_TEXT_TRANSFORMS,
     CAROUSEL_THEME_PRESETS,
     DEFAULT_CAROUSEL_SLIDES,
     defaultDisplayCarousel,

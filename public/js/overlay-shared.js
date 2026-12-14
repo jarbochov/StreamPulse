@@ -5693,14 +5693,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var CAROUSEL_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CAROUSEL_LAYOUTS = [
         "auto",
+        "image-only",
         "horizontal",
         "horizontal-reverse",
         "vertical",
         "vertical-reverse",
         "overlay",
         "compact",
-        "image-only",
-        "multi"
+        "multi",
+        "grid"
       ];
       var CAROUSEL_TRANSITIONS = [
         "fade",
@@ -5715,9 +5716,28 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "none"
       ];
       var CAROUSEL_ORDER_MODES = ["sequential", "random", "weighted"];
-      var CAROUSEL_IMAGE_FITS = ["cover", "contain"];
+      var CAROUSEL_IMAGE_FITS = ["cover", "contain", "scale-down"];
+      var CAROUSEL_IMAGE_POSITIONS = [
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "top left",
+        "top right",
+        "bottom left",
+        "bottom right"
+      ];
       var CAROUSEL_TEXT_ALIGNS = ["left", "center", "right"];
       var CAROUSEL_VERTICAL_ALIGNS = ["top", "center", "bottom"];
+      var CAROUSEL_CONTENT_ORDERS = ["badge-title-sub", "title-sub-badge", "title-badge-sub"];
+      var CAROUSEL_BADGE_POSITIONS = ["inline", "top-left", "top-right", "bottom-left", "bottom-right"];
+      var CAROUSEL_DOTS_POSITIONS = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-right"];
+      var CAROUSEL_PROGRESS_POSITIONS = ["bottom", "top"];
+      var CAROUSEL_ACCENT_BARS = ["none", "left", "top", "bottom", "right"];
+      var CAROUSEL_SHADOWS = ["none", "soft", "elevated", "glow"];
+      var CAROUSEL_TEXT_SHADOWS = ["none", "soft", "crisp", "glow"];
+      var CAROUSEL_TEXT_TRANSFORMS = ["none", "uppercase", "capitalize"];
       var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var MAX_SLIDES = 30;
       var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
@@ -5735,10 +5755,21 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
         return fallback;
       };
+      var cleanOptionalColor = (value) => {
+        const str = String(value || "").trim();
+        if (!str) return "";
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        return "";
+      };
+      var cleanFont = (value, fallback = "sans-serif") => {
+        const str = cleanText(value, 120).replace(/[;<>]/g, "");
+        return str || fallback;
+      };
       var CAROUSEL_THEME_PRESETS2 = {
         modern: {
           label: "Modern Glass",
           background: "#0f172ad9",
+          backgroundEnd: "",
           accentColor: "#818cf8",
           titleColor: "#f8fafc",
           subtitleColor: "#cbd5e1",
@@ -5746,11 +5777,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#ffffff",
           borderColor: "#ffffff24",
           borderWidth: 1,
-          radius: 12
+          radius: 12,
+          backdropBlur: 8,
+          cardShadow: "soft",
+          accentBar: "none"
         },
         esports: {
           label: "Esports Broadcast",
           background: "#090d16eb",
+          backgroundEnd: "#111c33eb",
           accentColor: "#38bdf8",
           titleColor: "#f8fafc",
           subtitleColor: "#94a3b8",
@@ -5758,11 +5793,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#090d16",
           borderColor: "#38bdf844",
           borderWidth: 1,
-          radius: 6
+          radius: 6,
+          backdropBlur: 6,
+          cardShadow: "elevated",
+          accentBar: "left"
         },
         sports: {
           label: "Broadcast Sports",
           background: "#0d1a33f2",
+          backgroundEnd: "#172554f2",
           accentColor: "#f59e0b",
           titleColor: "#ffffff",
           subtitleColor: "#dbeafe",
@@ -5770,11 +5809,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#091122",
           borderColor: "#f59e0b55",
           borderWidth: 1,
-          radius: 6
+          radius: 6,
+          backdropBlur: 0,
+          cardShadow: "elevated",
+          accentBar: "top"
         },
         arcade: {
           label: "Retro Arcade",
           background: "#120824f2",
+          backgroundEnd: "#240b3bf2",
           accentColor: "#e879f9",
           titleColor: "#fef08a",
           subtitleColor: "#e9d5ff",
@@ -5782,11 +5825,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#120824",
           borderColor: "#22d3ee99",
           borderWidth: 2,
-          radius: 4
+          radius: 4,
+          backdropBlur: 0,
+          cardShadow: "glow",
+          accentBar: "none"
         },
         minimal: {
           label: "Minimal HUD",
           background: "#00000000",
+          backgroundEnd: "",
           accentColor: "#38bdf8",
           titleColor: "#ffffff",
           subtitleColor: "#e2e8f0",
@@ -5794,11 +5841,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#ffffff",
           borderColor: "#00000000",
           borderWidth: 0,
-          radius: 0
+          radius: 0,
+          backdropBlur: 0,
+          cardShadow: "none",
+          accentBar: "none"
         },
         cozy: {
           label: "Cozy Lounge",
           background: "#1c1124e6",
+          backgroundEnd: "#2b1633e6",
           accentColor: "#fb7185",
           titleColor: "#fff1f2",
           subtitleColor: "#fecdd3",
@@ -5806,7 +5857,10 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeTextColor: "#ffffff",
           borderColor: "#fb718555",
           borderWidth: 1,
-          radius: 16
+          radius: 16,
+          backdropBlur: 10,
+          cardShadow: "soft",
+          accentBar: "none"
         }
       };
       var DEFAULT_CAROUSEL_SLIDES = [
@@ -5815,21 +5869,27 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           subtitle: "Chat, squad up, and vote on upcoming stream games",
           badge: "DISCORD",
           image: "",
-          weight: 1
+          weight: 1,
+          accentColor: "",
+          background: ""
         },
         {
           title: "Weekly Stream Schedule",
           subtitle: "Live Tuesdays, Thursdays & Saturdays at 7 PM EST",
           badge: "SCHEDULE",
           image: "",
-          weight: 1
+          weight: 1,
+          accentColor: "",
+          background: ""
         },
         {
           title: "Support the Broadcast",
           subtitle: "Use code STREAM for 15% off partner gear",
           badge: "PARTNER",
           image: "",
-          weight: 1
+          weight: 1,
+          accentColor: "",
+          background: ""
         }
       ];
       function defaultDisplayCarousel() {
@@ -5843,36 +5903,74 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeField: "",
           imageField: "image",
           weightField: "",
+          // Arrangement & layout
           layout: "auto",
           visibleCards: 3,
+          contentOrder: "badge-title-sub",
+          badgePosition: "inline",
+          dotsPosition: "bottom-center",
+          progressPosition: "bottom",
+          progressHeight: 3,
+          accentBar: preset.accentBar,
+          // Playback & transitions
           transition: "fade",
           orderMode: "sequential",
           autoPlay: true,
           intervalSeconds: 8,
+          // Media framing & alignment
           imageFit: "cover",
+          imagePosition: "center",
           imageSize: 38,
+          imagePadding: 0,
           imageRadius: 8,
+          imageBackground: "#00000000",
           textAlign: "left",
           verticalAlign: "center",
+          contentGap: 14,
+          textGap: 6,
+          // Visibility toggles
           showTitle: true,
           showSubtitle: true,
           showDots: true,
           showProgress: true,
           showBadge: true,
           showImage: true,
+          // Theme & colors
           theme: "modern",
           background: preset.background,
+          backgroundEnd: preset.backgroundEnd,
+          gradientAngle: 135,
+          scrimColor: "#000000",
+          scrimOpacity: 75,
           accentColor: preset.accentColor,
           titleColor: preset.titleColor,
           subtitleColor: preset.subtitleColor,
           badgeBackground: preset.badgeBackground,
           badgeTextColor: preset.badgeTextColor,
+          dotActiveColor: "",
+          dotColor: "#ffffff55",
+          progressTrackColor: "#ffffff1f",
           borderColor: preset.borderColor,
           borderWidth: preset.borderWidth,
           radius: preset.radius,
           padding: 16,
-          fontSize: 18,
-          fontFamily: "sans-serif"
+          backdropBlur: preset.backdropBlur,
+          cardShadow: preset.cardShadow,
+          // Typography
+          fontFamily: "sans-serif",
+          subtitleFontFamily: "",
+          autoScale: true,
+          fontSize: 20,
+          subtitleSize: 14,
+          badgeSize: 11,
+          badgeRadius: 999,
+          titleWeight: 750,
+          subtitleWeight: 500,
+          titleTransform: "none",
+          titleLetterSpacing: 0,
+          titleLines: 2,
+          subtitleLines: 3,
+          textShadow: "none"
         };
       }
       function normalizeSlide(raw) {
@@ -5882,14 +5980,19 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const badge = cleanText(raw.badge, 40);
         const image = cleanUrl(raw.image);
         const weight = Math.round(bound(raw.weight, 1, 1, 100));
+        const accentColor = cleanOptionalColor(raw.accentColor);
+        const background = cleanOptionalColor(raw.background);
         if (!title && !subtitle && !badge && !image) return null;
-        return { title, subtitle, badge, image, weight };
+        return { title, subtitle, badge, image, weight, accentColor, background };
       }
       function normalizeDisplayCarousel2(input = {}) {
         const def = defaultDisplayCarousel();
         const rawSlides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide).filter(Boolean) : null;
         const rawTitleField = String(input.titleField || "$label").trim();
         const titleField = rawTitleField === "$label" ? "$label" : cleanKey(rawTitleField) || "$label";
+        const fontSize = Math.round(bound(input.fontSize, def.fontSize, 10, 72));
+        const defaultSubSize = Math.max(10, Math.round(fontSize * 0.72));
+        const defaultBadgeSize = Math.max(9, Math.round(fontSize * 0.56));
         return {
           sourceMode: ["custom", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           slides: rawSlides ? rawSlides : def.slides,
@@ -5899,36 +6002,74 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           badgeField: cleanKey(input.badgeField),
           imageField: cleanKey(input.imageField || def.imageField),
           weightField: cleanKey(input.weightField),
+          // Arrangement & layout
           layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
-          visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 4)),
+          visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 6)),
+          contentOrder: CAROUSEL_CONTENT_ORDERS.includes(input.contentOrder) ? input.contentOrder : def.contentOrder,
+          badgePosition: CAROUSEL_BADGE_POSITIONS.includes(input.badgePosition) ? input.badgePosition : def.badgePosition,
+          dotsPosition: CAROUSEL_DOTS_POSITIONS.includes(input.dotsPosition) ? input.dotsPosition : def.dotsPosition,
+          progressPosition: CAROUSEL_PROGRESS_POSITIONS.includes(input.progressPosition) ? input.progressPosition : def.progressPosition,
+          progressHeight: Math.round(bound(input.progressHeight, def.progressHeight, 2, 12)),
+          accentBar: CAROUSEL_ACCENT_BARS.includes(input.accentBar) ? input.accentBar : def.accentBar,
+          // Playback & transitions
           transition: CAROUSEL_TRANSITIONS.includes(input.transition) ? input.transition : def.transition,
           orderMode: CAROUSEL_ORDER_MODES.includes(input.orderMode) ? input.orderMode : def.orderMode,
           autoPlay: input.autoPlay !== false,
           intervalSeconds: Math.round(bound(input.intervalSeconds, def.intervalSeconds, 2, 120)),
+          // Media framing & alignment
           imageFit: CAROUSEL_IMAGE_FITS.includes(input.imageFit) ? input.imageFit : def.imageFit,
-          imageSize: Math.round(bound(input.imageSize, def.imageSize, 20, 70)),
-          imageRadius: Math.round(bound(input.imageRadius, def.imageRadius, 0, 32)),
+          imagePosition: CAROUSEL_IMAGE_POSITIONS.includes(input.imagePosition) ? input.imagePosition : def.imagePosition,
+          imageSize: Math.round(bound(input.imageSize, def.imageSize, 15, 80)),
+          imagePadding: Math.round(bound(input.imagePadding, def.imagePadding, 0, 32)),
+          imageRadius: Math.round(bound(input.imageRadius, def.imageRadius, 0, 48)),
+          imageBackground: cleanColor(input.imageBackground, def.imageBackground),
           textAlign: CAROUSEL_TEXT_ALIGNS.includes(input.textAlign) ? input.textAlign : def.textAlign,
           verticalAlign: CAROUSEL_VERTICAL_ALIGNS.includes(input.verticalAlign) ? input.verticalAlign : def.verticalAlign,
+          contentGap: Math.round(bound(input.contentGap, def.contentGap, 0, 40)),
+          textGap: Math.round(bound(input.textGap, def.textGap, 0, 24)),
+          // Visibility toggles
           showTitle: input.showTitle !== false,
           showSubtitle: input.showSubtitle !== false,
           showDots: input.showDots !== false,
           showProgress: input.showProgress !== false,
           showBadge: input.showBadge !== false,
           showImage: input.showImage !== false,
+          // Theme & colors
           theme: CAROUSEL_THEMES.includes(input.theme) ? input.theme : def.theme,
           background: cleanColor(input.background, def.background),
+          backgroundEnd: cleanOptionalColor(input.backgroundEnd),
+          gradientAngle: Math.round(bound(input.gradientAngle, def.gradientAngle, 0, 360)),
+          scrimColor: cleanColor(input.scrimColor, def.scrimColor),
+          scrimOpacity: Math.round(bound(input.scrimOpacity, def.scrimOpacity, 0, 100)),
           accentColor: cleanColor(input.accentColor, def.accentColor),
           titleColor: cleanColor(input.titleColor, def.titleColor),
           subtitleColor: cleanColor(input.subtitleColor, def.subtitleColor),
           badgeBackground: cleanColor(input.badgeBackground, def.badgeBackground),
           badgeTextColor: cleanColor(input.badgeTextColor, def.badgeTextColor),
+          dotActiveColor: cleanOptionalColor(input.dotActiveColor),
+          dotColor: cleanColor(input.dotColor, def.dotColor),
+          progressTrackColor: cleanColor(input.progressTrackColor, def.progressTrackColor),
           borderColor: cleanColor(input.borderColor, def.borderColor),
-          borderWidth: bound(input.borderWidth, def.borderWidth, 0, 6),
-          radius: Math.round(bound(input.radius, def.radius, 0, 32)),
-          padding: Math.round(bound(input.padding, def.padding, 0, 40)),
-          fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 48)),
-          fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, "") || def.fontFamily
+          borderWidth: bound(input.borderWidth, def.borderWidth, 0, 8),
+          radius: Math.round(bound(input.radius, def.radius, 0, 48)),
+          padding: Math.round(bound(input.padding, def.padding, 0, 48)),
+          backdropBlur: Math.round(bound(input.backdropBlur, def.backdropBlur, 0, 24)),
+          cardShadow: CAROUSEL_SHADOWS.includes(input.cardShadow) ? input.cardShadow : def.cardShadow,
+          // Typography
+          fontFamily: cleanFont(input.fontFamily, def.fontFamily),
+          subtitleFontFamily: cleanFont(input.subtitleFontFamily, ""),
+          autoScale: input.autoScale !== false,
+          fontSize,
+          subtitleSize: Math.round(bound(input.subtitleSize, defaultSubSize, 9, 48)),
+          badgeSize: Math.round(bound(input.badgeSize, defaultBadgeSize, 8, 28)),
+          badgeRadius: Math.round(bound(input.badgeRadius, def.badgeRadius, 0, 999)),
+          titleWeight: Math.round(bound(input.titleWeight, def.titleWeight, 300, 900)),
+          subtitleWeight: Math.round(bound(input.subtitleWeight, def.subtitleWeight, 300, 900)),
+          titleTransform: CAROUSEL_TEXT_TRANSFORMS.includes(input.titleTransform) ? input.titleTransform : def.titleTransform,
+          titleLetterSpacing: bound(input.titleLetterSpacing, def.titleLetterSpacing, -2, 10),
+          titleLines: Math.round(bound(input.titleLines, def.titleLines, 0, 6)),
+          subtitleLines: Math.round(bound(input.subtitleLines, def.subtitleLines, 0, 8)),
+          textShadow: CAROUSEL_TEXT_SHADOWS.includes(input.textShadow) ? input.textShadow : def.textShadow
         };
       }
       function fieldValue(entry, fieldKey) {
@@ -5971,7 +6112,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
               const image = cleanUrl(fieldValue(entry, cfg.imageField));
               const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField)) : 1;
               const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
-              slides.push({ index, title, subtitle, badge, image, weight, entry });
+              slides.push({ index, title, subtitle, badge, image, weight, accentColor: "", background: "", entry });
             });
           }
         } else {
@@ -5983,6 +6124,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
               badge: slide.badge,
               image: slide.image,
               weight: slide.weight || 1,
+              accentColor: slide.accentColor || "",
+              background: slide.background || "",
               entry: null
             });
           });
@@ -6021,8 +6164,17 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         CAROUSEL_TRANSITIONS,
         CAROUSEL_ORDER_MODES,
         CAROUSEL_IMAGE_FITS,
+        CAROUSEL_IMAGE_POSITIONS,
         CAROUSEL_TEXT_ALIGNS,
         CAROUSEL_VERTICAL_ALIGNS,
+        CAROUSEL_CONTENT_ORDERS,
+        CAROUSEL_BADGE_POSITIONS,
+        CAROUSEL_DOTS_POSITIONS,
+        CAROUSEL_PROGRESS_POSITIONS,
+        CAROUSEL_ACCENT_BARS,
+        CAROUSEL_SHADOWS,
+        CAROUSEL_TEXT_SHADOWS,
+        CAROUSEL_TEXT_TRANSFORMS,
         CAROUSEL_THEME_PRESETS: CAROUSEL_THEME_PRESETS2,
         DEFAULT_CAROUSEL_SLIDES,
         defaultDisplayCarousel,
@@ -8401,7 +8553,17 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     flex-direction: column;
     overflow: hidden;
     box-sizing: border-box;
+    transition: background 260ms ease, box-shadow 260ms ease;
 }
+.sp-carousel-accent-bar {
+    position: absolute;
+    z-index: 5;
+    pointer-events: none;
+}
+.sp-carousel-accent-bar.pos-left { left: 0; top: 0; bottom: 0; width: 4px; }
+.sp-carousel-accent-bar.pos-right { right: 0; top: 0; bottom: 0; width: 4px; }
+.sp-carousel-accent-bar.pos-top { left: 0; right: 0; top: 0; height: 4px; }
+.sp-carousel-accent-bar.pos-bottom { left: 0; right: 0; bottom: 0; height: 4px; }
 .sp-carousel-stage {
     position: relative;
     flex: 1 1 auto;
@@ -8411,6 +8573,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     overflow: hidden;
 }
 .sp-carousel-slide {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;
@@ -8447,17 +8610,17 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     animation: sp-carousel-blur-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Layouts \u2014 responsive to any container size via container units */
+/* Layouts \u2014 responsive to any container size */
 .sp-carousel-slide.layout-horizontal,
 .sp-carousel-slide.layout-auto {
     flex-direction: row;
     align-items: center;
-    gap: clamp(8px, 3cqi, 22px);
+    gap: var(--sp-car-gap, 14px);
 }
 .sp-carousel-slide.layout-horizontal-reverse {
     flex-direction: row-reverse;
     align-items: center;
-    gap: clamp(8px, 3cqi, 22px);
+    gap: var(--sp-car-gap, 14px);
 }
 .sp-carousel-slide.layout-horizontal .sp-carousel-media,
 .sp-carousel-slide.layout-horizontal-reverse .sp-carousel-media,
@@ -8471,20 +8634,20 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: clamp(6px, 2.5cqh, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-vertical-reverse {
     flex-direction: column-reverse;
     align-items: stretch;
     justify-content: center;
-    gap: clamp(6px, 2.5cqh, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-vertical .sp-carousel-media,
 .sp-carousel-slide.layout-vertical-reverse .sp-carousel-media {
     width: 100%;
     height: var(--sp-car-media-size, 52%);
     flex: 0 1 var(--sp-car-media-size, 52%);
-    min-height: 24%;
+    min-height: 22%;
     overflow: hidden;
 }
 .sp-carousel-slide.layout-overlay {
@@ -8504,7 +8667,6 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     position: absolute;
     inset: 0;
     z-index: 1;
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.45) 48%, rgba(0, 0, 0, 0.86) 100%);
     pointer-events: none;
 }
 .sp-carousel-slide.layout-overlay .sp-carousel-body {
@@ -8516,10 +8678,10 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 .sp-carousel-slide.layout-compact {
     flex-direction: row;
     align-items: center;
-    gap: clamp(8px, 2cqi, 16px);
+    gap: var(--sp-car-gap, 12px);
 }
 .sp-carousel-slide.layout-compact .sp-carousel-media {
-    height: clamp(28px, 72cqh, 96px);
+    height: clamp(28px, 74cqh, 96px);
     aspect-ratio: 1 / 1;
     flex: none;
     overflow: hidden;
@@ -8528,7 +8690,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: 4px var(--sp-car-text-gap, 10px);
 }
 .sp-carousel-slide.layout-image-only {
     position: relative;
@@ -8540,18 +8702,14 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     height: 100%;
     overflow: hidden;
 }
-.sp-carousel-slide.layout-image-only .sp-carousel-floating-badge {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    z-index: 3;
-}
-.sp-carousel-slide.layout-multi {
+.sp-carousel-slide.layout-multi,
+.sp-carousel-slide.layout-grid {
     display: grid;
-    gap: clamp(6px, 2cqi, 14px);
+    gap: var(--sp-car-gap, 12px);
     align-items: stretch;
 }
 .sp-carousel-mini-card {
+    position: relative;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -8567,12 +8725,15 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     transform: translateY(-2px);
 }
 .sp-carousel-mini-card.is-dim {
-    opacity: 0.68;
+    opacity: 0.7;
 }
 .sp-carousel-mini-media {
     flex: 1 1 55%;
     min-height: 0;
     overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .sp-carousel-mini-media img {
     width: 100%;
@@ -8583,7 +8744,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     padding: clamp(6px, 2cqmin, 12px);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--sp-car-text-gap, 4px);
     min-width: 0;
 }
 
@@ -8622,6 +8783,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
 }
 .sp-carousel-media img {
     width: 100%;
@@ -8634,53 +8796,59 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: clamp(3px, 1.5cqh, 8px);
+    gap: var(--sp-car-text-gap, 6px);
+    box-sizing: border-box;
 }
 .sp-carousel-badge {
     display: inline-flex;
     align-items: center;
     padding: 3px 9px;
-    border-radius: 999px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     line-height: 1.25;
     white-space: nowrap;
 }
+.sp-carousel-floating-badge {
+    position: absolute;
+    z-index: 4;
+}
+.sp-carousel-floating-badge.pos-top-left { top: 10px; left: 10px; }
+.sp-carousel-floating-badge.pos-top-right { top: 10px; right: 10px; }
+.sp-carousel-floating-badge.pos-bottom-left { bottom: 10px; left: 10px; }
+.sp-carousel-floating-badge.pos-bottom-right { bottom: 10px; right: 10px; }
 .sp-carousel-title {
     margin: 0;
-    font-weight: 750;
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
 }
 .sp-carousel-subtitle {
     margin: 0;
-    font-weight: 500;
     line-height: 1.35;
-    opacity: 0.88;
+    opacity: 0.9;
     overflow: hidden;
     text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
 }
-.sp-carousel-slide.layout-compact .sp-carousel-title,
-.sp-carousel-slide.layout-compact .sp-carousel-subtitle {
-    -webkit-line-clamp: 1;
+.sp-carousel-clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
 }
 .sp-carousel-dots {
     position: relative;
-    z-index: 3;
+    z-index: 4;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     padding: 0 12px 9px;
     flex: none;
+}
+.sp-carousel-dots.align-left { justify-content: flex-start; }
+.sp-carousel-dots.align-right { justify-content: flex-end; }
+.sp-carousel-dots.is-top {
+    order: -1;
+    padding: 9px 12px 0;
 }
 .sp-carousel-dots.is-floating {
     position: absolute;
@@ -8689,6 +8857,10 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     bottom: 6px;
     padding: 4px 10px;
 }
+.sp-carousel-dots.is-floating.is-top {
+    top: 6px;
+    bottom: auto;
+}
 .sp-carousel-dot {
     width: 7px;
     height: 7px;
@@ -8696,22 +8868,22 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     border: none;
     border-radius: 999px;
     cursor: pointer;
-    opacity: 0.35;
     transition: width 200ms ease, opacity 200ms ease;
 }
 .sp-carousel-dot.is-active {
     width: 20px;
-    opacity: 1;
 }
 .sp-carousel-progress-track {
     position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
-    height: 3px;
-    background: rgba(255, 255, 255, 0.12);
     overflow: hidden;
-    z-index: 4;
+    z-index: 5;
+}
+.sp-carousel-progress-track.is-top {
+    top: 0;
+    bottom: auto;
 }
 .sp-carousel-progress-bar {
     width: 100%;
@@ -8758,9 +8930,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(resolved)) return resolved;
     return fallback;
   }
-  function resolveFont(raw, status, entry) {
+  function resolveFont(raw, status, entry, fallback = "sans-serif") {
     const resolved = resolveVarToken(raw, status, entry).replace(/[;<>]/g, "");
-    return resolved || "sans-serif";
+    return resolved || fallback;
+  }
+  function hexToRgba(hex, alpha01) {
+    const clean = String(hex || "#000000").replace("#", "");
+    if (clean.length < 6) return `rgba(0, 0, 0, ${alpha01})`;
+    const r = parseInt(clean.slice(0, 2), 16) || 0;
+    const g = parseInt(clean.slice(2, 4), 16) || 0;
+    const b = parseInt(clean.slice(4, 6), 16) || 0;
+    return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha01)).toFixed(3)})`;
   }
   function alignItemsFor(textAlign) {
     if (textAlign === "center") return "center";
@@ -8771,6 +8951,23 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (verticalAlign === "top") return "flex-start";
     if (verticalAlign === "bottom") return "flex-end";
     return "center";
+  }
+  function cardShadowCss(mode, accentColor) {
+    if (mode === "soft") return "0 8px 24px rgba(0, 0, 0, 0.28)";
+    if (mode === "elevated") return "0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.24)";
+    if (mode === "glow") return `0 0 24px ${hexToRgba(accentColor, 0.42)}, 0 8px 24px rgba(0, 0, 0, 0.36)`;
+    return "none";
+  }
+  function textShadowCss(mode, accentColor) {
+    if (mode === "soft") return "0 2px 8px rgba(0, 0, 0, 0.55)";
+    if (mode === "crisp") return "0 2px 0 rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.65)";
+    if (mode === "glow") return `0 0 12px ${hexToRgba(accentColor, 0.72)}, 0 2px 6px rgba(0, 0, 0, 0.65)`;
+    return "none";
+  }
+  function applyLineClamp(el, lines) {
+    if (!lines || lines <= 0) return;
+    el.classList.add("sp-carousel-clamp");
+    el.style.webkitLineClamp = String(lines);
   }
   function renderDisplayCarousel(host, element, status = {}, definition = {}) {
     ensureCarouselStyles();
@@ -8783,15 +8980,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const total = slides.length;
     let activeIndex = total > 0 ? (Math.floor(Number(control.index) || 0) % total + total) % total : 0;
     const firstEntry = slides[activeIndex]?.entry || null;
-    const fontFamily = resolveFont(cfg.fontFamily, status, firstEntry);
+    const fontFamily = resolveFont(cfg.fontFamily, status, firstEntry, "sans-serif");
+    const subFontFamily = cfg.subtitleFontFamily ? resolveFont(cfg.subtitleFontFamily, status, firstEntry, fontFamily) : fontFamily;
     loadGoogleFont(fontFamily);
+    if (subFontFamily && subFontFamily !== fontFamily) loadGoogleFont(subFontFamily);
     const bgColor = resolveColor4(cfg.background, preset.background, status, firstEntry);
+    const bgEndColor = cfg.backgroundEnd ? resolveColor4(cfg.backgroundEnd, "", status, firstEntry) : "";
     const accentColor = resolveColor4(cfg.accentColor, preset.accentColor, status, firstEntry);
     const titleColor = resolveColor4(cfg.titleColor, preset.titleColor, status, firstEntry);
     const subtitleColor = resolveColor4(cfg.subtitleColor, preset.subtitleColor, status, firstEntry);
     const badgeBg = resolveColor4(cfg.badgeBackground, preset.badgeBackground, status, firstEntry);
     const badgeText = resolveColor4(cfg.badgeTextColor, preset.badgeTextColor, status, firstEntry);
     const borderColor = resolveColor4(cfg.borderColor, preset.borderColor, status, firstEntry);
+    const imageBg = resolveColor4(cfg.imageBackground, "#00000000", status, firstEntry);
+    const scrimBase = resolveColor4(cfg.scrimColor, "#000000", status, firstEntry);
+    const dotInactive = resolveColor4(cfg.dotColor, "#ffffff55", status, firstEntry);
+    const progressTrack = resolveColor4(cfg.progressTrackColor, "#ffffff1f", status, firstEntry);
     const root2 = document.createElement("div");
     root2.className = `sp-variable-display sp-display-carousel${isPaused ? " is-paused" : ""}`;
     root2.dataset.displayKind = "carousel";
@@ -8800,14 +9004,31 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.dataset.carouselTransition = cfg.transition;
     root2.style.setProperty("--sp-carousel-interval", `${cfg.intervalSeconds}s`);
     root2.style.setProperty("--sp-car-media-size", `${cfg.imageSize}%`);
+    root2.style.setProperty("--sp-car-gap", `${cfg.contentGap}px`);
+    root2.style.setProperty("--sp-car-text-gap", `${cfg.textGap}px`);
     root2.style.fontFamily = fontFamily;
     const card = document.createElement("div");
     card.className = "sp-carousel-card";
-    Object.assign(card.style, {
-      background: bgColor,
-      border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none",
-      borderRadius: `${cfg.radius}px`
-    });
+    function applyCardSurface(slide) {
+      const effBg = slide?.background ? resolveColor4(slide.background, bgColor, status, slide.entry) : bgColor;
+      const effAccent = slide?.accentColor ? resolveColor4(slide.accentColor, accentColor, status, slide.entry) : accentColor;
+      card.style.background = !slide?.background && bgEndColor ? `linear-gradient(${cfg.gradientAngle}deg, ${effBg} 0%, ${bgEndColor} 100%)` : effBg;
+      card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none";
+      card.style.borderRadius = `${cfg.radius}px`;
+      card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+      card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
+      card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
+      if (accentBarEl) accentBarEl.style.background = effAccent;
+      if (progressBar) progressBar.style.background = effAccent;
+      return effAccent;
+    }
+    let accentBarEl = null;
+    if (cfg.accentBar && cfg.accentBar !== "none") {
+      accentBarEl = document.createElement("div");
+      accentBarEl.className = `sp-carousel-accent-bar pos-${cfg.accentBar}`;
+      accentBarEl.style.background = accentColor;
+      card.appendChild(accentBarEl);
+    }
     const stage = document.createElement("div");
     stage.className = "sp-carousel-stage";
     card.appendChild(stage);
@@ -8815,80 +9036,151 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     let dotsWrap = null;
     if (cfg.showDots && total > 1) {
       dotsWrap = document.createElement("div");
-      dotsWrap.className = `sp-carousel-dots${isOverlayOrImageOnly ? " is-floating" : ""}`;
+      const pos = cfg.dotsPosition || "bottom-center";
+      const isTop = pos.startsWith("top-");
+      const alignCls = pos.endsWith("-left") ? " align-left" : pos.endsWith("-right") ? " align-right" : "";
+      dotsWrap.className = `sp-carousel-dots${isOverlayOrImageOnly ? " is-floating" : ""}${isTop ? " is-top" : ""}${alignCls}`;
       card.appendChild(dotsWrap);
     }
     let progressBar = null;
     if (cfg.showProgress && cfg.autoPlay && total > 1) {
       const track = document.createElement("div");
-      track.className = "sp-carousel-progress-track";
+      track.className = `sp-carousel-progress-track${cfg.progressPosition === "top" ? " is-top" : ""}`;
+      track.style.height = `${cfg.progressHeight}px`;
+      track.style.background = progressTrack;
       progressBar = document.createElement("div");
       progressBar.className = "sp-carousel-progress-bar";
       progressBar.style.background = accentColor;
       track.appendChild(progressBar);
       card.appendChild(track);
     }
-    const titleFluid = `clamp(${Math.max(11, Math.round(cfg.fontSize * 0.65))}px, ${+(cfg.fontSize * 0.22).toFixed(2)}cqmin, ${cfg.fontSize}px)`;
-    const subFluid = `clamp(${Math.max(10, Math.round(cfg.fontSize * 0.55))}px, ${+(cfg.fontSize * 0.16).toFixed(2)}cqmin, ${Math.max(11, Math.round(cfg.fontSize * 0.72))}px)`;
-    const badgeFluid = `clamp(9px, ${+(cfg.fontSize * 0.12).toFixed(2)}cqmin, ${Math.max(10, Math.round(cfg.fontSize * 0.58))}px)`;
-    function buildSlideEl(slide, animateIn) {
+    const titleFontSize = cfg.autoScale ? `clamp(${Math.max(10, Math.round(cfg.fontSize * 0.62))}px, ${+(cfg.fontSize * 0.22).toFixed(2)}cqmin, ${cfg.fontSize}px)` : `${cfg.fontSize}px`;
+    const subFontSize = cfg.autoScale ? `clamp(${Math.max(9, Math.round(cfg.subtitleSize * 0.72))}px, ${+(cfg.subtitleSize * 0.18).toFixed(2)}cqmin, ${cfg.subtitleSize}px)` : `${cfg.subtitleSize}px`;
+    const badgeFontSize = cfg.autoScale ? `clamp(8px, ${+(cfg.badgeSize * 0.16).toFixed(2)}cqmin, ${cfg.badgeSize}px)` : `${cfg.badgeSize}px`;
+    function makeBadgeEl(text, bg, fg, floatingPos) {
+      const badge = document.createElement("span");
+      badge.className = floatingPos ? `sp-carousel-badge sp-carousel-floating-badge pos-${floatingPos}` : "sp-carousel-badge";
+      badge.textContent = text;
+      Object.assign(badge.style, {
+        background: bg,
+        color: fg,
+        fontSize: badgeFontSize,
+        borderRadius: `${cfg.badgeRadius}px`
+      });
+      return badge;
+    }
+    function makeMediaEl(slide, extraClass = "sp-carousel-media") {
+      const media = document.createElement("div");
+      media.className = extraClass;
+      media.style.borderRadius = `${cfg.imageRadius}px`;
+      if (imageBg && imageBg !== "#00000000") media.style.background = imageBg;
+      if (cfg.imagePadding > 0 && cfg.layout !== "overlay") {
+        media.style.padding = `${cfg.imagePadding}px`;
+      }
+      const img = document.createElement("img");
+      img.src = slide.image;
+      img.alt = slide.title || "";
+      img.referrerPolicy = "no-referrer";
+      img.style.objectFit = cfg.imageFit;
+      img.style.objectPosition = cfg.imagePosition;
+      if (cfg.imagePadding > 0 && cfg.imageRadius > 0 && cfg.layout !== "overlay") {
+        img.style.borderRadius = `${Math.max(0, cfg.imageRadius - 2)}px`;
+      }
+      media.appendChild(img);
+      return media;
+    }
+    function buildTextParts(slide, colors, effAccent) {
+      const tShadow = textShadowCss(cfg.textShadow, effAccent);
+      const parts = {};
+      if (cfg.showBadge && slide.badge && cfg.badgePosition === "inline") {
+        parts.badge = makeBadgeEl(slide.badge, colors.badgeBg, colors.badgeText, "");
+      }
+      if (cfg.showTitle && slide.title) {
+        const titleEl = document.createElement("div");
+        titleEl.className = "sp-carousel-title";
+        titleEl.textContent = slide.title;
+        Object.assign(titleEl.style, {
+          color: colors.titleColor,
+          fontSize: titleFontSize,
+          fontWeight: String(cfg.titleWeight),
+          textTransform: cfg.titleTransform,
+          letterSpacing: cfg.titleLetterSpacing ? `${cfg.titleLetterSpacing}px` : "",
+          textShadow: tShadow
+        });
+        applyLineClamp(titleEl, cfg.layout === "compact" ? 1 : cfg.titleLines);
+        parts.title = titleEl;
+      }
+      if (cfg.showSubtitle && slide.subtitle) {
+        const subEl = document.createElement("div");
+        subEl.className = "sp-carousel-subtitle";
+        subEl.textContent = slide.subtitle;
+        Object.assign(subEl.style, {
+          color: colors.subtitleColor,
+          fontFamily: subFontFamily,
+          fontSize: subFontSize,
+          fontWeight: String(cfg.subtitleWeight),
+          textShadow: tShadow
+        });
+        applyLineClamp(subEl, cfg.layout === "compact" ? 1 : cfg.subtitleLines);
+        parts.sub = subEl;
+      }
+      const order = cfg.contentOrder === "title-sub-badge" ? ["title", "sub", "badge"] : cfg.contentOrder === "title-badge-sub" ? ["title", "badge", "sub"] : ["badge", "title", "sub"];
+      return order.map((k) => parts[k]).filter(Boolean);
+    }
+    function buildSlideEl(slide, animateIn, effAccent) {
       const el = document.createElement("div");
       el.className = `sp-carousel-slide layout-${cfg.layout}${animateIn ? " is-entering" : ""}`;
       el.dataset.carouselSlide = String(slide.index);
       if (cfg.layout !== "overlay") {
         el.style.padding = `${cfg.padding}px`;
       }
-      const slideBadgeBg = resolveColor4(cfg.badgeBackground, badgeBg, status, slide.entry);
-      const slideBadgeText = resolveColor4(cfg.badgeTextColor, badgeText, status, slide.entry);
-      const slideTitleColor = resolveColor4(cfg.titleColor, titleColor, status, slide.entry);
-      const slideSubColor = resolveColor4(cfg.subtitleColor, subtitleColor, status, slide.entry);
-      if (cfg.layout === "multi") {
+      const slideColors = {
+        badgeBg: slide.accentColor ? resolveColor4(slide.accentColor, badgeBg, status, slide.entry) : resolveColor4(cfg.badgeBackground, badgeBg, status, slide.entry),
+        badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, slide.entry),
+        titleColor: resolveColor4(cfg.titleColor, titleColor, status, slide.entry),
+        subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, slide.entry)
+      };
+      if (cfg.layout === "multi" || cfg.layout === "grid") {
         const visible = Math.min(cfg.visibleCards || 3, Math.max(1, total));
-        el.style.gridTemplateColumns = `repeat(${visible}, minmax(0, 1fr))`;
+        if (cfg.layout === "grid") {
+          const cols = visible <= 2 ? 2 : visible <= 4 ? 2 : 3;
+          const rows = Math.ceil(visible / cols);
+          el.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+          el.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+        } else {
+          el.style.gridTemplateColumns = `repeat(${visible}, minmax(0, 1fr))`;
+        }
         for (let offset = 0; offset < visible; offset++) {
           const sIdx = (activeIndex + offset) % total;
           const s = slides[sIdx];
+          const miniAccent = s.accentColor ? resolveColor4(s.accentColor, accentColor, status, s.entry) : accentColor;
           const mini = document.createElement("div");
           mini.className = `sp-carousel-mini-card${offset === 0 ? " is-focus" : " is-dim"}`;
-          if (offset === 0) mini.style.borderColor = accentColor;
+          if (offset === 0) mini.style.borderColor = miniAccent;
+          if (s.background) mini.style.background = resolveColor4(s.background, "", status, s.entry);
           mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
           if (cfg.showImage && s.image) {
-            const media = document.createElement("div");
-            media.className = "sp-carousel-mini-media";
-            const img = document.createElement("img");
-            img.src = s.image;
-            img.alt = s.title || "";
-            img.referrerPolicy = "no-referrer";
-            img.style.objectFit = cfg.imageFit;
-            media.appendChild(img);
+            const media = makeMediaEl(s, "sp-carousel-mini-media");
+            media.style.borderRadius = "0";
             mini.appendChild(media);
           }
-          if (cfg.showBadge || cfg.showTitle || cfg.showSubtitle) {
+          const miniColors = {
+            badgeBg: s.accentColor ? miniAccent : resolveColor4(cfg.badgeBackground, badgeBg, status, s.entry),
+            badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, s.entry),
+            titleColor: resolveColor4(cfg.titleColor, titleColor, status, s.entry),
+            subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, s.entry)
+          };
+          if (cfg.showBadge && s.badge && cfg.badgePosition !== "inline") {
+            mini.appendChild(makeBadgeEl(s.badge, miniColors.badgeBg, miniColors.badgeText, cfg.badgePosition));
+          }
+          const parts2 = buildTextParts(s, miniColors, miniAccent);
+          if (parts2.length) {
             const b = document.createElement("div");
             b.className = "sp-carousel-mini-body";
             b.style.textAlign = cfg.textAlign;
             b.style.alignItems = alignItemsFor(cfg.textAlign);
-            if (cfg.showBadge && s.badge) {
-              const badge = document.createElement("span");
-              badge.className = "sp-carousel-badge";
-              badge.textContent = s.badge;
-              Object.assign(badge.style, { background: slideBadgeBg, color: slideBadgeText, fontSize: badgeFluid });
-              b.appendChild(badge);
-            }
-            if (cfg.showTitle && s.title) {
-              const h = document.createElement("div");
-              h.className = "sp-carousel-title";
-              h.textContent = s.title;
-              Object.assign(h.style, { color: slideTitleColor, fontSize: titleFluid });
-              b.appendChild(h);
-            }
-            if (cfg.showSubtitle && s.subtitle) {
-              const p = document.createElement("div");
-              p.className = "sp-carousel-subtitle";
-              p.textContent = s.subtitle;
-              Object.assign(p.style, { color: slideSubColor, fontSize: subFluid });
-              b.appendChild(p);
-            }
+            b.style.justifyContent = justifyFor(cfg.verticalAlign);
+            parts2.forEach((node) => b.appendChild(node));
             mini.appendChild(b);
           }
           el.appendChild(mini);
@@ -8897,51 +9189,35 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       if (cfg.layout === "image-only") {
         if (slide.image) {
-          const media = document.createElement("div");
-          media.className = "sp-carousel-media";
-          media.style.borderRadius = `${cfg.imageRadius}px`;
-          const img = document.createElement("img");
-          img.src = slide.image;
-          img.alt = slide.title || "";
-          img.referrerPolicy = "no-referrer";
-          img.style.objectFit = cfg.imageFit;
-          media.appendChild(img);
-          el.appendChild(media);
+          el.appendChild(makeMediaEl(slide));
         } else {
           const ph = document.createElement("div");
           ph.textContent = slide.title || "Add slide image";
-          Object.assign(ph.style, { color: slideSubColor, fontSize: subFluid, opacity: "0.65", textAlign: "center" });
+          Object.assign(ph.style, { color: slideColors.subtitleColor, fontSize: subFontSize, opacity: "0.65", textAlign: "center" });
           el.appendChild(ph);
         }
         if (cfg.showBadge && slide.badge) {
-          const badge = document.createElement("span");
-          badge.className = "sp-carousel-badge sp-carousel-floating-badge";
-          badge.textContent = slide.badge;
-          Object.assign(badge.style, { background: slideBadgeBg, color: slideBadgeText, fontSize: badgeFluid });
-          el.appendChild(badge);
+          const floatPos = cfg.badgePosition === "inline" ? "top-left" : cfg.badgePosition;
+          el.appendChild(makeBadgeEl(slide.badge, slideColors.badgeBg, slideColors.badgeText, floatPos));
         }
         return el;
       }
       const hasImage = cfg.showImage && Boolean(slide.image);
       if (hasImage) {
-        const media = document.createElement("div");
-        media.className = "sp-carousel-media";
-        media.style.borderRadius = `${cfg.imageRadius}px`;
-        const img = document.createElement("img");
-        img.src = slide.image;
-        img.alt = slide.title || "";
-        img.referrerPolicy = "no-referrer";
-        img.style.objectFit = cfg.imageFit;
-        media.appendChild(img);
-        el.appendChild(media);
+        el.appendChild(makeMediaEl(slide));
         if (cfg.layout === "overlay") {
           const scrim = document.createElement("div");
           scrim.className = "sp-carousel-scrim";
+          const op = cfg.scrimOpacity / 100;
+          scrim.style.background = `linear-gradient(180deg, ${hexToRgba(scrimBase, op * 0.16)} 0%, ${hexToRgba(scrimBase, op * 0.56)} 50%, ${hexToRgba(scrimBase, Math.min(1, op * 1.05))} 100%)`;
           el.appendChild(scrim);
         }
       }
-      const hasText = cfg.showBadge && slide.badge || cfg.showTitle && slide.title || cfg.showSubtitle && slide.subtitle;
-      if (hasText) {
+      if (cfg.showBadge && slide.badge && cfg.badgePosition !== "inline") {
+        el.appendChild(makeBadgeEl(slide.badge, slideColors.badgeBg, slideColors.badgeText, cfg.badgePosition));
+      }
+      const parts = buildTextParts(slide, slideColors, effAccent);
+      if (parts.length) {
         const body = document.createElement("div");
         body.className = "sp-carousel-body";
         body.style.textAlign = cfg.textAlign;
@@ -8954,37 +9230,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (cfg.layout === "overlay") {
           body.style.padding = `${cfg.padding}px`;
         }
-        if (cfg.showBadge && slide.badge) {
-          const badge = document.createElement("span");
-          badge.className = "sp-carousel-badge";
-          badge.textContent = slide.badge;
-          Object.assign(badge.style, {
-            background: slideBadgeBg,
-            color: slideBadgeText,
-            fontSize: badgeFluid
-          });
-          body.appendChild(badge);
-        }
-        if (cfg.showTitle && slide.title) {
-          const titleEl = document.createElement("div");
-          titleEl.className = "sp-carousel-title";
-          titleEl.textContent = slide.title;
-          Object.assign(titleEl.style, {
-            color: slideTitleColor,
-            fontSize: titleFluid
-          });
-          body.appendChild(titleEl);
-        }
-        if (cfg.showSubtitle && slide.subtitle) {
-          const subEl = document.createElement("div");
-          subEl.className = "sp-carousel-subtitle";
-          subEl.textContent = slide.subtitle;
-          Object.assign(subEl.style, {
-            color: slideSubColor,
-            fontSize: subFluid
-          });
-          body.appendChild(subEl);
-        }
+        parts.forEach((node) => body.appendChild(node));
         el.appendChild(body);
       }
       return el;
@@ -8998,6 +9244,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     function paintSlide(animateIn) {
       stage.replaceChildren();
       if (!total) {
+        applyCardSurface(null);
         const empty = document.createElement("div");
         empty.textContent = "No carousel slides available";
         Object.assign(empty.style, {
@@ -9010,8 +9257,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         stage.appendChild(empty);
         return;
       }
-      stage.appendChild(buildSlideEl(slides[activeIndex], animateIn));
+      const currentSlide = slides[activeIndex];
+      const effAccent = applyCardSurface(currentSlide);
+      stage.appendChild(buildSlideEl(currentSlide, animateIn, effAccent));
       if (dotsWrap) {
+        const activeDotCol = cfg.dotActiveColor ? resolveColor4(cfg.dotActiveColor, effAccent, status, currentSlide.entry) : effAccent;
         dotsWrap.replaceChildren();
         for (let i = 0; i < total; i++) {
           const dot = document.createElement("button");
@@ -9019,7 +9269,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           dot.className = `sp-carousel-dot${i === activeIndex ? " is-active" : ""}`;
           dot.dataset.carouselDot = String(i);
           dot.setAttribute("aria-label", `Slide ${i + 1}`);
-          dot.style.background = i === activeIndex ? accentColor : titleColor;
+          dot.style.background = i === activeIndex ? activeDotCol : dotInactive;
           dot.addEventListener("click", (event) => {
             event.stopPropagation();
             if (i === activeIndex) return;

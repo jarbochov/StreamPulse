@@ -49,6 +49,7 @@ const state = {
     displays: [], usageCounts: {}, sets: [], variables: [], draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
+    carouselPreviewIndex: 0, carouselPreviewPaused: false,
     bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -767,7 +768,8 @@ function schedulePreview() {
             variableSets: previewSets,
             customVars: previewVars,
             bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined,
-            checklistState: state.draft.kind === 'checklist' ? { [display.id]: { checked: [...state.checklistPreviewChecked] } } : undefined
+            checklistState: state.draft.kind === 'checklist' ? { [display.id]: { checked: [...state.checklistPreviewChecked] } } : undefined,
+            carouselState: state.draft.kind === 'carousel' ? { [display.id]: { index: state.carouselPreviewIndex, paused: state.carouselPreviewPaused } } : undefined
         });
         if (!rendered) {
             stage.innerHTML = `<div class="preview-empty">${esc(displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables).message)}</div>`;
@@ -1534,6 +1536,16 @@ function installEvents() {
         const act = button.dataset.counterPreview;
         if (act === 'reset') state.counterPreviewDelta = 0;
         else state.counterPreviewDelta += Number(act) || 0;
+        schedulePreview();
+    }));
+    document.querySelectorAll('[data-carousel-preview]').forEach(button => button.addEventListener('click', () => {
+        const act = button.dataset.carouselPreview;
+        if (act === 'prev') state.carouselPreviewIndex = Math.max(0, state.carouselPreviewIndex - 1);
+        else if (act === 'next') state.carouselPreviewIndex += 1;
+        else if (act === 'pause') {
+            state.carouselPreviewPaused = !state.carouselPreviewPaused;
+            button.textContent = state.carouselPreviewPaused ? 'Resume' : 'Pause';
+        }
         schedulePreview();
     }));
     $('#display-library-search').addEventListener('input', () => {

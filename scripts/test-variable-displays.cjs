@@ -930,25 +930,69 @@ test('checklist and carousel displays persist, handle live Companion/API control
     const carPause = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/pause?paused=1`)).json();
     assert.equal(carPause.state.paused, true);
 
-    // 3. Carousel image-only, multi, transitions, and sequential/random/weighted rotation
+    // 3. Carousel arrangements, typography, surface styling, and sequential/random/weighted rotation
     const { normalizeDisplayCarousel, pickNextCarouselIndex } = require('../shared/display-carousel.cjs');
     const imgOnly = normalizeDisplayCarousel({
-        layout: 'image-only',
+        layout: 'grid',
+        visibleCards: 4,
+        contentOrder: 'title-sub-badge',
+        badgePosition: 'top-right',
+        dotsPosition: 'top-right',
+        progressPosition: 'top',
+        progressHeight: 6,
+        accentBar: 'left',
         transition: 'blur',
         orderMode: 'weighted',
-        imageFit: 'contain',
+        imageFit: 'scale-down',
+        imagePosition: 'top left',
+        imagePadding: 10,
+        imageBackground: '#00000044',
+        backgroundEnd: '#1e1b4bcc',
+        gradientAngle: 90,
+        backdropBlur: 12,
+        cardShadow: 'glow',
+        fontFamily: "'Montserrat', sans-serif",
+        subtitleFontFamily: "'Inter', sans-serif",
+        autoScale: false,
+        fontSize: 28,
+        subtitleSize: 16,
+        badgeSize: 12,
+        titleWeight: 800,
+        subtitleWeight: 400,
+        titleTransform: 'uppercase',
+        titleLetterSpacing: 1.5,
+        textShadow: 'crisp',
         showTitle: false,
         slides: [
-            { title: 'Rare', weight: 1, image: '/assets/a.png' },
-            { title: 'Heavy', weight: 99, image: '/assets/b.png' }
+            { title: 'Rare', weight: 1, image: '/assets/a.png', accentColor: '#ff0055' },
+            { title: 'Heavy', weight: 99, image: '/assets/b.png', background: '#112233ee' }
         ]
     });
-    assert.equal(imgOnly.layout, 'image-only');
+    assert.equal(imgOnly.layout, 'grid');
+    assert.equal(imgOnly.visibleCards, 4);
+    assert.equal(imgOnly.contentOrder, 'title-sub-badge');
+    assert.equal(imgOnly.badgePosition, 'top-right');
+    assert.equal(imgOnly.dotsPosition, 'top-right');
+    assert.equal(imgOnly.progressPosition, 'top');
+    assert.equal(imgOnly.progressHeight, 6);
+    assert.equal(imgOnly.accentBar, 'left');
     assert.equal(imgOnly.transition, 'blur');
     assert.equal(imgOnly.orderMode, 'weighted');
-    assert.equal(imgOnly.imageFit, 'contain');
+    assert.equal(imgOnly.imageFit, 'scale-down');
+    assert.equal(imgOnly.imagePosition, 'top left');
+    assert.equal(imgOnly.imagePadding, 10);
+    assert.equal(imgOnly.backgroundEnd, '#1e1b4bcc');
+    assert.equal(imgOnly.backdropBlur, 12);
+    assert.equal(imgOnly.cardShadow, 'glow');
+    assert.equal(imgOnly.fontFamily, "'Montserrat', sans-serif");
+    assert.equal(imgOnly.subtitleFontFamily, "'Inter', sans-serif");
+    assert.equal(imgOnly.autoScale, false);
+    assert.equal(imgOnly.titleTransform, 'uppercase');
+    assert.equal(imgOnly.textShadow, 'crisp');
     assert.equal(imgOnly.showTitle, false);
+    assert.equal(imgOnly.slides[0].accentColor, '#ff0055');
     assert.equal(imgOnly.slides[1].weight, 99);
+    assert.equal(imgOnly.slides[1].background, '#112233ee');
     // Random never repeats current index when > 1 slide
     for (let i = 0; i < 20; i++) {
         assert.notEqual(pickNextCarouselIndex(imgOnly.slides, 0, 'random', 1), 0);

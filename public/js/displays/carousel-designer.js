@@ -1,33 +1,51 @@
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+const BROADCAST_FONTS = [
+    ['sans-serif', 'System Sans-Serif'],
+    ["'Inter', sans-serif", 'Inter'],
+    ["'Montserrat', sans-serif", 'Montserrat'],
+    ["'Oswald', sans-serif", 'Oswald'],
+    ["'Roboto', sans-serif", 'Roboto'],
+    ["'Poppins', sans-serif", 'Poppins'],
+    ["'Bebas Neue', sans-serif", 'Bebas Neue'],
+    ["'Rajdhani', sans-serif", 'Rajdhani'],
+    ["'Orbitron', sans-serif", 'Orbitron'],
+    ["'JetBrains Mono', monospace", 'JetBrains Mono'],
+    ['Arial, sans-serif', 'Arial'],
+    ['Georgia, serif', 'Georgia'],
+    ['Impact, sans-serif', 'Impact'],
+    ['monospace', 'Monospace']
+];
+
 const THEME_PRESETS = {
-    modern: { background: '#0f172ad9', accentColor: '#818cf8', titleColor: '#f8fafc', subtitleColor: '#cbd5e1', badgeBackground: '#6366f1', badgeTextColor: '#ffffff', borderColor: '#ffffff24', borderWidth: 1, radius: 12 },
-    esports: { background: '#090d16eb', accentColor: '#38bdf8', titleColor: '#f8fafc', subtitleColor: '#94a3b8', badgeBackground: '#38bdf8', badgeTextColor: '#090d16', borderColor: '#38bdf844', borderWidth: 1, radius: 6 },
-    sports: { background: '#0d1a33f2', accentColor: '#f59e0b', titleColor: '#ffffff', subtitleColor: '#dbeafe', badgeBackground: '#f59e0b', badgeTextColor: '#091122', borderColor: '#f59e0b55', borderWidth: 1, radius: 6 },
-    arcade: { background: '#120824f2', accentColor: '#e879f9', titleColor: '#fef08a', subtitleColor: '#e9d5ff', badgeBackground: '#e879f9', badgeTextColor: '#120824', borderColor: '#22d3ee99', borderWidth: 2, radius: 4 },
-    minimal: { background: '#00000000', accentColor: '#38bdf8', titleColor: '#ffffff', subtitleColor: '#e2e8f0', badgeBackground: '#ffffff24', badgeTextColor: '#ffffff', borderColor: '#00000000', borderWidth: 0, radius: 0 },
-    cozy: { background: '#1c1124e6', accentColor: '#fb7185', titleColor: '#fff1f2', subtitleColor: '#fecdd3', badgeBackground: '#f43f5e', badgeTextColor: '#ffffff', borderColor: '#fb718555', borderWidth: 1, radius: 16 }
+    modern: { background: '#0f172ad9', backgroundEnd: '', accentColor: '#818cf8', titleColor: '#f8fafc', subtitleColor: '#cbd5e1', badgeBackground: '#6366f1', badgeTextColor: '#ffffff', borderColor: '#ffffff24', borderWidth: 1, radius: 12, backdropBlur: 8, cardShadow: 'soft', accentBar: 'none' },
+    esports: { background: '#090d16eb', backgroundEnd: '#111c33eb', accentColor: '#38bdf8', titleColor: '#f8fafc', subtitleColor: '#94a3b8', badgeBackground: '#38bdf8', badgeTextColor: '#090d16', borderColor: '#38bdf844', borderWidth: 1, radius: 6, backdropBlur: 6, cardShadow: 'elevated', accentBar: 'left' },
+    sports: { background: '#0d1a33f2', backgroundEnd: '#172554f2', accentColor: '#f59e0b', titleColor: '#ffffff', subtitleColor: '#dbeafe', badgeBackground: '#f59e0b', badgeTextColor: '#091122', borderColor: '#f59e0b55', borderWidth: 1, radius: 6, backdropBlur: 0, cardShadow: 'elevated', accentBar: 'top' },
+    arcade: { background: '#120824f2', backgroundEnd: '#240b3bf2', accentColor: '#e879f9', titleColor: '#fef08a', subtitleColor: '#e9d5ff', badgeBackground: '#e879f9', badgeTextColor: '#120824', borderColor: '#22d3ee99', borderWidth: 2, radius: 4, backdropBlur: 0, cardShadow: 'glow', accentBar: 'none' },
+    minimal: { background: '#00000000', backgroundEnd: '', accentColor: '#38bdf8', titleColor: '#ffffff', subtitleColor: '#e2e8f0', badgeBackground: '#ffffff24', badgeTextColor: '#ffffff', borderColor: '#00000000', borderWidth: 0, radius: 0, backdropBlur: 0, cardShadow: 'none', accentBar: 'none' },
+    cozy: { background: '#1c1124e6', backgroundEnd: '#2b1633e6', accentColor: '#fb7185', titleColor: '#fff1f2', subtitleColor: '#fecdd3', badgeBackground: '#f43f5e', badgeTextColor: '#ffffff', borderColor: '#fb718555', borderWidth: 1, radius: 16, backdropBlur: 10, cardShadow: 'soft', accentBar: 'none' }
 };
 
 const THEME_SWATCHES = [
-    ['modern', 'Modern', '#0f172a', '#818cf8', '#334155'],
+    ['modern', 'Modern Glass', '#0f172a', '#818cf8', '#334155'],
     ['esports', 'Esports', '#090d16', '#38bdf8', '#1e3a5f'],
     ['sports', 'Sports', '#0d1a33', '#f59e0b', '#78350f'],
-    ['arcade', 'Arcade', '#120824', '#e879f9', '#22d3ee'],
-    ['minimal', 'Minimal', 'transparent', '#38bdf8', '#ffffff44'],
-    ['cozy', 'Cozy', '#1c1124', '#fb7185', '#fb718566']
+    ['arcade', 'Retro Arcade', '#120824', '#e879f9', '#22d3ee'],
+    ['minimal', 'Minimal HUD', 'transparent', '#38bdf8', '#ffffff44'],
+    ['cozy', 'Cozy Lounge', '#1c1124', '#fb7185', '#fb718566']
 ];
 
-const LAYOUT_OPTIONS = [
-    ['auto', 'Auto-Responsive (Adapts to box size)'],
-    ['image-only', 'Image Only (Full-bleed art / logos)'],
-    ['horizontal', 'Horizontal (Image Left)'],
-    ['horizontal-reverse', 'Horizontal (Image Right)'],
-    ['vertical', 'Vertical Poster (Image Top)'],
-    ['vertical-reverse', 'Vertical Poster (Image Bottom)'],
-    ['overlay', 'Overlay (Full-bleed + Scrim)'],
-    ['compact', 'Compact Lower-Third Strip'],
-    ['multi', 'Multi-Card Strip (2–4 cards)']
+const LAYOUT_CHIPS = [
+    ['auto', 'Auto-Responsive', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="5" y="5" width="10" height="12" rx="1.5" fill="currentColor" opacity=".35"/><path d="M19 8h11M19 12h8M19 15h6" stroke-linecap="round"/></svg>'],
+    ['image-only', 'Image Only', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3" fill="currentColor" opacity=".18"/><circle cx="12" cy="8.5" r="2" fill="currentColor"/><path d="M5 17l7-6 5 4 4-3 10 5" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
+    ['horizontal', 'Media Left', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="5" y="5" width="11" height="12" rx="1.5" fill="currentColor" opacity=".45"/><path d="M20 8h10M20 13h7" stroke-linecap="round"/></svg>'],
+    ['horizontal-reverse', 'Media Right', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="20" y="5" width="11" height="12" rx="1.5" fill="currentColor" opacity=".45"/><path d="M6 8h10M6 13h7" stroke-linecap="round"/></svg>'],
+    ['vertical', 'Media Top', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="1.5" width="24" height="19" rx="3"/><rect x="9" y="4" width="18" height="8" rx="1.5" fill="currentColor" opacity=".45"/><path d="M10 15.5h16M12 18.2h12" stroke-linecap="round"/></svg>'],
+    ['vertical-reverse', 'Media Bottom', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="1.5" width="24" height="19" rx="3"/><path d="M10 5h16M12 7.8h12" stroke-linecap="round"/><rect x="9" y="10.5" width="18" height="7.5" rx="1.5" fill="currentColor" opacity=".45"/></svg>'],
+    ['overlay', 'Overlay + Scrim', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3" fill="currentColor" opacity=".2"/><path d="M6 14h16M6 17h10" stroke-linecap="round" stroke-width="2"/></svg>'],
+    ['compact', 'Lower-Third', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="32" height="10" rx="3"/><rect x="5" y="8.5" width="5" height="5" rx="1" fill="currentColor" opacity=".5"/><path d="M13 11h17" stroke-linecap="round"/></svg>'],
+    ['multi', 'Multi-Card Strip', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="9.5" height="16" rx="2" fill="currentColor" opacity=".28"/><rect x="13.2" y="3" width="9.5" height="16" rx="2" opacity=".75"/><rect x="24.5" y="3" width="9.5" height="16" rx="2" opacity=".5"/></svg>'],
+    ['grid', 'Multi-Card Grid', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="2.5" width="14" height="7.5" rx="1.8" fill="currentColor" opacity=".28"/><rect x="19" y="2.5" width="14" height="7.5" rx="1.8" opacity=".7"/><rect x="3" y="12" width="14" height="7.5" rx="1.8" opacity=".6"/><rect x="19" y="12" width="14" height="7.5" rx="1.8" opacity=".5"/></svg>']
 ];
 
 const TRANSITION_OPTIONS = [
@@ -57,39 +75,78 @@ const SCOPE_OPTIONS = [
     ['group-slots', 'In-group live slots']
 ];
 
+const COLOR_FIELDS = [
+    ['background', 'Card background', '#0f172ad9', false],
+    ['backgroundEnd', 'Gradient end (optional)', '', true],
+    ['accentColor', 'Accent / progress fill', '#818cf8', false],
+    ['titleColor', 'Title color', '#f8fafc', false],
+    ['subtitleColor', 'Subtitle color', '#cbd5e1', false],
+    ['badgeBackground', 'Badge background', '#6366f1', false],
+    ['badgeTextColor', 'Badge text', '#ffffff', false],
+    ['borderColor', 'Border color', '#ffffff24', false],
+    ['imageBackground', 'Image backdrop', '#00000000', false],
+    ['scrimColor', 'Overlay scrim color', '#000000', false],
+    ['dotActiveColor', 'Active dot (auto = accent)', '', true],
+    ['dotColor', 'Inactive dot color', '#ffffff55', false],
+    ['progressTrackColor', 'Progress track', '#ffffff1f', false]
+];
+
 const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.6"/><circle cx="15" cy="5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="19" r="1.6"/><circle cx="15" cy="19" r="1.6"/></svg>';
 const PLUS_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 const TRASH_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 const IMAGE_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
-const VAR_PICKER_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>';
+const ALIGN_LEFT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="18" y2="18"/></svg>';
+const ALIGN_CENTER_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="5" y1="18" x2="19" y2="18"/></svg>';
+const ALIGN_RIGHT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="6" y1="18" x2="20" y2="18"/></svg>';
+const VALIGN_TOP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="4" x2="20" y2="4"/><rect x="7" y="8" width="10" height="6" rx="1.5"/></svg>';
+const VALIGN_MID_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+const VALIGN_BOT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><rect x="7" y="10" width="10" height="6" rx="1.5"/></svg>';
 
 const isVarToken = value => /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i.test(String(value || '').trim());
-const colorHex = (value, fallback) => (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value.slice(0, 7) : fallback.slice(0, 7));
+const colorHex = (value, fallback = '#6366f1') => (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value.slice(0, 7) : fallback.slice(0, 7));
 
-function colorField(id, label, field, value, fallback) {
-    const raw = value || fallback;
+function fontOptionsHtml(current, allowEmpty = false) {
+    const value = String(current ?? '');
+    const seen = new Set(BROADCAST_FONTS.map(([v]) => v));
+    const google = (window.OverlayShared?.GOOGLE_FONTS || [])
+        .map(name => [`'${name}', sans-serif`, name])
+        .filter(([v]) => !seen.has(v));
+    const all = [...BROADCAST_FONTS, ...google];
+    const matched = (allowEmpty && value === '') || all.some(([v]) => v === value);
+    return [
+        allowEmpty ? `<option value=""${value === '' ? ' selected' : ''}>Same as title font</option>` : '',
+        ...all.map(([v, label]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(label)}</option>`),
+        `<option value="__custom__"${matched ? '' : ' selected'}>Custom / Variable…</option>`
+    ].join('');
+}
+
+function colorField(id, label, field, value, fallback, optional = false) {
+    const raw = value ?? (optional ? '' : fallback);
     const bound = isVarToken(raw);
+    const pickerVal = colorHex(raw, fallback || '#6366f1');
     return `
         <div class="control-field">
-            <label for="${id}">${label}</label>
-            <div class="color-var-row">
-                ${bound
-        ? `<span class="color-var-chip" title="${esc(raw)}"><code>${esc(raw)}</code><button type="button" class="color-var-clear" data-carousel-unbind="${field}" title="Switch back to fixed color">&times;</button></span>`
-        : `<div class="color-field"><input id="${id}" type="color" value="${esc(colorHex(raw, fallback))}" data-carousel-color="${field}"><input class="input" type="text" value="${esc(raw)}" data-carousel-field="${field}" aria-label="${label} hex"></div>`
-}
-                <button type="button" class="btn btn-sm color-var-btn" data-carousel-pick-color="${field}" title="Bind to a variable or player color">${VAR_PICKER_SVG}</button>
-            </div>
+            <label for="${id}">${esc(label)}</label>
+            <span class="display-color-pair">
+                <input type="color" data-carousel-color="${field}" value="${esc(pickerVal)}"${bound ? ' disabled style="opacity:.35;"' : ''} aria-label="${esc(label)} color picker">
+                <input id="${id}" class="input" type="text" maxlength="90" value="${esc(raw)}" placeholder="${optional ? 'None (solid)' : esc(fallback)}" data-carousel-field="${field}">
+                ${bound || (optional && raw) ? `<button type="button" class="btn btn-sm counter-var-btn" data-carousel-unbind="${field}" title="${bound ? 'Clear binding' : 'Clear color'}">&times;</button>` : ''}
+                <button type="button" class="btn btn-sm counter-var-btn${bound ? ' active' : ''}" data-carousel-pick-color="${field}" title="Bind to a color variable">{}</button>
+            </span>
         </div>
     `;
 }
 
 export function defaultCarousel() {
+    if (window.OverlayShared?.defaultDisplayCarousel) {
+        return window.OverlayShared.defaultDisplayCarousel();
+    }
     return {
         sourceMode: 'custom',
         slides: [
-            { title: 'Join the Community', subtitle: 'Chat, squad up, and vote on upcoming stream games', badge: 'DISCORD', image: '', weight: 1 },
-            { title: 'Weekly Stream Schedule', subtitle: 'Live Tuesdays, Thursdays & Saturdays at 7 PM EST', badge: 'SCHEDULE', image: '', weight: 1 },
-            { title: 'Support the Broadcast', subtitle: 'Use code STREAM for 15% off partner gear', badge: 'PARTNER', image: '', weight: 1 }
+            { title: 'Join the Community', subtitle: 'Chat, squad up, and vote on upcoming stream games', badge: 'DISCORD', image: '', weight: 1, accentColor: '', background: '' },
+            { title: 'Weekly Stream Schedule', subtitle: 'Live Tuesdays, Thursdays & Saturdays at 7 PM EST', badge: 'SCHEDULE', image: '', weight: 1, accentColor: '', background: '' },
+            { title: 'Support the Broadcast', subtitle: 'Use code STREAM for 15% off partner gear', badge: 'PARTNER', image: '', weight: 1, accentColor: '', background: '' }
         ],
         rowScope: 'all',
         titleField: '$label',
@@ -99,15 +156,26 @@ export function defaultCarousel() {
         weightField: '',
         layout: 'auto',
         visibleCards: 3,
+        contentOrder: 'badge-title-sub',
+        badgePosition: 'inline',
+        dotsPosition: 'bottom-center',
+        progressPosition: 'bottom',
+        progressHeight: 3,
+        accentBar: 'none',
         transition: 'fade',
         orderMode: 'sequential',
         autoPlay: true,
         intervalSeconds: 8,
         imageFit: 'cover',
+        imagePosition: 'center',
         imageSize: 38,
+        imagePadding: 0,
         imageRadius: 8,
+        imageBackground: '#00000000',
         textAlign: 'left',
         verticalAlign: 'center',
+        contentGap: 14,
+        textGap: 6,
         showTitle: true,
         showSubtitle: true,
         showDots: true,
@@ -116,9 +184,27 @@ export function defaultCarousel() {
         showImage: true,
         theme: 'modern',
         ...THEME_PRESETS.modern,
+        gradientAngle: 135,
+        scrimColor: '#000000',
+        scrimOpacity: 75,
+        dotActiveColor: '',
+        dotColor: '#ffffff55',
+        progressTrackColor: '#ffffff1f',
         padding: 16,
-        fontSize: 18,
-        fontFamily: 'sans-serif'
+        fontFamily: 'sans-serif',
+        subtitleFontFamily: '',
+        autoScale: true,
+        fontSize: 20,
+        subtitleSize: 14,
+        badgeSize: 11,
+        badgeRadius: 999,
+        titleWeight: 750,
+        subtitleWeight: 500,
+        titleTransform: 'none',
+        titleLetterSpacing: 0,
+        titleLines: 2,
+        subtitleLines: 3,
+        textShadow: 'none'
     };
 }
 
@@ -144,6 +230,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const imageFields = fields.filter(f => f.type === 'image');
         const numFields = fields.filter(f => ['number', 'counter'].includes(f.type));
         const showWeights = cfg.orderMode === 'weighted';
+        const isMulti = cfg.layout === 'multi' || cfg.layout === 'grid';
 
         const slidesHtml = cfg.slides.length
             ? cfg.slides.map((slide, idx) => `
@@ -161,6 +248,20 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             </div>
                         </div>
                         ${showWeights ? `<div class="control-field"><label>Weight (1–100)</label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
+                        <div class="control-field">
+                            <label>Slide accent override</label>
+                            <span class="display-color-pair">
+                                <input type="color" value="${esc(colorHex(slide.accentColor, cfg.accentColor || '#818cf8'))}" data-slide-color="accentColor" data-slide-idx="${idx}">
+                                <input class="input" type="text" maxlength="40" value="${esc(slide.accentColor || '')}" placeholder="Theme default" data-slide-field="accentColor" data-slide-idx="${idx}">
+                            </span>
+                        </div>
+                        <div class="control-field">
+                            <label>Slide background override</label>
+                            <span class="display-color-pair">
+                                <input type="color" value="${esc(colorHex(slide.background, cfg.background || '#0f172a'))}" data-slide-color="background" data-slide-idx="${idx}">
+                                <input class="input" type="text" maxlength="40" value="${esc(slide.background || '')}" placeholder="Theme default" data-slide-field="background" data-slide-idx="${idx}">
+                            </span>
+                        </div>
                     </div>
                     <button type="button" class="btn btn-sm" data-slide-remove="${idx}" title="Remove slide" aria-label="Remove slide" style="color:var(--danger,#f85149);">${TRASH_SVG}</button>
                 </div>
@@ -224,31 +325,72 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             : `
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
                     <span class="display-muted" style="font-size:12px;">Drag the handle to reorder slides (${cfg.slides.length}/30).</span>
-                    <button type="button" class="btn btn-sm" data-slide-add ${cfg.slides.length >= 30 ? 'disabled' : ''}>${PLUS_SVG} Add slide</button>
+                    <button type="button" class="btn btn-sm btn-primary" data-slide-add ${cfg.slides.length >= 30 ? 'disabled' : ''}>${PLUS_SVG} Add slide</button>
                 </div>
                 <div class="carousel-slides-list" data-carousel-slides>${slidesHtml}</div>
             `;
 
         designRoot.innerHTML = `
-            <div class="builder-card-heading"><div><h3>1. Carousel slides</h3><p class="display-muted">Create custom broadcast slides or auto-cycle through any Variable Set roster.</p></div></div>
-            <div class="tabs-nav" role="tablist" aria-label="Carousel source mode" style="margin-bottom:14px;">
-                <button type="button" class="tab-btn${cfg.sourceMode !== 'set' ? ' active' : ''}" data-carousel-source="custom" role="tab" aria-selected="${cfg.sourceMode !== 'set'}">Custom Slides</button>
-                <button type="button" class="tab-btn${cfg.sourceMode === 'set' ? ' active' : ''}" data-carousel-source="set" role="tab" aria-selected="${cfg.sourceMode === 'set'}">Variable Set</button>
+            <div class="builder-card-heading">
+                <div><h3>1. Carousel slides</h3><p class="display-muted">Create custom broadcast slides or auto-cycle through any Variable Set roster.</p></div>
+                <div class="tabs-nav" role="tablist" aria-label="Carousel source mode">
+                    <button type="button" class="tab-btn${cfg.sourceMode !== 'set' ? ' active' : ''}" data-carousel-source="custom" role="tab" aria-selected="${cfg.sourceMode !== 'set'}">Custom Slides</button>
+                    <button type="button" class="tab-btn${cfg.sourceMode === 'set' ? ' active' : ''}" data-carousel-source="set" role="tab" aria-selected="${cfg.sourceMode === 'set'}">Variable Set</button>
+                </div>
             </div>
             ${sourceHtml}
-            <div class="builder-card-heading" style="margin-top:20px;"><div><h3>2. Arrangement, rotation &amp; playback</h3><p class="display-muted">Choose how cards arrange inside any OBS size, transition animation, and rotation order.</p></div></div>
+            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>2. Card arrangement</h3><p class="display-muted">Choose how images, text, badges, and indicators are arranged inside any OBS size.</p></div></div>
+            <div class="counter-style-grid" role="radiogroup" aria-label="Card arrangement" style="margin-bottom:14px;">
+                ${LAYOUT_CHIPS.map(([id, label, svg]) => `<button type="button" class="counter-style-chip${cfg.layout === id ? ' active' : ''}" data-carousel-layout="${esc(id)}" aria-pressed="${cfg.layout === id}"><span class="counter-style-icon">${svg}</span><span>${esc(label)}</span></button>`).join('')}
+            </div>
             <div class="control-grid">
+                ${isMulti ? `
                 <div class="control-field">
-                    <label for="carousel-layout">Card arrangement</label>
-                    <select id="carousel-layout" class="select input" data-carousel-field="layout">
-                        ${LAYOUT_OPTIONS.map(([id, label]) => `<option value="${esc(id)}"${cfg.layout === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+                    <label for="carousel-visible-cards">Visible cards (2–6)</label>
+                    <input id="carousel-visible-cards" class="input" type="number" min="2" max="6" value="${cfg.visibleCards}">
+                </div>` : ''}
+                <div class="control-field">
+                    <label for="carousel-content-order">Element order</label>
+                    <select id="carousel-content-order" class="select input" data-carousel-field="contentOrder">
+                        <option value="badge-title-sub"${cfg.contentOrder === 'badge-title-sub' ? ' selected' : ''}>Badge → Title → Subtitle</option>
+                        <option value="title-sub-badge"${cfg.contentOrder === 'title-sub-badge' ? ' selected' : ''}>Title → Subtitle → Badge</option>
+                        <option value="title-badge-sub"${cfg.contentOrder === 'title-badge-sub' ? ' selected' : ''}>Title → Badge → Subtitle</option>
                     </select>
                 </div>
-                ${cfg.layout === 'multi' ? `
                 <div class="control-field">
-                    <label for="carousel-visible-cards">Visible cards (2–4)</label>
-                    <input id="carousel-visible-cards" class="input" type="number" min="2" max="4" value="${cfg.visibleCards}">
-                </div>` : ''}
+                    <label for="carousel-badge-pos">Badge placement</label>
+                    <select id="carousel-badge-pos" class="select input" data-carousel-field="badgePosition">
+                        <option value="inline"${cfg.badgePosition === 'inline' ? ' selected' : ''}>Inline with text</option>
+                        <option value="top-left"${cfg.badgePosition === 'top-left' ? ' selected' : ''}>Floating Top-Left</option>
+                        <option value="top-right"${cfg.badgePosition === 'top-right' ? ' selected' : ''}>Floating Top-Right</option>
+                        <option value="bottom-left"${cfg.badgePosition === 'bottom-left' ? ' selected' : ''}>Floating Bottom-Left</option>
+                        <option value="bottom-right"${cfg.badgePosition === 'bottom-right' ? ' selected' : ''}>Floating Bottom-Right</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-dots-pos">Dots position</label>
+                    <select id="carousel-dots-pos" class="select input" data-carousel-field="dotsPosition">
+                        <option value="bottom-center"${cfg.dotsPosition === 'bottom-center' ? ' selected' : ''}>Bottom Center</option>
+                        <option value="bottom-left"${cfg.dotsPosition === 'bottom-left' ? ' selected' : ''}>Bottom Left</option>
+                        <option value="bottom-right"${cfg.dotsPosition === 'bottom-right' ? ' selected' : ''}>Bottom Right</option>
+                        <option value="top-center"${cfg.dotsPosition === 'top-center' ? ' selected' : ''}>Top Center</option>
+                        <option value="top-right"${cfg.dotsPosition === 'top-right' ? ' selected' : ''}>Top Right</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-prog-pos">Progress bar position</label>
+                    <select id="carousel-prog-pos" class="select input" data-carousel-field="progressPosition">
+                        <option value="bottom"${cfg.progressPosition === 'bottom' ? ' selected' : ''}>Bottom edge</option>
+                        <option value="top"${cfg.progressPosition === 'top' ? ' selected' : ''}>Top edge</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-prog-h">Progress bar height (px)</label>
+                    <input id="carousel-prog-h" class="input" type="number" min="2" max="12" value="${cfg.progressHeight}" data-carousel-num="progressHeight">
+                </div>
+            </div>
+            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>3. Rotation, transitions &amp; visibility</h3><p class="display-muted">Control rotation order, animation style, timing, and visible elements.</p></div></div>
+            <div class="control-grid">
                 <div class="control-field">
                     <label for="carousel-transition">Transition animation</label>
                     <select id="carousel-transition" class="select input" data-carousel-field="transition">
@@ -279,53 +421,150 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
     function renderAppearance() {
         const cfg = ensureCarousel();
         if (!cfg || !appearanceRoot) return;
+        const titleFontBound = isVarToken(cfg.fontFamily);
+        const subFontBound = isVarToken(cfg.subtitleFontFamily);
         appearanceRoot.innerHTML = `
-            <div class="builder-card-heading"><div><h3>Broadcast theme</h3><p class="display-muted">Apply a cohesive broadcast palette, then fine-tune any color or variable binding.</p></div></div>
+            <div class="builder-card-heading"><div><h3>Broadcast theme</h3><p class="display-muted">Apply a cohesive broadcast palette, then fine-tune any color, gradient, or variable binding.</p></div></div>
             <div class="counter-theme-grid" role="radiogroup" aria-label="Broadcast theme" style="margin-bottom:20px;">
                 ${THEME_SWATCHES.map(([id, label, bg, accent, border]) => `<button type="button" class="counter-theme-swatch${(cfg.theme || 'modern') === id ? ' active' : ''}" data-carousel-theme="${esc(id)}" aria-pressed="${(cfg.theme || 'modern') === id}"><span class="counter-theme-bar" style="background:${esc(bg)};border-color:${esc(border)};"><i style="background:${esc(accent)};border-radius:3px;"></i><i style="background:${esc(accent)};border-radius:3px;opacity:0.45;"></i><i style="background:${esc(accent)};border-radius:3px;opacity:0.25;"></i></span><span>${esc(label)}</span></button>`).join('')}
             </div>
-            <div class="builder-card-heading"><div><h3>Image framing &amp; alignment</h3><p class="display-muted">Use Contain for transparent sponsor logos so nothing gets cropped.</p></div></div>
-            <div class="control-grid" style="margin-bottom:18px;">
+
+            <div class="builder-card-heading"><div><h3>Alignment &amp; media framing</h3><p class="display-muted">Align text horizontally and vertically, and frame images or transparent logos cleanly.</p></div></div>
+            <div class="control-grid" style="margin-bottom:20px;">
+                <div class="control-field">
+                    <span class="control-label">Text alignment</span>
+                    <div class="tabs-nav" role="group" aria-label="Text alignment">
+                        <button type="button" class="tab-btn${cfg.textAlign === 'left' ? ' active' : ''}" data-carousel-set-field="textAlign" data-val="left" title="Align left">${ALIGN_LEFT_SVG}</button>
+                        <button type="button" class="tab-btn${cfg.textAlign === 'center' ? ' active' : ''}" data-carousel-set-field="textAlign" data-val="center" title="Align center">${ALIGN_CENTER_SVG}</button>
+                        <button type="button" class="tab-btn${cfg.textAlign === 'right' ? ' active' : ''}" data-carousel-set-field="textAlign" data-val="right" title="Align right">${ALIGN_RIGHT_SVG}</button>
+                    </div>
+                </div>
+                <div class="control-field">
+                    <span class="control-label">Vertical alignment</span>
+                    <div class="tabs-nav" role="group" aria-label="Vertical alignment">
+                        <button type="button" class="tab-btn${cfg.verticalAlign === 'top' ? ' active' : ''}" data-carousel-set-field="verticalAlign" data-val="top" title="Align top">${VALIGN_TOP_SVG}</button>
+                        <button type="button" class="tab-btn${cfg.verticalAlign === 'center' ? ' active' : ''}" data-carousel-set-field="verticalAlign" data-val="center" title="Align middle">${VALIGN_MID_SVG}</button>
+                        <button type="button" class="tab-btn${cfg.verticalAlign === 'bottom' ? ' active' : ''}" data-carousel-set-field="verticalAlign" data-val="bottom" title="Align bottom">${VALIGN_BOT_SVG}</button>
+                    </div>
+                </div>
                 <div class="control-field">
                     <label for="carousel-img-fit">Image fit</label>
                     <select id="carousel-img-fit" class="select input" data-carousel-field="imageFit">
                         <option value="cover"${cfg.imageFit === 'cover' ? ' selected' : ''}>Cover (Fill frame)</option>
-                        <option value="contain"${cfg.imageFit === 'contain' ? ' selected' : ''}>Contain (Fit whole logo / art)</option>
-                    </select>
-                </div>
-                <div class="control-field"><label for="carousel-img-size">Image area % (20–70)</label><input id="carousel-img-size" class="input" type="number" min="20" max="70" value="${cfg.imageSize}" data-carousel-num="imageSize"></div>
-                <div class="control-field"><label for="carousel-img-radius">Image radius (px)</label><input id="carousel-img-radius" class="input" type="number" min="0" max="32" value="${cfg.imageRadius}" data-carousel-num="imageRadius"></div>
-                <div class="control-field">
-                    <label for="carousel-text-align">Text align</label>
-                    <select id="carousel-text-align" class="select input" data-carousel-field="textAlign">
-                        <option value="left"${cfg.textAlign === 'left' ? ' selected' : ''}>Left</option>
-                        <option value="center"${cfg.textAlign === 'center' ? ' selected' : ''}>Center</option>
-                        <option value="right"${cfg.textAlign === 'right' ? ' selected' : ''}>Right</option>
+                        <option value="contain"${cfg.imageFit === 'contain' ? ' selected' : ''}>Contain (Fit whole logo)</option>
+                        <option value="scale-down"${cfg.imageFit === 'scale-down' ? ' selected' : ''}>Scale Down (Never upscale)</option>
                     </select>
                 </div>
                 <div class="control-field">
-                    <label for="carousel-valign">Vertical align</label>
-                    <select id="carousel-valign" class="select input" data-carousel-field="verticalAlign">
-                        <option value="top"${cfg.verticalAlign === 'top' ? ' selected' : ''}>Top</option>
-                        <option value="center"${cfg.verticalAlign === 'center' ? ' selected' : ''}>Center</option>
-                        <option value="bottom"${cfg.verticalAlign === 'bottom' ? ' selected' : ''}>Bottom</option>
+                    <label for="carousel-img-pos">Image focal position</label>
+                    <select id="carousel-img-pos" class="select input" data-carousel-field="imagePosition">
+                        <option value="center"${cfg.imagePosition === 'center' ? ' selected' : ''}>Center</option>
+                        <option value="top"${cfg.imagePosition === 'top' ? ' selected' : ''}>Top</option>
+                        <option value="bottom"${cfg.imagePosition === 'bottom' ? ' selected' : ''}>Bottom</option>
+                        <option value="left"${cfg.imagePosition === 'left' ? ' selected' : ''}>Left</option>
+                        <option value="right"${cfg.imagePosition === 'right' ? ' selected' : ''}>Right</option>
+                        <option value="top left"${cfg.imagePosition === 'top left' ? ' selected' : ''}>Top Left</option>
+                        <option value="top right"${cfg.imagePosition === 'top right' ? ' selected' : ''}>Top Right</option>
+                        <option value="bottom left"${cfg.imagePosition === 'bottom left' ? ' selected' : ''}>Bottom Left</option>
+                        <option value="bottom right"${cfg.imagePosition === 'bottom right' ? ' selected' : ''}>Bottom Right</option>
                     </select>
                 </div>
+                <div class="control-field"><label for="carousel-img-size">Image area % (15–80)</label><input id="carousel-img-size" class="input" type="number" min="15" max="80" value="${cfg.imageSize}" data-carousel-num="imageSize"></div>
+                <div class="control-field"><label for="carousel-img-pad">Image padding (px)</label><input id="carousel-img-pad" class="input" type="number" min="0" max="32" value="${cfg.imagePadding}" data-carousel-num="imagePadding"></div>
+                <div class="control-field"><label for="carousel-img-radius">Image radius (px)</label><input id="carousel-img-radius" class="input" type="number" min="0" max="48" value="${cfg.imageRadius}" data-carousel-num="imageRadius"></div>
+                <div class="control-field"><label for="carousel-content-gap">Media / text gap (px)</label><input id="carousel-content-gap" class="input" type="number" min="0" max="40" value="${cfg.contentGap}" data-carousel-num="contentGap"></div>
+                <div class="control-field"><label for="carousel-text-gap">Text line gap (px)</label><input id="carousel-text-gap" class="input" type="number" min="0" max="24" value="${cfg.textGap}" data-carousel-num="textGap"></div>
             </div>
-            <div class="builder-card-heading"><div><h3>Colors, typography &amp; spacing</h3><p class="display-muted">Colors support #RRGGBBAA hex and variable bindings via <code>{}</code>.</p></div></div>
+
+            <div class="builder-card-heading"><div><h3>Typography &amp; fonts</h3><p class="display-muted">Choose Broadcast or Google Fonts independently for titles and subtitles.</p></div></div>
+            <div class="control-grid" style="margin-bottom:20px;">
+                <div class="control-field">
+                    <label for="carousel-font-select">Title font family</label>
+                    <div class="display-font-combo">
+                        <select id="carousel-font-select" class="select input" data-carousel-font-select="fontFamily">${fontOptionsHtml(cfg.fontFamily, false)}</select>
+                        <div class="display-font-custom-row">
+                            <input id="carousel-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-carousel-field="fontFamily" placeholder="sans-serif">
+                            <button type="button" class="btn btn-sm counter-var-btn${titleFontBound ? ' active' : ''}" data-carousel-pick-font="fontFamily" title="Bind font variable">{}</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-subfont-select">Subtitle font family</label>
+                    <div class="display-font-combo">
+                        <select id="carousel-subfont-select" class="select input" data-carousel-font-select="subtitleFontFamily">${fontOptionsHtml(cfg.subtitleFontFamily, true)}</select>
+                        <div class="display-font-custom-row">
+                            <input id="carousel-subfont" class="input" type="text" maxlength="120" value="${esc(cfg.subtitleFontFamily)}" data-carousel-field="subtitleFontFamily" placeholder="Same as title">
+                            <button type="button" class="btn btn-sm counter-var-btn${subFontBound ? ' active' : ''}" data-carousel-pick-font="subtitleFontFamily" title="Bind font variable">{}</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-text-shadow">Text shadow</label>
+                    <select id="carousel-text-shadow" class="select input" data-carousel-field="textShadow">
+                        <option value="none"${cfg.textShadow === 'none' ? ' selected' : ''}>None</option>
+                        <option value="soft"${cfg.textShadow === 'soft' ? ' selected' : ''}>Soft Drop</option>
+                        <option value="crisp"${cfg.textShadow === 'crisp' ? ' selected' : ''}>Crisp Broadcast</option>
+                        <option value="glow"${cfg.textShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-font-size">Title size (px)</label><input id="carousel-font-size" class="input" type="number" min="10" max="72" value="${cfg.fontSize}" data-carousel-num="fontSize"></div>
+                <div class="control-field"><label for="carousel-sub-size">Subtitle size (px)</label><input id="carousel-sub-size" class="input" type="number" min="9" max="48" value="${cfg.subtitleSize}" data-carousel-num="subtitleSize"></div>
+                <div class="control-field"><label for="carousel-badge-size">Badge size (px)</label><input id="carousel-badge-size" class="input" type="number" min="8" max="28" value="${cfg.badgeSize}" data-carousel-num="badgeSize"></div>
+                <div class="control-field">
+                    <label for="carousel-title-weight">Title weight</label>
+                    <select id="carousel-title-weight" class="select input" data-carousel-num="titleWeight">
+                        ${[400, 500, 600, 700, 750, 800, 900].map(w => `<option value="${w}"${Number(cfg.titleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-sub-weight">Subtitle weight</label>
+                    <select id="carousel-sub-weight" class="select input" data-carousel-num="subtitleWeight">
+                        ${[300, 400, 500, 600, 700, 800].map(w => `<option value="${w}"${Number(cfg.subtitleWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-title-transform">Title case</label>
+                    <select id="carousel-title-transform" class="select input" data-carousel-field="titleTransform">
+                        <option value="none"${cfg.titleTransform === 'none' ? ' selected' : ''}>Normal</option>
+                        <option value="uppercase"${cfg.titleTransform === 'uppercase' ? ' selected' : ''}>UPPERCASE</option>
+                        <option value="capitalize"${cfg.titleTransform === 'capitalize' ? ' selected' : ''}>Capitalize</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-letter-spacing">Title letter spacing (px)</label><input id="carousel-letter-spacing" class="input" type="number" min="-2" max="10" step="0.5" value="${cfg.titleLetterSpacing}" data-carousel-num="titleLetterSpacing"></div>
+                <div class="control-field"><label for="carousel-title-lines">Title max lines (0 = all)</label><input id="carousel-title-lines" class="input" type="number" min="0" max="6" value="${cfg.titleLines}" data-carousel-num="titleLines"></div>
+                <div class="control-field"><label for="carousel-sub-lines">Subtitle max lines (0 = all)</label><input id="carousel-sub-lines" class="input" type="number" min="0" max="8" value="${cfg.subtitleLines}" data-carousel-num="subtitleLines"></div>
+                <div class="control-field"><label for="carousel-badge-radius">Badge radius (px)</label><input id="carousel-badge-radius" class="input" type="number" min="0" max="999" value="${cfg.badgeRadius}" data-carousel-num="badgeRadius"></div>
+                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-autoscale" type="checkbox" data-carousel-check="autoScale"${cfg.autoScale ? ' checked' : ''}><label for="carousel-autoscale">Fluid responsive text sizing</label></div>
+            </div>
+
+            <div class="builder-card-heading"><div><h3>Colors, gradient &amp; card surface</h3><p class="display-muted">Colors support 8-digit #RRGGBBAA opacity and variable bindings via <code>{}</code>.</p></div></div>
             <div class="control-grid">
-                ${colorField('carousel-bg', 'Card background', 'background', cfg.background, '#0f172ad9')}
-                ${colorField('carousel-accent', 'Accent / progress', 'accentColor', cfg.accentColor, '#818cf8')}
-                ${colorField('carousel-title-col', 'Title color', 'titleColor', cfg.titleColor, '#f8fafc')}
-                ${colorField('carousel-sub-col', 'Subtitle color', 'subtitleColor', cfg.subtitleColor, '#cbd5e1')}
-                ${colorField('carousel-badge-bg', 'Badge background', 'badgeBackground', cfg.badgeBackground, '#6366f1')}
-                ${colorField('carousel-badge-fg', 'Badge text', 'badgeTextColor', cfg.badgeTextColor, '#ffffff')}
-                ${colorField('carousel-border', 'Border color', 'borderColor', cfg.borderColor, '#ffffff24')}
-                <div class="control-field"><label for="carousel-font">Font family</label><div class="color-var-row"><input id="carousel-font" class="input" type="text" value="${esc(cfg.fontFamily)}" data-carousel-field="fontFamily" placeholder="sans-serif"><button type="button" class="btn btn-sm color-var-btn" data-carousel-pick-font title="Pick a Google Font, uploaded font, or variable">${VAR_PICKER_SVG}</button></div></div>
-                <div class="control-field"><label for="carousel-font-size">Max title size (px)</label><input id="carousel-font-size" class="input" type="number" min="10" max="48" value="${cfg.fontSize}" data-carousel-num="fontSize"></div>
-                <div class="control-field"><label for="carousel-padding">Card padding (px)</label><input id="carousel-padding" class="input" type="number" min="0" max="40" value="${cfg.padding}" data-carousel-num="padding"></div>
-                <div class="control-field"><label for="carousel-radius">Card radius (px)</label><input id="carousel-radius" class="input" type="number" min="0" max="32" value="${cfg.radius}" data-carousel-num="radius"></div>
-                <div class="control-field"><label for="carousel-border-width">Border width (px)</label><input id="carousel-border-width" class="input" type="number" min="0" max="6" step="0.5" value="${cfg.borderWidth}" data-carousel-num="borderWidth"></div>
+                ${COLOR_FIELDS.map(([key, label, fallback, opt]) => colorField(`carousel-col-${key}`, label, key, cfg[key], fallback, opt)).join('')}
+                <div class="control-field"><label for="carousel-grad-angle">Gradient angle (°)</label><input id="carousel-grad-angle" class="input" type="number" min="0" max="360" value="${cfg.gradientAngle}" data-carousel-num="gradientAngle"></div>
+                <div class="control-field"><label for="carousel-scrim-op">Overlay scrim opacity (%)</label><input id="carousel-scrim-op" class="input" type="number" min="0" max="100" value="${cfg.scrimOpacity}" data-carousel-num="scrimOpacity"></div>
+                <div class="control-field">
+                    <label for="carousel-accent-bar">Accent stripe</label>
+                    <select id="carousel-accent-bar" class="select input" data-carousel-field="accentBar">
+                        <option value="none"${cfg.accentBar === 'none' ? ' selected' : ''}>None</option>
+                        <option value="left"${cfg.accentBar === 'left' ? ' selected' : ''}>Left edge</option>
+                        <option value="top"${cfg.accentBar === 'top' ? ' selected' : ''}>Top edge</option>
+                        <option value="bottom"${cfg.accentBar === 'bottom' ? ' selected' : ''}>Bottom edge</option>
+                        <option value="right"${cfg.accentBar === 'right' ? ' selected' : ''}>Right edge</option>
+                    </select>
+                </div>
+                <div class="control-field">
+                    <label for="carousel-shadow">Card shadow</label>
+                    <select id="carousel-shadow" class="select input" data-carousel-field="cardShadow">
+                        <option value="none"${cfg.cardShadow === 'none' ? ' selected' : ''}>None</option>
+                        <option value="soft"${cfg.cardShadow === 'soft' ? ' selected' : ''}>Soft</option>
+                        <option value="elevated"${cfg.cardShadow === 'elevated' ? ' selected' : ''}>Elevated</option>
+                        <option value="glow"${cfg.cardShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="carousel-blur">Backdrop blur (px)</label><input id="carousel-blur" class="input" type="number" min="0" max="24" value="${cfg.backdropBlur}" data-carousel-num="backdropBlur"></div>
+                <div class="control-field"><label for="carousel-padding">Card padding (px)</label><input id="carousel-padding" class="input" type="number" min="0" max="48" value="${cfg.padding}" data-carousel-num="padding"></div>
+                <div class="control-field"><label for="carousel-radius">Card radius (px)</label><input id="carousel-radius" class="input" type="number" min="0" max="48" value="${cfg.radius}" data-carousel-num="radius"></div>
+                <div class="control-field"><label for="carousel-border-width">Border width (px)</label><input id="carousel-border-width" class="input" type="number" min="0" max="8" step="0.5" value="${cfg.borderWidth}" data-carousel-num="borderWidth"></div>
             </div>
         `;
     }
@@ -347,10 +586,24 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             onChange();
             return;
         }
+        const layoutBtn = event.target.closest('[data-carousel-layout]');
+        if (layoutBtn) {
+            cfg.layout = layoutBtn.dataset.carouselLayout;
+            renderDesign();
+            onChange();
+            return;
+        }
+        const setFieldBtn = event.target.closest('[data-carousel-set-field]');
+        if (setFieldBtn) {
+            cfg[setFieldBtn.dataset.carouselSetField] = setFieldBtn.dataset.val;
+            renderAppearance();
+            onChange();
+            return;
+        }
         const addBtn = event.target.closest('[data-slide-add]');
         if (addBtn) {
             if (cfg.slides.length >= 30) return;
-            cfg.slides.push({ title: `Slide ${cfg.slides.length + 1}`, subtitle: '', badge: '', image: '', weight: 1 });
+            cfg.slides.push({ title: `Slide ${cfg.slides.length + 1}`, subtitle: '', badge: '', image: '', weight: 1, accentColor: '', background: '' });
             renderDesign();
             onChange();
             return;
@@ -391,8 +644,13 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const unbindBtn = event.target.closest('[data-carousel-unbind]');
         if (unbindBtn) {
             const field = unbindBtn.dataset.carouselUnbind;
-            const preset = THEME_PRESETS[cfg.theme] || THEME_PRESETS.modern;
-            cfg[field] = preset[field] || '#ffffff';
+            const meta = COLOR_FIELDS.find(([k]) => k === field);
+            if (meta && meta[3]) {
+                cfg[field] = '';
+            } else {
+                const preset = THEME_PRESETS[cfg.theme] || THEME_PRESETS.modern;
+                cfg[field] = preset[field] ?? meta?.[2] ?? '#ffffff';
+            }
             renderAppearance();
             onChange();
             return;
@@ -410,11 +668,16 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             });
             return;
         }
-        if (event.target.closest('[data-carousel-pick-font]') && pickFont) {
-            pickFont(font => {
-                cfg.fontFamily = font;
-                renderAppearance();
-                onChange();
+        const pickFontBtn = event.target.closest('[data-carousel-pick-font]');
+        if (pickFontBtn && pickFont) {
+            const field = pickFontBtn.dataset.carouselPickFont || 'fontFamily';
+            pickFont({
+                onSelect: token => {
+                    cfg[field] = token;
+                    window.OverlayShared?.loadGoogleFont?.(token);
+                    renderAppearance();
+                    onChange();
+                }
             });
         }
     }
@@ -426,7 +689,29 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (target.id === 'carousel-visible-cards') {
             const val = Number(target.value);
             if (Number.isFinite(val)) {
-                cfg.visibleCards = Math.min(4, Math.max(2, Math.round(val)));
+                cfg.visibleCards = Math.min(6, Math.max(2, Math.round(val)));
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.carouselFontSelect) {
+            const field = target.dataset.carouselFontSelect;
+            if (target.value !== '__custom__') {
+                cfg[field] = target.value;
+                window.OverlayShared?.loadGoogleFont?.(target.value);
+                const textInput = target.closest('.display-font-combo')?.querySelector('input[type="text"]');
+                if (textInput) textInput.value = target.value;
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.slideColor) {
+            const idx = Number(target.dataset.slideIdx);
+            const field = target.dataset.slideColor;
+            if (Number.isInteger(idx) && cfg.slides[idx]) {
+                cfg.slides[idx][field] = target.value;
+                const txt = target.closest('.display-color-pair')?.querySelector('input[type="text"]');
+                if (txt) txt.value = target.value;
                 onChange();
             }
             return;
@@ -456,12 +741,13 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             const cur = String(cfg[field] || '');
             const alpha = /^#[a-f0-9]{8}$/i.test(cur) ? cur.slice(7) : '';
             cfg[field] = `${target.value}${alpha}`;
-            const textInput = target.parentElement?.querySelector(`[data-carousel-field="${field}"]`);
+            const textInput = target.closest('.display-color-pair')?.querySelector(`[data-carousel-field="${field}"]`);
             if (textInput) textInput.value = cfg[field];
             onChange();
             return;
         }
         if (target.dataset.carouselNum) {
+            if (target.value === '') return;
             const val = Number(target.value);
             if (Number.isFinite(val)) {
                 cfg[target.dataset.carouselNum] = val;
@@ -472,7 +758,10 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         if (target.dataset.carouselField) {
             const field = target.dataset.carouselField;
             cfg[field] = target.value;
-            if (field === 'layout' || field === 'orderMode') {
+            if (field === 'fontFamily' || field === 'subtitleFontFamily') {
+                window.OverlayShared?.loadGoogleFont?.(target.value);
+            }
+            if (field === 'orderMode') {
                 renderDesign();
             }
             onChange();
