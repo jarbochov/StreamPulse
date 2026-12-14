@@ -5380,6 +5380,559 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     }
   });
 
+  // shared/display-checklist.cjs
+  var require_display_checklist = __commonJS({
+    "shared/display-checklist.cjs"(exports, module) {
+      "use strict";
+      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var CHECKLIST_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
+      var CHECKLIST_CHECK_STYLES = ["check", "box", "circle", "dot"];
+      var CHECKLIST_SOURCE_MODES = ["custom", "set", "variables"];
+      var CHECKLIST_ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
+      var CHECKLIST_THEME_PRESETS = {
+        modern: {
+          label: "Modern Glass",
+          background: "#0f172ad9",
+          itemBackground: "#1e293b99",
+          doneBackground: "#22c55e1f",
+          activeBackground: "#38bdf826",
+          accentColor: "#38bdf8",
+          doneColor: "#22c55e",
+          textColor: "#f8fafc",
+          doneTextColor: "#94a3b8",
+          borderColor: "#ffffff24",
+          borderWidth: 1,
+          radius: 12,
+          padding: 14
+        },
+        esports: {
+          label: "Esports Broadcast",
+          background: "#090d16eb",
+          itemBackground: "#111827cc",
+          doneBackground: "#22c55e1a",
+          activeBackground: "#38bdf829",
+          accentColor: "#38bdf8",
+          doneColor: "#fbbf24",
+          textColor: "#ffffff",
+          doneTextColor: "#94a3b8",
+          borderColor: "#38bdf844",
+          borderWidth: 1,
+          radius: 4,
+          padding: 14
+        },
+        sports: {
+          label: "Broadcast Sports",
+          background: "#0d1a33f0",
+          itemBackground: "#162749cc",
+          doneBackground: "#22c55e22",
+          activeBackground: "#f59e0b29",
+          accentColor: "#f59e0b",
+          doneColor: "#22c55e",
+          textColor: "#f8fafc",
+          doneTextColor: "#cbd5e1",
+          borderColor: "#f59e0b55",
+          borderWidth: 1,
+          radius: 6,
+          padding: 13
+        },
+        arcade: {
+          label: "Retro Arcade",
+          background: "#120824f2",
+          itemBackground: "#1f103bcc",
+          doneBackground: "#22d3ee1f",
+          activeBackground: "#e879f92b",
+          accentColor: "#e879f9",
+          doneColor: "#22d3ee",
+          textColor: "#fef08a",
+          doneTextColor: "#a78bfa",
+          borderColor: "#e879f9cc",
+          borderWidth: 2,
+          radius: 3,
+          padding: 14
+        },
+        minimal: {
+          label: "Minimal HUD",
+          background: "#00000000",
+          itemBackground: "#00000033",
+          doneBackground: "#0000001f",
+          activeBackground: "#ffffff1a",
+          accentColor: "#f8fafc",
+          doneColor: "#4ade80",
+          textColor: "#ffffff",
+          doneTextColor: "#cbd5e1",
+          borderColor: "#ffffff33",
+          borderWidth: 0,
+          radius: 6,
+          padding: 8
+        },
+        cozy: {
+          label: "Cozy Quest",
+          background: "#1c1124e8",
+          itemBackground: "#2a1a36bf",
+          doneBackground: "#34d39922",
+          activeBackground: "#fb718529",
+          accentColor: "#fb7185",
+          doneColor: "#34d399",
+          textColor: "#fff1f2",
+          doneTextColor: "#c4b5fd",
+          borderColor: "#fb718544",
+          borderWidth: 1,
+          radius: 16,
+          padding: 14
+        }
+      };
+      var DEFAULT_CHECKLIST_ITEMS = [
+        "Warm up match",
+        "Reach rank milestone",
+        "Community custom games",
+        "Raid a fellow streamer"
+      ];
+      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
+      var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
+      var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
+      var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
+      var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
+      var cleanColor = (value, fallback) => {
+        const str = String(value || "").trim();
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        return fallback;
+      };
+      function isTruthyValue(val) {
+        if (val === true) return true;
+        if (val === false || val == null || val === "") return false;
+        if (typeof val === "number") return Number.isFinite(val) && val > 0;
+        const str = String(val).trim().toLowerCase();
+        if (!str || str === "false" || str === "0" || str === "off" || str === "no" || str === "null" || str === "undefined") {
+          return false;
+        }
+        if (str === "true" || str === "1" || str === "on" || str === "yes") return true;
+        const num = Number(str);
+        if (Number.isFinite(num)) return num > 0;
+        return true;
+      }
+      function defaultDisplayChecklist() {
+        return {
+          sourceMode: "custom",
+          items: [...DEFAULT_CHECKLIST_ITEMS],
+          variables: [],
+          labelField: "$label",
+          doneField: "",
+          rowScope: "all",
+          title: "OBJECTIVES",
+          showHeader: true,
+          showProgressBar: true,
+          showCounter: true,
+          strikeDone: true,
+          highlightActive: true,
+          hideCompleted: false,
+          checkStyle: "check",
+          animate: true,
+          theme: "modern",
+          background: "#0f172ad9",
+          itemBackground: "#1e293b99",
+          doneBackground: "#22c55e1f",
+          activeBackground: "#38bdf826",
+          accentColor: "#38bdf8",
+          doneColor: "#22c55e",
+          textColor: "#f8fafc",
+          doneTextColor: "#94a3b8",
+          borderColor: "#ffffff24",
+          borderWidth: 1,
+          radius: 12,
+          padding: 14,
+          itemGap: 8,
+          fontSize: 14,
+          fontFamily: "sans-serif"
+        };
+      }
+      function normalizeDisplayChecklist2(input = {}) {
+        const def = defaultDisplayChecklist();
+        const rawItems = Array.isArray(input.items) ? input.items : typeof input.items === "string" ? input.items.split(/\r?\n/) : def.items;
+        const items = rawItems.map((s) => String(s ?? "").trim().slice(0, 120)).filter(Boolean).slice(0, 40);
+        const seenVars = /* @__PURE__ */ new Set();
+        const variables = (Array.isArray(input.variables) ? input.variables : []).flatMap((entry) => {
+          const raw = typeof entry === "string" ? entry : entry?.name || "";
+          const name = cleanVarName(raw);
+          if (!name || seenVars.has(name)) return [];
+          seenVars.add(name);
+          return [name];
+        }).slice(0, 40);
+        const rawLabelField = String(input.labelField || "$label").trim();
+        const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
+        return {
+          sourceMode: CHECKLIST_SOURCE_MODES.includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+          items: items.length ? items : [...DEFAULT_CHECKLIST_ITEMS],
+          variables,
+          labelField,
+          doneField: cleanKey(input.doneField),
+          rowScope: CHECKLIST_ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          title: cleanText(input.title ?? def.title, 48),
+          showHeader: input.showHeader !== false,
+          showProgressBar: input.showProgressBar !== false,
+          showCounter: input.showCounter !== false,
+          strikeDone: input.strikeDone !== false,
+          highlightActive: input.highlightActive !== false,
+          hideCompleted: input.hideCompleted === true,
+          checkStyle: CHECKLIST_CHECK_STYLES.includes(input.checkStyle) ? input.checkStyle : def.checkStyle,
+          animate: input.animate !== false,
+          theme: CHECKLIST_THEMES.includes(input.theme) ? input.theme : def.theme,
+          background: cleanColor(input.background, def.background),
+          itemBackground: cleanColor(input.itemBackground, def.itemBackground),
+          doneBackground: cleanColor(input.doneBackground, def.doneBackground),
+          activeBackground: cleanColor(input.activeBackground, def.activeBackground),
+          accentColor: cleanColor(input.accentColor, def.accentColor),
+          doneColor: cleanColor(input.doneColor, def.doneColor),
+          textColor: cleanColor(input.textColor, def.textColor),
+          doneTextColor: cleanColor(input.doneTextColor, def.doneTextColor),
+          borderColor: cleanColor(input.borderColor, def.borderColor),
+          borderWidth: bound(input.borderWidth, def.borderWidth, 0, 6),
+          radius: Math.round(bound(input.radius, def.radius, 0, 32)),
+          padding: Math.round(bound(input.padding, def.padding, 0, 40)),
+          itemGap: Math.round(bound(input.itemGap, def.itemGap, 0, 24)),
+          fontSize: Math.round(bound(input.fontSize, def.fontSize, 9, 42)),
+          fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, "") || def.fontFamily
+        };
+      }
+      function resolveChecklistItems2(definition, binding = {}, status = {}, savedState = null) {
+        const cfg = normalizeDisplayChecklist2(definition?.checklist);
+        const customVars = Array.isArray(status.customVars) ? status.customVars : Array.isArray(status.variables) ? status.variables : [];
+        const sets = Array.isArray(status.variableSets) ? status.variableSets : Array.isArray(status.sets) ? status.sets : [];
+        const state = savedState || status?.checklistState?.[definition?.id] || { checked: [] };
+        const checkedSet = new Set(
+          Array.isArray(state.checked) ? state.checked.map(Number).filter((n) => Number.isInteger(n) && n >= 0) : []
+        );
+        const rawList = [];
+        if (cfg.sourceMode === "variables") {
+          const varMap = new Map(customVars.map((v) => [v.name, v]));
+          cfg.variables.forEach((varName, index) => {
+            const found = varMap.get(varName);
+            rawList.push({
+              index,
+              label: found?.label || varName,
+              done: found ? isTruthyValue(found.value) : false,
+              variableName: varName
+            });
+          });
+        } else if (cfg.sourceMode === "set") {
+          const targetSetId = binding?.setId || definition?.catalogId || "";
+          const setObj = sets.find((s) => s.id === targetSetId);
+          if (setObj) {
+            const scope = binding?.rows || cfg.rowScope || "all";
+            let entries = [];
+            if (scope === "active") {
+              const owner = resolveDisplayOwner3(sets, { ...binding, setId: setObj.id }).entry;
+              entries = owner ? [owner] : [];
+            } else if (scope === "slots" || scope === "group-slots") {
+              const ids = setObj.slotsCount > 0 ? setObj.slots || [] : [setObj.activeEntry];
+              entries = [...new Set(ids)].map((id) => (setObj.roster || []).find((entry) => entry.id === id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
+            } else {
+              entries = (setObj.roster || []).filter((entry) => entry.enabled !== false && (scope !== "group" || entry.inGroup !== false));
+            }
+            entries.slice(0, 40).forEach((entry, index) => {
+              const label = cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id);
+              const done = cfg.doneField ? isTruthyValue(entry.values?.[cfg.doneField]) : checkedSet.has(index);
+              rawList.push({
+                index,
+                label,
+                done,
+                entry
+              });
+            });
+          }
+        } else {
+          cfg.items.forEach((label, index) => {
+            rawList.push({
+              index,
+              label,
+              done: checkedSet.has(index)
+            });
+          });
+        }
+        let firstUncheckedAssigned = false;
+        const items = rawList.map((item) => {
+          const active = !item.done && !firstUncheckedAssigned;
+          if (active) firstUncheckedAssigned = true;
+          const out = {
+            index: item.index,
+            label: item.label,
+            done: item.done,
+            active
+          };
+          if (item.entry) out.entry = item.entry;
+          if (item.variableName) out.variableName = item.variableName;
+          return out;
+        });
+        const totalCount = items.length;
+        const doneCount = items.reduce((acc, item) => acc + (item.done ? 1 : 0), 0);
+        const percent = totalCount > 0 ? Math.round(doneCount / totalCount * 100) : 0;
+        return {
+          title: cfg.title,
+          items,
+          doneCount,
+          totalCount,
+          percent
+        };
+      }
+      module.exports = {
+        CHECKLIST_THEMES,
+        CHECKLIST_CHECK_STYLES,
+        CHECKLIST_THEME_PRESETS,
+        DEFAULT_CHECKLIST_ITEMS,
+        defaultDisplayChecklist,
+        normalizeDisplayChecklist: normalizeDisplayChecklist2,
+        resolveChecklistItems: resolveChecklistItems2
+      };
+    }
+  });
+
+  // shared/display-carousel.cjs
+  var require_display_carousel = __commonJS({
+    "shared/display-carousel.cjs"(exports, module) {
+      "use strict";
+      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var CAROUSEL_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
+      var CAROUSEL_LAYOUTS = ["horizontal", "vertical", "overlay", "compact"];
+      var CAROUSEL_TRANSITIONS = ["fade", "slide", "zoom", "none"];
+      var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
+      var MAX_SLIDES = 30;
+      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
+      var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
+      var cleanText = (value, limit = 160) => String(value ?? "").trim().slice(0, limit);
+      var cleanUrl = (value) => {
+        const str = String(value ?? "").trim().slice(0, 500);
+        if (!str) return "";
+        if (/^(?:javascript|vbscript|data:text\/html)/i.test(str)) return "";
+        return str;
+      };
+      var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
+      var cleanColor = (value, fallback) => {
+        const str = String(value || "").trim();
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        return fallback;
+      };
+      var CAROUSEL_THEME_PRESETS = {
+        modern: {
+          label: "Modern Glass",
+          background: "#0f172ad9",
+          accentColor: "#818cf8",
+          titleColor: "#f8fafc",
+          subtitleColor: "#cbd5e1",
+          badgeBackground: "#6366f1",
+          badgeTextColor: "#ffffff",
+          borderColor: "#ffffff24",
+          borderWidth: 1,
+          radius: 12
+        },
+        esports: {
+          label: "Esports Broadcast",
+          background: "#090d16eb",
+          accentColor: "#38bdf8",
+          titleColor: "#f8fafc",
+          subtitleColor: "#94a3b8",
+          badgeBackground: "#38bdf8",
+          badgeTextColor: "#090d16",
+          borderColor: "#38bdf844",
+          borderWidth: 1,
+          radius: 6
+        },
+        sports: {
+          label: "Broadcast Sports",
+          background: "#0d1a33f2",
+          accentColor: "#f59e0b",
+          titleColor: "#ffffff",
+          subtitleColor: "#dbeafe",
+          badgeBackground: "#f59e0b",
+          badgeTextColor: "#091122",
+          borderColor: "#f59e0b55",
+          borderWidth: 1,
+          radius: 6
+        },
+        arcade: {
+          label: "Retro Arcade",
+          background: "#120824f2",
+          accentColor: "#e879f9",
+          titleColor: "#fef08a",
+          subtitleColor: "#e9d5ff",
+          badgeBackground: "#e879f9",
+          badgeTextColor: "#120824",
+          borderColor: "#22d3ee99",
+          borderWidth: 2,
+          radius: 4
+        },
+        minimal: {
+          label: "Minimal HUD",
+          background: "#00000000",
+          accentColor: "#38bdf8",
+          titleColor: "#ffffff",
+          subtitleColor: "#e2e8f0",
+          badgeBackground: "#ffffff24",
+          badgeTextColor: "#ffffff",
+          borderColor: "#00000000",
+          borderWidth: 0,
+          radius: 0
+        },
+        cozy: {
+          label: "Cozy Lounge",
+          background: "#1c1124e6",
+          accentColor: "#fb7185",
+          titleColor: "#fff1f2",
+          subtitleColor: "#fecdd3",
+          badgeBackground: "#f43f5e",
+          badgeTextColor: "#ffffff",
+          borderColor: "#fb718555",
+          borderWidth: 1,
+          radius: 16
+        }
+      };
+      var DEFAULT_CAROUSEL_SLIDES = [
+        {
+          title: "Join the Community",
+          subtitle: "Chat, squad up, and vote on upcoming stream games",
+          badge: "DISCORD",
+          image: ""
+        },
+        {
+          title: "Weekly Stream Schedule",
+          subtitle: "Live Tuesdays, Thursdays & Saturdays at 7 PM EST",
+          badge: "SCHEDULE",
+          image: ""
+        },
+        {
+          title: "Support the Broadcast",
+          subtitle: "Unlock custom subscriber badges and ad-free viewing",
+          badge: "PERKS",
+          image: ""
+        }
+      ];
+      function cloneDefaultSlides() {
+        return DEFAULT_CAROUSEL_SLIDES.map((slide) => ({ ...slide }));
+      }
+      function normalizeSlide(slide = {}) {
+        return {
+          title: cleanText(slide?.title, 120),
+          subtitle: cleanText(slide?.subtitle, 240),
+          badge: cleanText(slide?.badge, 40),
+          image: cleanUrl(slide?.image)
+        };
+      }
+      function defaultDisplayCarousel() {
+        return {
+          sourceMode: "custom",
+          slides: cloneDefaultSlides(),
+          rowScope: "all",
+          titleField: "$label",
+          subtitleField: "",
+          badgeField: "",
+          imageField: "image",
+          layout: "horizontal",
+          transition: "fade",
+          autoPlay: true,
+          intervalSeconds: 8,
+          showDots: true,
+          showProgress: true,
+          showBadge: true,
+          showImage: true,
+          theme: "modern",
+          background: "#0f172ad9",
+          accentColor: "#818cf8",
+          titleColor: "#f8fafc",
+          subtitleColor: "#cbd5e1",
+          badgeBackground: "#6366f1",
+          badgeTextColor: "#ffffff",
+          borderColor: "#ffffff24",
+          borderWidth: 1,
+          radius: 12,
+          padding: 16,
+          fontSize: 18,
+          fontFamily: "sans-serif"
+        };
+      }
+      function normalizeDisplayCarousel2(input = {}) {
+        const def = defaultDisplayCarousel();
+        const rawTitleField = String(input.titleField || "$label").trim();
+        const titleField = rawTitleField === "$label" ? "$label" : cleanKey(rawTitleField) || "$label";
+        const slides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide) : cloneDefaultSlides();
+        return {
+          sourceMode: input.sourceMode === "set" ? "set" : "custom",
+          slides,
+          rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          titleField,
+          subtitleField: cleanKey(input.subtitleField),
+          badgeField: cleanKey(input.badgeField),
+          imageField: input.imageField === "" ? "" : cleanKey(input.imageField) || def.imageField,
+          layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
+          transition: CAROUSEL_TRANSITIONS.includes(input.transition) ? input.transition : def.transition,
+          autoPlay: input.autoPlay !== false,
+          intervalSeconds: Math.round(bound(input.intervalSeconds, def.intervalSeconds, 2, 120)),
+          showDots: input.showDots !== false,
+          showProgress: input.showProgress !== false,
+          showBadge: input.showBadge !== false,
+          showImage: input.showImage !== false,
+          theme: CAROUSEL_THEMES.includes(input.theme) ? input.theme : def.theme,
+          background: cleanColor(input.background, def.background),
+          accentColor: cleanColor(input.accentColor, def.accentColor),
+          titleColor: cleanColor(input.titleColor, def.titleColor),
+          subtitleColor: cleanColor(input.subtitleColor, def.subtitleColor),
+          badgeBackground: cleanColor(input.badgeBackground, def.badgeBackground),
+          badgeTextColor: cleanColor(input.badgeTextColor, def.badgeTextColor),
+          borderColor: cleanColor(input.borderColor, def.borderColor),
+          borderWidth: bound(input.borderWidth, def.borderWidth, 0, 6),
+          radius: Math.round(bound(input.radius, def.radius, 0, 32)),
+          padding: Math.round(bound(input.padding, def.padding, 0, 40)),
+          fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 48)),
+          fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, "") || def.fontFamily
+        };
+      }
+      function resolveCarouselSlides2(definition, binding = {}, status = {}) {
+        const cfg = normalizeDisplayCarousel2(definition?.carousel);
+        if (cfg.sourceMode === "custom") {
+          const slides2 = cfg.slides.filter((slide) => slide.title || slide.subtitle || slide.badge || slide.image).map((slide, index) => ({
+            index,
+            title: slide.title,
+            subtitle: slide.subtitle,
+            badge: cfg.showBadge ? slide.badge : "",
+            image: cfg.showImage ? slide.image : ""
+          }));
+          return { slides: slides2 };
+        }
+        const sets = Array.isArray(status.variableSets) ? status.variableSets : Array.isArray(status.sets) ? status.sets : [];
+        const targetSetId = binding?.setId || definition?.catalogId || "";
+        const setObj = sets.find((s) => s.id === targetSetId);
+        if (!setObj) return { slides: [] };
+        const scope = binding?.rows || cfg.rowScope || "all";
+        let entries = [];
+        if (scope === "active") {
+          const owner = resolveDisplayOwner3(sets, { ...binding, setId: setObj.id }).entry;
+          entries = owner ? [owner] : [];
+        } else if (scope === "slots" || scope === "group-slots") {
+          const ids = setObj.slotsCount > 0 ? setObj.slots || [] : [setObj.activeEntry];
+          entries = [...new Set(ids)].map((id) => (setObj.roster || []).find((entry) => entry.id === id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
+        } else {
+          entries = (setObj.roster || []).filter((entry) => entry.enabled !== false && (scope !== "group" || entry.inGroup !== false));
+        }
+        const imgKey = cfg.imageField || (setObj.fields || []).find((f) => f.type === "image")?.key || "";
+        const slides = entries.slice(0, MAX_SLIDES).map((entry) => {
+          const title = cfg.titleField === "$label" ? cleanText(entry.label || entry.id, 120) : cleanText(entry.values?.[cfg.titleField] ?? entry.label ?? entry.id, 120);
+          const subtitle = cfg.subtitleField ? cleanText(entry.values?.[cfg.subtitleField] ?? "", 240) : "";
+          const badge = cfg.showBadge && cfg.badgeField ? cleanText(entry.values?.[cfg.badgeField] ?? "", 40) : "";
+          const image = cfg.showImage && imgKey ? cleanUrl(entry.values?.[imgKey] ?? "") : "";
+          return { title, subtitle, badge, image };
+        }).filter((slide) => slide.title || slide.subtitle || slide.badge || slide.image).map((slide, index) => ({ index, ...slide }));
+        return { slides };
+      }
+      module.exports = {
+        CAROUSEL_THEMES,
+        CAROUSEL_LAYOUTS,
+        CAROUSEL_TRANSITIONS,
+        CAROUSEL_THEME_PRESETS,
+        DEFAULT_CAROUSEL_SLIDES,
+        defaultDisplayCarousel,
+        normalizeDisplayCarousel: normalizeDisplayCarousel2,
+        resolveCarouselSlides: resolveCarouselSlides2
+      };
+    }
+  });
+
   // shared/variable-displays.cjs
   var require_variable_displays = __commonJS({
     "shared/variable-displays.cjs"(exports, module) {
@@ -5389,12 +5942,14 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var { normalizeDisplayMeter: normalizeDisplayMeter2 } = require_display_meter();
       var { normalizeDisplayTicker: normalizeDisplayTicker2 } = require_display_ticker();
       var { normalizeDisplayBingo: normalizeDisplayBingo2 } = require_display_bingo();
+      var { normalizeDisplayChecklist: normalizeDisplayChecklist2 } = require_display_checklist();
+      var { normalizeDisplayCarousel: normalizeDisplayCarousel2 } = require_display_carousel();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
       function normalizeDisplay(input = {}, id = input.id) {
-        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo"].includes(input.kind)) throw new Error("Unsupported display kind");
+        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel"].includes(input.kind)) throw new Error("Unsupported display kind");
         const seen = /* @__PURE__ */ new Set();
         const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
           const cells = /* @__PURE__ */ new Set();
@@ -5424,6 +5979,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           ...input.kind === "meter" ? { meter: normalizeDisplayMeter2(input.meter) } : {},
           ...input.kind === "ticker" ? { ticker: normalizeDisplayTicker2(input.ticker) } : {},
           ...input.kind === "bingo" ? { bingo: normalizeDisplayBingo2(input.bingo) } : {},
+          ...input.kind === "checklist" ? { checklist: normalizeDisplayChecklist2(input.checklist) } : {},
+          ...input.kind === "carousel" ? { carousel: normalizeDisplayCarousel2(input.carousel) } : {},
           catalogId: key(input.catalogId),
           imageField: key(input.imageField) || "image",
           labelField: key(input.labelField) || "name",
@@ -7257,10 +7814,929 @@ html.sp-fx-paused .sp-bingo-banner {
     }
   });
 
+  // public/js/overlay/display-checklist.js
+  function ensureChecklistStyles() {
+    if (typeof document === "undefined" || document.getElementById("sp-checklist-display-styles")) return;
+    const style = document.createElement("style");
+    style.id = "sp-checklist-display-styles";
+    style.textContent = `
+@keyframes sp-checklist-check-pop {
+    0% { transform: scale(0.6); opacity: 0.35; }
+    65% { transform: scale(1.18); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+.sp-display-checklist .sp-checklist-check.is-fresh {
+    animation: sp-checklist-check-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sp-display-checklist .sp-checklist-bar-fill {
+    transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease;
+}
+.sp-display-checklist .sp-checklist-item {
+    transition: background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+}
+.sp-display-checklist[data-checklist-theme="modern"] .sp-checklist-card {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 28px rgba(0, 0, 0, 0.34);
+}
+.sp-display-checklist[data-checklist-theme="esports"] .sp-checklist-card {
+    box-shadow: inset 4px 0 0 var(--chk-accent, #38bdf8), 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.sp-display-checklist[data-checklist-theme="esports"] .sp-checklist-title {
+    letter-spacing: 0.1em;
+    font-weight: 850;
+}
+.sp-display-checklist[data-checklist-theme="sports"] .sp-checklist-card {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.22) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+.sp-display-checklist[data-checklist-theme="arcade"] .sp-checklist-card {
+    box-shadow: 0 0 14px color-mix(in srgb, var(--chk-accent, #e879f9) 34%, transparent), inset 0 0 12px color-mix(in srgb, var(--chk-accent, #e879f9) 14%, transparent);
+}
+.sp-display-checklist[data-checklist-theme="arcade"] .sp-checklist-title {
+    text-shadow: 0 0 8px color-mix(in srgb, var(--chk-accent, #e879f9) 55%, transparent);
+}
+.sp-display-checklist[data-checklist-theme="minimal"] .sp-checklist-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.sp-display-checklist[data-checklist-theme="minimal"] .sp-checklist-title,
+.sp-display-checklist[data-checklist-theme="minimal"] .sp-checklist-label {
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+}
+.sp-display-checklist[data-checklist-theme="cozy"] .sp-checklist-card {
+    box-shadow: inset 0 1px 0 rgba(255, 228, 230, 0.14), 0 10px 24px rgba(15, 5, 22, 0.42);
+}
+.sp-display-checklist .sp-checklist-item.is-active {
+    box-shadow: inset 3px 0 0 var(--chk-accent, #38bdf8);
+}
+.sp-display-checklist[data-checklist-animate="false"] .sp-checklist-bar-fill,
+.sp-display-checklist[data-checklist-animate="false"] .sp-checklist-item,
+.sp-display-checklist[data-checklist-animate="false"] .sp-checklist-check.is-fresh,
+html.sp-fx-paused .sp-display-checklist .sp-checklist-check.is-fresh,
+html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
+    animation: none !important;
+    transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .sp-display-checklist .sp-checklist-check.is-fresh,
+    .sp-display-checklist .sp-checklist-bar-fill,
+    .sp-display-checklist .sp-checklist-item {
+        animation: none !important;
+        transition: none !important;
+    }
+}`;
+    document.head.appendChild(style);
+  }
+  function resolveColor3(raw, fallback, status, member = null) {
+    if (!raw) return fallback;
+    const str = String(raw).trim();
+    if (member) {
+      const m = /^\{\{member\.([a-z0-9_-]+)\}\}$/i.exec(str);
+      if (m) return String(member.values?.[m[1]] ?? member[m[1]] ?? "").trim() || fallback;
+    }
+    if (!str.includes("{{") && !str.startsWith("@")) return str;
+    return resolveColorToken(str, status, {}, member) || fallback;
+  }
+  function svgEl2(tag, attrs = {}) {
+    const node = document.createElementNS(SVG_NS5, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== void 0 && v !== null) node.setAttribute(k, String(v));
+    }
+    return node;
+  }
+  function createCheckIcon(style, done, active, colors, size, fresh) {
+    const svg = svgEl2("svg", {
+      viewBox: "0 0 24 24",
+      width: size,
+      height: size,
+      fill: "none",
+      "aria-hidden": "true",
+      class: `sp-checklist-check${fresh ? " is-fresh" : ""}`
+    });
+    svg.style.display = "block";
+    svg.style.flex = "none";
+    const strokeColor = done ? colors.doneColor : active ? colors.accentColor : colors.mutedStroke;
+    if (style === "box") {
+      svg.appendChild(svgEl2("rect", {
+        x: 3,
+        y: 3,
+        width: 18,
+        height: 18,
+        rx: 4,
+        fill: done ? colors.doneColor : "none",
+        stroke: strokeColor,
+        "stroke-width": 2
+      }));
+      if (done) {
+        svg.appendChild(svgEl2("path", {
+          d: "M7.5 12.2l3 3 6-6.4",
+          stroke: "#090d16",
+          "stroke-width": 2.5,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round"
+        }));
+      }
+      return svg;
+    }
+    if (style === "circle") {
+      svg.appendChild(svgEl2("circle", {
+        cx: 12,
+        cy: 12,
+        r: 9,
+        fill: done ? colors.doneColor : "none",
+        stroke: strokeColor,
+        "stroke-width": 2
+      }));
+      if (done) {
+        svg.appendChild(svgEl2("path", {
+          d: "M7.8 12.2l2.8 2.8 5.6-6",
+          stroke: "#090d16",
+          "stroke-width": 2.4,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round"
+        }));
+      }
+      return svg;
+    }
+    if (style === "dot") {
+      svg.appendChild(svgEl2("circle", {
+        cx: 12,
+        cy: 12,
+        r: 8.5,
+        fill: "none",
+        stroke: strokeColor,
+        "stroke-width": 2,
+        opacity: done || active ? 0.95 : 0.65
+      }));
+      if (done || active) {
+        svg.appendChild(svgEl2("circle", {
+          cx: 12,
+          cy: 12,
+          r: done ? 4.8 : 3.4,
+          fill: done ? colors.doneColor : colors.accentColor
+        }));
+      }
+      return svg;
+    }
+    if (done) {
+      svg.appendChild(svgEl2("path", {
+        d: "M4.5 12.5l5 5 10-11",
+        stroke: colors.doneColor,
+        "stroke-width": 2.8,
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round"
+      }));
+    } else {
+      svg.appendChild(svgEl2("circle", {
+        cx: 12,
+        cy: 12,
+        r: 7.5,
+        fill: "none",
+        stroke: strokeColor,
+        "stroke-width": 1.8,
+        "stroke-dasharray": active ? "" : "3 3",
+        opacity: active ? 0.9 : 0.55
+      }));
+    }
+    return svg;
+  }
+  function renderDisplayChecklist(host, element, status = {}, definition) {
+    ensureChecklistStyles();
+    const cfg = (0, import_display_checklist.normalizeDisplayChecklist)(definition?.checklist);
+    const binding = element?.display || {};
+    const resolved = (0, import_display_checklist.resolveChecklistItems)(definition, binding, status);
+    const prevDone = host._checklistPrevDone instanceof Set ? host._checklistPrevDone : /* @__PURE__ */ new Set();
+    const nextDone = new Set(resolved.items.filter((item) => item.done).map((item) => item.index));
+    const bg = resolveColor3(cfg.background, "#0f172ad9", status);
+    const itemBg = resolveColor3(cfg.itemBackground, "#1e293b99", status);
+    const doneBg = resolveColor3(cfg.doneBackground, "#22c55e1f", status);
+    const activeBg = resolveColor3(cfg.activeBackground, "#38bdf826", status);
+    const accentColor = resolveColor3(cfg.accentColor, "#38bdf8", status);
+    const doneColor = resolveColor3(cfg.doneColor, "#22c55e", status);
+    const textColor = resolveColor3(cfg.textColor, "#f8fafc", status);
+    const doneTextColor = resolveColor3(cfg.doneTextColor, "#94a3b8", status);
+    const borderColor = resolveColor3(cfg.borderColor, "#ffffff24", status);
+    const fontRaw = String(cfg.fontFamily || "sans-serif").trim();
+    const fontFamily = fontRaw.includes("{{") || fontRaw.startsWith("@") ? resolveColorToken(fontRaw, status, {}) || "sans-serif" : fontRaw;
+    if (typeof loadGoogleFont === "function" && fontFamily && !/^(sans-serif|serif|monospace|system-ui|inherit)$/i.test(fontFamily)) {
+      loadGoogleFont(fontFamily);
+    }
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-display-checklist";
+    root2.dataset.checklistTheme = cfg.theme;
+    root2.dataset.checklistAnimate = String(cfg.animate !== false);
+    root2.dataset.doneCount = String(resolved.doneCount);
+    root2.dataset.totalCount = String(resolved.totalCount);
+    root2.style.setProperty("--chk-accent", accentColor);
+    root2.style.setProperty("--chk-done", doneColor);
+    Object.assign(root2.style, {
+      width: "100%",
+      height: "100%",
+      padding: "4px",
+      boxSizing: "border-box",
+      display: "flex",
+      flexDirection: "column",
+      fontFamily
+    });
+    const card = document.createElement("div");
+    card.className = "sp-checklist-card";
+    Object.assign(card.style, {
+      width: "100%",
+      height: "100%",
+      display: "flex",
+      flexDirection: "column",
+      gap: `${Math.max(6, Math.round(cfg.itemGap * 1.1))}px`,
+      padding: `${cfg.padding}px`,
+      background: bg,
+      border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none",
+      borderRadius: `${cfg.radius}px`,
+      boxSizing: "border-box",
+      overflow: "hidden"
+    });
+    const showTitle = cfg.showHeader && Boolean(resolved.title);
+    const showTopRow = showTitle || cfg.showCounter;
+    if (showTopRow) {
+      const header = document.createElement("div");
+      header.className = "sp-checklist-header";
+      Object.assign(header.style, {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: showTitle ? "space-between" : "flex-end",
+        gap: "10px",
+        flex: "none"
+      });
+      if (showTitle) {
+        const titleEl = document.createElement("div");
+        titleEl.className = "sp-checklist-title";
+        titleEl.textContent = resolved.title;
+        Object.assign(titleEl.style, {
+          color: textColor,
+          fontWeight: "800",
+          fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
+          letterSpacing: "0.07em",
+          textTransform: "uppercase",
+          lineHeight: "1.2",
+          minWidth: "0",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap"
+        });
+        header.appendChild(titleEl);
+      }
+      if (cfg.showCounter) {
+        const counter = document.createElement("span");
+        counter.className = "sp-checklist-counter";
+        counter.textContent = `${resolved.doneCount} / ${resolved.totalCount}`;
+        const allDone = resolved.totalCount > 0 && resolved.doneCount === resolved.totalCount;
+        const pillAccent = allDone ? doneColor : accentColor;
+        Object.assign(counter.style, {
+          flex: "none",
+          padding: "2px 9px",
+          borderRadius: "999px",
+          fontSize: `${Math.max(10, Math.round(cfg.fontSize * 0.82))}px`,
+          fontWeight: "750",
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: "1.35",
+          color: pillAccent,
+          background: `color-mix(in srgb, ${pillAccent} 16%, transparent)`,
+          border: `1px solid color-mix(in srgb, ${pillAccent} 42%, transparent)`
+        });
+        header.appendChild(counter);
+      }
+      card.appendChild(header);
+    }
+    if (cfg.showProgressBar) {
+      const track = document.createElement("div");
+      track.className = "sp-checklist-bar-track";
+      Object.assign(track.style, {
+        width: "100%",
+        height: `${Math.max(4, Math.round(cfg.fontSize * 0.42))}px`,
+        borderRadius: "999px",
+        background: "rgba(255, 255, 255, 0.12)",
+        overflow: "hidden",
+        flex: "none"
+      });
+      const fill = document.createElement("div");
+      fill.className = "sp-checklist-bar-fill";
+      const isComplete = resolved.totalCount > 0 && resolved.doneCount === resolved.totalCount;
+      Object.assign(fill.style, {
+        width: `${resolved.percent}%`,
+        height: "100%",
+        borderRadius: "999px",
+        background: isComplete ? doneColor : accentColor
+      });
+      track.appendChild(fill);
+      card.appendChild(track);
+    }
+    const list = document.createElement("div");
+    list.className = "sp-checklist-list";
+    Object.assign(list.style, {
+      flex: "1",
+      minHeight: "0",
+      display: "flex",
+      flexDirection: "column",
+      gap: `${cfg.itemGap}px`,
+      overflow: "hidden"
+    });
+    const visibleItems = cfg.hideCompleted ? resolved.items.filter((item) => !item.done) : resolved.items;
+    const iconSize = Math.max(14, Math.min(28, Math.round(cfg.fontSize * 1.25)));
+    const itemRadius = Math.max(3, Math.round(cfg.radius * 0.65));
+    if (!visibleItems.length) {
+      const empty = document.createElement("div");
+      empty.className = "sp-checklist-empty";
+      Object.assign(empty.style, {
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        padding: `${Math.max(6, Math.round(cfg.padding * 0.6))}px ${Math.max(8, Math.round(cfg.padding * 0.75))}px`,
+        borderRadius: `${itemRadius}px`,
+        background: resolved.totalCount > 0 ? doneBg : itemBg,
+        color: resolved.totalCount > 0 ? doneColor : doneTextColor,
+        fontSize: `${cfg.fontSize}px`,
+        fontWeight: "650"
+      });
+      if (resolved.totalCount > 0) {
+        empty.appendChild(createCheckIcon("circle", true, false, { accentColor, doneColor, mutedStroke: doneTextColor }, iconSize, false));
+        const msg = document.createElement("span");
+        msg.textContent = "All objectives complete";
+        empty.appendChild(msg);
+      } else {
+        empty.textContent = "No objectives configured";
+      }
+      list.appendChild(empty);
+    } else {
+      for (const item of visibleItems) {
+        const isActive = item.active && cfg.highlightActive;
+        const itemAccent = resolveColor3(cfg.accentColor, accentColor, status, item.entry || null);
+        const itemDoneColor = resolveColor3(cfg.doneColor, doneColor, status, item.entry || null);
+        const row = document.createElement("div");
+        row.className = `sp-checklist-item${item.done ? " is-done" : ""}${isActive ? " is-active" : ""}`;
+        row.dataset.checklistItem = String(item.index);
+        row.dataset.done = String(item.done);
+        if (itemAccent !== accentColor) row.style.setProperty("--chk-accent", itemAccent);
+        const rowBg = item.done ? doneBg : isActive ? activeBg : itemBg;
+        const rowBorder = isActive ? `color-mix(in srgb, ${itemAccent} 55%, transparent)` : item.done ? `color-mix(in srgb, ${itemDoneColor} 35%, transparent)` : borderColor;
+        Object.assign(row.style, {
+          display: "flex",
+          alignItems: "center",
+          gap: `${Math.max(8, Math.round(cfg.fontSize * 0.65))}px`,
+          padding: `${Math.max(5, Math.round(cfg.fontSize * 0.48))}px ${Math.max(8, Math.round(cfg.fontSize * 0.72))}px`,
+          borderRadius: `${itemRadius}px`,
+          background: rowBg,
+          border: cfg.borderWidth > 0 ? `${Math.min(2, cfg.borderWidth)}px solid ${rowBorder}` : "none",
+          boxSizing: "border-box",
+          minWidth: "0",
+          flex: "none"
+        });
+        const fresh = cfg.animate !== false && item.done && !prevDone.has(item.index);
+        const icon = createCheckIcon(
+          cfg.checkStyle,
+          item.done,
+          isActive,
+          { accentColor: itemAccent, doneColor: itemDoneColor, mutedStroke: doneTextColor },
+          iconSize,
+          fresh
+        );
+        row.appendChild(icon);
+        const label = document.createElement("span");
+        label.className = "sp-checklist-label";
+        label.textContent = item.label;
+        Object.assign(label.style, {
+          flex: "1",
+          minWidth: "0",
+          color: item.done ? doneTextColor : textColor,
+          fontSize: `${cfg.fontSize}px`,
+          fontWeight: isActive ? "700" : "550",
+          lineHeight: "1.25",
+          textDecoration: item.done && cfg.strikeDone ? "line-through" : "none",
+          opacity: item.done ? "0.82" : "1",
+          overflowWrap: "break-word",
+          wordBreak: "break-word"
+        });
+        row.appendChild(label);
+        list.appendChild(row);
+      }
+    }
+    host._checklistPrevDone = nextDone;
+    card.appendChild(list);
+    root2.appendChild(card);
+    host.appendChild(root2);
+    return true;
+  }
+  var import_display_checklist, SVG_NS5;
+  var init_display_checklist = __esm({
+    "public/js/overlay/display-checklist.js"() {
+      import_display_checklist = __toESM(require_display_checklist());
+      init_variables();
+      init_fonts();
+      SVG_NS5 = "http://www.w3.org/2000/svg";
+    }
+  });
+
+  // public/js/overlay/display-carousel.js
+  function ensureCarouselStyles() {
+    if (typeof document === "undefined" || document.getElementById("sp-carousel-display-styles")) return;
+    const style = document.createElement("style");
+    style.id = "sp-carousel-display-styles";
+    style.textContent = `
+@keyframes sp-carousel-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes sp-carousel-slide-in {
+    from { opacity: 0; transform: translate3d(24px, 0, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes sp-carousel-zoom-in {
+    from { opacity: 0; transform: scale(0.94); }
+    to { opacity: 1; transform: scale(1); }
+}
+@keyframes sp-carousel-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+.sp-display-carousel {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    overflow: hidden;
+}
+.sp-carousel-shell {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+.sp-display-carousel[data-carousel-theme="modern"] .sp-carousel-shell {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+.sp-display-carousel[data-carousel-theme="esports"] .sp-carousel-shell {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.sp-display-carousel[data-carousel-theme="sports"] .sp-carousel-shell {
+    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.22) 100%);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+.sp-display-carousel[data-carousel-theme="arcade"] .sp-carousel-shell {
+    box-shadow: 0 0 16px color-mix(in srgb, var(--sp-cr-accent, #e879f9) 35%, transparent);
+}
+.sp-display-carousel[data-carousel-theme="minimal"] .sp-carousel-shell {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+.sp-display-carousel[data-carousel-theme="minimal"] .sp-carousel-title,
+.sp-display-carousel[data-carousel-theme="minimal"] .sp-carousel-subtitle {
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.88);
+}
+.sp-display-carousel[data-carousel-theme="cozy"] .sp-carousel-shell {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(15, 6, 24, 0.42);
+}
+.sp-carousel-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    overflow: hidden;
+}
+.sp-carousel-slide {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    box-sizing: border-box;
+    will-change: opacity, transform;
+}
+.sp-display-carousel[data-carousel-transition="fade"] .sp-carousel-slide.is-entering {
+    animation: sp-carousel-fade-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sp-display-carousel[data-carousel-transition="slide"] .sp-carousel-slide.is-entering {
+    animation: sp-carousel-slide-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sp-display-carousel[data-carousel-transition="zoom"] .sp-carousel-slide.is-entering {
+    animation: sp-carousel-zoom-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sp-carousel-slide.layout-horizontal {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+}
+.sp-carousel-slide.layout-horizontal .sp-carousel-media {
+    width: 34%;
+    max-width: 220px;
+    height: 100%;
+    max-height: 180px;
+    flex: none;
+    border-radius: 8px;
+    overflow: hidden;
+}
+.sp-carousel-slide.layout-vertical {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 12px;
+}
+.sp-carousel-slide.layout-vertical .sp-carousel-media {
+    width: 100%;
+    flex: 1 1 52%;
+    min-height: 72px;
+    border-radius: 8px;
+    overflow: hidden;
+}
+.sp-carousel-slide.layout-overlay {
+    position: relative;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0 !important;
+}
+.sp-carousel-slide.layout-overlay .sp-carousel-media {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+}
+.sp-carousel-slide.layout-overlay .sp-carousel-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.48) 52%, rgba(0, 0, 0, 0.86) 100%);
+    pointer-events: none;
+}
+.sp-carousel-slide.layout-overlay .sp-carousel-body {
+    position: relative;
+    z-index: 2;
+}
+.sp-carousel-slide.layout-compact {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+}
+.sp-carousel-slide.layout-compact .sp-carousel-media {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: 6px;
+    overflow: hidden;
+}
+.sp-carousel-slide.layout-compact .sp-carousel-body {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+.sp-carousel-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.sp-carousel-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+}
+.sp-carousel-badge {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+.sp-carousel-title {
+    margin: 0;
+    font-weight: 750;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.sp-carousel-subtitle {
+    margin: 0;
+    font-weight: 500;
+    line-height: 1.38;
+    opacity: 0.88;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+}
+.sp-carousel-slide.layout-compact .sp-carousel-title,
+.sp-carousel-slide.layout-compact .sp-carousel-subtitle {
+    -webkit-line-clamp: 1;
+}
+.sp-carousel-dots {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 12px 10px;
+    flex: none;
+}
+.sp-carousel-dot {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.3);
+    cursor: pointer;
+    transition: width 220ms ease, background-color 220ms ease, opacity 220ms ease;
+}
+.sp-carousel-dot.is-active {
+    width: 20px;
+    background: var(--sp-cr-accent, #818cf8);
+}
+.sp-carousel-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    z-index: 4;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    pointer-events: none;
+}
+.sp-carousel-progress-fill {
+    width: 100%;
+    height: 100%;
+    background: var(--sp-cr-accent, #818cf8);
+    transform-origin: left center;
+    will-change: transform;
+    animation: sp-carousel-progress var(--sp-cr-dur, 8s) linear forwards;
+}
+.sp-display-carousel.is-paused .sp-carousel-progress-fill,
+.sp-display-carousel.is-hidden .sp-carousel-progress-fill,
+html.sp-fx-paused .sp-carousel-progress-fill {
+    animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .sp-carousel-slide.is-entering,
+    .sp-carousel-progress-fill {
+        animation: none !important;
+    }
+}`;
+    document.head.appendChild(style);
+  }
+  function resolveColor4(raw, fallback, status) {
+    if (!raw) return fallback;
+    const str = String(raw).trim();
+    if (!str.includes("{{") && !str.startsWith("@")) return str;
+    return resolveColorToken(str, status, {}) || fallback;
+  }
+  function renderDisplayCarousel(host, element, status = {}, definition) {
+    ensureCarouselStyles();
+    const cfg = (0, import_display_carousel.normalizeDisplayCarousel)(definition?.carousel);
+    const binding = element?.display || {};
+    const { slides } = (0, import_display_carousel.resolveCarouselSlides)(definition, binding, status);
+    if (!slides.length) return false;
+    const controlState = definition?.id && status.carouselState && typeof status.carouselState === "object" ? status.carouselState[definition.id] : null;
+    const isPaused = Boolean(controlState?.paused);
+    const initialRawIndex = Number.isInteger(Number(controlState?.index)) ? Number(controlState.index) : 0;
+    let currentIndex = (initialRawIndex % slides.length + slides.length) % slides.length;
+    const bg = resolveColor4(cfg.background, "#0f172ad9", status);
+    const accentColor = resolveColor4(cfg.accentColor, "#818cf8", status);
+    const titleColor = resolveColor4(cfg.titleColor, "#f8fafc", status);
+    const subtitleColor = resolveColor4(cfg.subtitleColor, "#cbd5e1", status);
+    const badgeBg = resolveColor4(cfg.badgeBackground, "#6366f1", status);
+    const badgeText = resolveColor4(cfg.badgeTextColor, "#ffffff", status);
+    const borderColor = resolveColor4(cfg.borderColor, "#ffffff24", status);
+    const fontRaw = String(cfg.fontFamily || "sans-serif").trim();
+    const fontFamily = fontRaw.includes("{{") || fontRaw.startsWith("@") ? resolveColorToken(fontRaw, status, {}) || "sans-serif" : fontRaw;
+    if (typeof loadGoogleFont === "function" && fontFamily && !/^(sans-serif|serif|monospace|system-ui|inherit)$/i.test(fontFamily)) {
+      loadGoogleFont(fontFamily);
+    }
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-display-carousel";
+    if (isPaused) root2.classList.add("is-paused");
+    if (typeof document !== "undefined" && document.hidden) root2.classList.add("is-hidden");
+    root2.dataset.carouselTheme = cfg.theme;
+    root2.dataset.carouselLayout = cfg.layout;
+    root2.dataset.carouselTransition = cfg.transition;
+    root2.style.setProperty("--sp-cr-accent", accentColor);
+    root2.style.setProperty("--sp-cr-dur", `${cfg.intervalSeconds}s`);
+    root2.style.fontFamily = fontFamily;
+    const shell = document.createElement("div");
+    shell.className = "sp-carousel-shell";
+    Object.assign(shell.style, {
+      background: bg,
+      border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none",
+      borderRadius: `${cfg.radius}px`
+    });
+    const stage = document.createElement("div");
+    stage.className = "sp-carousel-stage";
+    const buildSlideNode = (slide, animate) => {
+      const node = document.createElement("div");
+      node.className = `sp-carousel-slide layout-${cfg.layout}`;
+      if (animate && cfg.transition !== "none") node.classList.add("is-entering");
+      node.dataset.slideIndex = String(slide.index);
+      if (cfg.layout !== "overlay") {
+        node.style.padding = `${cfg.padding}px`;
+      }
+      if (cfg.showImage && slide.image) {
+        const media = document.createElement("div");
+        media.className = "sp-carousel-media";
+        const img = document.createElement("img");
+        img.src = slide.image;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        media.appendChild(img);
+        node.appendChild(media);
+      }
+      if (cfg.layout === "overlay") {
+        const scrim = document.createElement("div");
+        scrim.className = "sp-carousel-scrim";
+        if (!cfg.showImage || !slide.image) {
+          scrim.style.background = `linear-gradient(135deg, color-mix(in srgb, ${accentColor} 22%, transparent), rgba(0, 0, 0, 0.38))`;
+        }
+        node.appendChild(scrim);
+      }
+      const body = document.createElement("div");
+      body.className = "sp-carousel-body";
+      if (cfg.layout === "overlay") {
+        body.style.padding = `${cfg.padding}px`;
+      }
+      if (cfg.showBadge && slide.badge) {
+        const badge = document.createElement("span");
+        badge.className = "sp-carousel-badge";
+        badge.textContent = slide.badge;
+        Object.assign(badge.style, {
+          background: badgeBg,
+          color: badgeText,
+          fontSize: `${Math.max(10, Math.round(cfg.fontSize * 0.62))}px`
+        });
+        body.appendChild(badge);
+      }
+      if (slide.title) {
+        const title = document.createElement("div");
+        title.className = "sp-carousel-title";
+        title.textContent = slide.title;
+        Object.assign(title.style, {
+          color: titleColor,
+          fontSize: `${cfg.fontSize}px`
+        });
+        body.appendChild(title);
+      }
+      if (slide.subtitle) {
+        const subtitle = document.createElement("div");
+        subtitle.className = "sp-carousel-subtitle";
+        subtitle.textContent = slide.subtitle;
+        Object.assign(subtitle.style, {
+          color: subtitleColor,
+          fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.78))}px`
+        });
+        body.appendChild(subtitle);
+      }
+      node.appendChild(body);
+      return node;
+    };
+    stage.appendChild(buildSlideNode(slides[currentIndex], false));
+    shell.appendChild(stage);
+    const dotButtons = [];
+    if (cfg.showDots && slides.length > 1) {
+      const dotsWrap = document.createElement("div");
+      dotsWrap.className = "sp-carousel-dots";
+      dotsWrap.setAttribute("role", "tablist");
+      dotsWrap.setAttribute("aria-label", "Carousel slides");
+      if (cfg.layout === "overlay") {
+        Object.assign(dotsWrap.style, {
+          position: "absolute",
+          left: "0",
+          right: "0",
+          bottom: cfg.showProgress ? "6px" : "4px",
+          padding: "0 12px 4px"
+        });
+      }
+      slides.forEach((slide, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `sp-carousel-dot${idx === currentIndex ? " is-active" : ""}`;
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", idx === currentIndex ? "true" : "false");
+        btn.setAttribute("aria-label", `Slide ${idx + 1}`);
+        btn.dataset.carouselDot = String(idx);
+        dotsWrap.appendChild(btn);
+        dotButtons.push(btn);
+      });
+      shell.appendChild(dotsWrap);
+    }
+    let progressFill = null;
+    const shouldAutoPlay = cfg.autoPlay && !isPaused && slides.length > 1;
+    if (cfg.showProgress && shouldAutoPlay) {
+      const track = document.createElement("div");
+      track.className = "sp-carousel-progress-track";
+      progressFill = document.createElement("div");
+      progressFill.className = "sp-carousel-progress-fill";
+      track.appendChild(progressFill);
+      shell.appendChild(track);
+    }
+    const restartProgressBar = () => {
+      if (!progressFill || !progressFill.parentNode) return;
+      const fresh = document.createElement("div");
+      fresh.className = "sp-carousel-progress-fill";
+      progressFill.parentNode.replaceChild(fresh, progressFill);
+      progressFill = fresh;
+    };
+    let timerId = null;
+    const goToSlide = (nextIdx, animate = true) => {
+      const normalized = (nextIdx % slides.length + slides.length) % slides.length;
+      if (normalized === currentIndex) return;
+      currentIndex = normalized;
+      stage.replaceChildren(buildSlideNode(slides[currentIndex], animate));
+      for (let i = 0; i < dotButtons.length; i++) {
+        const active = i === currentIndex;
+        dotButtons[i].classList.toggle("is-active", active);
+        dotButtons[i].setAttribute("aria-selected", active ? "true" : "false");
+      }
+      restartProgressBar();
+    };
+    const startTimer = () => {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      if (!shouldAutoPlay) return;
+      timerId = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        if (document.documentElement?.classList?.contains("sp-fx-paused")) return;
+        goToSlide(currentIndex + 1, true);
+      }, cfg.intervalSeconds * 1e3);
+    };
+    if (dotButtons.length) {
+      shell.addEventListener("click", (event) => {
+        const dot = event.target.closest("[data-carousel-dot]");
+        if (!dot) return;
+        const targetIdx = Number(dot.dataset.carouselDot);
+        if (!Number.isInteger(targetIdx)) return;
+        goToSlide(targetIdx, true);
+        startTimer();
+      });
+    }
+    const onVisibilityChange = () => {
+      if (typeof document === "undefined") return;
+      root2.classList.toggle("is-hidden", Boolean(document.hidden));
+    };
+    if (shouldAutoPlay) {
+      startTimer();
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", onVisibilityChange);
+      }
+    }
+    const cleanup = () => {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    };
+    root2._cycleHandle = { stop: cleanup };
+    root2.appendChild(shell);
+    host.appendChild(root2);
+    return true;
+  }
+  var import_display_carousel;
+  var init_display_carousel = __esm({
+    "public/js/overlay/display-carousel.js"() {
+      import_display_carousel = __toESM(require_display_carousel());
+      init_variables();
+      init_fonts();
+    }
+  });
+
   // public/js/overlay/displays.js
   function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
     if (data.bingoState && typeof data.bingoState === "object") bingoStateCache = data.bingoState;
+    if (data.checklistState && typeof data.checklistState === "object") checklistStateCache = data.checklistState;
+    if (data.carouselState && typeof data.carouselState === "object") carouselStateCache = data.carouselState;
     revision = data.revision;
   }
   async function loadDisplayLibrary(status, elements) {
@@ -7280,6 +8756,8 @@ html.sp-fx-paused .sp-bingo-banner {
     }
     status.variableDisplays = library || [];
     if (!status.bingoState) status.bingoState = bingoStateCache;
+    if (!status.checklistState) status.checklistState = checklistStateCache;
+    if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!Array.isArray(status.variableSets)) {
       try {
         const response = await fetch("/api/variables", { cache: "no-store" });
@@ -7374,7 +8852,8 @@ html.sp-fx-paused .sp-bingo-banner {
     const tracks = Boolean(binding.setId);
     const relevantSets = definition?.kind === "inventory" ? catalog?.roster : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
-    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : null]);
+    const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : null;
+    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
@@ -7400,6 +8879,18 @@ html.sp-fx-paused .sp-bingo-banner {
       if (needsSets && status.modules?.variableSets === false) return false;
       const mergedStatus = status.bingoState ? status : { ...status, bingoState: bingoStateCache };
       return renderDisplayBingo(host, element, mergedStatus, definition);
+    }
+    if (definition.kind === "checklist") {
+      const needsSets = definition.checklist?.sourceMode === "set" && !binding.variableName;
+      if (needsSets && status.modules?.variableSets === false) return false;
+      const mergedStatus = status.checklistState ? status : { ...status, checklistState: checklistStateCache };
+      return renderDisplayChecklist(host, element, mergedStatus, definition);
+    }
+    if (definition.kind === "carousel") {
+      const needsSets = definition.carousel?.sourceMode === "set" && !binding.variableName;
+      if (needsSets && status.modules?.variableSets === false) return false;
+      const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
+      return renderDisplayCarousel(host, element, mergedStatus, definition);
     }
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
@@ -7483,7 +8974,7 @@ html.sp-fx-paused .sp-bingo-banner {
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_variable_links, library, bingoStateCache, revision, pending;
+  var import_variable_displays, import_variable_links, library, bingoStateCache, checklistStateCache, carouselStateCache, revision, pending;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
@@ -7494,9 +8985,13 @@ html.sp-fx-paused .sp-bingo-banner {
       init_display_meter();
       init_display_ticker();
       init_display_bingo();
+      init_display_checklist();
+      init_display_carousel();
       init_lifecycle();
       library = null;
       bingoStateCache = {};
+      checklistStateCache = {};
+      carouselStateCache = {};
       revision = null;
       pending = null;
     }
@@ -8962,11 +10457,11 @@ html.sp-fx-paused .sp-bingo-banner {
     const pts = GROUP_POLY_POINTS[shape];
     if (!pts || width <= 0 || typeof document === "undefined") return;
     const ns = "http://www.w3.org/2000/svg";
-    const svgEl2 = document.createElementNS(ns, "svg");
-    svgEl2.setAttribute("viewBox", "0 0 100 100");
-    svgEl2.setAttribute("preserveAspectRatio", "none");
-    svgEl2.setAttribute("aria-hidden", "true");
-    svgEl2.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible;";
+    const svgEl3 = document.createElementNS(ns, "svg");
+    svgEl3.setAttribute("viewBox", "0 0 100 100");
+    svgEl3.setAttribute("preserveAspectRatio", "none");
+    svgEl3.setAttribute("aria-hidden", "true");
+    svgEl3.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible;";
     const poly = document.createElementNS(ns, "polygon");
     poly.setAttribute("points", pts);
     poly.setAttribute("fill", "none");
@@ -8975,8 +10470,8 @@ html.sp-fx-paused .sp-bingo-banner {
     poly.setAttribute("vector-effect", "non-scaling-stroke");
     if (borderStyle === "dashed") poly.setAttribute("stroke-dasharray", `${width * 3} ${width * 2}`);
     else if (borderStyle === "dotted") poly.setAttribute("stroke-dasharray", `${width} ${width * 1.6}`);
-    svgEl2.appendChild(poly);
-    avBox.appendChild(svgEl2);
+    svgEl3.appendChild(poly);
+    avBox.appendChild(svgEl3);
   }
   function looksLikeImageSource(val) {
     const s = String(val || "").trim();

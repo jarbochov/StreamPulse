@@ -135,6 +135,207 @@ registerCardType({
 });
 
 // ============================================================
+// 1b. Checklist / Objectives Control Card
+// ============================================================
+async function renderChecklistCard(el, card) {
+    const displayId = card.config?.displayId || '';
+    const [dispRes, varRes] = await Promise.all([fetchDisplays(), fetchVars()]);
+    const display = (dispRes.displays || []).find(d => d.id === displayId && d.kind === 'checklist');
+    if (!display) {
+        el.innerHTML = '<div style="color:var(--text-muted);font-size:.8rem;">Saved Checklist display not found.</div>';
+        return;
+    }
+    const cfg = display.checklist || {};
+    const checked = new Set(dispRes.checklistState?.[displayId]?.checked || []);
+    let items = [];
+    if (cfg.sourceMode === 'set') {
+        const set = (varRes.sets || []).find(s => s.id === display.catalogId);
+        items = (set?.roster || []).map((r, i) => ({
+            index: i,
+            label: cfg.labelField && cfg.labelField !== '$label' ? (r.values?.[cfg.labelField] || r.label || r.id) : (r.label || r.id),
+            done: cfg.doneField ? Boolean(r.values?.[cfg.doneField] && !['false', '0', 'off', 'no'].includes(String(r.values[cfg.doneField]).toLowerCase())) : checked.has(i)
+        }));
+    } else if (cfg.sourceMode === 'variables') {
+        const varsByName = new Map((varRes.variables || []).map(v => [String(v.name || v.key).toLowerCase(), v]));
+        items = (cfg.variables || []).map((name, i) => {
+            const v = varsByName.get(String(name).toLowerCase());
+            const val = v?.value;
+            const done = val === true || val === 1 || ['true', '1', 'on', 'yes'].includes(String(val || '').toLowerCase());
+            return { index: i, label: v?.label || name, done, readOnly: true };
+        });
+    } else {
+        items = (cfg.items || []).map((label, i) => ({ index: i, label, done: checked.has(i) }));
+    }
+    const doneCount = items.filter(i => i.done).length;
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span class="op-pill">${doneCount} / ${items.length} Done</span>
+            ${cfg.sourceMode !== 'variables' ? `<div style="display:flex;gap:6px;">
+                <button type="button" class="op-btn sm primary" data-cl-act="next" data-count="${items.length}">Check Next</button>
+                <button type="button" class="op-btn sm" data-cl-act="reset">Reset</button>
+            </div>` : ''}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto;">
+            ${items.map(item => `
+                <button type="button" class="op-btn sm" data-cl-item="${item.index}" ${item.readOnly ? 'disabled' : ''} style="justify-content:flex-start;text-align:left;${item.done ? 'opacity:.65;text-decoration:line-through;border-color:var(--success,#22c55e);' : ''}">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="${item.done ? '#22c55e' : 'currentColor'}" stroke-width="2.4" style="flex:none;"><rect x="3" y="3" width="18" height="18" rx="4"/>${item.done ? '<polyline points="7 12.5 10.5 16 17 9"/>' : ''}</svg>
+                    <span style="overflow:hidden;text-overflow:ellipsis;">${esc(item.label)}</span>
+                </button>
+            `).join('') || '<div style="font-size:.8rem;color:var(--text-muted);">No checklist items configured.</div>'}
+        </div>`;
+}
+
+registerCardType({
+    type: 'checklist-display',
+    moduleId: 'displays',
+    label: 'Checklist Objectives',
+    description: 'Check off stream objectives live with Check Next and Reset controls.',
+    iconSvg: OP_ICONS.board,
+    isEnabled: () => true,
+    async getPickerItems() {
+        const res = await fetchDisplays(true);
+        return (res.displays || [])
+            .filter(d => d.kind === 'checklist')
+            .map(d => ({
+                title: d.name,
+                subtitle: `${d.checklist?.title || 'Checklist'} · ${(d.checklist?.items || []).length} items`,
+                defaultTitle: d.name,
+                config: { displayId: d.id }
+            }));
+    },
+    mount(el, card) {
+        const displayId = card.config?.displayId || '';
+        const refresh = () => renderChecklistCard(el, card).catch(err => { el.textContent = err.message; });
+        const onClick = async e => {
+            if (isEditLocked() || !displayId) return;
+            const itemBtn = e.target.closest('[data-cl-item]');
+            if (itemBtn && !itemBtn.disabled) {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/toggle`, 'POST', { index: Number(itemBtn.dataset.clItem) });
+                await fetchDisplays(true);
+                refresh();
+                return;
+            }
+            const actBtn = e.target.closest('[data-cl-act]');
+            if (!actBtn) return;
+            if (actBtn.dataset.clAct === 'next') {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/next`, 'POST', { count: Number(actBtn.dataset.count) || 40 });
+                await fetchDisplays(true);
+                refresh();
+            } else if (actBtn.dataset.clAct === 'reset') {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/reset`, 'POST', {});
+                await fetchDisplays(true);
+                refresh();
+                toast('Reset checklist', 'info');
+            }
+        };
+        el.addEventListener('click', onClick);
+        el._opRefresh = refresh;
+        el._opCleanup = () => el.removeEventListener('click', onClick);
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update'].includes(type)) {
+            displaysCache = null;
+            varsCache = null;
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) { el._opCleanup?.(); }
+});
+
+// ============================================================
+// 1c. Showcase Carousel Control Card
+// ============================================================
+async function renderCarouselCard(el, card) {
+    const displayId = card.config?.displayId || '';
+    const [dispRes, varRes] = await Promise.all([fetchDisplays(), fetchVars()]);
+    const display = (dispRes.displays || []).find(d => d.id === displayId && d.kind === 'carousel');
+    if (!display) {
+        el.innerHTML = '<div style="color:var(--text-muted);font-size:.8rem;">Saved Carousel display not found.</div>';
+        return;
+    }
+    const cfg = display.carousel || {};
+    const live = dispRes.carouselState?.[displayId] || { index: 0, paused: false };
+    let slides = [];
+    if (cfg.sourceMode === 'set') {
+        const set = (varRes.sets || []).find(s => s.id === display.catalogId);
+        slides = (set?.roster || []).map(r => ({
+            title: cfg.titleField && cfg.titleField !== '$label' ? (r.values?.[cfg.titleField] || r.label || r.id) : (r.label || r.id),
+            subtitle: cfg.subtitleField ? (r.values?.[cfg.subtitleField] || '') : ''
+        }));
+    } else {
+        slides = cfg.slides || [];
+    }
+    const count = slides.length;
+    const idx = count ? ((Number(live.index) || 0) % count + count) % count : 0;
+    const cur = slides[idx];
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span class="op-pill">${count ? `Slide ${idx + 1} / ${count}` : 'No slides'}${live.paused ? ' · Paused' : ''}</span>
+            <div style="display:flex;gap:5px;">
+                <button type="button" class="op-btn sm" data-car-act="prev" data-count="${count}">Prev</button>
+                <button type="button" class="op-btn sm ${live.paused ? 'primary' : ''}" data-car-act="pause">${live.paused ? 'Resume' : 'Pause'}</button>
+                <button type="button" class="op-btn sm" data-car-act="next" data-count="${count}">Next</button>
+            </div>
+        </div>
+        ${cur ? `<div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-inset);">
+            <div style="font-size:.86rem;font-weight:700;color:var(--text);">${esc(cur.title || 'Untitled slide')}</div>
+            ${cur.subtitle ? `<div style="font-size:.76rem;color:var(--text-muted);margin-top:2px;">${esc(cur.subtitle)}</div>` : ''}
+        </div>` : ''}`;
+}
+
+registerCardType({
+    type: 'carousel-display',
+    moduleId: 'displays',
+    label: 'Showcase Carousel',
+    description: 'Step through slides or pause/resume an auto-cycling Showcase Carousel live.',
+    iconSvg: OP_ICONS.board,
+    isEnabled: () => true,
+    async getPickerItems() {
+        const res = await fetchDisplays(true);
+        return (res.displays || [])
+            .filter(d => d.kind === 'carousel')
+            .map(d => ({
+                title: d.name,
+                subtitle: `${d.carousel?.layout || 'horizontal'} carousel`,
+                defaultTitle: d.name,
+                config: { displayId: d.id }
+            }));
+    },
+    mount(el, card) {
+        const displayId = card.config?.displayId || '';
+        const refresh = () => renderCarouselCard(el, card).catch(err => { el.textContent = err.message; });
+        const onClick = async e => {
+            if (isEditLocked() || !displayId) return;
+            const actBtn = e.target.closest('[data-car-act]');
+            if (!actBtn) return;
+            const act = actBtn.dataset.carAct;
+            if (act === 'prev' || act === 'next') {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/carousel/${act}`, 'POST', { count: Number(actBtn.dataset.count) || 1 });
+                await fetchDisplays(true);
+                refresh();
+            } else if (act === 'pause') {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/carousel/pause`, 'POST', {});
+                await fetchDisplays(true);
+                refresh();
+            }
+        };
+        el.addEventListener('click', onClick);
+        el._opRefresh = refresh;
+        el._opCleanup = () => el.removeEventListener('click', onClick);
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update'].includes(type)) {
+            displaysCache = null;
+            varsCache = null;
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) { el._opCleanup?.(); }
+});
+
+// ============================================================
 // 2. Meter & Gauge Control Card
 // ============================================================
 async function renderMeterCard(el, card) {

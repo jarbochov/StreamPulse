@@ -7,10 +7,20 @@ const { normalizeBadge } = require('./display-badges');
 module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [] }) {
     const file = path.join(dataDir, 'variable-displays.json');
     const bingoFile = path.join(dataDir, 'bingo-state.json');
+    const checklistFile = path.join(dataDir, 'checklist-state.json');
     let displays = [];
     let bingoState = {};
+    let checklistState = {};
+    const carouselState = {};
     let revision = Date.now();
     const copy = value => globalThis.structuredClone(value);
+    const emitState = () => ({
+        displays: copy(displays),
+        bingoState: copy(bingoState),
+        checklistState: copy(checklistState),
+        carouselState: copy(carouselState),
+        revision
+    });
     const normalize = (input, id) => {
         const display = normalizeDisplay(input, id);
         if (display.kind === 'badge') display.badge = normalizeBadge(input.badge);
@@ -26,6 +36,10 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             const rawBingo = JSON.parse(fs.readFileSync(bingoFile, 'utf8'));
             bingoState = rawBingo && typeof rawBingo === 'object' && !Array.isArray(rawBingo) ? rawBingo : {};
         } catch { bingoState = {}; }
+        try {
+            const rawChecklist = JSON.parse(fs.readFileSync(checklistFile, 'utf8'));
+            checklistState = rawChecklist && typeof rawChecklist === 'object' && !Array.isArray(rawChecklist) ? rawChecklist : {};
+        } catch { checklistState = {}; }
         revision = Date.now();
     }
     function persist(next) {
@@ -34,7 +48,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         fs.renameSync(`${file}.tmp`, file);
         displays = next;
         revision = Math.max(Date.now(), revision + 1);
-        onChange({ displays: copy(displays), bingoState: copy(bingoState), revision });
+        onChange(emitState());
     }
     function persistBingo(next) {
         fs.mkdirSync(dataDir, { recursive: true });
@@ -42,12 +56,20 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         fs.renameSync(`${bingoFile}.tmp`, bingoFile);
         bingoState = next;
         revision = Math.max(Date.now(), revision + 1);
-        onChange({ displays: copy(displays), bingoState: copy(bingoState), revision });
+        onChange(emitState());
+    }
+    function persistChecklist(next) {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(`${checklistFile}.tmp`, JSON.stringify(next, null, 2));
+        fs.renameSync(`${checklistFile}.tmp`, checklistFile);
+        checklistState = next;
+        revision = Math.max(Date.now(), revision + 1);
+        onChange(emitState());
     }
     reload();
     return {
         reload,
-        getState: () => ({ displays: copy(displays), bingoState: copy(bingoState), revision }),
+        getState: () => emitState(),
         getRevision: () => revision,
         get(id) { return copy(displays.find(display => display.id === id) || null); },
         getBingoState(id) {
@@ -90,6 +112,82 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             persistBingo({ ...bingoState, [id]: updated });
             return copy(updated);
         },
+        getChecklistState(id) {
+            const cur = checklistState[id] || { checked: [] };
+            return copy({ checked: Array.isArray(cur.checked) ? cur.checked : [] });
+        },
+        toggleChecklistItem(id, itemIndex, forceState = undefined) {
+            const display = displays.find(d => d.id === id && d.kind === 'checklist');
+            if (!display) throw new Error('Checklist display not found');
+            const idx = Number(itemIndex);
+            if (!Number.isInteger(idx) || idx < 0 || idx >= 60) throw new Error('Invalid checklist item index');
+            const cur = this.getChecklistState(id);
+            const set = new Set(cur.checked);
+            const nextOn = forceState !== undefined ? Boolean(forceState) : !set.has(idx);
+            if (nextOn) set.add(idx);
+            else set.delete(idx);
+            const updated = { checked: [...set].sort((a, b) => a - b) };
+            persistChecklist({ ...checklistState, [id]: updated });
+            return copy(updated);
+        },
+        checkNextChecklistItem(id, totalOverride = 0) {
+            const display = displays.find(d => d.id === id && d.kind === 'checklist');
+            if (!display) throw new Error('Checklist display not found');
+            const total = Math.max(1, Number(totalOverride) || (display.checklist?.items?.length || 40));
+            const cur = this.getChecklistState(id);
+            const set = new Set(cur.checked);
+            for (let i = 0; i < total; i++) {
+                if (!set.has(i)) {
+                    set.add(i);
+                    break;
+                }
+            }
+            const updated = { checked: [...set].sort((a, b) => a - b) };
+            persistChecklist({ ...checklistState, [id]: updated });
+            return copy(updated);
+        },
+        resetChecklist(id) {
+            const display = displays.find(d => d.id === id && d.kind === 'checklist');
+            if (!display) throw new Error('Checklist display not found');
+            const updated = { checked: [] };
+            persistChecklist({ ...checklistState, [id]: updated });
+            return copy(updated);
+        },
+        getCarouselState(id) {
+            const cur = carouselState[id] || { index: 0, paused: false };
+            return copy({ index: Number(cur.index) || 0, paused: Boolean(cur.paused) });
+        },
+        stepCarousel(id, delta = 1, slideCount = 0) {
+            const display = displays.find(d => d.id === id && d.kind === 'carousel');
+            if (!display) throw new Error('Carousel display not found');
+            const count = Math.max(1, Number(slideCount) || (display.carousel?.slides?.length || 1));
+            const cur = this.getCarouselState(id);
+            const nextIndex = ((cur.index + (Number(delta) || 1)) % count + count) % count;
+            carouselState[id] = { index: nextIndex, paused: cur.paused };
+            revision = Math.max(Date.now(), revision + 1);
+            onChange(emitState());
+            return copy(carouselState[id]);
+        },
+        gotoCarousel(id, index = 0) {
+            const display = displays.find(d => d.id === id && d.kind === 'carousel');
+            if (!display) throw new Error('Carousel display not found');
+            const cur = this.getCarouselState(id);
+            const idx = Math.max(0, Math.floor(Number(index) || 0));
+            carouselState[id] = { index: idx, paused: cur.paused };
+            revision = Math.max(Date.now(), revision + 1);
+            onChange(emitState());
+            return copy(carouselState[id]);
+        },
+        setCarouselPaused(id, forcePaused = undefined) {
+            const display = displays.find(d => d.id === id && d.kind === 'carousel');
+            if (!display) throw new Error('Carousel display not found');
+            const cur = this.getCarouselState(id);
+            const nextPaused = forcePaused !== undefined ? Boolean(forcePaused) : !cur.paused;
+            carouselState[id] = { index: cur.index, paused: nextPaused };
+            revision = Math.max(Date.now(), revision + 1);
+            onChange(emitState());
+            return copy(carouselState[id]);
+        },
         dependencies(id) {
             if (!displays.some(display => display.id === id)) throw new Error('Display not found');
             return copy(getDependencies(id));
@@ -100,7 +198,9 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 || (display.kind === 'meter' && display.meter?.sourceMode === 'set')
                 || (display.kind === 'ticker' && display.ticker?.sourceMode === 'set')
                 || (display.kind === 'bingo' && display.bingo?.sourceMode === 'set')
-                || !['counter', 'meter', 'ticker', 'bingo'].includes(display.kind);
+                || (display.kind === 'checklist' && display.checklist?.sourceMode === 'set')
+                || (display.kind === 'carousel' && display.carousel?.sourceMode === 'set')
+                || !['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(display.kind);
             if (!display.id || (needsCatalog && !display.catalogId)) throw new Error('Choose an item catalog and a display ID');
             if (display.id !== id) throw new Error('Invalid display ID');
             if (!displays.some(item => item.id === display.id) && displays.length >= 100) throw new Error('Display library is full');
@@ -122,6 +222,12 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 delete nextBingo[id];
                 persistBingo(nextBingo);
             }
+            if (Object.prototype.hasOwnProperty.call(checklistState, id)) {
+                const nextChecklist = { ...checklistState };
+                delete nextChecklist[id];
+                persistChecklist(nextChecklist);
+            }
+            delete carouselState[id];
         },
         reset() { persist([]); }
     };

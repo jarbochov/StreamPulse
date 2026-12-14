@@ -299,6 +299,16 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .mini-bingo i { position: relative; display: block; width: 22px; height: 22px; border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .mini-bingo i.is-stamped { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: color-mix(in srgb, var(--accent) 62%, transparent); }
 .mini-bingo i.is-stamped::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: currentColor; opacity: .82; }
+.mini-checklist { display: flex; flex-direction: column; gap: 5px; width: 100%; max-width: 112px; }
+.mini-checklist i { display: flex; align-items: center; gap: 5px; height: 8px; border-radius: 3px; background: var(--bg-raised); border: 1px solid var(--border); position: relative; padding-left: 12px; }
+.mini-checklist i::before { content: ''; position: absolute; left: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--border-strong); }
+.mini-checklist i.is-done { background: color-mix(in srgb, var(--accent) 28%, var(--bg-raised)); border-color: var(--accent); }
+.mini-checklist i.is-done::before { background: var(--accent); }
+.mini-carousel { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; max-width: 112px; }
+.mini-carousel .mini-carousel-card { width: 100%; height: 28px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.mini-carousel .mini-carousel-dots { display: flex; gap: 4px; }
+.mini-carousel .mini-carousel-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.mini-carousel .mini-carousel-dots i.is-active { background: var(--accent); width: 12px; border-radius: 999px; }
 .counter-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .counter-theme-swatch { display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); color: var(--text-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
 .counter-theme-swatch:hover { border-color: var(--border-strong); color: var(--text); }

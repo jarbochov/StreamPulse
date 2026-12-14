@@ -138,3 +138,23 @@ Use **Bingo Card** to build interactive **3×3**, **4×4**, or **5×5** Stream B
 - **Prompt Sources**: Enter custom prompts line-by-line, bind to a **List** variable, or draw from a **Variable Set** (with optional item artwork on each square).
 - **Gameplay & Stamp Styling**: Configure the optional center **Free Space** label, top header text, **BINGO!** win banner, 5 stamp styles (`dauber`, `check`, `x`, `star`, `fill`), and 7 themes (**Modern**, **Esports**, **Sports**, **Arcade**, **Minimal**, **Cozy**, **Chalkboard**). Completed rows, columns, and diagonals highlight automatically.
 - **Live Stamping & Companion**: Stamp squares, shuffle prompts, or reset the card from a **Bingo Stamp Card** widget in **Operator Mode** or via Bitfocus Companion (`/api/variable-displays/:id/bingo/toggle`, `/shuffle`, `/reset`). For multi-player co-op or Lockout bingo races over your local network, see [Multiplayer Bingo (LAN)](multiplayer-bingo.md).
+
+## Checklist / Objectives displays
+
+Use **Checklist** to display live stream objectives, challenge-run milestones, or speedrun goals with progress bars and active-next highlighting:
+
+- **Sources**: Enter custom objectives, bind to boolean/toggle **Variables**, or pull entries from a **Variable Set** (optionally mapped to a completion field).
+- **Presentation**: Configure header title, `X / Y` progress counter, animated progress bar, strikethrough on completed items, active-next accent highlight, hide-completed mode, 4 check styles (`check`, `box`, `circle`, `dot`), and 6 themes.
+- **Live Control & Companion**: Toggle items, click **Check Next**, or **Reset** directly from a **Checklist Objectives** card in **Operator Mode**, or trigger via Bitfocus Companion (`/api/variable-displays/:id/checklist/toggle?index=0`, `/next`, `/reset`).
+
+## Showcase Carousel displays
+
+Use **Showcase Carousel** to cycle smoothly through sponsor cards, team rosters, featured items, or custom broadcast slides:
+
+- **Sources**: Build custom slides (title, subtitle, badge, image) with drag-and-drop reordering, or bind directly to any **Variable Set** roster with field pickers.
+- **Layouts & Transitions**: Choose from 4 card layouts (`horizontal`, `vertical`, `overlay`, `compact`), 4 transitions (`fade`, `slide`, `zoom`, `none`), configurable interval, clickable dot indicators, and a thin slide progress bar. Auto-pauses cleanly in hidden tabs.
+- **Live Control & Companion**: Step forward/back, jump to a slide, or pause/resume from a **Showcase Carousel** card in **Operator Mode** or via Bitfocus Companion (`/api/variable-displays/:id/carousel/next`, `/prev`, `/goto?index=0`, `/pause?paused=1`).
+
+## Standalone OBS Browser Source URL
+
+Every saved display can be used either inside a **Custom Overlay** or directly as a standalone OBS Browser Source via **`/overlays/display.html?id=<display-id>`** (available via **Copy OBS URL** on every library card and in the builder header). Optional query parameters include `&set=<setId>`, `&slot=<slot>`, `&scale=<factor>`, and `&pad=<px>`.

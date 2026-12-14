@@ -6,12 +6,16 @@ import { renderDisplayCounter } from './display-counter.js';
 import { renderDisplayMeter } from './display-meter.js';
 import { renderDisplayTicker } from './display-ticker.js';
 import { renderDisplayBingo } from './display-bingo.js';
+import { renderDisplayChecklist } from './display-checklist.js';
+import { renderDisplayCarousel } from './display-carousel.js';
 import { cleanupNode } from './lifecycle.js';
 
-let library = null, bingoStateCache = {}, revision = null, pending = null;
+let library = null, bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
 export function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
     if (data.bingoState && typeof data.bingoState === 'object') bingoStateCache = data.bingoState;
+    if (data.checklistState && typeof data.checklistState === 'object') checklistStateCache = data.checklistState;
+    if (data.carouselState && typeof data.carouselState === 'object') carouselStateCache = data.carouselState;
     revision = data.revision;
 }
 
@@ -27,6 +31,8 @@ export async function loadDisplayLibrary(status, elements) {
     }
     status.variableDisplays = library || [];
     if (!status.bingoState) status.bingoState = bingoStateCache;
+    if (!status.checklistState) status.checklistState = checklistStateCache;
+    if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!Array.isArray(status.variableSets)) {
         try {
             const response = await fetch('/api/variables', { cache: 'no-store' });
@@ -126,7 +132,14 @@ export function renderVariableDisplay(host, element, status = {}) {
         ? catalog?.roster
         : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
-    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, definition?.kind === 'bingo' ? (status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null) : null]);
+    const kindLiveState = definition?.kind === 'bingo'
+        ? (status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null)
+        : definition?.kind === 'checklist'
+            ? (status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null)
+            : definition?.kind === 'carousel'
+                ? (status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null)
+                : null;
+    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);
@@ -152,6 +165,18 @@ export function renderVariableDisplay(host, element, status = {}) {
         if (needsSets && status.modules?.variableSets === false) return false;
         const mergedStatus = status.bingoState ? status : { ...status, bingoState: bingoStateCache };
         return renderDisplayBingo(host, element, mergedStatus, definition);
+    }
+    if (definition.kind === 'checklist') {
+        const needsSets = definition.checklist?.sourceMode === 'set' && !binding.variableName;
+        if (needsSets && status.modules?.variableSets === false) return false;
+        const mergedStatus = status.checklistState ? status : { ...status, checklistState: checklistStateCache };
+        return renderDisplayChecklist(host, element, mergedStatus, definition);
+    }
+    if (definition.kind === 'carousel') {
+        const needsSets = definition.carousel?.sourceMode === 'set' && !binding.variableName;
+        if (needsSets && status.modules?.variableSets === false) return false;
+        const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
+        return renderDisplayCarousel(host, element, mergedStatus, definition);
     }
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);

@@ -19,6 +19,8 @@ import {
 
 const KIND_TO_CARD = {
     bingo: 'bingo-display',
+    checklist: 'checklist-display',
+    carousel: 'carousel-display',
     counter: 'counter-display',
     meter: 'meter-display',
     ticker: 'ticker-display'
@@ -27,6 +29,8 @@ const KIND_TO_CARD = {
 const KIND_LABELS = {
     all: 'All',
     bingo: 'Bingo',
+    checklist: 'Checklists',
+    carousel: 'Carousels',
     counter: 'Counters',
     meter: 'Meters',
     ticker: 'Tickers',

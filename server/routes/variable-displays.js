@@ -31,6 +31,68 @@ module.exports = function createVariableDisplayRoutes(service) {
             }
             return true;
         }
+        const checklistMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/checklist(?:\/(toggle|next|reset))?$/i);
+        if (checklistMatch) {
+            const id = checklistMatch[1];
+            const action = checklistMatch[2];
+            try {
+                if (!action && req.method === 'GET') {
+                    sendJson(res, { id, state: service.getChecklistState(id) });
+                    return true;
+                }
+                if (action && (req.method === 'GET' || req.method === 'POST')) {
+                    const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
+                    if (action === 'toggle') {
+                        const idx = url.searchParams.has('index') ? Number(url.searchParams.get('index')) : Number(body.index);
+                        const doneParam = url.searchParams.has('done')
+                            ? (url.searchParams.get('done') === '1' || url.searchParams.get('done') === 'true')
+                            : body.done;
+                        sendJson(res, { id, state: service.toggleChecklistItem(id, idx, doneParam) });
+                    } else if (action === 'next') {
+                        const count = Number(url.searchParams.get('count') ?? body.count ?? 0) || 0;
+                        sendJson(res, { id, state: service.checkNextChecklistItem(id, count) });
+                    } else if (action === 'reset') {
+                        sendJson(res, { id, state: service.resetChecklist(id) });
+                    }
+                    return true;
+                }
+                sendError(res, 'Method not allowed', 405);
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
+        const carouselMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/carousel(?:\/(next|prev|goto|pause))?$/i);
+        if (carouselMatch) {
+            const id = carouselMatch[1];
+            const action = carouselMatch[2];
+            try {
+                if (!action && req.method === 'GET') {
+                    sendJson(res, { id, state: service.getCarouselState(id) });
+                    return true;
+                }
+                if (action && (req.method === 'GET' || req.method === 'POST')) {
+                    const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
+                    if (action === 'next' || action === 'prev') {
+                        const count = Number(url.searchParams.get('count') ?? body.count ?? 0) || 0;
+                        sendJson(res, { id, state: service.stepCarousel(id, action === 'prev' ? -1 : 1, count) });
+                    } else if (action === 'goto') {
+                        const idx = url.searchParams.has('index') ? Number(url.searchParams.get('index')) : Number(body.index);
+                        sendJson(res, { id, state: service.gotoCarousel(id, idx) });
+                    } else if (action === 'pause') {
+                        const pausedParam = url.searchParams.has('paused')
+                            ? (url.searchParams.get('paused') === '1' || url.searchParams.get('paused') === 'true')
+                            : body.paused;
+                        sendJson(res, { id, state: service.setCarouselPaused(id, pausedParam) });
+                    }
+                    return true;
+                }
+                sendError(res, 'Method not allowed', 405);
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
         const match = url.pathname.match(/^\/api\/variable-displays(?:\/([a-z0-9_-]{1,60})(\/dependencies)?)?$/i);
         if (!match) return false;
         const id = match[1];

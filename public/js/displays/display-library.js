@@ -5,6 +5,8 @@ import { createCounterDesigner, defaultCounter } from './counter-designer.js';
 import { createMeterDesigner, defaultMeter } from './meter-designer.js';
 import { createTickerDesigner, defaultTicker } from './ticker-designer.js';
 import { createBingoDesigner, defaultBingo } from './bingo-designer.js';
+import { createChecklistDesigner, defaultChecklist } from './checklist-designer.js';
+import { createCarouselDesigner, defaultCarousel } from './carousel-designer.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
 import { setDisplayFormContext, refreshBoundDisplayNumbers } from './display-form.js';
@@ -47,7 +49,7 @@ const state = {
     displays: [], usageCounts: {}, sets: [], variables: [], draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
-    bingoPreviewStamped: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
+    bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -88,6 +90,18 @@ const tickerDesigner = createTickerDesigner($('#ticker-design-controls'), $('#ti
 });
 const bingoDesigner = createBingoDesigner($('#bingo-design-controls'), $('#bingo-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
+    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    pickColor: openBadgeColorPicker,
+    pickFont: openFontPicker
+});
+const checklistDesigner = createChecklistDesigner($('#checklist-design-controls'), $('#checklist-appearance-controls'), {
+    getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
+    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    pickColor: openBadgeColorPicker,
+    pickFont: openFontPicker
+});
+const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), $('#carousel-appearance-controls'), {
+    getDraft: () => state.draft, getSets: () => state.sets,
     onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
@@ -175,6 +189,16 @@ function displaySummary(display) {
     if (display.kind === 'bingo') {
         const b = display.bingo || {};
         return [`${b.size || 5}×${b.size || 5} Bingo`, b.stampStyle || 'dauber'];
+    }
+    if (display.kind === 'checklist') {
+        const cl = display.checklist || {};
+        const count = cl.sourceMode === 'variables' ? (cl.variables || []).length : cl.sourceMode === 'set' ? (set?.roster?.length || 0) : (cl.items || []).length;
+        return [cl.title || 'Checklist', `${count} ${count === 1 ? 'item' : 'items'}`];
+    }
+    if (display.kind === 'carousel') {
+        const cr = display.carousel || {};
+        const count = cr.sourceMode === 'set' ? (set?.roster?.length || 0) : (cr.slides || []).length;
+        return [`${count} ${count === 1 ? 'slide' : 'slides'}`, cr.layout || 'horizontal'];
     }
     return [
         set?.name || 'Catalog unavailable',
@@ -274,6 +298,10 @@ function renderLibrary() {
                             ? '<div class="mini-ticker"><b></b><i></i></div>'
                             : display.kind === 'bingo'
                                 ? '<div class="mini-bingo"><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i></div>'
+                                : display.kind === 'checklist'
+                                    ? '<div class="mini-checklist"><i class="is-done"></i><i class="is-done"></i><i></i></div>'
+                                    : display.kind === 'carousel'
+                                        ? '<div class="mini-carousel"><div class="mini-carousel-card"></div><div class="mini-carousel-dots"><i class="is-active"></i><i></i><i></i></div></div>'
                                 : '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
         const metaTags = displaySummary(display).map(value => `<span class="display-tag">${esc(value)}</span>`);
         if (usage) {
@@ -284,7 +312,7 @@ function renderLibrary() {
             <div class="display-card-illustration" aria-hidden="true">${illustration}</div>
             <div class="display-list-head">
                 <h3>${esc(display.name)}</h3>
-                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : 'Inventory')}</span>
+                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : 'Inventory')}</span>
             </div>
             <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
@@ -366,11 +394,14 @@ function beginDraft(display = defaults()) {
     state.draft = { ...defaults(), ...clone(display) };
     state.counterPreviewDelta = 0;
     state.bingoPreviewStamped = new Set();
+    state.checklistPreviewChecked = new Set([0]);
     if (state.draft.kind === 'table') state.draft.table = { ...defaultTable(), ...state.draft.table };
     if (state.draft.kind === 'counter') state.draft.counter = { ...defaultCounter(), ...state.draft.counter };
     if (state.draft.kind === 'meter') state.draft.meter = { ...defaultMeter(), ...state.draft.meter };
     if (state.draft.kind === 'ticker') state.draft.ticker = { ...defaultTicker(), ...state.draft.ticker };
     if (state.draft.kind === 'bingo') state.draft.bingo = { ...defaultBingo(), ...state.draft.bingo };
+    if (state.draft.kind === 'checklist') state.draft.checklist = { ...defaultChecklist(), ...state.draft.checklist };
+    if (state.draft.kind === 'carousel') state.draft.carousel = { ...defaultCarousel(), ...state.draft.carousel };
     if (state.draft.kind === 'badge') {
         const set = state.sets.find(set => set.id === state.draft.catalogId);
         state.draft.badge ||= {
@@ -609,7 +640,7 @@ function renderBuilder() {
     const kind = state.draft.kind || 'inventory';
     builderView.dataset.kind = kind;
     document.querySelectorAll('[data-kinds]').forEach(node => { node.hidden = !node.dataset.kinds.split(' ').includes(kind); });
-    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : 'Inventory'} designer`;
+    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : 'Inventory'} designer`;
     $('#builder-intro').textContent = kind === 'inventory'
         ? 'Arrange catalog items into reusable sections. Bind each player’s tracker in the overlay placement.'
         : kind === 'table'
@@ -622,10 +653,14 @@ function renderBuilder() {
                         ? 'Create smooth GPU-composited broadcast news ribbons from any List variable or Variable Set.'
                         : kind === 'bingo'
                             ? 'Design 3×3, 4×4, or 5×5 Stream Bingo cards with automatic row/column/diagonal line detection, stamp styles, and Operator Mode click-to-stamp.'
-                            : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
+                            : kind === 'checklist'
+                                ? 'Track stream objectives, challenge runs, or speedrun milestones with progress bars, active-next highlights, and 1-click completion.'
+                                : kind === 'carousel'
+                                    ? 'Showcase sponsors, team rosters, featured items, or custom broadcast slides with smooth auto-cycling transitions.'
+                                    : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
     $('#display-name').value = state.draft.name || '';
     $('#duplicate-display').disabled = !state.draft.id || state.displays.length >= 100;
-    if (!['counter', 'meter', 'ticker', 'bingo'].includes(kind)) renderCatalogControls();
+    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(kind)) renderCatalogControls();
     else {
         $('#preview-binding-help').textContent = 'Each overlay placement can use the saved source or override with a specific variable or Variable Set.';
         $('#placement-source-step').textContent = 'Use the saved source as-is, or override the bound variable/set for this placement.';
@@ -637,6 +672,8 @@ function renderBuilder() {
     if (kind === 'meter') meterDesigner.render();
     if (kind === 'ticker') tickerDesigner.render();
     if (kind === 'bingo') bingoDesigner.render();
+    if (kind === 'checklist') checklistDesigner.render();
+    if (kind === 'carousel') carouselDesigner.render();
     renderLayoutControls();
     renderPreviewControls();
     applyBuilderView();
@@ -685,9 +722,13 @@ function schedulePreview() {
                     ? [960, 88]
                     : state.draft.kind === 'bingo'
                         ? [520, 520]
-                        : isNumericPreview
-                            ? [560, 220]
-                            : [640, 360];
+                        : state.draft.kind === 'checklist'
+                            ? [420, 420]
+                            : state.draft.kind === 'carousel'
+                                ? [560, 220]
+                                : isNumericPreview
+                                    ? [560, 220]
+                                    : [640, 360];
         const [width, height] = state.previewResolution === 'native' ? native : state.previewResolution.split('x').map(Number);
         stage.classList.add('is-aspect-preview');
         stage.style.aspectRatio = `${width} / ${height}`;
@@ -724,7 +765,8 @@ function schedulePreview() {
             variableDisplays: [display],
             variableSets: previewSets,
             customVars: previewVars,
-            bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined
+            bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined,
+            checklistState: state.draft.kind === 'checklist' ? { [display.id]: { checked: [...state.checklistPreviewChecked] } } : undefined
         });
         if (!rendered) {
             stage.innerHTML = `<div class="preview-empty">${esc(displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables).message)}</div>`;
@@ -956,9 +998,9 @@ function addNewDisplay(requestedKind) {
     }
     const draft = defaults();
     const fallbackKind = state.libraryFilter !== 'all' ? state.libraryFilter : 'inventory';
-    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(requestedKind) ? requestedKind : fallbackKind;
-    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : 'Inventory'} display`;
-    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
+    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(requestedKind) ? requestedKind : fallbackKind;
+    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : 'Inventory'} display`;
+    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
     const requestedCatalog = new URLSearchParams(location.search).get('catalog');
     if (state.sets.some(set => set.id === requestedCatalog)) draft.catalogId = requestedCatalog;
     if (draft.kind === 'counter') {
@@ -978,6 +1020,12 @@ function addNewDisplay(requestedKind) {
     }
     if (draft.kind === 'bingo') {
         draft.bingo = defaultBingo();
+    }
+    if (draft.kind === 'checklist') {
+        draft.checklist = defaultChecklist();
+    }
+    if (draft.kind === 'carousel') {
+        draft.carousel = defaultCarousel();
     }
     if (draft.kind === 'table') {
         draft.table = defaultTable();
@@ -1034,7 +1082,7 @@ async function importDisplayJson(file) {
             throw new Error('JSON file does not contain a valid display object.');
         }
         const kind = candidate.kind || 'inventory';
-        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(kind)) {
+        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(kind)) {
             throw new Error(`Unsupported display type “${kind}”.`);
         }
         const payload = { ...clone(candidate), id: '' };
@@ -1119,6 +1167,16 @@ function validateDraft() {
         const cfg = state.draft.bingo || {};
         if (cfg.sourceMode === 'set' && !catalogSet()) throw new Error('Choose a Variable Set for this Bingo card.');
         if (cfg.sourceMode === 'list' && !cfg.listVariable) throw new Error('Choose a List variable for this Bingo card.');
+        return;
+    }
+    if (state.draft.kind === 'checklist') {
+        const cfg = state.draft.checklist || {};
+        if (cfg.sourceMode === 'set' && !catalogSet()) throw new Error('Choose a Variable Set for this Checklist.');
+        return;
+    }
+    if (state.draft.kind === 'carousel') {
+        const cfg = state.draft.carousel || {};
+        if (cfg.sourceMode === 'set' && !catalogSet()) throw new Error('Choose a Variable Set for this Carousel.');
         return;
     }
     if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
@@ -1451,14 +1509,25 @@ function installEvents() {
         savePreviewPreferences();
     }));
     $('#display-preview').addEventListener('click', event => {
-        if (state.draft?.kind !== 'bingo') return;
-        const cell = event.target.closest('[data-bingo-cell]');
-        if (!cell) return;
-        const idx = Number(cell.dataset.bingoCell);
-        if (!Number.isInteger(idx)) return;
-        if (state.bingoPreviewStamped.has(idx)) state.bingoPreviewStamped.delete(idx);
-        else state.bingoPreviewStamped.add(idx);
-        schedulePreview();
+        if (state.draft?.kind === 'bingo') {
+            const cell = event.target.closest('[data-bingo-cell]');
+            if (!cell) return;
+            const idx = Number(cell.dataset.bingoCell);
+            if (!Number.isInteger(idx)) return;
+            if (state.bingoPreviewStamped.has(idx)) state.bingoPreviewStamped.delete(idx);
+            else state.bingoPreviewStamped.add(idx);
+            schedulePreview();
+            return;
+        }
+        if (state.draft?.kind === 'checklist') {
+            const item = event.target.closest('[data-checklist-item]');
+            if (!item) return;
+            const idx = Number(item.dataset.checklistItem);
+            if (!Number.isInteger(idx)) return;
+            if (state.checklistPreviewChecked.has(idx)) state.checklistPreviewChecked.delete(idx);
+            else state.checklistPreviewChecked.add(idx);
+            schedulePreview();
+        }
     });
     document.querySelectorAll('[data-counter-preview]').forEach(button => button.addEventListener('click', () => {
         const act = button.dataset.counterPreview;
@@ -1582,7 +1651,7 @@ async function start() {
     installEvents();
     try {
         const filter = localStorage.getItem('streampulse:display-library:filter');
-        if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(filter)) state.libraryFilter = filter;
+        if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(filter)) state.libraryFilter = filter;
         const usage = localStorage.getItem('streampulse:display-library:usage');
         if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
         const sort = localStorage.getItem('streampulse:display-library:sort');
@@ -1598,7 +1667,7 @@ async function start() {
             const display = state.displays.find(candidate => candidate.id === requestedId);
             if (!display) showAlert('That saved display could not be found.');
             else beginDraft(display);
-        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(requestedKind)) {
+        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(requestedKind)) {
             addNewDisplay(requestedKind);
         }
         startLiveSources();

@@ -854,3 +854,79 @@ test('counter display builder renders hearts, 5-count slashed tallies, caps, and
     }
     assert.deepEqual(errors, []);
 });
+
+test('checklist and carousel displays persist, handle live Companion/API controls, and clean up on delete', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-disp-new-'));
+    const service = createDisplays({ dataDir: dir });
+    const route = createRoutes(service);
+    const server = http.createServer(async (req, res) => {
+        if (!await route(req, res, new URL(req.url, 'http://fixture.local'))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    // 1. Checklist CRUD + live toggle/next/reset + persistence
+    const savedCl = await (await fetch(`${base}/api/variable-displays`, {
+        method: 'POST',
+        body: JSON.stringify({
+            id: 'run_goals',
+            name: 'Run Goals',
+            kind: 'checklist',
+            checklist: { sourceMode: 'custom', title: 'GOALS', items: ['Boss 1', 'Boss 2', 'Final Boss'] }
+        })
+    })).json();
+    assert.equal(savedCl.kind, 'checklist');
+    assert.deepEqual(savedCl.checklist.items, ['Boss 1', 'Boss 2', 'Final Boss']);
+
+    const next1 = await (await fetch(`${base}/api/variable-displays/run_goals/checklist/next`)).json();
+    assert.deepEqual(next1.state.checked, [0]);
+    const next2 = await (await fetch(`${base}/api/variable-displays/run_goals/checklist/next`)).json();
+    assert.deepEqual(next2.state.checked, [0, 1]);
+    const tog = await (await fetch(`${base}/api/variable-displays/run_goals/checklist/toggle?index=0&done=0`)).json();
+    assert.deepEqual(tog.state.checked, [1]);
+
+    // Survives reload from checklist-state.json
+    const reloaded = createDisplays({ dataDir: dir });
+    assert.deepEqual(reloaded.getChecklistState('run_goals').checked, [1]);
+
+    const resetCl = await (await fetch(`${base}/api/variable-displays/run_goals/checklist/reset`)).json();
+    assert.deepEqual(resetCl.state.checked, []);
+
+    // Delete prunes checklist state
+    await fetch(`${base}/api/variable-displays/run_goals`, { method: 'DELETE' });
+    assert.deepEqual(service.getChecklistState('run_goals').checked, []);
+
+    // 2. Carousel CRUD + live next/prev/goto/pause controls
+    const savedCar = await (await fetch(`${base}/api/variable-displays`, {
+        method: 'POST',
+        body: JSON.stringify({
+            id: 'sponsors',
+            name: 'Sponsors',
+            kind: 'carousel',
+            carousel: {
+                sourceMode: 'custom',
+                layout: 'horizontal',
+                slides: [
+                    { title: 'Sponsor A', subtitle: 'Code STREAM', badge: 'PARTNER', image: '' },
+                    { title: 'Sponsor B', subtitle: '10% Off', badge: 'DEAL', image: '' },
+                    { title: 'Sponsor C', subtitle: 'New Drop', badge: 'LIVE', image: '' }
+                ]
+            }
+        })
+    })).json();
+    assert.equal(savedCar.kind, 'carousel');
+    assert.equal(savedCar.carousel.slides.length, 3);
+
+    const carNext = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/next`)).json();
+    assert.equal(carNext.state.index, 1);
+    const carPrev = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/prev`)).json();
+    assert.equal(carPrev.state.index, 0);
+    const carGoto = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/goto?index=2`)).json();
+    assert.equal(carGoto.state.index, 2);
+    const carPause = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/pause?paused=1`)).json();
+    assert.equal(carPause.state.paused, true);
+});
