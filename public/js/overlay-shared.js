@@ -8959,7 +8959,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     width: 100%;
     box-sizing: border-box;
     overflow: hidden;
-    padding: clamp(10px, 4.5cqmin, 18px);
+    padding: var(--sp-car-mini-pad, 12px);
     display: flex;
     flex-direction: column;
     gap: max(6px, var(--sp-car-text-gap, 6px));
@@ -9050,11 +9050,11 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 .sp-carousel-badge {
     display: inline-flex;
     align-items: center;
-    padding: 3px 9px;
+    padding: 0.28em 0.78em;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    line-height: 1.25;
+    line-height: 1.2;
     white-space: nowrap;
 }
 .sp-carousel-floating-badge {
@@ -9094,30 +9094,30 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 0 12px 9px;
+    gap: clamp(5px, 1.4cqmin, 9px);
+    padding: 4px 12px 10px;
     flex: none;
 }
 .sp-carousel-dots.align-left { justify-content: flex-start; }
 .sp-carousel-dots.align-right { justify-content: flex-end; }
 .sp-carousel-dots.is-top {
     order: -1;
-    padding: 9px 12px 0;
+    padding: 10px 12px 4px;
 }
 .sp-carousel-dots.is-floating {
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 6px;
-    padding: 4px 10px;
+    bottom: 8px;
+    padding: 4px 12px;
 }
 .sp-carousel-dots.is-floating.is-top {
-    top: 6px;
+    top: 8px;
     bottom: auto;
 }
 .sp-carousel-dot {
-    width: 7px;
-    height: 7px;
+    width: clamp(6px, 1.5cqmin, 10px);
+    height: clamp(6px, 1.5cqmin, 10px);
     padding: 0;
     border: none;
     border-radius: 999px;
@@ -9125,7 +9125,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     transition: width 200ms ease, opacity 200ms ease;
 }
 .sp-carousel-dot.is-active {
-    width: 20px;
+    width: clamp(18px, 4.2cqmin, 28px);
 }
 .sp-carousel-progress-track {
     position: absolute;
@@ -9234,8 +9234,8 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 .sp-carousel-bp-stat {
     display: inline-flex;
     align-items: baseline;
-    gap: 6px;
-    padding: 3px 9px;
+    gap: 0.45em;
+    padding: 0.26em 0.72em;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -9445,6 +9445,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.style.setProperty("--sp-car-media-size", `${cfg.imageSize}%`);
     root2.style.setProperty("--sp-car-gap", `${cfg.contentGap}px`);
     root2.style.setProperty("--sp-car-text-gap", `${cfg.textGap}px`);
+    root2.style.setProperty("--sp-car-mini-pad", `${Math.max(8, Math.round(cfg.padding * 0.75))}px`);
     root2.style.setProperty("--sp-car-queue-opacity", (cfg.queueOpacity / 100).toFixed(2));
     const qFilterParts = [];
     if (cfg.queueBlur > 0) qFilterParts.push(`blur(${cfg.queueBlur}px)`);
