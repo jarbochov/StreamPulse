@@ -1,9 +1,18 @@
-# StreamPulse on your desktop
+# Desktop App
 
-The StreamPulse desktop app brings the dashboard and production tools into a standalone app for macOS and Windows. Keep it open beside OBS, or close the window and leave StreamPulse running in the background while your broadcast uses its overlays.
+The StreamPulse desktop app bundles the local server and all production studios into a native app for **macOS** and **Windows** (with **Linux** desktop builds coming soon).
 
-The current release is **0.15.0**. Downloads include macOS builds for Intel and Apple Silicon in DMG and ZIP formats, plus a Windows installer and portable executable. macOS builds are currently unsigned, so macOS may show a security warning when you open one.
+## Why run the desktop app?
+- **Native macOS support**: Full Apple Silicon (`arm64`) and Intel (`x64`) builds—rare among advanced OBS broadcast suites.
+- **Zero terminal setup**: No Node.js install or command-line scripts needed.
+- **Background tray mode**: Close the main window while streaming and StreamPulse stays alive in the background so your OBS Browser Sources and Companion buttons keep working.
+- **100% local data**: All overlays, variables, assets, and backups stay on your machine.
 
-For download details and a first-run introduction, visit the [quick start](quickstart.md). See the [StreamPulse features](features.md) to explore what the app can do.
+## Current builds
+- **macOS**: DMG & ZIP (Apple Silicon and Intel)
+- **Windows**: Setup Installer & Portable `.exe`
+- **Linux**: Desktop builds coming soon; supported today via Node.js (`npm install && npm start`)
 
-Already installed? **Docs** and **API Reference** are available from the app navigation.
+*Builds are currently unsigned, so macOS Gatekeeper or Windows SmartScreen may prompt on first launch.*
+
+[Download & Quick Start](quickstart.md) · [Explore Features](features.md)

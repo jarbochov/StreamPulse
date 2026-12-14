@@ -1027,6 +1027,46 @@ const dummyExtraDisplays = [
             stampStyle: 'dauber',
             prompts: mpBingoShared.DEFAULT_PROMPTS
         }
+    }),
+    variableDisplaysShared.normalizeDisplay({
+        id: 'fictional-checklist',
+        name: 'Speedrun Challenge Checklist',
+        kind: 'checklist',
+        checklist: {
+            sourceMode: 'custom',
+            theme: 'esports',
+            title: 'Tonight\'s Run Goals',
+            checkStyle: 'check',
+            showProgress: true,
+            showCount: true,
+            highlightNext: true,
+            items: [
+                { text: 'Clear Opening Temple without taking damage' },
+                { text: 'Unlock the Starlight Grapple Hook' },
+                { text: 'Defeat Iron Warden under 3 minutes' },
+                { text: 'Collect all 5 Sky Shards in one run' }
+            ]
+        }
+    }),
+    variableDisplaysShared.normalizeDisplay({
+        id: 'fictional-carousel',
+        name: 'Sponsor & Schedule Carousel',
+        kind: 'carousel',
+        carousel: {
+            sourceMode: 'custom',
+            theme: 'esports',
+            layout: 'multi',
+            visibleCards: 3,
+            queueOpacity: 48,
+            transition: 'slide',
+            orderMode: 'weighted',
+            gradient: { enabled: true, type: 'linear', angle: 135, from: '#0f172aeb', to: '#1e1b4beb' },
+            slides: [
+                { title: 'Join the Community Discord', subtitle: 'Squad up and vote on Friday game nights', badge: 'DISCORD', weight: 3, duration: 8, gradientColors: ['#312e81', '#1e1b4b'] },
+                { title: 'Weekly Stream Schedule', subtitle: 'Live Tue, Thu & Sat at 7 PM EST', badge: 'SCHEDULE', weight: 2, duration: 10 },
+                { title: 'Partner Gear — Code PULSE', subtitle: 'Save 15% on broadcast audio & lighting', badge: 'SPONSOR', weight: 4, duration: 12, accentColor: '#f59e0b' }
+            ]
+        }
     })
 ];
 
@@ -2109,6 +2149,24 @@ async function run() {
         {
             url: `${baseUrl}/variable-displays.html?id=fictional-bingo`,
             file: 'bingo-display-builder.png',
+            wait: 1200,
+            action: async (p) => {
+                await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
+                await p.waitForSelector('#display-preview .sp-variable-display');
+            }
+        },
+        {
+            url: `${baseUrl}/variable-displays.html?id=fictional-checklist`,
+            file: 'checklist-display-builder.png',
+            wait: 1200,
+            action: async (p) => {
+                await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
+                await p.waitForSelector('#display-preview .sp-variable-display');
+            }
+        },
+        {
+            url: `${baseUrl}/variable-displays.html?id=fictional-carousel`,
+            file: 'carousel-display-builder.png',
             wait: 1200,
             action: async (p) => {
                 await p.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });

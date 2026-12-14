@@ -1,16 +1,21 @@
-# Create promos for every screen
+# Promo Creator
 
-Promo Creator helps you make a coordinated announcement for a stream, event, or social post without rebuilding the design for each format. Create one composition, then tailor it for square, landscape, and portrait layouts.
+Build one stream announcement and export it for every social platform—Square (`1:1`), Landscape (`16:9`), and Portrait (`9:16`)—as PNGs or 6-second looping MP4s.
 
 > [!NOTE]
-> Promo Creator is a modular opt-in studio (disabled by default). Enable **Promo Creator** under **System Config → Modules & Services → Production & Exports** (`promo_creator_enabled: true`), then open it from **Tools → Production & Exports → Promo Creator**.
+> Opt-in module. Enable **Promo Creator** under **System Config → Modules & Services → Production & Exports**, then open **Tools → Production & Exports → Promo Creator**.
 
-![Promo Creator showing a fictional stream announcement](images/promo-creator.png)
+![Promo Creator designing a sample stream announcement](images/promo-creator.png)
 
-Add your headline, supporting text, channel details, and artwork. Adjust the colors and typography to suit your brand, and arrange the pieces until the message feels right. Under **Style -> Background**, choose built-in theme backdrops, solid fills, linear/radial/conic gradients, uploaded images (with **Fill / crop**, **Contain**, or **Contain + Blurred Fill (uncropped)** backdrop blur, dim, zoom, and foreground shadow), transparent cutouts, or any of **31 procedural vector patterns** (with **Fill style** — Translucent Tint, Solid Color, or Wireframe Outlines Only — plus 22 color palettes, line width, scale, spacing, organic scatter, density, motion, and seamless 6-second loops). Non-transparent backgrounds and **Image** elements also support **Contain + Blurred Fill**, **Color & Exposure** (`Brightness`, `Contrast`, `Saturation`, `Grayscale`, `Blur`), and **Tint, Duotone & Grain** controls that render identically in the live preview, PNG exports, and 6-second MP4 loops. Save a design to revisit it later, export all three formats together as PNGs, or make a short looping MP4 for a moving announcement.
+## What it does
+- **Multi-Format Export**: Design once and tweak per aspect ratio (`1:1`, `16:9`, `9:16`), then export all three PNGs together or render a 6-second animated MP4 loop.
+- **Backgrounds & Procedural Patterns**: Use solid colors, linear/radial/conic gradients, uploaded images (including **Contain + Blurred Fill**), or **31 procedural vector patterns** (Translucent Tint, Solid, or Wireframe Outlines) with 22 palettes and seamless loop motion.
+- **Image & Color Controls**: Brightness, Contrast, Saturation, Grayscale, Blur, Tint, Duotone, and Grain render identically across live preview, PNG, and MP4 exports.
 
-Animated exports make a six-second loop. Keep the tab visible until the download is ready; slower computers may take longer to finish.
+## How to use it
+1. Enable **Promo Creator** in **System Config** and open it from **Tools**.
+2. Add your headline, schedule details, and game/channel artwork.
+3. Pick a background (gradient, image, or animated procedural pattern) and tune colors/typography.
+4. Click **Export PNG** (all 3 sizes) or **Export 6s MP4** (keep the browser tab visible until rendering finishes).
 
-It’s a practical way to keep your schedule posts and stream announcements visually consistent while giving each platform the shape it needs. Review images before sharing to ensure they don’t include personal details or private notifications.
-
-See more [StreamPulse features](features.md) or [get started](quickstart.md). Already installed? Find **Docs** and **API Reference** in the app navigation.
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

@@ -1,32 +1,35 @@
-# Download StreamPulse
+# Download & Quick Start
 
-Your next game night, starting screen, or closing credits roll can start with one tool. The desktop app brings StreamPulse's studios and local server together, so you don't need to install Node.js or open a terminal.
+Get StreamPulse running on your broadcast computer in under 3 minutes. No account, no subscription, and no Node.js or terminal setup required.
 
 <div class="button-row">
-  <a class="docs-button" href="https://github.com/jarbochov/StreamPulse/releases/latest">Get the latest desktop release</a>
-  <a class="docs-button" href="#/showcase">Take a look first</a>
+  <a class="docs-button" href="https://github.com/jarbochov/StreamPulse/releases/latest">Download Latest Release</a>
+  <a class="docs-button" href="#/showcase">See Screenshots First</a>
 </div>
 
-## Choose the app for your computer
+## 1. Pick your platform
 
-**macOS:** disk images and ZIP downloads are available for Apple Silicon and Intel Macs. Choose the build that matches your Mac.
+- **macOS (Apple Silicon & Intel)**: Download the `.dmg` installer or `.zip` matching your Mac (`arm64` for M1–M4, `x64` for Intel).
+- **Windows**: Download the standard `.exe` installer or the portable executable.
+- **Linux**: Desktop builds are coming soon. Today you can run directly from source with Node.js (`git clone`, `npm install`, `npm start`).
 
-**Windows:** choose the setup installer, or the portable app if you prefer not to install it.
+*Note: Source-code ZIPs on GitHub Releases are not desktop installers. macOS and Windows builds are currently unsigned, so your OS may show a standard first-run warning—only download from the official repository.*
 
-The release page lists the version, download files, and release notes. **Source-code ZIP files are not desktop installers.**
+## 2. First-run setup (3 steps)
 
-**The apps are currently unsigned.** Your operating system may show a warning. Download only from the official repository, review the release, and proceed only if you trust it. Don't disable your system's security protections.
+1. **Launch StreamPulse**: The desktop app starts its local server automatically (`http://localhost:3000`). Closing the window keeps the server running in your menu bar / system tray so OBS overlays stay live.
+2. **Connect OBS & Chat (optional)**:
+   - Open **Settings → OBS** to link OBS WebSocket (unlocks OBS Studios, Scene Sync, and Layout controls).
+   - Connect **SocialStream Ninja** ([setup guide](socialstream-setup.md)) for multi-platform chat and events, or link **Twitch** directly.
+   - Install the **Bitfocus Companion** module ([Companion guide](companion.md)) if you use a Stream Deck.
+3. **Add your first overlay in OBS**:
+   - Create a display in **Display Library** or **Custom Overlay Studio**, click **Copy OBS URL**, and paste it into an OBS **Browser Source**.
+   - Open **Operator Mode** (or dock it inside OBS via *Docks → Custom Browser Docks*) to control it live.
 
-## What you'll use alongside it
+## Updating safely
 
-**OBS Studio** displays your overlays. **SocialStream Ninja** brings in chat and supported events. An optional **Twitch connection** unlocks account-specific features, and **Bitfocus Companion** adds hardware controls.
+1. Export a backup in **System → Backups**.
+2. Quit StreamPulse completely from the menu bar / tray while off-air.
+3. Install the new version—your local `data/` folder is preserved.
 
-StreamPulse runs on your computer and needs to stay running while OBS uses its overlays. Connected services need internet access; your saved workspace remains local.
-
-## Open the app and start small
-
-Pick one overlay, preview it, and try it in OBS before going live. The app's **Docs** includes setup and studio instructions, and **API Reference** covers automation. This website is a tour of what you can create, not a second instruction manual.
-
-Updating an existing installation? Back up first and quit the app fully while off-air before replacing it. Closing the window keeps StreamPulse running in the background.
-
-[Questions before downloading?](support.md) · [Explore the features](features.md)
+[Explore Features](features.md) · [Troubleshooting](troubleshooting.md) · [Support](support.md)

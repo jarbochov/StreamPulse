@@ -20,8 +20,9 @@ function selectedField(set, fieldKey) {
 }
 
 export function displaySourceFields(binding = {}, sets = [], catalogId = '', kind = 'inventory', variables = [], definition = null) {
-    if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo') {
+    if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo' || kind === 'checklist' || kind === 'carousel') {
         const cfg = definition?.[kind] || {};
+        if ((kind === 'checklist' || kind === 'carousel') && cfg.sourceMode === 'custom') return [];
         if (cfg.sourceMode === 'set') {
             return [
                 {
@@ -148,11 +149,18 @@ export function updateDisplaySource(binding, path, value) {
 
 export function displaySourceSummary(binding = {}, sets = [], definition, enabled = true, variables = []) {
     if (!definition) return { ok: false, chain: 'Saved design', message: 'Choose an available saved design.' };
-    if (definition.kind === 'counter' || definition.kind === 'meter' || definition.kind === 'ticker' || definition.kind === 'bingo') {
+    if (definition.kind === 'counter' || definition.kind === 'meter' || definition.kind === 'ticker' || definition.kind === 'bingo' || definition.kind === 'checklist' || definition.kind === 'carousel') {
         const kind = definition.kind;
         const cfg = definition[kind] || {};
         if (kind === 'bingo' && cfg.sourceMode === 'custom') {
             return { ok: true, chain: `${definition.name} · ${cfg.size || 5}×${cfg.size || 5}`, message: `Custom Bingo board (${(cfg.items || []).length} prompts). Click squares in preview to test.` };
+        }
+        if (kind === 'checklist' && cfg.sourceMode === 'custom') {
+            return { ok: true, chain: `${definition.name} · ${(cfg.items || []).length} items`, message: 'Custom Checklist objectives. Click items in preview to test checkmarks.' };
+        }
+        if (kind === 'carousel' && cfg.sourceMode === 'custom') {
+            const count = (cfg.slides || []).length;
+            return { ok: count > 0, chain: `${definition.name} · ${count} ${count === 1 ? 'slide' : 'slides'}`, message: count ? `Custom Showcase Carousel (${cfg.layout || 'auto'} layout). Use Prev/Next or Pause above to test.` : 'Add at least one slide to preview.' };
         }
         if (binding?.variableName) {
             const found = (variables || []).find(v => v.name === binding.variableName);

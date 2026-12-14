@@ -1,35 +1,37 @@
-# Overlays, ready for your show
+# Overlay Wizards & Subathon Timers
 
-Overlay URL Wizards make it easier to create a focused on-screen display without designing a full scene from scratch. Choose the kind of moment you want to share, customize its look, and preview the result before adding it to your broadcast.
+Need a countdown, stream goal, schedule, credits roll, or Now Playing bar without building a full scene from scratch? Overlay Wizards give you a live preview and a ready-to-paste OBS Browser Source URL in seconds.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
-    <img src="images/wizard-game-plan.png" alt="Game Plan overlay wizard with a sample schedule">
-    <figcaption><strong>Game Plan Wizard</strong>Configure schedule cards, tickers, and checklists with instant preview.</figcaption>
+    <img src="images/wizard-game-plan.png" alt="Game Plan overlay wizard">
+    <figcaption><strong>Game Plan Wizard</strong>Schedule cards, lower-third tickers, and lineup checklists.</figcaption>
   </figure>
   <figure>
-    <img src="images/wizard-credits-overlay.png" alt="Credits overlay wizard with theme and scroll controls">
-    <figcaption><strong>Closing Credits Wizard</strong>Style fonts, speeds, sections, and supporter spotlights for your outro.</figcaption>
+    <img src="images/wizard-credits-overlay.png" alt="Closing Credits overlay wizard">
+    <figcaption><strong>Closing Credits Wizard</strong>Tune scroll speed, fonts, and supporter sections.</figcaption>
   </figure>
   <figure>
-    <img src="images/wizard-timer.png" alt="Timer and stopwatch overlay wizard">
-    <figcaption><strong>Timers &amp; Subathon Wizard</strong>Customize countdowns, stopwatches, and layout colors.</figcaption>
+    <img src="images/wizard-timer.png" alt="Timers and Subathon overlay wizard">
+    <figcaption><strong>Timers &amp; Subathon Wizard</strong>Countdowns, stopwatches, Boost Periods, and Subathon Rules.</figcaption>
   </figure>
   <figure>
-    <img src="images/wizard-music.png" alt="Now Playing music overlay wizard">
-    <figcaption><strong>Music Now Playing Wizard</strong>Tune album artwork, borders, and compact track cards.</figcaption>
+    <img src="images/wizard-music.png" alt="Music Now Playing overlay wizard">
+    <figcaption><strong>Now Playing Wizard</strong>Apple Music / VLC track display with album art.</figcaption>
   </figure>
 </div>
 
 <div class="doc-gallery">
   <figure>
     <img src="images/wizard-milestone.png" alt="Stream Milestone overlay wizard">
-    <figcaption><strong>Milestones Wizard</strong>Highlight broadcast anniversary counts, streak totals, and stream goals.</figcaption>
+    <figcaption><strong>Milestones Wizard</strong>Channel goals, stream streaks, and anniversary counters.</figcaption>
   </figure>
 </div>
 
-Use a wizard to shape a credits roll, a Game Plan schedule, a timer, a music display, or a milestone card. Each starts with a layout suited to its purpose, so you can spend less time arranging basics and more time making the design feel like your channel.
+## How to use it
+1. Open **Tools → Overlay Wizards** and pick a wizard (Timer, Subathon, Game Plan, Music, Milestone, or Credits).
+2. Customize theme, colors, fonts, and visible elements in the live preview.
+3. Click **Copy Overlay URL** and paste it into an OBS **Browser Source**.
+4. For **Subathon Automation**, configure time-added rates (subs, bits, follows, raids, donations) and optional Boost Period multipliers—every event is logged with one-click undo.
 
-Wizards complement Custom Overlay Studio: pick a ready-made display when you need one clear element, or build a complete scene when you want more creative control. Your chosen display can be used as an OBS browser source alongside the rest of your scenes.
-
-Browse [StreamPulse features](features.md) or [get started](quickstart.md). Already installed? **Docs** and **API Reference** are available from the app navigation.
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

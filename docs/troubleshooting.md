@@ -1,9 +1,11 @@
-# When something doesn’t look right
+# Troubleshooting
 
-Most StreamPulse setup hiccups come down to a connection or a scene that needs refreshing. If chat activity isn’t appearing, first check that SocialStream Ninja is open and that StreamPulse shows its connection. If an OBS browser source looks blank or out of date, confirm StreamPulse is running and refresh that source.
+Quick checks for the most common setup issues:
 
-For features that depend on Twitch, check that the right account is connected. If you have just changed permissions, reconnecting may be needed. When a control or display behaves differently than expected, try it in the relevant StreamPulse studio before changing your live scene.
+- **OBS Browser Source is blank**: Confirm StreamPulse is still running in your macOS menu bar or Windows system tray, verify the port (`http://localhost:3000`), and click **Refresh cache of current page** on the OBS Browser Source.
+- **Chat commands, polls, or trivia aren't seeing chat**: Verify **SocialStream Ninja** is open and connected on the StreamPulse **Dashboard → Health** bar.
+- **OBS Borders, Patterns, or Layouts aren't responding**: Open **Settings → OBS**, verify OBS WebSocket is enabled and connected, and confirm the Lua script is loaded under **OBS → Tools → Scripts**.
+- **Twitch subs/alerts not firing**: Reconnect your Twitch account in **Settings** if permissions recently changed or tokens expired.
+- **macOS "App can't be opened" warning**: Builds are currently unsigned; right-click the app in Applications and choose **Open** (or allow it in *System Settings → Privacy & Security*).
 
-The [quick start](quickstart.md) covers the initial setup, and the [feature overview](features.md) can help you find the right tool. For more help, use the support links on the site.
-
-Already installed? Open **Docs** and **API Reference** from the app navigation for product and technical details.
+Still stuck? Check [Support](support.md) or open an issue on [GitHub](https://github.com/jarbochov/StreamPulse/issues).

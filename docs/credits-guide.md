@@ -1,13 +1,19 @@
-# Give your stream a memorable send-off
+# Credits Studio
 
-Credits Studio turns the end of a broadcast into a moment to recognize the people who made it special. Bring supporter names and stream highlights together in a closing roll, then add a personal thank-you before the show ends.
+Automatically generate an end-of-stream credits roll from live Twitch/SocialStream activity—subs, gift subs, bits, raids, follows, chatters, and your own custom thank-you blocks.
 
 ![Credits Studio with a sample closing roll](images/credits-studio.png)
 
-Choose which kinds of community activity to celebrate, arrange the sections to suit your outro, and add custom acknowledgements where you want them. Special thanks and closing messages give you room to recognize collaborators, moderators, guests, or a moment from the stream in your own words.
+## What it does
+- **Automatic Supporter Tracking**: Pulls session subs, gift givers/recipients (correctly crediting anonymous gifts as **Anonymous**), cheers, raids, follows, and active chatters.
+- **Custom Sections & Messages**: Reorder sections, add moderator/guest shoutouts, and write custom closing messages.
+- **Live Preview & Pacing**: Adjust scroll speed, typography, and layout before adding the overlay URL to your OBS outro scene.
+- **Safe Attribution Repair**: Fix confirmed historical gift attribution errors in both session and lifetime credits (with preview and backup) without replaying alerts or altering totals.
 
-Preview the roll and set its pace to fit the ending you have planned. When it feels right, bring the credits into your OBS scene and let the broadcast close with a little more intention than a quick sign-off.
+## How to use it
+1. Open **Credits Studio** and choose which supporter categories and custom sections to include.
+2. Adjust scroll speed, fonts, and colors in the live preview.
+3. Copy the **Credits Overlay URL** into an OBS Browser Source on your Outro scene.
+4. Trigger or restart the roll from **Credits Studio**, **Operator Mode**, or **Bitfocus Companion**.
 
-Gift credits distinguish the giver from the recipient: an anonymous gift recognizes **Anonymous**, with the recipient shown only as “to” in session credits. Confirmed old attribution mistakes can be repaired in both session and lifetime credits, with a preview and backup, without changing total gifts or replaying alerts. Repairing an alert-history entry alone does not change the separate credits data. The installed app's Docs and API Reference explain this maintenance workflow; refresh an already-open credits source afterward.
-
-See [StreamPulse features](features.md) or [get started](quickstart.md). Already installed? **Docs** and **API Reference** are available through the app navigation.
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

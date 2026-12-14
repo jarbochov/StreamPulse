@@ -1,31 +1,36 @@
-# Keep the next chapter of your stream in view
+# Game Plan
 
-Game Plan gives your broadcasts a flexible rundown. Keep tonight’s lineup close, save future ideas for later, and see how a game moves from “maybe” to “playing now.”
+Plan tonight's lineup, upcoming stream nights, and your game backlog in one place—then put the schedule straight on screen in OBS.
 
-![Game Plan Studio with a fictional schedule](images/game-plan-studio.png)
+![Game Plan Studio with a sample schedule](images/game-plan-studio.png)
 
-Use the calendar to plan upcoming streams, pin games to **Tonight's Lineup** without removing them from their home list (`Schedule`, `Up Next`, or custom collections), group titles into flexible horizon blocks (like `Next Week` or `This Month`), and keep a backlog ready for the next time you need inspiration. Multi-select rows for bulk moves, sync unsynced schedule slots to Twitch in one pass, or export and import your plan anytime.
-
-## Share the lineup on stream
-
-When you want viewers in on the plan, add a live Game Plan overlay to your OBS scene. Switch between a full **Schedule**, a bottom **Ticker Bar**, or a compact **Checklist** view — artwork helps make every title recognizable at a glance.
+## What it does
+- **Calendar & Backlog**: Schedule upcoming stream dates, organize games into custom collections or horizon buckets (`Next Week`, `This Month`), and pin picks to **Tonight's Lineup** without moving them out of their home list.
+- **Bulk Actions & Twitch Sync**: Multi-select rows to move games in bulk, sync scheduled slots to your Twitch Schedule in one pass, or export/import your plan as JSON.
+- **Live OBS Overlays**: Show **Playing Now** and **Up Next** as Schedule Cards, a compact Checklist Sidebar, or a Lower-Third Ticker Bar.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
-    <img src="images/game-plan-overlay-schedule.png" alt="Game Plan schedule cards overlay with fictional games">
-    <figcaption><strong>Schedule Cards</strong>Display what's playing now alongside upcoming planned stream nights.</figcaption>
+    <img src="images/game-plan-overlay-schedule.png" alt="Game Plan schedule cards overlay">
+    <figcaption><strong>Schedule Cards</strong>Show tonight's game and upcoming stream nights.</figcaption>
   </figure>
   <figure class="is-portrait">
-    <img src="images/game-plan-overlay-checklist.png" alt="Game Plan compact checklist overlay">
-    <figcaption><strong>Checklist Sidebar</strong>Keep tonight's order and progress pinned neatly in a corner or vertical dock.</figcaption>
+    <img src="images/game-plan-overlay-checklist.png" alt="Game Plan checklist sidebar overlay">
+    <figcaption><strong>Checklist Sidebar</strong>Pin tonight's game order in a corner or vertical slot.</figcaption>
   </figure>
 </div>
 
 <div class="doc-gallery">
   <figure>
-    <img src="images/game-plan-overlay-ticker.png" alt="Game Plan broadcast ticker bar overlay">
-    <figcaption><strong>Ticker Bar</strong>A compact lower-third bar highlighting Playing Now and Up Next.</figcaption>
+    <img src="images/game-plan-overlay-ticker.png" alt="Game Plan lower-third ticker bar">
+    <figcaption><strong>Lower-Third Ticker</strong>Compact bar showing Playing Now and Up Next.</figcaption>
   </figure>
 </div>
 
-Start with the [StreamPulse feature overview](features.md) or [get started](quickstart.md). Already installed? **Docs** and **API Reference** are available from the app navigation.
+## How to use it
+1. Open **Game Plan** and add games to your schedule, backlog, or custom lists (with optional cover art).
+2. Pin tonight's games to **Tonight's Lineup** and mark the active game as **Playing Now**.
+3. Open **Overlay Wizards → Game Plan**, pick **Schedule**, **Ticker**, or **Checklist**, and paste the URL into an OBS Browser Source.
+4. Advance to the next game live from **Game Plan**, **Operator Mode**, or **Bitfocus Companion**.
+
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

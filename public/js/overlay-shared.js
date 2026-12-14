@@ -8959,10 +8959,10 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     width: 100%;
     box-sizing: border-box;
     overflow: hidden;
-    padding: clamp(5px, 2.5cqmin, 12px);
+    padding: clamp(10px, 4.5cqmin, 18px);
     display: flex;
     flex-direction: column;
-    gap: var(--sp-car-text-gap, 4px);
+    gap: max(6px, var(--sp-car-text-gap, 6px));
     min-width: 0;
 }
 
@@ -9008,7 +9008,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 }
 @container sp-carousel (max-width: 420px) {
     .sp-carousel-mini-body {
-        padding: 4px 6px;
+        padding: 8px 10px;
     }
 }
 
@@ -9830,7 +9830,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       el.className = `sp-carousel-slide layout-${cfg.layout}${animateIn ? " is-entering" : ""}`;
       el.dataset.carouselSlide = String(slide.index);
       if (cfg.layout !== "overlay") {
-        el.style.padding = `min(${cfg.padding}px, 12cqh) min(${cfg.padding}px, 6cqi)`;
+        el.style.padding = `${cfg.padding}px`;
       }
       const isBadgeCard = cfg.sourceMode === "set" && cfg.cardMode === "badge" && cfg.badgeDisplayId;
       const isBlueprintCard = cfg.sourceMode === "set" && cfg.cardMode === "blueprint" && cfg.fieldLayout.length > 0;
@@ -10044,7 +10044,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           if (fitsFn(mid)) lo = mid;
           else hi = mid;
         }
-        targetEl.style.setProperty("--sp-car-scale", lo.toFixed(3));
+        const finalScale = mode === "fit" ? Math.max(minScale, lo * 0.94) : lo;
+        targetEl.style.setProperty("--sp-car-scale", finalScale.toFixed(3));
       }
       if (cfg.layout === "multi" || cfg.layout === "grid") {
         const cards = [...slideEl.querySelectorAll(".sp-carousel-mini-card")];
@@ -10054,9 +10055,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           if (!innerBoxes.length || c.clientWidth < 20 || c.clientHeight < 20) continue;
           solveScale(c, (scale) => {
             c.style.setProperty("--sp-car-scale", scale.toFixed(3));
-            if (c.scrollHeight > c.clientHeight + 2 || c.scrollWidth > c.clientWidth + 2) return false;
+            if (c.scrollHeight > c.clientHeight + 1 || c.scrollWidth > c.clientWidth + 1) return false;
             for (const box of innerBoxes) {
-              if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+              if (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1) return false;
             }
             return true;
           });
@@ -10067,9 +10068,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (!targets.length) return;
       solveScale(slideEl, (scale) => {
         slideEl.style.setProperty("--sp-car-scale", scale.toFixed(3));
-        if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
+        if (slideEl.scrollHeight > slideEl.clientHeight + 1 || slideEl.scrollWidth > slideEl.clientWidth + 1) return false;
         for (const box of targets) {
-          if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+          if (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1) return false;
         }
         return true;
       });

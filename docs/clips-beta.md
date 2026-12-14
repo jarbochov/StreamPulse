@@ -1,9 +1,12 @@
-# Review the moments that might become clips
+# Clips (Beta)
 
-**Clips is a beta feature.** It helps surface possible highlights from a live session so you can review a moment before deciding whether to make a Twitch clip.
+Automatically flag high-energy chat spikes and stream events as clip candidates so you can review them post-stream and create Twitch clips manually—nothing is auto-published.
 
-StreamPulse can suggest candidates when notable activity happens, including a busy chat moment or a stream event. You can also mark a moment yourself. Suggestions are a starting point, not automatic publishing: you stay in control of what becomes a clip.
+## How it works
+1. While live, StreamPulse watches for busy chat moments and stream events (or you can drop a manual marker from **Operator Mode** / **Companion**).
+2. Open **Clips** after the stream to review each candidate alongside the matching chat log.
+3. Click **Create Clip** on any eligible live moment or VOD (requires Twitch permissions and an available VOD).
 
-Look back at a candidate alongside the related chat, then request a clip for a live moment or an eligible past-session recording. Twitch account permissions and the availability of a matching VOD can affect what actions are possible.
+*Note: Clips is currently in beta and behavior may evolve.*
 
-As a beta, the experience may change. Explore the [StreamPulse features](features.md) or [get started](quickstart.md). Already installed? **Docs** and **API Reference** are available from the app navigation.
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

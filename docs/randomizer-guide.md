@@ -1,13 +1,19 @@
-# Let chat help choose what happens next
+# Choice Randomizer
 
-Choice Randomizer gives audience decisions a little ceremony. Turn a list of games, challenges, or other options into a wheel, a rolling reveal, or a card draw, then share the result on stream.
+Spin a wheel, run a slot-style roller, or draw from a card deck live on OBS to pick games, challenges, or giveaway winners.
 
-![Choice Randomizer Studio with fictional choices](images/randomizer-studio.png)
+![Choice Randomizer Studio with sample choices](images/randomizer-studio.png)
 
-Prepare a choice pool for the moment, adjust the odds when some outcomes should be more likely, or remove selected options as the session goes on. Presets make recurring segments easy to bring back, while a winner reveal and celebration give the result its own on-screen payoff.
+## What it does
+- **Three Reveal Modes**: **Wheel**, **Roller**, and **Card Deck** with configurable spin duration and winner celebration.
+- **Weighted Odds & Elimination**: Set per-option weights for rarer or more likely picks, and optionally remove winners as you go.
+- **Reusable Presets**: Save lists for recurring segments (wheel of challenges, community game picks, punishment wheel).
+- **Live Control**: Spin from the Studio, a chat command, **Operator Mode**, or **Bitfocus Companion**.
 
-Use the Studio to run a draw, or connect a supported Stream Deck action when you want the reveal at your fingertips. The broadcast overlay keeps the audience focused on the choice rather than the controls behind it.
+## How to use it
+1. Open **Choice Randomizer**, add your options (with optional weights/colors), and pick **Wheel**, **Roller**, or **Card Deck**.
+2. Save as a **Preset** if you plan to reuse the list.
+3. Copy the **Overlay URL** into an OBS Browser Source.
+4. Click **Spin** (or trigger it via Companion / Chat Bot) when you're ready for the reveal.
 
-Pair it with a community poll when you want viewers to decide directly, or use Game Plan to turn the winning choice into the next part of your show.
-
-Explore [StreamPulse features](features.md) or [get started](quickstart.md). Already installed? **Docs** and **API Reference** are available from the app navigation.
+[All Features](features.md) · [Download StreamPulse](quickstart.md)

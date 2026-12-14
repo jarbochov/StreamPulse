@@ -1,39 +1,49 @@
-# Reusable inventories, tables, badges, counters, meters, tickers and bingo
+# Display Library
 
-Build a display once in **Overlays → Display Library**, then place it in any Custom Overlay. Choose **Inventory**, **Table**, **Badge**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, or **Bingo Card**. Each placement can follow different live data while sharing the same arrangement and appearance.
+Design reusable data-driven OBS widgets once in **Overlays → Display Library**—then drop them into any **Custom Overlay** or paste their standalone OBS URL (`/overlays/display.html?id=<id>`) straight into a Browser Source.
+
+Supported display types: **Inventory**, **Table**, **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, **Bingo Card**, **Checklist / Objectives**, and **Showcase Carousel**.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
-    <img src="images/display-library.png" alt="Display Library with fictional saved designs">
-    <figcaption><strong>Display Library</strong>Create shared Inventory, Table, and Badge layouts to reuse across scenes.</figcaption>
+    <img src="images/display-library.png" alt="Display Library with saved display designs">
+    <figcaption><strong>Display Library</strong>Browse, filter, export/import, and copy OBS or Operator Dock links.</figcaption>
   </figure>
   <figure>
-    <img src="images/inventory-builder.png" alt="Inventory Builder using fictional equipment and players">
+    <img src="images/carousel-display-builder.png" alt="Showcase Carousel Builder with multi-card preview">
+    <figcaption><strong>Showcase Carousel</strong>Auto-responsive cards, multi-card conveyor strips, weighted rotation, and Visual Field Zones.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/checklist-display-builder.png" alt="Checklist Objectives Builder">
+    <figcaption><strong>Checklist / Objectives</strong>Track speedrun goals and challenge milestones live with progress bars.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/inventory-builder.png" alt="Inventory Builder using sample equipment and players">
     <figcaption><strong>Inventory Builder</strong>Arrange items, sections, and upgrade tiers for live co-op or RPG overlays.</figcaption>
   </figure>
   <figure>
-    <img src="images/table-builder.png" alt="Table Builder with a fictional expedition schedule">
+    <img src="images/table-builder.png" alt="Table Builder with a sample schedule">
     <figcaption><strong>Table Builder</strong>Turn a Variable Set into a structured schedule, scoreboard, or leaderboard grid.</figcaption>
   </figure>
   <figure>
-    <img src="images/badge-display-builder.png" alt="Badge Builder using fictional members">
+    <img src="images/badge-display-builder.png" alt="Badge Builder using sample members">
     <figcaption><strong>Badge &amp; Strip Builder</strong>Design member nameplates and call-in strips linked to live speakers or rosters.</figcaption>
   </figure>
   <figure>
-    <img src="images/counter-display-builder.png" alt="Counter and Pips Builder showing cozy hearts display for fictional expedition players">
-    <figcaption><strong>Counter &amp; Pips Builder</strong>Track lives, hearts, pips, custom icons, or tally marks across uniform grids.</figcaption>
+    <img src="images/counter-display-builder.png" alt="Counter and Pips Builder showing hearts display">
+    <figcaption><strong>Counter &amp; Pips Builder</strong>Track lives, hearts, pips, custom icons, or slashed 5-count tally marks.</figcaption>
   </figure>
   <figure>
-    <img src="images/meter-display-builder.png" alt="Meter and Gauge Builder showing HP bar and hype gauge with fictional values">
-    <figcaption><strong>Meter &amp; Gauge Builder</strong>Build HP bars with damage-drain trails, segmented bars, and radial ring gauges.</figcaption>
+    <img src="images/meter-display-builder.png" alt="Meter and Gauge Builder showing HP bar and hype gauge">
+    <figcaption><strong>Meter &amp; Gauge Builder</strong>HP bars with damage-drain trails, segmented bars, and radial ring gauges.</figcaption>
   </figure>
   <figure>
-    <img src="images/ticker-display-builder.png" alt="News Ticker Builder showing scrolling broadcast ribbon with fictional stream updates">
-    <figcaption><strong>News Ticker Builder</strong>Run smooth GPU-composited broadcast ribbons driven by custom items, lists, or Variable Sets.</figcaption>
+    <img src="images/ticker-display-builder.png" alt="News Ticker Builder showing scrolling broadcast ribbon">
+    <figcaption><strong>News Ticker Builder</strong>GPU-composited broadcast ribbons driven by custom items, lists, or Variable Sets.</figcaption>
   </figure>
   <figure>
-    <img src="images/bingo-display-builder.png" alt="Bingo Card Builder showing 5x5 Stream Bingo board with fictional prompts">
-    <figcaption><strong>Bingo Card Builder</strong>Embed single-board 3×3, 4×4, or 5×5 Stream Bingo boards directly into Custom Overlays.</figcaption>
+    <img src="images/bingo-display-builder.png" alt="Bingo Card Builder showing 5x5 Stream Bingo board">
+    <figcaption><strong>Bingo Card Builder</strong>Single-board 3×3, 4×4, or 5×5 Stream Bingo boards for any overlay.</figcaption>
   </figure>
 </div>
 

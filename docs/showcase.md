@@ -1,105 +1,117 @@
-# See what your show could look like
+# Screenshots & Showcase
 
-A starting screen that feels like your channel. A game-night bracket your chat can follow. A live control board at your fingertips. An outro that gives people a reason to stay.
+Every screenshot below uses fictional sample data and was captured directly from the StreamPulse desktop app.
 
-These examples use **fictional names and sample data**. Use them for inspiration, then make the look your own.
+---
 
-## Live Control & OBS Docks
+## Overlays & Reusable Displays
 
-Run your show from a multi-column control board or pin just what you need into a compact OBS Studio Custom Browser Dock.
+Build full scenes in **Custom Overlay Studio** or reusable widgets in **Display Library** (Carousels, Checklists, Meters, Counters, Tickers, Badges, Tables, and Bingo).
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
-    <img src="images/operator-studio.png" alt="Operator Mode Live Board showing alerts, timers, overlays, and music">
+    <img src="images/custom-overlay-studio.png" alt="Custom Overlay Studio visual layer editor">
+    <figcaption><strong>Custom Overlay Studio</strong>[How it works](custom-overlays.md)</figcaption>
+  </figure>
+  <figure>
+    <img src="images/display-library.png" alt="Display Library overview">
+    <figcaption><strong>Display Library</strong>[Explore all 9 display types](variable-displays.md)</figcaption>
+  </figure>
+  <figure>
+    <img src="images/carousel-display-builder.png" alt="Showcase Carousel designer with multi-card preview">
+    <figcaption><strong>Showcase Carousel</strong>Auto-responsive cards, multi-card conveyor strips, and weighted rotation.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/checklist-display-builder.png" alt="Checklist objectives designer">
+    <figcaption><strong>Checklist / Objectives</strong>Track challenge runs and speedrun milestones live.</figcaption>
+  </figure>
+</div>
+
+## Native OBS GPU Studios
+
+Hardware-accelerated Lua filters and WebSocket scene automation running natively inside OBS Studio—on macOS and Windows.
+
+<div class="doc-gallery doc-gallery--3">
+  <figure>
+    <img src="images/obs-borders-studio.png" alt="OBS Border Studio designing a GPU border">
+    <figcaption><strong>OBS Border Studio</strong>[31 GPU borders &amp; Icon Borders](obs-studios.md)</figcaption>
+  </figure>
+  <figure>
+    <img src="images/obs-patterns-studio.png" alt="OBS Pattern Studio designing a procedural background">
+    <figcaption><strong>OBS Pattern Studio</strong>31 GPU procedural backgrounds.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/obs-layout-studio.png" alt="OBS Layout Studio arranging sources and framing presets">
+    <figcaption><strong>OBS Layout Studio</strong>Source pools, framing presets, auto-crop, and animated layouts.</figcaption>
+  </figure>
+</div>
+
+## Live Control & OBS Docks
+
+Run your broadcast from a multi-column Live Board, a tablet, or a narrow OBS Custom Browser Dock.
+
+<div class="doc-gallery doc-gallery--2">
+  <figure>
+    <img src="images/operator-studio.png" alt="Operator Mode Live Board">
     <figcaption><strong>Operator Mode Live Board</strong>[Explore Operator Mode](operator-guide.md)</figcaption>
   </figure>
   <figure class="is-portrait">
     <img src="images/operator-dock.png" alt="Operator Mode compact OBS Custom Browser Dock">
-    <figcaption><strong>OBS Custom Browser Dock</strong>Built for narrow sidebars alongside your scenes.</figcaption>
+    <figcaption><strong>OBS Custom Browser Dock</strong>Pin controls directly beside your OBS scenes.</figcaption>
   </figure>
 </div>
 
-## Scenes & Broadcast Branding
+## Interactive Chat Shows & Games
 
-Arrange artwork, text, video, and live information in Custom Overlay Studio, or design reusable announcements in Promo Creator.
-
-<div class="doc-gallery doc-gallery--2">
-  <figure>
-    <img src="images/custom-overlay-studio.png" alt="Custom Overlay Studio with a fictional broadcast layout">
-    <figcaption><strong>Custom Overlay Studio</strong>[Meet Custom Overlay Studio](custom-overlays.md)</figcaption>
-  </figure>
-  <figure>
-    <img src="images/promo-creator.png" alt="Promo Creator arranging a fictional expedition announcement">
-    <figcaption><strong>Promo Creator</strong>[Explore Promo Creator](promo-creator.md)</figcaption>
-  </figure>
-</div>
-
-## Make the lineup part of the show
-
-Let viewers see tonight's games and what's next across schedules, cards, checklists, or lower-third tickers.
+Run polls, brackets, live trivia, tier lists, LAN multiplayer bingo, and randomizers without switching apps.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
-    <img src="images/game-plan-studio.png" alt="Game Plan broadcast scheduler calendar">
-    <figcaption><strong>Game Plan Calendar</strong>[Explore Game Plan](game-plan-guide.md)</figcaption>
+    <img src="images/trivia-gameplay-settings.png" alt="Live Chat Trivia Studio">
+    <figcaption><strong>Live Chat Trivia</strong>[Explore Trivia](trivia-guide.md)</figcaption>
   </figure>
   <figure>
-    <img src="images/game-plan-overlay-schedule.png" alt="Game Plan schedule cards overlay">
-    <figcaption><strong>Schedule Cards Overlay</strong>Share upcoming stream nights automatically.</figcaption>
+    <img src="images/multiplayer-bingo-studio.png" alt="Multiplayer Bingo LAN Host Studio">
+    <figcaption><strong>Multiplayer Bingo (LAN)</strong>[Explore LAN Bingo](multiplayer-bingo.md)</figcaption>
   </figure>
   <figure>
-    <img src="images/game-plan-overlay-ticker.png" alt="Game Plan ticker bar overlay">
-    <figcaption><strong>Lower-Third Ticker</strong>Highlight Playing Now &amp; Up Next cleanly.</figcaption>
-  </figure>
-  <figure>
-    <img src="images/overlay-game-plan-cards.png" alt="A Game Plan overlay showing a sample lineup as cards">
-    <figcaption><strong>Featured Game Widget</strong>Embed game lineups straight inside custom scenes.</figcaption>
-  </figure>
-</div>
-
-## Chat Voting, Tier Lists & Tournaments
-
-Involve your audience with live chat polls, collaborative Tier List consensus voting, tournament brackets, and head-to-head scoreboards.
-
-<div class="doc-gallery doc-gallery--2">
-  <figure>
-    <img src="images/tier-list-studio.png" alt="Tier List Maker with fictional games">
+    <img src="images/tier-list-studio.png" alt="Tier List Maker Studio">
     <figcaption><strong>Tier List Maker</strong>[Explore Tier Lists](tier-list-guide.md)</figcaption>
   </figure>
   <figure>
-    <img src="images/tier-list-overlay.png" alt="Animated Tier List OBS overlay">
-    <figcaption><strong>Tier List Broadcast Overlay</strong>Smooth card placements driven by chat consensus.</figcaption>
-  </figure>
-  <figure>
-    <img src="images/polls-studio.png" alt="Poll Manager with a fictional audience vote">
-    <figcaption><strong>Poll Studio</strong>[Explore Polls &amp; Brackets](polls-guide.md)</figcaption>
-  </figure>
-  <figure>
-    <img src="images/tournament-overlay.png" alt="Tournament overlay with fictional competitors">
-    <figcaption><strong>Tournament Overlay</strong>Live brackets and grand final reveals.</figcaption>
+    <img src="images/tournament-overlay.png" alt="Tournament Bracket OBS Overlay">
+    <figcaption><strong>Polls &amp; Tournaments</strong>[Explore Polls &amp; Brackets](polls-guide.md)</figcaption>
   </figure>
 </div>
 
-## Celebrations, Reveals & Outro Credits
+## Planning, Alerts, Promos & Credits
 
-Celebrate stream moments with custom alerts, spin the wheel with Choice Randomizer, and wrap the night with closing credits.
+Plan game nights, export social promos, trigger custom alerts, and close with automated credits.
 
 <div class="doc-gallery doc-gallery--3">
   <figure>
-    <img src="images/alert-looks.png" alt="Alert Studio custom alert look preview">
-    <figcaption><strong>Custom Alert Looks</strong>[Explore Alerts](alerts-guide.md)</figcaption>
+    <img src="images/game-plan-studio.png" alt="Game Plan broadcast scheduler">
+    <figcaption><strong>Game Plan</strong>[Explore Game Plan](game-plan-guide.md)</figcaption>
   </figure>
   <figure>
-    <img src="images/randomizer-overlay.png" alt="Choice Randomizer displaying a sample on-screen reveal">
-    <figcaption><strong>Choice Randomizer</strong>[Meet Choice Randomizer](randomizer-guide.md)</figcaption>
+    <img src="images/promo-creator.png" alt="Promo Creator social announcement builder">
+    <figcaption><strong>Promo Creator</strong>[Explore Promo Creator](promo-creator.md)</figcaption>
   </figure>
   <figure>
-    <img src="images/overview-credits-roll.png" alt="A closing credits roll with fictional community names">
-    <figcaption><strong>Closing Credits Roll</strong>[Explore Credits Studio](credits-guide.md)</figcaption>
+    <img src="images/alert-looks.png" alt="Alert Studio custom alert look">
+    <figcaption><strong>Alerts &amp; SFX</strong>[Explore Alerts](alerts-guide.md)</figcaption>
+  </figure>
+  <figure>
+    <img src="images/randomizer-overlay.png" alt="Choice Randomizer reveal overlay">
+    <figcaption><strong>Choice Randomizer</strong>[Explore Randomizer](randomizer-guide.md)</figcaption>
+  </figure>
+  <figure>
+    <img src="images/overview-credits-roll.png" alt="Closing Credits Roll overlay">
+    <figcaption><strong>Closing Credits</strong>[Explore Credits Studio](credits-guide.md)</figcaption>
   </figure>
 </div>
 
 <div class="button-row">
-  <a class="docs-button" href="#/quickstart">Make it your show</a>
-  <a class="docs-button" href="#/features">See all features</a>
+  <a class="docs-button" href="#/quickstart">Download StreamPulse</a>
+  <a class="docs-button" href="#/features">Full Feature List</a>
 </div>
