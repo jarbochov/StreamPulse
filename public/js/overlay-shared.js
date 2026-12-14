@@ -8859,11 +8859,31 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     height: 100%;
     overflow: hidden;
 }
-.sp-carousel-slide.layout-multi,
+.sp-carousel-slide.layout-multi {
+    display: block;
+    overflow: hidden;
+}
 .sp-carousel-slide.layout-grid {
     display: grid;
     gap: var(--sp-car-gap, 12px);
     align-items: stretch;
+}
+.sp-carousel-multi-viewport {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+}
+.sp-carousel-multi-track {
+    display: flex;
+    align-items: stretch;
+    gap: var(--sp-car-gap, 12px);
+    width: 100%;
+    height: 100%;
+    will-change: transform;
+}
+.sp-carousel-multi-track.is-sliding {
+    transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sp-carousel-mini-card {
     position: relative;
@@ -8875,14 +8895,36 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     background: rgba(255, 255, 255, 0.04);
     min-width: 0;
     min-height: 0;
-    transition: opacity 240ms ease, transform 240ms ease, border-color 240ms ease;
+    transition: opacity 420ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1), border-color 420ms ease, filter 420ms ease;
 }
 .sp-carousel-mini-card.is-focus {
     opacity: 1;
-    transform: translateY(-2px);
+    filter: none;
+    transform: scale(1);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
 }
 .sp-carousel-mini-card.is-dim {
-    opacity: 0.7;
+    opacity: 0.42;
+    filter: saturate(0.75);
+    transform: scale(0.97);
+}
+.sp-carousel-mini-card.is-exiting {
+    opacity: 0;
+    transform: scale(0.93);
+}
+@keyframes sp-carousel-grid-in {
+    from { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.96); }
+    to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes sp-carousel-grid-enter-dim {
+    from { opacity: 0; transform: translate3d(32px, 0, 0) scale(0.93); }
+    to { opacity: 0.42; transform: translate3d(0, 0, 0) scale(0.97); }
+}
+.sp-carousel-slide.layout-grid.is-shifting .sp-carousel-mini-card.is-focus {
+    animation: sp-carousel-grid-in 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sp-carousel-slide.layout-grid.is-shifting .sp-carousel-mini-card.is-dim {
+    animation: sp-carousel-grid-enter-dim 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .sp-carousel-mini-media {
     flex: 1 1 55%;
@@ -9305,6 +9347,38 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const isPaused = Boolean(control.paused);
     const total = slides.length;
     let activeIndex = total > 0 ? (Math.floor(Number(control.index) || 0) % total + total) % total : 0;
+    const visibleMultiCount = Math.min(cfg.visibleCards || 3, Math.max(1, total));
+    let queueIndices = [];
+    let exitedSlideIdx = null;
+    let slideCleanupTimer = null;
+    function buildQueueFrom(startIdx) {
+      if (!total) return [];
+      const q = [startIdx];
+      let prev = startIdx;
+      for (let i = 1; i < visibleMultiCount; i++) {
+        const next = cfg.orderMode === "sequential" ? (startIdx + i) % total : (0, import_display_carousel.pickNextCarouselIndex)(slides, prev, cfg.orderMode, 1);
+        q.push(next);
+        prev = next;
+      }
+      return q;
+    }
+    queueIndices = buildQueueFrom(activeIndex);
+    function advanceQueue() {
+      if (total <= 1) return;
+      if (cfg.layout === "multi" || cfg.layout === "grid") {
+        exitedSlideIdx = queueIndices[0] ?? activeIndex;
+        const shifted = queueIndices.slice(1);
+        const tailPrev = shifted.length ? shifted[shifted.length - 1] : exitedSlideIdx;
+        const nextTail = cfg.orderMode === "sequential" ? (tailPrev + 1) % total : (0, import_display_carousel.pickNextCarouselIndex)(slides, tailPrev, cfg.orderMode, 1);
+        shifted.push(nextTail);
+        queueIndices = shifted;
+        activeIndex = queueIndices[0];
+      } else {
+        exitedSlideIdx = null;
+        activeIndex = (0, import_display_carousel.pickNextCarouselIndex)(slides, activeIndex, cfg.orderMode, 1);
+        queueIndices = buildQueueFrom(activeIndex);
+      }
+    }
     const firstEntry = slides[activeIndex]?.entry || null;
     const fontFamily = resolveFont(cfg.fontFamily, status, firstEntry, "sans-serif");
     const subFontFamily = cfg.subtitleFontFamily ? resolveFont(cfg.subtitleFontFamily, status, firstEntry, fontFamily) : fontFamily;
@@ -9716,65 +9790,118 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       const isBadgeCard = cfg.sourceMode === "set" && cfg.cardMode === "badge" && cfg.badgeDisplayId;
       const isBlueprintCard = cfg.sourceMode === "set" && cfg.cardMode === "blueprint" && cfg.fieldLayout.length > 0;
-      if (cfg.layout === "multi" || cfg.layout === "grid") {
-        const visible = Math.min(cfg.visibleCards || 3, Math.max(1, total));
-        if (cfg.layout === "grid") {
-          const cols = visible <= 2 ? 2 : visible <= 4 ? 2 : 3;
-          const rows = Math.ceil(visible / cols);
-          el.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-          el.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+      function buildMiniCard(s, isFocus, flexBasis = "") {
+        const miniAccent = s.accentColor ? resolveColor4(s.accentColor, accentColor, status, s.entry) : accentColor;
+        const mini = document.createElement("div");
+        mini.className = `sp-carousel-mini-card${isFocus ? " is-focus" : " is-dim"}`;
+        if (flexBasis) mini.style.flex = flexBasis;
+        if (isFocus) mini.style.borderColor = miniAccent;
+        if (Array.isArray(s.gradientColors) && s.gradientColors.length >= 2) {
+          Object.assign(mini.style, gradientStyle(resolveGradient(cfg.gradient, s)));
+        } else if (s.background) {
+          mini.style.background = resolveColor4(s.background, "", status, s.entry);
+        }
+        mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
+        if (isBadgeCard && renderBadgeSlideInto(mini, s)) return mini;
+        if (isBlueprintCard) {
+          mini.style.padding = `${Math.max(6, Math.round(cfg.padding * 0.6))}px`;
+          mini.appendChild(buildBlueprintInner(s, miniAccent));
+          return mini;
+        }
+        if (cfg.showImage && s.image) {
+          const media = makeMediaEl(s, "sp-carousel-mini-media");
+          media.style.borderRadius = "0";
+          mini.appendChild(media);
+        }
+        const miniColors = {
+          badgeBg: s.accentColor ? miniAccent : resolveColor4(cfg.badgeBackground, badgeBg, status, s.entry),
+          badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, s.entry),
+          titleColor: resolveColor4(cfg.titleColor, titleColor, status, s.entry),
+          subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, s.entry)
+        };
+        if (cfg.showBadge && s.badge && cfg.badgePosition !== "inline") {
+          mini.appendChild(makeBadgeEl(s.badge, miniColors.badgeBg, miniColors.badgeText, cfg.badgePosition));
+        }
+        const parts2 = buildTextParts(s, miniColors, miniAccent);
+        if (parts2.length) {
+          const b = document.createElement("div");
+          b.className = "sp-carousel-mini-body";
+          b.style.textAlign = cfg.textAlign;
+          b.style.alignItems = alignItemsFor(cfg.textAlign);
+          b.style.justifyContent = justifyFor(cfg.verticalAlign);
+          parts2.forEach((node) => b.appendChild(node));
+          mini.appendChild(b);
+        }
+        return mini;
+      }
+      if (cfg.layout === "multi") {
+        el.classList.remove("is-entering");
+        const visible = visibleMultiCount;
+        const flexBasis = `0 0 calc((100% - (${visible - 1} * var(--sp-car-gap, 12px))) / ${visible})`;
+        const viewport = document.createElement("div");
+        viewport.className = "sp-carousel-multi-viewport";
+        const track = document.createElement("div");
+        track.className = "sp-carousel-multi-track";
+        const shouldSlide = animateIn && exitedSlideIdx != null && cfg.transition !== "none" && !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+        if (shouldSlide && slides[exitedSlideIdx]) {
+          const exitingCard = buildMiniCard(slides[exitedSlideIdx], true, flexBasis);
+          track.appendChild(exitingCard);
+          const incomingCards = queueIndices.map((sIdx, i) => {
+            const cardEl = buildMiniCard(slides[sIdx], false, flexBasis);
+            if (i === queueIndices.length - 1) cardEl.style.opacity = "0";
+            return cardEl;
+          });
+          incomingCards.forEach((c) => track.appendChild(c));
+          viewport.appendChild(track);
+          el.appendChild(viewport);
+          const nextPrimary = incomingCards[0];
+          const newTrailing = incomingCards[incomingCards.length - 1];
+          const nextFocusAccent = slides[queueIndices[0]]?.accentColor ? resolveColor4(slides[queueIndices[0]].accentColor, accentColor, status, slides[queueIndices[0]].entry) : accentColor;
+          if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(() => {
+              if (!track.isConnected) return;
+              track.classList.add("is-sliding");
+              track.style.transform = `translate3d(calc(-1 * (100% + var(--sp-car-gap, 12px)) / ${visible}), 0, 0)`;
+              exitingCard.classList.remove("is-focus");
+              exitingCard.classList.add("is-exiting");
+              if (nextPrimary) {
+                nextPrimary.classList.remove("is-dim");
+                nextPrimary.classList.add("is-focus");
+                nextPrimary.style.borderColor = nextFocusAccent;
+              }
+              if (newTrailing && newTrailing !== nextPrimary) {
+                newTrailing.style.opacity = "";
+              }
+            });
+          }
+          if (slideCleanupTimer) clearTimeout(slideCleanupTimer);
+          slideCleanupTimer = setTimeout(() => {
+            slideCleanupTimer = null;
+            if (!track.isConnected) return;
+            track.classList.remove("is-sliding");
+            track.style.transform = "";
+            exitingCard.remove();
+          }, 520);
         } else {
-          el.style.gridTemplateColumns = `repeat(${visible}, minmax(0, 1fr))`;
+          queueIndices.forEach((sIdx, offset) => {
+            track.appendChild(buildMiniCard(slides[sIdx], offset === 0, flexBasis));
+          });
+          viewport.appendChild(track);
+          el.appendChild(viewport);
         }
-        for (let offset = 0; offset < visible; offset++) {
-          const sIdx = (activeIndex + offset) % total;
-          const s = slides[sIdx];
-          const miniAccent = s.accentColor ? resolveColor4(s.accentColor, accentColor, status, s.entry) : accentColor;
-          const mini = document.createElement("div");
-          mini.className = `sp-carousel-mini-card${offset === 0 ? " is-focus" : " is-dim"}`;
-          if (offset === 0) mini.style.borderColor = miniAccent;
-          if (Array.isArray(s.gradientColors) && s.gradientColors.length >= 2) {
-            Object.assign(mini.style, gradientStyle(resolveGradient(cfg.gradient, s)));
-          } else if (s.background) {
-            mini.style.background = resolveColor4(s.background, "", status, s.entry);
-          }
-          mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
-          if (isBadgeCard && renderBadgeSlideInto(mini, s)) {
-            el.appendChild(mini);
-            continue;
-          }
-          if (isBlueprintCard) {
-            mini.style.padding = `${Math.max(6, Math.round(cfg.padding * 0.6))}px`;
-            mini.appendChild(buildBlueprintInner(s, miniAccent));
-            el.appendChild(mini);
-            continue;
-          }
-          if (cfg.showImage && s.image) {
-            const media = makeMediaEl(s, "sp-carousel-mini-media");
-            media.style.borderRadius = "0";
-            mini.appendChild(media);
-          }
-          const miniColors = {
-            badgeBg: s.accentColor ? miniAccent : resolveColor4(cfg.badgeBackground, badgeBg, status, s.entry),
-            badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, s.entry),
-            titleColor: resolveColor4(cfg.titleColor, titleColor, status, s.entry),
-            subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, s.entry)
-          };
-          if (cfg.showBadge && s.badge && cfg.badgePosition !== "inline") {
-            mini.appendChild(makeBadgeEl(s.badge, miniColors.badgeBg, miniColors.badgeText, cfg.badgePosition));
-          }
-          const parts2 = buildTextParts(s, miniColors, miniAccent);
-          if (parts2.length) {
-            const b = document.createElement("div");
-            b.className = "sp-carousel-mini-body";
-            b.style.textAlign = cfg.textAlign;
-            b.style.alignItems = alignItemsFor(cfg.textAlign);
-            b.style.justifyContent = justifyFor(cfg.verticalAlign);
-            parts2.forEach((node) => b.appendChild(node));
-            mini.appendChild(b);
-          }
-          el.appendChild(mini);
-        }
+        return el;
+      }
+      if (cfg.layout === "grid") {
+        el.classList.remove("is-entering");
+        if (animateIn && cfg.transition !== "none") el.classList.add("is-shifting");
+        const visible = visibleMultiCount;
+        const cols = visible <= 2 ? 2 : visible <= 4 ? 2 : 3;
+        const rows = Math.ceil(visible / cols);
+        el.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+        el.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+        queueIndices.forEach((sIdx, offset) => {
+          el.appendChild(buildMiniCard(slides[sIdx], offset === 0));
+        });
         return el;
       }
       if (isBadgeCard && renderBadgeSlideInto(el, slide)) {
@@ -9936,7 +10063,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           dot.addEventListener("click", (event) => {
             event.stopPropagation();
             if (i === activeIndex) return;
+            exitedSlideIdx = activeIndex;
             activeIndex = i;
+            queueIndices = buildQueueFrom(activeIndex);
             paintSlide(true);
             resetTimer();
           });
@@ -9963,7 +10092,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           startTimer();
           return;
         }
-        activeIndex = (0, import_display_carousel.pickNextCarouselIndex)(slides, activeIndex, cfg.orderMode, 1);
+        advanceQueue();
         paintSlide(true);
         startTimer();
       }, delayMs);
@@ -9994,6 +10123,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2._cycleHandle = {
       stop() {
         clearTimer();
+        if (slideCleanupTimer) {
+          clearTimeout(slideCleanupTimer);
+          slideCleanupTimer = null;
+        }
         if (fitFrame && typeof cancelAnimationFrame === "function") {
           cancelAnimationFrame(fitFrame);
           fitFrame = 0;
