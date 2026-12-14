@@ -118,6 +118,12 @@ function scopedVariableSets(definition, binding, variableSets) {
     if (binding?.setId) setIds.add(binding.setId);
     if (definition?.table?.setId) setIds.add(definition.table.setId);
     if (!setIds.size) return null;
+    for (const s of variableSets) {
+        if (!setIds.has(s.id)) continue;
+        for (const f of s.fields || []) {
+            if (f?.targetSet) setIds.add(f.targetSet);
+        }
+    }
     return variableSets.filter(s => setIds.has(s.id));
 }
 
@@ -139,7 +145,10 @@ export function renderVariableDisplay(host, element, status = {}) {
             : definition?.kind === 'carousel'
                 ? (status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null)
                 : null;
-    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
+    const referencedBadge = definition?.kind === 'carousel' && definition.carousel?.cardMode === 'badge' && definition.carousel?.badgeDisplayId
+        ? (status.variableDisplays?.find(d => d.id === definition.carousel.badgeDisplayId && d.kind === 'badge') || null)
+        : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);

@@ -395,6 +395,10 @@ function confirmDiscard() {
 function beginDraft(display = defaults()) {
     state.draft = { ...defaults(), ...clone(display) };
     state.counterPreviewDelta = 0;
+    state.carouselPreviewIndex = 0;
+    state.carouselPreviewPaused = false;
+    const pauseBtn = document.querySelector('[data-carousel-preview="pause"]');
+    if (pauseBtn) pauseBtn.textContent = 'Pause';
     state.bingoPreviewStamped = new Set();
     state.checklistPreviewChecked = new Set([0]);
     if (state.draft.kind === 'table') state.draft.table = { ...defaultTable(), ...state.draft.table };
@@ -1180,6 +1184,7 @@ function validateDraft() {
     if (state.draft.kind === 'carousel') {
         const cfg = state.draft.carousel || {};
         if (cfg.sourceMode === 'set' && !catalogSet()) throw new Error('Choose a Variable Set for this Carousel.');
+        if (cfg.sourceMode === 'set' && cfg.cardMode === 'badge' && !cfg.badgeDisplayId) throw new Error('Choose a saved Badge design for this Carousel.');
         return;
     }
     if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
@@ -1540,8 +1545,12 @@ function installEvents() {
     }));
     document.querySelectorAll('[data-carousel-preview]').forEach(button => button.addEventListener('click', () => {
         const act = button.dataset.carouselPreview;
-        if (act === 'prev') state.carouselPreviewIndex = Math.max(0, state.carouselPreviewIndex - 1);
-        else if (act === 'next') state.carouselPreviewIndex += 1;
+        const cfg = state.draft?.carousel || {};
+        const count = cfg.sourceMode === 'set'
+            ? Math.max(1, (catalogSet()?.roster || []).filter(e => e && e.enabled !== false).length)
+            : Math.max(1, (cfg.slides || []).length);
+        if (act === 'prev') state.carouselPreviewIndex = ((state.carouselPreviewIndex - 1) % count + count) % count;
+        else if (act === 'next') state.carouselPreviewIndex = (state.carouselPreviewIndex + 1) % count;
         else if (act === 'pause') {
             state.carouselPreviewPaused = !state.carouselPreviewPaused;
             button.textContent = state.carouselPreviewPaused ? 'Resume' : 'Pause';

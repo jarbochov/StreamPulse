@@ -22,6 +22,13 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         carouselState: copy(carouselState),
         revision
     });
+    const allDependencies = id => {
+        const external = getDependencies(id) || [];
+        const internal = displays
+            .filter(d => d && d.id !== id && d.kind === 'carousel' && d.carousel?.sourceMode === 'set' && d.carousel?.cardMode === 'badge' && d.carousel?.badgeDisplayId === id)
+            .map(d => ({ kind: 'display', id: d.id, label: `Carousel: ${d.name || d.id}` }));
+        return [...external, ...internal];
+    };
     const normalize = (input, id) => {
         const display = normalizeDisplay(input, id);
         if (display.kind === 'badge') display.badge = normalizeBadge(input.badge);
@@ -194,7 +201,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         },
         dependencies(id) {
             if (!displays.some(display => display.id === id)) throw new Error('Display not found');
-            return copy(getDependencies(id));
+            return copy(allDependencies(id));
         },
         save(input, id = input.id || randomUUID()) {
             const display = normalize(input, id);
@@ -213,7 +220,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         },
         remove(id) {
             if (!displays.some(display => display.id === id)) throw new Error('Display not found');
-            const dependencies = getDependencies(id);
+            const dependencies = allDependencies(id);
             if (dependencies.length) {
                 const error = new Error(`Display is in use: ${dependencies.map(item => item.label).join('; ')}. Remove or replace these placements first.`);
                 error.dependencies = copy(dependencies);

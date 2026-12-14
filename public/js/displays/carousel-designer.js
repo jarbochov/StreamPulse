@@ -1020,6 +1020,10 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         }
         if (target.matches('[data-carousel-set]')) {
             getDraft().catalogId = target.value;
+            if (cfg.cardMode === 'blueprint') {
+                const nextSet = (getSets() || []).find(s => s.id === target.value);
+                seedBlueprint(cfg, nextSet);
+            }
             renderDesign();
             onChange();
             return;

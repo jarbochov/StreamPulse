@@ -8858,10 +8858,20 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
+    max-height: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     gap: var(--sp-car-text-gap, 6px);
     box-sizing: border-box;
+}
+.sp-carousel-slide.layout-vertical .sp-carousel-body,
+.sp-carousel-slide.layout-vertical-reverse .sp-carousel-body {
+    height: auto;
+    flex: 1 1 0;
+}
+.sp-carousel-slide.layout-compact .sp-carousel-body {
+    height: 100%;
 }
 .sp-carousel-badge {
     display: inline-flex;
@@ -9691,8 +9701,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const fitsAt = (scale) => {
         slideEl.style.setProperty("--sp-car-scale", scale.toFixed(3));
         if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
+        const stageRect = slideEl.getBoundingClientRect();
         for (const box of targets) {
           if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+          const r = box.getBoundingClientRect();
+          if (r.bottom > stageRect.bottom + 2 || r.top < stageRect.top - 2 || r.right > stageRect.right + 2) return false;
         }
         return true;
       };
@@ -9952,6 +9965,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (binding?.setId) setIds.add(binding.setId);
     if (definition?.table?.setId) setIds.add(definition.table.setId);
     if (!setIds.size) return null;
+    for (const s of variableSets) {
+      if (!setIds.has(s.id)) continue;
+      for (const f of s.fields || []) {
+        if (f?.targetSet) setIds.add(f.targetSet);
+      }
+    }
     return variableSets.filter((s) => setIds.has(s.id));
   }
   function renderVariableDisplay(host, element, status = {}) {
@@ -9964,7 +9983,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const relevantSets = definition?.kind === "inventory" ? catalog?.roster : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
     const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : null;
-    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
+    const referencedBadge = definition?.kind === "carousel" && definition.carousel?.cardMode === "badge" && definition.carousel?.badgeDisplayId ? status.variableDisplays?.find((d) => d.id === definition.carousel.badgeDisplayId && d.kind === "badge") || null : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);

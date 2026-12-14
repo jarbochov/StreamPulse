@@ -314,10 +314,20 @@ function ensureCarouselStyles() {
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
+    max-height: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     gap: var(--sp-car-text-gap, 6px);
     box-sizing: border-box;
+}
+.sp-carousel-slide.layout-vertical .sp-carousel-body,
+.sp-carousel-slide.layout-vertical-reverse .sp-carousel-body {
+    height: auto;
+    flex: 1 1 0;
+}
+.sp-carousel-slide.layout-compact .sp-carousel-body {
+    height: 100%;
 }
 .sp-carousel-badge {
     display: inline-flex;
@@ -1203,8 +1213,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         const fitsAt = scale => {
             slideEl.style.setProperty('--sp-car-scale', scale.toFixed(3));
             if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
+            const stageRect = slideEl.getBoundingClientRect();
             for (const box of targets) {
                 if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+                const r = box.getBoundingClientRect();
+                if (r.bottom > stageRect.bottom + 2 || r.top < stageRect.top - 2 || r.right > stageRect.right + 2) return false;
             }
             return true;
         };
