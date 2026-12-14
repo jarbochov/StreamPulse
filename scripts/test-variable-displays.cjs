@@ -1032,7 +1032,10 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(bpResolved.slides.length, 1);
     assert.equal(bpResolved.slides[0].resolvedFields.length, 3);
     assert.equal(bpResolved.slides[0].resolvedFields[2].value, '42');
-    const badgeNorm = normalizeDisplayCarousel({ sourceMode: 'set', cardMode: 'badge', badgeDisplayId: 'player_card' });
+    const badgeNorm = normalizeDisplayCarousel({ sourceMode: 'set', cardMode: 'badge', badgeDisplayId: 'player_card', textFit: 'fit' });
     assert.equal(badgeNorm.cardMode, 'badge');
     assert.equal(badgeNorm.badgeDisplayId, 'player_card');
+    assert.equal(badgeNorm.textFit, 'fit');
+    assert.equal(badgeNorm.titleLines, 0);
+    assert.equal(badgeNorm.subtitleLines, 0);
 });

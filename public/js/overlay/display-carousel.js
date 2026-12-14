@@ -339,18 +339,24 @@ function ensureCarouselStyles() {
 .sp-carousel-floating-badge.pos-bottom-right { bottom: 10px; right: 10px; }
 .sp-carousel-title {
     margin: 0;
-    line-height: 1.2;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.18;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    word-break: normal;
+    text-wrap: balance;
 }
 .sp-carousel-subtitle {
     margin: 0;
-    line-height: 1.35;
+    line-height: 1.32;
     opacity: 0.9;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    word-break: normal;
+    text-wrap: pretty;
 }
 .sp-carousel-clamp {
+    overflow: hidden;
+    text-overflow: ellipsis;
     display: -webkit-box;
     -webkit-box-orient: vertical;
 }
@@ -750,15 +756,10 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         card.appendChild(track);
     }
 
-    const titleFontSize = cfg.autoScale
-        ? `clamp(${Math.max(10, Math.round(cfg.fontSize * 0.62))}px, ${+(cfg.fontSize * 0.22).toFixed(2)}cqmin, ${cfg.fontSize}px)`
-        : `${cfg.fontSize}px`;
-    const subFontSize = cfg.autoScale
-        ? `clamp(${Math.max(9, Math.round(cfg.subtitleSize * 0.72))}px, ${+(cfg.subtitleSize * 0.18).toFixed(2)}cqmin, ${cfg.subtitleSize}px)`
-        : `${cfg.subtitleSize}px`;
-    const badgeFontSize = cfg.autoScale
-        ? `clamp(8px, ${+(cfg.badgeSize * 0.16).toFixed(2)}cqmin, ${cfg.badgeSize}px)`
-        : `${cfg.badgeSize}px`;
+    const scaledPx = px => `calc(${px}px * var(--sp-car-scale, 1))`;
+    const titleFontSize = scaledPx(cfg.fontSize);
+    const subFontSize = scaledPx(cfg.subtitleSize);
+    const badgeFontSize = scaledPx(cfg.badgeSize);
 
     function makeBadgeEl(text, bg, fg, floatingPos) {
         const badge = document.createElement('span');
@@ -812,7 +813,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
                 letterSpacing: cfg.titleLetterSpacing ? `${cfg.titleLetterSpacing}px` : '',
                 textShadow: tShadow
             });
-            applyLineClamp(titleEl, cfg.layout === 'compact' ? 1 : cfg.titleLines);
+            applyLineClamp(titleEl, cfg.titleLines);
             parts.title = titleEl;
         }
         if (cfg.showSubtitle && slide.subtitle) {
@@ -826,7 +827,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
                 fontWeight: String(cfg.subtitleWeight),
                 textShadow: tShadow
             });
-            applyLineClamp(subEl, cfg.layout === 'compact' ? 1 : cfg.subtitleLines);
+            applyLineClamp(subEl, cfg.subtitleLines);
             parts.sub = subEl;
         }
         const order = cfg.contentOrder === 'title-sub-badge'
@@ -863,14 +864,14 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
                 const lbl = document.createElement('span');
                 lbl.textContent = field.label;
                 lbl.style.color = fColor || subtitleColor;
-                lbl.style.fontSize = field.fontSize ? `${field.fontSize}px` : badgeFontSize;
+                lbl.style.fontSize = field.fontSize ? scaledPx(field.fontSize) : badgeFontSize;
                 wrap.appendChild(lbl);
             }
             return wrap;
         }
         if (field.style === 'badge') {
             const b = makeBadgeEl(textVal, fBg || badgeBg, fColor || badgeText, '');
-            if (field.fontSize) b.style.fontSize = `${field.fontSize}px`;
+            if (field.fontSize) b.style.fontSize = scaledPx(field.fontSize);
             if (field.fontWeight) b.style.fontWeight = String(field.fontWeight);
             return b;
         }
@@ -878,7 +879,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             const pill = document.createElement('span');
             pill.className = 'sp-carousel-bp-stat';
             if (fBg) pill.style.background = fBg;
-            pill.style.fontSize = field.fontSize ? `${field.fontSize}px` : subFontSize;
+            pill.style.fontSize = field.fontSize ? scaledPx(field.fontSize) : subFontSize;
             if (field.label) {
                 const lbl = document.createElement('span');
                 lbl.className = 'sp-carousel-bp-stat-lbl';
@@ -900,7 +901,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
             h.textContent = textVal;
             Object.assign(h.style, {
                 color: fColor || titleColor,
-                fontSize: field.fontSize ? `${field.fontSize}px` : titleFontSize,
+                fontSize: field.fontSize ? scaledPx(field.fontSize) : titleFontSize,
                 fontWeight: String(field.fontWeight || cfg.titleWeight),
                 textTransform: cfg.titleTransform,
                 letterSpacing: cfg.titleLetterSpacing ? `${cfg.titleLetterSpacing}px` : '',
@@ -915,7 +916,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         Object.assign(p.style, {
             color: fColor || subtitleColor,
             fontFamily: subFontFamily,
-            fontSize: field.fontSize ? `${field.fontSize}px` : subFontSize,
+            fontSize: field.fontSize ? scaledPx(field.fontSize) : subFontSize,
             fontWeight: String(field.fontWeight || cfg.subtitleWeight),
             textShadow: tShadow
         });
@@ -1178,6 +1179,61 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         return el;
     }
 
+    let fitFrame = 0;
+    let lastFitKey = '';
+    function fitSlideTextNow() {
+        fitFrame = 0;
+        const slideEl = stage.firstElementChild;
+        if (!slideEl || !root.isConnected) return;
+        const mode = cfg.textFit || (cfg.autoScale === false ? 'none' : 'shrink');
+        if (mode === 'none' || cfg.layout === 'image-only' || (cfg.sourceMode === 'set' && cfg.cardMode === 'badge')) {
+            slideEl.style.setProperty('--sp-car-scale', '1');
+            return;
+        }
+        const stageW = stage.clientWidth;
+        const stageH = stage.clientHeight;
+        if (stageW < 24 || stageH < 20) return;
+        const key = `${activeIndex}|${stageW}x${stageH}|${mode}`;
+        if (lastFitKey === key) return;
+        lastFitKey = key;
+
+        const targets = [...slideEl.querySelectorAll('.sp-carousel-body, .sp-carousel-bp, .sp-carousel-mini-body')];
+        if (!targets.length) return;
+
+        const fitsAt = scale => {
+            slideEl.style.setProperty('--sp-car-scale', scale.toFixed(3));
+            if (slideEl.scrollHeight > slideEl.clientHeight + 2 || slideEl.scrollWidth > slideEl.clientWidth + 2) return false;
+            for (const box of targets) {
+                if (box.scrollHeight > box.clientHeight + 2 || box.scrollWidth > box.clientWidth + 2) return false;
+            }
+            return true;
+        };
+
+        const minScale = 0.32;
+        const maxScale = mode === 'fit' ? 2.4 : 1.0;
+        if (mode === 'shrink' && fitsAt(1.0)) {
+            return;
+        }
+        let lo = minScale;
+        let hi = maxScale;
+        if (!fitsAt(lo)) {
+            slideEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
+            return;
+        }
+        for (let i = 0; i < 8; i++) {
+            const mid = (lo + hi) * 0.5;
+            if (fitsAt(mid)) lo = mid;
+            else hi = mid;
+        }
+        slideEl.style.setProperty('--sp-car-scale', lo.toFixed(3));
+    }
+
+    function scheduleFitSlide() {
+        if (typeof requestAnimationFrame !== 'function') return;
+        if (fitFrame) cancelAnimationFrame(fitFrame);
+        fitFrame = requestAnimationFrame(fitSlideTextNow);
+    }
+
     function restartProgress() {
         if (!progressBar) return;
         progressBar.style.animation = 'none';
@@ -1187,6 +1243,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
 
     function paintSlide(animateIn) {
         stage.replaceChildren();
+        lastFitKey = '';
         if (!total) {
             applyCardSurface(null);
             const empty = document.createElement('div');
@@ -1204,6 +1261,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         const currentSlide = slides[activeIndex];
         const effAccent = applyCardSurface(currentSlide);
         stage.appendChild(buildSlideEl(currentSlide, animateIn, effAccent));
+        scheduleFitSlide();
         if (dotsWrap) {
             const activeDotCol = cfg.dotActiveColor ? resolveColor(cfg.dotActiveColor, effAccent, status, currentSlide.entry) : effAccent;
             dotsWrap.replaceChildren();
@@ -1264,9 +1322,26 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         document.addEventListener('visibilitychange', onVisibility);
     }
 
+    let resizeObserver = null;
+    if (typeof ResizeObserver === 'function' && (cfg.textFit || 'shrink') !== 'none') {
+        resizeObserver = new ResizeObserver(() => {
+            lastFitKey = '';
+            scheduleFitSlide();
+        });
+        resizeObserver.observe(stage);
+    }
+
     root._cycleHandle = {
         stop() {
             clearTimer();
+            if (fitFrame && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(fitFrame);
+                fitFrame = 0;
+            }
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
             if (typeof document !== 'undefined') {
                 document.removeEventListener('visibilitychange', onVisibility);
             }

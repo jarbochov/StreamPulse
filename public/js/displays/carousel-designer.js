@@ -193,6 +193,7 @@ export function defaultCarousel() {
         padding: 16,
         fontFamily: 'sans-serif',
         subtitleFontFamily: '',
+        textFit: 'shrink',
         autoScale: true,
         fontSize: 20,
         subtitleSize: 14,
@@ -202,8 +203,8 @@ export function defaultCarousel() {
         subtitleWeight: 500,
         titleTransform: 'none',
         titleLetterSpacing: 0,
-        titleLines: 2,
-        subtitleLines: 3,
+        titleLines: 0,
+        subtitleLines: 0,
         textShadow: 'none'
     };
 }
@@ -724,10 +725,17 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     </select>
                 </div>
                 <div class="control-field"><label for="carousel-letter-spacing">Title letter spacing (px)</label><input id="carousel-letter-spacing" class="input" type="number" min="-2" max="10" step="0.5" value="${cfg.titleLetterSpacing}" data-carousel-num="titleLetterSpacing"></div>
-                <div class="control-field"><label for="carousel-title-lines">Title max lines (0 = all)</label><input id="carousel-title-lines" class="input" type="number" min="0" max="6" value="${cfg.titleLines}" data-carousel-num="titleLines"></div>
-                <div class="control-field"><label for="carousel-sub-lines">Subtitle max lines (0 = all)</label><input id="carousel-sub-lines" class="input" type="number" min="0" max="8" value="${cfg.subtitleLines}" data-carousel-num="subtitleLines"></div>
+                <div class="control-field"><label for="carousel-title-lines">Title max lines (0 = no ellipses)</label><input id="carousel-title-lines" class="input" type="number" min="0" max="6" value="${cfg.titleLines}" data-carousel-num="titleLines"></div>
+                <div class="control-field"><label for="carousel-sub-lines">Subtitle max lines (0 = no ellipses)</label><input id="carousel-sub-lines" class="input" type="number" min="0" max="8" value="${cfg.subtitleLines}" data-carousel-num="subtitleLines"></div>
                 <div class="control-field"><label for="carousel-badge-radius">Badge radius (px)</label><input id="carousel-badge-radius" class="input" type="number" min="0" max="999" value="${cfg.badgeRadius}" data-carousel-num="badgeRadius"></div>
-                <div class="control-field toggle-field" style="align-self:end;"><input id="carousel-autoscale" type="checkbox" data-carousel-check="autoScale"${cfg.autoScale ? ' checked' : ''}><label for="carousel-autoscale">Fluid responsive text sizing</label></div>
+                <div class="control-field">
+                    <label for="carousel-text-fit">Auto-fit text scaling</label>
+                    <select id="carousel-text-fit" class="select input" data-carousel-field="textFit">
+                        <option value="shrink"${(cfg.textFit || 'shrink') === 'shrink' ? ' selected' : ''}>Shrink to fit (No ellipses)</option>
+                        <option value="fit"${cfg.textFit === 'fit' ? ' selected' : ''}>Fill box (Scale up &amp; down)</option>
+                        <option value="none"${cfg.textFit === 'none' ? ' selected' : ''}>Fixed pixel sizes</option>
+                    </select>
+                </div>
             </div>
 
             <div class="builder-card-heading"><div><h3>Colors, gradient &amp; card surface</h3><p class="display-muted">Colors support 8-digit #RRGGBBAA opacity and variable bindings via <code>{}</code>.</p></div></div>

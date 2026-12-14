@@ -50,6 +50,7 @@ const CAROUSEL_ACCENT_BARS = ['none', 'left', 'top', 'bottom', 'right'];
 const CAROUSEL_SHADOWS = ['none', 'soft', 'elevated', 'glow'];
 const CAROUSEL_TEXT_SHADOWS = ['none', 'soft', 'crisp', 'glow'];
 const CAROUSEL_TEXT_TRANSFORMS = ['none', 'uppercase', 'capitalize'];
+const CAROUSEL_TEXT_FITS = ['shrink', 'fit', 'none'];
 const CAROUSEL_CARD_MODES = ['standard', 'blueprint', 'badge'];
 const CAROUSEL_ZONES = [
     'top-left',
@@ -301,6 +302,7 @@ function defaultDisplayCarousel() {
         // Typography
         fontFamily: 'sans-serif',
         subtitleFontFamily: '',
+        textFit: 'shrink',
         autoScale: true,
         fontSize: 20,
         subtitleSize: 14,
@@ -310,8 +312,8 @@ function defaultDisplayCarousel() {
         subtitleWeight: 500,
         titleTransform: 'none',
         titleLetterSpacing: 0,
-        titleLines: 2,
-        subtitleLines: 3,
+        titleLines: 0,
+        subtitleLines: 0,
         textShadow: 'none'
     };
 }
@@ -428,7 +430,10 @@ function normalizeDisplayCarousel(input = {}) {
         // Typography
         fontFamily: cleanFont(input.fontFamily, def.fontFamily),
         subtitleFontFamily: cleanFont(input.subtitleFontFamily, ''),
-        autoScale: input.autoScale !== false,
+        textFit: CAROUSEL_TEXT_FITS.includes(input.textFit)
+            ? input.textFit
+            : (input.autoScale === false ? 'none' : def.textFit),
+        autoScale: input.textFit ? input.textFit !== 'none' : input.autoScale !== false,
         fontSize,
         subtitleSize: Math.round(bound(input.subtitleSize, defaultSubSize, 9, 48)),
         badgeSize: Math.round(bound(input.badgeSize, defaultBadgeSize, 8, 28)),
@@ -571,6 +576,7 @@ module.exports = {
     CAROUSEL_SHADOWS,
     CAROUSEL_TEXT_SHADOWS,
     CAROUSEL_TEXT_TRANSFORMS,
+    CAROUSEL_TEXT_FITS,
     CAROUSEL_CARD_MODES,
     CAROUSEL_ZONES,
     CAROUSEL_FIELD_STYLES,
