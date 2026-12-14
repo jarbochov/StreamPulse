@@ -259,7 +259,16 @@ async function renderCarouselCard(el, card) {
     let slides = [];
     if (cfg.sourceMode === 'set') {
         const set = (varRes.sets || []).find(s => s.id === display.catalogId);
-        slides = (set?.roster || []).map(r => ({
+        const roster = (set?.roster || []).filter(r => r && r.enabled !== false);
+        const scope = cfg.rowScope || 'all';
+        const filtered = scope === 'group'
+            ? roster.filter(r => r.inGroup !== false)
+            : scope === 'slots' || scope === 'group-slots'
+                ? (set?.slots || []).map(id => roster.find(r => r.id === id)).filter(r => r && (scope !== 'group-slots' || r.inGroup !== false))
+                : scope === 'active'
+                    ? roster.filter(r => r.id === set?.activeEntry).slice(0, 1)
+                    : roster;
+        slides = filtered.map(r => ({
             title: cfg.titleField && cfg.titleField !== '$label' ? (r.values?.[cfg.titleField] || r.label || r.id) : (r.label || r.id),
             subtitle: cfg.subtitleField ? (r.values?.[cfg.subtitleField] || '') : ''
         }));
@@ -269,6 +278,9 @@ async function renderCarouselCard(el, card) {
     const count = slides.length;
     const idx = count ? ((Number(live.index) || 0) % count + count) % count : 0;
     const cur = slides[idx];
+    const jumpHtml = count > 1 && count <= 12
+        ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;">${slides.map((s, i) => `<button type="button" class="op-btn sm ${i === idx ? 'primary' : ''}" data-car-goto="${i}" title="${esc(s.title || `Slide ${i + 1}`)}">${i + 1}</button>`).join('')}</div>`
+        : '';
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
             <span class="op-pill">${count ? `Slide ${idx + 1} / ${count}` : 'No slides'}${live.paused ? ' · Paused' : ''}</span>
@@ -281,7 +293,7 @@ async function renderCarouselCard(el, card) {
         ${cur ? `<div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-inset);">
             <div style="font-size:.86rem;font-weight:700;color:var(--text);">${esc(cur.title || 'Untitled slide')}</div>
             ${cur.subtitle ? `<div style="font-size:.76rem;color:var(--text-muted);margin-top:2px;">${esc(cur.subtitle)}</div>` : ''}
-        </div>` : ''}`;
+        </div>` : ''}${jumpHtml}`;
 }
 
 registerCardType({
@@ -297,7 +309,7 @@ registerCardType({
             .filter(d => d.kind === 'carousel')
             .map(d => ({
                 title: d.name,
-                subtitle: `${d.carousel?.layout || 'horizontal'} carousel`,
+                subtitle: `${d.carousel?.layout || 'auto'} carousel`,
                 defaultTitle: d.name,
                 config: { displayId: d.id }
             }));
@@ -307,6 +319,13 @@ registerCardType({
         const refresh = () => renderCarouselCard(el, card).catch(err => { el.textContent = err.message; });
         const onClick = async e => {
             if (isEditLocked() || !displayId) return;
+            const gotoBtn = e.target.closest('[data-car-goto]');
+            if (gotoBtn) {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/carousel/goto`, 'POST', { index: Number(gotoBtn.dataset.carGoto) || 0 });
+                await fetchDisplays(true);
+                refresh();
+                return;
+            }
             const actBtn = e.target.closest('[data-car-act]');
             if (!actBtn) return;
             const act = actBtn.dataset.carAct;
