@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { normalizeDisplay } = require('../../shared/variable-displays.cjs');
+const { pickNextCarouselIndex } = require('../../shared/display-carousel.cjs');
 const { normalizeBadge } = require('./display-badges');
 
 module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [] }) {
@@ -160,9 +161,12 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         stepCarousel(id, delta = 1, slideCount = 0) {
             const display = displays.find(d => d.id === id && d.kind === 'carousel');
             if (!display) throw new Error('Carousel display not found');
-            const count = Math.max(1, Number(slideCount) || (display.carousel?.slides?.length || 1));
+            const slides = display.carousel?.sourceMode === 'custom' && Array.isArray(display.carousel?.slides) && display.carousel.slides.length
+                ? display.carousel.slides
+                : Math.max(1, Number(slideCount) || 1);
             const cur = this.getCarouselState(id);
-            const nextIndex = ((cur.index + (Number(delta) || 1)) % count + count) % count;
+            const orderMode = display.carousel?.orderMode || 'sequential';
+            const nextIndex = pickNextCarouselIndex(slides, cur.index, orderMode, delta);
             carouselState[id] = { index: nextIndex, paused: cur.paused };
             revision = Math.max(Date.now(), revision + 1);
             onChange(emitState());

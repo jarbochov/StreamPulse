@@ -104,7 +104,8 @@ const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), 
     getDraft: () => state.draft, getSets: () => state.sets,
     onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
-    pickFont: openFontPicker
+    pickFont: openFontPicker,
+    pickAsset: pickBadgeAsset
 });
 const badgeDesigner = createBadgeDesigner($('#badge-designer'), {
     getDraft: () => state.draft, getStatus: () => ({ variableSets: state.sets, customVars: state.variables }),

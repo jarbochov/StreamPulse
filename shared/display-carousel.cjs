@@ -3,8 +3,33 @@
 const { resolveDisplayOwner } = require('./display-source.cjs');
 
 const CAROUSEL_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
-const CAROUSEL_LAYOUTS = ['horizontal', 'vertical', 'overlay', 'compact'];
-const CAROUSEL_TRANSITIONS = ['fade', 'slide', 'zoom', 'none'];
+const CAROUSEL_LAYOUTS = [
+    'auto',
+    'horizontal',
+    'horizontal-reverse',
+    'vertical',
+    'vertical-reverse',
+    'overlay',
+    'compact',
+    'image-only',
+    'multi'
+];
+const CAROUSEL_TRANSITIONS = [
+    'fade',
+    'slide',
+    'slide-right',
+    'slide-up',
+    'slide-down',
+    'zoom',
+    'zoom-out',
+    'flip',
+    'blur',
+    'none'
+];
+const CAROUSEL_ORDER_MODES = ['sequential', 'random', 'weighted'];
+const CAROUSEL_IMAGE_FITS = ['cover', 'contain'];
+const CAROUSEL_TEXT_ALIGNS = ['left', 'center', 'right'];
+const CAROUSEL_VERTICAL_ALIGNS = ['top', 'center', 'bottom'];
 const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 const MAX_SLIDES = 30;
 
@@ -108,88 +133,108 @@ const DEFAULT_CAROUSEL_SLIDES = [
         title: 'Join the Community',
         subtitle: 'Chat, squad up, and vote on upcoming stream games',
         badge: 'DISCORD',
-        image: ''
+        image: '',
+        weight: 1
     },
     {
         title: 'Weekly Stream Schedule',
         subtitle: 'Live Tuesdays, Thursdays & Saturdays at 7 PM EST',
         badge: 'SCHEDULE',
-        image: ''
+        image: '',
+        weight: 1
     },
     {
         title: 'Support the Broadcast',
-        subtitle: 'Unlock custom subscriber badges and ad-free viewing',
-        badge: 'PERKS',
-        image: ''
+        subtitle: 'Use code STREAM for 15% off partner gear',
+        badge: 'PARTNER',
+        image: '',
+        weight: 1
     }
 ];
 
-function cloneDefaultSlides() {
-    return DEFAULT_CAROUSEL_SLIDES.map(slide => ({ ...slide }));
-}
-
-function normalizeSlide(slide = {}) {
-    return {
-        title: cleanText(slide?.title, 120),
-        subtitle: cleanText(slide?.subtitle, 240),
-        badge: cleanText(slide?.badge, 40),
-        image: cleanUrl(slide?.image)
-    };
-}
-
 function defaultDisplayCarousel() {
+    const preset = CAROUSEL_THEME_PRESETS.modern;
     return {
         sourceMode: 'custom',
-        slides: cloneDefaultSlides(),
+        slides: DEFAULT_CAROUSEL_SLIDES.map(slide => ({ ...slide })),
         rowScope: 'all',
         titleField: '$label',
         subtitleField: '',
         badgeField: '',
         imageField: 'image',
-        layout: 'horizontal',
+        weightField: '',
+        layout: 'auto',
+        visibleCards: 3,
         transition: 'fade',
+        orderMode: 'sequential',
         autoPlay: true,
         intervalSeconds: 8,
+        imageFit: 'cover',
+        imageSize: 38,
+        imageRadius: 8,
+        textAlign: 'left',
+        verticalAlign: 'center',
+        showTitle: true,
+        showSubtitle: true,
         showDots: true,
         showProgress: true,
         showBadge: true,
         showImage: true,
         theme: 'modern',
-        background: '#0f172ad9',
-        accentColor: '#818cf8',
-        titleColor: '#f8fafc',
-        subtitleColor: '#cbd5e1',
-        badgeBackground: '#6366f1',
-        badgeTextColor: '#ffffff',
-        borderColor: '#ffffff24',
-        borderWidth: 1,
-        radius: 12,
+        background: preset.background,
+        accentColor: preset.accentColor,
+        titleColor: preset.titleColor,
+        subtitleColor: preset.subtitleColor,
+        badgeBackground: preset.badgeBackground,
+        badgeTextColor: preset.badgeTextColor,
+        borderColor: preset.borderColor,
+        borderWidth: preset.borderWidth,
+        radius: preset.radius,
         padding: 16,
         fontSize: 18,
         fontFamily: 'sans-serif'
     };
 }
 
+function normalizeSlide(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const title = cleanText(raw.title, 120);
+    const subtitle = cleanText(raw.subtitle, 220);
+    const badge = cleanText(raw.badge, 40);
+    const image = cleanUrl(raw.image);
+    const weight = Math.round(bound(raw.weight, 1, 1, 100));
+    if (!title && !subtitle && !badge && !image) return null;
+    return { title, subtitle, badge, image, weight };
+}
+
 function normalizeDisplayCarousel(input = {}) {
     const def = defaultDisplayCarousel();
+    const rawSlides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide).filter(Boolean) : null;
     const rawTitleField = String(input.titleField || '$label').trim();
     const titleField = rawTitleField === '$label' ? '$label' : (cleanKey(rawTitleField) || '$label');
-    const slides = Array.isArray(input.slides)
-        ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide)
-        : cloneDefaultSlides();
 
     return {
-        sourceMode: input.sourceMode === 'set' ? 'set' : 'custom',
-        slides,
+        sourceMode: ['custom', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+        slides: rawSlides ? rawSlides : def.slides,
         rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
         titleField,
         subtitleField: cleanKey(input.subtitleField),
         badgeField: cleanKey(input.badgeField),
-        imageField: input.imageField === '' ? '' : (cleanKey(input.imageField) || def.imageField),
+        imageField: cleanKey(input.imageField || def.imageField),
+        weightField: cleanKey(input.weightField),
         layout: CAROUSEL_LAYOUTS.includes(input.layout) ? input.layout : def.layout,
+        visibleCards: Math.round(bound(input.visibleCards, def.visibleCards, 2, 4)),
         transition: CAROUSEL_TRANSITIONS.includes(input.transition) ? input.transition : def.transition,
+        orderMode: CAROUSEL_ORDER_MODES.includes(input.orderMode) ? input.orderMode : def.orderMode,
         autoPlay: input.autoPlay !== false,
         intervalSeconds: Math.round(bound(input.intervalSeconds, def.intervalSeconds, 2, 120)),
+        imageFit: CAROUSEL_IMAGE_FITS.includes(input.imageFit) ? input.imageFit : def.imageFit,
+        imageSize: Math.round(bound(input.imageSize, def.imageSize, 20, 70)),
+        imageRadius: Math.round(bound(input.imageRadius, def.imageRadius, 0, 32)),
+        textAlign: CAROUSEL_TEXT_ALIGNS.includes(input.textAlign) ? input.textAlign : def.textAlign,
+        verticalAlign: CAROUSEL_VERTICAL_ALIGNS.includes(input.verticalAlign) ? input.verticalAlign : def.verticalAlign,
+        showTitle: input.showTitle !== false,
+        showSubtitle: input.showSubtitle !== false,
         showDots: input.showDots !== false,
         showProgress: input.showProgress !== false,
         showBadge: input.showBadge !== false,
@@ -210,65 +255,110 @@ function normalizeDisplayCarousel(input = {}) {
     };
 }
 
-function resolveCarouselSlides(definition, binding = {}, status = {}) {
-    const cfg = normalizeDisplayCarousel(definition?.carousel);
+function fieldValue(entry, fieldKey) {
+    if (!entry || !fieldKey) return '';
+    if (fieldKey === '$label') return String(entry.label || entry.id || '');
+    const raw = entry.values?.[fieldKey];
+    if (raw == null) return '';
+    if (typeof raw === 'object') return '';
+    return String(raw).trim();
+}
 
-    if (cfg.sourceMode === 'custom') {
-        const slides = cfg.slides
-            .filter(slide => slide.title || slide.subtitle || slide.badge || slide.image)
-            .map((slide, index) => ({
+function resolveSetEntries(set, scope, binding) {
+    const roster = Array.isArray(set?.roster) ? set.roster : [];
+    const byId = new Map(roster.map(entry => [entry.id, entry]));
+    if (scope === 'active') {
+        const owner = resolveDisplayOwner([set], binding).entry || byId.get(set.activeEntry) || roster[0];
+        return owner ? [owner] : [];
+    }
+    if (scope === 'slots' || scope === 'group-slots') {
+        const slotIds = (Array.isArray(set?.slots) ? set.slots : []).filter(Boolean);
+        return slotIds
+            .map(id => byId.get(id))
+            .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
+    }
+    if (scope === 'group') {
+        return roster.filter(entry => entry && entry.enabled !== false && entry.inGroup !== false);
+    }
+    return roster.filter(entry => entry && entry.enabled !== false);
+}
+
+function resolveCarouselSlides(definition, binding = {}, status = {}) {
+    const cfg = normalizeDisplayCarousel(definition?.carousel || {});
+    const slides = [];
+
+    if (cfg.sourceMode === 'set') {
+        const sets = Array.isArray(status.variableSets) ? status.variableSets : [];
+        const targetSetId = binding.setId || definition?.catalogId || '';
+        const set = sets.find(s => s.id === targetSetId) || sets[0];
+        if (set) {
+            const entries = resolveSetEntries(set, cfg.rowScope, binding);
+            entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
+                const title = cleanText(fieldValue(entry, cfg.titleField) || entry.label || entry.id, 120);
+                const subtitle = cleanText(fieldValue(entry, cfg.subtitleField), 220);
+                const badge = cleanText(fieldValue(entry, cfg.badgeField), 40);
+                const image = cleanUrl(fieldValue(entry, cfg.imageField));
+                const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField)) : 1;
+                const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
+                slides.push({ index, title, subtitle, badge, image, weight, entry });
+            });
+        }
+    } else {
+        cfg.slides.slice(0, MAX_SLIDES).forEach((slide, index) => {
+            slides.push({
                 index,
                 title: slide.title,
                 subtitle: slide.subtitle,
-                badge: cfg.showBadge ? slide.badge : '',
-                image: cfg.showImage ? slide.image : ''
-            }));
-        return { slides };
+                badge: slide.badge,
+                image: slide.image,
+                weight: slide.weight || 1,
+                entry: null
+            });
+        });
     }
-
-    const sets = Array.isArray(status.variableSets)
-        ? status.variableSets
-        : (Array.isArray(status.sets) ? status.sets : []);
-    const targetSetId = binding?.setId || definition?.catalogId || '';
-    const setObj = sets.find(s => s.id === targetSetId);
-    if (!setObj) return { slides: [] };
-
-    const scope = binding?.rows || cfg.rowScope || 'all';
-    let entries = [];
-    if (scope === 'active') {
-        const owner = resolveDisplayOwner(sets, { ...binding, setId: setObj.id }).entry;
-        entries = owner ? [owner] : [];
-    } else if (scope === 'slots' || scope === 'group-slots') {
-        const ids = setObj.slotsCount > 0 ? (setObj.slots || []) : [setObj.activeEntry];
-        entries = [...new Set(ids)]
-            .map(id => (setObj.roster || []).find(entry => entry.id === id))
-            .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
-    } else {
-        entries = (setObj.roster || []).filter(entry => entry.enabled !== false && (scope !== 'group' || entry.inGroup !== false));
-    }
-
-    const imgKey = cfg.imageField || (setObj.fields || []).find(f => f.type === 'image')?.key || '';
-    const slides = entries.slice(0, MAX_SLIDES).map(entry => {
-        const title = cfg.titleField === '$label'
-            ? cleanText(entry.label || entry.id, 120)
-            : cleanText(entry.values?.[cfg.titleField] ?? entry.label ?? entry.id, 120);
-        const subtitle = cfg.subtitleField ? cleanText(entry.values?.[cfg.subtitleField] ?? '', 240) : '';
-        const badge = (cfg.showBadge && cfg.badgeField) ? cleanText(entry.values?.[cfg.badgeField] ?? '', 40) : '';
-        const image = (cfg.showImage && imgKey) ? cleanUrl(entry.values?.[imgKey] ?? '') : '';
-        return { title, subtitle, badge, image };
-    }).filter(slide => slide.title || slide.subtitle || slide.badge || slide.image)
-        .map((slide, index) => ({ index, ...slide }));
 
     return { slides };
+}
+
+function pickNextCarouselIndex(slides, currentIndex = 0, orderMode = 'sequential', delta = 1, rng = Math.random) {
+    const count = Array.isArray(slides) ? slides.length : Number(slides) || 0;
+    if (count <= 1) return 0;
+    const cur = ((Math.floor(Number(currentIndex) || 0) % count) + count) % count;
+    if (orderMode === 'random' && delta > 0) {
+        const pick = Math.floor(rng() * (count - 1));
+        return pick >= cur ? pick + 1 : pick;
+    }
+    if (orderMode === 'weighted' && delta > 0 && Array.isArray(slides)) {
+        const candidates = slides.map((s, idx) => ({
+            idx,
+            weight: idx === cur ? 0 : Math.max(0.1, Number(s?.weight) || 1)
+        }));
+        const total = candidates.reduce((acc, c) => acc + c.weight, 0);
+        if (total > 0) {
+            let r = rng() * total;
+            for (const c of candidates) {
+                r -= c.weight;
+                if (r <= 0) return c.idx;
+            }
+            return candidates[candidates.length - 1].idx;
+        }
+    }
+    const step = Number(delta) || 1;
+    return ((cur + step) % count + count) % count;
 }
 
 module.exports = {
     CAROUSEL_THEMES,
     CAROUSEL_LAYOUTS,
     CAROUSEL_TRANSITIONS,
+    CAROUSEL_ORDER_MODES,
+    CAROUSEL_IMAGE_FITS,
+    CAROUSEL_TEXT_ALIGNS,
+    CAROUSEL_VERTICAL_ALIGNS,
     CAROUSEL_THEME_PRESETS,
     DEFAULT_CAROUSEL_SLIDES,
     defaultDisplayCarousel,
     normalizeDisplayCarousel,
-    resolveCarouselSlides
+    resolveCarouselSlides,
+    pickNextCarouselIndex
 };

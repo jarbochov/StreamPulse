@@ -151,8 +151,8 @@ Use **Checklist** to display live stream objectives, challenge-run milestones, o
 
 Use **Showcase Carousel** to cycle smoothly through sponsor cards, team rosters, featured items, or custom broadcast slides:
 
-- **Sources**: Build custom slides (title, subtitle, badge, image) with drag-and-drop reordering, or bind directly to any **Variable Set** roster with field pickers.
-- **Layouts & Transitions**: Choose from 4 card layouts (`horizontal`, `vertical`, `overlay`, `compact`), 4 transitions (`fade`, `slide`, `zoom`, `none`), configurable interval, clickable dot indicators, and a thin slide progress bar. Auto-pauses cleanly in hidden tabs.
+- **Sources**: Build custom slides (title, subtitle, badge, image via URL or Asset Library picker, and optional weight) with drag-and-drop reordering, or bind directly to any **Variable Set** roster with field pickers.
+- **Layouts, Animations & Rotation**: Choose from 9 responsive arrangements (`auto`, `image-only`, `horizontal`, `horizontal-reverse`, `vertical`, `vertical-reverse`, `overlay`, `compact`, `multi` 2–4 card strip) using CSS container queries so any OBS width/height adapts cleanly, 10 transitions (`fade`, `slide`, `slide-right`, `slide-up`, `slide-down`, `zoom`, `zoom-out`, `flip`, `blur`, `none`), 3 rotation methods (`sequential`, `random`, `weighted`), image fit (`cover`/`contain`), alignment, and granular visibility toggles. Auto-pauses cleanly in hidden tabs.
 - **Live Control & Companion**: Step forward/back, jump to a slide, or pause/resume from a **Showcase Carousel** card in **Operator Mode** or via Bitfocus Companion (`/api/variable-displays/:id/carousel/next`, `/prev`, `/goto?index=0`, `/pause?paused=1`).
 
 ## Standalone OBS Browser Source URL

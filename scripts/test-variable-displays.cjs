@@ -929,4 +929,30 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(carGoto.state.index, 2);
     const carPause = await (await fetch(`${base}/api/variable-displays/sponsors/carousel/pause?paused=1`)).json();
     assert.equal(carPause.state.paused, true);
+
+    // 3. Carousel image-only, multi, transitions, and sequential/random/weighted rotation
+    const { normalizeDisplayCarousel, pickNextCarouselIndex } = require('../shared/display-carousel.cjs');
+    const imgOnly = normalizeDisplayCarousel({
+        layout: 'image-only',
+        transition: 'blur',
+        orderMode: 'weighted',
+        imageFit: 'contain',
+        showTitle: false,
+        slides: [
+            { title: 'Rare', weight: 1, image: '/assets/a.png' },
+            { title: 'Heavy', weight: 99, image: '/assets/b.png' }
+        ]
+    });
+    assert.equal(imgOnly.layout, 'image-only');
+    assert.equal(imgOnly.transition, 'blur');
+    assert.equal(imgOnly.orderMode, 'weighted');
+    assert.equal(imgOnly.imageFit, 'contain');
+    assert.equal(imgOnly.showTitle, false);
+    assert.equal(imgOnly.slides[1].weight, 99);
+    // Random never repeats current index when > 1 slide
+    for (let i = 0; i < 20; i++) {
+        assert.notEqual(pickNextCarouselIndex(imgOnly.slides, 0, 'random', 1), 0);
+    }
+    // Weighted picks non-current weighted candidate
+    assert.equal(pickNextCarouselIndex(imgOnly.slides, 0, 'weighted', 1, () => 0.5), 1);
 });
