@@ -327,8 +327,25 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .carousel-bp-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-inset); color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .carousel-bp-pill.is-selected { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 .carousel-bp-inspector { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+/* Carousel Arrangement Cards & Weighted Odds UX */
+.carousel-layout-group { margin-bottom: 12px; }
+.carousel-layout-group-title { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); margin: 0 0 6px; }
+.carousel-layout-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.carousel-layout-card { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 10px 8px 9px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-inset); color: var(--text-muted); font: inherit; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.carousel-layout-card:hover { border-color: var(--border-strong); color: var(--text); }
+.carousel-layout-card.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.carousel-layout-card strong { font-size: 11.5px; font-weight: 650; line-height: 1.25; color: var(--text); }
+.carousel-layout-card.active strong { color: var(--accent); }
+.carousel-layout-card small { font-size: 10px; line-height: 1.25; color: var(--text-faint); }
+.carousel-layout-svg { display: grid; place-items: center; height: 28px; margin-bottom: 2px; }
+.carousel-layout-note { margin: 0 0 12px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-inset); color: var(--text-muted); font-size: 11.5px; line-height: 1.45; }
+.carousel-weight-banner { display: grid; gap: 6px; padding: 9px 11px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); font-size: 11.5px; color: var(--text-muted); }
+.carousel-weight-bar { display: flex; height: 7px; border-radius: 999px; overflow: hidden; gap: 2px; background: var(--bg-card); }
+.carousel-weight-bar > span { height: 100%; border-radius: 999px; background: var(--accent); min-width: 4px; transition: flex-grow .15s ease; }
+.carousel-weight-pill { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: 10px; font-weight: 700; margin-left: 4px; }
 @media (max-width: 600px) {
     .carousel-bp-core { grid-template-columns: minmax(0, 1fr); }
+    .carousel-layout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .counter-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .counter-theme-swatch { display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); color: var(--text-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }

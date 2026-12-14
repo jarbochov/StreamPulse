@@ -35,17 +35,32 @@ const THEME_SWATCHES = [
     ['cozy', 'Cozy Lounge', '#1c1124', '#fb7185', '#fb718566']
 ];
 
-const LAYOUT_CHIPS = [
-    ['auto', 'Auto-Responsive', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="5" y="5" width="10" height="12" rx="1.5" fill="currentColor" opacity=".35"/><path d="M19 8h11M19 12h8M19 15h6" stroke-linecap="round"/></svg>'],
-    ['image-only', 'Image Only', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3" fill="currentColor" opacity=".18"/><circle cx="12" cy="8.5" r="2" fill="currentColor"/><path d="M5 17l7-6 5 4 4-3 10 5" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
-    ['horizontal', 'Media Left', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="5" y="5" width="11" height="12" rx="1.5" fill="currentColor" opacity=".45"/><path d="M20 8h10M20 13h7" stroke-linecap="round"/></svg>'],
-    ['horizontal-reverse', 'Media Right', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3"/><rect x="20" y="5" width="11" height="12" rx="1.5" fill="currentColor" opacity=".45"/><path d="M6 8h10M6 13h7" stroke-linecap="round"/></svg>'],
-    ['vertical', 'Media Top', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="1.5" width="24" height="19" rx="3"/><rect x="9" y="4" width="18" height="8" rx="1.5" fill="currentColor" opacity=".45"/><path d="M10 15.5h16M12 18.2h12" stroke-linecap="round"/></svg>'],
-    ['vertical-reverse', 'Media Bottom', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="1.5" width="24" height="19" rx="3"/><path d="M10 5h16M12 7.8h12" stroke-linecap="round"/><rect x="9" y="10.5" width="18" height="7.5" rx="1.5" fill="currentColor" opacity=".45"/></svg>'],
-    ['overlay', 'Overlay + Scrim', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="32" height="18" rx="3" fill="currentColor" opacity=".2"/><path d="M6 14h16M6 17h10" stroke-linecap="round" stroke-width="2"/></svg>'],
-    ['compact', 'Lower-Third', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="32" height="10" rx="3"/><rect x="5" y="8.5" width="5" height="5" rx="1" fill="currentColor" opacity=".5"/><path d="M13 11h17" stroke-linecap="round"/></svg>'],
-    ['multi', 'Multi-Card Strip', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="9.5" height="16" rx="2" fill="currentColor" opacity=".28"/><rect x="13.2" y="3" width="9.5" height="16" rx="2" opacity=".75"/><rect x="24.5" y="3" width="9.5" height="16" rx="2" opacity=".5"/></svg>'],
-    ['grid', 'Multi-Card Grid', '<svg viewBox="0 0 36 22" width="32" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="2.5" width="14" height="7.5" rx="1.8" fill="currentColor" opacity=".28"/><rect x="19" y="2.5" width="14" height="7.5" rx="1.8" opacity=".7"/><rect x="3" y="12" width="14" height="7.5" rx="1.8" opacity=".6"/><rect x="19" y="12" width="14" height="7.5" rx="1.8" opacity=".5"/></svg>']
+const LAYOUT_GROUPS = [
+    {
+        title: 'Smart & Full-Bleed',
+        items: [
+            ['auto', 'Auto-Responsive', 'Adapts to OBS box', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="40" height="22" rx="3.5"/><rect x="5.5" y="5.5" width="13" height="15" rx="2" fill="currentColor" opacity=".32"/><path d="M22.5 9.5h15M22.5 14h11M22.5 18h8" stroke-linecap="round"/></svg>'],
+            ['image-only', 'Image Only', 'Art, logos & sponsors', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="40" height="22" rx="3.5" fill="currentColor" opacity=".16"/><circle cx="14" cy="10" r="2.4" fill="currentColor"/><path d="M5.5 21l9-7.5 6.5 5 5.5-4 12 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'],
+            ['overlay', 'Overlay + Scrim', 'Text over full image', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="40" height="22" rx="3.5" fill="currentColor" opacity=".18"/><path d="M7 16.5h20M7 20.5h13" stroke-linecap="round" stroke-width="2"/></svg>']
+        ]
+    },
+    {
+        title: 'Single Card Splits',
+        items: [
+            ['horizontal', 'Media Left', 'Classic side-by-side', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="40" height="22" rx="3.5"/><rect x="5.5" y="5.5" width="14" height="15" rx="2" fill="currentColor" opacity=".42"/><path d="M23.5 10h13.5M23.5 15.5h9.5" stroke-linecap="round"/></svg>'],
+            ['horizontal-reverse', 'Media Right', 'Text left, art right', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="40" height="22" rx="3.5"/><rect x="24.5" y="5.5" width="14" height="15" rx="2" fill="currentColor" opacity=".42"/><path d="M7 10h13.5M7 15.5h9.5" stroke-linecap="round"/></svg>'],
+            ['vertical', 'Media Top', 'Poster / sidebar card', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="1.5" width="28" height="23" rx="3.5"/><rect x="11" y="4.5" width="22" height="10" rx="1.8" fill="currentColor" opacity=".42"/><path d="M12.5 18h19M15 21.2h14" stroke-linecap="round"/></svg>'],
+            ['vertical-reverse', 'Media Bottom', 'Headline above art', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="8" y="1.5" width="28" height="23" rx="3.5"/><path d="M12.5 5.5h19M15 8.8h14" stroke-linecap="round"/><rect x="11" y="12" width="22" height="9.5" rx="1.8" fill="currentColor" opacity=".42"/></svg>'],
+            ['compact', 'Lower-Third', 'Slim horizontal strip', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="7" width="40" height="12" rx="3.5"/><rect x="5.5" y="10" width="6" height="6" rx="1.2" fill="currentColor" opacity=".48"/><path d="M15 13h22" stroke-linecap="round"/></svg>']
+        ]
+    },
+    {
+        title: 'Multi-Card Showcase',
+        items: [
+            ['multi', 'Multi-Card Strip', '2–6 cards side-by-side', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="11.5" height="20" rx="2.2" fill="currentColor" opacity=".28"/><rect x="16.2" y="3" width="11.5" height="20" rx="2.2" opacity=".75"/><rect x="30.5" y="3" width="11.5" height="20" rx="2.2" opacity=".5"/></svg>'],
+            ['grid', 'Multi-Card Grid', '2–6 card mosaic grid', '<svg viewBox="0 0 44 26" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="2.5" width="17.5" height="9.5" rx="2" fill="currentColor" opacity=".28"/><rect x="23.5" y="2.5" width="17.5" height="9.5" rx="2" opacity=".72"/><rect x="3" y="14" width="17.5" height="9.5" rx="2" opacity=".6"/><rect x="23.5" y="14" width="17.5" height="9.5" rx="2" opacity=".48"/></svg>']
+        ]
+    }
 ];
 
 const TRANSITION_OPTIONS = [
@@ -540,6 +555,19 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const numFields = fields.filter(f => ['number', 'counter'].includes(f.type));
         const showWeights = cfg.orderMode === 'weighted';
         const isMulti = cfg.layout === 'multi' || cfg.layout === 'grid';
+        const totalWeight = cfg.slides.reduce((acc, s) => acc + Math.max(1, Number(s.weight) || 1), 0) || 1;
+        const sharePct = w => Math.round((Math.max(1, Number(w) || 1) / totalWeight) * 100);
+        const weightBannerHtml = showWeights && cfg.slides.length
+            ? `<div class="carousel-weight-banner" data-carousel-weight-banner>
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <span><strong>Weighted Random:</strong> Higher weight appears more often (slides never repeat back-to-back).</span>
+                    <span data-weight-total>Total weight: ${totalWeight}</span>
+                </div>
+                <div class="carousel-weight-bar" data-weight-bar>
+                    ${cfg.slides.map((s, i) => `<span style="flex:${Math.max(1, Number(s.weight) || 1)} 0 0;opacity:${(0.45 + ((i % 4) * 0.17)).toFixed(2)};" title="${esc(s.title || `Slide ${i + 1}`)}: ~${sharePct(s.weight)}%"></span>`).join('')}
+                </div>
+            </div>`
+            : '';
 
         const slidesHtml = cfg.slides.length
             ? cfg.slides.map((slide, idx) => `
@@ -557,7 +585,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             </div>
                         </div>
                         <div class="control-field"><label>Duration (sec, 0=default)</label><input class="input" type="number" min="0" max="120" value="${Number(slide.duration) || 0}" placeholder="Default" data-slide-field="duration" data-slide-idx="${idx}"></div>
-                        ${showWeights ? `<div class="control-field"><label>Weight (1–100)</label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
+                        ${showWeights ? `<div class="control-field"><label>Weight <span class="carousel-weight-pill" data-slide-weight-pct="${idx}">~${sharePct(slide.weight)}%</span></label><input class="input" type="number" min="1" max="100" value="${Number(slide.weight) || 1}" data-slide-field="weight" data-slide-idx="${idx}"></div>` : ''}
                         <div class="control-field">
                             <label>Slide accent override</label>
                             <span class="display-color-pair">
@@ -671,6 +699,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             <option value="">Equal weight (1)</option>
                             ${numFields.map(f => `<option value="${esc(f.key)}"${cfg.weightField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
                         </select>
+                        <small>Higher values appear proportionally more often (blank or 0 = weight 1).</small>
                     </div>` : ''}
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;">
@@ -688,8 +717,16 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     <span class="display-muted" style="font-size:12px;">Drag the handle to reorder slides (${cfg.slides.length}/30).</span>
                     <button type="button" class="btn btn-sm btn-primary" data-slide-add ${cfg.slides.length >= 30 ? 'disabled' : ''}>${PLUS_SVG} Add slide</button>
                 </div>
+                ${weightBannerHtml}
                 <div class="carousel-slides-list" data-carousel-slides>${slidesHtml}</div>
             `;
+
+        const isStandardCard = cfg.sourceMode !== 'set' || cfg.cardMode === 'standard';
+        const showElementOrder = isStandardCard && cfg.layout !== 'image-only';
+        const showBadgePos = isStandardCard && cfg.showBadge;
+        const showDotsPos = cfg.showDots;
+        const showProgControls = cfg.showProgress && cfg.autoPlay;
+        const hasArrangementControls = isMulti || showElementOrder || showBadgePos || showDotsPos || showProgControls;
 
         designRoot.innerHTML = `
             <div class="builder-card-heading">
@@ -700,16 +737,25 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 </div>
             </div>
             ${sourceHtml}
-            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>2. Card arrangement</h3><p class="display-muted">Choose how images, text, badges, and indicators are arranged inside any OBS size.</p></div></div>
-            <div class="counter-style-grid" role="radiogroup" aria-label="Card arrangement" style="margin-bottom:14px;">
-                ${LAYOUT_CHIPS.map(([id, label, svg]) => `<button type="button" class="counter-style-chip${cfg.layout === id ? ' active' : ''}" data-carousel-layout="${esc(id)}" aria-pressed="${cfg.layout === id}"><span class="counter-style-icon">${svg}</span><span>${esc(label)}</span></button>`).join('')}
+            <div class="builder-card-heading" style="margin-top:22px;"><div><h3>2. Card arrangement</h3><p class="display-muted">Pick a card layout — only relevant positioning controls are shown below.</p></div></div>
+            <div role="radiogroup" aria-label="Card arrangement" style="margin-bottom:10px;">
+                ${LAYOUT_GROUPS.map(group => `
+                    <div class="carousel-layout-group">
+                        <div class="carousel-layout-group-title">${esc(group.title)}</div>
+                        <div class="carousel-layout-grid">
+                            ${group.items.map(([id, label, sub, svg]) => `<button type="button" class="carousel-layout-card${cfg.layout === id ? ' active' : ''}" data-carousel-layout="${esc(id)}" aria-pressed="${cfg.layout === id}"><span class="carousel-layout-svg">${svg}</span><strong>${esc(label)}</strong><small>${esc(sub)}</small></button>`).join('')}
+                        </div>
+                    </div>
+                `).join('')}
             </div>
-            <div class="control-grid">
+            ${cfg.layout === 'auto' ? '<p class="carousel-layout-note"><strong>Auto-Responsive:</strong> Automatically switches between side-by-side (wide frames), stacked vertical (square or tall sidebars), and compact lower-third (short banners).</p>' : ''}
+            ${hasArrangementControls ? `<div class="control-grid">
                 ${isMulti ? `
                 <div class="control-field">
                     <label for="carousel-visible-cards">Visible cards (2–6)</label>
                     <input id="carousel-visible-cards" class="input" type="number" min="2" max="6" value="${cfg.visibleCards}">
                 </div>` : ''}
+                ${showElementOrder ? `
                 <div class="control-field">
                     <label for="carousel-content-order">Element order</label>
                     <select id="carousel-content-order" class="select input" data-carousel-field="contentOrder">
@@ -717,7 +763,8 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <option value="title-sub-badge"${cfg.contentOrder === 'title-sub-badge' ? ' selected' : ''}>Title → Subtitle → Badge</option>
                         <option value="title-badge-sub"${cfg.contentOrder === 'title-badge-sub' ? ' selected' : ''}>Title → Badge → Subtitle</option>
                     </select>
-                </div>
+                </div>` : ''}
+                ${showBadgePos ? `
                 <div class="control-field">
                     <label for="carousel-badge-pos">Badge placement</label>
                     <select id="carousel-badge-pos" class="select input" data-carousel-field="badgePosition">
@@ -727,7 +774,8 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <option value="bottom-left"${cfg.badgePosition === 'bottom-left' ? ' selected' : ''}>Floating Bottom-Left</option>
                         <option value="bottom-right"${cfg.badgePosition === 'bottom-right' ? ' selected' : ''}>Floating Bottom-Right</option>
                     </select>
-                </div>
+                </div>` : ''}
+                ${showDotsPos ? `
                 <div class="control-field">
                     <label for="carousel-dots-pos">Dots position</label>
                     <select id="carousel-dots-pos" class="select input" data-carousel-field="dotsPosition">
@@ -737,7 +785,8 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <option value="top-center"${cfg.dotsPosition === 'top-center' ? ' selected' : ''}>Top Center</option>
                         <option value="top-right"${cfg.dotsPosition === 'top-right' ? ' selected' : ''}>Top Right</option>
                     </select>
-                </div>
+                </div>` : ''}
+                ${showProgControls ? `
                 <div class="control-field">
                     <label for="carousel-prog-pos">Progress bar position</label>
                     <select id="carousel-prog-pos" class="select input" data-carousel-field="progressPosition">
@@ -748,8 +797,8 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                 <div class="control-field">
                     <label for="carousel-prog-h">Progress bar height (px)</label>
                     <input id="carousel-prog-h" class="input" type="number" min="2" max="12" value="${cfg.progressHeight}" data-carousel-num="progressHeight">
-                </div>
-            </div>
+                </div>` : ''}
+            </div>` : ''}
             <div class="builder-card-heading" style="margin-top:22px;"><div><h3>3. Rotation, transitions &amp; visibility</h3><p class="display-muted">Control rotation order, animation style, timing, and visible elements.</p></div></div>
             <div class="control-grid">
                 <div class="control-field">
@@ -1462,6 +1511,21 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             if (Number.isInteger(idx) && cfg.slides[idx]) {
                 if (field === 'weight') {
                     cfg.slides[idx].weight = Math.min(100, Math.max(1, Math.round(Number(target.value) || 1)));
+                    const total = cfg.slides.reduce((acc, s) => acc + Math.max(1, Number(s.weight) || 1), 0) || 1;
+                    const totEl = designRoot?.querySelector('[data-weight-total]');
+                    if (totEl) totEl.textContent = `Total weight: ${total}`;
+                    const barEl = designRoot?.querySelector('[data-weight-bar]');
+                    if (barEl) {
+                        barEl.innerHTML = cfg.slides.map((s, i) => {
+                            const w = Math.max(1, Number(s.weight) || 1);
+                            const pct = Math.round((w / total) * 100);
+                            return `<span style="flex:${w} 0 0;opacity:${(0.45 + ((i % 4) * 0.17)).toFixed(2)};" title="${esc(s.title || `Slide ${i + 1}`)}: ~${pct}%"></span>`;
+                        }).join('');
+                    }
+                    cfg.slides.forEach((s, i) => {
+                        const pill = designRoot?.querySelector(`[data-slide-weight-pct="${i}"]`);
+                        if (pill) pill.textContent = `~${Math.round((Math.max(1, Number(s.weight) || 1) / total) * 100)}%`;
+                    });
                 } else if (field === 'duration') {
                     const n = Number(target.value);
                     cfg.slides[idx].duration = Number.isFinite(n) && n > 0 ? Math.min(120, Math.max(2, Math.round(n))) : 0;
@@ -1483,7 +1547,11 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             return;
         }
         if (target.dataset.carouselCheck) {
-            cfg[target.dataset.carouselCheck] = target.checked;
+            const key = target.dataset.carouselCheck;
+            cfg[key] = target.checked;
+            if (['autoPlay', 'showBadge', 'showDots', 'showProgress'].includes(key)) {
+                renderDesign();
+            }
             onChange();
             return;
         }
