@@ -208,15 +208,178 @@ export function defaultCarousel() {
     };
 }
 
-export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, onChange, pickColor, pickFont, pickAsset }) {
+const BP_ZONES = [
+    ['top-left', 'Top Left'],
+    ['top-center', 'Top Center'],
+    ['top-right', 'Top Right'],
+    ['media', 'Hero Media'],
+    ['media-tl', 'Media Top-Left'],
+    ['media-tr', 'Media Top-Right'],
+    ['media-bl', 'Media Bottom-Left'],
+    ['media-br', 'Media Bottom-Right'],
+    ['body-top', 'Body Top'],
+    ['body-main', 'Body Main'],
+    ['body-bottom', 'Body Bottom'],
+    ['bottom-left', 'Footer Left'],
+    ['bottom-center', 'Footer Center'],
+    ['bottom-right', 'Footer Right']
+];
+
+const BP_STYLES = [
+    ['title', 'Title (Headline)'],
+    ['subtitle', 'Subtitle / Text'],
+    ['badge', 'Badge / Pill'],
+    ['stat', 'Stat / Metric'],
+    ['image', 'Image'],
+    ['color', 'Color Swatch']
+];
+
+export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, pickColor, pickFont, pickAsset }) {
     let dragSlideIndex = null;
+    let selectedBpIdx = 0;
 
     function ensureCarousel() {
         const draft = getDraft();
         if (!draft || draft.kind !== 'carousel') return null;
         draft.carousel = { ...defaultCarousel(), ...(draft.carousel || {}) };
         if (!Array.isArray(draft.carousel.slides)) draft.carousel.slides = defaultCarousel().slides;
+        if (!Array.isArray(draft.carousel.fieldLayout)) draft.carousel.fieldLayout = [];
         return draft.carousel;
+    }
+
+    function seedBlueprint(cfg, selectedSet) {
+        const fields = selectedSet?.fields || [];
+        const img = fields.find(f => f.type === 'image');
+        const txt = fields.find(f => !['image', 'checklist'].includes(f.type));
+        const num = fields.find(f => ['number', 'counter'].includes(f.type));
+        const starter = [];
+        if (img) starter.push({ key: img.key, zone: 'media', style: 'image', label: img.label || img.key, prefix: '', suffix: '', color: '', background: '', fontSize: 0, fontWeight: 0 });
+        starter.push({ key: '$label', zone: 'body-main', style: 'title', label: '', prefix: '', suffix: '', color: '', background: '', fontSize: 0, fontWeight: 0 });
+        if (txt && txt.key !== num?.key) {
+            starter.push({ key: txt.key, zone: 'body-bottom', style: 'subtitle', label: txt.label || txt.key, prefix: '', suffix: '', color: '', background: '', fontSize: 0, fontWeight: 0 });
+        }
+        if (num) {
+            starter.push({ key: num.key, zone: 'top-right', style: 'stat', label: num.label || num.key, prefix: '', suffix: '', color: '', background: '', fontSize: 0, fontWeight: 0 });
+        }
+        cfg.fieldLayout = starter;
+        selectedBpIdx = 0;
+    }
+
+    function fieldLabelFor(key, fields) {
+        if (key === '$label') return 'Entry label';
+        const f = fields.find(item => item.key === key);
+        return f ? (f.label || f.key) : key;
+    }
+
+    function renderBlueprintEditor(cfg, selectedSet) {
+        const fields = selectedSet?.fields || [];
+        const allFieldChoices = [
+            { key: '$label', label: 'Entry label', type: 'text' },
+            ...fields.filter(f => f.type !== 'checklist')
+        ];
+        const layout = cfg.fieldLayout || [];
+        if (selectedBpIdx >= layout.length) selectedBpIdx = Math.max(0, layout.length - 1);
+        const sel = layout[selectedBpIdx] || null;
+        const isVert = cfg.layout === 'vertical' || cfg.layout === 'vertical-reverse';
+
+        const pillsFor = zoneKey => {
+            const items = layout.map((item, idx) => ({ item, idx })).filter(x => x.item.zone === zoneKey);
+            if (!items.length) return `<span class="carousel-bp-zone-lbl">${esc(BP_ZONES.find(z => z[0] === zoneKey)?.[1] || zoneKey)}</span>`;
+            return items.map(({ item, idx }) => `<button type="button" class="carousel-bp-pill${idx === selectedBpIdx ? ' is-selected' : ''}" data-bp-select="${idx}" title="Select field, then click any zone to move it">${esc(fieldLabelFor(item.key, fields))}</button>`).join('');
+        };
+
+        const inspectorHtml = sel ? `
+            <div class="carousel-bp-inspector">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                    <strong style="font-size:12px;">Editing: ${esc(fieldLabelFor(sel.key, fields))}</strong>
+                    <button type="button" class="btn btn-sm" data-bp-remove="${selectedBpIdx}" style="color:var(--danger,#f85149);">${TRASH_SVG} Remove</button>
+                </div>
+                <div class="control-grid">
+                    <div class="control-field">
+                        <label for="bp-zone">Zone</label>
+                        <select id="bp-zone" class="select input" data-bp-field="zone">
+                            ${BP_ZONES.map(([z, lbl]) => `<option value="${esc(z)}"${sel.zone === z ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="control-field">
+                        <label for="bp-style">Display as</label>
+                        <select id="bp-style" class="select input" data-bp-field="style">
+                            ${BP_STYLES.map(([st, lbl]) => `<option value="${esc(st)}"${sel.style === st ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="control-field"><label for="bp-label">Stat / Swatch label</label><input id="bp-label" class="input" type="text" maxlength="40" value="${esc(sel.label || '')}" placeholder="Optional" data-bp-field="label"></div>
+                    <div class="control-field"><label for="bp-prefix">Prefix</label><input id="bp-prefix" class="input" type="text" maxlength="24" value="${esc(sel.prefix || '')}" placeholder="e.g. #" data-bp-field="prefix"></div>
+                    <div class="control-field"><label for="bp-suffix">Suffix</label><input id="bp-suffix" class="input" type="text" maxlength="24" value="${esc(sel.suffix || '')}" placeholder="e.g. pts" data-bp-field="suffix"></div>
+                    <div class="control-field"><label for="bp-size">Size override (px, 0=auto)</label><input id="bp-size" class="input" type="number" min="0" max="72" value="${sel.fontSize || 0}" data-bp-num="fontSize"></div>
+                    <div class="control-field">
+                        <label for="bp-weight">Weight (0=auto)</label>
+                        <select id="bp-weight" class="select input" data-bp-num="fontWeight">
+                            <option value="0"${!sel.fontWeight ? ' selected' : ''}>Auto</option>
+                            ${[400, 500, 600, 700, 800, 900].map(w => `<option value="${w}"${Number(sel.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="control-field">
+                        <label for="bp-color">Text color</label>
+                        <span class="display-color-pair">
+                            <input type="color" value="${esc(colorHex(sel.color, cfg.titleColor || '#ffffff'))}" data-bp-color="color">
+                            <input id="bp-color" class="input" type="text" maxlength="90" value="${esc(sel.color || '')}" placeholder="Theme default" data-bp-field="color">
+                            <button type="button" class="btn btn-sm counter-var-btn${isVarToken(sel.color) ? ' active' : ''}" data-bp-pick-color="color" title="Bind color variable">{}</button>
+                        </span>
+                    </div>
+                    <div class="control-field">
+                        <label for="bp-bg">Pill / Stat background</label>
+                        <span class="display-color-pair">
+                            <input type="color" value="${esc(colorHex(sel.background, cfg.badgeBackground || '#6366f1'))}" data-bp-color="background">
+                            <input id="bp-bg" class="input" type="text" maxlength="90" value="${esc(sel.background || '')}" placeholder="Default" data-bp-field="background">
+                            <button type="button" class="btn btn-sm counter-var-btn${isVarToken(sel.background) ? ' active' : ''}" data-bp-pick-color="background" title="Bind color variable">{}</button>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        ` : '<div class="display-muted" style="font-size:12px;">Add a field above, then click any zone on the blueprint to place it.</div>';
+
+        return `
+            <div class="carousel-bp-wrap">
+                <div class="counter-var-picker" style="margin-bottom:0;">
+                    <select id="carousel-bp-add-select" class="select input" aria-label="Choose a Variable Set field to add">
+                        ${allFieldChoices.map(f => `<option value="${esc(f.key)}">${esc(f.label || f.key)} (${esc(f.type || 'text')})</option>`).join('')}
+                    </select>
+                    <button type="button" class="btn btn-sm btn-primary" data-bp-add ${layout.length >= 24 ? 'disabled' : ''}>${PLUS_SVG} Add field</button>
+                </div>
+                <p class="display-muted" style="margin:0;font-size:11px;">Click a field pill to select it, then click any dashed zone on the card diagram to move it there.</p>
+                <div class="carousel-bp-card" aria-label="Carousel slide field zone blueprint">
+                    <div class="carousel-bp-edge">
+                        <div class="carousel-bp-zone" data-bp-zone="top-left">${pillsFor('top-left')}</div>
+                        <div class="carousel-bp-zone" data-bp-zone="top-center">${pillsFor('top-center')}</div>
+                        <div class="carousel-bp-zone" data-bp-zone="top-right">${pillsFor('top-right')}</div>
+                    </div>
+                    <div class="carousel-bp-core${isVert ? ' is-vertical' : ''}">
+                        <div class="carousel-bp-media-zone" data-bp-zone="media">
+                            <div class="carousel-bp-corners">
+                                <div class="carousel-bp-zone" data-bp-zone="media-tl">${pillsFor('media-tl')}</div>
+                                <div class="carousel-bp-zone" data-bp-zone="media-tr">${pillsFor('media-tr')}</div>
+                            </div>
+                            ${pillsFor('media')}
+                            <div class="carousel-bp-corners is-bottom">
+                                <div class="carousel-bp-zone" data-bp-zone="media-bl">${pillsFor('media-bl')}</div>
+                                <div class="carousel-bp-zone" data-bp-zone="media-br">${pillsFor('media-br')}</div>
+                            </div>
+                        </div>
+                        <div class="carousel-bp-body-stack">
+                            <div class="carousel-bp-zone" data-bp-zone="body-top">${pillsFor('body-top')}</div>
+                            <div class="carousel-bp-zone" data-bp-zone="body-main">${pillsFor('body-main')}</div>
+                            <div class="carousel-bp-zone" data-bp-zone="body-bottom">${pillsFor('body-bottom')}</div>
+                        </div>
+                    </div>
+                    <div class="carousel-bp-edge">
+                        <div class="carousel-bp-zone" data-bp-zone="bottom-left">${pillsFor('bottom-left')}</div>
+                        <div class="carousel-bp-zone" data-bp-zone="bottom-center">${pillsFor('bottom-center')}</div>
+                        <div class="carousel-bp-zone" data-bp-zone="bottom-right">${pillsFor('bottom-right')}</div>
+                    </div>
+                </div>
+                ${inspectorHtml}
+            </div>
+        `;
     }
 
     function renderDesign() {
@@ -268,6 +431,55 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             `).join('')
             : '<div class="display-muted" style="padding:10px 0;">No slides yet. Click “Add slide” to create your first card.</div>';
 
+        const savedBadges = (typeof getDisplays === 'function' ? getDisplays() : []).filter(d => d && d.kind === 'badge');
+        const setModeBody = cfg.cardMode === 'blueprint'
+            ? renderBlueprintEditor(cfg, selectedSet)
+            : cfg.cardMode === 'badge'
+                ? `
+                    <div class="control-grid" style="margin-top:12px;">
+                        <div class="control-field" style="grid-column:1 / -1;">
+                            <label for="carousel-badge-display">Saved Badge design</label>
+                            <select id="carousel-badge-display" class="select input" data-carousel-field="badgeDisplayId">
+                                <option value="">Choose a saved Badge design...</option>
+                                ${savedBadges.map(b => `<option value="${esc(b.id)}"${cfg.badgeDisplayId === b.id ? ' selected' : ''}>${esc(b.name)}${b.catalogId === draft.catalogId ? ' (Matches Set)' : ''}</option>`).join('')}
+                            </select>
+                            <small>${savedBadges.length ? 'Each Variable Set entry renders using this Badge design inside the Carousel transitions and rotation.' : 'No saved Badge designs yet — create a Badge display in the Display Library first.'}</small>
+                        </div>
+                    </div>
+                `
+                : `
+                    <div class="control-grid" style="margin-top:12px;">
+                        <div class="control-field">
+                            <label for="carousel-title-field">Title field</label>
+                            <select id="carousel-title-field" class="select input" data-carousel-field="titleField">
+                                <option value="$label"${cfg.titleField === '$label' ? ' selected' : ''}>Entry label</option>
+                                ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.titleField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="control-field">
+                            <label for="carousel-sub-field">Subtitle field (optional)</label>
+                            <select id="carousel-sub-field" class="select input" data-carousel-field="subtitleField">
+                                <option value="">None</option>
+                                ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.subtitleField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="control-field">
+                            <label for="carousel-badge-field">Badge field (optional)</label>
+                            <select id="carousel-badge-field" class="select input" data-carousel-field="badgeField">
+                                <option value="">None</option>
+                                ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.badgeField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="control-field">
+                            <label for="carousel-image-field">Image field (optional)</label>
+                            <select id="carousel-image-field" class="select input" data-carousel-field="imageField">
+                                <option value="">None</option>
+                                ${imageFields.map(f => `<option value="${esc(f.key)}"${cfg.imageField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                `;
+
         const sourceHtml = cfg.sourceMode === 'set'
             ? `
                 <div class="control-grid">
@@ -284,34 +496,6 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                             ${SCOPE_OPTIONS.map(([id, label]) => `<option value="${esc(id)}"${cfg.rowScope === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}
                         </select>
                     </div>
-                    <div class="control-field">
-                        <label for="carousel-title-field">Title field</label>
-                        <select id="carousel-title-field" class="select input" data-carousel-field="titleField">
-                            <option value="$label"${cfg.titleField === '$label' ? ' selected' : ''}>Entry label</option>
-                            ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.titleField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
-                        </select>
-                    </div>
-                    <div class="control-field">
-                        <label for="carousel-sub-field">Subtitle field (optional)</label>
-                        <select id="carousel-sub-field" class="select input" data-carousel-field="subtitleField">
-                            <option value="">None</option>
-                            ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.subtitleField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
-                        </select>
-                    </div>
-                    <div class="control-field">
-                        <label for="carousel-badge-field">Badge field (optional)</label>
-                        <select id="carousel-badge-field" class="select input" data-carousel-field="badgeField">
-                            <option value="">None</option>
-                            ${textFields.map(f => `<option value="${esc(f.key)}"${cfg.badgeField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
-                        </select>
-                    </div>
-                    <div class="control-field">
-                        <label for="carousel-image-field">Image field (optional)</label>
-                        <select id="carousel-image-field" class="select input" data-carousel-field="imageField">
-                            <option value="">None</option>
-                            ${imageFields.map(f => `<option value="${esc(f.key)}"${cfg.imageField === f.key ? ' selected' : ''}>${esc(f.label || f.key)}</option>`).join('')}
-                        </select>
-                    </div>
                     ${showWeights ? `
                     <div class="control-field">
                         <label for="carousel-weight-field">Weight field (optional numeric)</label>
@@ -321,6 +505,15 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         </select>
                     </div>` : ''}
                 </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:14px;">
+                    <span class="control-label">Slide field layout</span>
+                    <div class="tabs-nav" role="tablist" aria-label="Slide field layout mode">
+                        <button type="button" class="tab-btn${cfg.cardMode === 'standard' ? ' active' : ''}" data-carousel-card-mode="standard">Standard Card</button>
+                        <button type="button" class="tab-btn${cfg.cardMode === 'blueprint' ? ' active' : ''}" data-carousel-card-mode="blueprint">Visual Field Zones</button>
+                        <button type="button" class="tab-btn${cfg.cardMode === 'badge' ? ' active' : ''}" data-carousel-card-mode="badge">Saved Badge Design</button>
+                    </div>
+                </div>
+                ${setModeBody}
             `
             : `
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
@@ -577,6 +770,74 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
     function handleClick(event) {
         const cfg = ensureCarousel();
         if (!cfg) return;
+        const cardModeBtn = event.target.closest('[data-carousel-card-mode]');
+        if (cardModeBtn) {
+            cfg.cardMode = cardModeBtn.dataset.carouselCardMode;
+            const draft = getDraft();
+            const selectedSet = (getSets() || []).find(s => s.id === draft.catalogId) || (getSets() || [])[0];
+            if (cfg.cardMode === 'blueprint' && (!cfg.fieldLayout || !cfg.fieldLayout.length)) {
+                seedBlueprint(cfg, selectedSet);
+            }
+            renderDesign();
+            onChange();
+            return;
+        }
+        const bpAddBtn = event.target.closest('[data-bp-add]');
+        if (bpAddBtn) {
+            const key = designRoot?.querySelector('#carousel-bp-add-select')?.value;
+            if (!key || cfg.fieldLayout.length >= 24) return;
+            const draft = getDraft();
+            const selectedSet = (getSets() || []).find(s => s.id === draft.catalogId);
+            const fDef = selectedSet?.fields?.find(f => f.key === key);
+            const style = fDef?.type === 'image' ? 'image'
+                : fDef?.type === 'color' ? 'color'
+                    : (fDef?.type === 'number' || fDef?.type === 'counter') ? 'stat'
+                        : key === '$label' ? 'title' : 'subtitle';
+            const zone = style === 'image' ? 'media' : style === 'title' ? 'body-main' : style === 'stat' ? 'top-right' : 'body-bottom';
+            cfg.fieldLayout.push({ key, zone, style, label: fDef?.label || '', prefix: '', suffix: '', color: '', background: '', fontSize: 0, fontWeight: 0 });
+            selectedBpIdx = cfg.fieldLayout.length - 1;
+            renderDesign();
+            onChange();
+            return;
+        }
+        const bpSelBtn = event.target.closest('[data-bp-select]');
+        if (bpSelBtn) {
+            event.stopPropagation();
+            selectedBpIdx = Number(bpSelBtn.dataset.bpSelect) || 0;
+            renderDesign();
+            return;
+        }
+        const bpRemBtn = event.target.closest('[data-bp-remove]');
+        if (bpRemBtn) {
+            const idx = Number(bpRemBtn.dataset.bpRemove);
+            if (Number.isInteger(idx) && idx >= 0 && idx < cfg.fieldLayout.length) {
+                cfg.fieldLayout.splice(idx, 1);
+                selectedBpIdx = Math.max(0, Math.min(selectedBpIdx, cfg.fieldLayout.length - 1));
+                renderDesign();
+                onChange();
+            }
+            return;
+        }
+        const bpPickCol = event.target.closest('[data-bp-pick-color]');
+        if (bpPickCol && pickColor && cfg.fieldLayout[selectedBpIdx]) {
+            const field = bpPickCol.dataset.bpPickColor;
+            pickColor({
+                allowMember: true,
+                onSelect: token => {
+                    cfg.fieldLayout[selectedBpIdx][field] = token;
+                    renderDesign();
+                    onChange();
+                }
+            });
+            return;
+        }
+        const bpZoneEl = event.target.closest('[data-bp-zone]');
+        if (bpZoneEl && cfg.fieldLayout[selectedBpIdx]) {
+            cfg.fieldLayout[selectedBpIdx].zone = bpZoneEl.dataset.bpZone;
+            renderDesign();
+            onChange();
+            return;
+        }
         const srcBtn = event.target.closest('[data-carousel-source]');
         if (srcBtn) {
             cfg.sourceMode = srcBtn.dataset.carouselSource;
@@ -686,6 +947,30 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const cfg = ensureCarousel();
         if (!cfg) return;
         const target = event.target;
+        if (target.dataset.bpColor && cfg.fieldLayout[selectedBpIdx]) {
+            const field = target.dataset.bpColor;
+            cfg.fieldLayout[selectedBpIdx][field] = target.value;
+            const txt = target.closest('.display-color-pair')?.querySelector('input[type="text"]');
+            if (txt) txt.value = target.value;
+            onChange();
+            return;
+        }
+        if (target.dataset.bpNum && cfg.fieldLayout[selectedBpIdx]) {
+            if (target.value === '') return;
+            const val = Number(target.value);
+            if (Number.isFinite(val)) {
+                cfg.fieldLayout[selectedBpIdx][target.dataset.bpNum] = val;
+                onChange();
+            }
+            return;
+        }
+        if (target.dataset.bpField && cfg.fieldLayout[selectedBpIdx]) {
+            const field = target.dataset.bpField;
+            cfg.fieldLayout[selectedBpIdx][field] = target.value;
+            if (field === 'zone' || field === 'style') renderDesign();
+            onChange();
+            return;
+        }
         if (target.id === 'carousel-visible-cards') {
             const val = Number(target.value);
             if (Number.isFinite(val)) {

@@ -102,7 +102,7 @@ const checklistDesigner = createChecklistDesigner($('#checklist-design-controls'
     pickFont: openFontPicker
 });
 const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), $('#carousel-appearance-controls'), {
-    getDraft: () => state.draft, getSets: () => state.sets,
+    getDraft: () => state.draft, getSets: () => state.sets, getDisplays: () => state.displays,
     onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker,
@@ -764,7 +764,7 @@ function schedulePreview() {
             type: 'data-display',
             display: { ...state.previewBinding, displayId: display.id }
         }, {
-            variableDisplays: [display],
+            variableDisplays: [display, ...state.displays.filter(d => d && d.id !== display.id)],
             variableSets: previewSets,
             customVars: previewVars,
             bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined,

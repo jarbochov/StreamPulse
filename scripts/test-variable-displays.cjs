@@ -999,4 +999,40 @@ test('checklist and carousel displays persist, handle live Companion/API control
     }
     // Weighted picks non-current weighted candidate
     assert.equal(pickNextCarouselIndex(imgOnly.slides, 0, 'weighted', 1, () => 0.5), 1);
+
+    // 4. Carousel Visual Field Zones (blueprint) + Saved Badge Design normalization & resolution
+    const { resolveCarouselSlides } = require('../shared/display-carousel.cjs');
+    const bpNorm = normalizeDisplayCarousel({
+        sourceMode: 'set',
+        cardMode: 'blueprint',
+        fieldLayout: [
+            { key: 'avatar', zone: 'media', style: 'image' },
+            { key: '$label', zone: 'body-main', style: 'title' },
+            { key: 'score', zone: 'top-right', style: 'stat', label: 'PTS', suffix: ' pts', color: '#38bdf8' }
+        ]
+    });
+    assert.equal(bpNorm.cardMode, 'blueprint');
+    assert.equal(bpNorm.fieldLayout.length, 3);
+    assert.equal(bpNorm.fieldLayout[2].zone, 'top-right');
+    assert.equal(bpNorm.fieldLayout[2].style, 'stat');
+    const bpResolved = resolveCarouselSlides(
+        { catalogId: 'players', carousel: bpNorm },
+        {},
+        {
+            variableSets: [{
+                id: 'players',
+                fields: [
+                    { key: 'avatar', label: 'Avatar', type: 'image' },
+                    { key: 'score', label: 'Score', type: 'number' }
+                ],
+                roster: [{ id: 'p1', label: 'Nova', values: { avatar: '/assets/nova.png', score: 42 } }]
+            }]
+        }
+    );
+    assert.equal(bpResolved.slides.length, 1);
+    assert.equal(bpResolved.slides[0].resolvedFields.length, 3);
+    assert.equal(bpResolved.slides[0].resolvedFields[2].value, '42');
+    const badgeNorm = normalizeDisplayCarousel({ sourceMode: 'set', cardMode: 'badge', badgeDisplayId: 'player_card' });
+    assert.equal(badgeNorm.cardMode, 'badge');
+    assert.equal(badgeNorm.badgeDisplayId, 'player_card');
 });

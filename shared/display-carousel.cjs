@@ -50,8 +50,27 @@ const CAROUSEL_ACCENT_BARS = ['none', 'left', 'top', 'bottom', 'right'];
 const CAROUSEL_SHADOWS = ['none', 'soft', 'elevated', 'glow'];
 const CAROUSEL_TEXT_SHADOWS = ['none', 'soft', 'crisp', 'glow'];
 const CAROUSEL_TEXT_TRANSFORMS = ['none', 'uppercase', 'capitalize'];
+const CAROUSEL_CARD_MODES = ['standard', 'blueprint', 'badge'];
+const CAROUSEL_ZONES = [
+    'top-left',
+    'top-center',
+    'top-right',
+    'media',
+    'media-tl',
+    'media-tr',
+    'media-bl',
+    'media-br',
+    'body-top',
+    'body-main',
+    'body-bottom',
+    'bottom-left',
+    'bottom-center',
+    'bottom-right'
+];
+const CAROUSEL_FIELD_STYLES = ['title', 'subtitle', 'badge', 'stat', 'image', 'color'];
 const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 const MAX_SLIDES = 30;
+const MAX_BLUEPRINT_FIELDS = 24;
 
 const VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
 const cleanKey = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
@@ -218,6 +237,9 @@ function defaultDisplayCarousel() {
         sourceMode: 'custom',
         slides: DEFAULT_CAROUSEL_SLIDES.map(slide => ({ ...slide })),
         rowScope: 'all',
+        cardMode: 'standard',
+        badgeDisplayId: '',
+        fieldLayout: [],
         titleField: '$label',
         subtitleField: '',
         badgeField: '',
@@ -307,9 +329,31 @@ function normalizeSlide(raw) {
     return { title, subtitle, badge, image, weight, accentColor, background };
 }
 
+function normalizeBlueprintField(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const rawKey = String(raw.key || '').trim();
+    const key = rawKey === '$label' ? '$label' : cleanKey(rawKey);
+    if (!key) return null;
+    return {
+        key,
+        zone: CAROUSEL_ZONES.includes(raw.zone) ? raw.zone : 'body-main',
+        style: CAROUSEL_FIELD_STYLES.includes(raw.style) ? raw.style : 'subtitle',
+        label: cleanText(raw.label, 40),
+        prefix: cleanText(raw.prefix, 24),
+        suffix: cleanText(raw.suffix, 24),
+        color: cleanOptionalColor(raw.color),
+        background: cleanOptionalColor(raw.background),
+        fontSize: raw.fontSize === '' || raw.fontSize == null ? 0 : Math.round(bound(raw.fontSize, 0, 8, 72)),
+        fontWeight: raw.fontWeight === '' || raw.fontWeight == null ? 0 : Math.round(bound(raw.fontWeight, 0, 300, 900))
+    };
+}
+
 function normalizeDisplayCarousel(input = {}) {
     const def = defaultDisplayCarousel();
     const rawSlides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide).filter(Boolean) : null;
+    const rawFieldLayout = Array.isArray(input.fieldLayout)
+        ? input.fieldLayout.slice(0, MAX_BLUEPRINT_FIELDS).map(normalizeBlueprintField).filter(Boolean)
+        : [];
     const rawTitleField = String(input.titleField || '$label').trim();
     const titleField = rawTitleField === '$label' ? '$label' : (cleanKey(rawTitleField) || '$label');
     const fontSize = Math.round(bound(input.fontSize, def.fontSize, 10, 72));
@@ -320,6 +364,9 @@ function normalizeDisplayCarousel(input = {}) {
         sourceMode: ['custom', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
         slides: rawSlides ? rawSlides : def.slides,
         rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
+        badgeDisplayId: cleanKey(input.badgeDisplayId),
+        fieldLayout: rawFieldLayout,
         titleField,
         subtitleField: cleanKey(input.subtitleField),
         badgeField: cleanKey(input.badgeField),
@@ -396,13 +443,22 @@ function normalizeDisplayCarousel(input = {}) {
     };
 }
 
-function fieldValue(entry, fieldKey) {
+function fieldValue(entry, fieldKey, sets = [], set = null) {
     if (!entry || !fieldKey) return '';
     if (fieldKey === '$label') return String(entry.label || entry.id || '');
     const raw = entry.values?.[fieldKey];
     if (raw == null) return '';
+    if (typeof raw === 'boolean') return raw ? 'Yes' : 'No';
+    if (Array.isArray(raw)) return raw.filter(Boolean).join(', ');
     if (typeof raw === 'object') return '';
-    return String(raw).trim();
+    const str = String(raw).trim();
+    const def = set?.fields?.find(f => f.key === fieldKey);
+    if (def && (def.type === 'entry' || def.type === 'linked') && def.targetSet && Array.isArray(sets)) {
+        const target = sets.find(s => s.id === def.targetSet);
+        const linked = target?.roster?.find(r => r.id === str);
+        if (linked) return String(linked.label || linked.id || str);
+    }
+    return str;
 }
 
 function resolveSetEntries(set, scope, binding) {
@@ -435,13 +491,21 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
         if (set) {
             const entries = resolveSetEntries(set, cfg.rowScope, binding);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
-                const title = cleanText(fieldValue(entry, cfg.titleField) || entry.label || entry.id, 120);
-                const subtitle = cleanText(fieldValue(entry, cfg.subtitleField), 220);
-                const badge = cleanText(fieldValue(entry, cfg.badgeField), 40);
-                const image = cleanUrl(fieldValue(entry, cfg.imageField));
-                const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField)) : 1;
+                const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
+                const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);
+                const badge = cleanText(fieldValue(entry, cfg.badgeField, sets, set), 40);
+                const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
+                const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
                 const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
-                slides.push({ index, title, subtitle, badge, image, weight, accentColor: '', background: '', entry });
+                const resolvedFields = cfg.cardMode === 'blueprint' && cfg.fieldLayout.length
+                    ? cfg.fieldLayout.map(f => ({
+                        ...f,
+                        value: f.style === 'image'
+                            ? cleanUrl(fieldValue(entry, f.key, sets, set))
+                            : cleanText(fieldValue(entry, f.key, sets, set), 220)
+                    }))
+                    : [];
+                slides.push({ index, title, subtitle, badge, image, weight, accentColor: '', background: '', entry, set, resolvedFields });
             });
         }
     } else {
@@ -507,6 +571,9 @@ module.exports = {
     CAROUSEL_SHADOWS,
     CAROUSEL_TEXT_SHADOWS,
     CAROUSEL_TEXT_TRANSFORMS,
+    CAROUSEL_CARD_MODES,
+    CAROUSEL_ZONES,
+    CAROUSEL_FIELD_STYLES,
     CAROUSEL_THEME_PRESETS,
     DEFAULT_CAROUSEL_SLIDES,
     defaultDisplayCarousel,

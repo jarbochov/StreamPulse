@@ -5738,8 +5738,27 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var CAROUSEL_SHADOWS = ["none", "soft", "elevated", "glow"];
       var CAROUSEL_TEXT_SHADOWS = ["none", "soft", "crisp", "glow"];
       var CAROUSEL_TEXT_TRANSFORMS = ["none", "uppercase", "capitalize"];
+      var CAROUSEL_CARD_MODES = ["standard", "blueprint", "badge"];
+      var CAROUSEL_ZONES = [
+        "top-left",
+        "top-center",
+        "top-right",
+        "media",
+        "media-tl",
+        "media-tr",
+        "media-bl",
+        "media-br",
+        "body-top",
+        "body-main",
+        "body-bottom",
+        "bottom-left",
+        "bottom-center",
+        "bottom-right"
+      ];
+      var CAROUSEL_FIELD_STYLES = ["title", "subtitle", "badge", "stat", "image", "color"];
       var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var MAX_SLIDES = 30;
+      var MAX_BLUEPRINT_FIELDS = 24;
       var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanText = (value, limit = 160) => String(value ?? "").trim().slice(0, limit);
@@ -5898,6 +5917,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           sourceMode: "custom",
           slides: DEFAULT_CAROUSEL_SLIDES.map((slide) => ({ ...slide })),
           rowScope: "all",
+          cardMode: "standard",
+          badgeDisplayId: "",
+          fieldLayout: [],
           titleField: "$label",
           subtitleField: "",
           badgeField: "",
@@ -5985,9 +6007,28 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         if (!title && !subtitle && !badge && !image) return null;
         return { title, subtitle, badge, image, weight, accentColor, background };
       }
+      function normalizeBlueprintField(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        const rawKey = String(raw.key || "").trim();
+        const key = rawKey === "$label" ? "$label" : cleanKey(rawKey);
+        if (!key) return null;
+        return {
+          key,
+          zone: CAROUSEL_ZONES.includes(raw.zone) ? raw.zone : "body-main",
+          style: CAROUSEL_FIELD_STYLES.includes(raw.style) ? raw.style : "subtitle",
+          label: cleanText(raw.label, 40),
+          prefix: cleanText(raw.prefix, 24),
+          suffix: cleanText(raw.suffix, 24),
+          color: cleanOptionalColor(raw.color),
+          background: cleanOptionalColor(raw.background),
+          fontSize: raw.fontSize === "" || raw.fontSize == null ? 0 : Math.round(bound(raw.fontSize, 0, 8, 72)),
+          fontWeight: raw.fontWeight === "" || raw.fontWeight == null ? 0 : Math.round(bound(raw.fontWeight, 0, 300, 900))
+        };
+      }
       function normalizeDisplayCarousel2(input = {}) {
         const def = defaultDisplayCarousel();
         const rawSlides = Array.isArray(input.slides) ? input.slides.slice(0, MAX_SLIDES).map(normalizeSlide).filter(Boolean) : null;
+        const rawFieldLayout = Array.isArray(input.fieldLayout) ? input.fieldLayout.slice(0, MAX_BLUEPRINT_FIELDS).map(normalizeBlueprintField).filter(Boolean) : [];
         const rawTitleField = String(input.titleField || "$label").trim();
         const titleField = rawTitleField === "$label" ? "$label" : cleanKey(rawTitleField) || "$label";
         const fontSize = Math.round(bound(input.fontSize, def.fontSize, 10, 72));
@@ -5997,6 +6038,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           sourceMode: ["custom", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           slides: rawSlides ? rawSlides : def.slides,
           rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
+          badgeDisplayId: cleanKey(input.badgeDisplayId),
+          fieldLayout: rawFieldLayout,
           titleField,
           subtitleField: cleanKey(input.subtitleField),
           badgeField: cleanKey(input.badgeField),
@@ -6072,13 +6116,22 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           textShadow: CAROUSEL_TEXT_SHADOWS.includes(input.textShadow) ? input.textShadow : def.textShadow
         };
       }
-      function fieldValue(entry, fieldKey) {
+      function fieldValue(entry, fieldKey, sets = [], set = null) {
         if (!entry || !fieldKey) return "";
         if (fieldKey === "$label") return String(entry.label || entry.id || "");
         const raw = entry.values?.[fieldKey];
         if (raw == null) return "";
+        if (typeof raw === "boolean") return raw ? "Yes" : "No";
+        if (Array.isArray(raw)) return raw.filter(Boolean).join(", ");
         if (typeof raw === "object") return "";
-        return String(raw).trim();
+        const str = String(raw).trim();
+        const def = set?.fields?.find((f) => f.key === fieldKey);
+        if (def && (def.type === "entry" || def.type === "linked") && def.targetSet && Array.isArray(sets)) {
+          const target = sets.find((s) => s.id === def.targetSet);
+          const linked = target?.roster?.find((r) => r.id === str);
+          if (linked) return String(linked.label || linked.id || str);
+        }
+        return str;
       }
       function resolveSetEntries(set, scope, binding) {
         const roster = Array.isArray(set?.roster) ? set.roster : [];
@@ -6106,13 +6159,17 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (set) {
             const entries = resolveSetEntries(set, cfg.rowScope, binding);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
-              const title = cleanText(fieldValue(entry, cfg.titleField) || entry.label || entry.id, 120);
-              const subtitle = cleanText(fieldValue(entry, cfg.subtitleField), 220);
-              const badge = cleanText(fieldValue(entry, cfg.badgeField), 40);
-              const image = cleanUrl(fieldValue(entry, cfg.imageField));
-              const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField)) : 1;
+              const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
+              const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);
+              const badge = cleanText(fieldValue(entry, cfg.badgeField, sets, set), 40);
+              const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
+              const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
               const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
-              slides.push({ index, title, subtitle, badge, image, weight, accentColor: "", background: "", entry });
+              const resolvedFields = cfg.cardMode === "blueprint" && cfg.fieldLayout.length ? cfg.fieldLayout.map((f) => ({
+                ...f,
+                value: f.style === "image" ? cleanUrl(fieldValue(entry, f.key, sets, set)) : cleanText(fieldValue(entry, f.key, sets, set), 220)
+              })) : [];
+              slides.push({ index, title, subtitle, badge, image, weight, accentColor: "", background: "", entry, set, resolvedFields });
             });
           }
         } else {
@@ -6175,6 +6232,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         CAROUSEL_SHADOWS,
         CAROUSEL_TEXT_SHADOWS,
         CAROUSEL_TEXT_TRANSFORMS,
+        CAROUSEL_CARD_MODES,
+        CAROUSEL_ZONES,
+        CAROUSEL_FIELD_STYLES,
         CAROUSEL_THEME_PRESETS: CAROUSEL_THEME_PRESETS2,
         DEFAULT_CAROUSEL_SLIDES,
         defaultDisplayCarousel,
@@ -8885,6 +8945,159 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     top: 0;
     bottom: auto;
 }
+/* Blueprint zone layout */
+.sp-carousel-bp {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(4px, 1.5cqh, 10px);
+    min-width: 0;
+    min-height: 0;
+    box-sizing: border-box;
+}
+.sp-carousel-bp-edge {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    min-width: 0;
+}
+.sp-carousel-bp-slot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.sp-carousel-bp-slot.is-center { justify-content: center; }
+.sp-carousel-bp-slot.is-right { justify-content: flex-end; }
+.sp-carousel-bp-core {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    gap: var(--sp-car-gap, 14px);
+    position: relative;
+}
+.sp-carousel-bp-core.dir-row { flex-direction: row; align-items: center; }
+.sp-carousel-bp-core.dir-row-rev { flex-direction: row-reverse; align-items: center; }
+.sp-carousel-bp-core.dir-col { flex-direction: column; align-items: stretch; justify-content: center; }
+.sp-carousel-bp-core.dir-col-rev { flex-direction: column-reverse; align-items: stretch; justify-content: center; }
+.sp-carousel-bp-media {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+.sp-carousel-bp-core.dir-row .sp-carousel-bp-media,
+.sp-carousel-bp-core.dir-row-rev .sp-carousel-bp-media {
+    width: var(--sp-car-media-size, 38%);
+    height: 100%;
+}
+.sp-carousel-bp-core.dir-col .sp-carousel-bp-media,
+.sp-carousel-bp-core.dir-col-rev .sp-carousel-bp-media {
+    width: 100%;
+    height: var(--sp-car-media-size, 48%);
+    flex: 0 1 var(--sp-car-media-size, 48%);
+}
+.sp-carousel-bp-media img {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.sp-carousel-bp-corner {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 88%;
+}
+.sp-carousel-bp-corner.c-tl { top: 6px; left: 6px; }
+.sp-carousel-bp-corner.c-tr { top: 6px; right: 6px; justify-content: flex-end; }
+.sp-carousel-bp-corner.c-bl { bottom: 6px; left: 6px; }
+.sp-carousel-bp-corner.c-br { bottom: 6px; right: 6px; justify-content: flex-end; }
+.sp-carousel-bp-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-car-text-gap, 6px);
+}
+.sp-carousel-bp-band {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+.sp-carousel-bp-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    line-height: 1.25;
+}
+.sp-carousel-bp-stat-lbl {
+    font-size: 0.72em;
+    opacity: 0.72;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+}
+.sp-carousel-bp-stat-val {
+    font-weight: 750;
+}
+.sp-carousel-bp-swatch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.sp-carousel-bp-swatch i {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    display: inline-block;
+    flex: none;
+}
+.sp-carousel-bp-inline-img {
+    height: 28px;
+    width: auto;
+    max-width: 72px;
+    object-fit: contain;
+    border-radius: 4px;
+    display: block;
+}
+.sp-carousel-badge-host {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+@container sp-carousel (max-aspect-ratio: 1 / 1) {
+    .sp-carousel-slide.layout-auto .sp-carousel-bp-core.dir-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .sp-carousel-slide.layout-auto .sp-carousel-bp-core.dir-row .sp-carousel-bp-media {
+        width: 100%;
+        height: var(--sp-car-media-size, 46%);
+        flex: 0 1 var(--sp-car-media-size, 46%);
+    }
+}
 .sp-carousel-progress-bar {
     width: 100%;
     height: 100%;
@@ -9127,6 +9340,197 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const order = cfg.contentOrder === "title-sub-badge" ? ["title", "sub", "badge"] : cfg.contentOrder === "title-badge-sub" ? ["title", "badge", "sub"] : ["badge", "title", "sub"];
       return order.map((k) => parts[k]).filter(Boolean);
     }
+    function buildBlueprintFieldNode(field, slide, effAccent) {
+      const val = field.value;
+      if (!val) return null;
+      const tShadow = textShadowCss(cfg.textShadow, effAccent);
+      const fColor = field.color ? resolveColor4(field.color, "", status, slide.entry) : "";
+      const fBg = field.background ? resolveColor4(field.background, "", status, slide.entry) : "";
+      const textVal = `${field.prefix || ""}${val}${field.suffix || ""}`;
+      if (field.style === "image") {
+        const img = document.createElement("img");
+        img.src = val;
+        img.alt = field.label || "";
+        img.referrerPolicy = "no-referrer";
+        img.className = "sp-carousel-bp-inline-img";
+        return img;
+      }
+      if (field.style === "color") {
+        const wrap = document.createElement("span");
+        wrap.className = "sp-carousel-bp-swatch";
+        const dot = document.createElement("i");
+        dot.style.background = val;
+        wrap.appendChild(dot);
+        if (field.label) {
+          const lbl = document.createElement("span");
+          lbl.textContent = field.label;
+          lbl.style.color = fColor || subtitleColor;
+          lbl.style.fontSize = field.fontSize ? `${field.fontSize}px` : badgeFontSize;
+          wrap.appendChild(lbl);
+        }
+        return wrap;
+      }
+      if (field.style === "badge") {
+        const b = makeBadgeEl(textVal, fBg || badgeBg, fColor || badgeText, "");
+        if (field.fontSize) b.style.fontSize = `${field.fontSize}px`;
+        if (field.fontWeight) b.style.fontWeight = String(field.fontWeight);
+        return b;
+      }
+      if (field.style === "stat") {
+        const pill = document.createElement("span");
+        pill.className = "sp-carousel-bp-stat";
+        if (fBg) pill.style.background = fBg;
+        pill.style.fontSize = field.fontSize ? `${field.fontSize}px` : subFontSize;
+        if (field.label) {
+          const lbl = document.createElement("span");
+          lbl.className = "sp-carousel-bp-stat-lbl";
+          lbl.textContent = field.label;
+          lbl.style.color = subtitleColor;
+          pill.appendChild(lbl);
+        }
+        const v = document.createElement("span");
+        v.className = "sp-carousel-bp-stat-val";
+        v.textContent = textVal;
+        v.style.color = fColor || titleColor;
+        if (field.fontWeight) v.style.fontWeight = String(field.fontWeight);
+        pill.appendChild(v);
+        return pill;
+      }
+      if (field.style === "title") {
+        const h = document.createElement("div");
+        h.className = "sp-carousel-title";
+        h.textContent = textVal;
+        Object.assign(h.style, {
+          color: fColor || titleColor,
+          fontSize: field.fontSize ? `${field.fontSize}px` : titleFontSize,
+          fontWeight: String(field.fontWeight || cfg.titleWeight),
+          textTransform: cfg.titleTransform,
+          letterSpacing: cfg.titleLetterSpacing ? `${cfg.titleLetterSpacing}px` : "",
+          textShadow: tShadow
+        });
+        applyLineClamp(h, cfg.titleLines);
+        return h;
+      }
+      const p = document.createElement("div");
+      p.className = "sp-carousel-subtitle";
+      p.textContent = textVal;
+      Object.assign(p.style, {
+        color: fColor || subtitleColor,
+        fontFamily: subFontFamily,
+        fontSize: field.fontSize ? `${field.fontSize}px` : subFontSize,
+        fontWeight: String(field.fontWeight || cfg.subtitleWeight),
+        textShadow: tShadow
+      });
+      applyLineClamp(p, cfg.subtitleLines);
+      return p;
+    }
+    function buildBlueprintInner(slide, effAccent) {
+      const bp = document.createElement("div");
+      bp.className = "sp-carousel-bp";
+      const byZone = {};
+      (slide.resolvedFields || []).forEach((f) => {
+        if (!byZone[f.zone]) byZone[f.zone] = [];
+        byZone[f.zone].push(f);
+      });
+      const fillSlot = (zoneKey, cls) => {
+        const slot = document.createElement("div");
+        slot.className = `sp-carousel-bp-slot${cls ? ` ${cls}` : ""}`;
+        (byZone[zoneKey] || []).forEach((f) => {
+          const node = buildBlueprintFieldNode(f, slide, effAccent);
+          if (node) slot.appendChild(node);
+        });
+        return slot;
+      };
+      const hasTop = ["top-left", "top-center", "top-right"].some((z) => (byZone[z] || []).some((f) => f.value));
+      if (hasTop) {
+        const topBar = document.createElement("div");
+        topBar.className = "sp-carousel-bp-edge";
+        topBar.append(fillSlot("top-left", ""), fillSlot("top-center", "is-center"), fillSlot("top-right", "is-right"));
+        bp.appendChild(topBar);
+      }
+      const core = document.createElement("div");
+      const dirCls = cfg.layout === "horizontal-reverse" ? "dir-row-rev" : cfg.layout === "vertical" ? "dir-col" : cfg.layout === "vertical-reverse" ? "dir-col-rev" : "dir-row";
+      core.className = `sp-carousel-bp-core ${dirCls}`;
+      const mediaFields = (byZone.media || []).filter((f) => f.value);
+      const cornerZones = [["media-tl", "c-tl"], ["media-tr", "c-tr"], ["media-bl", "c-bl"], ["media-br", "c-br"]];
+      const hasCorners = cornerZones.some(([z]) => (byZone[z] || []).some((f) => f.value));
+      if (mediaFields.length || hasCorners) {
+        const mediaBox = document.createElement("div");
+        mediaBox.className = "sp-carousel-bp-media";
+        mediaBox.style.borderRadius = `${cfg.imageRadius}px`;
+        if (imageBg && imageBg !== "#00000000") mediaBox.style.background = imageBg;
+        if (cfg.imagePadding > 0) mediaBox.style.padding = `${cfg.imagePadding}px`;
+        const hero = mediaFields[0];
+        if (hero) {
+          const img = document.createElement("img");
+          img.src = hero.value;
+          img.alt = slide.title || "";
+          img.referrerPolicy = "no-referrer";
+          img.style.objectFit = cfg.imageFit;
+          img.style.objectPosition = cfg.imagePosition;
+          if (cfg.imagePadding > 0 && cfg.imageRadius > 0) img.style.borderRadius = `${Math.max(0, cfg.imageRadius - 2)}px`;
+          mediaBox.appendChild(img);
+        }
+        cornerZones.forEach(([z, cls]) => {
+          const items = (byZone[z] || []).filter((f) => f.value);
+          if (!items.length) return;
+          const c = document.createElement("div");
+          c.className = `sp-carousel-bp-corner ${cls}`;
+          items.forEach((f) => {
+            const node = buildBlueprintFieldNode(f, slide, effAccent);
+            if (node) c.appendChild(node);
+          });
+          mediaBox.appendChild(c);
+        });
+        core.appendChild(mediaBox);
+      }
+      const bodyZones = ["body-top", "body-main", "body-bottom"];
+      const hasBody = bodyZones.some((z) => (byZone[z] || []).some((f) => f.value));
+      if (hasBody) {
+        const body = document.createElement("div");
+        body.className = "sp-carousel-bp-body";
+        body.style.textAlign = cfg.textAlign;
+        body.style.alignItems = alignItemsFor(cfg.textAlign);
+        body.style.justifyContent = justifyFor(cfg.verticalAlign);
+        bodyZones.forEach((z) => {
+          const items = (byZone[z] || []).filter((f) => f.value);
+          if (!items.length) return;
+          const band = document.createElement("div");
+          band.className = "sp-carousel-bp-band";
+          band.style.alignItems = alignItemsFor(cfg.textAlign);
+          items.forEach((f) => {
+            const node = buildBlueprintFieldNode(f, slide, effAccent);
+            if (node) band.appendChild(node);
+          });
+          body.appendChild(band);
+        });
+        core.appendChild(body);
+      }
+      bp.appendChild(core);
+      const hasBottom = ["bottom-left", "bottom-center", "bottom-right"].some((z) => (byZone[z] || []).some((f) => f.value));
+      if (hasBottom) {
+        const botBar = document.createElement("div");
+        botBar.className = "sp-carousel-bp-edge";
+        botBar.append(fillSlot("bottom-left", ""), fillSlot("bottom-center", "is-center"), fillSlot("bottom-right", "is-right"));
+        bp.appendChild(botBar);
+      }
+      return bp;
+    }
+    function renderBadgeSlideInto(container, slide) {
+      const displays = Array.isArray(status.variableDisplays) ? status.variableDisplays : [];
+      const badgeDef = displays.find((d) => d && d.id === cfg.badgeDisplayId && d.kind === "badge");
+      if (!badgeDef || !slide?.entry || !slide?.set) return false;
+      const singleSet = { ...slide.set, id: badgeDef.catalogId || slide.set.id, roster: [slide.entry] };
+      const otherSets = (status.variableSets || []).filter((s) => s && s.id !== singleSet.id);
+      const syntheticStatus = { ...status, variableSets: [...otherSets, singleSet] };
+      const badgeHost = document.createElement("div");
+      badgeHost.className = "sp-carousel-badge-host";
+      container.appendChild(badgeHost);
+      return renderSavedBadge(badgeHost, {
+        ...element,
+        display: { displayId: badgeDef.id, setId: singleSet.id, rows: "all" }
+      }, syntheticStatus, badgeDef);
+    }
     function buildSlideEl(slide, animateIn, effAccent) {
       const el = document.createElement("div");
       el.className = `sp-carousel-slide layout-${cfg.layout}${animateIn ? " is-entering" : ""}`;
@@ -9134,12 +9538,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (cfg.layout !== "overlay") {
         el.style.padding = `${cfg.padding}px`;
       }
-      const slideColors = {
-        badgeBg: slide.accentColor ? resolveColor4(slide.accentColor, badgeBg, status, slide.entry) : resolveColor4(cfg.badgeBackground, badgeBg, status, slide.entry),
-        badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, slide.entry),
-        titleColor: resolveColor4(cfg.titleColor, titleColor, status, slide.entry),
-        subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, slide.entry)
-      };
+      const isBadgeCard = cfg.sourceMode === "set" && cfg.cardMode === "badge" && cfg.badgeDisplayId;
+      const isBlueprintCard = cfg.sourceMode === "set" && cfg.cardMode === "blueprint" && cfg.fieldLayout.length > 0;
       if (cfg.layout === "multi" || cfg.layout === "grid") {
         const visible = Math.min(cfg.visibleCards || 3, Math.max(1, total));
         if (cfg.layout === "grid") {
@@ -9159,6 +9559,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           if (offset === 0) mini.style.borderColor = miniAccent;
           if (s.background) mini.style.background = resolveColor4(s.background, "", status, s.entry);
           mini.style.borderRadius = `${Math.max(4, Math.round(cfg.radius * 0.7))}px`;
+          if (isBadgeCard && renderBadgeSlideInto(mini, s)) {
+            el.appendChild(mini);
+            continue;
+          }
+          if (isBlueprintCard) {
+            mini.style.padding = `${Math.max(6, Math.round(cfg.padding * 0.6))}px`;
+            mini.appendChild(buildBlueprintInner(s, miniAccent));
+            el.appendChild(mini);
+            continue;
+          }
           if (cfg.showImage && s.image) {
             const media = makeMediaEl(s, "sp-carousel-mini-media");
             media.style.borderRadius = "0";
@@ -9187,6 +9597,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         return el;
       }
+      if (isBadgeCard && renderBadgeSlideInto(el, slide)) {
+        return el;
+      }
+      if (isBlueprintCard) {
+        el.appendChild(buildBlueprintInner(slide, effAccent));
+        return el;
+      }
+      const slideColors = {
+        badgeBg: slide.accentColor ? resolveColor4(slide.accentColor, badgeBg, status, slide.entry) : resolveColor4(cfg.badgeBackground, badgeBg, status, slide.entry),
+        badgeText: resolveColor4(cfg.badgeTextColor, badgeText, status, slide.entry),
+        titleColor: resolveColor4(cfg.titleColor, titleColor, status, slide.entry),
+        subtitleColor: resolveColor4(cfg.subtitleColor, subtitleColor, status, slide.entry)
+      };
       if (cfg.layout === "image-only") {
         if (slide.image) {
           el.appendChild(makeMediaEl(slide));
@@ -9335,6 +9758,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     "public/js/overlay/display-carousel.js"() {
       import_display_carousel = __toESM(require_display_carousel());
       init_fonts();
+      init_display_badges();
       carouselStyleInjected = false;
     }
   });

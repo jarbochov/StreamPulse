@@ -309,6 +309,27 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .mini-carousel .mini-carousel-dots { display: flex; gap: 4px; }
 .mini-carousel .mini-carousel-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
 .mini-carousel .mini-carousel-dots i.is-active { background: var(--accent); width: 12px; border-radius: 999px; }
+/* Carousel Visual Field Zone Blueprint */
+.carousel-bp-wrap { display: grid; gap: 12px; margin-top: 12px; }
+.carousel-bp-card { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-inset); }
+.carousel-bp-edge { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.carousel-bp-core { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.carousel-bp-core.is-vertical { grid-template-columns: minmax(0, 1fr); }
+.carousel-bp-media-zone { position: relative; display: grid; align-content: center; justify-items: center; min-height: 112px; padding: 26px 8px; border: 1px dashed var(--border-strong); border-radius: 8px; background: color-mix(in srgb, var(--accent) 5%, var(--bg-card)); cursor: pointer; transition: border-color .15s, background .15s; }
+.carousel-bp-media-zone:hover { border-color: var(--accent); }
+.carousel-bp-corners { position: absolute; left: 4px; right: 4px; top: 4px; display: flex; justify-content: space-between; gap: 4px; pointer-events: none; }
+.carousel-bp-corners.is-bottom { top: auto; bottom: 4px; }
+.carousel-bp-corners .carousel-bp-zone { min-height: 22px; min-width: 34px; padding: 2px 4px; pointer-events: auto; }
+.carousel-bp-body-stack { display: grid; gap: 6px; min-width: 0; }
+.carousel-bp-zone { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 4px; min-height: 32px; padding: 5px 6px; border: 1px dashed var(--border-strong); border-radius: 6px; background: var(--bg-card); cursor: pointer; transition: border-color .15s, background .15s; min-width: 0; }
+.carousel-bp-zone:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg-card)); }
+.carousel-bp-zone-lbl { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-faint); pointer-events: none; }
+.carousel-bp-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--bg-inset); color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.carousel-bp-pill.is-selected { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+.carousel-bp-inspector { padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+@media (max-width: 600px) {
+    .carousel-bp-core { grid-template-columns: minmax(0, 1fr); }
+}
 .counter-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .counter-theme-swatch { display: grid; justify-items: center; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); color: var(--text-muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
 .counter-theme-swatch:hover { border-color: var(--border-strong); color: var(--text); }
