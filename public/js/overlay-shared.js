@@ -8931,16 +8931,26 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     animation: sp-carousel-grid-enter-dim 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .sp-carousel-mini-media {
-    flex: 0 1 52%;
+    flex: 0 1 var(--sp-car-media-size, 52%);
     min-height: 0;
+    width: 100%;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
+    box-sizing: border-box;
+}
+.sp-carousel-mini-media:only-child {
+    flex: 1 1 100%;
+    height: 100%;
 }
 .sp-carousel-mini-media img {
     width: 100%;
     height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
     display: block;
 }
 .sp-carousel-mini-body {
@@ -8949,7 +8959,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     width: 100%;
     box-sizing: border-box;
     overflow: hidden;
-    padding: clamp(6px, 2cqmin, 12px);
+    padding: clamp(5px, 2.5cqmin, 12px);
     display: flex;
     flex-direction: column;
     gap: var(--sp-car-text-gap, 4px);
@@ -8968,6 +8978,10 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         height: var(--sp-car-media-size, 48%);
         flex: 0 1 var(--sp-car-media-size, 48%);
     }
+    .sp-carousel-slide.layout-auto .sp-carousel-body {
+        height: auto;
+        flex: 1 1 0;
+    }
 }
 @container sp-carousel (max-height: 130px) {
     .sp-carousel-slide.layout-auto {
@@ -8976,14 +8990,25 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     }
     .sp-carousel-slide.layout-auto .sp-carousel-media {
         width: auto;
-        height: clamp(28px, 74cqh, 88px);
+        height: clamp(24px, 78cqh, 92px);
         aspect-ratio: 1 / 1;
+        flex: none;
     }
     .sp-carousel-slide.layout-auto .sp-carousel-body {
+        height: 100%;
+        flex: 1 1 auto;
         flex-direction: row;
         align-items: center;
         flex-wrap: wrap;
-        gap: 4px 10px;
+        gap: 2px 10px;
+    }
+    .sp-carousel-dots {
+        padding-bottom: 4px;
+    }
+}
+@container sp-carousel (max-width: 420px) {
+    .sp-carousel-mini-body {
+        padding: 4px 6px;
     }
 }
 
@@ -8996,6 +9021,10 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 .sp-carousel-media img {
     width: 100%;
     height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
     display: block;
 }
 .sp-carousel-body {
@@ -9801,7 +9830,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       el.className = `sp-carousel-slide layout-${cfg.layout}${animateIn ? " is-entering" : ""}`;
       el.dataset.carouselSlide = String(slide.index);
       if (cfg.layout !== "overlay") {
-        el.style.padding = `${cfg.padding}px`;
+        el.style.padding = `min(${cfg.padding}px, 12cqh) min(${cfg.padding}px, 6cqi)`;
       }
       const isBadgeCard = cfg.sourceMode === "set" && cfg.cardMode === "badge" && cfg.badgeDisplayId;
       const isBlueprintCard = cfg.sourceMode === "set" && cfg.cardMode === "blueprint" && cfg.fieldLayout.length > 0;
@@ -9997,8 +10026,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const key = `${activeIndex}|${stageW}x${stageH}|${mode}`;
       if (lastFitKey === key) return;
       lastFitKey = key;
-      const minScale = 0.32;
-      const maxScale = mode === "fit" ? 2.4 : 1;
+      const minScale = 0.18;
+      const maxScale = mode === "fit" ? 6 : 1;
       function solveScale(targetEl, fitsFn) {
         if (mode === "shrink" && fitsFn(1)) {
           targetEl.style.setProperty("--sp-car-scale", "1");
@@ -10010,7 +10039,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           targetEl.style.setProperty("--sp-car-scale", lo.toFixed(3));
           return;
         }
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 10; i++) {
           const mid = (lo + hi) * 0.5;
           if (fitsFn(mid)) lo = mid;
           else hi = mid;
@@ -10172,6 +10201,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
       }
     };
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (root2.isConnected) {
+          lastFitKey = "";
+          scheduleFitSlide();
+        }
+      });
+    }
     paintSlide(false);
     startTimer();
     root2.appendChild(card);
