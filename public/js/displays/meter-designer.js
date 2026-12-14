@@ -97,7 +97,8 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
                 <button type="button" class="btn btn-sm btn-primary" data-meter-act="add-var"${!available.length ? ' disabled' : ''}>Add meter</button>
             </div>
             <div class="counter-var-list">
-                ${cfg.variables.length ? cfg.variables.map((item, idx) => `<div class="counter-var-row" data-var-idx="${idx}">
+                ${cfg.variables.length ? cfg.variables.map((item, idx) => `<div class="counter-var-row" draggable="true" data-var-idx="${idx}">
+                    <span class="counter-var-grip" title="Drag to reorder" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);flex-shrink:0;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg></span>
                     <div class="counter-var-info"><strong>${esc(item.name)}</strong><small>Counter / Number</small></div>
                     <input type="text" class="input input-sm" maxlength="60" placeholder="Display label" value="${esc(item.label || '')}" data-meter-var-prop="label" data-var-idx="${idx}">
                     <input type="number" class="input input-sm" min="1" max="1000000" placeholder="Max (auto)" value="${item.cap != null ? esc(item.cap) : ''}" data-meter-var-prop="cap" data-var-idx="${idx}">
@@ -176,9 +177,19 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
                         </span>
                     </div>`;
                 }).join('')}
-                <div class="control-field"><label for="meter-bar-h">Bar height (px)</label><input id="meter-bar-h" class="input" type="number" min="6" max="64" value="${esc(cfg.barHeight)}" data-meter-field="barHeight"></div>
-                <div class="control-field"><label for="meter-ring-s">Ring / Vertical size (px)</label><input id="meter-ring-s" class="input" type="number" min="48" max="240" value="${esc(cfg.ringSize)}" data-meter-field="ringSize"></div>
-                <div class="control-field"><label for="meter-font-s">Font size (px)</label><input id="meter-font-s" class="input" type="number" min="10" max="64" value="${esc(cfg.fontSize)}" data-meter-field="fontSize"></div>
+                <div class="control-field"><label for="meter-direction">Multi-row layout</label>
+                    <select id="meter-direction" class="select input" data-meter-field="direction">
+                        <option value="vertical"${cfg.direction === 'vertical' ? ' selected' : ''}>Vertical stack</option>
+                        <option value="horizontal"${cfg.direction === 'horizontal' ? ' selected' : ''}>Horizontal strip</option>
+                    </select>
+                </div>
+                <div class="control-field"><label for="meter-bar-h">Bar height (px)</label><input id="meter-bar-h" class="input" type="number" min="6" max="64" step="1" value="${esc(cfg.barHeight)}" data-meter-field="barHeight"></div>
+                <div class="control-field"><label for="meter-ring-s">Ring / Vertical size (px)</label><input id="meter-ring-s" class="input" type="number" min="48" max="240" step="1" value="${esc(cfg.ringSize)}" data-meter-field="ringSize"></div>
+                <div class="control-field"><label for="meter-row-gap">Row gap (px)</label><input id="meter-row-gap" class="input" type="number" min="0" max="48" step="1" value="${esc(cfg.rowGap)}" data-meter-field="rowGap"></div>
+                <div class="control-field"><label for="meter-row-pad">Row padding (px)</label><input id="meter-row-pad" class="input" type="number" min="0" max="48" step="1" value="${esc(cfg.rowPadding)}" data-meter-field="rowPadding"></div>
+                <div class="control-field"><label for="meter-row-bw">Row border width (px)</label><input id="meter-row-bw" class="input" type="number" min="0" max="8" step="0.5" value="${esc(cfg.rowBorderWidth)}" data-meter-field="rowBorderWidth"></div>
+                <div class="control-field"><label for="meter-row-rad">Row radius (px)</label><input id="meter-row-rad" class="input" type="number" min="0" max="48" step="1" value="${esc(cfg.rowRadius)}" data-meter-field="rowRadius"></div>
+                <div class="control-field"><label for="meter-font-s">Font size (px)</label><input id="meter-font-s" class="input" type="number" min="10" max="64" step="1" value="${esc(cfg.fontSize)}" data-meter-field="fontSize"></div>
                 <div class="control-field"><label for="meter-font">Font family</label>
                     <span class="display-color-pair">
                         <input id="meter-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-meter-field="fontFamily">
@@ -262,5 +273,62 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
 
     bind(designRoot);
     bind(appearanceRoot);
+
+    if (designRoot) {
+        let dragVarIdx = -1;
+        const clearMeterDrag = () => {
+            designRoot.querySelectorAll('.counter-var-row').forEach(r => {
+                r.style.opacity = '';
+                r.style.borderTop = '';
+            });
+        };
+        designRoot.addEventListener('dragstart', event => {
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (!row || event.target.closest('input, select, textarea, button')) {
+                if (event.target.closest('input, select, textarea, button')) event.preventDefault();
+                return;
+            }
+            dragVarIdx = Number(row.dataset.varIdx);
+            row.style.opacity = '0.5';
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', String(dragVarIdx));
+            }
+        });
+        designRoot.addEventListener('dragover', event => {
+            if (dragVarIdx < 0) return;
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (!row || Number(row.dataset.varIdx) === dragVarIdx) return;
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            designRoot.querySelectorAll('.counter-var-row').forEach(r => { r.style.borderTop = ''; });
+            row.style.borderTop = '2px solid var(--accent, #38bdf8)';
+        });
+        designRoot.addEventListener('dragleave', event => {
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            if (row && !row.contains(event.relatedTarget)) row.style.borderTop = '';
+        });
+        designRoot.addEventListener('drop', event => {
+            if (dragVarIdx < 0) return;
+            const row = event.target.closest('.counter-var-row[data-var-idx]');
+            const fromIdx = dragVarIdx;
+            const toIdx = row ? Number(row.dataset.varIdx) : -1;
+            clearMeterDrag();
+            dragVarIdx = -1;
+            if (!row || fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+            event.preventDefault();
+            const cfg = ensureMeter();
+            if (!cfg || fromIdx >= cfg.variables.length || toIdx >= cfg.variables.length) return;
+            const [moved] = cfg.variables.splice(fromIdx, 1);
+            cfg.variables.splice(toIdx, 0, moved);
+            renderDesign();
+            onChange();
+        });
+        designRoot.addEventListener('dragend', () => {
+            clearMeterDrag();
+            dragVarIdx = -1;
+        });
+    }
+
     return { render };
 }

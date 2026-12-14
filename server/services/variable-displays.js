@@ -117,6 +117,11 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 throw error;
             }
             persist(displays.filter(display => display.id !== id));
+            if (Object.prototype.hasOwnProperty.call(bingoState, id)) {
+                const nextBingo = { ...bingoState };
+                delete nextBingo[id];
+                persistBingo(nextBingo);
+            }
         },
         reset() { persist([]); }
     };

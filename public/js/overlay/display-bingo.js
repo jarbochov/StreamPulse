@@ -292,7 +292,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
         cellEl.appendChild(label);
 
         if (cell.stamped) {
-            const fresh = !prevStamped.has(cell.index) && !cell.isFree;
+            const fresh = cfg.animate !== false && !prevStamped.has(cell.index) && !cell.isFree;
             const stamp = createStampGraphic(cfg.stampStyle, cellStampColor, fresh);
             if (stamp) cellEl.appendChild(stamp);
         }

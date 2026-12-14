@@ -24,10 +24,30 @@ const defaults = () => ({
     },
     sections: [{ id: 'section_1', title: '', items: [] }]
 });
+const BACKDROP_PRESETS = { checker: '#111827', dark: '#0b101d', light: '#e2e8f0', chroma: '#00b140' };
+const BROADCAST_FONTS = [
+    ['sans-serif', 'System Sans-Serif'],
+    ["'Inter', sans-serif", 'Inter'],
+    ["'Montserrat', sans-serif", 'Montserrat'],
+    ["'Oswald', sans-serif", 'Oswald'],
+    ["'Roboto', sans-serif", 'Roboto'],
+    ["'Poppins', sans-serif", 'Poppins'],
+    ["'Bebas Neue', sans-serif", 'Bebas Neue'],
+    ["'Rajdhani', sans-serif", 'Rajdhani'],
+    ["'Orbitron', sans-serif", 'Orbitron'],
+    ["'JetBrains Mono', monospace", 'JetBrains Mono'],
+    ['Arial, sans-serif', 'Arial'],
+    ['Georgia, serif', 'Georgia'],
+    ['Impact, sans-serif', 'Impact'],
+    ['monospace', 'Monospace']
+];
+const isColorVarToken = value => /^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(String(value || '').trim());
+const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
     displays: [], usageCounts: {}, sets: [], variables: [], draft: null, baseline: '', previewBinding: null,
-    previewBackdrop: '#111827', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
-    libraryFilter: 'all', builderView: 'design', counterPreviewDelta: 0, bingoPreviewStamped: new Set()
+    previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
+    libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
+    bingoPreviewStamped: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -164,16 +184,68 @@ function displaySummary(display) {
     ];
 }
 
+function obsUrlFor(id) {
+    return `${location.origin}/overlays/display.html?id=${encodeURIComponent(id)}`;
+}
+
+function operatorUrlFor(id) {
+    return `${location.origin}/operator.html?dock=1&bare=1#display=${encodeURIComponent(id)}`;
+}
+
+async function copyToClipboard(text, label) {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.append(area);
+            area.select();
+            document.execCommand('copy');
+            area.remove();
+        }
+        showAlert(`${label} copied to clipboard.`, 'success');
+    } catch {
+        showAlert(`Could not copy ${label.toLowerCase()}.`, 'error');
+    }
+}
+
 function renderLibrary() {
     const query = $('#display-library-search').value.trim().toLowerCase();
-    const filtered = state.displays.filter(display => (state.libraryFilter === 'all' || (display.kind || 'inventory') === state.libraryFilter) && (!query || `${display.name} ${displaySummary(display).join(' ')}`.toLowerCase().includes(query)));
+    const filtered = state.displays.filter(display => {
+        if (state.libraryFilter !== 'all' && (display.kind || 'inventory') !== state.libraryFilter) return false;
+        const usage = state.usageCounts[display.id] || 0;
+        if (state.libraryUsage === 'used' && !usage) return false;
+        if (state.libraryUsage === 'unused' && usage > 0) return false;
+        return !query || `${display.name} ${displaySummary(display).join(' ')}`.toLowerCase().includes(query);
+    }).sort((a, b) => {
+        if (state.librarySort === 'usage') {
+            return (state.usageCounts[b.id] || 0) - (state.usageCounts[a.id] || 0)
+                || (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+        }
+        if (state.librarySort === 'kind') {
+            return (a.kind || 'inventory').localeCompare(b.kind || 'inventory')
+                || (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+        }
+        return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
+    });
     document.querySelectorAll('[data-filter-kind]').forEach(button => {
         const active = button.dataset.filterKind === state.libraryFilter;
         button.classList.toggle('active', active);
         button.setAttribute('aria-selected', String(active));
     });
+    const usageSelect = $('#display-usage-filter');
+    if (usageSelect) usageSelect.value = state.libraryUsage;
+    const sortSelect = $('#display-sort');
+    if (sortSelect) sortSelect.value = state.librarySort;
     $('#display-count').textContent = `${state.displays.length} / 100 saved`;
-    $('#create-display').disabled = state.displays.length >= 100;
+    const atLimit = state.displays.length >= 100;
+    document.querySelectorAll('[data-new-kind]').forEach(button => { button.disabled = atLimit; });
+    const importBtn = $('#import-display-btn');
+    if (importBtn) importBtn.disabled = atLimit;
     if (!state.displays.length) {
         $('#display-list').innerHTML = `
             <div class="display-empty">
@@ -188,32 +260,76 @@ function renderLibrary() {
         $('#display-list').innerHTML = '<div class="display-empty"><h3>No matching displays</h3><p>Try a different search or clear the filter.</p></div>';
         return;
     }
-    $('#display-list').innerHTML = filtered.map(display => `
+    $('#display-list').innerHTML = filtered.map(display => {
+        const usage = state.usageCounts[display.id] || 0;
+        const illustration = display.kind === 'table'
+            ? '<div class="mini-table"><i></i><i></i><i></i><i></i></div>'
+            : display.kind === 'badge'
+                ? '<div class="mini-badge"><i></i><span><b></b><b></b></span></div>'
+                : display.kind === 'counter'
+                    ? '<div class="mini-counter"><i></i><i></i><i></i><i class="is-empty"></i><i class="is-empty"></i></div>'
+                    : display.kind === 'meter'
+                        ? '<div class="mini-meter"><i></i><i></i></div>'
+                        : display.kind === 'ticker'
+                            ? '<div class="mini-ticker"><b></b><i></i></div>'
+                            : display.kind === 'bingo'
+                                ? '<div class="mini-bingo"><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i></div>'
+                                : '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+        const metaTags = displaySummary(display).map(value => `<span class="display-tag">${esc(value)}</span>`);
+        if (usage) {
+            metaTags.push(`<button type="button" class="display-tag display-usage-btn" data-action="show-dependencies" data-id="${esc(display.id)}" title="View overlay placements">Used in ${usage} ${usage === 1 ? 'overlay' : 'overlays'}</button>`);
+        }
+        return `
         <article class="display-list-card" data-display-kind="${esc(display.kind || 'inventory')}">
-            <div class="display-card-illustration" aria-hidden="true">${display.kind === 'table' ? '<div class="mini-table"><i></i><i></i><i></i><i></i></div>' : display.kind === 'badge' ? '<div class="mini-badge"><i></i><span><b></b><b></b></span></div>' : display.kind === 'counter' ? '<div class="mini-counter"><i></i><i></i><i></i><i class="is-empty"></i><i class="is-empty"></i></div>' : display.kind === 'meter' ? '<div class="mini-meter"><i></i><i></i></div>' : display.kind === 'ticker' ? '<div class="mini-ticker"><b></b><i></i></div>' : display.kind === 'bingo' ? '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>' : '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>'}</div>
+            <div class="display-card-illustration" aria-hidden="true">${illustration}</div>
             <div class="display-list-head">
                 <h3>${esc(display.name)}</h3>
                 <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : 'Inventory')}</span>
             </div>
-            <div class="display-list-meta">${[...displaySummary(display), ...(state.usageCounts[display.id] ? [`Used in ${state.usageCounts[display.id]} ${state.usageCounts[display.id] === 1 ? 'overlay' : 'overlays'}`] : [])].map(value => `<span class="display-tag">${esc(value)}</span>`).join('')}</div>
+            <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
                 <button class="btn btn-sm btn-primary" type="button" data-action="edit" data-id="${esc(display.id)}">Edit</button>
-                <details class="display-card-menu"><summary aria-label="More actions for ${esc(display.name)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary><div><button type="button" data-action="duplicate" data-id="${esc(display.id)}">Duplicate design</button><button type="button" data-action="delete" data-id="${esc(display.id)}">Delete design</button></div></details>
+                <details class="display-card-menu"><summary aria-label="More actions for ${esc(display.name)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary><div><button type="button" data-action="copy-obs-url" data-id="${esc(display.id)}">Copy OBS URL</button><button type="button" data-action="open-operator" data-id="${esc(display.id)}">Open in Operator</button><button type="button" data-action="copy-operator-url" data-id="${esc(display.id)}">Copy Operator Dock Link</button><hr><button type="button" data-action="export-json" data-id="${esc(display.id)}">Export JSON</button><button type="button" data-action="duplicate" data-id="${esc(display.id)}">Duplicate design</button><button type="button" data-action="delete" data-id="${esc(display.id)}">Delete design</button></div></details>
             </div>
-        </article>`).join('');
+        </article>`;
+    }).join('');
 }
 
 function loadPreviewPreferences() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(PREVIEW_KEY) || '{}'); } catch { saved = {}; }
     const perId = saved[displayPreviewId()] || {};
-    state.previewBackdrop = perId.backdrop || '#111827';
+    state.previewBackdrop = perId.backdrop || 'checker';
     state.previewResolution = perId.resolution || 'native';
     state.previewBinding = {
         displayId: displayPreviewId(), setId: '', selector: 'active', path: [], tracker: '', showMode: 'dim', rows: 'all', fields: [],
         ...(perId.binding || {})
     };
     state.previewBinding.displayId = displayPreviewId();
+}
+
+function applyPreviewBackdrop() {
+    const stage = $('#display-preview');
+    if (!stage) return;
+    stage.classList.remove('is-checker', 'is-dark', 'is-light', 'is-chroma');
+    const mode = state.previewBackdrop || 'checker';
+    if (Object.hasOwn(BACKDROP_PRESETS, mode)) {
+        stage.classList.add(`is-${mode}`);
+        stage.style.backgroundColor = '';
+    } else if (isHexColor(mode)) {
+        stage.classList.add('is-checker');
+        stage.style.backgroundColor = mode;
+    } else {
+        stage.classList.add('is-checker');
+        stage.style.backgroundColor = '';
+    }
+    document.querySelectorAll('[data-preview-backdrop]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.previewBackdrop === mode));
+    });
+    const input = $('#preview-backdrop');
+    if (input && document.activeElement !== input) {
+        input.value = BACKDROP_PRESETS[mode] || mode;
+    }
 }
 
 function savePreviewPreferences() {
@@ -225,10 +341,20 @@ function savePreviewPreferences() {
 }
 
 function markDirty() {
-    const dirty = Boolean(state.draft && (!state.draft.id || JSON.stringify(state.draft) !== state.baseline));
+    const hasChanges = Boolean(state.draft && state.baseline && JSON.stringify(state.draft) !== state.baseline);
+    const dirty = Boolean(state.draft && (!state.draft.id || hasChanges));
     $('#dirty-state').textContent = dirty ? 'Unsaved changes' : 'Saved';
     $('#dirty-state').classList.toggle('is-dirty', dirty);
     $('#save-display').disabled = state.busy;
+    const revertBtn = $('#revert-display');
+    if (revertBtn) revertBtn.disabled = state.busy || !hasChanges;
+    const hasSavedId = Boolean(state.draft?.id);
+    const copyObsBtn = $('#copy-obs-url');
+    if (copyObsBtn) copyObsBtn.disabled = !hasSavedId;
+    const openOpBtn = $('#open-operator');
+    if (openOpBtn) openOpBtn.disabled = !hasSavedId;
+    const copyOpBtn = $('#copy-operator-url');
+    if (copyOpBtn) copyOpBtn.disabled = !hasSavedId;
     return dirty;
 }
 
@@ -417,8 +543,22 @@ const appearanceNumeric = [
     ['inactiveOpacity', 'Unselected item opacity', 0, 1, .05]
 ];
 const appearanceColors = [
-    ['cellBackground', 'Cell background'], ['color', 'Label text color'], ['borderColor', 'Cell border color']
+    ['background', 'Container background'], ['cellBackground', 'Cell background'], ['color', 'Label text color'], ['borderColor', 'Cell border color']
 ];
+
+function appearanceFontOptions(current) {
+    const value = String(current || 'sans-serif');
+    const seen = new Set(BROADCAST_FONTS.map(([v]) => v));
+    const google = (window.OverlayShared?.GOOGLE_FONTS || [])
+        .map(name => [`'${name}', sans-serif`, name])
+        .filter(([v]) => !seen.has(v));
+    const all = [...BROADCAST_FONTS, ...google];
+    const matched = all.some(([v]) => v === value);
+    return [
+        ...all.map(([v, label]) => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(label)}</option>`),
+        `<option value="__custom__"${matched ? '' : ' selected'}>Custom…</option>`
+    ].join('');
+}
 
 function numericControl(name, label, value, min, max, step, group = 'layout') {
     return `<div class="control-field"><label for="control-${group}-${name}">${esc(label)}</label><input id="control-${group}-${name}" class="input" type="number" min="${min}" max="${max}" step="${step}" value="${esc(value)}" data-bind="${group}.${name}"></div>`;
@@ -438,10 +578,16 @@ function renderLayoutControls() {
         </div>
         ${layoutFields.map(([name, label, min, max, step]) => numericControl(name, label, state.draft.layout[name], min, max, step)).join('')}
     `;
+    const fontVal = state.draft.style.fontFamily || 'sans-serif';
     $('#appearance-controls').innerHTML = `
-        ${appearanceColors.map(([name, label]) => `<div class="control-field"><label for="style-${name}">${label}</label><span class="display-color-pair"><input type="color" data-bind="style.${name}" value="${esc(state.draft.style[name].slice(0, 7))}" aria-label="${label} picker"><input id="style-${name}" class="input" type="text" maxlength="9" pattern="#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?" placeholder="#RRGGBBAA" value="${esc(state.draft.style[name])}" data-bind="style.${name}"></span><small>Hex color with optional opacity</small></div>`).join('')}
+        ${appearanceColors.map(([name, label]) => {
+            const raw = String(state.draft.style[name] || '');
+            const pickerHex = isHexColor(raw) ? raw.slice(0, 7) : '#101827';
+            const isBound = isColorVarToken(raw);
+            return `<div class="control-field"><label for="style-${name}">${label}</label><span class="display-color-pair"><input type="color" data-bind="style.${name}" value="${esc(pickerHex)}" aria-label="${label} picker"><input id="style-${name}" class="input" type="text" maxlength="80" placeholder="#RRGGBBAA or {var.NAME}" value="${esc(raw)}" data-bind="style.${name}"><button type="button" class="btn btn-sm counter-var-btn${isBound ? ' active' : ''}" data-action="pick-style-color" data-style-key="${esc(name)}" title="Bind color variable" aria-label="Bind color variable for ${esc(label)}">{}</button></span><small>Hex (#RRGGBBAA) or {var.NAME}</small></div>`;
+        }).join('')}
         ${appearanceNumeric.filter(([name]) => state.draft.kind === 'inventory' || name !== 'inactiveOpacity').map(([name, label, min, max, step]) => numericControl(name, label, state.draft.style[name], min, max, step, 'style')).join('')}
-        <div class="control-field"><label for="style-fontFamily">Font family</label><input id="style-fontFamily" class="input" type="text" maxlength="120" value="${esc(state.draft.style.fontFamily)}" data-bind="style.fontFamily"></div>
+        <div class="control-field"><label for="style-fontFamily-select">Font family</label><div class="display-font-combo"><select id="style-fontFamily-select" class="select input" aria-label="Font family preset">${appearanceFontOptions(fontVal)}</select><span class="display-font-custom-row"><input id="style-fontFamily" class="input" type="text" maxlength="120" value="${esc(fontVal)}" placeholder="Custom font or {{var.font}}" data-bind="style.fontFamily" aria-label="Custom font family"><button type="button" class="btn btn-sm counter-var-btn${fontVal.includes('{') ? ' active' : ''}" data-action="pick-style-font" title="Bind font variable" aria-label="Bind font variable">{}</button></span></div></div>
         ${state.draft.kind === 'inventory' ? checkboxControl('showLabels', 'Show labels') + checkboxControl('showLevels', 'Show tracker levels') + checkboxControl('showOwner', 'Show owner name') + checkboxControl('showSectionTitles', 'Show section titles') : ''}
     `;
 }
@@ -449,13 +595,14 @@ function renderLayoutControls() {
 function renderPreviewControls() {
     const fields = displaySourceFields(state.previewBinding, state.sets, state.draft.catalogId, state.draft.kind, state.variables, state.draft);
     const source = displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables);
+    const backdropHex = BACKDROP_PRESETS[state.previewBackdrop] || state.previewBackdrop;
     $('#preview-controls').innerHTML = `
         ${controlsForFields(fields)}
-        <div class="control-field"><label for="preview-backdrop">Preview backdrop</label><input id="preview-backdrop" class="input" type="text" maxlength="9" pattern="#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?" value="${esc(state.previewBackdrop)}" aria-describedby="preview-backdrop-help"><small id="preview-backdrop-help">Local preview only · #RRGGBB or #RRGGBBAA</small></div>
+        <div class="control-field"><label for="preview-backdrop">Custom backdrop color</label><input id="preview-backdrop" class="input" type="text" maxlength="9" pattern="#[a-fA-F0-9]{6}([a-fA-F0-9]{2})?" value="${esc(backdropHex)}" aria-describedby="preview-backdrop-help"><small id="preview-backdrop-help">Local preview only · #RRGGBB or #RRGGBBAA</small></div>
     `;
     $('#preview-source-summary').dataset.displaySourceState = source.ok ? 'ready' : 'empty';
     $('#preview-source-summary').innerHTML = `<strong>${esc(source.chain)}</strong><p>${esc(source.message)}</p>`;
-    $('#display-preview').style.background = state.previewBackdrop;
+    applyPreviewBackdrop();
 }
 
 function renderBuilder() {
@@ -628,6 +775,14 @@ function updateBoundInput(input) {
         }
     } else if (path.startsWith('style.')) {
         setNested(state.draft, path, value);
+        if (path === 'style.fontFamily') {
+            window.OverlayShared?.loadGoogleFont?.(value);
+            const sel = $('#style-fontFamily-select');
+            if (sel) {
+                const match = [...sel.options].find(opt => opt.value === value);
+                sel.value = match ? value : '__custom__';
+            }
+        }
     } else {
         state.draft[path] = value;
         if (path === 'imageField' || path === 'labelField') {
@@ -793,14 +948,15 @@ function setCell(input) {
     schedulePreview();
 }
 
-function addNewDisplay() {
+function addNewDisplay(requestedKind) {
     if (!confirmDiscard()) return;
     if (state.displays.length >= 100) {
         showAlert('The display library is full (100 designs). Delete a design before creating another.');
         return;
     }
     const draft = defaults();
-    draft.kind = $('#display-kind').value || 'inventory';
+    const fallbackKind = state.libraryFilter !== 'all' ? state.libraryFilter : 'inventory';
+    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(requestedKind) ? requestedKind : fallbackKind;
     draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : 'Inventory'} display`;
     draft.catalogId = ['counter', 'meter', 'ticker', 'bingo'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
     const requestedCatalog = new URLSearchParams(location.search).get('catalog');
@@ -840,6 +996,84 @@ function duplicateDisplay(display) {
     copy.id = '';
     copy.name = `${display.name} copy`.slice(0, 80);
     beginDraft(copy);
+}
+
+function revertDisplay() {
+    if (!state.draft || !state.baseline || state.busy) return;
+    if (JSON.stringify(state.draft) === state.baseline) return;
+    state.draft = JSON.parse(state.baseline);
+    renderBuilder();
+    showAlert('Reverted unsaved changes.', 'info');
+}
+
+function exportDisplayJson(display) {
+    if (!display) return;
+    const slug = String(display.name || display.id || 'display').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'display';
+    const blob = new Blob([JSON.stringify(display, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${slug}.display.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showAlert(`Exported “${display.name}” as JSON.`, 'success');
+}
+
+async function importDisplayJson(file) {
+    if (!file) return;
+    if (state.displays.length >= 100) {
+        showAlert('The display library is full (100 designs). Delete a design before importing another.');
+        return;
+    }
+    try {
+        const raw = JSON.parse(await file.text());
+        const candidate = raw && typeof raw === 'object' && raw.display && typeof raw.display === 'object' ? raw.display : raw;
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+            throw new Error('JSON file does not contain a valid display object.');
+        }
+        const kind = candidate.kind || 'inventory';
+        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(kind)) {
+            throw new Error(`Unsupported display type “${kind}”.`);
+        }
+        const payload = { ...clone(candidate), id: '' };
+        const result = await request('/api/variable-displays', {
+            method: 'POST',
+            body: JSON.stringify(payload)
+        });
+        const saved = result.display || result;
+        const index = state.displays.findIndex(item => item.id === saved.id);
+        if (index < 0) state.displays.push(clone(saved));
+        else state.displays[index] = clone(saved);
+        renderLibrary();
+        showAlert(`Imported “${saved.name}”.`, 'success');
+    } catch (error) {
+        showAlert(`Could not import display JSON: ${error.message}`);
+    }
+}
+
+async function showDependencies(id) {
+    const display = state.displays.find(item => item.id === id);
+    const dialog = $('#display-dependencies-dialog');
+    const title = $('#display-deps-title');
+    const body = $('#display-deps-body');
+    if (!dialog || !body) return;
+    title.textContent = display ? `“${display.name}” placements` : 'Overlay placements';
+    body.innerHTML = '<p class="display-muted">Loading placements…</p>';
+    if (!dialog.open) dialog.showModal();
+    try {
+        const { dependencies } = await request(`/api/variable-displays/${encodeURIComponent(id)}/dependencies`);
+        if (!dependencies?.length) {
+            body.innerHTML = '<p class="display-muted">No saved overlay placements reference this display.</p>';
+            return;
+        }
+        body.innerHTML = dependencies.map(dep => dep.kind === 'overlay'
+            ? `<div class="display-dep-item"><span>${esc(dep.label)}</span><a class="display-dep-link" href="/custom-overlay-editor.html?id=${encodeURIComponent(dep.id)}">Open overlay <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></div>`
+            : `<div class="display-dep-item"><span>${esc(dep.label)}</span><span class="display-tag">${esc(dep.kind || 'Reference')}</span></div>`).join('');
+    } catch (error) {
+        body.innerHTML = `<p class="display-muted">Could not load placements: ${esc(error.message)}</p>`;
+    }
 }
 
 async function deleteDisplay(id) {
@@ -908,7 +1142,8 @@ function validateDraft() {
         }
     }
     for (const [key, label] of appearanceColors) {
-        if (!/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(state.draft.style[key])) throw new Error(`${label} must be a 6- or 8-digit hex color.`);
+        const value = state.draft.style[key];
+        if (!isHexColor(value) && !isColorVarToken(value)) throw new Error(`${label} must be a 6- or 8-digit hex color or a {var.NAME} token.`);
     }
     for (const [key, label, min, max] of [...layoutFields, ...appearanceNumeric]) {
         const values = key in state.draft.layout ? state.draft.layout : state.draft.style;
@@ -965,21 +1200,24 @@ function onBuilderInput(event) {
     if (colorPair) {
         if (input.type === 'color') colorPair.querySelector('input[type=text]').value = input.value;
         else if (/^#[a-f\d]{6}/i.test(input.value)) colorPair.querySelector('input[type=color]').value = input.value.slice(0, 7);
+        const varBtn = colorPair.querySelector('[data-action="pick-style-color"]');
+        if (varBtn) varBtn.classList.toggle('active', isColorVarToken(colorPair.querySelector('input[type=text]').value));
     }
     if (input.matches('[data-bind]')) updateBoundInput(input);
     else if (input.matches('[data-section-title]')) {
         const section = sectionById(input.dataset.sectionTitle);
         if (section) section.title = input.value;
         markDirty();
+        schedulePreview();
     } else if (input.matches('[data-cell-section]')) setCell(input);
     else if (input.id === 'display-name') {
         state.draft.name = input.value;
         markDirty();
-    }
-    else if (input.id === 'preview-backdrop') {
-        if (/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(input.value)) {
-            state.previewBackdrop = input.value;
-            $('#display-preview').style.background = input.value;
+        schedulePreview();
+    } else if (input.id === 'preview-backdrop') {
+        if (isHexColor(input.value)) {
+            state.previewBackdrop = input.value.trim();
+            applyPreviewBackdrop();
             savePreviewPreferences();
         }
     }
@@ -987,6 +1225,19 @@ function onBuilderInput(event) {
 
 function onBuilderChange(event) {
     const input = event.target;
+    if (input.id === 'style-fontFamily-select') {
+        if (input.value !== '__custom__') {
+            state.draft.style.fontFamily = input.value;
+            const textInput = $('#style-fontFamily');
+            if (textInput) textInput.value = input.value;
+            window.OverlayShared?.loadGoogleFont?.(input.value);
+            markDirty();
+            schedulePreview();
+        } else {
+            $('#style-fontFamily')?.focus();
+        }
+        return;
+    }
     if (input.matches('[data-source-field]')) {
         updateDisplaySource(state.previewBinding, 'fields', [...$('#preview-controls').querySelectorAll('[data-source-field]:checked')].map(input => input.value));
         savePreviewPreferences();
@@ -1017,7 +1268,9 @@ function onBuilderChange(event) {
 function onBuilderClick(event) {
     const button = event.target.closest('[data-action]');
     if (!button) return;
-    const { action, id, itemId, sectionId, mode } = button.dataset;
+    const menu = button.closest('details.display-card-menu');
+    if (menu) menu.open = false;
+    const { action, id, itemId, sectionId, mode, styleKey } = button.dataset;
     if (action === 'add-item') addItem(itemId);
     else if (action === 'remove-item') removeItem(sectionId, itemId);
     else if (action === 'remove-section') removeSection(sectionId);
@@ -1029,6 +1282,31 @@ function onBuilderClick(event) {
         if (display) beginDraft(display);
     } else if (action === 'duplicate') duplicateDisplay(state.displays.find(candidate => candidate.id === id));
     else if (action === 'delete') deleteDisplay(id);
+    else if (action === 'copy-obs-url' && id) copyToClipboard(obsUrlFor(id), 'OBS URL');
+    else if (action === 'open-operator' && id) window.open(operatorUrlFor(id), '_blank', 'noopener');
+    else if (action === 'copy-operator-url' && id) copyToClipboard(operatorUrlFor(id), 'Operator Dock link');
+    else if (action === 'export-json') exportDisplayJson(state.displays.find(candidate => candidate.id === id));
+    else if (action === 'show-dependencies' && id) showDependencies(id);
+    else if (action === 'pick-style-color' && styleKey) {
+        openBadgeColorPicker({
+            allowMember: false,
+            onSelect: token => {
+                state.draft.style[styleKey] = token;
+                renderLayoutControls();
+                markDirty();
+                schedulePreview();
+            }
+        });
+    } else if (action === 'pick-style-font') {
+        openFontPicker({
+            onSelect: token => {
+                state.draft.style.fontFamily = token;
+                renderLayoutControls();
+                markDirty();
+                schedulePreview();
+            }
+        });
+    }
 }
 
 function onDragStart(event) {
@@ -1120,6 +1398,11 @@ function onDrop(event) {
 
 function installEvents() {
     document.addEventListener('keydown', event => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && state.draft && !builderView.hidden) {
+            event.preventDefault();
+            saveDisplay();
+            return;
+        }
         const target = event.target.closest('button[data-filter-kind],button[data-builder-view]');
         if (!target || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
         const tabs = [...target.parentElement.querySelectorAll('button[role=tab]')];
@@ -1130,15 +1413,28 @@ function installEvents() {
         tabs[next].click();
     });
     document.querySelectorAll('[data-new-kind]').forEach(button => button.addEventListener('click', () => {
-        $('#display-kind').value = button.dataset.newKind;
-        addNewDisplay();
+        addNewDisplay(button.dataset.newKind);
     }));
     document.querySelectorAll('[data-filter-kind]').forEach(button => button.addEventListener('click', () => {
         state.libraryFilter = button.dataset.filterKind;
-        if (state.libraryFilter !== 'all') $('#display-kind').value = state.libraryFilter;
         try { localStorage.setItem('streampulse:display-library:filter', state.libraryFilter); } catch { /* Optional preference. */ }
         renderLibrary();
     }));
+    $('#display-usage-filter')?.addEventListener('change', event => {
+        state.libraryUsage = event.target.value;
+        try { localStorage.setItem('streampulse:display-library:usage', state.libraryUsage); } catch { /* Optional preference. */ }
+        renderLibrary();
+    });
+    $('#display-sort')?.addEventListener('change', event => {
+        state.librarySort = event.target.value;
+        try { localStorage.setItem('streampulse:display-library:sort', state.librarySort); } catch { /* Optional preference. */ }
+        renderLibrary();
+    });
+    $('#import-display-btn')?.addEventListener('click', () => $('#import-display-file')?.click());
+    $('#import-display-file')?.addEventListener('change', async event => {
+        const file = event.target.files?.[0];
+        try { await importDisplayJson(file); } finally { event.target.value = ''; }
+    });
     document.querySelectorAll('button[data-builder-view]').forEach(button => button.addEventListener('click', () => {
         state.builderView = button.dataset.builderView;
         try { localStorage.setItem('streampulse:display-library:view', state.builderView); } catch { /* Optional preference. */ }
@@ -1148,6 +1444,11 @@ function installEvents() {
         state.previewResolution = button.dataset.previewResolution;
         savePreviewPreferences();
         schedulePreview();
+    }));
+    document.querySelectorAll('[data-preview-backdrop]').forEach(button => button.addEventListener('click', () => {
+        state.previewBackdrop = button.dataset.previewBackdrop;
+        applyPreviewBackdrop();
+        savePreviewPreferences();
     }));
     $('#display-preview').addEventListener('click', event => {
         if (state.draft?.kind !== 'bingo') return;
@@ -1170,13 +1471,31 @@ function installEvents() {
         renderLibrary();
     });
     $('#display-search').addEventListener('input', renderCatalogItems);
-    $('#create-display').addEventListener('click', addNewDisplay);
     $('#display-list').addEventListener('click', onBuilderClick);
     $('#back-to-library').addEventListener('click', () => {
         if (confirmDiscard()) openLibrary();
     });
     $('#save-display').addEventListener('click', saveDisplay);
+    $('#revert-display')?.addEventListener('click', revertDisplay);
     $('#duplicate-display').addEventListener('click', () => duplicateDisplay(state.draft));
+    $('#copy-obs-url')?.addEventListener('click', () => {
+        if (state.draft?.id) copyToClipboard(obsUrlFor(state.draft.id), 'OBS URL');
+    });
+    $('#open-operator')?.addEventListener('click', () => {
+        const menu = $('#builder-operator-menu');
+        if (menu) menu.open = false;
+        if (state.draft?.id) window.open(operatorUrlFor(state.draft.id), '_blank', 'noopener');
+    });
+    $('#copy-operator-url')?.addEventListener('click', () => {
+        const menu = $('#builder-operator-menu');
+        if (menu) menu.open = false;
+        if (state.draft?.id) copyToClipboard(operatorUrlFor(state.draft.id), 'Operator Dock link');
+    });
+    const depsDialog = $('#display-dependencies-dialog');
+    $('#display-deps-close')?.addEventListener('click', () => depsDialog?.close());
+    depsDialog?.addEventListener('click', event => {
+        if (event.target === depsDialog) depsDialog.close();
+    });
     $('#add-section').addEventListener('click', addSection);
     builderView.addEventListener('click', onBuilderClick);
     builderView.addEventListener('input', onBuilderInput);
@@ -1203,17 +1522,48 @@ function installEvents() {
 
 function startLiveSources() {
     let socket, retry, stopped = false;
+    const onVisibilityChange = () => {
+        if (document.hidden) return;
+        if (state.pendingPreviewRedraw) {
+            state.pendingPreviewRedraw = false;
+            if (state.draft && !builderView.hidden) {
+                if (state.draft.kind === 'badge') refreshBoundDisplayNumbers($('#badge-designer'));
+                schedulePreview();
+            }
+        }
+        if (state.pendingLibraryRefresh) {
+            state.pendingLibraryRefresh = false;
+            if (!state.draft) renderLibrary();
+        }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const connect = () => {
         if (stopped) return;
         socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
         socket.addEventListener('message', event => {
             let message;
             try { message = JSON.parse(event.data); } catch { return; }
-            if (message.type !== 'variables-update' || !message.data) return;
-            state.sets = message.data.sets || state.sets;
-            state.variables = message.data.variables || state.variables;
-            if (state.draft?.kind === 'badge') refreshBoundDisplayNumbers($('#badge-designer'));
-            if (state.draft && !builderView.hidden) schedulePreview();
+            if (message.type === 'variables-update' && message.data) {
+                state.sets = message.data.sets || state.sets;
+                state.variables = message.data.variables || state.variables;
+                if (state.draft && !builderView.hidden) {
+                    if (document.hidden) {
+                        state.pendingPreviewRedraw = true;
+                    } else {
+                        if (state.draft.kind === 'badge') refreshBoundDisplayNumbers($('#badge-designer'));
+                        schedulePreview();
+                    }
+                }
+                return;
+            }
+            if ((message.type === 'variable-displays' || message.type === 'variable-displays-update') && message.data) {
+                if (Array.isArray(message.data.displays)) state.displays = message.data.displays;
+                if (message.data.usageCounts && typeof message.data.usageCounts === 'object') state.usageCounts = message.data.usageCounts;
+                if (!state.draft) {
+                    if (document.hidden) state.pendingLibraryRefresh = true;
+                    else renderLibrary();
+                }
+            }
         });
         socket.addEventListener('close', () => { if (!stopped) retry = setTimeout(connect, 3000); });
     };
@@ -1222,6 +1572,7 @@ function startLiveSources() {
         stopped = true;
         clearTimeout(retry);
         socket?.close();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         if (state.previewFrame) cancelAnimationFrame(state.previewFrame);
         window.OverlayShared?.cleanupNode?.($('#display-preview'));
     }, { once: true });
@@ -1232,6 +1583,10 @@ async function start() {
     try {
         const filter = localStorage.getItem('streampulse:display-library:filter');
         if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(filter)) state.libraryFilter = filter;
+        const usage = localStorage.getItem('streampulse:display-library:usage');
+        if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
+        const sort = localStorage.getItem('streampulse:display-library:sort');
+        if (['name', 'usage', 'kind'].includes(sort)) state.librarySort = sort;
         state.builderView = localStorage.getItem('streampulse:display-library:view') === 'appearance' ? 'appearance' : 'design';
         $('#display-library-search').value = localStorage.getItem('streampulse:display-library:search') || '';
     } catch { /* Optional preferences. */ }
@@ -1239,12 +1594,13 @@ async function start() {
         await loadLibrary();
         const requestedId = new URLSearchParams(location.search).get('id');
         const requestedKind = new URLSearchParams(location.search).get('kind');
-        if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(requestedKind)) $('#display-kind').value = requestedKind;
         if (requestedId) {
             const display = state.displays.find(candidate => candidate.id === requestedId);
             if (!display) showAlert('That saved display could not be found.');
             else beginDraft(display);
-        } else if (requestedKind) addNewDisplay();
+        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo'].includes(requestedKind)) {
+            addNewDisplay(requestedKind);
+        }
         startLiveSources();
         const observer = new ResizeObserver(() => { if (state.draft && !builderView.hidden) schedulePreview(); });
         observer.observe($('#display-preview'));
@@ -1252,7 +1608,9 @@ async function start() {
     } catch (error) {
         showAlert(`Could not load the Display Library or Variable Sets: ${error.message}. Check the server connection and retry.`, 'error');
         $('#display-list').innerHTML = '<div class="display-empty"><h3>Library could not be loaded</h3><p>Saved designs and source sets were not changed. Reload this page to retry.</p></div>';
-        $('#create-display').disabled = true;
+        document.querySelectorAll('[data-new-kind]').forEach(button => { button.disabled = true; });
+        const importBtn = $('#import-display-btn');
+        if (importBtn) importBtn.disabled = true;
     }
 }
 

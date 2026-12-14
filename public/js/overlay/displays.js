@@ -38,6 +38,83 @@ export async function loadDisplayLibrary(status, elements) {
     }
 }
 
+function collectReferencedVarNames(value, out) {
+    if (!value) return;
+    if (typeof value === 'string') {
+        for (const m of value.matchAll(/\{\{?\s*(?:var\.)?([a-zA-Z0-9_.:-]+)(?:\|[^}]*)?\}?\}/g)) {
+            if (m[1]) out.add(m[1].toLowerCase());
+        }
+        for (const m of value.matchAll(/(?:^|[\s(])@([a-zA-Z0-9_-]{1,60})/g)) {
+            if (m[1]) out.add(m[1].toLowerCase());
+        }
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) collectReferencedVarNames(item, out);
+        return;
+    }
+    if (typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) {
+            if (k === 'variables' && Array.isArray(v)) {
+                for (const item of v) {
+                    if (typeof item === 'string' && item.trim()) out.add(item.trim().toLowerCase());
+                    else if (item && typeof item === 'object') {
+                        for (const field of ['name', 'key', 'variable', 'variableName']) {
+                            if (typeof item[field] === 'string' && item[field].trim()) out.add(item[field].trim().toLowerCase());
+                        }
+                        collectReferencedVarNames(item, out);
+                    }
+                }
+            } else if ((k === 'variableName' || k === 'listVariable' || k === 'variable' || k === 'maxVariable' || k === 'capVariable') && typeof v === 'string' && v.trim()) {
+                out.add(v.trim().toLowerCase());
+            } else {
+                collectReferencedVarNames(v, out);
+            }
+        }
+    }
+}
+
+function scopedCustomVars(definition, binding, customVars) {
+    if (!customVars) return null;
+    const refs = new Set();
+    collectReferencedVarNames(definition, refs);
+    collectReferencedVarNames(binding, refs);
+    if (!refs.size) return null;
+    if (Array.isArray(customVars)) {
+        const filtered = [];
+        for (const v of customVars) {
+            const key = String(v?.key || '').toLowerCase();
+            const name = String(v?.name || '').toLowerCase();
+            if (refs.has(key) || refs.has(name) || refs.has(`var.${key}`) || refs.has(`var.${name}`)) {
+                filtered.push([v.key, v.name, v.value, v.min, v.max, v.step, v.options]);
+            }
+        }
+        return filtered;
+    }
+    if (typeof customVars === 'object') {
+        const filtered = {};
+        for (const [k, v] of Object.entries(customVars)) {
+            const lk = String(k).toLowerCase();
+            const ln = String(v?.name || '').toLowerCase();
+            if (refs.has(lk) || (ln && refs.has(ln)) || refs.has(`var.${lk}`) || (ln && refs.has(`var.${ln}`))) {
+                filtered[k] = v;
+            }
+        }
+        return filtered;
+    }
+    return null;
+}
+
+function scopedVariableSets(definition, binding, variableSets) {
+    if (!Array.isArray(variableSets) || !variableSets.length) return null;
+    const setIds = new Set();
+    if (definition?.catalogId) setIds.add(definition.catalogId);
+    if (binding?.setId) setIds.add(binding.setId);
+    if (definition?.table?.setId) setIds.add(definition.table.setId);
+    if (!setIds.size) return null;
+    return variableSets.filter(s => setIds.has(s.id));
+}
+
 export function renderVariableDisplay(host, element, status = {}) {
     const binding = element.display || {};
     const definition = status.variableDisplays?.find(display => display.id === binding.displayId);
@@ -45,7 +122,11 @@ export function renderVariableDisplay(host, element, status = {}) {
     const { set: ownerSet, entry: owner } = resolveDisplayOwner(status.variableSets, binding);
     const tracker = ownerSet?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === definition?.catalogId);
     const tracks = Boolean(binding.setId);
-    const signature = JSON.stringify([definition, definition?.kind === 'inventory' ? catalog?.roster : status.variableSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, status.customVars, status.modules?.variableSets, definition?.kind === 'bingo' ? (status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null) : null]);
+    const relevantSets = definition?.kind === 'inventory'
+        ? catalog?.roster
+        : scopedVariableSets(definition, binding, status.variableSets);
+    const relevantVars = scopedCustomVars(definition, binding, status.customVars);
+    const signature = JSON.stringify([definition, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, definition?.kind === 'bingo' ? (status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null) : null]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);

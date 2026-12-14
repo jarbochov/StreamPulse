@@ -60,7 +60,8 @@ function defaultDisplayBingo() {
         cellGap: 6,
         padding: 12,
         fontSize: 13,
-        fontFamily: 'sans-serif'
+        fontFamily: 'sans-serif',
+        animate: true
     };
 }
 
@@ -104,7 +105,8 @@ function normalizeDisplayBingo(input = {}) {
         cellGap: Math.round(bound(input.cellGap, def.cellGap, 0, 24)),
         padding: Math.round(bound(input.padding, def.padding, 0, 40)),
         fontSize: Math.round(bound(input.fontSize, def.fontSize, 9, 42)),
-        fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, '') || def.fontFamily
+        fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, '') || def.fontFamily,
+        animate: input.animate !== false
     };
 }
 

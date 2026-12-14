@@ -32,7 +32,7 @@ const KIND_LABELS = {
     ticker: 'Tickers',
     inventory: 'Inventory',
     table: 'Tables',
-    badges: 'Badges'
+    badge: 'Badges'
 };
 
 const MODE_PREF_PREFIX = 'streampulse_op_disp_mode_';

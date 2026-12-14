@@ -11,7 +11,7 @@ export function defaultBingo() {
             showBingoBanner: true, bingoBannerText: 'BINGO!', stampStyle: 'dauber', theme: 'modern', showImages: true,
             boardBackground: '#0f172ad9', cellBackground: '#1e293bcc', stampedBackground: '#f43f5e33',
             stampColor: '#f43f5e', bingoColor: '#22c55e', textColor: '#f8fafc', borderColor: '#ffffff26',
-            headerBackground: '#f43f5e', headerTextColor: '#ffffff', borderWidth: 1, radius: 10, cellGap: 6, padding: 12, fontSize: 13, fontFamily: 'sans-serif'
+            headerBackground: '#f43f5e', headerTextColor: '#ffffff', borderWidth: 1, radius: 10, cellGap: 6, padding: 12, fontSize: 13, fontFamily: 'sans-serif', animate: true
         };
 }
 
@@ -152,15 +152,18 @@ export function createBingoDesigner(designRoot, appearanceRoot, { getDraft, getS
                         </span>
                     </div>`;
                 }).join('')}
-                <div class="control-field"><label for="bingo-fs">Font size (px)</label><input id="bingo-fs" class="input" type="number" min="9" max="42" value="${esc(cfg.fontSize)}" data-bingo-field="fontSize"></div>
-                <div class="control-field"><label for="bingo-gap">Cell gap (px)</label><input id="bingo-gap" class="input" type="number" min="0" max="24" value="${esc(cfg.cellGap)}" data-bingo-field="cellGap"></div>
-                <div class="control-field"><label for="bingo-rad">Corner radius (px)</label><input id="bingo-rad" class="input" type="number" min="0" max="32" value="${esc(cfg.radius)}" data-bingo-field="radius"></div>
+                <div class="control-field"><label for="bingo-fs">Font size (px)</label><input id="bingo-fs" class="input" type="number" min="9" max="42" step="1" value="${esc(cfg.fontSize)}" data-bingo-field="fontSize"></div>
+                <div class="control-field"><label for="bingo-gap">Cell gap (px)</label><input id="bingo-gap" class="input" type="number" min="0" max="24" step="1" value="${esc(cfg.cellGap)}" data-bingo-field="cellGap"></div>
+                <div class="control-field"><label for="bingo-pad">Board padding (px)</label><input id="bingo-pad" class="input" type="number" min="0" max="40" step="1" value="${esc(cfg.padding)}" data-bingo-field="padding"></div>
+                <div class="control-field"><label for="bingo-bw">Border width (px)</label><input id="bingo-bw" class="input" type="number" min="0" max="6" step="0.5" value="${esc(cfg.borderWidth)}" data-bingo-field="borderWidth"></div>
+                <div class="control-field"><label for="bingo-rad">Corner radius (px)</label><input id="bingo-rad" class="input" type="number" min="0" max="32" step="1" value="${esc(cfg.radius)}" data-bingo-field="radius"></div>
                 <div class="control-field"><label for="bingo-font">Font family</label>
                     <span class="display-color-pair">
                         <input id="bingo-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-bingo-field="fontFamily">
                         <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-bingo-pick-font="1" title="Bind font variable">{}</button>
                     </span>
                 </div>
+                <div class="control-field toggle-field" style="align-self:end;"><input id="bingo-animate" type="checkbox" data-bingo-check="animate"${cfg.animate !== false ? ' checked' : ''}><label for="bingo-animate">Animate stamps</label></div>
             </div>
         `;
     }

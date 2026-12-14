@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamPulse — Display Overlay</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+}
+#display-root {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+#display-host {
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
+    animation-play-state: paused !important;
+}
+</style>
+</head>
+<body>
+<div id="display-root">
+    <div id="display-host"></div>
+</div>
+<script src="/js/overlay-shared.js"></script>
+<script>
+(() => {
+    const params = new URLSearchParams(location.search);
+    const displayId = (params.get('id') || '').trim();
+    const setId = (params.get('set') || '').trim();
+    const slot = (params.get('slot') || '').trim();
+    const entryId = (params.get('entry') || '').trim();
+    const tracker = (params.get('tracker') || '').trim();
+    const variableName = (params.get('var') || '').trim();
+    const scale = Math.max(0.25, Math.min(4, Number(params.get('scale')) || 1));
+    const pad = Math.max(0, Math.min(120, Number(params.get('pad')) || 0));
+
+    const root = document.getElementById('display-root');
+    const host = document.getElementById('display-host');
+    if (pad > 0) root.style.padding = `${pad}px`;
+    if (scale !== 1) {
+        host.style.transform = `scale(${scale})`;
+        host.style.transformOrigin = 'center center';
+        host.style.width = `${100 / scale}%`;
+        host.style.height = `${100 / scale}%`;
+    }
+
+    const state = {
+        variableDisplays: [],
+        bingoState: {},
+        variableSets: [],
+        customVars: [],
+        modules: { variableSets: true }
+    };
+
+    let renderRaf = 0;
+    let pendingRender = false;
+    let ws = null;
+    let reconnectTimer = null;
+
+    function buildElement() {
+        const rect = host.getBoundingClientRect();
+        return {
+            id: `standalone-${displayId}`,
+            type: 'data-display',
+            width: Math.max(64, Math.round(rect.width || window.innerWidth)),
+            height: Math.max(64, Math.round(rect.height || window.innerHeight)),
+            style: {},
+            display: {
+                displayId,
+                ...(setId ? { setId } : {}),
+                ...(slot ? { slot } : {}),
+                ...(entryId ? { entryId } : {}),
+                ...(tracker ? { tracker } : {}),
+                ...(variableName ? { variableName } : {})
+            }
+        };
+    }
+
+    function renderNow() {
+        renderRaf = 0;
+        if (!displayId || !window.OverlayShared?.renderVariableDisplay) return;
+        if (document.hidden) {
+            pendingRender = true;
+            return;
+        }
+        pendingRender = false;
+        window.OverlayShared.renderVariableDisplay(host, buildElement(), state);
+    }
+
+    function scheduleRender() {
+        if (renderRaf) return;
+        renderRaf = requestAnimationFrame(renderNow);
+    }
+
+    async function refreshDisplays() {
+        try {
+            const res = await fetch('/api/variable-displays', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            state.variableDisplays = Array.isArray(data.displays) ? data.displays : [];
+            if (data.bingoState && typeof data.bingoState === 'object') state.bingoState = data.bingoState;
+            window.OverlayShared?.setDisplayLibrary?.(data);
+            scheduleRender();
+        } catch { /* retry on ws */ }
+    }
+
+    async function refreshVariables() {
+        try {
+            const res = await fetch('/api/variables', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            state.variableSets = Array.isArray(data.sets) ? data.sets : [];
+            state.customVars = Array.isArray(data.variables) ? data.variables : [];
+            scheduleRender();
+        } catch { /* retry on ws */ }
+    }
+
+    function connectWs() {
+        try {
+            const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${proto}//${location.host}`);
+            ws.onmessage = ev => {
+                try {
+                    const msg = JSON.parse(ev.data);
+                    if (msg.type === 'variable-displays' && msg.data) {
+                        state.variableDisplays = Array.isArray(msg.data.displays) ? msg.data.displays : state.variableDisplays;
+                        if (msg.data.bingoState) state.bingoState = msg.data.bingoState;
+                        window.OverlayShared?.setDisplayLibrary?.(msg.data);
+                        scheduleRender();
+                    } else if (msg.type === 'variables-update' && msg.data) {
+                        if (Array.isArray(msg.data.sets)) state.variableSets = msg.data.sets;
+                        if (Array.isArray(msg.data.variables)) state.customVars = msg.data.variables;
+                        scheduleRender();
+                    }
+                } catch { /* ignore */ }
+            };
+            ws.onclose = () => {
+                ws = null;
+                clearTimeout(reconnectTimer);
+                reconnectTimer = setTimeout(connectWs, 2500);
+            };
+        } catch { /* ignore */ }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        document.documentElement.classList.toggle('sp-fx-paused', document.hidden);
+        if (!document.hidden && pendingRender) scheduleRender();
+    });
+    if (document.hidden) document.documentElement.classList.add('sp-fx-paused');
+
+    window.addEventListener('resize', scheduleRender);
+    window.addEventListener('pagehide', () => {
+        clearTimeout(reconnectTimer);
+        if (renderRaf) cancelAnimationFrame(renderRaf);
+        if (ws) { try { ws.close(); } catch { /* ignore */ } }
+    });
+
+    if (displayId) {
+        Promise.all([refreshDisplays(), refreshVariables()]).then(scheduleRender);
+        connectWs();
+    }
+})();
+</script>
+</body>
+</html>

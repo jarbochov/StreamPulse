@@ -148,6 +148,7 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
                 }).join('')}
                 <div class="control-field"><label for="ticker-height">Bar height (px)</label><input id="ticker-height" class="input" type="number" min="28" max="120" value="${esc(cfg.height)}" data-ticker-field="height"></div>
                 <div class="control-field"><label for="ticker-fs">Font size (px)</label><input id="ticker-fs" class="input" type="number" min="10" max="48" value="${esc(cfg.fontSize)}" data-ticker-field="fontSize"></div>
+                <div class="control-field"><label for="ticker-bw">Border width (px)</label><input id="ticker-bw" class="input" type="number" min="0" max="8" step="0.5" value="${esc(cfg.borderWidth)}" data-ticker-field="borderWidth"></div>
                 <div class="control-field"><label for="ticker-rad">Corner radius (px)</label><input id="ticker-rad" class="input" type="number" min="0" max="48" value="${esc(cfg.radius)}" data-ticker-field="radius"></div>
                 <div class="control-field"><label for="ticker-font">Font family</label>
                     <span class="display-color-pair">
