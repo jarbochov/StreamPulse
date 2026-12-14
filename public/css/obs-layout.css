@@ -1313,16 +1313,51 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-copy-scene-list {
-    max-height: 220px;
+    max-height: 170px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     margin: 0 0 12px;
     padding: 8px;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--bg-inset);
+}
+
+.ol-copy-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.ol-copy-section-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ol-link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent, #3b82f6);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.ol-link-btn:hover {
+    text-decoration: underline;
 }
 
 .ol-copy-scene-item {

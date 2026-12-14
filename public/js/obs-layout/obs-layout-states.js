@@ -88,8 +88,12 @@ export function createSourceStatesStudio(hooks) {
         $('ol-state-count').hidden = scope === 'all';
         const copyAllBtn = $('ol-state-copy-all');
         if (copyAllBtn) {
-            copyAllBtn.hidden = scope !== 'selected' || !item || local.length === 0;
+            const available = scope === 'all' ? sceneStates.length : (item ? local.length : 0);
+            copyAllBtn.hidden = available === 0;
             copyAllBtn.disabled = busy || !status?.obsConnected;
+            copyAllBtn.title = scope === 'all'
+                ? 'Batch copy states from this scene to other OBS scenes'
+                : 'Copy one or more saved states for this source to other OBS scenes';
         }
         $('ol-state-source-label').textContent = scope === 'all' ? `${sceneName || 'Selected scene'} sources` : item?.sourceName || 'Select a source in Layers';
         $('ol-state-selected').hidden = scope !== 'selected';
@@ -174,7 +178,11 @@ export function createSourceStatesStudio(hooks) {
             if (action === 'rename') { $('ol-state-tab-pose').click(); $('ol-state-details').open = true; $('ol-state-name').focus(); $('ol-state-name').select(); }
         }
         if (action === 'duplicate') startCreate(state);
-        if (action === 'copy-to-scene') { void openCopyDialog([state]); return; }
+        if (action === 'copy-to-scene') {
+            const siblings = states.filter(candidate => stateIdentity(candidate) === stateIdentity(state));
+            void openCopyDialog(siblings.length ? siblings : [state], new Set([state.id]));
+            return;
+        }
         const affectedRules = states.reduce((count, candidate) => count + candidate.transitions.filter(rule =>
             candidate.id === state.id || rule.fromStateId === state.id).length, 0);
         if (action === 'delete') {
@@ -294,78 +302,145 @@ export function createSourceStatesStudio(hooks) {
     listen($('ol-state-capture'), 'click', () => startCreate());
     listen($('ol-state-copy-all'), 'click', () => {
         const { item, sceneName } = hooks.getContext();
-        if (!item) return;
-        const local = states.filter(state => state.sceneName === sceneName && stateIdentity(state) === identity(sceneName, item));
-        if (local.length) void openCopyDialog(local);
+        const pool = scope === 'all'
+            ? states.filter(state => state.sceneName === sceneName)
+            : (item ? states.filter(state => state.sceneName === sceneName && stateIdentity(state) === identity(sceneName, item)) : []);
+        if (pool.length) void openCopyDialog(pool, new Set(pool.map(s => s.id)));
     });
-    let copyTargets = [];
+    let copyPool = [];
+    let copyOriginScene = '';
+    let copySceneScanSeq = 0;
     function closeCopyDialog() {
-        copyTargets = [];
+        copyPool = [];
+        copyOriginScene = '';
+        copySceneScanSeq++;
         const modal = $('ol-state-copy-modal');
         if (modal) modal.hidden = true;
     }
-    function updateCopyConfirmState() {
-        const list = $('ol-state-copy-scenes');
-        const btn = $('ol-state-copy-confirm');
-        if (!list || !btn) return;
-        const checked = list.querySelectorAll('input[type="checkbox"]:checked').length;
-        btn.disabled = busy || checked === 0;
-        btn.textContent = checked > 1
-            ? `Copy to ${checked} Scenes`
-            : copyTargets.length > 1 ? `Copy ${copyTargets.length} States` : 'Copy State';
+    function selectedCopyStates() {
+        const list = $('ol-state-copy-states');
+        if (!list) return [];
+        const ids = new Set([...list.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value));
+        return copyPool.filter(s => ids.has(s.id));
     }
-    async function openCopyDialog(targetStates) {
+    function updateCopyConfirmState() {
+        const statesList = $('ol-state-copy-states');
+        const scenesList = $('ol-state-copy-scenes');
+        const btn = $('ol-state-copy-confirm');
+        if (!statesList || !scenesList || !btn) return;
+        const checkedStates = statesList.querySelectorAll('input[type="checkbox"]:checked').length;
+        const checkedScenes = scenesList.querySelectorAll('input[type="checkbox"]:checked').length;
+        const label = $('ol-state-copy-states-label');
+        if (label) label.textContent = `States to copy (${checkedStates}/${copyPool.length})`;
+        btn.disabled = busy || checkedStates === 0 || checkedScenes === 0;
+        if (checkedStates && checkedScenes) {
+            btn.textContent = `Copy ${checkedStates} State${checkedStates === 1 ? '' : 's'} to ${checkedScenes} Scene${checkedScenes === 1 ? '' : 's'}`;
+        } else {
+            btn.textContent = 'Copy States';
+        }
+    }
+    async function refreshCopyScenes() {
         const modal = $('ol-state-copy-modal');
-        if (!modal || !targetStates.length) return;
-        const first = targetStates[0];
-        copyTargets = targetStates.slice();
-        $('ol-state-copy-title').textContent = targetStates.length === 1
-            ? `Copy "${first.name}" to Scene`
-            : `Copy ${targetStates.length} States for "${first.sourceName}"`;
-        $('ol-state-copy-desc').textContent = `Select destination OBS scenes that contain "${first.sourceName}". Transforms, animations, and specific transition rules will be remapped automatically.`;
-        $('ol-state-copy-overwrite').checked = false;
-        $('ol-state-copy-error').textContent = '';
-        $('ol-state-copy-scenes').innerHTML = '<p class="ol-state-help" style="margin:4px;">Scanning OBS scenes…</p>';
-        $('ol-state-copy-confirm').disabled = true;
-        modal.hidden = false;
+        const scenesList = $('ol-state-copy-scenes');
+        if (!modal || modal.hidden || !scenesList) return;
+        const chosen = selectedCopyStates();
+        const sourceNames = [...new Set(chosen.map(s => s.sourceName).filter(Boolean))];
+        const prevChecked = new Set([...scenesList.querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value));
+        const seq = ++copySceneScanSeq;
+        if (!sourceNames.length) {
+            scenesList.innerHTML = '<p class="ol-state-help" style="margin:4px;">Select at least one state above to find matching OBS scenes.</p>';
+            updateCopyConfirmState();
+            return;
+        }
+        scenesList.innerHTML = '<p class="ol-state-help" style="margin:4px;">Scanning OBS scenes…</p>';
+        updateCopyConfirmState();
         try {
-            const params = new URLSearchParams({ sourceName: first.sourceName, excludeScene: first.sceneName });
+            const params = new URLSearchParams({ sourceNames: sourceNames.join(','), excludeScene: copyOriginScene });
             const res = await hooks.api(`${PREFIX}/scenes-for-source?${params.toString()}`);
-            if (modal.hidden) return;
+            if (modal.hidden || seq !== copySceneScanSeq) return;
             const scenes = Array.isArray(res.scenes) ? res.scenes : [];
             if (!scenes.length) {
-                $('ol-state-copy-scenes').innerHTML = `<p class="ol-state-help" style="margin:4px;">No other OBS scenes contain "${esc(first.sourceName)}". Add the source to another scene in OBS first, then try again.</p>`;
+                const desc = sourceNames.length === 1 ? `"${esc(sourceNames[0])}"` : 'any of the selected sources';
+                scenesList.innerHTML = `<p class="ol-state-help" style="margin:4px;">No other OBS scenes contain ${desc}. Add the source to another scene in OBS first, then try again.</p>`;
                 updateCopyConfirmState();
                 return;
             }
-            $('ol-state-copy-scenes').innerHTML = scenes.map(entry => {
-                const existingCount = states.filter(s => s.sceneName === entry.sceneName && s.sourceName === first.sourceName).length;
-                const nestedNote = entry.containerName && entry.containerName !== entry.sceneName ? `Group: ${entry.containerName} · ` : '';
+            const multiSource = sourceNames.length > 1;
+            scenesList.innerHTML = scenes.map(entry => {
+                const matched = Array.isArray(entry.matchedSources) ? entry.matchedSources : sourceNames;
+                const existingCount = states.filter(s => s.sceneName === entry.sceneName && matched.includes(s.sourceName)).length;
+                const nestedNote = !multiSource && entry.containerName && entry.containerName !== entry.sceneName ? `Group: ${entry.containerName} · ` : '';
+                const matchNote = multiSource ? `${matched.length}/${sourceNames.length} sources · ` : '';
                 const existingNote = existingCount ? `${existingCount} existing` : 'No states yet';
+                const checkedAttr = prevChecked.has(entry.sceneName) ? ' checked' : '';
                 return `<label class="ol-copy-scene-item">
-                    <span class="ol-copy-scene-item-main"><input type="checkbox" value="${esc(entry.sceneName)}"><span>${esc(entry.sceneName)}</span></span>
-                    <span class="ol-copy-scene-item-meta">${esc(nestedNote)}${esc(existingNote)}</span>
+                    <span class="ol-copy-scene-item-main"><input type="checkbox" value="${esc(entry.sceneName)}"${checkedAttr}><span>${esc(entry.sceneName)}</span></span>
+                    <span class="ol-copy-scene-item-meta">${esc(matchNote)}${esc(nestedNote)}${esc(existingNote)}</span>
                 </label>`;
             }).join('');
             updateCopyConfirmState();
         } catch (error) {
-            if (!modal.hidden) {
-                $('ol-state-copy-scenes').innerHTML = '';
+            if (!modal.hidden && seq === copySceneScanSeq) {
+                scenesList.innerHTML = '';
                 $('ol-state-copy-error').textContent = error.message || 'Could not query OBS scenes.';
+                updateCopyConfirmState();
             }
         }
     }
+    async function openCopyDialog(poolStates, precheckedIds = null) {
+        const modal = $('ol-state-copy-modal');
+        if (!modal || !poolStates.length) return;
+        copyPool = poolStates.slice();
+        copyOriginScene = poolStates[0].sceneName || '';
+        const uniqueSources = [...new Set(poolStates.map(s => s.sourceName).filter(Boolean))];
+        const checkedSet = precheckedIds || new Set(poolStates.map(s => s.id));
+        $('ol-state-copy-title').textContent = uniqueSources.length === 1
+            ? `Copy States for "${uniqueSources[0]}"`
+            : `Batch Copy States from "${copyOriginScene}"`;
+        $('ol-state-copy-desc').textContent = 'Select which states to copy and which destination OBS scenes should receive them. Transforms, animations, and specific transition rules are remapped automatically.';
+        $('ol-state-copy-overwrite').checked = false;
+        $('ol-state-copy-error').textContent = '';
+        const showSource = uniqueSources.length > 1;
+        $('ol-state-copy-states').innerHTML = copyPool.map(state => {
+            const isChecked = checkedSet.has(state.id) ? ' checked' : '';
+            const meta = showSource ? state.sourceName : `${state.transitionType || 'move'} · ${state.durationMs ?? 450}ms`;
+            return `<label class="ol-copy-scene-item">
+                <span class="ol-copy-scene-item-main"><input type="checkbox" value="${esc(state.id)}"${isChecked}><span>${esc(state.name)}</span></span>
+                <span class="ol-copy-scene-item-meta">${esc(meta)}</span>
+            </label>`;
+        }).join('');
+        modal.hidden = false;
+        await refreshCopyScenes();
+    }
+    listen($('ol-state-copy-states'), 'change', () => { void refreshCopyScenes(); });
     listen($('ol-state-copy-scenes'), 'change', updateCopyConfirmState);
+    listen($('ol-state-copy-states-all'), 'click', () => {
+        for (const el of $('ol-state-copy-states').querySelectorAll('input[type="checkbox"]')) el.checked = true;
+        void refreshCopyScenes();
+    });
+    listen($('ol-state-copy-states-none'), 'click', () => {
+        for (const el of $('ol-state-copy-states').querySelectorAll('input[type="checkbox"]')) el.checked = false;
+        void refreshCopyScenes();
+    });
+    listen($('ol-state-copy-scenes-all'), 'click', () => {
+        for (const el of $('ol-state-copy-scenes').querySelectorAll('input[type="checkbox"]')) el.checked = true;
+        updateCopyConfirmState();
+    });
+    listen($('ol-state-copy-scenes-none'), 'click', () => {
+        for (const el of $('ol-state-copy-scenes').querySelectorAll('input[type="checkbox"]')) el.checked = false;
+        updateCopyConfirmState();
+    });
     listen($('ol-state-copy-cancel'), 'click', closeCopyDialog);
     listen($('ol-state-copy-modal'), 'click', event => { if (event.target === $('ol-state-copy-modal')) closeCopyDialog(); });
     listen($('ol-state-copy-modal'), 'keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeCopyDialog(); } });
     listen($('ol-state-copy-confirm'), 'click', async () => {
-        if (!copyTargets.length || busy) return;
+        const chosen = selectedCopyStates();
+        if (!chosen.length || busy) return;
         const selectedScenes = [...$('ol-state-copy-scenes').querySelectorAll('input[type="checkbox"]:checked')].map(el => el.value);
         if (!selectedScenes.length) return;
         $('ol-state-copy-error').textContent = '';
         const overwrite = Boolean($('ol-state-copy-overwrite').checked);
-        const ids = copyTargets.map(s => s.id);
+        const ids = chosen.map(s => s.id);
         const result = await mutate(`${PREFIX}/copy`, 'POST', { ids, targetScenes: selectedScenes, overwrite });
         if (!result?.ok) {
             $('ol-state-copy-error').textContent = mutationError || 'Could not copy source states.';
@@ -375,7 +450,7 @@ export function createSourceStatesStudio(hooks) {
         const skippedCount = Array.isArray(result.skipped) ? result.skipped.length : 0;
         closeCopyDialog();
         const parts = [`Copied ${copiedCount} source state${copiedCount === 1 ? '' : 's'} to ${selectedScenes.length} scene${selectedScenes.length === 1 ? '' : 's'}.`];
-        if (skippedCount) parts.push(`${skippedCount} skipped (enable Overwrite to replace matching names).`);
+        if (skippedCount) parts.push(`${skippedCount} skipped (missing source in scene or matching name already exists).`);
         hooks.notice(parts.join(' '));
     });
     listen($('ol-state-create-cancel'), 'click', cancelCreate);

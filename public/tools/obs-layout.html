@@ -920,7 +920,22 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             <span id="ol-state-copy-title">Copy Source States to Scene</span>
         </div>
-        <p class="ol-modal-body" id="ol-state-copy-desc">Choose destination OBS scenes containing this source. Transforms, animations, and specific transition rules are remapped automatically.</p>
+        <p class="ol-modal-body" id="ol-state-copy-desc">Pick which states to copy and which destination OBS scenes should receive them. Transforms, animations, and specific transition rules are remapped automatically.</p>
+        <div class="ol-copy-section-head">
+            <span id="ol-state-copy-states-label">States to copy</span>
+            <div class="ol-copy-section-actions">
+                <button type="button" class="ol-link-btn" id="ol-state-copy-states-all">All</button>
+                <button type="button" class="ol-link-btn" id="ol-state-copy-states-none">None</button>
+            </div>
+        </div>
+        <div id="ol-state-copy-states" class="ol-copy-scene-list"></div>
+        <div class="ol-copy-section-head">
+            <span>Destination OBS scenes</span>
+            <div class="ol-copy-section-actions">
+                <button type="button" class="ol-link-btn" id="ol-state-copy-scenes-all">All</button>
+                <button type="button" class="ol-link-btn" id="ol-state-copy-scenes-none">None</button>
+            </div>
+        </div>
         <div id="ol-state-copy-scenes" class="ol-copy-scene-list"></div>
         <label class="ol-check ol-confirm-extra-check">
             <input type="checkbox" id="ol-state-copy-overwrite">

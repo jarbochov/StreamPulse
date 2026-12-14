@@ -1898,12 +1898,13 @@
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/source-states/scenes-for-source',
-                    desc: 'List OBS scenes containing a specific source (including inside nested groups)',
+                    desc: 'List OBS scenes containing one or more sources (including inside nested groups)',
                     params: [
-                        { name:'sourceName', desc:'OBS source name to locate across scenes', values:'string', default:'required' },
+                        { name:'sourceName', desc:'Single OBS source name to locate across scenes', values:'string', default:'required unless sourceNames' },
+                        { name:'sourceNames', desc:'Comma-separated list of OBS source names for batch copy across sources', values:'string', default:'none' },
                         { name:'excludeScene', desc:'Optional scene name to omit (e.g. current scene when copying)', values:'string', default:'none' }
                     ],
-                    details: 'Scans live OBS scenes and nested groups via OBS WebSocket and returns { ok: true, sourceName, scenes: [{ sceneName, containerName, sceneItemId }] }. Used by the Copy to Scene modal.'
+                    details: 'Scans live OBS scenes and nested groups via OBS WebSocket and returns { ok: true, sourceName, sourceNames, scenes: [{ sceneName, containerName, sceneItemId, matchedSources, totalSources }] }. Used by the Copy to Scene modal.'
                 },
                 {
                     method: 'POST', path: '/api/obs-layout/source-states/copy',

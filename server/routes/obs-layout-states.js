@@ -318,8 +318,10 @@ module.exports = function createSourceStateRoutes({
             sendJson(res, await status({ checkHelper: url.searchParams.get('checkHelper') === '1' }));
         } else if (pathname === `${base}/scenes-for-source` && req.method === 'GET') {
             if (!isObsReady()) throw Object.assign(new Error('OBS WebSocket is not connected'), { statusCode: 503 });
-            const sourceName = String(url.searchParams.get('sourceName') || '').trim();
-            if (!sourceName) throw new Error('sourceName is required');
+            const rawList = url.searchParams.getAll('sourceName').flatMap(v => String(v || '').split(','))
+                .concat(String(url.searchParams.get('sourceNames') || '').split(','));
+            const sourceNames = [...new Set(rawList.map(s => s.trim()).filter(Boolean))];
+            if (!sourceNames.length) throw new Error('sourceName is required');
             const excludeScene = String(url.searchParams.get('excludeScene') || '').trim();
             const sceneList = await obsService.callRequest('GetSceneList');
             const cache = new Map();
@@ -327,10 +329,26 @@ module.exports = function createSourceStateRoutes({
             for (const sc of (sceneList?.scenes || [])) {
                 const scName = sc.sceneName;
                 if (!scName || scName === excludeScene) continue;
-                const found = await findSourceInScene(obsService, scName, sourceName, cache);
-                if (found) scenes.push({ sceneName: scName, containerName: found.containerName, sceneItemId: found.sceneItemId });
+                const matched = [];
+                let firstFound = null;
+                for (const srcName of sourceNames) {
+                    const found = await findSourceInScene(obsService, scName, srcName, cache);
+                    if (found) {
+                        if (!firstFound) firstFound = found;
+                        matched.push(srcName);
+                    }
+                }
+                if (matched.length) {
+                    scenes.push({
+                        sceneName: scName,
+                        containerName: firstFound.containerName,
+                        sceneItemId: firstFound.sceneItemId,
+                        matchedSources: matched,
+                        totalSources: sourceNames.length
+                    });
+                }
             }
-            sendJson(res, { ok: true, sourceName, scenes });
+            sendJson(res, { ok: true, sourceName: sourceNames[0], sourceNames, scenes });
         } else if (pathname === `${base}/copy` && req.method === 'POST') {
             const ids = Array.isArray(body.ids) ? body.ids : (body.id ? [body.id] : []);
             const targetScenes = Array.isArray(body.targetScenes) ? body.targetScenes : (body.targetSceneName ? [body.targetSceneName] : []);
