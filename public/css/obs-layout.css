@@ -2456,6 +2456,16 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     background: color-mix(in srgb, #22c55e 7%, var(--bg-card));
 }
 
+.ol-pool-node.is-disabled {
+    opacity: 0.56;
+    border-style: dashed;
+}
+
+.ol-pool-node.is-disabled .ol-pool-node-name {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+
 .ol-pool-node-head {
     display: flex;
     align-items: center;
@@ -2466,9 +2476,39 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
 }
 
 .ol-pool-node-name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.ol-pool-toggle-btn {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.ol-pool-toggle-btn:hover {
+    border-color: var(--border);
+    background: var(--bg-inset);
+    color: var(--text);
+}
+
+.ol-pool-toggle-btn.is-disabled {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.35);
+    background: rgba(248, 113, 113, 0.1);
 }
 
 .ol-pool-node-meta {

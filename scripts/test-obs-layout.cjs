@@ -3578,3 +3578,85 @@ test('source states copy-to-scene remaps item IDs/groups/transitions and active-
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('source pool toggle-source disables/enables input across linked slots and skips disabled inputs during cycle', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-pool-disable-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const items = [
+        { sceneItemId: 1, sourceName: 'Cam A', sceneItemEnabled: true, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } },
+        { sceneItemId: 2, sourceName: 'Cam B', sceneItemEnabled: false, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } },
+        { sceneItemId: 3, sourceName: 'Cam C', sceneItemEnabled: false, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+    ];
+    svc.saveSourcePool({
+        id: 'pool-cams', name: 'Cameras', conflictMode: 'swap',
+        sources: [
+            { sourceName: 'Cam A', fit: 'fill', zoom: 1.2 },
+            { sourceName: 'Cam B', fit: 'fit', zoom: 1.5 },
+            { sourceName: 'Cam C', fit: 'fill', zoom: 1 }
+        ]
+    }, 'pool-cams');
+    svc.saveSourceSlot({
+        id: 'slot-cam', name: 'Main Cam', slotScene: 'Slot: Main Cam', poolId: 'pool-cams',
+        width: 1920, height: 1080, selectedSource: 'Cam A',
+        sources: [
+            { sourceName: 'Cam A', fit: 'fill', zoom: 1.2 },
+            { sourceName: 'Cam B', fit: 'fit', zoom: 1.5 },
+            { sourceName: 'Cam C', fit: 'fill', zoom: 1 }
+        ]
+    }, 'slot-cam');
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: 'Main' }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneItemList') return { sceneItems: items.map(i => ({ ...i })) };
+            if (type === 'SetSceneItemEnabled') {
+                const it = items.find(i => i.sceneItemId === params.sceneItemId);
+                if (it) it.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            if (type === 'SetSceneItemTransform') return {};
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // Disable Cam B via POST
+        const dis = await fetch(`${base}/api/obs-layout/source-pools/toggle-source`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ poolId: 'pool-cams', sourceName: 'Cam B', mode: 'disable' })
+        }).then(r => r.json());
+        assert.equal(dis.ok, true);
+        assert.equal(dis.disabled, true);
+        assert.equal(dis.enabled, false);
+        // Preserves zoom/fit on Cam B in linked slot
+        const slotAfterDis = dis.state.sourceSlots.find(s => s.id === 'slot-cam');
+        const camBInSlot = slotAfterDis.sources.find(s => s.sourceName === 'Cam B');
+        assert.equal(camBInSlot.disabled, true);
+        assert.equal(camBInSlot.zoom, 1.5);
+        assert.equal(camBInSlot.fit, 'fit');
+
+        // Cycling next from Cam A skips disabled Cam B and lands on Cam C
+        const cyc = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-cam&dir=next`).then(r => r.json());
+        assert.equal(cyc.ok, true);
+        assert.equal(cyc.sourceSlot.selectedSource, 'Cam C');
+
+        // Re-enable Cam B via GET toggle
+        const en = await fetch(`${base}/api/obs-layout/source-pools/toggle-source?poolId=pool-cams&source=Cam%20B`).then(r => r.json());
+        assert.equal(en.ok, true);
+        assert.equal(en.disabled, false);
+        assert.equal(en.enabled, true);
+
+        // Cycling prev from Cam C now lands on re-enabled Cam B
+        const cyc2 = await fetch(`${base}/api/obs-layout/source-slots/cycle?id=slot-cam&dir=prev`).then(r => r.json());
+        assert.equal(cyc2.ok, true);
+        assert.equal(cyc2.sourceSlot.selectedSource, 'Cam B');
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

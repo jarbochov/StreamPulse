@@ -58,7 +58,8 @@ function normalizeSlotSource(raw) {
         cropTop: Math.max(0, Math.round(Number(raw.cropTop) || 0)),
         cropBottom: Math.max(0, Math.round(Number(raw.cropBottom) || 0)),
         audioSources,
-        audioMode: AUDIO_MODES.includes(raw.audioMode) ? raw.audioMode : 'follow'
+        audioMode: AUDIO_MODES.includes(raw.audioMode) ? raw.audioMode : 'follow',
+        disabled: Boolean(raw.disabled)
     };
 }
 
@@ -100,7 +101,9 @@ function normalizeSourceSlot(raw) {
     const rawSelected = raw.selectedSource === '' ? '' : String(raw.selectedSource || '').trim();
     const selectedSource = rawSelected === ''
         ? ''
-        : (unique.some(source => source.sourceName === rawSelected) ? rawSelected : unique[0].sourceName);
+        : (unique.some(source => source.sourceName === rawSelected)
+            ? rawSelected
+            : (unique.find(source => !source.disabled)?.sourceName || unique[0].sourceName));
     const rawLastSelected = String(raw.lastSelectedSource || '').trim();
     const lastSelectedSource = selectedSource !== ''
         ? selectedSource

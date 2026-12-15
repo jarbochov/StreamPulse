@@ -24,6 +24,7 @@ const ICONS = {
     check: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
     warn: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
     video: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3Z"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>',
     eyeOff: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
     mic: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>',
     micOff: '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2"/></svg>',
@@ -580,11 +581,16 @@ export function createSourceSlotsManager(hooks) {
         list.innerHTML = allPools.map(pool => {
             const linkedSlots = slots().filter(s => s.poolId === pool.id);
             const audioCount = pool.sources.filter(s => (s.audioSources || []).length && s.audioMode === 'follow').length;
+            const disabledCount = pool.sources.filter(s => s.disabled).length;
+            const activeCount = pool.sources.length - disabledCount;
+            const inputSummary = disabledCount
+                ? `${activeCount}/${pool.sources.length} enabled`
+                : `${pool.sources.length} input${pool.sources.length === 1 ? '' : 's'}`;
             return `<div class="ol-mgr-card" data-pool-id="${esc(pool.id)}">
                 <div class="ol-mgr-card-head">
                     <div class="ol-mgr-card-title">
                         <strong>${esc(pool.name)}</strong>
-                        <span>${pool.sources.length} input${pool.sources.length === 1 ? '' : 's'} · ${linkedSlots.length} linked slot${linkedSlots.length === 1 ? '' : 's'}</span>
+                        <span>${inputSummary} · ${linkedSlots.length} linked slot${linkedSlots.length === 1 ? '' : 's'}</span>
                     </div>
                     <div class="ol-toolbar-group">
                         <span class="ol-pill">${esc(CONFLICT_LABELS[pool.conflictMode] || pool.conflictMode)}</span>
@@ -595,15 +601,18 @@ export function createSourceSlotsManager(hooks) {
                     ${pool.sources.map(src => {
                         const owners = linkedSlots.filter(sl => sl.selectedSource === src.sourceName);
                         const routed = owners.length > 0;
-                        return `<div class="ol-pool-node${routed ? ' is-routed' : ''}">
+                        const isDisabled = Boolean(src.disabled);
+                        return `<div class="ol-pool-node${routed ? ' is-routed' : ''}${isDisabled ? ' is-disabled' : ''}">
                             <div class="ol-pool-node-head">
-                                <span style="color:${routed ? '#4ade80' : 'var(--text-muted)'};display:inline-flex;">${ICONS.video}</span>
+                                <span style="color:${isDisabled ? 'var(--text-muted)' : (routed ? '#4ade80' : 'var(--text-muted)')};display:inline-flex;">${ICONS.video}</span>
                                 <span class="ol-pool-node-name" title="${esc(src.sourceName)}">${esc(src.sourceName)}</span>
+                                <button type="button" class="ol-pool-toggle-btn${isDisabled ? ' is-disabled' : ''}" data-pool-toggle-source="${esc(pool.id)}" data-pool-source-name="${esc(src.sourceName)}" aria-pressed="${!isDisabled}" title="${isDisabled ? `Enable "${esc(src.sourceName)}" in "${esc(pool.name)}"` : `Disable "${esc(src.sourceName)}" in "${esc(pool.name)}" (skips in cycle & switchers, keeps settings)`}" aria-label="${isDisabled ? 'Enable' : 'Disable'} ${esc(src.sourceName)}"${busy ? ' disabled' : ''}>${isDisabled ? ICONS.eyeOff : ICONS.eye}</button>
                             </div>
                             <div class="ol-pool-node-meta">
+                                ${isDisabled ? '<span class="ol-mini-tag" style="color:#f87171;border-color:rgba(248,113,113,0.4);">Disabled</span>' : ''}
                                 ${routed
                                     ? owners.map(sl => `<span class="ol-sync-pill is-ok" style="padding:1px 6px;font-size:10px;">${ICONS.check}${esc(sl.name)}</span>`).join('')
-                                    : '<span class="ol-mini-tag">Idle</span>'}
+                                    : (!isDisabled ? '<span class="ol-mini-tag">Idle</span>' : '')}
                                 ${renderAudioBadge(src)}
                             </div>
                         </div>`;
@@ -743,11 +752,11 @@ export function createSourceSlotsManager(hooks) {
                 <div class="ol-mgr-slot-body"${isCollapsed ? ' hidden' : ''}>
                     ${isDrift ? `<div class="ol-mgr-drift-banner">${ICONS.warn}<span>${esc(sync.detail)}</span><button type="button" class="btn btn-primary btn-sm" data-mgr-sync-btn="${esc(slot.id)}"${busy ? ' disabled' : ''} style="margin-left:auto;">Sync to OBS</button></div>` : ''}
                     <div class="ol-slot-bus" role="group" aria-label="Active source switcher for ${esc(slot.name)}">
-                        ${slot.sources.map(src => {
+                        ${slot.sources.filter(src => !src.disabled || slot.selectedSource === src.sourceName).map(src => {
                             const active = slot.selectedSource === src.sourceName;
                             const missing = missingSet.has(src.sourceName);
                             const thumbUrl = thumbsEnabled ? (thumbnails.get(src.sourceName) || '') : '';
-                            return `<button type="button" class="ol-slot-tile${active ? ' is-active' : ''}${missing ? ' is-missing' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="${esc(src.sourceName)}"${busy ? ' disabled' : ''} aria-pressed="${active ? 'true' : 'false'}" title="${esc(src.sourceName)}${missing ? ' — Missing in OBS (click Sync to OBS)' : ''}">
+                            return `<button type="button" class="ol-slot-tile${active ? ' is-active' : ''}${missing ? ' is-missing' : ''}${thumbsEnabled ? ' has-thumb' : ''}" data-mgr-slot-tile="${esc(slot.id)}" data-mgr-slot-source="${esc(src.sourceName)}"${busy ? ' disabled' : ''} aria-pressed="${active ? 'true' : 'false'}" title="${esc(src.sourceName)}${src.disabled ? ' — Disabled in pool' : ''}${missing ? ' — Missing in OBS (click Sync to OBS)' : ''}">
                                 ${thumbsEnabled ? `<div class="ol-slot-tile-preview"><img class="ol-slot-tile-thumb" data-thumb-src="${esc(src.sourceName)}"${thumbUrl ? ` src="${esc(thumbUrl)}"` : ' hidden'} alt=""></div>` : ''}
                                 <div class="ol-slot-tile-top">
                                     <span class="ol-slot-tile-icon">${active ? ICONS.check : ICONS.video}</span>
@@ -755,6 +764,7 @@ export function createSourceSlotsManager(hooks) {
                                 </div>
                                 <span class="ol-slot-tile-name">${esc(src.sourceName)}</span>
                                 <div class="ol-slot-tile-sub">
+                                    ${src.disabled ? '<span class="ol-mini-tag" style="color:#f87171;border-color:rgba(248,113,113,0.4);">Disabled</span>' : ''}
                                     ${missing ? '<span class="ol-mini-tag" style="color:#fbbf24;border-color:rgba(251,191,36,0.45);">Not in OBS</span>' : ''}
                                     ${renderAudioBadge(src)}
                                 </div>
@@ -1167,6 +1177,27 @@ export function createSourceSlotsManager(hooks) {
         }
     });
     listen($('ol-mgr-pool-list'), 'click', async e => {
+        const toggleBtn = e.target.closest('[data-pool-toggle-source]');
+        if (toggleBtn && !busy) {
+            const poolId = toggleBtn.dataset.poolToggleSource;
+            const sourceName = toggleBtn.dataset.poolSourceName;
+            const pool = pools().find(p => p.id === poolId);
+            if (!pool || !sourceName) return;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/source-pools/toggle-source', {
+                    method: 'POST',
+                    body: JSON.stringify({ poolId, sourceName })
+                });
+                if (res.state) hooks.setState(res.state);
+                hooks.notice(`${res.disabled ? 'Disabled' : 'Enabled'} "${sourceName}" in "${pool.name}".`);
+            } catch (err) {
+                hooks.notice(`Source Pool: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
         const editBtn = e.target.closest('[data-pool-edit]');
         if (editBtn) {
             const pool = pools().find(p => p.id === editBtn.dataset.poolEdit);

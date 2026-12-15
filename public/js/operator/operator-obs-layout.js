@@ -356,7 +356,7 @@ registerCardType({
                             </div>
                         </div>
                         <div class="op-obs-tile-grid${thumbsEnabled ? ' has-thumbs' : ''}" role="group" aria-label="Sources for ${esc(slot.name)}">
-                            ${(slot.sources || []).map(src => {
+                            ${(slot.sources || []).filter(src => !src.disabled || selected === src.sourceName).map(src => {
                                 const isActive = selected === src.sourceName;
                                 const thumbUrl = thumbsEnabled ? thumbsMap.get(src.sourceName) : '';
                                 return `<button type="button" class="op-obs-tile${isActive ? ' is-active' : ''}" data-op-slot-select="1" data-slot-id="${esc(slot.id)}" data-source-name="${esc(src.sourceName)}" aria-pressed="${isActive ? 'true' : 'false'}" ${readOnly || busy ? 'disabled' : ''} title="${esc(src.sourceName)}">

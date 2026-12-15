@@ -1687,6 +1687,18 @@
                     details: 'Pools define reusable interchangeable inputs shared by multiple global slots. Each input supports up to 16 linked audioSources (follow or always-on mode), and input order (arranged via drag-and-drop) defines Cycle Next/Prev order. Saving a pool updates linked slots and automatically adds new pool inputs into linked OBS slot scenes when syncObs is not false. Limits: 60 pools, 40 sources per pool.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/obs-layout/source-pools/toggle-source',
+                    desc: 'Enable, disable, or toggle an input inside a Source Pool without removing it',
+                    companion: true,
+                    params: [
+                        { name: 'poolId', desc: 'Source Pool ID (alias: id)', values: 'string', default: 'required' },
+                        { name: 'sourceName', desc: 'OBS input name inside the pool (alias: source)', values: 'string', default: 'required' },
+                        { name: 'mode', desc: 'Action to perform (or pass disabled=1/0 or enabled=1/0)', values: 'toggle | enable | disable', default: 'toggle' }
+                    ],
+                    body: '{ "poolId":"pool-cams", "sourceName":"4K Camera", "mode":"toggle" }',
+                    details: 'Toggles or sets disabled on a pool input and propagates to all slots linked to that pool while keeping fit, zoom, pan, crop, and linked audio settings intact. Disabled inputs are skipped during Cycle Next/Prev and hidden from slot switchers unless currently active. Companion exposes obs_layout_source_pool_toggle_source and obs_source_pool_input_enabled feedback.'
+                },
+                {
                     method: 'DELETE', path: '/api/obs-layout/source-pools/:id',
                     desc: 'Delete a Source Pool without deleting linked slots or OBS sources',
                     details: 'Unlinks poolId from any slots that referenced the pool and returns {ok:true,state}.'

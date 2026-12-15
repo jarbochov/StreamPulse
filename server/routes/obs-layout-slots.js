@@ -541,6 +541,45 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             sendJson(res, { ok: true, ...result, syncedSlots, audioChanges });
             return true;
         }
+        if (pathname === '/api/obs-layout/source-pools/toggle-source' && ['GET', 'POST'].includes(req.method)) {
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                poolId: url.searchParams.get('poolId') || url.searchParams.get('id'),
+                sourceName: url.searchParams.get('sourceName') || url.searchParams.get('source'),
+                disabled: url.searchParams.get('disabled'),
+                enabled: url.searchParams.get('enabled'),
+                mode: url.searchParams.get('mode')
+            };
+            const poolId = String(body.poolId || body.id || '').trim();
+            const sourceName = String(body.sourceName || body.source || '').trim();
+            if (!poolId) { sendError(res, 'Missing poolId', 400); return true; }
+            if (!sourceName) { sendError(res, 'Missing sourceName', 400); return true; }
+            const pool = (obsLayoutService.getState().sourcePools || []).find(p => p.id === poolId);
+            if (!pool) { sendError(res, 'Source pool not found', 404); return true; }
+            const targetIdx = (pool.sources || []).findIndex(s => s.sourceName === sourceName);
+            if (targetIdx < 0) { sendError(res, `"${sourceName}" is not in pool "${pool.name}"`, 404); return true; }
+            const currentDisabled = Boolean(pool.sources[targetIdx].disabled);
+            const mode = String(body.mode || '').trim().toLowerCase();
+            let nextDisabled = !currentDisabled;
+            if (mode === 'disable' || mode === 'disabled' || mode === 'off') nextDisabled = true;
+            else if (mode === 'enable' || mode === 'enabled' || mode === 'on') nextDisabled = false;
+            else if (body.disabled !== undefined && body.disabled !== null && body.disabled !== '') {
+                nextDisabled = body.disabled === true || body.disabled === 'true' || body.disabled === '1' || body.disabled === 1;
+            } else if (body.enabled !== undefined && body.enabled !== null && body.enabled !== '') {
+                const en = body.enabled === true || body.enabled === 'true' || body.enabled === '1' || body.enabled === 1;
+                nextDisabled = !en;
+            }
+            const nextSources = pool.sources.map((src, idx) => idx === targetIdx ? { ...src, disabled: nextDisabled } : src);
+            const result = obsLayoutService.saveSourcePool({ ...pool, sources: nextSources }, pool.id);
+            sendJson(res, {
+                ok: true,
+                poolId: pool.id,
+                sourceName,
+                disabled: nextDisabled,
+                enabled: !nextDisabled,
+                ...result
+            });
+            return true;
+        }
         const poolMatch = pathname.match(/^\/api\/obs-layout\/source-pools\/([a-z0-9_-]{1,60})$/i);
         if (poolMatch && req.method === 'DELETE') {
             const state = obsLayoutService.deleteSourcePool(poolMatch[1]);
@@ -997,9 +1036,9 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             const requestedEmptyMode = body.emptyMode === 'standby' ? 'standby' : 'hidden';
             const shouldToggle = body.toggle === true || body.toggle === '1' || body.toggle === 'true';
             if (shouldToggle && targetSourceName === '' && slot.selectedSource === '' && (slot.emptyMode || 'hidden') === requestedEmptyMode) {
-                const prev = slot.lastSelectedSource && slot.sources.some(s => s.sourceName === slot.lastSelectedSource)
+                const prev = slot.lastSelectedSource && slot.sources.some(s => s.sourceName === slot.lastSelectedSource && !s.disabled)
                     ? slot.lastSelectedSource
-                    : (slot.sources[0]?.sourceName || '');
+                    : (slot.sources.find(s => !s.disabled)?.sourceName || slot.sources[0]?.sourceName || '');
                 targetSourceName = prev;
             }
             const result = await selectSlotSource(slot, targetSourceName, {
@@ -1022,10 +1061,10 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             };
             const slot = slots.find(candidate => candidate.id === body.id || candidate.id === body.slotId);
             if (!slot) { sendError(res, 'Source slot not found', 404); return true; }
-            const order = slot.sources.map(s => ({ sourceName: s.sourceName, emptyMode: 'hidden' }));
+            const order = slot.sources.filter(s => !s.disabled).map(s => ({ sourceName: s.sourceName, emptyMode: 'hidden' }));
             if (body.includeHidden) order.push({ sourceName: '', emptyMode: 'hidden' });
             if (body.includeStandby) order.push({ sourceName: '', emptyMode: 'standby' });
-            if (!order.length) { sendError(res, 'Slot has no configured sources to cycle', 400); return true; }
+            if (!order.length) { sendError(res, 'Slot has no enabled sources to cycle', 400); return true; }
             const curEmpty = slot.selectedSource === '' ? (slot.emptyMode === 'standby' ? 'standby' : 'hidden') : null;
             const curIdx = order.findIndex(item => item.sourceName === slot.selectedSource && (slot.selectedSource !== '' || item.emptyMode === curEmpty));
             const step = String(body.dir || 'next').toLowerCase() === 'prev' ? -1 : 1;
