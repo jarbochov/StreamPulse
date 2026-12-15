@@ -351,12 +351,8 @@ const Motion = require('../../public/js/motion-easing');
 const isPageEasing = name => Motion.isEasing(name);
 const PAGE_ENTER_EXITS = ['fade', 'slide', 'zoom', 'none'];
 const PAGE_DIRECTIONS = ['left', 'right', 'up', 'down'];
-const { BORDER_STYLES } = require('../../shared/border-catalog.cjs');
+const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('../../shared/border-catalog.cjs');
 const BORDER_PLACEMENTS = ['inside', 'center', 'outside'];
-const BORDER_ANIM_TYPES = [
-    'none', 'rotating', 'dual-beam', 'radial', 'pulsing',
-    'strobe-flash', 'laser-scan', 'plasma', 'gradient', 'rainbow', 'marching'
-];
 const TEXT_ANIM_TYPES = [
     'none',
     'pulse', 'heartbeat', 'float', 'wave', 'wiggle', 'wobble', 'shake', 'swing', 'bounce', 'glitch',
@@ -664,7 +660,7 @@ function normalizeBorderAnimation(a = {}) {
         speed: Math.max(0.5, Math.min(60, Math.round((Number(a.speed) || 4) * 10) / 10)),
         color2: String(a.color2 || '').slice(0, 80),
         color3: rawColor3 && rawColor3 !== 'transparent' && rawColor3 !== 'none' ? rawColor3 : '',
-        size: Math.max(10, Math.min(100, Math.round(Number(a.size) || 35))),
+        size: Math.max(5, Math.min(100, Math.round(Number(a.size) || 35))),
         mode: ['spotlight', 'two-tone', 'fade-white', 'fade-black', 'rainbow'].includes(a.mode) ? a.mode : 'spotlight',
         direction: ['cw', 'ccw', 'alternate'].includes(a.direction) ? a.direction : 'cw'
     };
