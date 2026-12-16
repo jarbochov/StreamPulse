@@ -224,20 +224,26 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             ? String(currentScene || '').trim()
             : String(obsService.getStatus?.()?.currentProgramScene || '').trim();
         let resolvedActiveScenes = activeScenes;
+        const hasFollowAudio = (slots || []).some(sl =>
+            (sl.sources || []).some(src => src.audioMode === 'follow' && Array.isArray(src.audioSources) && src.audioSources.length > 0)
+        );
         const hasSceneMutes = (slots || []).some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
-        if (!activeScene && hasSceneMutes) {
+        const pools = obsLayoutService.getState().sourcePools || [];
+        const hasExclusiveAudio = pools.some(p => Array.isArray(p.exclusiveAudioSources) && p.exclusiveAudioSources.length > 0);
+        const needSceneWalk = hasFollowAudio && (hasSceneMutes || hasExclusiveAudio);
+        if (!activeScene && needSceneWalk) {
             try {
                 const curRes = await obsService.callRequest('GetCurrentProgramScene');
                 activeScene = String(curRes?.currentProgramSceneName || '').trim();
             } catch { /* Best-effort fallback if program scene isn't cached yet. */ }
         }
-        if (!resolvedActiveScenes && activeScene && hasSceneMutes) {
+        if (!resolvedActiveScenes && activeScene && needSceneWalk) {
             resolvedActiveScenes = await collectActiveProgramScenes(activeScene);
         }
-        const pools = obsLayoutService.getState().sourcePools || [];
         const plan = computeAudioMutePlan(slots, {
             currentScene: activeScene,
             activeScenes: resolvedActiveScenes,
+            requireSlotInScene: Boolean(hasExclusiveAudio && resolvedActiveScenes && resolvedActiveScenes.size > 0),
             pools,
             autoMutedExclusive
         });

@@ -3683,8 +3683,13 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
     const obsService = {
         getStatus: () => ({ connected: true, currentProgramScene: currentScene }),
         async callRequest(type, params = {}) {
-            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Gameplay' }, { sceneName: 'Just Chatting' }] };
-            if (type === 'GetSceneItemList') return { sceneItems: params.sceneName === 'Slot: Capture' ? items.map(i => ({ ...i })) : [] };
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Gameplay' }, { sceneName: 'Just Chatting' }, { sceneName: 'Intermission' }, { sceneName: 'Slot: Capture' }] };
+            if (type === 'GetSceneItemList') {
+                if (params.sceneName === 'Slot: Capture') return { sceneItems: items.map(i => ({ ...i })) };
+                if (params.sceneName === 'Gameplay') return { sceneItems: [{ sceneItemId: 10, sourceName: 'Slot: Capture', sceneItemEnabled: true }] };
+                if (params.sceneName === 'Just Chatting') return { sceneItems: [{ sceneItemId: 11, sourceName: 'Slot: Capture', sceneItemEnabled: true }] };
+                return { sceneItems: [] };
+            }
             if (type === 'SetSceneItemEnabled' || type === 'SetSceneItemTransform') return {};
             if (type === 'SetInputMute') {
                 muteState[params.inputName] = Boolean(params.inputMuted);
@@ -3738,6 +3743,12 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
         assert.equal(unmuteRes.sourceSlot.audioMuted, false);
         assert.equal(muteState['Elgato Audio'], false);
         assert.equal(muteState.Music, true);
+
+        // 6. Switching to a scene without Slot: Capture (Intermission) mutes Elgato Audio & restores Music
+        currentScene = 'Intermission';
+        await handler.syncSlotAudioForScene('Intermission');
+        assert.equal(muteState['Elgato Audio'], true);
+        assert.equal(muteState.Music, false);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });
