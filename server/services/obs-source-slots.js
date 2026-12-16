@@ -74,10 +74,15 @@ function normalizeSourcePool(raw) {
         : [];
     if (!sources.length) throw new Error('Add at least one source to this pool');
     const unique = [...new Map(sources.map(source => [source.sourceName, source])).values()];
+    const exclusiveAudioSources = [...new Set((Array.isArray(raw.exclusiveAudioSources) ? raw.exclusiveAudioSources : [])
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 16);
     return {
         id,
         name,
         conflictMode: CONFLICT_MODES.includes(raw.conflictMode) ? raw.conflictMode : 'swap',
+        exclusiveAudioSources,
+        restoreExclusiveAudio: Boolean(raw.restoreExclusiveAudio),
         sources: unique
     };
 }
@@ -273,7 +278,7 @@ function resolveSlotSelectionPlan(slots, targetSlotId, nextSourceName, { pools =
  * Slots with `audioMuted: true` or whose `mutedScenes` matches `currentScene` or any enabled nested scene
  * in `activeScenes` do not unmute their audio.
  */
-function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', activeScenes = null } = {}) {
+function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', activeScenes = null, pools = null, autoMutedExclusive = null } = {}) {
     const activeSet = activeSlotIds ? new Set(activeSlotIds) : null;
     const sceneSet = new Set();
     if (activeScenes) {
@@ -287,6 +292,7 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
 
     const managedAudio = new Set();
     const shouldUnmute = new Set();
+    const livePools = new Set();
 
     for (const slot of (slots || [])) {
         const slotIsActive = !activeSet || activeSet.has(slot.id);
@@ -294,19 +300,54 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
         const slotCarriesAudio = slotIsActive && !slot.audioMuted && !mutedInScene;
         for (const source of (slot.sources || [])) {
             if (source.audioMode !== 'follow') continue;
-            for (const audioName of (source.audioSources || [])) {
+            const audioList = Array.isArray(source.audioSources) ? source.audioSources.filter(Boolean) : [];
+            for (const audioName of audioList) {
                 managedAudio.add(audioName);
                 if (slotCarriesAudio && slot.selectedSource === source.sourceName) {
                     shouldUnmute.add(audioName);
+                    if (slot.poolId) livePools.add(slot.poolId);
                 }
             }
         }
     }
 
     const plan = [];
+    const plannedNames = new Set();
     for (const audioName of managedAudio) {
         plan.push({ inputName: audioName, muted: !shouldUnmute.has(audioName) });
+        plannedNames.add(audioName);
     }
+
+    // Mutually exclusive audio rules on Source Pools (e.g. Music vs Capture Pool)
+    const exclusiveMute = new Set();
+    const exclusiveRestore = new Set();
+    for (const pool of (Array.isArray(pools) ? pools : [])) {
+        const list = Array.isArray(pool?.exclusiveAudioSources) ? pool.exclusiveAudioSources.filter(Boolean) : [];
+        if (!list.length) continue;
+        if (livePools.has(pool.id)) {
+            for (const exclName of list) {
+                if (!shouldUnmute.has(exclName)) exclusiveMute.add(exclName);
+            }
+        } else if (pool.restoreExclusiveAudio && autoMutedExclusive) {
+            for (const exclName of list) {
+                if (autoMutedExclusive.has(exclName)) exclusiveRestore.add(exclName);
+            }
+        }
+    }
+    for (const exclName of exclusiveMute) {
+        exclusiveRestore.delete(exclName);
+        if (!plannedNames.has(exclName)) {
+            plan.push({ inputName: exclName, muted: true, exclusive: true });
+            plannedNames.add(exclName);
+        }
+    }
+    for (const exclName of exclusiveRestore) {
+        if (!plannedNames.has(exclName)) {
+            plan.push({ inputName: exclName, muted: false, exclusiveRestore: true });
+            plannedNames.add(exclName);
+        }
+    }
+
     return plan;
 }
 

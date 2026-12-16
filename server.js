@@ -405,6 +405,7 @@ const obsService = createObsService({
     isObsLayoutEnabled: () => config?.obs_layout_enabled === true,
     onAudioMeter: data => wsService.broadcastToOverlays('obs-audio-meter', data),
     onSceneItemEnableStateChanged: () => scheduleSlotAudioSceneSync(80),
+    onInputMuteStateChanged: data => handleObsLayoutRoutes?.handleInputMuteChange?.(data).catch(() => {}),
     onStatusChange: status => {
         wsService.broadcastToOverlays('obs-status', status);
         const nowConnected = Boolean(status?.connected);

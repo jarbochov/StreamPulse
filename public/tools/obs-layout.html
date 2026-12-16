@@ -827,6 +827,18 @@
                         <div class="ol-micro-head"><span>Pool inputs</span></div>
                         <div id="ol-mgr-pool-source-picker"></div>
                         <div id="ol-mgr-pool-sources" class="ol-slot-sources"></div>
+                        <div class="ol-micro-head" style="margin-top:8px;"><span>Mutually exclusive audio (optional)</span></div>
+                        <p class="ol-state-help" style="margin:0 0 6px;">When any slot in this pool plays Follow audio, these OBS audio inputs (e.g. Music or standalone App Audio) are automatically muted. If you unmute one of them in OBS or Companion, this pool's slots mute automatically so nothing fights.</p>
+                        <div id="ol-mgr-pool-exclusive-chips" class="ol-audio-chips" style="margin-bottom:6px;"></div>
+                        <div class="ol-mgr-audio-row" style="margin-bottom:6px;">
+                            <select id="ol-mgr-pool-exclusive-add" class="input" aria-label="Add mutually exclusive OBS audio input" style="font-size:12px;">
+                                <option value="">+ Add exclusive audio input (e.g. Music)…</option>
+                            </select>
+                        </div>
+                        <label class="ol-check" style="margin-bottom:8px;">
+                            <input type="checkbox" id="ol-mgr-pool-exclusive-restore">
+                            <span>Auto-restore excluded audio when this pool goes silent or PiP-muted</span>
+                        </label>
                         <div class="ol-toolbar-group" style="justify-content:flex-end;">
                             <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-pool-save">Save Pool &amp; Sync OBS</button>
                         </div>

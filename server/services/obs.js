@@ -86,6 +86,7 @@ function createObsService({
     isObsLayoutEnabled = () => false,
     onAudioMeter = () => {},
     onSceneItemEnableStateChanged = () => {},
+    onInputMuteStateChanged = () => {},
     WebSocketImpl,
     onStatusChange = () => {},
     log = console.log,
@@ -112,9 +113,12 @@ function createObsService({
 
     function desiredSubscriptions() {
         const isBadgesEnabled = typeof isSpeakerBadgesEnabled === 'function' ? isSpeakerBadgesEnabled() : false;
-        const needSceneEvents = isSceneSyncEnabled() || (typeof isObsLayoutEnabled === 'function' && isObsLayoutEnabled());
-        const baseSubscriptions = needSceneEvents ? (1 << 2) | (1 << 7) : 0;
-        return isBadgesEnabled ? (baseSubscriptions | (1 << 16) | (1 << 3)) : baseSubscriptions;
+        const layoutEnabled = typeof isObsLayoutEnabled === 'function' && isObsLayoutEnabled();
+        const needSceneEvents = isSceneSyncEnabled() || layoutEnabled;
+        let subs = needSceneEvents ? (1 << 2) | (1 << 7) : 0;
+        if (layoutEnabled || isBadgesEnabled) subs |= (1 << 3);
+        if (isBadgesEnabled) subs |= (1 << 16);
+        return subs;
     }
 
     // Re-identify when the speaker badge module is toggled after OBS connected, so meters start/stop without a reconnect.
@@ -427,6 +431,8 @@ function createObsService({
                     sceneItemIdCache.clear();
                 } else if (d.eventType === 'SceneItemEnableStateChanged' && d.eventData) {
                     onSceneItemEnableStateChanged(d.eventData);
+                } else if (d.eventType === 'InputMuteStateChanged' && d.eventData) {
+                    onInputMuteStateChanged(d.eventData);
                 } else if (d.eventType === 'InputVolumeMeters' && isSpeakerBadgesEnabled() && Array.isArray(d.eventData?.inputs)) {
                     const now = Date.now();
                     for (const input of d.eventData.inputs) {

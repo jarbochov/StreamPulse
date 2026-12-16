@@ -3660,3 +3660,86 @@ test('source pool toggle-source disables/enables input across linked slots and s
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('source pool mutually exclusive audio mutes excluded inputs, yields on external unmute, and supports auto-restore on PiP', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-pool-excl-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const muteState = { 'Elgato Audio': true, Music: false };
+    const items = [
+        { sceneItemId: 1, sourceName: 'Elgato', sceneItemEnabled: true, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
+    ];
+    svc.saveSourcePool({
+        id: 'pool-cap', name: 'Captures', conflictMode: 'swap',
+        exclusiveAudioSources: ['Music'],
+        restoreExclusiveAudio: true,
+        sources: [{ sourceName: 'Elgato', fit: 'fill', audioSources: ['Elgato Audio'], audioMode: 'follow' }]
+    }, 'pool-cap');
+    svc.saveSourceSlot({
+        id: 'slot-cap', name: 'Capture Slot', slotScene: 'Slot: Capture', poolId: 'pool-cap',
+        width: 1920, height: 1080, selectedSource: 'Elgato', mutedScenes: ['Just Chatting'],
+        sources: [{ sourceName: 'Elgato', fit: 'fill', audioSources: ['Elgato Audio'], audioMode: 'follow' }]
+    }, 'slot-cap');
+    let currentScene = 'Gameplay';
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: currentScene }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Gameplay' }, { sceneName: 'Just Chatting' }] };
+            if (type === 'GetSceneItemList') return { sceneItems: params.sceneName === 'Slot: Capture' ? items.map(i => ({ ...i })) : [] };
+            if (type === 'SetSceneItemEnabled' || type === 'SetSceneItemTransform') return {};
+            if (type === 'SetInputMute') {
+                muteState[params.inputName] = Boolean(params.inputMuted);
+                return {};
+            }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 1. Selecting Elgato on Gameplay unmutes Elgato Audio and auto-mutes Music
+        const sel = await fetch(`${base}/api/obs-layout/source-slots/select`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cap', sourceName: 'Elgato' })
+        }).then(r => r.json());
+        assert.equal(sel.ok, true);
+        assert.equal(muteState['Elgato Audio'], false);
+        assert.equal(muteState.Music, true);
+
+        // 2. Switching to PiP scene (Just Chatting) mutes Elgato Audio and auto-restores Music
+        currentScene = 'Just Chatting';
+        await handler.syncSlotAudioForScene('Just Chatting');
+        assert.equal(muteState['Elgato Audio'], true);
+        assert.equal(muteState.Music, false);
+
+        // 3. Back to Gameplay: Elgato Audio unmutes, Music re-mutes
+        currentScene = 'Gameplay';
+        await handler.syncSlotAudioForScene('Gameplay');
+        assert.equal(muteState['Elgato Audio'], false);
+        assert.equal(muteState.Music, true);
+
+        // 4. External unmute of Music (e.g. from OBS or Companion) auto-mutes Capture Slot
+        await new Promise(r => setTimeout(r, 950));
+        muteState.Music = false;
+        await handler.handleInputMuteChange({ inputName: 'Music', inputMuted: false });
+        assert.equal(svc.getState().sourceSlots[0].audioMuted, true);
+        assert.equal(muteState['Elgato Audio'], true);
+
+        // 5. Companion unmute of Capture Slot via /source-slots/audio mode=unmute restores Elgato Audio & mutes Music
+        const unmuteRes = await fetch(`${base}/api/obs-layout/source-slots/audio`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'slot-cap', mode: 'unmute' })
+        }).then(r => r.json());
+        assert.equal(unmuteRes.ok, true);
+        assert.equal(unmuteRes.sourceSlot.audioMuted, false);
+        assert.equal(muteState['Elgato Audio'], false);
+        assert.equal(muteState.Music, true);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

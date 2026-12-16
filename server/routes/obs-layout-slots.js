@@ -216,6 +216,9 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         return active;
     }
 
+    const autoMutedExclusive = new Set();
+    const recentSelfMuteWrites = new Map();
+
     async function applyAudioMutePlan(slots, { currentScene, activeScenes } = {}) {
         let activeScene = currentScene !== undefined
             ? String(currentScene || '').trim()
@@ -231,20 +234,52 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         if (!resolvedActiveScenes && activeScene && hasSceneMutes) {
             resolvedActiveScenes = await collectActiveProgramScenes(activeScene);
         }
-        const plan = computeAudioMutePlan(slots, { currentScene: activeScene, activeScenes: resolvedActiveScenes });
+        const pools = obsLayoutService.getState().sourcePools || [];
+        const plan = computeAudioMutePlan(slots, {
+            currentScene: activeScene,
+            activeScenes: resolvedActiveScenes,
+            pools,
+            autoMutedExclusive
+        });
         const changes = [];
         for (const entry of plan) {
             try {
+                recentSelfMuteWrites.set(entry.inputName, Date.now());
                 await obsService.callRequest('SetInputMute', {
                     inputName: entry.inputName,
                     inputMuted: entry.muted
                 });
+                if (entry.exclusive && entry.muted) autoMutedExclusive.add(entry.inputName);
+                else if (entry.exclusiveRestore && !entry.muted) autoMutedExclusive.delete(entry.inputName);
                 changes.push({ ...entry, ok: true });
             } catch (error) {
                 changes.push({ ...entry, ok: false, error: error?.message || 'Failed to set mute' });
             }
         }
         return changes;
+    }
+
+    async function handleInputMuteChange(eventData = {}) {
+        if (!isObsReady()) return [];
+        const inputName = String(eventData?.inputName || '').trim();
+        if (!inputName || eventData.inputMuted !== false) return [];
+        const lastWrite = recentSelfMuteWrites.get(inputName) || 0;
+        if (Date.now() - lastWrite < 900) return [];
+        autoMutedExclusive.delete(inputName);
+        const st = obsLayoutService.getState();
+        const matchingPoolIds = new Set((st.sourcePools || [])
+            .filter(pool => Array.isArray(pool.exclusiveAudioSources) && pool.exclusiveAudioSources.includes(inputName))
+            .map(pool => pool.id));
+        if (!matchingPoolIds.size) return [];
+        let changedAny = false;
+        for (const slot of (st.sourceSlots || [])) {
+            if (slot.poolId && matchingPoolIds.has(slot.poolId) && !slot.audioMuted) {
+                obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: true });
+                changedAny = true;
+            }
+        }
+        if (!changedAny) return [];
+        return applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
     }
 
     async function nudgeSlotBorderFilters(beforeSlots, afterSlots) {
@@ -607,6 +642,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         if (pathname === '/api/obs-layout/source-slots/audio' && ['GET', 'POST'].includes(req.method)) {
             const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
                 id: url.searchParams.get('id') || url.searchParams.get('slotId'),
+                mode: url.searchParams.get('mode'),
                 muted: url.searchParams.get('muted') ?? url.searchParams.get('audioMuted'),
                 scene: url.searchParams.get('scene') || url.searchParams.get('sceneName') || '',
                 sceneMuted: url.searchParams.get('sceneMuted') ?? url.searchParams.get('pip')
@@ -626,7 +662,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 return undefined;
             };
 
-            const nextMuted = parseToggleBool(body.muted ?? body.audioMuted, Boolean(slot.audioMuted));
+            const nextMuted = parseToggleBool(body.mode ?? body.muted ?? body.audioMuted, Boolean(slot.audioMuted));
             let nextMutedScenes;
             if (Array.isArray(body.mutedScenes)) {
                 nextMutedScenes = body.mutedScenes;
@@ -1127,5 +1163,6 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
     handleRoutes.selectSlotSource = selectSlotSource;
     handleRoutes.applyAudioMutePlan = applyAudioMutePlan;
+    handleRoutes.handleInputMuteChange = handleInputMuteChange;
     return handleRoutes;
 };

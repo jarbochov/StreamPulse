@@ -45,6 +45,7 @@ export function createSourceSlotsManager(hooks) {
     let editingPoolId = null;
     let editingSlotId = null;
     let poolDraftSources = [];
+    let poolDraftExclusiveAudio = [];
     let slotDraftSources = [];
     let draftDrag = null;
     let slotCardDrag = null;
@@ -516,9 +517,29 @@ export function createSourceSlotsManager(hooks) {
         }
     });
 
+    function renderPoolExclusiveAudio() {
+        const chipsEl = $('ol-mgr-pool-exclusive-chips');
+        const selEl = $('ol-mgr-pool-exclusive-add');
+        if (chipsEl) {
+            chipsEl.innerHTML = poolDraftExclusiveAudio.map((name, idx) =>
+                `<span class="ol-audio-chip">${ICONS.volumeOff}<span>${esc(name)}</span><button type="button" data-pool-excl-remove="${idx}" aria-label="Remove ${esc(name)}">${ICONS.close}</button></span>`
+            ).join('');
+            chipsEl.hidden = poolDraftExclusiveAudio.length === 0;
+        }
+        if (selEl) {
+            const allAudio = [...new Set([...(catalog.audioInputs || []), ...(catalog.inputs || []).map(i => i.inputName || i.name).filter(Boolean)])]
+                .filter(name => !poolDraftExclusiveAudio.includes(name))
+                .sort((a, b) => a.localeCompare(b));
+            selEl.innerHTML = `<option value="">${poolDraftExclusiveAudio.length ? '+ Add another exclusive audio input…' : '+ Add exclusive audio input (e.g. Music)…'}</option>`
+                + allAudio.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
+            selEl.value = '';
+        }
+    }
+
     function renderPoolEditor() {
         poolSourcePicker.render();
         renderSourceDraftRows('ol-mgr-pool-sources', poolDraftSources, { withAudio: true });
+        renderPoolExclusiveAudio();
     }
 
     function renderSlotWizard() {
@@ -595,6 +616,7 @@ export function createSourceSlotsManager(hooks) {
                     <div class="ol-toolbar-group">
                         <span class="ol-pill">${esc(CONFLICT_LABELS[pool.conflictMode] || pool.conflictMode)}</span>
                         ${audioCount ? `<span class="ol-pill beta">Audio-Follow (${audioCount})</span>` : ''}
+                        ${(pool.exclusiveAudioSources || []).length ? `<span class="ol-pill" title="Mutually exclusive with: ${esc(pool.exclusiveAudioSources.join(', '))}${pool.restoreExclusiveAudio ? ' (auto-restores when silent/PiP)' : ''}">Exclusive: ${esc(pool.exclusiveAudioSources.length === 1 ? pool.exclusiveAudioSources[0] : `${pool.exclusiveAudioSources.length} inputs`)}</span>` : ''}
                     </div>
                 </div>
                 <div class="ol-pool-bus">
@@ -1134,12 +1156,29 @@ export function createSourceSlotsManager(hooks) {
     listen($('ol-mgr-new-pool'), 'click', () => {
         editingPoolId = null;
         poolDraftSources = [];
+        poolDraftExclusiveAudio = [];
         if ($('ol-mgr-pool-form-title')) $('ol-mgr-pool-form-title').textContent = 'Create Source Pool';
         if ($('ol-mgr-pool-name')) $('ol-mgr-pool-name').value = '';
         if ($('ol-mgr-pool-conflict')) $('ol-mgr-pool-conflict').value = 'swap';
+        if ($('ol-mgr-pool-exclusive-restore')) $('ol-mgr-pool-exclusive-restore').checked = false;
         if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = false;
         poolSourcePicker.resetFilters();
         renderPoolEditor();
+    });
+    listen($('ol-mgr-pool-exclusive-add'), 'change', e => {
+        const val = String(e.target.value || '').trim();
+        if (!val) return;
+        if (!poolDraftExclusiveAudio.includes(val)) poolDraftExclusiveAudio.push(val);
+        renderPoolExclusiveAudio();
+    });
+    listen($('ol-mgr-pool-exclusive-chips'), 'click', e => {
+        const rm = e.target.closest('[data-pool-excl-remove]');
+        if (!rm) return;
+        const idx = Number(rm.dataset.poolExclRemove);
+        if (Number.isInteger(idx) && idx >= 0) {
+            poolDraftExclusiveAudio.splice(idx, 1);
+            renderPoolExclusiveAudio();
+        }
     });
     listen($('ol-mgr-pool-cancel'), 'click', () => {
         if ($('ol-mgr-pool-editor')) $('ol-mgr-pool-editor').hidden = true;
@@ -1162,6 +1201,8 @@ export function createSourceSlotsManager(hooks) {
                     ...(editingPoolId ? { id: editingPoolId } : {}),
                     name,
                     conflictMode,
+                    exclusiveAudioSources: poolDraftExclusiveAudio,
+                    restoreExclusiveAudio: Boolean($('ol-mgr-pool-exclusive-restore')?.checked),
                     sources: poolDraftSources,
                     syncObs: true
                 })
@@ -1204,9 +1245,11 @@ export function createSourceSlotsManager(hooks) {
             if (!pool) return;
             editingPoolId = pool.id;
             poolDraftSources = pool.sources.map(s => ({ ...s, audioSources: [...(s.audioSources || [])] }));
+            poolDraftExclusiveAudio = [...(pool.exclusiveAudioSources || [])];
             if ($('ol-mgr-pool-form-title')) $('ol-mgr-pool-form-title').textContent = `Edit Pool: ${pool.name}`;
             if ($('ol-mgr-pool-name')) $('ol-mgr-pool-name').value = pool.name;
             if ($('ol-mgr-pool-conflict')) $('ol-mgr-pool-conflict').value = pool.conflictMode || 'swap';
+            if ($('ol-mgr-pool-exclusive-restore')) $('ol-mgr-pool-exclusive-restore').checked = Boolean(pool.restoreExclusiveAudio);
             if ($('ol-mgr-pool-editor')) {
                 $('ol-mgr-pool-editor').hidden = false;
                 $('ol-mgr-pool-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });

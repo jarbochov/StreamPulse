@@ -1541,5 +1541,9 @@ module.exports = function createObsLayoutRoutes({
         if (!slots.some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0)) return [];
         return sourceSlotRoutes.applyAudioMutePlan(slots, { currentScene: sceneName });
     };
+    handler.handleInputMuteChange = async (eventData = {}) => {
+        if (!isObsLayoutEnabled() || !isObsReady()) return [];
+        return sourceSlotRoutes.handleInputMuteChange(eventData);
+    };
     return handler;
 };
