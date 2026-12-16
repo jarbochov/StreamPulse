@@ -73,7 +73,7 @@ function createObsBordersRoutes({
             }
         }
 
-        for (const sceneName of sceneNames.slice(0, 60)) {
+        for (const sceneName of sceneNames) {
             try {
                 const res = await obsService.callRequest('GetSceneItemList', { sceneName });
                 const items = Array.isArray(res?.sceneItems) ? res.sceneItems : [];
@@ -92,9 +92,11 @@ function createObsBordersRoutes({
             return;
         }
         const st = obsBordersService.getState();
+        const assignedNames = Object.keys(st.assignments || {});
+        const frameScenes = (st.knownScenes || []).filter(sc => String(sc || '').startsWith('Frame:'));
         const names = (Array.isArray(targetNames) && targetNames.length > 0)
             ? [...new Set(targetNames.map(n => String(n || '').trim()).filter(Boolean))]
-            : [...new Set([...(st.knownSources || []), ...Object.keys(st.assignments || {})])];
+            : [...new Set([...assignedNames, ...frameScenes, ...(st.knownSources || []), ...(st.knownScenes || [])])];
         const filterName = 'StreamPulse Border';
         const filterKind = 'streampulse_border_filter';
         const filterSettings = {
@@ -103,31 +105,35 @@ function createObsBordersRoutes({
             sync_revision: Date.now()
         };
 
-        // Step 1: Discover which sources have the border filter (sequentially to avoid OBS lock contention)
+        // Step 1: Discover which sources/scenes have the border filter (bounded concurrency to avoid OBS lock contention)
         const activeBorderedSources = new Set();
         const filterUpdates = [];
-        for (const sourceName of names.slice(0, 40)) {
-            try {
-                const fl = await obsService.callRequest('GetSourceFilterList', { sourceName });
-                const filters = Array.isArray(fl?.filters) ? fl.filters : [];
-                const existing = filters.find(f => f.filterKind === filterKind || f.filterName === filterName);
-                if (existing) {
-                    activeBorderedSources.add(sourceName);
-                    filterUpdates.push({ action: 'update', sourceName, filterName: existing.filterName });
-                } else if (autoAttachIfAssigned) {
-                    const cfg = st.assignments?.[sourceName];
-                    const hasRule = Boolean(
-                        (cfg?.defaultProfileId && cfg.defaultProfileId !== 'none')
-                        || Object.values(cfg?.sceneOverrides || {}).some(pid => pid && pid !== 'inherit' && pid !== 'none')
-                    );
-                    if (hasRule) {
+        const PROBE_BATCH = 20;
+        for (let i = 0; i < names.length; i += PROBE_BATCH) {
+            const batch = names.slice(i, i + PROBE_BATCH);
+            await Promise.all(batch.map(async (sourceName) => {
+                try {
+                    const fl = await obsService.callRequest('GetSourceFilterList', { sourceName });
+                    const filters = Array.isArray(fl?.filters) ? fl.filters : [];
+                    const existing = filters.find(f => f.filterKind === filterKind || f.filterName === filterName);
+                    if (existing) {
                         activeBorderedSources.add(sourceName);
-                        filterUpdates.push({ action: 'create', sourceName, filterName });
+                        filterUpdates.push({ action: 'update', sourceName, filterName: existing.filterName });
+                    } else if (autoAttachIfAssigned) {
+                        const cfg = st.assignments?.[sourceName];
+                        const hasRule = Boolean(
+                            (cfg?.defaultProfileId && cfg.defaultProfileId !== 'none')
+                            || Object.values(cfg?.sceneOverrides || {}).some(pid => pid && pid !== 'inherit' && pid !== 'none')
+                        );
+                        if (hasRule) {
+                            activeBorderedSources.add(sourceName);
+                            filterUpdates.push({ action: 'create', sourceName, filterName });
+                        }
                     }
+                } catch {
+                    /* ignore sources unavailable in current OBS state */
                 }
-            } catch {
-                /* ignore sources unavailable in current OBS state */
-            }
+            }));
         }
 
         // Step 2: Plan compensated transforms BEFORE updating filter settings (reads exact pre-sync sourceWidth/Height and avoids AB-BA lock inversion)
@@ -561,23 +567,36 @@ function createObsBordersRoutes({
                 });
 
                 const filterStatuses = {};
-                const targetsToProbe = [...new Set([...(syncResult.sources || []), ...(syncResult.scenes || [])])];
+                const curState = obsBordersService.getState();
+                const assignedNames = Object.keys(curState.assignments || {});
+                const allScenes = syncResult.scenes || [];
+                const frameScenes = allScenes.filter(sc => String(sc || '').startsWith('Frame:'));
+                const targetsToProbe = [...new Set([
+                    ...assignedNames,
+                    ...frameScenes,
+                    ...allScenes,
+                    ...(syncResult.sources || [])
+                ])];
                 if (typeof obsService.callRequest === 'function') {
-                    await Promise.all(targetsToProbe.slice(0, 60).map(async (targetName) => {
-                        try {
-                            const fl = await obsService.callRequest('GetSourceFilterList', { sourceName: targetName });
-                            const filters = Array.isArray(fl?.filters) ? fl.filters : [];
-                            const spFilter = filters.find(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');
-                            filterStatuses[targetName] = {
-                                hasStreamPulseBorder: Boolean(spFilter),
-                                filterEnabled: spFilter ? spFilter.filterEnabled !== false : false,
-                                hasLegacyShader: filters.some(f => f.filterKind === 'shader_filter' && f.filterEnabled !== false),
-                                filtersCount: filters.length
-                            };
-                        } catch {
-                            /* ignore sources without filter list */
-                        }
-                    }));
+                    const PROBE_BATCH = 20;
+                    for (let i = 0; i < targetsToProbe.length; i += PROBE_BATCH) {
+                        const batch = targetsToProbe.slice(i, i + PROBE_BATCH);
+                        await Promise.all(batch.map(async (targetName) => {
+                            try {
+                                const fl = await obsService.callRequest('GetSourceFilterList', { sourceName: targetName });
+                                const filters = Array.isArray(fl?.filters) ? fl.filters : [];
+                                const spFilter = filters.find(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');
+                                filterStatuses[targetName] = {
+                                    hasStreamPulseBorder: Boolean(spFilter),
+                                    filterEnabled: spFilter ? spFilter.filterEnabled !== false : false,
+                                    hasLegacyShader: filters.some(f => f.filterKind === 'shader_filter' && f.filterEnabled !== false),
+                                    filtersCount: filters.length
+                                };
+                            } catch {
+                                /* ignore sources without filter list */
+                            }
+                        }));
+                    }
                 }
 
                 sendJson(res, {
