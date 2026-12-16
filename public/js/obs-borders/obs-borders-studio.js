@@ -975,7 +975,12 @@
             const badge = document.createElement('span');
             badge.className = 'ob-pill';
             if (fStatus.hasStreamPulseBorder && fStatus.filterEnabled) {
-                badge.textContent = 'OBS Active';
+                const pinnedProf = fStatus.filterProfileId && fStatus.filterProfileId !== 'auto' && fStatus.filterProfileId !== 'none'
+                    ? studioState.profiles.find(p => p.id === fStatus.filterProfileId)
+                    : null;
+                badge.textContent = pinnedProf && fStatus.filterProfileId !== cfg.defaultProfileId
+                    ? `OBS Active (${pinnedProf.name})`
+                    : 'OBS Active';
                 badge.style.color = '#3fb950';
                 badge.style.borderColor = 'rgba(63,185,80,0.4)';
             } else if (fStatus.hasStreamPulseBorder) {

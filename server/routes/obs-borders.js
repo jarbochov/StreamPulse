@@ -568,6 +568,7 @@ function createObsBordersRoutes({
 
                 const filterStatuses = {};
                 const curState = obsBordersService.getState();
+                const profileIdSet = new Set((curState.profiles || []).map(p => p.id));
                 const assignedNames = Object.keys(curState.assignments || {});
                 const allScenes = syncResult.scenes || [];
                 const frameScenes = allScenes.filter(sc => String(sc || '').startsWith('Frame:'));
@@ -577,6 +578,7 @@ function createObsBordersRoutes({
                     ...allScenes,
                     ...(syncResult.sources || [])
                 ])];
+                const inferredAssignments = [];
                 if (typeof obsService.callRequest === 'function') {
                     const PROBE_BATCH = 20;
                     for (let i = 0; i < targetsToProbe.length; i += PROBE_BATCH) {
@@ -586,16 +588,50 @@ function createObsBordersRoutes({
                                 const fl = await obsService.callRequest('GetSourceFilterList', { sourceName: targetName });
                                 const filters = Array.isArray(fl?.filters) ? fl.filters : [];
                                 const spFilter = filters.find(f => f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border');
+                                const rawFilterProfileId = String(spFilter?.filterSettings?.profile_id || '').trim();
                                 filterStatuses[targetName] = {
                                     hasStreamPulseBorder: Boolean(spFilter),
                                     filterEnabled: spFilter ? spFilter.filterEnabled !== false : false,
+                                    filterProfileId: rawFilterProfileId,
                                     hasLegacyShader: filters.some(f => f.filterKind === 'shader_filter' && f.filterEnabled !== false),
                                     filtersCount: filters.length
                                 };
+                                if (spFilter) {
+                                    const existing = curState.assignments?.[targetName];
+                                    const hasExisting = Boolean(
+                                        (existing?.defaultProfileId && existing.defaultProfileId !== 'none')
+                                        || Object.keys(existing?.sceneOverrides || {}).length > 0
+                                    );
+                                    if (!hasExisting) {
+                                        let inferredId = '';
+                                        if (rawFilterProfileId && rawFilterProfileId !== 'auto' && rawFilterProfileId !== 'none' && profileIdSet.has(rawFilterProfileId)) {
+                                            inferredId = rawFilterProfileId;
+                                        } else {
+                                            const frameMatch = String(targetName).match(/^Frame:\s+.*\[([a-z0-9_-]+)\]/i);
+                                            if (frameMatch && profileIdSet.has(frameMatch[1])) {
+                                                inferredId = frameMatch[1];
+                                            }
+                                        }
+                                        if (inferredId) {
+                                            inferredAssignments.push({ sourceName: targetName, profileId: inferredId });
+                                        }
+                                    }
+                                }
                             } catch {
                                 /* ignore sources without filter list */
                             }
                         }));
+                    }
+                }
+                for (const item of inferredAssignments) {
+                    try {
+                        obsBordersService.setSourceAssignment({
+                            sourceName: item.sourceName,
+                            sceneName: '',
+                            profileId: item.profileId
+                        });
+                    } catch {
+                        /* ignore invalid inferred assignment */
                     }
                 }
 
