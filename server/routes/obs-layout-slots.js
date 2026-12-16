@@ -268,23 +268,67 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
     async function handleInputMuteChange(eventData = {}) {
         if (!isObsReady()) return [];
         const inputName = String(eventData?.inputName || '').trim();
-        if (!inputName || eventData.inputMuted !== false) return [];
+        if (!inputName || typeof eventData.inputMuted !== 'boolean') return [];
         const lastWrite = recentSelfMuteWrites.get(inputName) || 0;
         if (Date.now() - lastWrite < 900) return [];
-        autoMutedExclusive.delete(inputName);
+
         const st = obsLayoutService.getState();
-        const matchingPoolIds = new Set((st.sourcePools || [])
-            .filter(pool => Array.isArray(pool.exclusiveAudioSources) && pool.exclusiveAudioSources.includes(inputName))
-            .map(pool => pool.id));
-        if (!matchingPoolIds.size) return [];
-        let changedAny = false;
-        for (const slot of (st.sourceSlots || [])) {
-            if (slot.poolId && matchingPoolIds.has(slot.poolId) && !slot.audioMuted) {
-                obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: true });
-                changedAny = true;
+        const pools = st.sourcePools || [];
+        const slots = st.sourceSlots || [];
+
+        // Case 1: An exclusive audio input (e.g. Music) was UNMUTED externally -> mute pool slots so nothing fights
+        if (eventData.inputMuted === false) {
+            const matchingPoolIds = new Set(pools
+                .filter(pool => Array.isArray(pool.exclusiveAudioSources) && pool.exclusiveAudioSources.includes(inputName))
+                .map(pool => pool.id));
+            if (matchingPoolIds.size) {
+                autoMutedExclusive.delete(inputName);
+                let changedAny = false;
+                for (const slot of slots) {
+                    if (slot.poolId && matchingPoolIds.has(slot.poolId) && !slot.audioMuted) {
+                        obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: true });
+                        changedAny = true;
+                    }
+                }
+                if (changedAny) {
+                    return applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
+                }
             }
         }
-        if (!changedAny) return [];
+
+        // Case 2 & 3: A slot's active Follow audio input (e.g. Elgato Audio) was muted or unmuted externally in OBS/Companion
+        const affectedSlots = slots.filter(slot => {
+            if (!slot.selectedSource) return false;
+            const activeSrc = (slot.sources || []).find(s => s.sourceName === slot.selectedSource);
+            return Boolean(
+                activeSrc
+                && activeSrc.audioMode === 'follow'
+                && Array.isArray(activeSrc.audioSources)
+                && activeSrc.audioSources.includes(inputName)
+            );
+        });
+        if (!affectedSlots.length) return [];
+
+        const wantMuted = eventData.inputMuted;
+        let changedSlot = false;
+        for (const slot of affectedSlots) {
+            if (Boolean(slot.audioMuted) !== wantMuted) {
+                obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: wantMuted });
+                changedSlot = true;
+            }
+            // If user explicitly muted the capture audio in OBS and pool has restoreExclusiveAudio,
+            // allow exclusive inputs (like Music) to restore even if server restarted since muting them.
+            if (wantMuted && slot.poolId) {
+                const pool = pools.find(p => p.id === slot.poolId);
+                if (pool?.restoreExclusiveAudio && Array.isArray(pool.exclusiveAudioSources)) {
+                    for (const exclName of pool.exclusiveAudioSources) autoMutedExclusive.add(exclName);
+                }
+            }
+        }
+        if (!changedSlot && !wantMuted) {
+            // Even if slot.audioMuted was already false, re-apply so exclusive audio (Music) mutes cleanly
+            return applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
+        }
         return applyAudioMutePlan(obsLayoutService.getState().sourceSlots || []);
     }
 

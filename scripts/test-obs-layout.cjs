@@ -3749,6 +3749,24 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
         await handler.syncSlotAudioForScene('Intermission');
         assert.equal(muteState['Elgato Audio'], true);
         assert.equal(muteState.Music, false);
+
+        // 7. Back to Gameplay: muting Elgato Audio directly in OBS restores Music, unmuting Elgato Audio mutes Music
+        currentScene = 'Gameplay';
+        await handler.syncSlotAudioForScene('Gameplay');
+        assert.equal(muteState['Elgato Audio'], false);
+        assert.equal(muteState.Music, true);
+
+        await new Promise(r => setTimeout(r, 950));
+        muteState['Elgato Audio'] = true;
+        await handler.handleInputMuteChange({ inputName: 'Elgato Audio', inputMuted: true });
+        assert.equal(svc.getState().sourceSlots[0].audioMuted, true);
+        assert.equal(muteState.Music, false);
+
+        await new Promise(r => setTimeout(r, 950));
+        muteState['Elgato Audio'] = false;
+        await handler.handleInputMuteChange({ inputName: 'Elgato Audio', inputMuted: false });
+        assert.equal(svc.getState().sourceSlots[0].audioMuted, false);
+        assert.equal(muteState.Music, true);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });
