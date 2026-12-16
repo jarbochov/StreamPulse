@@ -3767,6 +3767,26 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
         await handler.handleInputMuteChange({ inputName: 'Elgato Audio', inputMuted: false });
         assert.equal(svc.getState().sourceSlots[0].audioMuted, false);
         assert.equal(muteState.Music, true);
+
+        // 8. Temporary PiP override: unmuting Elgato Audio on PiP scene keeps Elgato unmuted & mutes Music until scene change
+        currentScene = 'Just Chatting';
+        await handler.syncSlotAudioForScene('Just Chatting');
+        assert.equal(muteState['Elgato Audio'], true);
+        assert.equal(muteState.Music, false);
+
+        await new Promise(r => setTimeout(r, 950));
+        muteState['Elgato Audio'] = false;
+        await handler.handleInputMuteChange({ inputName: 'Elgato Audio', inputMuted: false });
+        assert.equal(muteState['Elgato Audio'], false);
+        assert.equal(muteState.Music, true);
+
+        // Switching away and back to Just Chatting clears temporary override -> PiP mutes Elgato again
+        currentScene = 'Gameplay';
+        await handler.syncSlotAudioForScene('Gameplay');
+        currentScene = 'Just Chatting';
+        await handler.syncSlotAudioForScene('Just Chatting');
+        assert.equal(muteState['Elgato Audio'], true);
+        assert.equal(muteState.Music, false);
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

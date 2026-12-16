@@ -228,6 +228,8 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
 
     const autoMutedExclusive = new Set();
     const recentSelfMuteWrites = new Map();
+    const pipOverrideSlotIds = new Set();
+    let pipOverrideScene = '';
 
     async function applyAudioMutePlan(slots, { currentScene, activeScenes } = {}) {
         let activeScene = currentScene !== undefined
@@ -247,6 +249,10 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 activeScene = String(curRes?.currentProgramSceneName || '').trim();
             } catch { /* Best-effort fallback if program scene isn't cached yet. */ }
         }
+        if (activeScene && pipOverrideScene && activeScene !== pipOverrideScene) {
+            pipOverrideSlotIds.clear();
+            pipOverrideScene = '';
+        }
         if (!resolvedActiveScenes && activeScene && needSceneWalk) {
             resolvedActiveScenes = await collectActiveProgramScenes(activeScene);
         }
@@ -254,6 +260,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             currentScene: activeScene,
             activeScenes: resolvedActiveScenes,
             requireSlotInScene: Boolean(hasExclusiveAudio && resolvedActiveScenes && resolvedActiveScenes.size > 0),
+            pipOverrideSlotIds,
             pools,
             autoMutedExclusive
         });
@@ -294,9 +301,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 autoMutedExclusive.delete(inputName);
                 let changedAny = false;
                 for (const slot of slots) {
-                    if (slot.poolId && matchingPoolIds.has(slot.poolId) && !slot.audioMuted) {
-                        obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: true });
-                        changedAny = true;
+                    if (slot.poolId && matchingPoolIds.has(slot.poolId)) {
+                        pipOverrideSlotIds.delete(slot.id);
+                        if (!slot.audioMuted) {
+                            obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: true });
+                            changedAny = true;
+                        }
                     }
                 }
                 if (changedAny) {
@@ -319,8 +329,15 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         if (!affectedSlots.length) return [];
 
         const wantMuted = eventData.inputMuted;
+        const liveScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
         let changedSlot = false;
         for (const slot of affectedSlots) {
+            if (!wantMuted && liveScene) {
+                pipOverrideScene = liveScene;
+                pipOverrideSlotIds.add(slot.id);
+            } else if (wantMuted) {
+                pipOverrideSlotIds.delete(slot.id);
+            }
             if (Boolean(slot.audioMuted) !== wantMuted) {
                 obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: wantMuted });
                 changedSlot = true;
@@ -738,6 +755,15 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 ...(typeof nextMuted === 'boolean' ? { audioMuted: nextMuted } : {}),
                 ...(Array.isArray(nextMutedScenes) ? { mutedScenes: nextMutedScenes } : {})
             });
+            if (nextMuted === false) {
+                const liveScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                if (liveScene) {
+                    pipOverrideScene = liveScene;
+                    pipOverrideSlotIds.add(slot.id);
+                }
+            } else if (nextMuted === true) {
+                pipOverrideSlotIds.delete(slot.id);
+            }
             const audioChanges = isObsReady() ? await applyAudioMutePlan(result.state.sourceSlots || []) : [];
             sendJson(res, { ok: true, ...result, audioChanges });
             return true;
