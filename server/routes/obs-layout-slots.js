@@ -185,33 +185,43 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             return active;
         }
         const visitedGroups = new Set();
-        const queue = [{ name: root, isGroup: false }];
-        while (queue.length) {
-            const node = queue.shift();
-            let items = [];
-            try {
-                items = node.isGroup
-                    ? ((await obsService.callRequest('GetGroupSceneItemList', { sceneName: node.name }))?.sceneItems || [])
-                    : ((await obsService.callRequest('GetSceneItemList', { sceneName: node.name }))?.sceneItems || []);
-            } catch (error) {
-                if (isSceneScanFailure(error)) throw error;
-                continue;
-            }
-            for (const item of items) {
-                if (item.sceneItemEnabled === false) continue;
-                const childName = String(item.sourceName || '').trim();
-                if (!childName) continue;
-                if (item.isGroup) {
-                    if (!visitedGroups.has(childName)) {
-                        visitedGroups.add(childName);
-                        queue.push({ name: childName, isGroup: true });
-                    }
-                    continue;
+        let frontier = [{ name: root, isGroup: false }];
+        let depth = 0;
+        while (frontier.length && depth < 12) {
+            depth++;
+            const levelResults = await Promise.all(frontier.map(async (node) => {
+                try {
+                    const items = node.isGroup
+                        ? ((await obsService.callRequest('GetGroupSceneItemList', { sceneName: node.name }))?.sceneItems || [])
+                        : ((await obsService.callRequest('GetSceneItemList', { sceneName: node.name }))?.sceneItems || []);
+                    return { items, error: null };
+                } catch (error) {
+                    return { items: [], error };
                 }
-                if (!allScenes.has(childName) || active.has(childName)) continue;
-                active.add(childName);
-                queue.push({ name: childName, isGroup: false });
+            }));
+            const nextFrontier = [];
+            for (const { items, error } of levelResults) {
+                if (error && isSceneScanFailure(error)) throw error;
+                for (const item of items) {
+                    if (item.sceneItemEnabled === false) continue;
+                    const childName = String(item.sourceName || '').trim();
+                    if (!childName) continue;
+                    if (item.isGroup) {
+                        if (!visitedGroups.has(childName)) {
+                            visitedGroups.add(childName);
+                            nextFrontier.push({ name: childName, isGroup: true });
+                        }
+                        continue;
+                    }
+                    if (!allScenes.has(childName) || active.has(childName)) continue;
+                    active.add(childName);
+                    // No need to descend inside leaf Slot scenes (they only hold inputs/audio, never host scenes)
+                    if (!childName.startsWith('Slot: ')) {
+                        nextFrontier.push({ name: childName, isGroup: false });
+                    }
+                }
             }
+            frontier = nextFrontier;
         }
         return active;
     }
@@ -247,8 +257,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             pools,
             autoMutedExclusive
         });
-        const changes = [];
-        for (const entry of plan) {
+        const changes = await Promise.all(plan.map(async (entry) => {
             try {
                 recentSelfMuteWrites.set(entry.inputName, Date.now());
                 await obsService.callRequest('SetInputMute', {
@@ -257,11 +266,11 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 });
                 if (entry.exclusive && entry.muted) autoMutedExclusive.add(entry.inputName);
                 else if (entry.exclusiveRestore && !entry.muted) autoMutedExclusive.delete(entry.inputName);
-                changes.push({ ...entry, ok: true });
+                return { ...entry, ok: true };
             } catch (error) {
-                changes.push({ ...entry, ok: false, error: error?.message || 'Failed to set mute' });
+                return { ...entry, ok: false, error: error?.message || 'Failed to set mute' };
             }
-        }
+        }));
         return changes;
     }
 
