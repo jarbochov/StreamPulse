@@ -1054,6 +1054,9 @@ export function createSourceSlotsManager(hooks) {
     // Shared drag-and-drop, multi-audio, and framing bindings for draft source lists
     function bindDraftSourceList(containerId, getList, onRender) {
         const container = $(containerId);
+        listen(container, 'mousedown', e => {
+            if (e.target.closest('[data-draft-audio-pick]')) e.preventDefault();
+        });
         listen(container, 'click', async e => {
             const autoCropBtn = e.target.closest('[data-draft-auto-crop]');
             if (autoCropBtn) {
@@ -1268,6 +1271,9 @@ export function createSourceSlotsManager(hooks) {
         if (!combo || (e.relatedTarget && combo.contains(e.relatedTarget))) return;
         const resultsEl = $('ol-mgr-pool-exclusive-results');
         if (resultsEl) resultsEl.hidden = true;
+    });
+    listen($('ol-mgr-pool-exclusive-results'), 'mousedown', e => {
+        if (e.target.closest('[data-pool-excl-pick]')) e.preventDefault();
     });
     listen($('ol-mgr-pool-exclusive-results'), 'click', e => {
         const opt = e.target.closest('[data-pool-excl-pick]');
