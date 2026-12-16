@@ -438,10 +438,10 @@ export function createSourceSlotsManager(hooks) {
                         ${linkedAudio.map((name, aIdx) => `<span class="ol-audio-chip">${ICONS.mic}<span>${esc(name)}</span><button type="button" data-draft-audio-remove="${aIdx}" aria-label="Unlink ${esc(name)}">${ICONS.close}</button></span>`).join('')}
                     </div>` : ''}
                     <div class="ol-mgr-audio-row">
-                        <select class="input" data-draft-audio-add aria-label="Link audio track for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;">
-                            <option value="">${linkedAudio.length ? '+ Link another audio track…' : '+ Link audio track (optional)…'}</option>
-                            ${availableAudio.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}
-                        </select>
+                        <div class="ol-audio-combo">
+                            <input type="search" class="input ol-audio-combo-input" data-draft-audio-search aria-label="Filter and link audio track for ${esc(src.sourceName)}" placeholder="${linkedAudio.length ? 'Filter & link another audio track…' : 'Filter & link audio track (optional)…'}" autocomplete="off">
+                            <div class="ol-audio-combo-list" data-draft-audio-results hidden role="listbox"></div>
+                        </div>
                         <select class="input" data-draft-audio-mode aria-label="Audio behavior for ${esc(src.sourceName)}" style="font-size:11px;padding:3px 5px;"${linkedAudio.length ? '' : ' hidden'}>
                             <option value="follow"${src.audioMode !== 'always-on' ? ' selected' : ''}>Follow slot</option>
                             <option value="always-on"${src.audioMode === 'always-on' ? ' selected' : ''}>Always on</option>
@@ -517,22 +517,45 @@ export function createSourceSlotsManager(hooks) {
         }
     });
 
-    function renderPoolExclusiveAudio() {
+    function allAudioCandidates() {
+        return [...new Set([
+            ...(catalog.audioInputs || []),
+            ...(catalog.inputs || []).map(i => (typeof i === 'string' ? i : (i?.inputName || i?.name || ''))).filter(Boolean)
+        ])].sort((a, b) => a.localeCompare(b));
+    }
+
+    function renderAudioComboOptions(listEl, available, query, attrName) {
+        if (!listEl) return;
+        const q = String(query || '').trim().toLowerCase();
+        const matches = q ? available.filter(name => name.toLowerCase().includes(q)) : available;
+        if (!matches.length) {
+            listEl.innerHTML = `<div class="ol-audio-combo-empty">${available.length ? 'No matching audio inputs.' : 'No remaining audio inputs.'}</div>`;
+            return;
+        }
+        listEl.innerHTML = matches.slice(0, 60).map(name =>
+            `<button type="button" class="ol-audio-combo-opt" ${attrName}="${esc(name)}" role="option">${ICONS.mic}<span>${esc(name)}</span></button>`
+        ).join('');
+    }
+
+    function renderPoolExclusiveAudio(openResults = false) {
         const chipsEl = $('ol-mgr-pool-exclusive-chips');
-        const selEl = $('ol-mgr-pool-exclusive-add');
+        const searchEl = $('ol-mgr-pool-exclusive-search');
+        const resultsEl = $('ol-mgr-pool-exclusive-results');
         if (chipsEl) {
             chipsEl.innerHTML = poolDraftExclusiveAudio.map((name, idx) =>
                 `<span class="ol-audio-chip">${ICONS.volumeOff}<span>${esc(name)}</span><button type="button" data-pool-excl-remove="${idx}" aria-label="Remove ${esc(name)}">${ICONS.close}</button></span>`
             ).join('');
             chipsEl.hidden = poolDraftExclusiveAudio.length === 0;
         }
-        if (selEl) {
-            const allAudio = [...new Set([...(catalog.audioInputs || []), ...(catalog.inputs || []).map(i => i.inputName || i.name).filter(Boolean)])]
-                .filter(name => !poolDraftExclusiveAudio.includes(name))
-                .sort((a, b) => a.localeCompare(b));
-            selEl.innerHTML = `<option value="">${poolDraftExclusiveAudio.length ? '+ Add another exclusive audio input…' : '+ Add exclusive audio input (e.g. Music)…'}</option>`
-                + allAudio.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
-            selEl.value = '';
+        if (searchEl) {
+            searchEl.placeholder = poolDraftExclusiveAudio.length
+                ? 'Filter & add another exclusive audio input…'
+                : 'Filter & add exclusive audio (e.g. Music)…';
+        }
+        if (resultsEl) {
+            const available = allAudioCandidates().filter(name => !poolDraftExclusiveAudio.includes(name));
+            renderAudioComboOptions(resultsEl, available, searchEl?.value || '', 'data-pool-excl-pick');
+            if (!openResults) resultsEl.hidden = true;
         }
     }
 
@@ -1062,6 +1085,20 @@ export function createSourceSlotsManager(hooks) {
                 onRender();
                 return;
             }
+            const audioPick = e.target.closest('[data-draft-audio-pick]');
+            if (audioPick) {
+                const row = audioPick.closest('[data-draft-idx]');
+                const src = row && getList()[Number(row.dataset.draftIdx)];
+                const added = audioPick.dataset.draftAudioPick;
+                if (src && added) {
+                    src.audioSources = Array.isArray(src.audioSources) ? src.audioSources : [];
+                    if (!src.audioSources.includes(added) && src.audioSources.length < 16) {
+                        src.audioSources.push(added);
+                    }
+                    onRender();
+                }
+                return;
+            }
             const audioRm = e.target.closest('[data-draft-audio-remove]');
             if (audioRm) {
                 const row = audioRm.closest('[data-draft-idx]');
@@ -1071,6 +1108,44 @@ export function createSourceSlotsManager(hooks) {
                     onRender();
                 }
             }
+        });
+        const updateDraftAudioSearch = inputEl => {
+            const row = inputEl?.closest('[data-draft-idx]');
+            const src = row && getList()[Number(row.dataset.draftIdx)];
+            const resultsEl = inputEl?.parentElement?.querySelector('[data-draft-audio-results]');
+            if (!src || !resultsEl) return;
+            const linked = Array.isArray(src.audioSources) ? src.audioSources : [];
+            const available = allAudioCandidates().filter(name => !linked.includes(name));
+            renderAudioComboOptions(resultsEl, available, inputEl.value, 'data-draft-audio-pick');
+            resultsEl.hidden = false;
+        };
+        listen(container, 'focusin', e => {
+            if (e.target.dataset?.draftAudioSearch !== undefined) updateDraftAudioSearch(e.target);
+        });
+        listen(container, 'input', e => {
+            if (e.target.dataset?.draftAudioSearch !== undefined) updateDraftAudioSearch(e.target);
+        });
+        listen(container, 'keydown', e => {
+            if (e.target.dataset?.draftAudioSearch === undefined) return;
+            const resultsEl = e.target.parentElement?.querySelector('[data-draft-audio-results]');
+            if (e.key === 'Escape' && resultsEl) {
+                resultsEl.hidden = true;
+                e.target.blur();
+            } else if (e.key === 'Enter' && resultsEl) {
+                const firstOpt = resultsEl.querySelector('[data-draft-audio-pick]');
+                if (firstOpt) {
+                    e.preventDefault();
+                    firstOpt.click();
+                }
+            }
+        });
+        listen(container, 'focusout', e => {
+            const combo = e.target.closest?.('.ol-audio-combo');
+            if (!combo) return;
+            const next = e.relatedTarget;
+            if (next && combo.contains(next)) return;
+            const resultsEl = combo.querySelector('[data-draft-audio-results]');
+            if (resultsEl) resultsEl.hidden = true;
         });
         listen(container, 'change', e => {
             const row = e.target.closest('[data-draft-idx]');
@@ -1165,11 +1240,42 @@ export function createSourceSlotsManager(hooks) {
         poolSourcePicker.resetFilters();
         renderPoolEditor();
     });
-    listen($('ol-mgr-pool-exclusive-add'), 'change', e => {
-        const val = String(e.target.value || '').trim();
-        if (!val) return;
-        if (!poolDraftExclusiveAudio.includes(val)) poolDraftExclusiveAudio.push(val);
-        renderPoolExclusiveAudio();
+    listen($('ol-mgr-pool-exclusive-search'), 'focus', () => {
+        const resultsEl = $('ol-mgr-pool-exclusive-results');
+        renderPoolExclusiveAudio(true);
+        if (resultsEl) resultsEl.hidden = false;
+    });
+    listen($('ol-mgr-pool-exclusive-search'), 'input', () => {
+        const resultsEl = $('ol-mgr-pool-exclusive-results');
+        renderPoolExclusiveAudio(true);
+        if (resultsEl) resultsEl.hidden = false;
+    });
+    listen($('ol-mgr-pool-exclusive-search'), 'keydown', e => {
+        const resultsEl = $('ol-mgr-pool-exclusive-results');
+        if (e.key === 'Escape' && resultsEl) {
+            resultsEl.hidden = true;
+            e.target.blur();
+        } else if (e.key === 'Enter' && resultsEl) {
+            const firstOpt = resultsEl.querySelector('[data-pool-excl-pick]');
+            if (firstOpt) {
+                e.preventDefault();
+                firstOpt.click();
+            }
+        }
+    });
+    listen($('ol-mgr-pool-exclusive-search')?.parentElement, 'focusout', e => {
+        const combo = $('ol-mgr-pool-exclusive-search')?.parentElement;
+        if (!combo || (e.relatedTarget && combo.contains(e.relatedTarget))) return;
+        const resultsEl = $('ol-mgr-pool-exclusive-results');
+        if (resultsEl) resultsEl.hidden = true;
+    });
+    listen($('ol-mgr-pool-exclusive-results'), 'click', e => {
+        const opt = e.target.closest('[data-pool-excl-pick]');
+        if (!opt) return;
+        const val = String(opt.dataset.poolExclPick || '').trim();
+        if (val && !poolDraftExclusiveAudio.includes(val)) poolDraftExclusiveAudio.push(val);
+        if ($('ol-mgr-pool-exclusive-search')) $('ol-mgr-pool-exclusive-search').value = '';
+        renderPoolExclusiveAudio(false);
     });
     listen($('ol-mgr-pool-exclusive-chips'), 'click', e => {
         const rm = e.target.closest('[data-pool-excl-remove]');

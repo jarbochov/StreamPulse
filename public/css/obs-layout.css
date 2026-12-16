@@ -2511,6 +2511,68 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     background: rgba(248, 113, 113, 0.1);
 }
 
+.ol-audio-combo {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.ol-audio-combo-input {
+    width: 100%;
+    font-size: 11.5px;
+    padding: 4px 8px;
+}
+
+.ol-audio-combo-list {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: 0;
+    right: 0;
+    z-index: 30;
+    max-height: 185px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-card);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+
+.ol-audio-combo-list[hidden] {
+    display: none;
+}
+
+.ol-audio-combo-opt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ol-audio-combo-opt:hover,
+.ol-audio-combo-opt:focus-visible {
+    background: var(--bg-inset);
+    color: var(--accent, #3b82f6);
+    outline: none;
+}
+
+.ol-audio-combo-empty {
+    padding: 6px 8px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
 .ol-pool-node-meta {
     display: flex;
     align-items: center;
