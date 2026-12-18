@@ -11413,6 +11413,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function renderVariableDisplay(host, element, status = {}) {
     const binding = element.display || {};
     const definition = status.variableDisplays?.find((display) => display.id === binding.displayId);
+    if (definition?.kind === "countdown") {
+      host._displaySignature = "";
+      return renderDisplayCountdown(host, element, status, definition);
+    }
     const catalog = status.variableSets?.find((set) => set.id === definition?.catalogId);
     const { set: ownerSet, entry: owner } = (0, import_variable_displays.resolveDisplayOwner)(status.variableSets, binding);
     const tracker = ownerSet?.fields?.find((field) => field.key === binding.tracker && field.type === "checklist" && field.targetSet === definition?.catalogId);
@@ -11459,9 +11463,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (needsSets && status.modules?.variableSets === false) return false;
       const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
       return renderDisplayCarousel(host, element, mergedStatus, definition);
-    }
-    if (definition.kind === "countdown") {
-      return renderDisplayCountdown(host, element, status, definition);
     }
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
