@@ -1,6 +1,6 @@
 const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('./border-catalog.cjs');
 
-const ANCHORS = ['center', 'top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
+const ANCHORS = ['center', 'top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const DIGIT_ANIMATIONS = ['slide-down', 'slide-up', 'flip', 'pop', 'fade', 'none'];
 const ZERO_BEHAVIORS = ['text', 'hold', 'fade-out'];
 const ZERO_ANIMATIONS = ['pop', 'pulse', 'flash', 'none'];
@@ -74,6 +74,7 @@ function defaultCountdown() {
         title: '',
         showTimerTitle: false,
         anchor: 'center',
+        endAnchor: '',
         glideToCenter: false,
         digitAnimation: 'slide-down',
         digitAnimMs: 340,
@@ -168,7 +169,8 @@ function normalizeDisplayCountdown(input = {}) {
         title: str(input.title, '', 80),
         showTimerTitle: input.showTimerTitle === true,
         anchor: oneOf(input.anchor, ANCHORS, def.anchor),
-        glideToCenter: input.glideToCenter === true,
+        endAnchor: ANCHORS.includes(input.endAnchor) ? input.endAnchor : (input.glideToCenter === true ? 'center' : ''),
+        glideToCenter: input.glideToCenter === true || (ANCHORS.includes(input.endAnchor) && input.endAnchor === 'center'),
         digitAnimation: oneOf(input.digitAnimation, DIGIT_ANIMATIONS, def.digitAnimation),
         digitAnimMs: Math.round(num(input.digitAnimMs, def.digitAnimMs, 100, 900)),
         autoTrimUnits: input.autoTrimUnits !== false,

@@ -205,6 +205,7 @@ export function defaultCountdown() {
         title: '',
         showTimerTitle: false,
         anchor: 'center',
+        endAnchor: '',
         glideToCenter: false,
         digitAnimation: 'slide-down',
         digitAnimMs: 340,
@@ -459,15 +460,31 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             <div class="cd-section">
                 <div class="cd-micro-head"><span>2. Position, Digit Roll &amp; Formatting</span></div>
                 <div class="cd-grid">
-                    <label class="display-field"><span>Anchor position</span>
+                    <label class="display-field"><span>Start position</span>
                         <select class="input" data-cd-prop="anchor">
                             <option value="center"${cfg.anchor === 'center' ? ' selected' : ''}>Center</option>
                             <option value="top-left"${cfg.anchor === 'top-left' ? ' selected' : ''}>Top Left</option>
                             <option value="top-center"${cfg.anchor === 'top-center' ? ' selected' : ''}>Top Center</option>
                             <option value="top-right"${cfg.anchor === 'top-right' ? ' selected' : ''}>Top Right</option>
+                            <option value="middle-left"${cfg.anchor === 'middle-left' ? ' selected' : ''}>Middle Left</option>
+                            <option value="middle-right"${cfg.anchor === 'middle-right' ? ' selected' : ''}>Middle Right</option>
                             <option value="bottom-left"${cfg.anchor === 'bottom-left' ? ' selected' : ''}>Bottom Left</option>
                             <option value="bottom-center"${cfg.anchor === 'bottom-center' ? ' selected' : ''}>Bottom Center</option>
                             <option value="bottom-right"${cfg.anchor === 'bottom-right' ? ' selected' : ''}>Bottom Right</option>
+                        </select>
+                    </label>
+                    <label class="display-field"><span>Move to (end position)</span>
+                        <select class="input" data-cd-prop="endAnchor">
+                            <option value=""${!cfg.endAnchor ? ' selected' : ''}>Stay at start position</option>
+                            <option value="center"${cfg.endAnchor === 'center' ? ' selected' : ''}>Center</option>
+                            <option value="top-left"${cfg.endAnchor === 'top-left' ? ' selected' : ''}>Top Left</option>
+                            <option value="top-center"${cfg.endAnchor === 'top-center' ? ' selected' : ''}>Top Center</option>
+                            <option value="top-right"${cfg.endAnchor === 'top-right' ? ' selected' : ''}>Top Right</option>
+                            <option value="middle-left"${cfg.endAnchor === 'middle-left' ? ' selected' : ''}>Middle Left</option>
+                            <option value="middle-right"${cfg.endAnchor === 'middle-right' ? ' selected' : ''}>Middle Right</option>
+                            <option value="bottom-left"${cfg.endAnchor === 'bottom-left' ? ' selected' : ''}>Bottom Left</option>
+                            <option value="bottom-center"${cfg.endAnchor === 'bottom-center' ? ' selected' : ''}>Bottom Center</option>
+                            <option value="bottom-right"${cfg.endAnchor === 'bottom-right' ? ' selected' : ''}>Bottom Right</option>
                         </select>
                     </label>
                     <label class="display-field"><span>Growth curve</span>
@@ -503,7 +520,6 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 <div class="cd-checks">
                     <label class="display-check"><input type="checkbox" data-cd-bool="autoTrimUnits"${cfg.autoTrimUnits ? ' checked' : ''}> Auto-trim leading zeros (single-number seconds under 1:00)</label>
                     <label class="display-check"><input type="checkbox" data-cd-bool="padLeadingUnit"${cfg.padLeadingUnit ? ' checked' : ''}> Pad leading unit (09 vs 9)</label>
-                    ${cfg.anchor !== 'center' ? `<label class="display-check"><input type="checkbox" data-cd-bool="glideToCenter"${cfg.glideToCenter ? ' checked' : ''}> Glide from corner to center as it grows</label>` : ''}
                 </div>
             </div>
 
@@ -881,8 +897,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 cfg[k] = Number(t.value) || 0;
             } else {
                 cfg[k] = t.value;
+                if (k === 'endAnchor') cfg.glideToCenter = t.value === 'center';
             }
-            if (k === 'anchor') renderDesign();
             onChange();
             return;
         }

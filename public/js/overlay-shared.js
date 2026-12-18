@@ -6342,7 +6342,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_display_countdown = __commonJS({
     "shared/display-countdown.cjs"(exports, module) {
       var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
-      var ANCHORS = ["center", "top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+      var ANCHORS = ["center", "top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"];
       var DIGIT_ANIMATIONS = ["slide-down", "slide-up", "flip", "pop", "fade", "none"];
       var ZERO_BEHAVIORS = ["text", "hold", "fade-out"];
       var ZERO_ANIMATIONS = ["pop", "pulse", "flash", "none"];
@@ -6413,6 +6413,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           title: "",
           showTimerTitle: false,
           anchor: "center",
+          endAnchor: "",
           glideToCenter: false,
           digitAnimation: "slide-down",
           digitAnimMs: 340,
@@ -6503,7 +6504,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           title: str(input.title, "", 80),
           showTimerTitle: input.showTimerTitle === true,
           anchor: oneOf(input.anchor, ANCHORS, def.anchor),
-          glideToCenter: input.glideToCenter === true,
+          endAnchor: ANCHORS.includes(input.endAnchor) ? input.endAnchor : input.glideToCenter === true ? "center" : "",
+          glideToCenter: input.glideToCenter === true || ANCHORS.includes(input.endAnchor) && input.endAnchor === "center",
           digitAnimation: oneOf(input.digitAnimation, DIGIT_ANIMATIONS, def.digitAnimation),
           digitAnimMs: Math.round(num(input.digitAnimMs, def.digitAnimMs, 100, 900)),
           autoTrimUnits: input.autoTrimUnits !== false,
@@ -10942,18 +10944,23 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       completed
     };
   }
-  function anchorOffsets(anchor, progress, glideToCenter) {
-    if (anchor === "center") return { xPct: 0, yPct: 0 };
-    const base = {
-      "top-left": { x: -32, y: -32 },
-      "top-center": { x: 0, y: -34 },
-      "top-right": { x: 32, y: -32 },
-      "bottom-left": { x: -32, y: 32 },
-      "bottom-center": { x: 0, y: 34 },
-      "bottom-right": { x: 32, y: 32 }
-    }[anchor] || { x: 0, y: 0 };
-    const factor = glideToCenter ? Math.max(0, 1 - progress) : 1;
-    return { xPct: base.x * factor, yPct: base.y * factor };
+  function anchorPixelOffsets(startAnchor, endAnchor, progress, easing, layoutW, layoutH, cardW, cardH, scaleRatio) {
+    const startVec = ANCHOR_VECTORS[startAnchor] || ANCHOR_VECTORS.center;
+    const endVec = endAnchor && ANCHOR_VECTORS[endAnchor] ? ANCHOR_VECTORS[endAnchor] : startVec;
+    const t = Math.max(0, Math.min(1, progress));
+    const eased = easing === "ease-in" ? t * t : easing === "ease-out" ? 1 - (1 - t) * (1 - t) : easing === "ease-in-out" ? t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2 : t;
+    const vx = startVec.x + (endVec.x - startVec.x) * eased;
+    const vy = startVec.y + (endVec.y - startVec.y) * eased;
+    const marginX = Math.round(layoutW * 0.045);
+    const marginY = Math.round(layoutH * 0.055);
+    const scaledW = Math.max(40, cardW) * scaleRatio;
+    const scaledH = Math.max(40, cardH) * scaleRatio;
+    const maxX = Math.max(0, (layoutW - scaledW) / 2 - marginX);
+    const maxY = Math.max(0, (layoutH - scaledH) / 2 - marginY);
+    return {
+      xPx: Math.round(vx * maxX * 10) / 10,
+      yPx: Math.round(vy * maxY * 10) / 10
+    };
   }
   function buildBackgroundCss(style, stageBgColor) {
     if (stageBgColor) return stageBgColor;
@@ -11141,8 +11148,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const refDim = Math.max(120, Math.min(layoutW, layoutH));
       const basePx = Math.max(24, Math.round(refDim * 0.25));
       const scaleRatio = Math.max(0.15, Math.min(8, (escState.sizePercent || 25) / 25));
-      const { xPct, yPct } = anchorOffsets(c.anchor, escState.overallProgress, c.glideToCenter);
-      ctx.stage.style.transform = `translate3d(${xPct}%, ${yPct}%, 0) scale(${scaleRatio.toFixed(4)})`;
       const card = ctx.card;
       const cleanFont = String(st.fontFamily || "Inter").trim();
       card.style.fontFamily = cleanFont.includes(",") || cleanFont.startsWith("'") || cleanFont.startsWith('"') ? cleanFont : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
@@ -11230,6 +11235,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         ctx.progFill.style.width = `${Math.round(escState.overallProgress * 1e3) / 10}%`;
         ctx.progFill.style.background = escState.accentColor;
       }
+      const targetEndAnchor = c.endAnchor || (c.glideToCenter ? "center" : "");
+      const { xPx, yPx } = anchorPixelOffsets(
+        c.anchor,
+        targetEndAnchor,
+        escState.overallProgress,
+        c.scaleEasing,
+        layoutW,
+        layoutH,
+        card.offsetWidth,
+        card.offsetHeight,
+        scaleRatio
+      );
+      ctx.stage.style.transform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;
       const needLoop = !document.hidden && (running && !(ctx.preview && ctx.preview.mode === "simulate") || completed && c.zeroAutoHideSec > 0 && elapsedZeroSec < c.zeroAutoHideSec);
       if (needLoop) {
         ctx.rafId = requestAnimationFrame(() => paintFrame(Date.now()));
@@ -11244,7 +11262,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     paintFrame(Date.now());
     return true;
   }
-  var import_display_countdown, stylesInjected, sharedAudioCtx;
+  var import_display_countdown, stylesInjected, sharedAudioCtx, ANCHOR_VECTORS;
   var init_display_countdown = __esm({
     "public/js/overlay/display-countdown.js"() {
       import_display_countdown = __toESM(require_display_countdown());
@@ -11252,6 +11270,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_styles();
       stylesInjected = false;
       sharedAudioCtx = null;
+      ANCHOR_VECTORS = {
+        "top-left": { x: -1, y: -1 },
+        "top-center": { x: 0, y: -1 },
+        "top-right": { x: 1, y: -1 },
+        "middle-left": { x: -1, y: 0 },
+        center: { x: 0, y: 0 },
+        "middle-right": { x: 1, y: 0 },
+        "bottom-left": { x: -1, y: 1 },
+        "bottom-center": { x: 0, y: 1 },
+        "bottom-right": { x: 1, y: 1 }
+      };
     }
   });
 

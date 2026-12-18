@@ -323,18 +323,41 @@ function resolveTimerRemaining(timerState, nowMs) {
     };
 }
 
-function anchorOffsets(anchor, progress, glideToCenter) {
-    if (anchor === 'center') return { xPct: 0, yPct: 0 };
-    const base = {
-        'top-left': { x: -32, y: -32 },
-        'top-center': { x: 0, y: -34 },
-        'top-right': { x: 32, y: -32 },
-        'bottom-left': { x: -32, y: 32 },
-        'bottom-center': { x: 0, y: 34 },
-        'bottom-right': { x: 32, y: 32 }
-    }[anchor] || { x: 0, y: 0 };
-    const factor = glideToCenter ? Math.max(0, 1 - progress) : 1;
-    return { xPct: base.x * factor, yPct: base.y * factor };
+const ANCHOR_VECTORS = {
+    'top-left': { x: -1, y: -1 },
+    'top-center': { x: 0, y: -1 },
+    'top-right': { x: 1, y: -1 },
+    'middle-left': { x: -1, y: 0 },
+    center: { x: 0, y: 0 },
+    'middle-right': { x: 1, y: 0 },
+    'bottom-left': { x: -1, y: 1 },
+    'bottom-center': { x: 0, y: 1 },
+    'bottom-right': { x: 1, y: 1 }
+};
+
+function anchorPixelOffsets(startAnchor, endAnchor, progress, easing, layoutW, layoutH, cardW, cardH, scaleRatio) {
+    const startVec = ANCHOR_VECTORS[startAnchor] || ANCHOR_VECTORS.center;
+    const endVec = endAnchor && ANCHOR_VECTORS[endAnchor] ? ANCHOR_VECTORS[endAnchor] : startVec;
+    const t = Math.max(0, Math.min(1, progress));
+    const eased = easing === 'ease-in'
+        ? t * t
+        : easing === 'ease-out'
+            ? 1 - (1 - t) * (1 - t)
+            : easing === 'ease-in-out'
+                ? (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
+                : t;
+    const vx = startVec.x + (endVec.x - startVec.x) * eased;
+    const vy = startVec.y + (endVec.y - startVec.y) * eased;
+    const marginX = Math.round(layoutW * 0.045);
+    const marginY = Math.round(layoutH * 0.055);
+    const scaledW = Math.max(40, cardW) * scaleRatio;
+    const scaledH = Math.max(40, cardH) * scaleRatio;
+    const maxX = Math.max(0, (layoutW - scaledW) / 2 - marginX);
+    const maxY = Math.max(0, (layoutH - scaledH) / 2 - marginY);
+    return {
+        xPx: Math.round(vx * maxX * 10) / 10,
+        yPx: Math.round(vy * maxY * 10) / 10
+    };
 }
 
 function buildBackgroundCss(style, stageBgColor) {
@@ -556,9 +579,6 @@ export function renderDisplayCountdown(host, element, status, definition) {
         const refDim = Math.max(120, Math.min(layoutW, layoutH));
         const basePx = Math.max(24, Math.round(refDim * 0.25));
         const scaleRatio = Math.max(0.15, Math.min(8, (escState.sizePercent || 25) / 25));
-        const { xPct, yPct } = anchorOffsets(c.anchor, escState.overallProgress, c.glideToCenter);
-
-        ctx.stage.style.transform = `translate3d(${xPct}%, ${yPct}%, 0) scale(${scaleRatio.toFixed(4)})`;
 
         // Card visual style
         const card = ctx.card;
@@ -664,6 +684,21 @@ export function renderDisplayCountdown(host, element, status, definition) {
             ctx.progFill.style.width = `${Math.round(escState.overallProgress * 1000) / 10}%`;
             ctx.progFill.style.background = escState.accentColor;
         }
+
+        // Position stage cleanly in true canvas coordinates (Start Position → End Position)
+        const targetEndAnchor = c.endAnchor || (c.glideToCenter ? 'center' : '');
+        const { xPx, yPx } = anchorPixelOffsets(
+            c.anchor,
+            targetEndAnchor,
+            escState.overallProgress,
+            c.scaleEasing,
+            layoutW,
+            layoutH,
+            card.offsetWidth,
+            card.offsetHeight,
+            scaleRatio
+        );
+        ctx.stage.style.transform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;
 
         // Only keep rAF alive if live timer is running (or zero auto-hide is counting) and tab is visible
         const needLoop = !document.hidden && (
