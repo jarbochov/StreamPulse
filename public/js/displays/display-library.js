@@ -122,6 +122,13 @@ const countdownDesigner = createCountdownDesigner($('#countdown-design-controls'
         markDirty();
         syncCountdownScrubberRange();
         schedulePreview();
+    },
+    onPreviewTime: remainingMs => {
+        stopCountdownPreviewSim();
+        state.countdownPreviewMode = 'simulate';
+        state.countdownPreviewRemainingMs = Math.max(0, Number(remainingMs) || 0);
+        updateCountdownScrubberReadout();
+        schedulePreview();
     }
 });
 const badgeDesigner = createBadgeDesigner($('#badge-designer'), {

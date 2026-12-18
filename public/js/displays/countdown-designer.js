@@ -1,5 +1,7 @@
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
+const PLAY_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+
 const FONTS = [
     ['Inter', 'Inter'],
     ['Montserrat', 'Montserrat'],
@@ -147,25 +149,39 @@ export function defaultCountdown() {
     };
 }
 
-function fmtSecLabel(sec) {
+function formatTimeInput(sec) {
     const s = Math.max(0, Math.round(Number(sec) || 0));
-    const m = Math.floor(s / 60);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
     const r = s % 60;
-    return m > 0 ? `${m}:${String(r).padStart(2, '0')}` : `${r}s`;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function parseTimeInput(raw, fallback) {
+    const clean = String(raw ?? '').trim();
+    if (!clean) return fallback;
+    if (/^\d+$/.test(clean)) return Math.max(0, Math.min(86400, Number(clean)));
+    const parts = clean.split(':').map(p => Number(p.trim()));
+    if (parts.some(n => !Number.isFinite(n) || n < 0)) return fallback;
+    if (parts.length === 2) return Math.max(0, Math.min(86400, Math.round(parts[0] * 60 + parts[1])));
+    if (parts.length === 3) return Math.max(0, Math.min(86400, Math.round(parts[0] * 3600 + parts[1] * 60 + parts[2])));
+    return fallback;
 }
 
 function colorInput(attr, label, value, placeholder = '') {
     const hex6 = /^#[0-9a-f]{6}/i.test(value || '') ? value.slice(0, 7) : '#38bdf8';
     return `<label class="display-field"><span>${esc(label)}</span>
-        <div style="display:flex;gap:6px;align-items:center;">
-            <input type="color" value="${esc(hex6)}" data-cd-color-swatch="${esc(attr)}" style="width:32px;height:30px;padding:2px;border-radius:6px;border:1px solid var(--border);background:var(--bg-inset);cursor:pointer;">
+        <div class="cd-color-row">
+            <input type="color" class="cd-color-swatch" value="${esc(hex6)}" data-cd-color-swatch="${esc(attr)}">
             <input type="text" class="input" ${attr} value="${esc(value || '')}" placeholder="${esc(placeholder || '#RRGGBB')}" style="flex:1;min-width:0;">
         </div>
     </label>`;
 }
 
-export function createCountdownDesigner(designHost, appearanceHost, { getDraft, getTimers, getPalettes, onChange }) {
-    const openStages = new Set([0]);
+export function createCountdownDesigner(designHost, appearanceHost, { getDraft, getTimers, getPalettes, onChange, onPreviewTime }) {
+    const openStageExtras = new Set();
+    let chainStages = true;
 
     function ensureConfig() {
         const draft = getDraft();
@@ -188,61 +204,100 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         if (!cfg) return;
         const timers = Object.values(getTimers?.() || {}).filter(t => t && t.id);
 
-        const stageCardsHtml = cfg.stages.map((st, idx) => {
-            const isOpen = openStages.has(idx);
-            return `<details class="cd-stage-card" data-cd-stage-idx="${idx}"${isOpen ? ' open' : ''} style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--bg-inset);margin-bottom:8px;">
-                <summary style="display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-weight:600;font-size:13px;">
-                    <span style="display:flex;align-items:center;gap:8px;">
-                        <span style="width:10px;height:10px;border-radius:50%;background:${esc(st.accentColor || '#38bdf8')};display:inline-block;"></span>
+        const timelineHtml = `<div class="cd-timeline" role="group" aria-label="Escalation stage timeline">
+            ${cfg.stages.map((st, idx) => `
+                <button type="button" class="cd-timeline-seg" data-cd-preview-stage="${idx}" title="Jump live preview to ${esc(st.label || `Stage ${idx + 1}`)}">
+                    <span class="cd-timeline-seg-top">
+                        <span class="cd-stage-dot" style="background:${esc(st.accentColor || '#38bdf8')};color:${esc(st.accentColor || '#38bdf8')};"></span>
                         <span>${esc(st.label || `Stage ${idx + 1}`)}</span>
-                        <span class="display-muted" style="font-weight:500;font-size:11.5px;">${fmtSecLabel(st.fromSeconds)} &rarr; ${fmtSecLabel(st.toSeconds)} · ${st.startSize}% &rarr; ${st.endSize}%</span>
                     </span>
-                    ${cfg.stages.length > 1 ? `<button type="button" class="btn btn-sm" data-cd-stage-remove="${idx}" aria-label="Remove stage ${idx + 1}">&times;</button>` : ''}
-                </summary>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px;">
-                    <label class="display-field"><span>Stage label</span><input class="input" data-cd-stage="${idx}" data-cd-key="label" value="${esc(st.label)}" maxlength="60"></label>
-                    <label class="display-field"><span>From (sec)</span><input class="input" type="number" min="1" max="86400" data-cd-stage="${idx}" data-cd-key="fromSeconds" value="${st.fromSeconds}"></label>
-                    <label class="display-field"><span>To (sec)</span><input class="input" type="number" min="0" max="86399" data-cd-stage="${idx}" data-cd-key="toSeconds" value="${st.toSeconds}"></label>
-                    <label class="display-field"><span>Start size (%)</span><input class="input" type="number" min="8" max="120" data-cd-stage="${idx}" data-cd-key="startSize" value="${st.startSize}"></label>
-                    <label class="display-field"><span>End size (%)</span><input class="input" type="number" min="8" max="140" data-cd-stage="${idx}" data-cd-key="endSize" value="${st.endSize}"></label>
-                    <label class="display-field"><span>Motion</span>
-                        <select class="input" data-cd-stage="${idx}" data-cd-key="motion">
-                            <option value="none"${st.motion === 'none' ? ' selected' : ''}>None</option>
-                            <option value="pulse"${st.motion === 'pulse' ? ' selected' : ''}>Gentle Pulse</option>
-                            <option value="heartbeat"${st.motion === 'heartbeat' ? ' selected' : ''}>Heartbeat</option>
-                            <option value="shake"${st.motion === 'shake' ? ' selected' : ''}>Hype Shake</option>
-                        </select>
-                    </label>
-                    <label class="display-field"><span>Tick sound</span>
-                        <select class="input" data-cd-stage="${idx}" data-cd-key="tickSound">
-                            <option value="none"${st.tickSound === 'none' ? ' selected' : ''}>Off (Silent)</option>
-                            <option value="soft-tick"${st.tickSound === 'soft-tick' ? ' selected' : ''}>Soft Tick</option>
-                            <option value="clock-tick"${st.tickSound === 'clock-tick' ? ' selected' : ''}>Clock Tick</option>
-                            <option value="woodblock"${st.tickSound === 'woodblock' ? ' selected' : ''}>Woodblock</option>
-                            <option value="beep"${st.tickSound === 'beep' ? ' selected' : ''}>Countdown Beep</option>
-                            <option value="deep-pulse"${st.tickSound === 'deep-pulse' ? ' selected' : ''}>Deep Pulse</option>
-                        </select>
-                    </label>
-                    <label class="display-field"><span>Glow (${st.glowIntensity}%)</span><input class="input" type="range" min="0" max="100" data-cd-stage="${idx}" data-cd-key="glowIntensity" value="${st.glowIntensity}"></label>
-                    <label class="display-field"><span>Screen vignette (${st.vignetteOpacity}%)</span><input class="input" type="range" min="0" max="95" data-cd-stage="${idx}" data-cd-key="vignetteOpacity" value="${st.vignetteOpacity}"></label>
+                    <span class="cd-timeline-seg-meta">${formatTimeInput(st.fromSeconds)} &rarr; ${formatTimeInput(st.toSeconds)} · ${st.startSize}% &rarr; ${st.endSize}%</span>
+                </button>
+            `).join('')}
+        </div>`;
+
+        const stageCardsHtml = cfg.stages.map((st, idx) => {
+            const isExtraOpen = openStageExtras.has(idx);
+            const soundLabel = st.tickSound && st.tickSound !== 'none' ? st.tickSound : 'Silent';
+            return `<div class="cd-stage-card" data-cd-stage-card="${idx}">
+                <div class="cd-stage-head">
+                    <div class="cd-stage-title-wrap">
+                        <span class="cd-stage-dot" style="background:${esc(st.accentColor || '#38bdf8')};color:${esc(st.accentColor || '#38bdf8')};"></span>
+                        <input class="input cd-stage-label-input" data-cd-stage="${idx}" data-cd-key="label" value="${esc(st.label)}" maxlength="60" aria-label="Stage ${idx + 1} label">
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <button type="button" class="btn btn-sm" data-cd-preview-stage="${idx}" title="Preview this stage in the live canvas">${PLAY_ICON}<span>Preview</span></button>
+                        ${cfg.stages.length > 1 ? `<button type="button" class="btn btn-sm" data-cd-stage-remove="${idx}" aria-label="Remove stage ${idx + 1}">&times;</button>` : ''}
+                    </div>
                 </div>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px;">
-                    ${colorInput(`data-cd-stage="${idx}" data-cd-key="textColor"`, 'Digit color', st.textColor, '#ffffff')}
-                    ${colorInput(`data-cd-stage="${idx}" data-cd-key="accentColor"`, 'Accent / Glow color', st.accentColor, '#38bdf8')}
-                    ${colorInput(`data-cd-stage="${idx}" data-cd-key="borderColor"`, 'Border override', st.borderColor, 'Inherit')}
-                    ${colorInput(`data-cd-stage="${idx}" data-cd-key="bgColor"`, 'Card BG override', st.bgColor, 'Inherit')}
+                <div class="cd-stage-primary">
+                    <div>
+                        <div class="cd-stage-box-title">Time Range (MM:SS)</div>
+                        <div class="cd-range-pair">
+                            <label class="display-field"><span>From</span><input class="input" data-cd-stage="${idx}" data-cd-time="fromSeconds" value="${esc(formatTimeInput(st.fromSeconds))}" placeholder="10:00" aria-label="Stage ${idx + 1} start time"></label>
+                            <span class="cd-range-arrow" aria-hidden="true">&rarr;</span>
+                            <label class="display-field"><span>To</span><input class="input" data-cd-stage="${idx}" data-cd-time="toSeconds" value="${esc(formatTimeInput(st.toSeconds))}" placeholder="1:00" aria-label="Stage ${idx + 1} end time"></label>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="cd-stage-box-title">Screen Size Growth (%)</div>
+                        <div class="cd-size-row">
+                            <div class="cd-size-control">
+                                <div class="cd-size-control-head"><span>Start</span><strong data-cd-size-out="${idx}:startSize">${st.startSize}%</strong></div>
+                                <input class="input" type="range" min="8" max="120" data-cd-stage="${idx}" data-cd-key="startSize" value="${st.startSize}" aria-label="Stage ${idx + 1} start size">
+                            </div>
+                            <span class="cd-range-arrow" aria-hidden="true" style="padding:0;">&rarr;</span>
+                            <div class="cd-size-control">
+                                <div class="cd-size-control-head"><span>End</span><strong data-cd-size-out="${idx}:endSize">${st.endSize}%</strong></div>
+                                <input class="input" type="range" min="8" max="140" data-cd-stage="${idx}" data-cd-key="endSize" value="${st.endSize}" aria-label="Stage ${idx + 1} end size">
+                            </div>
+                        </div>
+                    </div>
                 </div>
-            </details>`;
+                <details class="cd-stage-more" data-cd-stage-extra="${idx}"${isExtraOpen ? ' open' : ''}>
+                    <summary>Colors, Motion &amp; Tick Sound (${esc(st.motion === 'none' ? 'Static' : st.motion)} · ${esc(soundLabel)} · Glow ${st.glowIntensity}%)</summary>
+                    <div class="cd-stage-more-body">
+                        <div class="cd-grid">
+                            <label class="display-field"><span>Stage motion</span>
+                                <select class="input" data-cd-stage="${idx}" data-cd-key="motion">
+                                    <option value="none"${st.motion === 'none' ? ' selected' : ''}>None</option>
+                                    <option value="pulse"${st.motion === 'pulse' ? ' selected' : ''}>Gentle Pulse</option>
+                                    <option value="heartbeat"${st.motion === 'heartbeat' ? ' selected' : ''}>Heartbeat</option>
+                                    <option value="shake"${st.motion === 'shake' ? ' selected' : ''}>Hype Shake</option>
+                                </select>
+                            </label>
+                            <label class="display-field"><span>Tick sound</span>
+                                <select class="input" data-cd-stage="${idx}" data-cd-key="tickSound">
+                                    <option value="none"${st.tickSound === 'none' ? ' selected' : ''}>Off (Silent)</option>
+                                    <option value="soft-tick"${st.tickSound === 'soft-tick' ? ' selected' : ''}>Soft Tick</option>
+                                    <option value="clock-tick"${st.tickSound === 'clock-tick' ? ' selected' : ''}>Clock Tick</option>
+                                    <option value="woodblock"${st.tickSound === 'woodblock' ? ' selected' : ''}>Woodblock</option>
+                                    <option value="beep"${st.tickSound === 'beep' ? ' selected' : ''}>Countdown Beep</option>
+                                    <option value="deep-pulse"${st.tickSound === 'deep-pulse' ? ' selected' : ''}>Deep Pulse</option>
+                                </select>
+                            </label>
+                            <label class="display-field"><span>Glow (${st.glowIntensity}%)</span><input class="input" type="range" min="0" max="100" data-cd-stage="${idx}" data-cd-key="glowIntensity" value="${st.glowIntensity}"></label>
+                            <label class="display-field"><span>Screen vignette (${st.vignetteOpacity}%)</span><input class="input" type="range" min="0" max="95" data-cd-stage="${idx}" data-cd-key="vignetteOpacity" value="${st.vignetteOpacity}"></label>
+                        </div>
+                        <div class="cd-grid">
+                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="textColor"`, 'Digit color', st.textColor, '#ffffff')}
+                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="accentColor"`, 'Accent / Glow color', st.accentColor, '#38bdf8')}
+                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="borderColor"`, 'Border override', st.borderColor, 'Inherit')}
+                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="bgColor"`, 'Card BG override', st.bgColor, 'Inherit')}
+                        </div>
+                    </div>
+                </details>
+            </div>`;
         }).join('');
 
         designHost.innerHTML = `
             <div class="builder-card-heading">
                 <div>
                     <h3>1. Timer &amp; Escalation Stages</h3>
-                    <p class="display-muted">Bind to an existing StreamPulse timer and configure how the countdown grows, shifts color, and ticks down through each phase.</p>
+                    <p class="display-muted">Set the time range (<code>MM:SS</code>) and screen size growth for each stage. Click any stage in the timeline bar to jump the preview.</p>
                 </div>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px;">
+            <div class="cd-grid" style="margin-bottom:12px;">
                 <label class="display-field"><span>Bound StreamPulse Timer</span>
                     <select class="input" data-cd-prop="timerId">
                         <option value="">(Preview / Pass ?timer= in URL)</option>
@@ -252,28 +307,30 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 <label class="display-field"><span>Custom title (optional)</span>
                     <input class="input" data-cd-prop="title" value="${esc(cfg.title)}" placeholder="STARTING SOON" maxlength="80">
                 </label>
-                <label class="display-field"><span>Preview duration (sec)</span>
-                    <input class="input" type="number" min="10" max="7200" data-cd-prop="previewDurationSec" value="${cfg.previewDurationSec}">
+                <label class="display-field"><span>Preview total (MM:SS)</span>
+                    <input class="input" data-cd-prop-time="previewDurationSec" value="${esc(formatTimeInput(cfg.previewDurationSec))}" placeholder="10:00">
                 </label>
             </div>
-            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+            <div class="cd-checks" style="margin-top:0;margin-bottom:14px;">
                 <label class="display-check"><input type="checkbox" data-cd-bool="showTimerTitle"${cfg.showTimerTitle ? ' checked' : ''}> Use timer name as title</label>
                 <label class="display-check"><input type="checkbox" data-cd-bool="showProgressBar"${cfg.showProgressBar ? ' checked' : ''}> Show progress bar</label>
-                <label class="display-check"><input type="checkbox" data-cd-bool="smoothColorBlend"${cfg.smoothColorBlend ? ' checked' : ''}> Smoothly blend stage colors</label>
+                <label class="display-check"><input type="checkbox" data-cd-bool="smoothColorBlend"${cfg.smoothColorBlend ? ' checked' : ''}> Smoothly blend colors between stages</label>
             </div>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);">Escalation Stages (${cfg.stages.length})</span>
-                <div style="display:flex;gap:6px;">
+                <div class="cd-micro-head">
+                <span>Escalation Stages (${cfg.stages.length})</span>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <label class="display-check" style="text-transform:none;letter-spacing:0;font-weight:500;font-size:11.5px;color:var(--text-muted);"><input type="checkbox" data-cd-chain-toggle${chainStages ? ' checked' : ''}> Link adjacent stages</label>
                     ${cfg.stages.length < 6 ? '<button type="button" class="btn btn-sm" data-cd-action="add-stage">+ Add Stage</button>' : ''}
                     <button type="button" class="btn btn-sm" data-cd-action="reset-stages">Reset 3-Stage Defaults</button>
                 </div>
             </div>
-            <div>${stageCardsHtml}</div>
+            ${timelineHtml}
+            <div class="cd-stage-list">${stageCardsHtml}</div>
 
-            <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
-                <span style="display:block;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">2. Position, Digit Roll &amp; Formatting</span>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            <div class="cd-section">
+                <div class="cd-micro-head"><span>2. Position, Digit Roll &amp; Formatting</span></div>
+                <div class="cd-grid">
                     <label class="display-field"><span>Anchor position</span>
                         <select class="input" data-cd-prop="anchor">
                             <option value="center"${cfg.anchor === 'center' ? ' selected' : ''}>Center</option>
@@ -315,16 +372,16 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         </select>
                     </label>
                 </div>
-                <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;">
+                <div class="cd-checks">
                     <label class="display-check"><input type="checkbox" data-cd-bool="autoTrimUnits"${cfg.autoTrimUnits ? ' checked' : ''}> Auto-trim leading zeros (single-number seconds under 1:00)</label>
                     <label class="display-check"><input type="checkbox" data-cd-bool="padLeadingUnit"${cfg.padLeadingUnit ? ' checked' : ''}> Pad leading unit (09 vs 9)</label>
                     ${cfg.anchor !== 'center' ? `<label class="display-check"><input type="checkbox" data-cd-bool="glideToCenter"${cfg.glideToCenter ? ' checked' : ''}> Glide from corner to center as it grows</label>` : ''}
                 </div>
             </div>
 
-            <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
-                <span style="display:block;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">3. At 00:00 (Completion) &amp; Sound</span>
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            <div class="cd-section">
+                <div class="cd-micro-head"><span>3. At 00:00 (Completion) &amp; Audio</span></div>
+                <div class="cd-grid">
                     <label class="display-field"><span>At 00:00</span>
                         <select class="input" data-cd-prop="zeroBehavior">
                             <option value="text"${cfg.zeroBehavior === 'text' ? ' selected' : ''}>Show custom text</option>
@@ -383,19 +440,19 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     <p class="display-muted">Customize the card container, gradient background, borders, shadows, and typography.</p>
                 </div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <div class="cd-theme-strip">
                 ${Object.entries(THEME_PRESETS).map(([id, preset]) => `
-                    <button type="button" class="btn btn-sm" data-cd-theme="${esc(id)}" style="display:inline-flex;align-items:center;gap:6px;">
-                        <span style="display:inline-flex;gap:2px;">
-                            ${preset.swatches.map(sw => `<span style="width:9px;height:9px;border-radius:50%;background:${esc(sw)};border:1px solid rgba(255,255,255,0.25);"></span>`).join('')}
+                    <button type="button" class="btn btn-sm cd-theme-btn" data-cd-theme="${esc(id)}">
+                        <span class="cd-theme-dots">
+                            ${preset.swatches.map(sw => `<i style="background:${esc(sw)};"></i>`).join('')}
                         </span>
                         <span>${esc(preset.label)}</span>
                     </button>
                 `).join('')}
             </div>
 
-            <span style="display:block;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">Background &amp; Surface</span>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;">
+            <div class="cd-micro-head"><span>Background &amp; Surface</span></div>
+            <div class="cd-grid" style="margin-bottom:12px;">
                 <label class="display-field"><span>Background mode</span>
                     <select class="input" data-cd-style="bgMode">
                         <option value="glass"${st.bgMode === 'glass' ? ' selected' : ''}>Frosted Glass</option>
@@ -409,8 +466,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 <label class="display-field"><span>Padding (${st.padding}px)</span><input class="input" type="range" min="0" max="96" data-cd-style="padding" value="${st.padding}"></label>
             </div>
             ${st.bgMode === 'gradient' ? `
-                <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--bg-inset);margin-bottom:12px;">
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:8px;">
+                <div class="cd-grad-panel">
+                    <div class="cd-grid">
                         <label class="display-field"><span>Gradient type</span>
                             <select class="input" data-cd-style="bgGradientType">
                                 <option value="linear"${st.bgGradientType !== 'radial' ? ' selected' : ''}>Linear</option>
@@ -425,12 +482,12 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                             </select>
                         </label>` : ''}
                     </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:8px;">
+                    <div class="cd-grid">
                         ${colorInput('data-cd-grad-stop="0"', 'Start color', gradColors[0], '#0f172ae6')}
                         ${colorInput('data-cd-grad-stop="1"', 'End color', gradColors[1], '#1e293be6')}
                         ${colorInput('data-cd-grad-stop="2"', '3rd color (optional)', gradColors[2] || '', 'None')}
                     </div>
-                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
+                    <div class="cd-grid">
                         <label class="display-field"><span>BG Brightness (${st.bgBrightness}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgBrightness" value="${st.bgBrightness}"></label>
                         <label class="display-field"><span>BG Contrast (${st.bgContrast}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgContrast" value="${st.bgContrast}"></label>
                         <label class="display-field"><span>BG Saturation (${st.bgSaturation}%)</span><input class="input" type="range" min="0" max="250" data-cd-style="bgSaturation" value="${st.bgSaturation}"></label>
@@ -438,52 +495,56 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 </div>
             ` : ''}
 
-            <span style="display:block;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">Border &amp; Shadow</span>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;">
-                <label class="display-field"><span>Border width (${st.borderWidth}px)</span><input class="input" type="range" min="0" max="16" data-cd-style="borderWidth" value="${st.borderWidth}"></label>
-                <label class="display-field"><span>Corner radius (${st.borderRadius}px)</span><input class="input" type="range" min="0" max="120" data-cd-style="borderRadius" value="${st.borderRadius}"></label>
-                <label class="display-field"><span>Border style</span>
-                    <select class="input" data-cd-style="borderStyle">
-                        <option value="solid"${st.borderStyle === 'solid' ? ' selected' : ''}>Solid</option>
-                        <option value="dashed"${st.borderStyle === 'dashed' ? ' selected' : ''}>Dashed</option>
-                        <option value="dotted"${st.borderStyle === 'dotted' ? ' selected' : ''}>Dotted</option>
-                        <option value="double"${st.borderStyle === 'double' ? ' selected' : ''}>Double</option>
-                    </select>
-                </label>
-                ${colorInput('data-cd-style="borderColor"', 'Default border color', st.borderColor, '#38bdf866')}
-                <label class="display-field"><span>Drop shadow</span>
-                    <select class="input" data-cd-style="shadow">
-                        <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
-                        <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
-                        <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
-                        <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
-                        <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
-                    </select>
-                </label>
+            <div class="cd-section">
+                <div class="cd-micro-head"><span>Border &amp; Shadow</span></div>
+                <div class="cd-grid">
+                    <label class="display-field"><span>Border width (${st.borderWidth}px)</span><input class="input" type="range" min="0" max="16" data-cd-style="borderWidth" value="${st.borderWidth}"></label>
+                    <label class="display-field"><span>Corner radius (${st.borderRadius}px)</span><input class="input" type="range" min="0" max="120" data-cd-style="borderRadius" value="${st.borderRadius}"></label>
+                    <label class="display-field"><span>Border style</span>
+                        <select class="input" data-cd-style="borderStyle">
+                            <option value="solid"${st.borderStyle === 'solid' ? ' selected' : ''}>Solid</option>
+                            <option value="dashed"${st.borderStyle === 'dashed' ? ' selected' : ''}>Dashed</option>
+                            <option value="dotted"${st.borderStyle === 'dotted' ? ' selected' : ''}>Dotted</option>
+                            <option value="double"${st.borderStyle === 'double' ? ' selected' : ''}>Double</option>
+                        </select>
+                    </label>
+                    ${colorInput('data-cd-style="borderColor"', 'Default border color', st.borderColor, '#38bdf866')}
+                    <label class="display-field"><span>Drop shadow</span>
+                        <select class="input" data-cd-style="shadow">
+                            <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
+                            <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
+                            <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
+                            <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
+                            <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
+                        </select>
+                    </label>
+                </div>
             </div>
 
-            <span style="display:block;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px;">Typography</span>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
-                <label class="display-field"><span>Font family</span>
-                    <select class="input" data-cd-style="fontFamily">
-                        ${FONTS.map(([val, label]) => `<option value="${esc(val)}"${st.fontFamily === val ? ' selected' : ''}>${esc(label)}</option>`).join('')}
-                    </select>
-                </label>
-                <label class="display-field"><span>Font weight</span>
-                    <select class="input" data-cd-style="fontWeight">
-                        ${['400', '500', '600', '700', '800', '900'].map(w => `<option value="${w}"${String(st.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
-                    </select>
-                </label>
-                <label class="display-field"><span>Letter spacing (${st.letterSpacing}em)</span>
-                    <input class="input" type="range" min="-0.05" max="0.2" step="0.01" data-cd-style="letterSpacing" value="${st.letterSpacing}">
-                </label>
-                <label class="display-field"><span>Text outline (${st.textStrokeWidth}px)</span>
-                    <input class="input" type="range" min="0" max="8" step="0.5" data-cd-style="textStrokeWidth" value="${st.textStrokeWidth}">
-                </label>
-                ${st.textStrokeWidth > 0 ? colorInput('data-cd-style="textStrokeColor"', 'Outline color', st.textStrokeColor, '#000000cc') : ''}
-            </div>
-            <div style="margin-top:10px;">
-                <label class="display-check"><input type="checkbox" data-cd-style-bool="textShadow"${st.textShadow ? ' checked' : ''}> Drop shadow on digits</label>
+            <div class="cd-section">
+                <div class="cd-micro-head"><span>Typography</span></div>
+                <div class="cd-grid">
+                    <label class="display-field"><span>Font family</span>
+                        <select class="input" data-cd-style="fontFamily">
+                            ${FONTS.map(([val, label]) => `<option value="${esc(val)}"${st.fontFamily === val ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="display-field"><span>Font weight</span>
+                        <select class="input" data-cd-style="fontWeight">
+                            ${['400', '500', '600', '700', '800', '900'].map(w => `<option value="${w}"${String(st.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="display-field"><span>Letter spacing (${st.letterSpacing}em)</span>
+                        <input class="input" type="range" min="-0.05" max="0.2" step="0.01" data-cd-style="letterSpacing" value="${st.letterSpacing}">
+                    </label>
+                    <label class="display-field"><span>Text outline (${st.textStrokeWidth}px)</span>
+                        <input class="input" type="range" min="0" max="8" step="0.5" data-cd-style="textStrokeWidth" value="${st.textStrokeWidth}">
+                    </label>
+                    ${st.textStrokeWidth > 0 ? colorInput('data-cd-style="textStrokeColor"', 'Outline color', st.textStrokeColor, '#000000cc') : ''}
+                </div>
+                <div class="cd-checks">
+                    <label class="display-check"><input type="checkbox" data-cd-style-bool="textShadow"${st.textShadow ? ' checked' : ''}> Drop shadow on digits</label>
+                </div>
             </div>
         `;
     }
@@ -500,13 +561,65 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             }
             return;
         }
+        if (t.dataset.cdChainToggle !== undefined) {
+            chainStages = Boolean(t.checked);
+            return;
+        }
+        if (t.dataset.cdStage !== undefined && t.dataset.cdTime) {
+            if (e.type !== 'change') return;
+            const idx = Number(t.dataset.cdStage);
+            const st = cfg.stages[idx];
+            if (!st) return;
+            const k = t.dataset.cdTime;
+            st[k] = parseTimeInput(t.value, st[k]);
+            t.value = formatTimeInput(st[k]);
+            if (chainStages) {
+                if (k === 'toSeconds' && cfg.stages[idx + 1]) {
+                    cfg.stages[idx + 1].fromSeconds = Math.max(1, st.toSeconds);
+                } else if (k === 'fromSeconds' && cfg.stages[idx - 1]) {
+                    cfg.stages[idx - 1].toSeconds = Math.max(0, st.fromSeconds);
+                }
+            }
+            if (k === 'fromSeconds' && idx === 0 && st.fromSeconds > (cfg.previewDurationSec || 0)) {
+                cfg.previewDurationSec = st.fromSeconds;
+            }
+            renderDesign();
+            onChange();
+            return;
+        }
+        if (t.dataset.cdPropTime) {
+            if (e.type !== 'change') return;
+            const k = t.dataset.cdPropTime;
+            cfg[k] = Math.max(10, parseTimeInput(t.value, cfg[k] || 600));
+            t.value = formatTimeInput(cfg[k]);
+            onChange();
+            return;
+        }
         if (t.dataset.cdStage !== undefined && t.dataset.cdKey) {
             const idx = Number(t.dataset.cdStage);
             const st = cfg.stages[idx];
             if (!st) return;
             const k = t.dataset.cdKey;
-            if (['fromSeconds', 'toSeconds', 'startSize', 'endSize', 'glowIntensity', 'vignetteOpacity'].includes(k)) {
+            if (['startSize', 'endSize', 'glowIntensity', 'vignetteOpacity'].includes(k)) {
                 st[k] = Number(t.value) || 0;
+                const updateStageVisual = (sIdx, fieldKey) => {
+                    const targetSt = cfg.stages[sIdx];
+                    if (!targetSt) return;
+                    const readout = designHost.querySelector(`[data-cd-size-out="${sIdx}:${fieldKey}"]`);
+                    if (readout) readout.textContent = `${targetSt[fieldKey]}%`;
+                    const slider = designHost.querySelector(`input[data-cd-stage="${sIdx}"][data-cd-key="${fieldKey}"]`);
+                    if (slider && slider !== t) slider.value = String(targetSt[fieldKey]);
+                    const segMeta = designHost.querySelectorAll('.cd-timeline-seg-meta')[sIdx];
+                    if (segMeta) segMeta.textContent = `${formatTimeInput(targetSt.fromSeconds)} → ${formatTimeInput(targetSt.toSeconds)} · ${targetSt.startSize}% → ${targetSt.endSize}%`;
+                };
+                updateStageVisual(idx, k);
+                if (chainStages && k === 'endSize' && cfg.stages[idx + 1]) {
+                    cfg.stages[idx + 1].startSize = st.endSize;
+                    updateStageVisual(idx + 1, 'startSize');
+                } else if (chainStages && k === 'startSize' && cfg.stages[idx - 1]) {
+                    cfg.stages[idx - 1].endSize = st.startSize;
+                    updateStageVisual(idx - 1, 'endSize');
+                }
             } else {
                 st[k] = t.value;
             }
@@ -571,6 +684,16 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
     function handleClick(e) {
         const cfg = ensureConfig();
         if (!cfg) return;
+        const previewBtn = e.target.closest('[data-cd-preview-stage]');
+        if (previewBtn) {
+            const idx = Number(previewBtn.dataset.cdPreviewStage);
+            const st = cfg.stages[idx];
+            if (st && typeof onPreviewTime === 'function') {
+                const midSec = Math.max(0, (Number(st.fromSeconds) + Number(st.toSeconds)) / 2);
+                onPreviewTime(midSec * 1000);
+            }
+            return;
+        }
         const rm = e.target.closest('[data-cd-stage-remove]');
         if (rm) {
             e.preventDefault();
@@ -602,15 +725,13 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 motion: 'pulse',
                 tickSound: 'none'
             });
-            openStages.add(nextIdx);
             renderDesign();
             onChange();
             return;
         }
         if (act === 'reset-stages') {
             cfg.stages = defaultCountdownStages();
-            openStages.clear();
-            openStages.add(0);
+            openStageExtras.clear();
             renderDesign();
             onChange();
             return;
@@ -632,11 +753,11 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         host.addEventListener('change', handleInput);
         host.addEventListener('click', handleClick);
         host.addEventListener('toggle', e => {
-            const card = e.target.closest?.('[data-cd-stage-idx]');
+            const card = e.target.closest?.('[data-cd-stage-extra]');
             if (!card) return;
-            const idx = Number(card.dataset.cdStageIdx);
-            if (card.open) openStages.add(idx);
-            else openStages.delete(idx);
+            const idx = Number(card.dataset.cdStageExtra);
+            if (card.open) openStageExtras.add(idx);
+            else openStageExtras.delete(idx);
         }, true);
     }
 
