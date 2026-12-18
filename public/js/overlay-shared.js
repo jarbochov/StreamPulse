@@ -10674,7 +10674,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     justify-content: center;
     gap: 0.12em;
     box-sizing: border-box;
-    overflow: hidden;
+    overflow: visible;
 }
 .sp-cd-bg-layer {
     position: absolute;
@@ -10682,6 +10682,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     z-index: 0;
     pointer-events: none;
     border-radius: inherit;
+    overflow: hidden;
 }
 .sp-cd-content {
     position: relative;
@@ -11237,7 +11238,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const cardW = Math.max(20, card.offsetWidth);
       const cardH = Math.max(20, card.offsetHeight);
       const fitScale = Math.min(layoutW * 0.92 / cardW, layoutH * 0.88 / cardH);
-      const scaleRatio = Math.max(0.05, Math.min(12, fitScale * ((escState.sizePercent || 25) / 100)));
+      const targetPct = showZeroText ? Math.min(escState.sizePercent || 90, 90) : escState.sizePercent || 25;
+      const scaleRatio = Math.max(0.05, Math.min(12, fitScale * (targetPct / 100)));
       const targetEndAnchor = c.endAnchor || (c.glideToCenter ? "center" : "");
       const { xPx, yPx } = anchorPixelOffsets(
         c.anchor,

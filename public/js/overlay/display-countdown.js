@@ -52,7 +52,7 @@ function ensureCountdownStyles() {
     justify-content: center;
     gap: 0.12em;
     box-sizing: border-box;
-    overflow: hidden;
+    overflow: visible;
 }
 .sp-cd-bg-layer {
     position: absolute;
@@ -60,6 +60,7 @@ function ensureCountdownStyles() {
     z-index: 0;
     pointer-events: none;
     border-radius: inherit;
+    overflow: hidden;
 }
 .sp-cd-content {
     position: relative;
@@ -686,10 +687,12 @@ export function renderDisplayCountdown(host, element, status, definition) {
 
         // Compute fit-to-canvas scale so sizePercent=100% fills the canvas cleanly (both width & height)
         // without clipping long strings like "10:00" or "LIVE NOW!", while still allowing >100% dramatic takeover.
+        // For completion text, cap effective size at 90% so Pop (1.08x) / Pulse (1.045x) animations stay inside bounds.
         const cardW = Math.max(20, card.offsetWidth);
         const cardH = Math.max(20, card.offsetHeight);
         const fitScale = Math.min((layoutW * 0.92) / cardW, (layoutH * 0.88) / cardH);
-        const scaleRatio = Math.max(0.05, Math.min(12, fitScale * ((escState.sizePercent || 25) / 100)));
+        const targetPct = showZeroText ? Math.min(escState.sizePercent || 90, 90) : (escState.sizePercent || 25);
+        const scaleRatio = Math.max(0.05, Math.min(12, fitScale * (targetPct / 100)));
 
         // Position stage cleanly in true canvas coordinates (Start Position → End Position)
         const targetEndAnchor = c.endAnchor || (c.glideToCenter ? 'center' : '');
