@@ -30,6 +30,7 @@ import variablePaths from '../../../shared/variable-paths.cjs';
 import borderCatalog from '../../../shared/border-catalog.cjs';
 import { renderVariableDisplay, setDisplayLibrary } from './displays.js';
 import { renderMiniCounterHtml } from './display-counter.js';
+import { playCountdownTone } from './display-countdown.js';
 
 
 root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
@@ -37,7 +38,7 @@ root.OverlayShared.borderPlacement = borderPlacement;
 Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
 Object.assign(root.OverlayShared, numericBindings);
 Object.assign(root.OverlayShared, variableLinks);
-Object.assign(root.OverlayShared, variableDisplays, { renderVariableDisplay, setDisplayLibrary });
+Object.assign(root.OverlayShared, variableDisplays, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
 Object.assign(root.OverlayShared, displayTable);
 Object.assign(root.OverlayShared, displayCounter, { renderMiniCounterHtml });
 Object.assign(root.OverlayShared, displayMeter);

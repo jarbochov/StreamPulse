@@ -269,6 +269,9 @@
                     items: [
                         { param: 'timer', type: 'string', default: '—', desc: 'Named timer slug managed by Timers Studio. Recommended for production use.', example: '?timer=starting-soon' },
                         { param: 'display', type: 'string', default: 'standard', desc: 'Layout: "standard", "compact", "stacked", "ring" (circular progress), "flip" (flip clock) or "banner" (full-width bar).', example: '?display=ring' },
+                        { param: 'digitanim', type: 'string', default: 'none', desc: 'Per-digit transition on standard, compact, stacked, ring, and banner layouts: "none", "slide-down", "slide-up", "flip", "pop", or "fade".', example: '?digitanim=slide-down' },
+                        { param: 'digitanimms', type: 'number', default: '340', desc: 'Per-digit transition duration in milliseconds (100–900).', example: '?digitanim=slide-down&digitanimms=260' },
+                        { param: 'colon', type: 'string', default: 'solid', desc: 'Digital clock colon (:) animation on compact and ring layouts: "solid", "blink" (stepped LED blink), or "pulse" (smooth breathe). Holds steady when paused.', example: '?display=compact&colon=blink' },
                         { param: 'gradient', type: 'string', default: '—', desc: 'Animated gradient for the timer box: comma-separated hex colors (no #).', example: '?gradient=ff6a00,ee0979,6a11cb' },
                         { param: 'gradientspeed', type: 'number', default: '8', desc: 'Seconds per gradient animation cycle.', example: '?gradient=ff6a00,ee0979&gradientspeed=5' },
                         { param: 'gradientangle', type: 'number', default: '135', desc: 'Gradient angle in degrees.', example: '?gradient=ff6a00,ee0979&gradientangle=90' },

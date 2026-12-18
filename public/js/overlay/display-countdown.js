@@ -334,7 +334,7 @@ function scheduleCountdownTone(ctx, kind, volumePct) {
     }
 }
 
-function playCountdownTone(kind, volumePct = 65) {
+export function playCountdownTone(kind, volumePct = 65) {
     if (!kind || kind === 'none' || volumePct <= 0) return;
     const ctx = getAudioCtx();
     if (!ctx) return;

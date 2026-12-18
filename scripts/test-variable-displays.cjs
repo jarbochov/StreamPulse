@@ -1100,6 +1100,41 @@ test('escalating countdown display schema, multi-stage scaling, auto-trim format
     assert.equal(formatCountdownText(9400, { ...cfg, showTenthsUnder: 10 }).text, '9.4');
     assert.equal(formatCountdownText(9000, { ...cfg, autoTrimUnits: false }).text, '0:09');
 
+    // Single-color mode (Clean White), 9-point anchor glide, colon style, borders & image background
+    const cleanWhite = normalizeDisplayCountdown({
+        ...defaultCountdown(),
+        anchor: 'top-right',
+        endAnchor: 'center',
+        colonStyle: 'blink',
+        useStageColors: false,
+        style: {
+            bgMode: 'image',
+            bgImageUrl: '/assets/bg.png',
+            bgImageFit: 'contain',
+            bgImageOpacity: 85,
+            textColor: '#ffffff',
+            borderWidth: 4,
+            borderStyle: 'double',
+            borderGlow: { enabled: true, color: '#22d3ee', blur: 24, neon: true, inner: false },
+            borderAnimation: { type: 'neon-flicker', speed: 3, size: 40, color2: '#f472b6' }
+        }
+    });
+    assert.equal(cleanWhite.anchor, 'top-right');
+    assert.equal(cleanWhite.endAnchor, 'center');
+    assert.equal(cleanWhite.colonStyle, 'blink');
+    assert.equal(cleanWhite.useStageColors, false);
+    assert.equal(cleanWhite.style.bgMode, 'image');
+    assert.equal(cleanWhite.style.bgImageUrl, '/assets/bg.png');
+    assert.equal(cleanWhite.style.bgImageFit, 'contain');
+    assert.equal(cleanWhite.style.bgImageOpacity, 85);
+    assert.equal(cleanWhite.style.borderGlow.neon, true);
+    assert.equal(cleanWhite.style.borderAnimation.type, 'neon-flicker');
+    const singleColorAt5s = evaluateCountdownEscalation(cleanWhite, 5000, 600000);
+    assert.equal(singleColorAt5s.textColor, '#ffffff');
+    assert.equal(singleColorAt5s.glowIntensity, 0);
+    assert.equal(singleColorAt5s.vignetteOpacity, 0);
+    assert.equal(singleColorAt5s.tickSound, 'beep');
+
     // Persist through VariableDisplaysService without requiring a Variable Set
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-vd-countdown-'));
     try {
@@ -1112,11 +1147,13 @@ test('escalating countdown display schema, multi-stage scaling, auto-trim format
         const saved = svc.save({
             name: 'Starting Soon Hype',
             kind: 'countdown',
-            countdown: cfg
+            countdown: { ...cfg, anchor: 'top-right', endAnchor: 'center', colonStyle: 'pulse' }
         });
         assert.equal(saved.kind, 'countdown');
         assert.equal(saved.countdown.timerId, 'starting-soon');
         assert.equal(saved.countdown.zeroText, 'WE ARE LIVE!');
+        assert.equal(saved.countdown.endAnchor, 'center');
+        assert.equal(saved.countdown.colonStyle, 'pulse');
         assert.equal(svc.getState().displays.length, 1);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });

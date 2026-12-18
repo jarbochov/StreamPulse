@@ -1,6 +1,7 @@
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+const SOUND_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
 
 function buildFontOptionsHtml(currentFont) {
     const shared = window.OverlayShared || {};
@@ -393,14 +394,17 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                                 </select>
                             </label>
                             <label class="display-field"><span>Tick sound</span>
-                                <select class="input" data-cd-stage="${idx}" data-cd-key="tickSound">
-                                    <option value="none"${st.tickSound === 'none' ? ' selected' : ''}>Off (Silent)</option>
-                                    <option value="soft-tick"${st.tickSound === 'soft-tick' ? ' selected' : ''}>Soft Tick</option>
-                                    <option value="clock-tick"${st.tickSound === 'clock-tick' ? ' selected' : ''}>Clock Tick</option>
-                                    <option value="woodblock"${st.tickSound === 'woodblock' ? ' selected' : ''}>Woodblock</option>
-                                    <option value="beep"${st.tickSound === 'beep' ? ' selected' : ''}>Countdown Beep</option>
-                                    <option value="deep-pulse"${st.tickSound === 'deep-pulse' ? ' selected' : ''}>Deep Pulse</option>
-                                </select>
+                                <div style="display:flex;gap:6px;align-items:center;">
+                                    <select class="input" data-cd-stage="${idx}" data-cd-key="tickSound" style="flex:1;min-width:0;">
+                                        <option value="none"${st.tickSound === 'none' ? ' selected' : ''}>Off (Silent)</option>
+                                        <option value="soft-tick"${st.tickSound === 'soft-tick' ? ' selected' : ''}>Soft Tick</option>
+                                        <option value="clock-tick"${st.tickSound === 'clock-tick' ? ' selected' : ''}>Clock Tick</option>
+                                        <option value="woodblock"${st.tickSound === 'woodblock' ? ' selected' : ''}>Woodblock</option>
+                                        <option value="beep"${st.tickSound === 'beep' ? ' selected' : ''}>Countdown Beep</option>
+                                        <option value="deep-pulse"${st.tickSound === 'deep-pulse' ? ' selected' : ''}>Deep Pulse</option>
+                                    </select>
+                                    <button type="button" class="btn btn-sm" data-cd-test-sound="stage:${idx}" title="Test tick sound" aria-label="Test Stage ${idx + 1} tick sound">${SOUND_ICON}</button>
+                                </div>
                             </label>
                             ${cfg.useStageColors !== false ? `
                                 ${sliderField('Glow', `stage-${idx}-glow`, st.glowIntensity, '%', `min="0" max="100" data-cd-stage="${idx}" data-cd-key="glowIntensity"`)}
@@ -559,13 +563,16 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         <input class="input" type="number" min="0" max="120" data-cd-prop="zeroAutoHideSec" value="${cfg.zeroAutoHideSec}">
                     </label>
                     <label class="display-field"><span>Zero sound</span>
-                        <select class="input" data-cd-prop="zeroSound">
-                            <option value="none"${cfg.zeroSound === 'none' ? ' selected' : ''}>Off</option>
-                            <option value="chime"${cfg.zeroSound === 'chime' ? ' selected' : ''}>Chime</option>
-                            <option value="bell"${cfg.zeroSound === 'bell' ? ' selected' : ''}>Bell</option>
-                            <option value="fanfare"${cfg.zeroSound === 'fanfare' ? ' selected' : ''}>Fanfare</option>
-                            <option value="pulse"${cfg.zeroSound === 'pulse' ? ' selected' : ''}>Synth Rise</option>
-                        </select>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <select class="input" data-cd-prop="zeroSound" style="flex:1;min-width:0;">
+                                <option value="none"${cfg.zeroSound === 'none' ? ' selected' : ''}>Off</option>
+                                <option value="chime"${cfg.zeroSound === 'chime' ? ' selected' : ''}>Chime</option>
+                                <option value="bell"${cfg.zeroSound === 'bell' ? ' selected' : ''}>Bell</option>
+                                <option value="fanfare"${cfg.zeroSound === 'fanfare' ? ' selected' : ''}>Fanfare</option>
+                                <option value="pulse"${cfg.zeroSound === 'pulse' ? ' selected' : ''}>Synth Rise</option>
+                            </select>
+                            <button type="button" class="btn btn-sm" data-cd-test-sound="zero" title="Test completion sound" aria-label="Test completion sound">${SOUND_ICON}</button>
+                        </div>
                     </label>
                     ${sliderField('Master volume', 'soundVolume', cfg.soundVolume, '%', 'min="0" max="100" data-cd-prop="soundVolume"')}
                 </div>
@@ -987,6 +994,22 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
     function handleClick(e) {
         const cfg = ensureConfig();
         if (!cfg) return;
+        const testSoundBtn = e.target.closest('[data-cd-test-sound]');
+        if (testSoundBtn) {
+            e.preventDefault();
+            const target = testSoundBtn.dataset.cdTestSound || '';
+            let soundKind = 'none';
+            if (target === 'zero') {
+                soundKind = cfg.zeroSound || 'none';
+            } else if (target.startsWith('stage:')) {
+                const idx = Number(target.slice(6));
+                soundKind = cfg.stages[idx]?.tickSound || 'none';
+            }
+            if (soundKind && soundKind !== 'none') {
+                window.OverlayShared?.playCountdownTone?.(soundKind, cfg.soundVolume);
+            }
+            return;
+        }
         const previewBtn = e.target.closest('[data-cd-preview-stage]');
         if (previewBtn) {
             const idx = Number(previewBtn.dataset.cdPreviewStage);
