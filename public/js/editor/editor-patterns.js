@@ -226,6 +226,10 @@ export function proceduralPatternSection(el) {
         if (colorAnim !== 'none') {
             colorPlacementBlock += F.range('pattern.colorSpeed', 'Color wave speed', colorSpeed, { min: 0.2, max: 3.0, step: 0.1, unit: 'x', editable: true, reset: 1.0, resetTitle: 'Reset to normal speed (1.0x)' });
         }
+        if (['rainbow', 'wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(colorAnim)) {
+            const colorAnimStrength = p.colorAnimStrength ?? 100;
+            colorPlacementBlock += F.range('pattern.colorAnimStrength', 'Rainbow opacity', colorAnimStrength, { min: 0, max: 100, step: 1, unit: '%', editable: true, reset: 100, resetTitle: 'Full rainbow (100%)' });
+        }
     }
 
     const styleBlock = `

@@ -948,10 +948,24 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       };
       var PROCEDURAL_COLOR_ANIMS = [
         { id: "none", label: "Static (still color layout)", code: 0 },
-        { id: "cycle", label: "Continuous cycle (flowing color wave)", code: 1 },
-        { id: "breathe", label: "Breathe (pulsing color wave)", code: 2 }
+        { id: "cycle", label: "Continuous palette cycle", code: 1 },
+        { id: "breathe", label: "Breathe (pulsing color wave)", code: 2 },
+        { id: "rainbow", label: "Full spectrum cycle (360\xB0 hue)", code: 3 },
+        { id: "wave-x", label: "Horizontal rainbow wave", code: 4 },
+        { id: "wave-y", label: "Vertical rainbow wave", code: 5 },
+        { id: "wave-diag", label: "Diagonal rainbow wave", code: 6 },
+        { id: "radial-wave", label: "Radial rainbow ripple", code: 7 }
       ];
-      var PROCEDURAL_COLOR_ANIM_CODE_MAP = { none: 0, cycle: 1, breathe: 2 };
+      var PROCEDURAL_COLOR_ANIM_CODE_MAP = {
+        none: 0,
+        cycle: 1,
+        breathe: 2,
+        rainbow: 3,
+        "wave-x": 4,
+        "wave-y": 5,
+        "wave-diag": 6,
+        "radial-wave": 7
+      };
       var PROCEDURAL_IN_PLACE_MODES = [
         { id: "auto", label: "In-place motion (shimmer, pulse & swell)", code: 1 },
         { id: "pulse", label: "Vivid rhythmic pulse & swell", code: 2 },
@@ -14411,6 +14425,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           colorMode: pColorMode,
           colorAnim: pColorAnim,
           colorSpeed: pColorSpeed,
+          colorAnimStrength: Number.isFinite(Number(p.colorAnimStrength)) ? Number(p.colorAnimStrength) : 100,
           snowflakeStyle: p.snowflakeStyle || "all",
           time: t
         });

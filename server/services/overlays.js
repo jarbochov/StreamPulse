@@ -525,6 +525,7 @@ function normalizePattern(p = {}, isProcedural = false) {
     const colorMode = PATTERN_COLOR_MODES.includes(p.colorMode) ? p.colorMode : 'mosaic';
     const colorAnim = PATTERN_COLOR_ANIMS.includes(p.colorAnim) ? p.colorAnim : 'none';
     const colorSpeed = Math.round(num(p.colorSpeed, 0.1, 10, 1) * 10) / 10;
+    const colorAnimStrength = Math.round(num(p.colorAnimStrength, 0, 100, 100));
     const defaultDensity = p.preset === 'sunburst' ? 28 : (p.preset === 'starfield' ? 600 : (p.preset === 'sparkles' ? 75 : 100));
     const density = Math.round(num(p.density, 4, 8000, defaultDensity));
     return {
@@ -549,6 +550,7 @@ function normalizePattern(p = {}, isProcedural = false) {
         colorMode,
         colorAnim,
         colorSpeed,
+        colorAnimStrength,
         density,
         snowflakeStyle,
         sizeVariance,

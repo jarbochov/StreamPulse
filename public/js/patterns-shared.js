@@ -1022,22 +1022,29 @@
         const rawPalette = options.palette || 'dual';
         const colorAnimEarly = options.colorAnim || 'none';
         const colorSpeedEarly = Number(options.colorSpeed) > 0 ? Number(options.colorSpeed) : 1;
+        const rainbowStrength = Math.max(0, Math.min(1, (Number.isFinite(Number(options.colorAnimStrength)) ? Number(options.colorAnimStrength) : 100) / 100));
         const isRainbowWaveAnim = ['wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(colorAnimEarly);
-        const shiftHexHue = (hex, deg) => {
-            const clean = String(hex || '').trim().replace(/^#/, '');
-            if (clean.length < 6) return hex;
-            const r = parseInt(clean.slice(0, 2), 16) / 255;
-            const g = parseInt(clean.slice(2, 4), 16) / 255;
-            const b = parseInt(clean.slice(4, 6), 16) / 255;
-            const rad = (deg * Math.PI) / 180;
-            const c = Math.cos(rad);
-            const s = Math.sin(rad);
-            const k = (1 - c) / 3;
-            const sq = Math.sqrt(1 / 3) * s;
-            const nr = Math.max(0, Math.min(255, Math.round(((c + k) * r + (k - sq) * g + (k + sq) * b) * 255)));
-            const ng = Math.max(0, Math.min(255, Math.round(((k + sq) * r + (c + k) * g + (k - sq) * b) * 255)));
-            const nb = Math.max(0, Math.min(255, Math.round(((k - sq) * r + (k + sq) * g + (c + k) * b) * 255)));
-            return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+        const hsvRainbowHex = (deg) => {
+            const h = (((deg % 360) + 360) % 360) / 60;
+            const c = 0.92;
+            const x = c * (1 - Math.abs((h % 2) - 1));
+            const m = 1 - c;
+            let r = 0, g = 0, b = 0;
+            if (h < 1) { r = c; g = x; }
+            else if (h < 2) { r = x; g = c; }
+            else if (h < 3) { g = c; b = x; }
+            else if (h < 4) { g = x; b = c; }
+            else if (h < 5) { r = x; b = c; }
+            else { r = c; b = x; }
+            const toHex = v => Math.max(0, Math.min(255, Math.round((v + m) * 255))).toString(16).padStart(2, '0');
+            return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+        };
+        const blendHex = (hexA, hexB, t) => {
+            const a = String(hexA || '').trim().replace(/^#/, '');
+            const b = String(hexB || '').trim().replace(/^#/, '');
+            if (a.length < 6 || b.length < 6) return t >= 0.5 ? hexB : hexA;
+            const mixC = (i) => Math.max(0, Math.min(255, Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t))).toString(16).padStart(2, '0');
+            return `#${mixC(0)}${mixC(2)}${mixC(4)}`;
         };
         const baseAccent = (options.accent && options.accent !== 'transparent') ? options.accent : '#58a6ff';
         const baseSecondary = (options.secondary && options.secondary !== 'transparent')
@@ -1051,10 +1058,13 @@
             : rawPalette;
         if (colorAnimEarly === 'rainbow') {
             const rotDeg = (time * colorSpeedEarly * 65) % 360;
-            palette = resolvedBaseStops.map(col => shiftHexHue(col, rotDeg));
+            const rCol = hsvRainbowHex(rotDeg);
+            palette = resolvedBaseStops.map(col => blendHex(col, rCol, rainbowStrength));
         } else if (isRainbowWaveAnim) {
-            const seedCol = resolvedBaseStops[0] || baseAccent;
-            palette = Array.from({ length: 12 }, (_, i) => shiftHexHue(seedCol, i * 30));
+            palette = Array.from({ length: 12 }, (_, i) => {
+                const palCol = resolvedBaseStops[i % resolvedBaseStops.length] || baseAccent;
+                return blendHex(palCol, hsvRainbowHex(i * 30), rainbowStrength);
+            });
         }
         const fillMode = options.fillMode || 'tinted';
         const rawFillOpacity = Number.isFinite(Number(options.fillOpacity))
@@ -1064,8 +1074,8 @@
         const hasFill = fillOp > 0;
         const fillHex = Math.max(0, Math.min(255, Math.round(fillOp * 255))).toString(16).padStart(2, '0');
 
-        const accent = colorAnimEarly === 'rainbow' ? shiftHexHue(baseAccent, (time * colorSpeedEarly * 65) % 360) : baseAccent;
-        const secondary = colorAnimEarly === 'rainbow' ? shiftHexHue(baseSecondary, (time * colorSpeedEarly * 65) % 360) : baseSecondary;
+        const accent = colorAnimEarly === 'rainbow' ? blendHex(baseAccent, hsvRainbowHex((time * colorSpeedEarly * 65) % 360), rainbowStrength) : baseAccent;
+        const secondary = colorAnimEarly === 'rainbow' ? blendHex(baseSecondary, hsvRainbowHex((time * colorSpeedEarly * 65) % 360), rainbowStrength) : baseSecondary;
         const customLineWidth = Number(options.lineWidth) || 0;
         const dens = Math.max(0.25, Math.min(4, Number(options.density) || 1));
         const dens2D = Math.sqrt(dens);
