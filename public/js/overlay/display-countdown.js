@@ -468,6 +468,14 @@ export function renderDisplayCountdown(host, element, status, definition) {
         const dotIdx = nextChars.indexOf('.');
 
         if (rebuildSlots) {
+            const dur = `${Math.max(100, Math.min(900, animMs || 340))}ms`;
+            const shouldAnimateRebuild = Boolean(oldChars) && animType && animType !== 'none';
+            const inAnim = !shouldAnimateRebuild ? ''
+                : animType === 'slide-down' ? `sp-cd-slide-down-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+                : animType === 'slide-up' ? `sp-cd-slide-up-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+                : animType === 'flip' ? `sp-cd-flip-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+                : animType === 'pop' ? `sp-cd-pop-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+                : `sp-cd-fade-in ${dur} ease both`;
             ctx.digitsEl.innerHTML = '';
             for (let i = 0; i < nextChars.length; i++) {
                 const ch = nextChars[i];
@@ -475,7 +483,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
                 const isSep = ch === ':' || ch === '.';
                 const isTenths = dotIdx >= 0 && i > dotIdx;
                 slot.className = `sp-cd-char${isSep ? ' is-sep' : ''}${isTenths ? ' is-tenths' : ''}`;
-                slot.innerHTML = `<span class="sp-cd-char-cur">${ch}</span>`;
+                slot.innerHTML = `<span class="sp-cd-char-cur"${inAnim && !isSep ? ` style="animation:${inAnim};"` : ''}>${ch}</span>`;
                 ctx.digitsEl.appendChild(slot);
             }
             ctx.prevChars = nextChars;

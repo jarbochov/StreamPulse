@@ -820,8 +820,10 @@ function schedulePreview() {
         }
         const stage = $('#display-preview');
         const isNumericPreview = state.draft.kind === 'counter' || state.draft.kind === 'meter';
-        const existingCounterHost = isNumericPreview ? stage.querySelector(':scope > .counter-preview-host') : null;
-        if (!existingCounterHost) {
+        const isCountdownPreview = state.draft.kind === 'countdown';
+        const keepHostSelector = isNumericPreview ? ':scope > .counter-preview-host' : isCountdownPreview ? ':scope > .countdown-preview-host' : '';
+        const existingPersistentHost = keepHostSelector ? stage.querySelector(keepHostSelector) : null;
+        if (!existingPersistentHost) {
             window.OverlayShared?.cleanupNode?.(stage);
             stage.replaceChildren();
         }
@@ -829,8 +831,9 @@ function schedulePreview() {
             stage.innerHTML = '<div class="preview-empty">The shared overlay renderer is unavailable. Reload the page to try again.</div>';
             return;
         }
-        const host = existingCounterHost || document.createElement('div');
+        const host = existingPersistentHost || document.createElement('div');
         if (isNumericPreview) host.className = 'counter-preview-host';
+        else if (isCountdownPreview) host.className = 'countdown-preview-host';
         host.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0;';
         const native = state.draft.kind === 'badge'
             ? [state.draft.badge.width || 640, state.draft.badge.height || 360]
@@ -857,7 +860,7 @@ function schedulePreview() {
         host.style.cssText = `width:${width}px;height:${height}px;min-width:0;min-height:0;transform:scale(${scale});transform-origin:center;flex:none;`;
         $('#preview-dimensions').textContent = `${width} × ${height}`;
         document.querySelectorAll('[data-preview-resolution]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.previewResolution === state.previewResolution)));
-        if (!existingCounterHost) stage.append(host);
+        if (!existingPersistentHost) stage.append(host);
         const display = { ...state.draft, id: displayPreviewId() };
         let previewVars = state.variables;
         let previewSets = state.sets;
