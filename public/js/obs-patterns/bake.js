@@ -50,10 +50,18 @@
         const canvas = document.createElement('canvas');
         canvas.width = layout.width;
         canvas.height = layout.height;
+        const palette = pr.palette || 'dual';
+        const customColors = (pr.customColors || []).slice(0, 7).map(color => color.slice(0, 7));
+        const presetStops = palette === 'custom'
+            ? customColors
+            : (root.StreamPulsePatterns?.PALETTES?.[palette] || null);
+        const useDual = palette === 'dual' || !Array.isArray(presetStops) || !presetStops.length;
+        const effAccent = useDual ? (pr.accent || '#58A6FF').slice(0, 7) : presetStops[0].slice(0, 7);
+        const effSecondary = useDual ? (pr.secondary || '#A855F7').slice(0, 7) : (presetStops[1] || presetStops[0]).slice(0, 7);
         root.StreamPulsePatterns.drawProceduralPattern(canvas.getContext('2d'), preset, layout.width, layout.height, {
             scale: 100, seamlessTile: true, _seamlessCols: layout.cols, _seamlessRows: layout.rows,
-            color: 'transparent', accent: pr.accent.slice(0, 7), secondary: pr.secondary.slice(0, 7),
-            palette: pr.palette || 'dual', customColors: (pr.customColors || []).slice(0, 7).map(color => color.slice(0, 7)),
+            color: 'transparent', accent: effAccent, secondary: effSecondary,
+            palette, customColors,
             fillMode: pr.fillMode || 'tinted', fillOpacity: Number(pr.fillOpacity ?? 35),
             colorMode: pr.colorMode || 'mosaic', lineWidth: pr.lineWidth, density: pr.density,
             spacing: pr.spacing, scatter: pr.scatter, sizeVariance: pr.sizeVariance,

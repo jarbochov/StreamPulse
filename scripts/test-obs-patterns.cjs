@@ -1122,4 +1122,101 @@ describe('OBS Pattern Studio (Beta / Advanced)', () => {
             await browser.close();
         }
     });
+
+    it('snowflake crystal-plate centers respect custom palettes instead of leaking hidden accent, while preserving dual-palette centers', async () => {
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const publicDir = path.resolve(__dirname, '../public/js');
+            await page.addScriptTag({ path: path.join(publicDir, 'pattern-catalog.js') });
+            await page.addScriptTag({ path: path.join(publicDir, 'patterns-shared.js') });
+            await page.addScriptTag({ path: path.join(publicDir, 'obs-patterns/bake.js') });
+
+            const result = await page.evaluate(async () => {
+                const countRedPixels = async (dataUrl) => {
+                    const img = new window.Image();
+                    img.src = dataUrl;
+                    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+                    const c = document.createElement('canvas');
+                    c.width = img.width;
+                    c.height = img.height;
+                    const ctx = c.getContext('2d');
+                    ctx.drawImage(img, 0, 0);
+                    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+                    let opaque = 0;
+                    let red = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                        if (data[i + 3] < 40) continue;
+                        opaque++;
+                        if (data[i] - data[i + 2] > 40 && data[i] > 120) red++;
+                    }
+                    return { opaque, red };
+                };
+
+                // 1. Baked OBS texture: Snowflakes -> All, white custom palette, stale hidden red accent
+                const customBake = window.StreamPulsePatternBake.draw({
+                    preset: 'snowflakes',
+                    snowflakeStyle: 'all',
+                    palette: 'custom',
+                    customColors: ['#FFFFFFFF', '#F0F9FFFF'],
+                    accent: '#EF4444FF',
+                    secondary: '#EF4444FF',
+                    fillMode: 'solid',
+                    fillOpacity: 100,
+                    colorMode: 'mosaic',
+                    lineWidth: 2,
+                    density: 1.5,
+                    spacing: 100
+                });
+                const customBakedStats = await countRedPixels(customBake.dataUrl);
+
+                // 2. Direct preview render: Snowflakes -> Plate, white custom palette, stale red accent
+                const prevCanvas = document.createElement('canvas');
+                prevCanvas.width = 512;
+                prevCanvas.height = 512;
+                window.StreamPulsePatterns.drawProceduralPattern(prevCanvas.getContext('2d'), 'snowflakes', 512, 512, {
+                    scale: 100,
+                    color: 'transparent',
+                    palette: 'custom',
+                    customColors: ['#FFFFFF', '#F0F9FF'],
+                    accent: '#EF4444',
+                    secondary: '#EF4444',
+                    fillMode: 'solid',
+                    fillOpacity: 100,
+                    snowflakeStyle: 'plate',
+                    motion: 'none',
+                    inPlace: 'none'
+                });
+                const customPreviewStats = await countRedPixels(prevCanvas.toDataURL('image/png'));
+
+                // 3. Dual palette: Snowflakes -> Plate with red accent and white secondary MUST still paint red centers
+                const dualBake = window.StreamPulsePatternBake.draw({
+                    preset: 'snowflakes',
+                    snowflakeStyle: 'plate',
+                    palette: 'dual',
+                    customColors: ['#FFFFFFFF', '#FFFFFFFF'],
+                    accent: '#EF4444FF',
+                    secondary: '#FFFFFFFF',
+                    fillMode: 'solid',
+                    fillOpacity: 100,
+                    colorMode: 'mosaic',
+                    lineWidth: 2,
+                    density: 1.2,
+                    spacing: 100
+                });
+                const dualBakedStats = await countRedPixels(dualBake.dataUrl);
+
+                return { customBakedStats, customPreviewStats, dualBakedStats };
+            });
+
+            assert.ok(result.customBakedStats.opaque > 500, 'Custom white snowflake bake should render visible flakes');
+            assert.equal(result.customBakedStats.red, 0, `Custom white baked texture must have 0 red pixels (got ${result.customBakedStats.red})`);
+            assert.ok(result.customPreviewStats.opaque > 500, 'Custom white snowflake preview should render visible flakes');
+            assert.equal(result.customPreviewStats.red, 0, `Custom white preview must have 0 red pixels (got ${result.customPreviewStats.red})`);
+            assert.ok(result.dualBakedStats.red > 50, `Dual-palette red accent should still render red centers (got ${result.dualBakedStats.red})`);
+        } finally {
+            await browser.close();
+        }
+    });
 });

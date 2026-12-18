@@ -1046,13 +1046,17 @@
             const mixC = (i) => Math.max(0, Math.min(255, Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t))).toString(16).padStart(2, '0');
             return `#${mixC(0)}${mixC(2)}${mixC(4)}`;
         };
-        const baseAccent = (options.accent && options.accent !== 'transparent') ? options.accent : '#58a6ff';
-        const baseSecondary = (options.secondary && options.secondary !== 'transparent')
+        const rawAccent = (options.accent && options.accent !== 'transparent') ? options.accent : '#58a6ff';
+        const rawSecondary = (options.secondary && options.secondary !== 'transparent')
             ? options.secondary
-            : ((options.altColor && options.altColor !== 'transparent') ? options.altColor : baseAccent);
+            : ((options.altColor && options.altColor !== 'transparent') ? options.altColor : rawAccent);
+        const isDualPalette = rawPalette === 'dual'
+            || (!PALETTES[rawPalette] && !(rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2));
         const resolvedBaseStops = (rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2)
             ? options.customColors
-            : (PALETTES[rawPalette] || [baseAccent, baseSecondary]);
+            : (PALETTES[rawPalette] || [rawAccent, rawSecondary]);
+        const baseAccent = isDualPalette ? rawAccent : (resolvedBaseStops[0] || rawAccent);
+        const baseSecondary = isDualPalette ? rawSecondary : (resolvedBaseStops[1] || resolvedBaseStops[0] || rawSecondary);
         let palette = (rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2)
             ? options.customColors
             : rawPalette;
@@ -2282,6 +2286,7 @@
 
                     const cIdx = getCellColorIndex(wRow, wCol, wrapColorX(cx), wrapColorY(cy), idx);
                     const sColor = getPatternColor(palette, cIdx, accent, secondary);
+                    const centerColor = isDualPalette ? accent : getPatternColor(palette, cIdx + 1, accent, secondary);
                     const shimmer = hasInPlaceAnim ? (0.84 + 0.16 * Math.sin(inPlacePhase * 1.6 + idx)) : 1;
 
                     // Select morphology
@@ -2298,9 +2303,9 @@
                     ctx.rotate(rot);
 
                     const lineW = stampLineW(getLineW(1.1), r, 105);
-                    const cacheKey = `flake:${morphology}:${sColor}:${hasFill}:${fillHex}:${accent}:${lineW}`;
+                    const cacheKey = `flake:${morphology}:${sColor}:${hasFill}:${fillHex}:${centerColor}:${lineW}`;
                     const stamp = lineW <= 64 && (motifStampCache.get(cacheKey) || getOrCreateStamp(cacheKey, (sCtx, stampCx, stampCy) => {
-                        drawSnowflakeMotif(sCtx, stampCx, stampCy, 105, morphology, sColor, hasFill, fillHex, lineW, accent);
+                        drawSnowflakeMotif(sCtx, stampCx, stampCy, 105, morphology, sColor, hasFill, fillHex, lineW, centerColor);
                     }));
 
                     if (stamp) {
@@ -2309,7 +2314,7 @@
                         ctx.drawImage(stamp, -drawDim / 2, -drawDim / 2, drawDim, drawDim);
                     } else {
                         if (shimmer < 0.99) ctx.globalAlpha *= shimmer;
-                        drawSnowflakeMotif(ctx, 0, 0, r, morphology, sColor, hasFill, fillHex, getLineW(1.1), accent);
+                        drawSnowflakeMotif(ctx, 0, 0, r, morphology, sColor, hasFill, fillHex, getLineW(1.1), centerColor);
                     }
 
                     ctx.restore();
