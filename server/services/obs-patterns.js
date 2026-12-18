@@ -691,15 +691,29 @@ float4 pickProcColor(float2 id, float2 px, float t) {
     float shift = 0.0;
     if (proc_color_anim > 0.5 && proc_color_anim < 1.5) {
         shift = t * proc_color_speed * 1.4;
-    } else if (proc_color_anim >= 1.5) {
+    } else if (proc_color_anim >= 1.5 && proc_color_anim < 2.5) {
         shift = (0.5 + 0.5 * sin(t * proc_color_speed * 2.0 + h * 1.8)) * max(1.0, n - 0.5);
     }
 
     float fidx = idx + shift;
     float i0 = floor(fidx);
     float4 c = lerp(getPaletteStop(i0), getPaletteStop(i0 + 1.0), frac(fidx));
-    if (proc_color_anim >= 1.5) {
+    if (proc_color_anim >= 1.5 && proc_color_anim < 2.5) {
         c.a *= 0.65 + 0.35 * sin(t * proc_color_speed * 2.2 + h * 6.28318);
+    } else if (proc_color_anim >= 2.5) {
+        float hue_a = 0.0;
+        if (proc_color_anim < 3.5) {
+            hue_a = t * proc_color_speed * 1.1;
+        } else if (proc_color_anim < 4.5) {
+            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x)) * 6.2831853;
+        } else if (proc_color_anim < 5.5) {
+            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y)) * 6.2831853;
+        } else if (proc_color_anim < 6.5) {
+            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x)) + (px.y / max(1.0, canvas_size.y))) * 4.4428829;
+        } else {
+            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+        }
+        c.rgb = clamp(hueShiftRgb(c.rgb, hue_a), 0.0, 1.0);
     }
     return c;
 }
@@ -1173,14 +1187,29 @@ float4 evalTilePaletteColor(float2 cell_id, float2 tile_screen_center, float2 sc
     float shift = 0.0;
     if (tile_pal_canim > 0.5 && tile_pal_canim < 1.5) {
         shift = t * tile_pal_cspeed * 0.45;
-    } else if (tile_pal_canim >= 1.5) {
+    } else if (tile_pal_canim >= 1.5 && tile_pal_canim < 2.5) {
         shift = (0.5 + 0.5 * sin(t * tile_pal_cspeed * 0.85 + h_seed * 1.8)) * max(1.0, n - 0.5);
     }
     float fidx = max(0.0, idx + shift);
     float i0 = floor(fidx);
     float4 c = lerp(getPaletteStop(i0), getPaletteStop(i0 + 1.0), frac(fidx));
-    if (tile_pal_canim >= 1.5) {
+    if (tile_pal_canim >= 1.5 && tile_pal_canim < 2.5) {
         c.a *= 0.65 + 0.35 * sin(t * tile_pal_cspeed * 0.95 + h_seed * 6.28318);
+    } else if (tile_pal_canim >= 2.5) {
+        float2 spx = screen_p + canvas_size * 0.5;
+        float hue_a = 0.0;
+        if (tile_pal_canim < 3.5) {
+            hue_a = t * tile_pal_cspeed * 1.1;
+        } else if (tile_pal_canim < 4.5) {
+            hue_a = t * tile_pal_cspeed * 1.1 + (spx.x / max(1.0, canvas_size.x)) * 6.2831853;
+        } else if (tile_pal_canim < 5.5) {
+            hue_a = t * tile_pal_cspeed * 1.1 + (spx.y / max(1.0, canvas_size.y)) * 6.2831853;
+        } else if (tile_pal_canim < 6.5) {
+            hue_a = t * tile_pal_cspeed * 1.1 + ((spx.x / max(1.0, canvas_size.x)) + (spx.y / max(1.0, canvas_size.y))) * 4.4428829;
+        } else {
+            hue_a = -t * tile_pal_cspeed * 1.1 + (length(screen_p) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+        }
+        c.rgb = clamp(hueShiftRgb(c.rgb, hue_a), 0.0, 1.0);
     }
     return c;
 }
@@ -1505,8 +1534,22 @@ float4 evalBakedProcedural(float2 px, float t) {
     if (st.a <= 0.001) return float4(0.0, 0.0, 0.0, 0.0);
     if (proc_color_anim > 0.5 && proc_color_anim < 1.5) {
         st.rgb = clamp(hueShiftRgb(st.rgb, t * proc_color_speed * 0.85), 0.0, 1.0);
-    } else if (proc_color_anim >= 1.5) {
+    } else if (proc_color_anim >= 1.5 && proc_color_anim < 2.5) {
         st.a *= 0.65 + 0.35 * sin(t * proc_color_speed * 2.1 + (px.x + px.y) * 0.005);
+    } else if (proc_color_anim >= 2.5) {
+        float hue_a = 0.0;
+        if (proc_color_anim < 3.5) {
+            hue_a = t * proc_color_speed * 1.1;
+        } else if (proc_color_anim < 4.5) {
+            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x)) * 6.2831853;
+        } else if (proc_color_anim < 5.5) {
+            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y)) * 6.2831853;
+        } else if (proc_color_anim < 6.5) {
+            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x)) + (px.y / max(1.0, canvas_size.y))) * 4.4428829;
+        } else {
+            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+        }
+        st.rgb = clamp(hueShiftRgb(st.rgb, hue_a), 0.0, 1.0);
     }
     if (proc_inplace_mode > 0.5) {
         float t_ip = t * max(0.2, proc_inplace_speed);

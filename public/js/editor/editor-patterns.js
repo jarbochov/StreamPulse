@@ -209,8 +209,13 @@ export function proceduralPatternSection(el) {
         ];
         const colorAnimOptions = [
             ['none', 'Static (still color layout)'],
-            ['cycle', 'Continuous cycle (flowing color wave)'],
-            ['breathe', 'Breathe (pulsing color wave)']
+            ['cycle', 'Continuous palette cycle'],
+            ['breathe', 'Breathe (pulsing color wave)'],
+            ['rainbow', 'Full spectrum cycle (360° hue)'],
+            ['wave-x', 'Horizontal rainbow wave'],
+            ['wave-y', 'Vertical rainbow wave'],
+            ['wave-diag', 'Diagonal rainbow wave'],
+            ['radial-wave', 'Radial rainbow ripple']
         ];
         colorPlacementBlock = `
             <div class="grid2">

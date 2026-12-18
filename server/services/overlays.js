@@ -383,7 +383,7 @@ const PATTERN_IN_PLACE_MODES = ['auto', 'gentle', 'pulse', 'sparkle', 'none'];
 const PATTERN_SPIN_MODES = ['none', 'auto', 'spin', 'reverse', 'sway'];
 const PATTERN_PAN_DIRECTIONS = ['continuous', 'oscillate'];
 const PATTERN_COLOR_MODES = ['mosaic', 'radial', 'rows', 'columns', 'diagonal', 'spiral', 'checker'];
-const PATTERN_COLOR_ANIMS = ['none', 'cycle', 'breathe'];
+const PATTERN_COLOR_ANIMS = ['none', 'cycle', 'breathe', 'rainbow', 'wave-x', 'wave-y', 'wave-diag', 'radial-wave'];
 const SNOWFLAKE_STYLES = ['all', 'dendrite', 'plate', 'fern', 'rosette', 'cross', 'needle'];
 
 function normalizeSpeakerBadge(badge = {}) {

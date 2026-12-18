@@ -1020,9 +1020,42 @@
         const speed = rawSpeed * SPEED_SCALE;
         const baseColor = options.color || options.background || '';
         const rawPalette = options.palette || 'dual';
-        const palette = (rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2)
+        const colorAnimEarly = options.colorAnim || 'none';
+        const colorSpeedEarly = Number(options.colorSpeed) > 0 ? Number(options.colorSpeed) : 1;
+        const isRainbowWaveAnim = ['wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(colorAnimEarly);
+        const shiftHexHue = (hex, deg) => {
+            const clean = String(hex || '').trim().replace(/^#/, '');
+            if (clean.length < 6) return hex;
+            const r = parseInt(clean.slice(0, 2), 16) / 255;
+            const g = parseInt(clean.slice(2, 4), 16) / 255;
+            const b = parseInt(clean.slice(4, 6), 16) / 255;
+            const rad = (deg * Math.PI) / 180;
+            const c = Math.cos(rad);
+            const s = Math.sin(rad);
+            const k = (1 - c) / 3;
+            const sq = Math.sqrt(1 / 3) * s;
+            const nr = Math.max(0, Math.min(255, Math.round(((c + k) * r + (k - sq) * g + (k + sq) * b) * 255)));
+            const ng = Math.max(0, Math.min(255, Math.round(((k + sq) * r + (c + k) * g + (k - sq) * b) * 255)));
+            const nb = Math.max(0, Math.min(255, Math.round(((k - sq) * r + (k + sq) * g + (c + k) * b) * 255)));
+            return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+        };
+        const baseAccent = (options.accent && options.accent !== 'transparent') ? options.accent : '#58a6ff';
+        const baseSecondary = (options.secondary && options.secondary !== 'transparent')
+            ? options.secondary
+            : ((options.altColor && options.altColor !== 'transparent') ? options.altColor : baseAccent);
+        const resolvedBaseStops = (rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2)
+            ? options.customColors
+            : (PALETTES[rawPalette] || [baseAccent, baseSecondary]);
+        let palette = (rawPalette === 'custom' && Array.isArray(options.customColors) && options.customColors.length >= 2)
             ? options.customColors
             : rawPalette;
+        if (colorAnimEarly === 'rainbow') {
+            const rotDeg = (time * colorSpeedEarly * 65) % 360;
+            palette = resolvedBaseStops.map(col => shiftHexHue(col, rotDeg));
+        } else if (isRainbowWaveAnim) {
+            const seedCol = resolvedBaseStops[0] || baseAccent;
+            palette = Array.from({ length: 12 }, (_, i) => shiftHexHue(seedCol, i * 30));
+        }
         const fillMode = options.fillMode || 'tinted';
         const rawFillOpacity = Number.isFinite(Number(options.fillOpacity))
             ? Number(options.fillOpacity)
@@ -1031,10 +1064,8 @@
         const hasFill = fillOp > 0;
         const fillHex = Math.max(0, Math.min(255, Math.round(fillOp * 255))).toString(16).padStart(2, '0');
 
-        const accent = (options.accent && options.accent !== 'transparent') ? options.accent : '#58a6ff';
-        const secondary = (options.secondary && options.secondary !== 'transparent')
-            ? options.secondary
-            : ((options.altColor && options.altColor !== 'transparent') ? options.altColor : accent);
+        const accent = colorAnimEarly === 'rainbow' ? shiftHexHue(baseAccent, (time * colorSpeedEarly * 65) % 360) : baseAccent;
+        const secondary = colorAnimEarly === 'rainbow' ? shiftHexHue(baseSecondary, (time * colorSpeedEarly * 65) % 360) : baseSecondary;
         const customLineWidth = Number(options.lineWidth) || 0;
         const dens = Math.max(0.25, Math.min(4, Number(options.density) || 1));
         const dens2D = Math.sqrt(dens);
@@ -1312,6 +1343,20 @@
             // Screen-relative center coordinates accounting for canvas motion translation
             const cxScreen = (width * 0.5) - motionTransX;
             const cyScreen = (height * 0.5) - motionTransY;
+            if (isRainbowWaveAnim) {
+                const wavePhase = time * colorSpeed * 2.2;
+                if (colorAnim === 'wave-x') {
+                    return Math.floor((cellX / Math.max(1, fullWidth)) * 12 + wavePhase);
+                }
+                if (colorAnim === 'wave-y') {
+                    return Math.floor((cellY / Math.max(1, fullHeight)) * 12 + wavePhase);
+                }
+                if (colorAnim === 'wave-diag') {
+                    return Math.floor(((cellX / Math.max(1, fullWidth)) + (cellY / Math.max(1, fullHeight))) * 8.5 + wavePhase);
+                }
+                const dist = Math.hypot(cellX - cxScreen, cellY - cyScreen);
+                return Math.floor((dist / Math.max(1, Math.min(fullWidth, fullHeight) * 0.5)) * 12 - wavePhase);
+            }
             if (colorMode === 'rows') {
                 base = row;
             } else if (colorMode === 'columns') {
