@@ -10710,6 +10710,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
+.sp-cd-digits[hidden],
+.sp-cd-title[hidden],
+.sp-cd-zero-sub[hidden],
+.sp-cd-progress-track[hidden] {
+    display: none !important;
+}
 .sp-cd-char {
     position: relative;
     display: inline-flex;
@@ -10880,11 +10886,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return sharedAudioCtx;
   }
-  function playCountdownTone(kind, volumePct = 65) {
-    if (!kind || kind === "none" || volumePct <= 0) return;
-    const ctx = getAudioCtx();
+  function installAudioUnlock() {
+    if (audioUnlockInstalled || typeof window === "undefined") return;
+    audioUnlockInstalled = true;
+    const unlock = () => {
+      const ctx = getAudioCtx();
+      if (ctx && ctx.state === "running") {
+        window.removeEventListener("pointerdown", unlock, true);
+        window.removeEventListener("keydown", unlock, true);
+      }
+    };
+    window.addEventListener("pointerdown", unlock, { capture: true, passive: true });
+    window.addEventListener("keydown", unlock, { capture: true, passive: true });
+  }
+  function scheduleCountdownTone(ctx, kind, volumePct) {
     if (!ctx || ctx.state !== "running") return;
-    const vol = Math.max(0.01, Math.min(1, (Number(volumePct) || 65) / 100)) * 0.32;
+    const vol = Math.max(0.01, Math.min(1, (Number(volumePct) || 65) / 100)) * 0.35;
     const now = ctx.currentTime;
     const tone = (freq, dur, type = "sine", startOffset = 0, endFreq = null, gainMul = 1) => {
       const osc = ctx.createOscillator();
@@ -10920,6 +10937,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     } else if (kind === "pulse") {
       tone(220, 0.28, "sawtooth", 0, 440, 0.6);
       tone(440, 0.42, "sine", 0.18, 880, 0.85);
+    }
+  }
+  function playCountdownTone(kind, volumePct = 65) {
+    if (!kind || kind === "none" || volumePct <= 0) return;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === "running") {
+      scheduleCountdownTone(ctx, kind, volumePct);
+    } else if (ctx.state === "suspended") {
+      ctx.resume().then(() => scheduleCountdownTone(ctx, kind, volumePct)).catch(() => {
+      });
     }
   }
   function resolveTimerRemaining(timerState, nowMs) {
@@ -10989,6 +11017,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function renderDisplayCountdown(host, element, status, definition) {
     ensureCountdownStyles();
+    installAudioUnlock();
     const cfg = (0, import_display_countdown.normalizeDisplayCountdown)(definition?.countdown || {});
     const style = cfg.style;
     if (style.fontFamily) loadGoogleFont(style.fontFamily);
@@ -11270,7 +11299,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     paintFrame(Date.now());
     return true;
   }
-  var import_display_countdown, stylesInjected, sharedAudioCtx, ANCHOR_VECTORS;
+  var import_display_countdown, stylesInjected, sharedAudioCtx, audioUnlockInstalled, ANCHOR_VECTORS;
   var init_display_countdown = __esm({
     "public/js/overlay/display-countdown.js"() {
       import_display_countdown = __toESM(require_display_countdown());
@@ -11278,6 +11307,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_styles();
       stylesInjected = false;
       sharedAudioCtx = null;
+      audioUnlockInstalled = false;
       ANCHOR_VECTORS = {
         "top-left": { x: -1, y: -1 },
         "top-center": { x: 0, y: -1 },
