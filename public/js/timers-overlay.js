@@ -25,12 +25,19 @@
     const fullUnits = params.get('units') === 'full';
     const showTitle = params.get('showtitle') !== 'false';
     const showMilliseconds = params.get('milliseconds') === 'true';
+    const DIGIT_ANIMS = ['none', 'slide-down', 'slide-up', 'flip', 'pop', 'fade'];
+    const rawDigitAnim = (params.get('digitanim') || 'none').trim().toLowerCase();
+    const digitAnim = DIGIT_ANIMS.includes(rawDigitAnim) ? rawDigitAnim : 'none';
+    const digitAnimMs = Math.max(100, Math.min(900, Number(params.get('digitanimms')) || 340));
     let timerState = null;
     let timerSettings = { sound_enabled: false, sound_volume: 0.35 };
     let prevCompletionState = false;
     let animationStarted = false;
     let tickRaf = 0;
     let tickTimer = 0;
+    const UNIT_LABELS = { days: 'day', hours: 'hour', minutes: 'minute', seconds: 'second' };
+    let altSignature = '';
+    let flipPrev = {};
 
     applyTheme();
     // URL parameters win over the saved theme, so reapply them once the theme has loaded.
@@ -342,14 +349,81 @@
         if (el._html !== html) { el._html = html; el.innerHTML = html; }
     }
 
+    function renderAnimatedDigits(el, text) {
+        const nextChars = String(text ?? '');
+        if (digitAnim === 'none') {
+            el._prevDigits = undefined;
+            setText(el, nextChars);
+            return;
+        }
+        const oldChars = el._prevDigits ?? '';
+        if (oldChars === nextChars && el.children.length === nextChars.length) return;
+        const dur = `${digitAnimMs}ms`;
+        const inAnim = digitAnim === 'slide-down' ? `tm-slide-down-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'slide-up' ? `tm-slide-up-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'flip' ? `tm-flip-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'pop' ? `tm-pop-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : `tm-fade-in ${dur} ease both`;
+        const outAnim = digitAnim === 'slide-down' ? `tm-slide-down-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'slide-up' ? `tm-slide-up-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'flip' ? `tm-flip-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
+            : digitAnim === 'pop' ? ''
+            : `tm-fade-out ${dur} ease both`;
+
+        const rebuild = oldChars.length !== nextChars.length || el.children.length !== nextChars.length;
+        if (rebuild) {
+            const animateRebuild = Boolean(oldChars);
+            el.innerHTML = '';
+            for (let i = 0; i < nextChars.length; i++) {
+                const ch = nextChars[i];
+                const isDigit = ch >= '0' && ch <= '9';
+                const slot = document.createElement('span');
+                slot.className = `tm-digit-slot${isDigit ? '' : ' is-static'}`;
+                slot.innerHTML = `<span class="tm-digit-cur"${animateRebuild && isDigit ? ` style="animation:${inAnim};"` : ''}>${ch}</span>`;
+                el.appendChild(slot);
+            }
+            el._prevDigits = nextChars;
+            return;
+        }
+
+        const slots = el.children;
+        for (let i = 0; i < nextChars.length; i++) {
+            const ch = nextChars[i];
+            const prevCh = oldChars[i];
+            if (ch === prevCh) continue;
+            const slot = slots[i];
+            if (!slot) continue;
+            const isDigit = ch >= '0' && ch <= '9';
+            if (!isDigit) {
+                slot.innerHTML = `<span class="tm-digit-cur">${ch}</span>`;
+                continue;
+            }
+            slot.innerHTML = (outAnim ? `<span class="tm-digit-prev" style="animation:${outAnim};">${prevCh}</span>` : '')
+                + `<span class="tm-digit-cur" style="animation:${inAnim};">${ch}</span>`;
+        }
+        el._prevDigits = nextChars;
+    }
+
     function renderValue(el, value, fraction = '') {
         const main = String(value).padStart(2, '0');
         if (fraction) {
-            setHtml(el, `<span class="value-main">${main}</span><span class="value-fraction">${fraction}</span>`);
+            if (digitAnim === 'none') {
+                setHtml(el, `<span class="value-main">${main}</span><span class="value-fraction">${fraction}</span>`);
+                return;
+            }
+            let mainEl = el.querySelector(':scope > .value-main');
+            let fracEl = el.querySelector(':scope > .value-fraction');
+            if (!mainEl || !fracEl) {
+                el.innerHTML = '<span class="value-main"></span><span class="value-fraction"></span>';
+                mainEl = el.querySelector(':scope > .value-main');
+                fracEl = el.querySelector(':scope > .value-fraction');
+            }
+            renderAnimatedDigits(mainEl, main);
+            setText(fracEl, fraction);
             return;
         }
         el._html = undefined;
-        setText(el, main);
+        renderAnimatedDigits(el, main);
     }
 
     function render() {
@@ -443,10 +517,6 @@
         body.classList.add('animated-gradient');
     }
 
-    const UNIT_LABELS = { days: 'day', hours: 'hour', minutes: 'minute', seconds: 'second' };
-    let altSignature = '';
-    let flipPrev = {};
-
     function altFraction(live) {
         if (kind === 'countdown') {
             const left = Math.max(0, Math.min(1, 1 - (live.percentComplete || 0)));
@@ -468,7 +538,23 @@
             for (const unit of visible) {
                 const row = altNode.querySelector(`[data-unit="${unit}"]`);
                 const n = parts.values[unit];
-                setText(row.querySelector('.stack-num'), unit === 'seconds' && frac ? `${pad2(n)}.${frac}` : (unit === 'days' ? n : pad2(n)));
+                const numEl = row.querySelector('.stack-num');
+                if (unit === 'seconds' && frac) {
+                    if (digitAnim === 'none') setText(numEl, `${pad2(n)}.${frac}`);
+                    else {
+                        let mainEl = numEl.querySelector(':scope > .value-main');
+                        let fracEl = numEl.querySelector(':scope > .value-fraction');
+                        if (!mainEl || !fracEl) {
+                            numEl.innerHTML = '<span class="value-main"></span><span class="value-fraction"></span>';
+                            mainEl = numEl.querySelector(':scope > .value-main');
+                            fracEl = numEl.querySelector(':scope > .value-fraction');
+                        }
+                        renderAnimatedDigits(mainEl, pad2(n));
+                        setText(fracEl, `.${frac}`);
+                    }
+                } else {
+                    renderAnimatedDigits(numEl, unit === 'days' ? n : pad2(n));
+                }
                 setText(row.querySelector('.stack-label'), UNIT_LABELS[unit] + (n === 1 && !(unit === 'seconds' && frac) ? '' : 's'));
             }
         } else if (mode === 'ring') {
@@ -478,7 +564,23 @@
                 altNode._ringOffset = '';
             }
             const text = visible.map((u, i) => (i === 0 && u === 'days' ? parts.values[u] : pad2(parts.values[u]))).join(':');
-            setText(altNode.querySelector('.ring-time'), frac ? `${text}.${frac}` : text);
+            const ringTimeEl = altNode.querySelector('.ring-time');
+            if (frac) {
+                if (digitAnim === 'none') setText(ringTimeEl, `${text}.${frac}`);
+                else {
+                    let mainEl = ringTimeEl.querySelector(':scope > .value-main');
+                    let fracEl = ringTimeEl.querySelector(':scope > .value-fraction');
+                    if (!mainEl || !fracEl) {
+                        ringTimeEl.innerHTML = '<span class="value-main"></span><span class="value-fraction"></span>';
+                        mainEl = ringTimeEl.querySelector(':scope > .value-main');
+                        fracEl = ringTimeEl.querySelector(':scope > .value-fraction');
+                    }
+                    renderAnimatedDigits(mainEl, text);
+                    setText(fracEl, `.${frac}`);
+                }
+            } else {
+                renderAnimatedDigits(ringTimeEl, text);
+            }
             const nextChars = String((frac ? text.length + 3 : text.length));
             if (altNode._ringChars !== nextChars) {
                 altNode._ringChars = nextChars;
@@ -515,7 +617,23 @@
         } else if (mode === 'banner') {
             const text = visible.map((u, i) => `${i === 0 && u === 'days' ? parts.values[u] : pad2(parts.values[u])}${u[0]}`).join(' ');
             if (rebuild) altNode.innerHTML = '<span class="banner-time"></span>';
-            setText(altNode.firstChild, frac ? `${text}.${frac}` : text);
+            const bannerEl = altNode.firstChild;
+            if (frac) {
+                if (digitAnim === 'none') setText(bannerEl, `${text}.${frac}`);
+                else {
+                    let mainEl = bannerEl.querySelector(':scope > .value-main');
+                    let fracEl = bannerEl.querySelector(':scope > .value-fraction');
+                    if (!mainEl || !fracEl) {
+                        bannerEl.innerHTML = '<span class="value-main"></span><span class="value-fraction"></span>';
+                        mainEl = bannerEl.querySelector(':scope > .value-main');
+                        fracEl = bannerEl.querySelector(':scope > .value-fraction');
+                    }
+                    renderAnimatedDigits(mainEl, text);
+                    setText(fracEl, `.${frac}`);
+                }
+            } else {
+                renderAnimatedDigits(bannerEl, text);
+            }
         }
     }
 

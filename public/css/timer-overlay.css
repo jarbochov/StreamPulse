@@ -259,3 +259,69 @@ body.layout-banner .timer-box.alt { background: none !important; animation: none
 body.layout-banner .progress-wrap { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; }
 body.layout-banner .progress-track, body.layout-banner .progress-bar { border-radius: 0; height: calc(6px * var(--font-scale)); }
 body.layout-banner .message { margin: 0 auto; }
+
+/* Per-digit animations (?digitanim=slide-down|slide-up|flip|pop|fade&digitanimms=340) */
+.tm-digit-slot {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    height: 1.12em;
+    line-height: 1.12em;
+    perspective: 420px;
+    vertical-align: bottom;
+}
+.tm-digit-slot.is-static {
+    overflow: visible;
+}
+.tm-digit-cur,
+.tm-digit-prev {
+    display: inline-block;
+    will-change: transform, opacity;
+}
+.tm-digit-prev {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+@keyframes tm-slide-down-in {
+    from { transform: translate3d(0, -108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes tm-slide-down-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, 108%, 0); opacity: 0; }
+}
+@keyframes tm-slide-up-in {
+    from { transform: translate3d(0, 108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes tm-slide-up-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, -108%, 0); opacity: 0; }
+}
+@keyframes tm-flip-in {
+    from { transform: rotateX(-86deg); opacity: 0.15; }
+    to { transform: rotateX(0deg); opacity: 1; }
+}
+@keyframes tm-flip-out {
+    from { transform: rotateX(0deg); opacity: 1; }
+    to { transform: rotateX(86deg); opacity: 0; }
+}
+@keyframes tm-pop-in {
+    0% { transform: scale(1.32); opacity: 0.3; }
+    65% { transform: scale(0.95); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+@keyframes tm-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes tm-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
