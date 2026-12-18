@@ -227,6 +227,7 @@ function normalizeProfile(raw = {}, index = 0) {
             colorAnim: procColorAnim,
             colorSpeed: normalizeNumOrToken(procIn.colorSpeed, 1, 0, 5),
             colorAnimStrength: normalizeNumOrToken(procIn.colorAnimStrength, 100, 0, 100),
+            colorAnimScale: normalizeNumOrToken(procIn.colorAnimScale, 100, 25, 400),
             motion: procMotion,
             speed: normalizeNumOrToken(procIn.speed, 1, 0, 10),
             panDirection,
@@ -315,6 +316,7 @@ function normalizeProfile(raw = {}, index = 0) {
             colorAnim: tilePal.colorAnim,
             colorSpeed: normalizeNumOrToken(tilesIn.colorSpeed, 1, 0, 5),
             colorAnimStrength: normalizeNumOrToken(tilesIn.colorAnimStrength, 100, 0, 100),
+            colorAnimScale: normalizeNumOrToken(tilesIn.colorAnimScale, 100, 25, 400),
             paletteStyle,
             paletteBlend,
             paletteStrength: normalizeNumOrToken(tilesIn.paletteStrength, 100, 0, 100),
@@ -489,6 +491,7 @@ uniform float proc_color_mode;
 uniform float proc_color_anim;
 uniform float proc_color_speed;
 uniform float proc_color_strength;
+uniform float proc_color_scale;
 uniform float proc_motion;
 uniform float proc_speed;
 uniform float proc_pan_osc;
@@ -561,6 +564,7 @@ uniform float tile_pal_cmode;
 uniform float tile_pal_canim;
 uniform float tile_pal_cspeed;
 uniform float tile_pal_cstrength;
+uniform float tile_pal_cscale;
 uniform float tile_pal_style;
 uniform float tile_pal_blend;
 uniform float tile_pal_strength;
@@ -711,17 +715,18 @@ float4 pickProcColor(float2 id, float2 px, float t) {
     if (proc_color_anim >= 1.5 && proc_color_anim < 2.5) {
         c.a *= 0.65 + 0.35 * sin(t * proc_color_speed * 2.2 + h * 6.28318);
     } else if (proc_color_anim >= 2.5) {
+        float bw = max(0.25, proc_color_scale / 100.0);
         float hue_a = 0.0;
         if (proc_color_anim < 3.5) {
             hue_a = t * proc_color_speed * 1.1;
         } else if (proc_color_anim < 4.5) {
-            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x)) * 6.2831853;
+            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x * bw)) * 6.2831853;
         } else if (proc_color_anim < 5.5) {
-            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y)) * 6.2831853;
+            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y * bw)) * 6.2831853;
         } else if (proc_color_anim < 6.5) {
-            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x)) + (px.y / max(1.0, canvas_size.y))) * 4.4428829;
+            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x * bw)) + (px.y / max(1.0, canvas_size.y * bw))) * 4.4428829;
         } else {
-            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5 * bw)) * 6.2831853;
         }
         c.rgb = lerp(c.rgb, rainbowRgb(hue_a), clamp(proc_color_strength / 100.0, 0.0, 1.0));
     }
@@ -1207,17 +1212,18 @@ float4 evalTilePaletteColor(float2 cell_id, float2 tile_screen_center, float2 sc
         c.a *= 0.65 + 0.35 * sin(t * tile_pal_cspeed * 0.95 + h_seed * 6.28318);
     } else if (tile_pal_canim >= 2.5) {
         float2 spx = screen_p + canvas_size * 0.5;
+        float bw = max(0.25, tile_pal_cscale / 100.0);
         float hue_a = 0.0;
         if (tile_pal_canim < 3.5) {
             hue_a = t * tile_pal_cspeed * 1.1;
         } else if (tile_pal_canim < 4.5) {
-            hue_a = t * tile_pal_cspeed * 1.1 + (spx.x / max(1.0, canvas_size.x)) * 6.2831853;
+            hue_a = t * tile_pal_cspeed * 1.1 + (spx.x / max(1.0, canvas_size.x * bw)) * 6.2831853;
         } else if (tile_pal_canim < 5.5) {
-            hue_a = t * tile_pal_cspeed * 1.1 + (spx.y / max(1.0, canvas_size.y)) * 6.2831853;
+            hue_a = t * tile_pal_cspeed * 1.1 + (spx.y / max(1.0, canvas_size.y * bw)) * 6.2831853;
         } else if (tile_pal_canim < 6.5) {
-            hue_a = t * tile_pal_cspeed * 1.1 + ((spx.x / max(1.0, canvas_size.x)) + (spx.y / max(1.0, canvas_size.y))) * 4.4428829;
+            hue_a = t * tile_pal_cspeed * 1.1 + ((spx.x / max(1.0, canvas_size.x * bw)) + (spx.y / max(1.0, canvas_size.y * bw))) * 4.4428829;
         } else {
-            hue_a = -t * tile_pal_cspeed * 1.1 + (length(screen_p) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+            hue_a = -t * tile_pal_cspeed * 1.1 + (length(screen_p) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5 * bw)) * 6.2831853;
         }
         c.rgb = lerp(c.rgb, rainbowRgb(hue_a), clamp(tile_pal_cstrength / 100.0, 0.0, 1.0));
     }
@@ -1547,17 +1553,18 @@ float4 evalBakedProcedural(float2 px, float t) {
     } else if (proc_color_anim >= 1.5 && proc_color_anim < 2.5) {
         st.a *= 0.65 + 0.35 * sin(t * proc_color_speed * 2.1 + (px.x + px.y) * 0.005);
     } else if (proc_color_anim >= 2.5) {
+        float bw = max(0.25, proc_color_scale / 100.0);
         float hue_a = 0.0;
         if (proc_color_anim < 3.5) {
             hue_a = t * proc_color_speed * 1.1;
         } else if (proc_color_anim < 4.5) {
-            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x)) * 6.2831853;
+            hue_a = t * proc_color_speed * 1.1 + (px.x / max(1.0, canvas_size.x * bw)) * 6.2831853;
         } else if (proc_color_anim < 5.5) {
-            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y)) * 6.2831853;
+            hue_a = t * proc_color_speed * 1.1 + (px.y / max(1.0, canvas_size.y * bw)) * 6.2831853;
         } else if (proc_color_anim < 6.5) {
-            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x)) + (px.y / max(1.0, canvas_size.y))) * 4.4428829;
+            hue_a = t * proc_color_speed * 1.1 + ((px.x / max(1.0, canvas_size.x * bw)) + (px.y / max(1.0, canvas_size.y * bw))) * 4.4428829;
         } else {
-            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5)) * 6.2831853;
+            hue_a = -t * proc_color_speed * 1.1 + (length(px - canvas_size * 0.5) / max(1.0, min(canvas_size.x, canvas_size.y) * 0.5 * bw)) * 6.2831853;
         }
         st.rgb = lerp(st.rgb, rainbowRgb(hue_a), clamp(proc_color_strength / 100.0, 0.0, 1.0));
     }
@@ -1787,6 +1794,7 @@ local function parse_profile_block(block)
             colorAnimCode = extract_number(proc_raw, "colorAnimCode", 0),
             colorSpeed = extract_number(proc_raw, "colorSpeed", 1),
             colorAnimStrength = extract_number(proc_raw, "colorAnimStrength", 100),
+            colorAnimScale = extract_number(proc_raw, "colorAnimScale", 100),
             motionCode = extract_number(proc_raw, "motionCode", 1),
             speed = extract_number(proc_raw, "speed", 1),
             panOsc = extract_number(proc_raw, "panOsc", 0),
@@ -1856,6 +1864,7 @@ local function parse_profile_block(block)
             colorAnimCode = extract_number(tiles_raw, "colorAnimCode", 0),
             colorSpeed = extract_number(tiles_raw, "colorSpeed", 1),
             colorAnimStrength = extract_number(tiles_raw, "colorAnimStrength", 100),
+            colorAnimScale = extract_number(tiles_raw, "colorAnimScale", 100),
             paletteStyleCode = extract_number(tiles_raw, "paletteStyleCode", 0),
             paletteBlendCode = extract_number(tiles_raw, "paletteBlendCode", 1),
             paletteStrength = extract_number(tiles_raw, "paletteStrength", 100),
@@ -1982,7 +1991,7 @@ local EFFECT_PARAM_NAMES = {
     "vignette_amt", "vignette_color",
     "proc_preset", "proc_scale", "proc_line_w", "proc_accent", "proc_secondary",
     "pal_c0", "pal_c1", "pal_c2", "pal_c3", "pal_c4", "pal_c5", "pal_c6", "pal_count",
-    "proc_fill_mode", "proc_fill_opacity", "proc_color_mode", "proc_color_anim", "proc_color_speed", "proc_color_strength",
+    "proc_fill_mode", "proc_fill_opacity", "proc_color_mode", "proc_color_anim", "proc_color_speed", "proc_color_strength", "proc_color_scale",
     "proc_motion", "proc_speed", "proc_pan_osc", "proc_pan_rad",
     "proc_inplace_mode", "proc_inplace_speed", "proc_spin_mode", "proc_spin_speed",
     "proc_density", "proc_spacing", "proc_size_var", "proc_scatter", "proc_rot_var",
@@ -1996,7 +2005,7 @@ local EFFECT_PARAM_NAMES = {
     "tile_motion", "tile_track_mode", "tile_spin_dir", "tile_scroll_rad", "tile_speed", "tile_spin_rad", "tile_wave_amt",
     "tile_hue_mode", "tile_hue_speed", "tile_hue_jitter", "tile_sat_jitter", "tile_bright_jitter",
     "tile_scale_jitter", "tile_rot_jitter", "tile_pos_jitter", "tile_twinkle", "tile_twinkle_speed",
-    "tile_tint", "tile_color_source", "tile_pal_cmode", "tile_pal_canim", "tile_pal_cspeed", "tile_pal_cstrength",
+    "tile_tint", "tile_color_source", "tile_pal_cmode", "tile_pal_canim", "tile_pal_cspeed", "tile_pal_cstrength", "tile_pal_cscale",
     "tile_pal_style", "tile_pal_blend", "tile_pal_strength", "tile_pal_scale", "tile_pal_angle_rad", "has_stamp"
 }
 
@@ -2448,6 +2457,7 @@ local function upload_effect_uniforms(data, prof)
     set_float(p.proc_color_anim, pr.colorAnimCode or 0.0)
     set_float(p.proc_color_speed, pr.colorSpeed or 1.0)
     set_float(p.proc_color_strength, pr.colorAnimStrength or 100.0)
+    set_float(p.proc_color_scale, pr.colorAnimScale or 100.0)
     set_float(p.proc_motion, pr.motionCode or 1.0)
     set_float(p.proc_speed, pr.speed or 1.0)
     set_float(p.proc_pan_osc, pr.panOsc or 0.0)
@@ -2522,6 +2532,7 @@ local function upload_effect_uniforms(data, prof)
     set_float(p.tile_pal_canim, tl.colorAnimCode or 0.0)
     set_float(p.tile_pal_cspeed, tl.colorSpeed or 1.0)
     set_float(p.tile_pal_cstrength, tl.colorAnimStrength or 100.0)
+    set_float(p.tile_pal_cscale, tl.colorAnimScale or 100.0)
     set_float(p.tile_pal_style, tl.paletteStyleCode or 0.0)
     set_float(p.tile_pal_blend, tl.paletteBlendCode or 1.0)
     set_float(p.tile_pal_strength, (tl.paletteStrength or 100.0) / 100.0)
@@ -3075,6 +3086,7 @@ function createObsPatternsService({
                 colorAnimCode: PROCEDURAL_COLOR_ANIM_CODE_MAP[pr.colorAnim] ?? 0,
                 colorSpeed: resolveNumToken(pr.colorSpeed, 1, 0, 5, varValues, allowVars),
                 colorAnimStrength: resolveNumToken(pr.colorAnimStrength, 100, 0, 100, varValues, allowVars),
+                colorAnimScale: resolveNumToken(pr.colorAnimScale, 100, 25, 400, varValues, allowVars),
                 motion: pr.motion,
                 motionCode: PROCEDURAL_MOTION_CODE_MAP[pr.motion] ?? 1,
                 speed: resolveNumToken(pr.speed, 1, 0, 10, varValues, allowVars),
@@ -3178,6 +3190,7 @@ function createObsPatternsService({
                 colorAnimCode: PROCEDURAL_COLOR_ANIM_CODE_MAP[tl.colorAnim] ?? 0,
                 colorSpeed: resolveNumToken(tl.colorSpeed, 1, 0, 5, varValues, allowVars),
                 colorAnimStrength: resolveNumToken(tl.colorAnimStrength, 100, 0, 100, varValues, allowVars),
+                colorAnimScale: resolveNumToken(tl.colorAnimScale, 100, 25, 400, varValues, allowVars),
                 paletteStyle: tl.paletteStyle || 'per-tile',
                 paletteStyleCode: TILE_PALETTE_STYLE_CODE_MAP[tl.paletteStyle] ?? 0,
                 paletteBlend: tl.paletteBlend || 'recolor',

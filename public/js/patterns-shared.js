@@ -1355,17 +1355,18 @@
             const cyScreen = (height * 0.5) - motionTransY;
             if (isRainbowWaveAnim) {
                 const wavePhase = time * colorSpeed * 2.2;
+                const bw = Math.max(0.25, (Number.isFinite(Number(options.colorAnimScale)) ? Number(options.colorAnimScale) : 100) / 100);
                 if (colorAnim === 'wave-x') {
-                    return Math.floor((cellX / Math.max(1, fullWidth)) * 12 + wavePhase);
+                    return Math.floor((cellX / Math.max(1, fullWidth * bw)) * 12 + wavePhase);
                 }
                 if (colorAnim === 'wave-y') {
-                    return Math.floor((cellY / Math.max(1, fullHeight)) * 12 + wavePhase);
+                    return Math.floor((cellY / Math.max(1, fullHeight * bw)) * 12 + wavePhase);
                 }
                 if (colorAnim === 'wave-diag') {
-                    return Math.floor(((cellX / Math.max(1, fullWidth)) + (cellY / Math.max(1, fullHeight))) * 8.5 + wavePhase);
+                    return Math.floor(((cellX / Math.max(1, fullWidth * bw)) + (cellY / Math.max(1, fullHeight * bw))) * 8.5 + wavePhase);
                 }
                 const dist = Math.hypot(cellX - cxScreen, cellY - cyScreen);
-                return Math.floor((dist / Math.max(1, Math.min(fullWidth, fullHeight) * 0.5)) * 12 - wavePhase);
+                return Math.floor((dist / Math.max(1, Math.min(fullWidth, fullHeight) * 0.5 * bw)) * 12 - wavePhase);
             }
             if (colorMode === 'rows') {
                 base = row;

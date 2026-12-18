@@ -96,6 +96,7 @@ function mountProceduralPattern(node, element, options = {}) {
                 colorAnim: pColorAnim,
                 colorSpeed: pColorSpeed,
                 colorAnimStrength: Number.isFinite(Number(p.colorAnimStrength)) ? Number(p.colorAnimStrength) : 100,
+                colorAnimScale: Number.isFinite(Number(p.colorAnimScale)) ? Number(p.colorAnimScale) : 100,
                 snowflakeStyle: p.snowflakeStyle || 'all',
                 time: t
             });

@@ -230,6 +230,10 @@ export function proceduralPatternSection(el) {
             const colorAnimStrength = p.colorAnimStrength ?? 100;
             colorPlacementBlock += F.range('pattern.colorAnimStrength', 'Rainbow opacity', colorAnimStrength, { min: 0, max: 100, step: 1, unit: '%', editable: true, reset: 100, resetTitle: 'Full rainbow (100%)' });
         }
+        if (['wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(colorAnim)) {
+            const colorAnimScale = p.colorAnimScale ?? 100;
+            colorPlacementBlock += F.range('pattern.colorAnimScale', 'Rainbow band width', colorAnimScale, { min: 25, max: 400, step: 5, unit: '%', editable: true, reset: 100, resetTitle: 'Reset band width (100%)' });
+        }
     }
 
     const styleBlock = `
