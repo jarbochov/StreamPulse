@@ -8,6 +8,7 @@ import { renderDisplayTicker } from './display-ticker.js';
 import { renderDisplayBingo } from './display-bingo.js';
 import { renderDisplayChecklist } from './display-checklist.js';
 import { renderDisplayCarousel } from './display-carousel.js';
+import { renderDisplayCountdown } from './display-countdown.js';
 import { cleanupNode } from './lifecycle.js';
 
 let library = null, bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
@@ -186,6 +187,9 @@ export function renderVariableDisplay(host, element, status = {}) {
         if (needsSets && status.modules?.variableSets === false) return false;
         const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
         return renderDisplayCarousel(host, element, mergedStatus, definition);
+    }
+    if (definition.kind === 'countdown') {
+        return renderDisplayCountdown(host, element, status, definition);
     }
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);

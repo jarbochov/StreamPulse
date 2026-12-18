@@ -7,6 +7,7 @@ import { createTickerDesigner, defaultTicker } from './ticker-designer.js';
 import { createBingoDesigner, defaultBingo } from './bingo-designer.js';
 import { createChecklistDesigner, defaultChecklist } from './checklist-designer.js';
 import { createCarouselDesigner, defaultCarousel } from './carousel-designer.js';
+import { createCountdownDesigner, defaultCountdown } from './countdown-designer.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
 import { setDisplayFormContext, refreshBoundDisplayNumbers } from './display-form.js';
@@ -46,10 +47,11 @@ const BROADCAST_FONTS = [
 const isColorVarToken = value => /^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(String(value || '').trim());
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
-    displays: [], usageCounts: {}, sets: [], variables: [], draft: null, baseline: '', previewBinding: null,
+    displays: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false,
+    countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
     bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -112,6 +114,16 @@ const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), 
     pickFont: openFontPicker,
     pickAsset: pickBadgeAsset
 });
+const countdownDesigner = createCountdownDesigner($('#countdown-design-controls'), $('#countdown-appearance-controls'), {
+    getDraft: () => state.draft,
+    getTimers: () => state.timers,
+    getPalettes: () => state.palettes,
+    onChange: () => {
+        markDirty();
+        syncCountdownScrubberRange();
+        schedulePreview();
+    }
+});
 const badgeDesigner = createBadgeDesigner($('#badge-designer'), {
     getDraft: () => state.draft, getStatus: () => ({ variableSets: state.sets, customVars: state.variables }),
     onChange: () => { markDirty(); schedulePreview(); },
@@ -155,14 +167,18 @@ async function request(url, options = {}) {
 }
 
 async function loadLibrary() {
-    const [library, variables] = await Promise.all([
+    const [library, variables, timersRes, palettesRes] = await Promise.all([
         request('/api/variable-displays'),
-        request('/api/variables')
+        request('/api/variables'),
+        request('/api/timers').catch(() => ({ timers: {} })),
+        request('/api/palettes').catch(() => ({ palettes: [] }))
     ]);
     state.displays = Array.isArray(library.displays) ? library.displays : [];
     state.usageCounts = library.usageCounts && typeof library.usageCounts === 'object' ? library.usageCounts : {};
     state.sets = Array.isArray(variables.sets) ? variables.sets : [];
     state.variables = Array.isArray(variables.variables) ? variables.variables : [];
+    state.timers = timersRes?.timers && typeof timersRes.timers === 'object' ? timersRes.timers : {};
+    state.palettes = Array.isArray(palettesRes?.palettes) ? palettesRes.palettes : (Array.isArray(palettesRes) ? palettesRes : []);
     state.loaded = true;
     window.OverlayShared?.loadAssetFonts?.();
     renderLibrary();
@@ -205,6 +221,11 @@ function displaySummary(display) {
         const cr = display.carousel || {};
         const count = cr.sourceMode === 'set' ? (set?.roster?.length || 0) : (cr.slides || []).length;
         return [`${count} ${count === 1 ? 'slide' : 'slides'}`, cr.layout || 'horizontal'];
+    }
+    if (display.kind === 'countdown') {
+        const cd = display.countdown || {};
+        const boundTimer = cd.timerId ? state.timers?.[cd.timerId] : null;
+        return [boundTimer?.name || cd.timerId || 'Any timer (?timer=)', `${(cd.stages || []).length || 3} stages`, cd.digitAnimation || 'slide-down'];
     }
     return [
         set?.name || 'Catalog unavailable',
@@ -308,6 +329,8 @@ function renderLibrary() {
                                     ? '<div class="mini-checklist"><i class="is-done"></i><i class="is-done"></i><i></i></div>'
                                     : display.kind === 'carousel'
                                         ? '<div class="mini-carousel"><div class="mini-carousel-card"></div><div class="mini-carousel-dots"><i class="is-active"></i><i></i><i></i></div></div>'
+                                        : display.kind === 'countdown'
+                                            ? '<div class="mini-carousel"><div class="mini-carousel-card" style="display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:0.04em;color:var(--accent);">0:10</div></div>'
                                 : '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
         const metaTags = displaySummary(display).map(value => `<span class="display-tag">${esc(value)}</span>`);
         if (usage) {
@@ -318,7 +341,7 @@ function renderLibrary() {
             <div class="display-card-illustration" aria-hidden="true">${illustration}</div>
             <div class="display-list-head">
                 <h3>${esc(display.name)}</h3>
-                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : 'Inventory')}</span>
+                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : display.kind === 'countdown' ? 'Countdown' : 'Inventory')}</span>
             </div>
             <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
@@ -392,6 +415,67 @@ function markDirty() {
     return dirty;
 }
 
+function stopCountdownPreviewSim() {
+    if (state.countdownPreviewTimer) {
+        clearInterval(state.countdownPreviewTimer);
+        state.countdownPreviewTimer = 0;
+    }
+    state.countdownPreviewPlaying = false;
+}
+
+function updateCountdownScrubberReadout() {
+    const readout = $('#countdown-preview-readout');
+    const slider = $('#countdown-preview-scrubber');
+    if (slider) slider.value = String(Math.max(0, Math.round(state.countdownPreviewRemainingMs / 100) / 10));
+    if (!readout) return;
+    if (state.countdownPreviewMode === 'live') {
+        readout.textContent = 'Preview: Live bound timer';
+        return;
+    }
+    const totalSec = Math.ceil(Math.max(0, state.countdownPreviewRemainingMs) / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    const speedTag = state.countdownPreviewPlaying ? ` (${state.countdownPreviewSpeed}×)` : '';
+    readout.textContent = `Simulate: ${m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`}${speedTag}`;
+}
+
+function syncCountdownScrubberRange() {
+    const slider = $('#countdown-preview-scrubber');
+    const maxSec = Math.max(10, Number(state.draft?.countdown?.previewDurationSec) || 600);
+    if (slider) {
+        slider.max = String(maxSec);
+        if (state.countdownPreviewRemainingMs > maxSec * 1000) {
+            state.countdownPreviewRemainingMs = maxSec * 1000;
+        }
+    }
+    updateCountdownScrubberReadout();
+}
+
+function startCountdownPreviewSim(speed = 1) {
+    stopCountdownPreviewSim();
+    const maxMs = Math.max(10000, (Number(state.draft?.countdown?.previewDurationSec) || 600) * 1000);
+    if (state.countdownPreviewRemainingMs <= 0) state.countdownPreviewRemainingMs = maxMs;
+    state.countdownPreviewSpeed = speed;
+    state.countdownPreviewPlaying = true;
+    let lastTick = performance.now();
+    state.countdownPreviewTimer = setInterval(() => {
+        if (document.hidden || state.draft?.kind !== 'countdown' || builderView.hidden) {
+            stopCountdownPreviewSim();
+            return;
+        }
+        const now = performance.now();
+        const dt = Math.min(250, Math.max(0, now - lastTick));
+        lastTick = now;
+        state.countdownPreviewRemainingMs = Math.max(0, state.countdownPreviewRemainingMs - dt * state.countdownPreviewSpeed);
+        updateCountdownScrubberReadout();
+        schedulePreview();
+        if (state.countdownPreviewRemainingMs <= 0) {
+            stopCountdownPreviewSim();
+            updateCountdownScrubberReadout();
+        }
+    }, 50);
+}
+
 function confirmDiscard() {
     return !state.draft || !markDirty() || window.confirm('Discard unsaved display changes?');
 }
@@ -412,6 +496,13 @@ function beginDraft(display = defaults()) {
     if (state.draft.kind === 'bingo') state.draft.bingo = { ...defaultBingo(), ...state.draft.bingo };
     if (state.draft.kind === 'checklist') state.draft.checklist = { ...defaultChecklist(), ...state.draft.checklist };
     if (state.draft.kind === 'carousel') state.draft.carousel = { ...defaultCarousel(), ...state.draft.carousel };
+    if (state.draft.kind === 'countdown') {
+        state.draft.countdown = { ...defaultCountdown(), ...state.draft.countdown };
+        stopCountdownPreviewSim();
+        state.countdownPreviewMode = 'simulate';
+        state.countdownPreviewRemainingMs = (Number(state.draft.countdown.previewDurationSec) || 600) * 1000;
+        syncCountdownScrubberRange();
+    }
     if (state.draft.kind === 'badge') {
         const set = state.sets.find(set => set.id === state.draft.catalogId);
         state.draft.badge ||= {
@@ -650,7 +741,7 @@ function renderBuilder() {
     const kind = state.draft.kind || 'inventory';
     builderView.dataset.kind = kind;
     document.querySelectorAll('[data-kinds]').forEach(node => { node.hidden = !node.dataset.kinds.split(' ').includes(kind); });
-    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : 'Inventory'} designer`;
+    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} designer`;
     $('#builder-intro').textContent = kind === 'inventory'
         ? 'Arrange catalog items into reusable sections. Bind each player’s tracker in the overlay placement.'
         : kind === 'table'
@@ -667,13 +758,19 @@ function renderBuilder() {
                                 ? 'Track stream objectives, challenge runs, or speedrun milestones with progress bars, active-next highlights, and 1-click completion.'
                                 : kind === 'carousel'
                                     ? 'Showcase sponsors, team rosters, featured items, or custom broadcast slides with smooth auto-cycling transitions.'
-                                    : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
+                                    : kind === 'countdown'
+                                        ? 'Bind to any StreamPulse timer and configure multi-stage growth, per-digit roll animations, stage colors, and optional tick sounds as it approaches 00:00.'
+                                        : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
     $('#display-name').value = state.draft.name || '';
     $('#duplicate-display').disabled = !state.draft.id || state.displays.length >= 100;
-    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(kind)) renderCatalogControls();
+    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) renderCatalogControls();
     else {
-        $('#preview-binding-help').textContent = 'Each overlay placement can use the saved source or override with a specific variable or Variable Set.';
-        $('#placement-source-step').textContent = 'Use the saved source as-is, or override the bound variable/set for this placement.';
+        $('#preview-binding-help').textContent = kind === 'countdown'
+            ? 'Bind a StreamPulse timer in Design, or override with ?timer=<timerId> in your OBS Browser Source URL.'
+            : 'Each overlay placement can use the saved source or override with a specific variable or Variable Set.';
+        $('#placement-source-step').textContent = kind === 'countdown'
+            ? 'Add this Display URL as a full-canvas (e.g. 1920×1080) OBS Browser Source so the final countdown can take over the screen.'
+            : 'Use the saved source as-is, or override the bound variable/set for this placement.';
     }
     if (kind === 'inventory') { renderCatalogItems(); renderSections(); }
     if (kind === 'table') tableDesigner.render();
@@ -684,6 +781,7 @@ function renderBuilder() {
     if (kind === 'bingo') bingoDesigner.render();
     if (kind === 'checklist') checklistDesigner.render();
     if (kind === 'carousel') carouselDesigner.render();
+    if (kind === 'countdown') { countdownDesigner.render(); syncCountdownScrubberRange(); }
     renderLayoutControls();
     renderPreviewControls();
     applyBuilderView();
@@ -736,7 +834,9 @@ function schedulePreview() {
                             ? [420, 420]
                             : state.draft.kind === 'carousel'
                                 ? [560, 220]
-                                : isNumericPreview
+                                : state.draft.kind === 'countdown'
+                                    ? [1280, 720]
+                                    : isNumericPreview
                                     ? [560, 220]
                                     : [640, 360];
         const [width, height] = state.previewResolution === 'native' ? native : state.previewResolution.split('x').map(Number);
@@ -775,6 +875,15 @@ function schedulePreview() {
             variableDisplays: [display, ...state.displays.filter(d => d && d.id !== display.id)],
             variableSets: previewSets,
             customVars: previewVars,
+            timers: state.timers,
+            countdownPreview: state.draft.kind === 'countdown' && state.countdownPreviewMode === 'simulate'
+                ? {
+                    mode: 'simulate',
+                    remainingMs: state.countdownPreviewRemainingMs,
+                    totalMs: Math.max(1000, (Number(state.draft.countdown?.previewDurationSec) || 600) * 1000),
+                    playing: state.countdownPreviewPlaying
+                }
+                : undefined,
             bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined,
             checklistState: state.draft.kind === 'checklist' ? { [display.id]: { checked: [...state.checklistPreviewChecked] } } : undefined,
             carouselState: state.draft.kind === 'carousel' ? { [display.id]: { index: state.carouselPreviewIndex, paused: state.carouselPreviewPaused } } : undefined
@@ -1009,9 +1118,9 @@ function addNewDisplay(requestedKind) {
     }
     const draft = defaults();
     const fallbackKind = state.libraryFilter !== 'all' ? state.libraryFilter : 'inventory';
-    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(requestedKind) ? requestedKind : fallbackKind;
-    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : 'Inventory'} display`;
-    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
+    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind) ? requestedKind : fallbackKind;
+    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : draft.kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} display`;
+    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
     const requestedCatalog = new URLSearchParams(location.search).get('catalog');
     if (state.sets.some(set => set.id === requestedCatalog)) draft.catalogId = requestedCatalog;
     if (draft.kind === 'counter') {
@@ -1093,7 +1202,7 @@ async function importDisplayJson(file) {
             throw new Error('JSON file does not contain a valid display object.');
         }
         const kind = candidate.kind || 'inventory';
-        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(kind)) {
+        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) {
             throw new Error(`Unsupported display type “${kind}”.`);
         }
         const payload = { ...clone(candidate), id: '' };
@@ -1561,6 +1670,35 @@ function installEvents() {
         }
         schedulePreview();
     }));
+    $('#countdown-preview-scrubber')?.addEventListener('input', e => {
+        stopCountdownPreviewSim();
+        state.countdownPreviewMode = 'simulate';
+        state.countdownPreviewRemainingMs = Math.max(0, Number(e.target.value) * 1000);
+        updateCountdownScrubberReadout();
+        schedulePreview();
+    });
+    document.querySelectorAll('[data-countdown-preview]').forEach(button => button.addEventListener('click', () => {
+        const act = button.dataset.countdownPreview;
+        const maxSec = Math.max(10, Number(state.draft?.countdown?.previewDurationSec) || 600);
+        if (act === 'live') {
+            stopCountdownPreviewSim();
+            state.countdownPreviewMode = 'live';
+            updateCountdownScrubberReadout();
+            schedulePreview();
+            return;
+        }
+        state.countdownPreviewMode = 'simulate';
+        if (act === 'play') startCountdownPreviewSim(1);
+        else if (act === 'fast') startCountdownPreviewSim(15);
+        else if (act === 'pause') stopCountdownPreviewSim();
+        else if (act === 'jump-start') { stopCountdownPreviewSim(); state.countdownPreviewRemainingMs = maxSec * 1000; }
+        else if (act === 'jump-60') { stopCountdownPreviewSim(); state.countdownPreviewRemainingMs = 60000; }
+        else if (act === 'jump-10') { stopCountdownPreviewSim(); state.countdownPreviewRemainingMs = 10000; }
+        else if (act === 'jump-3') { stopCountdownPreviewSim(); state.countdownPreviewRemainingMs = 3000; }
+        else if (act === 'jump-0') { stopCountdownPreviewSim(); state.countdownPreviewRemainingMs = 0; }
+        updateCountdownScrubberReadout();
+        schedulePreview();
+    }));
     $('#display-library-search').addEventListener('input', () => {
         try { localStorage.setItem('streampulse:display-library:search', $('#display-library-search').value); } catch { /* Optional preference. */ }
         renderLibrary();
@@ -1568,7 +1706,7 @@ function installEvents() {
     $('#display-search').addEventListener('input', renderCatalogItems);
     $('#display-list').addEventListener('click', onBuilderClick);
     $('#back-to-library').addEventListener('click', () => {
-        if (confirmDiscard()) openLibrary();
+        if (confirmDiscard()) { stopCountdownPreviewSim(); openLibrary(); }
     });
     $('#save-display').addEventListener('click', saveDisplay);
     $('#revert-display')?.addEventListener('click', revertDisplay);

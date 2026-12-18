@@ -32,12 +32,13 @@
                     <button class="display-create-card" type="button" data-new-kind="bingo"><span class="display-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></span><span><strong>Bingo Card</strong><small>3×3 / 4×4 / 5×5 boards &amp; line detection</small></span><svg class="display-create-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
                     <button class="display-create-card" type="button" data-new-kind="checklist"><span class="display-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l1.5 1.5L11 8M13.5 9.5H17M7 14.5l1.5 1.5 2.5-2.5M13.5 15H17"/></svg></span><span><strong>Checklist</strong><small>Objectives, run goals &amp; progress bars</small></span><svg class="display-create-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
                     <button class="display-create-card" type="button" data-new-kind="carousel"><span class="display-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 8v4M22 8v4"/><circle cx="9" cy="19.5" r="1.2" fill="currentColor"/><circle cx="12" cy="19.5" r="1.2"/><circle cx="15" cy="19.5" r="1.2"/></svg></span><span><strong>Showcase Carousel</strong><small>Auto-cycling cards, sponsors &amp; spotlights</small></span><svg class="display-create-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
+                    <button class="display-create-card" type="button" data-new-kind="countdown"><span class="display-create-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M9 2h6M12 2v3"/></svg></span><span><strong>Escalating Countdown</strong><small>Multi-stage growing hype timer &amp; digit roll</small></span><svg class="display-create-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
                 </div>
             </section>
             <div class="display-section-heading saved-displays-heading"><h3>Saved designs</h3><span id="display-count" class="display-muted"></span></div>
             <div class="display-library-tools">
                 <div class="tabs-nav display-kind-tabs" role="tablist" aria-label="Filter display type">
-                    <button class="tab-btn active" type="button" role="tab" data-filter-kind="all" aria-selected="true">All designs</button><button class="tab-btn" type="button" role="tab" data-filter-kind="inventory" aria-selected="false">Inventories</button><button class="tab-btn" type="button" role="tab" data-filter-kind="table" aria-selected="false">Tables</button><button class="tab-btn" type="button" role="tab" data-filter-kind="badge" aria-selected="false">Badges</button><button class="tab-btn" type="button" role="tab" data-filter-kind="counter" aria-selected="false">Counters</button><button class="tab-btn" type="button" role="tab" data-filter-kind="meter" aria-selected="false">Meters</button><button class="tab-btn" type="button" role="tab" data-filter-kind="ticker" aria-selected="false">Tickers</button><button class="tab-btn" type="button" role="tab" data-filter-kind="bingo" aria-selected="false">Bingo</button><button class="tab-btn" type="button" role="tab" data-filter-kind="checklist" aria-selected="false">Checklists</button><button class="tab-btn" type="button" role="tab" data-filter-kind="carousel" aria-selected="false">Carousels</button>
+                    <button class="tab-btn active" type="button" role="tab" data-filter-kind="all" aria-selected="true">All designs</button><button class="tab-btn" type="button" role="tab" data-filter-kind="inventory" aria-selected="false">Inventories</button><button class="tab-btn" type="button" role="tab" data-filter-kind="table" aria-selected="false">Tables</button><button class="tab-btn" type="button" role="tab" data-filter-kind="badge" aria-selected="false">Badges</button><button class="tab-btn" type="button" role="tab" data-filter-kind="counter" aria-selected="false">Counters</button><button class="tab-btn" type="button" role="tab" data-filter-kind="meter" aria-selected="false">Meters</button><button class="tab-btn" type="button" role="tab" data-filter-kind="ticker" aria-selected="false">Tickers</button><button class="tab-btn" type="button" role="tab" data-filter-kind="bingo" aria-selected="false">Bingo</button><button class="tab-btn" type="button" role="tab" data-filter-kind="checklist" aria-selected="false">Checklists</button><button class="tab-btn" type="button" role="tab" data-filter-kind="carousel" aria-selected="false">Carousels</button><button class="tab-btn" type="button" role="tab" data-filter-kind="countdown" aria-selected="false">Countdowns</button>
                 </div>
                 <label class="display-search">
                     <span class="sr-only">Search saved displays</span>
@@ -146,6 +147,8 @@
                     <section id="checklist-appearance-controls" class="builder-card" data-kinds="checklist" data-builder-stage="appearance" hidden></section>
                     <section id="carousel-design-controls" class="builder-card" data-kinds="carousel" data-builder-stage="design" hidden></section>
                     <section id="carousel-appearance-controls" class="builder-card" data-kinds="carousel" data-builder-stage="appearance" hidden></section>
+                    <section id="countdown-design-controls" class="builder-card" data-kinds="countdown" data-builder-stage="design" hidden></section>
+                    <section id="countdown-appearance-controls" class="builder-card" data-kinds="countdown" data-builder-stage="appearance" hidden></section>
                     <section class="builder-card" aria-labelledby="layout-heading" data-kinds="inventory" data-builder-stage="design">
                         <div class="builder-card-heading">
                             <div>
@@ -197,6 +200,23 @@
                                 <button type="button" class="btn btn-sm" data-preview-resolution="400x400">Square</button>
                                 <button type="button" class="btn btn-sm" data-preview-resolution="300x520">Tall</button>
                             </div>
+                        </div>
+                        <div id="countdown-preview-test" class="counter-preview-test" data-kinds="countdown" hidden style="flex-direction:column;align-items:stretch;gap:8px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                                <span class="display-muted" id="countdown-preview-readout">Simulate: 10:00</span>
+                                <div class="counter-preview-test-btns">
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="play">Play 1×</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="fast">Play 15×</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="pause">Pause</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="jump-start">Start</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="jump-60">1:00</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="jump-10">0:10</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="jump-3">0:03</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="jump-0">0:00</button>
+                                    <button type="button" class="btn btn-sm" data-countdown-preview="live">Live Timer</button>
+                                </div>
+                            </div>
+                            <input type="range" id="countdown-preview-scrubber" min="0" max="600" step="0.1" value="600" aria-label="Simulate remaining countdown seconds" style="width:100%;">
                         </div>
                         <div id="preview-source-summary" class="display-source-summary" aria-live="polite"></div>
                         <details class="preview-source-details"><summary>Preview source &amp; backdrop</summary><div id="preview-controls" class="preview-controls"></div></details>

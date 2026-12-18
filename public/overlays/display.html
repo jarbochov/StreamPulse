@@ -43,6 +43,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     const entryId = (params.get('entry') || '').trim();
     const tracker = (params.get('tracker') || '').trim();
     const variableName = (params.get('var') || '').trim();
+    const timerOverride = (params.get('timer') || '').trim();
     const scale = Math.max(0.25, Math.min(4, Number(params.get('scale')) || 1));
     const pad = Math.max(0, Math.min(120, Number(params.get('pad')) || 0));
 
@@ -61,6 +62,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
         bingoState: {},
         checklistState: {},
         carouselState: {},
+        timers: {},
         variableSets: [],
         customVars: [],
         modules: { variableSets: true }
@@ -85,7 +87,8 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                 ...(slot ? { slot } : {}),
                 ...(entryId ? { entryId } : {}),
                 ...(tracker ? { tracker } : {}),
-                ...(variableName ? { variableName } : {})
+                ...(variableName ? { variableName } : {}),
+                ...(timerOverride ? { timerId: timerOverride } : {})
             }
         };
     }
@@ -131,6 +134,16 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
         } catch { /* retry on ws */ }
     }
 
+    async function refreshTimers() {
+        try {
+            const res = await fetch('/api/timers', { cache: 'no-store' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.timers && typeof data.timers === 'object') state.timers = data.timers;
+            scheduleRender();
+        } catch { /* retry on ws */ }
+    }
+
     function connectWs() {
         try {
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -148,6 +161,15 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                     } else if (msg.type === 'variables-update' && msg.data) {
                         if (Array.isArray(msg.data.sets)) state.variableSets = msg.data.sets;
                         if (Array.isArray(msg.data.variables)) state.customVars = msg.data.variables;
+                        scheduleRender();
+                    } else if (msg.type === 'timers-snapshot' && msg.data?.timers) {
+                        state.timers = msg.data.timers;
+                        scheduleRender();
+                    } else if (msg.type === 'timer-update' && msg.data?.timer?.id) {
+                        state.timers[msg.data.timer.id] = msg.data.timer;
+                        scheduleRender();
+                    } else if (msg.type === 'timer-delete' && msg.data?.id) {
+                        delete state.timers[msg.data.id];
                         scheduleRender();
                     }
                 } catch { /* ignore */ }
@@ -174,7 +196,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     });
 
     if (displayId) {
-        Promise.all([refreshDisplays(), refreshVariables()]).then(scheduleRender);
+        Promise.all([refreshDisplays(), refreshVariables(), refreshTimers()]).then(scheduleRender);
         connectWs();
     }
 })();

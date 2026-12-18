@@ -6338,6 +6338,358 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     }
   });
 
+  // shared/display-countdown.cjs
+  var require_display_countdown = __commonJS({
+    "shared/display-countdown.cjs"(exports, module) {
+      var ANCHORS = ["center", "top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+      var DIGIT_ANIMATIONS = ["slide-down", "slide-up", "flip", "pop", "fade", "none"];
+      var ZERO_BEHAVIORS = ["text", "hold", "fade-out"];
+      var ZERO_ANIMATIONS = ["pop", "pulse", "flash", "none"];
+      var ZERO_SOUNDS = ["none", "chime", "bell", "fanfare", "pulse"];
+      var TICK_SOUNDS = ["none", "soft-tick", "clock-tick", "woodblock", "beep", "deep-pulse"];
+      var STAGE_MOTIONS = ["none", "pulse", "heartbeat", "shake", "glow-breathe"];
+      var SCALE_EASINGS = ["linear", "ease-in", "ease-out", "ease-in-out"];
+      var BG_MODES = ["transparent", "solid", "gradient", "glass"];
+      var num = (v, fb, min, max) => Number.isFinite(Number(v)) && v !== "" && v != null ? Math.max(min, Math.min(max, Number(v))) : fb;
+      var str = (v, fb = "", max = 80) => String(v ?? fb).trim().slice(0, max);
+      var hexColor = (v, fb = "") => /^#[0-9a-f]{3,8}$/i.test(String(v || "").trim()) ? String(v).trim() : fb;
+      var oneOf = (v, list, fb) => list.includes(v) ? v : fb;
+      function defaultCountdownStages() {
+        return [
+          {
+            id: "stage_1",
+            label: "Early Countdown",
+            fromSeconds: 600,
+            toSeconds: 60,
+            startSize: 22,
+            endSize: 36,
+            textColor: "#f8fafc",
+            accentColor: "#38bdf8",
+            borderColor: "#38bdf866",
+            bgColor: "",
+            glowIntensity: 25,
+            vignetteOpacity: 0,
+            motion: "none",
+            tickSound: "none"
+          },
+          {
+            id: "stage_2",
+            label: "Final Minute",
+            fromSeconds: 60,
+            toSeconds: 10,
+            startSize: 36,
+            endSize: 64,
+            textColor: "#fef3c7",
+            accentColor: "#f59e0b",
+            borderColor: "#f59e0b99",
+            bgColor: "",
+            glowIntensity: 55,
+            vignetteOpacity: 20,
+            motion: "pulse",
+            tickSound: "soft-tick"
+          },
+          {
+            id: "stage_3",
+            label: "Final 10 Seconds",
+            fromSeconds: 10,
+            toSeconds: 0,
+            startSize: 64,
+            endSize: 96,
+            textColor: "#ffffff",
+            accentColor: "#ef4444",
+            borderColor: "#ef4444cc",
+            bgColor: "",
+            glowIntensity: 90,
+            vignetteOpacity: 55,
+            motion: "heartbeat",
+            tickSound: "beep"
+          }
+        ];
+      }
+      function defaultCountdown() {
+        return {
+          timerId: "",
+          title: "",
+          showTimerTitle: false,
+          anchor: "center",
+          glideToCenter: false,
+          digitAnimation: "slide-down",
+          digitAnimMs: 340,
+          autoTrimUnits: true,
+          padLeadingUnit: false,
+          showTenthsUnder: 0,
+          showProgressBar: false,
+          zeroBehavior: "text",
+          zeroText: "LIVE NOW!",
+          zeroSubtext: "",
+          zeroAnimation: "pop",
+          zeroAutoHideSec: 0,
+          zeroSound: "none",
+          soundVolume: 65,
+          smoothColorBlend: true,
+          scaleEasing: "ease-in-out",
+          previewDurationSec: 600,
+          stages: defaultCountdownStages(),
+          style: {
+            bgMode: "glass",
+            bgColor: "#0f172acc",
+            bgGradientType: "linear",
+            bgGradientAngle: 135,
+            bgGradientColors: ["#0f172ae6", "#1e293be6"],
+            bgGradientPalette: "",
+            bgBrightness: 100,
+            bgContrast: 100,
+            bgSaturation: 100,
+            backdropBlur: 12,
+            borderWidth: 2,
+            borderRadius: 24,
+            borderStyle: "solid",
+            borderColor: "#38bdf866",
+            shadow: "medium",
+            padding: 28,
+            fontFamily: "Inter",
+            fontWeight: "900",
+            letterSpacing: 0.02,
+            textShadow: true,
+            textStrokeWidth: 0,
+            textStrokeColor: "#000000cc"
+          }
+        };
+      }
+      function normalizeStage(raw = {}, index = 0) {
+        const defaults = defaultCountdownStages();
+        const fb = defaults[index] || defaults[defaults.length - 1];
+        const fromSeconds = Math.round(num(raw.fromSeconds, fb.fromSeconds, 1, 86400));
+        const toSeconds = Math.round(num(raw.toSeconds, fb.toSeconds, 0, Math.max(0, fromSeconds - 1)));
+        return {
+          id: str(raw.id, `stage_${index + 1}`, 40).replace(/[^a-z0-9_-]/gi, "_") || `stage_${index + 1}`,
+          label: str(raw.label, fb.label, 60) || `Stage ${index + 1}`,
+          fromSeconds,
+          toSeconds: Math.min(toSeconds, Math.max(0, fromSeconds - 1)),
+          startSize: Math.round(num(raw.startSize, fb.startSize, 8, 120)),
+          endSize: Math.round(num(raw.endSize, fb.endSize, 8, 140)),
+          textColor: hexColor(raw.textColor, fb.textColor),
+          accentColor: hexColor(raw.accentColor, fb.accentColor),
+          borderColor: hexColor(raw.borderColor, ""),
+          bgColor: hexColor(raw.bgColor, ""),
+          glowIntensity: Math.round(num(raw.glowIntensity, fb.glowIntensity, 0, 100)),
+          vignetteOpacity: Math.round(num(raw.vignetteOpacity, fb.vignetteOpacity, 0, 95)),
+          motion: oneOf(raw.motion, STAGE_MOTIONS, fb.motion),
+          tickSound: oneOf(raw.tickSound, TICK_SOUNDS, fb.tickSound)
+        };
+      }
+      function normalizeDisplayCountdown2(input = {}) {
+        const def = defaultCountdown();
+        const rawStages = Array.isArray(input.stages) && input.stages.length ? input.stages.slice(0, 6) : def.stages;
+        const stages = rawStages.map((st, idx) => normalizeStage(st, idx));
+        const rawStyle = input.style && typeof input.style === "object" ? input.style : {};
+        const rawGradColors = Array.isArray(rawStyle.bgGradientColors) ? rawStyle.bgGradientColors.map((c) => hexColor(c, "")).filter(Boolean).slice(0, 6) : [];
+        return {
+          timerId: str(input.timerId, "", 80),
+          title: str(input.title, "", 80),
+          showTimerTitle: input.showTimerTitle === true,
+          anchor: oneOf(input.anchor, ANCHORS, def.anchor),
+          glideToCenter: input.glideToCenter === true,
+          digitAnimation: oneOf(input.digitAnimation, DIGIT_ANIMATIONS, def.digitAnimation),
+          digitAnimMs: Math.round(num(input.digitAnimMs, def.digitAnimMs, 100, 900)),
+          autoTrimUnits: input.autoTrimUnits !== false,
+          padLeadingUnit: input.padLeadingUnit === true,
+          showTenthsUnder: [0, 10, 30, 60].includes(Number(input.showTenthsUnder)) ? Number(input.showTenthsUnder) : 0,
+          showProgressBar: input.showProgressBar === true,
+          zeroBehavior: oneOf(input.zeroBehavior, ZERO_BEHAVIORS, def.zeroBehavior),
+          zeroText: str(input.zeroText, def.zeroText, 80) || def.zeroText,
+          zeroSubtext: str(input.zeroSubtext, "", 120),
+          zeroAnimation: oneOf(input.zeroAnimation, ZERO_ANIMATIONS, def.zeroAnimation),
+          zeroAutoHideSec: Math.round(num(input.zeroAutoHideSec, 0, 0, 120)),
+          zeroSound: oneOf(input.zeroSound, ZERO_SOUNDS, def.zeroSound),
+          soundVolume: Math.round(num(input.soundVolume, def.soundVolume, 0, 100)),
+          smoothColorBlend: input.smoothColorBlend !== false,
+          scaleEasing: oneOf(input.scaleEasing, SCALE_EASINGS, def.scaleEasing),
+          previewDurationSec: Math.round(num(input.previewDurationSec, def.previewDurationSec, 10, 7200)),
+          stages,
+          style: {
+            bgMode: oneOf(rawStyle.bgMode, BG_MODES, def.style.bgMode),
+            bgColor: hexColor(rawStyle.bgColor, def.style.bgColor),
+            bgGradientType: rawStyle.bgGradientType === "radial" ? "radial" : "linear",
+            bgGradientAngle: Math.round(num(rawStyle.bgGradientAngle, def.style.bgGradientAngle, 0, 360)),
+            bgGradientColors: rawGradColors.length >= 2 ? rawGradColors : [...def.style.bgGradientColors],
+            bgGradientPalette: str(rawStyle.bgGradientPalette, "", 40),
+            bgBrightness: Math.round(num(rawStyle.bgBrightness, 100, 20, 200)),
+            bgContrast: Math.round(num(rawStyle.bgContrast, 100, 20, 200)),
+            bgSaturation: Math.round(num(rawStyle.bgSaturation, 100, 0, 250)),
+            backdropBlur: Math.round(num(rawStyle.backdropBlur, def.style.backdropBlur, 0, 40)),
+            borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 16)),
+            borderRadius: Math.round(num(rawStyle.borderRadius, def.style.borderRadius, 0, 120)),
+            borderStyle: ["solid", "dashed", "dotted", "double"].includes(rawStyle.borderStyle) ? rawStyle.borderStyle : "solid",
+            borderColor: hexColor(rawStyle.borderColor, def.style.borderColor),
+            shadow: ["none", "subtle", "medium", "dramatic", "neon"].includes(rawStyle.shadow) ? rawStyle.shadow : def.style.shadow,
+            padding: Math.round(num(rawStyle.padding, def.style.padding, 0, 96)),
+            fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 80) || def.style.fontFamily,
+            fontWeight: ["400", "500", "600", "700", "800", "900"].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
+            letterSpacing: num(rawStyle.letterSpacing, def.style.letterSpacing, -0.06, 0.25),
+            textShadow: rawStyle.textShadow !== false,
+            textStrokeWidth: num(rawStyle.textStrokeWidth, 0, 0, 8),
+            textStrokeColor: hexColor(rawStyle.textStrokeColor, def.style.textStrokeColor)
+          }
+        };
+      }
+      function applyEasing(t, easing) {
+        const x = Math.max(0, Math.min(1, t));
+        if (easing === "ease-in") return x * x;
+        if (easing === "ease-out") return 1 - (1 - x) * (1 - x);
+        if (easing === "ease-in-out") return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+        return x;
+      }
+      function parseHexRgba(hex) {
+        const clean = String(hex || "").replace(/^#/, "");
+        if (clean.length === 3 || clean.length === 4) {
+          const r = parseInt(clean[0] + clean[0], 16);
+          const g = parseInt(clean[1] + clean[1], 16);
+          const b = parseInt(clean[2] + clean[2], 16);
+          const a = clean.length === 4 ? parseInt(clean[3] + clean[3], 16) / 255 : 1;
+          return [r, g, b, a];
+        }
+        if (clean.length === 6 || clean.length === 8) {
+          const r = parseInt(clean.slice(0, 2), 16);
+          const g = parseInt(clean.slice(2, 4), 16);
+          const b = parseInt(clean.slice(4, 6), 16);
+          const a = clean.length === 8 ? parseInt(clean.slice(6, 8), 16) / 255 : 1;
+          return [r, g, b, a];
+        }
+        return null;
+      }
+      function lerpHexColor(a, b, t) {
+        const ca = parseHexRgba(a);
+        const cb = parseHexRgba(b);
+        if (!ca) return b || "";
+        if (!cb) return a || "";
+        const clamped = Math.max(0, Math.min(1, t));
+        const r = Math.round(ca[0] + (cb[0] - ca[0]) * clamped);
+        const g = Math.round(ca[1] + (cb[1] - ca[1]) * clamped);
+        const bl = Math.round(ca[2] + (cb[2] - ca[2]) * clamped);
+        const al = ca[3] + (cb[3] - ca[3]) * clamped;
+        const toHex = (n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0");
+        return al < 0.996 ? `#${toHex(r)}${toHex(g)}${toHex(bl)}${toHex(Math.round(al * 255))}` : `#${toHex(r)}${toHex(g)}${toHex(bl)}`;
+      }
+      function evaluateCountdownEscalation2(config, remainingMs, totalMs = 0) {
+        const cfg = normalizeDisplayCountdown2(config);
+        const remSec = Math.max(0, Number(remainingMs || 0) / 1e3);
+        const ordered = [...cfg.stages].sort((a, b) => b.fromSeconds - a.fromSeconds);
+        if (!ordered.length) {
+          return {
+            stageIndex: 0,
+            stage: defaultCountdownStages()[0],
+            stageProgress: 0,
+            overallProgress: 0,
+            sizePercent: 30,
+            textColor: "#f8fafc",
+            accentColor: "#38bdf8",
+            borderColor: cfg.style.borderColor,
+            bgColor: "",
+            glowIntensity: 25,
+            vignetteOpacity: 0,
+            motion: "none",
+            tickSound: "none"
+          };
+        }
+        const topSec = Math.max(ordered[0].fromSeconds, Number(totalMs || 0) / 1e3 || ordered[0].fromSeconds);
+        const overallProgress = topSec > 0 ? Math.max(0, Math.min(1, 1 - remSec / topSec)) : 1;
+        let stageIndex = ordered.length - 1;
+        for (let i = 0; i < ordered.length; i++) {
+          const st = ordered[i];
+          if (remSec > st.toSeconds || i === ordered.length - 1) {
+            stageIndex = i;
+            break;
+          }
+        }
+        const stage = ordered[stageIndex];
+        const nextStage = ordered[stageIndex + 1] || null;
+        const span = Math.max(1e-3, stage.fromSeconds - stage.toSeconds);
+        const rawStageProgress = remSec >= stage.fromSeconds ? 0 : remSec <= stage.toSeconds ? 1 : (stage.fromSeconds - remSec) / span;
+        const eased = applyEasing(rawStageProgress, cfg.scaleEasing);
+        const sizePercent = stage.startSize + (stage.endSize - stage.startSize) * eased;
+        let textColor = stage.textColor;
+        let accentColor = stage.accentColor;
+        let borderColor = stage.borderColor || cfg.style.borderColor;
+        let bgColor = stage.bgColor || "";
+        let glowIntensity = stage.glowIntensity;
+        let vignetteOpacity = stage.vignetteOpacity;
+        if (cfg.smoothColorBlend && nextStage && rawStageProgress > 0.65) {
+          const blendT = applyEasing((rawStageProgress - 0.65) / 0.35, "ease-in-out");
+          textColor = lerpHexColor(stage.textColor, nextStage.textColor, blendT);
+          accentColor = lerpHexColor(stage.accentColor, nextStage.accentColor, blendT);
+          borderColor = lerpHexColor(borderColor, nextStage.borderColor || cfg.style.borderColor, blendT);
+          if (stage.bgColor && nextStage.bgColor) bgColor = lerpHexColor(stage.bgColor, nextStage.bgColor, blendT);
+          glowIntensity = stage.glowIntensity + (nextStage.glowIntensity - stage.glowIntensity) * blendT;
+          vignetteOpacity = stage.vignetteOpacity + (nextStage.vignetteOpacity - stage.vignetteOpacity) * blendT;
+        }
+        return {
+          stageIndex,
+          stage,
+          stageProgress: rawStageProgress,
+          overallProgress,
+          sizePercent: Math.round(sizePercent * 100) / 100,
+          textColor,
+          accentColor,
+          borderColor,
+          bgColor,
+          glowIntensity: Math.round(glowIntensity * 10) / 10,
+          vignetteOpacity: Math.round(vignetteOpacity * 10) / 10,
+          motion: stage.motion,
+          tickSound: stage.tickSound
+        };
+      }
+      function formatCountdownText2(remainingMs, config = {}) {
+        const safeMs = Math.max(0, Number(remainingMs) || 0);
+        const showTenthsUnder = Number(config.showTenthsUnder) || 0;
+        const autoTrim = config.autoTrimUnits !== false;
+        const padLead = config.padLeadingUnit === true;
+        const showTenths = showTenthsUnder > 0 && safeMs > 0 && safeMs <= showTenthsUnder * 1e3;
+        const totalSeconds = showTenths ? Math.floor(safeMs / 1e3) : Math.ceil(safeMs / 1e3);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor(totalSeconds % 3600 / 60);
+        const seconds = totalSeconds % 60;
+        const tenths = Math.floor(safeMs % 1e3 / 100);
+        const pad2 = (n) => String(n).padStart(2, "0");
+        let main = "";
+        if (hours > 0) {
+          main = `${padLead ? pad2(hours) : String(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
+        } else if (minutes > 0 || !autoTrim) {
+          main = `${padLead ? pad2(minutes) : String(minutes)}:${pad2(seconds)}`;
+        } else {
+          main = padLead ? pad2(seconds) : String(seconds);
+        }
+        const text = showTenths ? `${main}.${tenths}` : main;
+        return {
+          text,
+          totalSeconds,
+          hours,
+          minutes,
+          seconds,
+          tenths,
+          showTenths
+        };
+      }
+      module.exports = {
+        ANCHORS,
+        DIGIT_ANIMATIONS,
+        ZERO_BEHAVIORS,
+        ZERO_ANIMATIONS,
+        ZERO_SOUNDS,
+        TICK_SOUNDS,
+        STAGE_MOTIONS,
+        SCALE_EASINGS,
+        BG_MODES,
+        defaultCountdownStages,
+        defaultCountdown,
+        normalizeDisplayCountdown: normalizeDisplayCountdown2,
+        evaluateCountdownEscalation: evaluateCountdownEscalation2,
+        formatCountdownText: formatCountdownText2,
+        lerpHexColor
+      };
+    }
+  });
+
   // shared/variable-displays.cjs
   var require_variable_displays = __commonJS({
     "shared/variable-displays.cjs"(exports, module) {
@@ -6349,12 +6701,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var { normalizeDisplayBingo: normalizeDisplayBingo2 } = require_display_bingo();
       var { normalizeDisplayChecklist: normalizeDisplayChecklist2 } = require_display_checklist();
       var { normalizeDisplayCarousel: normalizeDisplayCarousel2 } = require_display_carousel();
+      var { normalizeDisplayCountdown: normalizeDisplayCountdown2 } = require_display_countdown();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
       function normalizeDisplay(input = {}, id = input.id) {
-        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel"].includes(input.kind)) throw new Error("Unsupported display kind");
+        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown"].includes(input.kind)) throw new Error("Unsupported display kind");
         const seen = /* @__PURE__ */ new Set();
         const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
           const cells = /* @__PURE__ */ new Set();
@@ -6386,6 +6739,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           ...input.kind === "bingo" ? { bingo: normalizeDisplayBingo2(input.bingo) } : {},
           ...input.kind === "checklist" ? { checklist: normalizeDisplayChecklist2(input.checklist) } : {},
           ...input.kind === "carousel" ? { carousel: normalizeDisplayCarousel2(input.carousel) } : {},
+          ...input.kind === "countdown" ? { countdown: normalizeDisplayCountdown2(input.countdown) } : {},
           catalogId: key(input.catalogId),
           imageField: key(input.imageField) || "image",
           labelField: key(input.labelField) || "name",
@@ -10228,6 +10582,599 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
+  // public/js/overlay/display-countdown.js
+  function ensureCountdownStyles() {
+    if (stylesInjected || typeof document === "undefined") return;
+    if (document.getElementById("sp-display-countdown-styles")) {
+      stylesInjected = true;
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = "sp-display-countdown-styles";
+    style.textContent = `
+.sp-display-countdown {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    container-type: size;
+    user-select: none;
+}
+.sp-cd-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at center, transparent 22%, rgba(0, 0, 0, 0.85) 100%);
+    transition: opacity 0.18s linear;
+    z-index: 0;
+}
+.sp-cd-stage {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    will-change: transform, opacity;
+    transform-origin: center center;
+}
+.sp-cd-card {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.12em;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.sp-cd-bg-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    border-radius: inherit;
+}
+.sp-cd-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.12em;
+}
+.sp-cd-title {
+    font-size: 0.2em;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    opacity: 0.86;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+.sp-cd-digits {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.sp-cd-char {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    height: 1.12em;
+    line-height: 1.12em;
+    perspective: 420px;
+}
+.sp-cd-char.is-sep {
+    overflow: visible;
+    padding: 0 0.04em;
+    opacity: 0.82;
+}
+.sp-cd-char.is-tenths {
+    font-size: 0.58em;
+    opacity: 0.88;
+}
+.sp-cd-char-cur,
+.sp-cd-char-prev {
+    display: inline-block;
+    will-change: transform, opacity;
+}
+.sp-cd-char-prev {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+.sp-cd-zero-wrap {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.16em;
+    line-height: 1.05;
+}
+.sp-cd-zero-wrap.is-visible {
+    display: inline-flex;
+}
+.sp-cd-zero-text {
+    font-size: 0.62em;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+.sp-cd-zero-sub {
+    font-size: 0.22em;
+    font-weight: 600;
+    opacity: 0.85;
+    letter-spacing: 0.04em;
+}
+.sp-cd-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    margin-top: 0.14em;
+}
+.sp-cd-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: inherit;
+    transition: width 0.08s linear;
+}
+@keyframes sp-cd-slide-down-in {
+    from { transform: translate3d(0, -108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes sp-cd-slide-down-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, 108%, 0); opacity: 0; }
+}
+@keyframes sp-cd-slide-up-in {
+    from { transform: translate3d(0, 108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes sp-cd-slide-up-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, -108%, 0); opacity: 0; }
+}
+@keyframes sp-cd-flip-in {
+    from { transform: rotateX(-86deg); opacity: 0.15; }
+    to { transform: rotateX(0deg); opacity: 1; }
+}
+@keyframes sp-cd-flip-out {
+    from { transform: rotateX(0deg); opacity: 1; }
+    to { transform: rotateX(86deg); opacity: 0; }
+}
+@keyframes sp-cd-pop-in {
+    0% { transform: scale(1.32); opacity: 0.3; }
+    65% { transform: scale(0.95); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sp-cd-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes sp-cd-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+@keyframes sp-cd-motion-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.045); }
+}
+@keyframes sp-cd-motion-heartbeat {
+    0%, 55%, 100% { transform: scale(1); }
+    14% { transform: scale(1.075); }
+    24% { transform: scale(0.99); }
+    34% { transform: scale(1.055); }
+}
+@keyframes sp-cd-motion-shake {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    20% { transform: translate3d(-2.5px, 1.5px, 0); }
+    40% { transform: translate3d(2.5px, -1.5px, 0); }
+    60% { transform: translate3d(-2px, -1px, 0); }
+    80% { transform: translate3d(2px, 1px, 0); }
+}
+@keyframes sp-cd-zero-pop {
+    0% { transform: scale(0.65); opacity: 0; }
+    65% { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sp-cd-zero-flash {
+    0%, 100% { opacity: 1; filter: brightness(1); }
+    25%, 65% { opacity: 0.72; filter: brightness(1.55); }
+}
+.sp-cd-card[data-motion="pulse"] { animation: sp-cd-motion-pulse 1s ease-in-out infinite; }
+.sp-cd-card[data-motion="heartbeat"] { animation: sp-cd-motion-heartbeat 0.9s ease-in-out infinite; }
+.sp-cd-card[data-motion="shake"] { animation: sp-cd-motion-shake 0.36s linear infinite; }
+.sp-cd-zero-wrap[data-zero-anim="pop"].is-visible { animation: sp-cd-zero-pop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sp-cd-zero-wrap[data-zero-anim="pulse"].is-visible { animation: sp-cd-motion-pulse 1.1s ease-in-out infinite; }
+.sp-cd-zero-wrap[data-zero-anim="flash"].is-visible { animation: sp-cd-zero-flash 0.8s ease-in-out infinite; }
+.sp-fx-paused .sp-cd-card,
+.sp-fx-paused .sp-cd-zero-wrap { animation-play-state: paused !important; }
+`;
+    document.head.appendChild(style);
+    stylesInjected = true;
+  }
+  function getAudioCtx() {
+    if (typeof window === "undefined") return null;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    if (!sharedAudioCtx) {
+      try {
+        sharedAudioCtx = new Ctx();
+      } catch {
+        return null;
+      }
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      try {
+        sharedAudioCtx.resume().catch(() => {
+        });
+      } catch {
+      }
+    }
+    return sharedAudioCtx;
+  }
+  function playCountdownTone(kind, volumePct = 65) {
+    if (!kind || kind === "none" || volumePct <= 0) return;
+    const ctx = getAudioCtx();
+    if (!ctx || ctx.state !== "running") return;
+    const vol = Math.max(0.01, Math.min(1, (Number(volumePct) || 65) / 100)) * 0.32;
+    const now = ctx.currentTime;
+    const tone = (freq, dur, type = "sine", startOffset = 0, endFreq = null, gainMul = 1) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOffset + dur);
+      gain.gain.setValueAtTime(1e-4, now + startOffset);
+      gain.gain.linearRampToValueAtTime(vol * gainMul, now + startOffset + 8e-3);
+      gain.gain.exponentialRampToValueAtTime(1e-4, now + startOffset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + dur + 0.02);
+    };
+    if (kind === "soft-tick") tone(740, 0.055, "sine", 0, 480, 0.65);
+    else if (kind === "clock-tick") tone(1280, 0.032, "triangle", 0, 620, 0.75);
+    else if (kind === "woodblock") tone(880, 0.065, "triangle", 0, 520, 0.9);
+    else if (kind === "beep") tone(960, 0.11, "sine", 0, null, 0.95);
+    else if (kind === "deep-pulse") tone(165, 0.16, "sine", 0, 92, 1.1);
+    else if (kind === "chime") {
+      tone(523.25, 0.38, "sine", 0, null, 0.8);
+      tone(659.25, 0.42, "sine", 0.08, null, 0.8);
+      tone(783.99, 0.55, "sine", 0.16, null, 0.95);
+    } else if (kind === "bell") {
+      tone(880, 0.75, "sine", 0, null, 0.9);
+      tone(1760, 0.55, "sine", 0, null, 0.4);
+    } else if (kind === "fanfare") {
+      tone(523.25, 0.18, "triangle", 0, null, 0.85);
+      tone(659.25, 0.18, "triangle", 0.13, null, 0.85);
+      tone(783.99, 0.22, "triangle", 0.26, null, 0.9);
+      tone(1046.5, 0.62, "triangle", 0.4, null, 1);
+    } else if (kind === "pulse") {
+      tone(220, 0.28, "sawtooth", 0, 440, 0.6);
+      tone(440, 0.42, "sine", 0.18, 880, 0.85);
+    }
+  }
+  function resolveTimerRemaining(timerState, nowMs) {
+    if (!timerState) return null;
+    if (timerState.kind && timerState.kind !== "countdown") {
+      let elapsedMs = Number(timerState.elapsedMs || timerState.initialMs || 0);
+      if (timerState.state === "running" && timerState.startedAt) {
+        elapsedMs = Math.max(0, Number(timerState.accumulatedMs || 0) + (nowMs - Number(timerState.startedAt)));
+      }
+      return { remainingMs: elapsedMs, totalMs: elapsedMs, running: timerState.state === "running", completed: false };
+    }
+    let remainingMs = Number(timerState.remainingMs || 0);
+    if (timerState.state === "running" && timerState.startedAt) {
+      const base = Number(timerState.startingRemainingMs ?? remainingMs);
+      remainingMs = Math.max(0, base - (nowMs - Number(timerState.startedAt)));
+    }
+    const totalMs = Math.max(0, Number(timerState.totalMs || timerState.startingRemainingMs || timerState.durationMs || remainingMs));
+    const completed = timerState.state === "completed" || timerState.state === "running" && remainingMs <= 0;
+    return {
+      remainingMs,
+      totalMs,
+      running: timerState.state === "running" && remainingMs > 0,
+      completed
+    };
+  }
+  function anchorOffsets(anchor, progress, glideToCenter) {
+    if (anchor === "center") return { xPct: 0, yPct: 0 };
+    const base = {
+      "top-left": { x: -32, y: -32 },
+      "top-center": { x: 0, y: -34 },
+      "top-right": { x: 32, y: -32 },
+      "bottom-left": { x: -32, y: 32 },
+      "bottom-center": { x: 0, y: 34 },
+      "bottom-right": { x: 32, y: 32 }
+    }[anchor] || { x: 0, y: 0 };
+    const factor = glideToCenter ? Math.max(0, 1 - progress) : 1;
+    return { xPct: base.x * factor, yPct: base.y * factor };
+  }
+  function buildBackgroundCss(style, stageBgColor) {
+    if (stageBgColor) return stageBgColor;
+    if (style.bgMode === "transparent") return "transparent";
+    if (style.bgMode === "gradient") {
+      const cols = Array.isArray(style.bgGradientColors) && style.bgGradientColors.length >= 2 ? style.bgGradientColors : ["#0f172ae6", "#1e293be6"];
+      if (style.bgGradientType === "radial") {
+        return `radial-gradient(circle at center, ${cols.join(", ")})`;
+      }
+      return `linear-gradient(${Number(style.bgGradientAngle) || 135}deg, ${cols.join(", ")})`;
+    }
+    return style.bgColor || "#0f172acc";
+  }
+  function shadowCss(shadowKind, accentColor, glowIntensity) {
+    const glowPx = Math.round((Number(glowIntensity) || 0) * 0.45);
+    const glowPart = glowPx > 0 ? `, 0 0 ${glowPx}px ${accentColor || "#38bdf8"}` : "";
+    if (shadowKind === "none") return glowPx > 0 ? `0 0 ${glowPx}px ${accentColor || "#38bdf8"}` : "none";
+    if (shadowKind === "subtle") return `0 4px 16px rgba(0,0,0,0.28)${glowPart}`;
+    if (shadowKind === "dramatic") return `0 18px 46px rgba(0,0,0,0.58)${glowPart}`;
+    if (shadowKind === "neon") return `0 0 ${Math.max(18, glowPx + 10)}px ${accentColor || "#38bdf8"}, 0 0 ${Math.max(36, glowPx * 2)}px ${accentColor || "#38bdf8"}66`;
+    return `0 10px 30px rgba(0,0,0,0.42)${glowPart}`;
+  }
+  function renderDisplayCountdown(host, element, status, definition) {
+    ensureCountdownStyles();
+    const cfg = (0, import_display_countdown.normalizeDisplayCountdown)(definition?.countdown || {});
+    const style = cfg.style;
+    if (style.fontFamily) loadGoogleFont(style.fontFamily);
+    const preview = status?.countdownPreview || null;
+    const isPreview = Boolean(preview);
+    const boundTimerId = element?.display?.timerId || cfg.timerId || "";
+    const timersMap = status?.timers || {};
+    const liveTimer = boundTimerId ? timersMap[boundTimerId] : null;
+    let ctx = host._spCountdownCtx;
+    if (!ctx || !host.contains(ctx.root)) {
+      host.innerHTML = "";
+      const root2 = document.createElement("div");
+      root2.className = "sp-variable-display sp-display-countdown";
+      root2.innerHTML = `
+            <div class="sp-cd-vignette"></div>
+            <div class="sp-cd-stage">
+                <div class="sp-cd-card">
+                    <div class="sp-cd-bg-layer"></div>
+                    <div class="sp-cd-content">
+                        <div class="sp-cd-title" hidden></div>
+                        <div class="sp-cd-digits"></div>
+                        <div class="sp-cd-zero-wrap">
+                            <div class="sp-cd-zero-text"></div>
+                            <div class="sp-cd-zero-sub" hidden></div>
+                        </div>
+                        <div class="sp-cd-progress-track" hidden><div class="sp-cd-progress-fill"></div></div>
+                    </div>
+                </div>
+            </div>`;
+      host.appendChild(root2);
+      ctx = {
+        root: root2,
+        vignette: root2.querySelector(".sp-cd-vignette"),
+        stage: root2.querySelector(".sp-cd-stage"),
+        card: root2.querySelector(".sp-cd-card"),
+        bgLayer: root2.querySelector(".sp-cd-bg-layer"),
+        titleEl: root2.querySelector(".sp-cd-title"),
+        digitsEl: root2.querySelector(".sp-cd-digits"),
+        zeroWrap: root2.querySelector(".sp-cd-zero-wrap"),
+        zeroTextEl: root2.querySelector(".sp-cd-zero-text"),
+        zeroSubEl: root2.querySelector(".sp-cd-zero-sub"),
+        progTrack: root2.querySelector(".sp-cd-progress-track"),
+        progFill: root2.querySelector(".sp-cd-progress-fill"),
+        prevChars: "",
+        lastWholeSec: null,
+        zeroReachedAt: 0,
+        playedZeroSound: false,
+        rafId: 0,
+        disposed: false
+      };
+      host._spCountdownCtx = ctx;
+      const prevCleanup = host._spCleanup;
+      host._spCleanup = () => {
+        ctx.disposed = true;
+        if (ctx.rafId) {
+          cancelAnimationFrame(ctx.rafId);
+          ctx.rafId = 0;
+        }
+        delete host._spCountdownCtx;
+        if (typeof prevCleanup === "function") prevCleanup();
+      };
+    }
+    ctx.cfg = cfg;
+    ctx.liveTimer = liveTimer;
+    ctx.preview = preview;
+    ctx.isPreview = isPreview;
+    ctx.definition = definition;
+    function updateDigits(nextText, animType, animMs) {
+      if (ctx.prevChars === nextText) return;
+      const oldChars = ctx.prevChars;
+      const nextChars = String(nextText || "");
+      const rebuildSlots = oldChars.length !== nextChars.length || !ctx.digitsEl.children.length;
+      const dotIdx = nextChars.indexOf(".");
+      if (rebuildSlots) {
+        ctx.digitsEl.innerHTML = "";
+        for (let i = 0; i < nextChars.length; i++) {
+          const ch = nextChars[i];
+          const slot = document.createElement("span");
+          const isSep = ch === ":" || ch === ".";
+          const isTenths = dotIdx >= 0 && i > dotIdx;
+          slot.className = `sp-cd-char${isSep ? " is-sep" : ""}${isTenths ? " is-tenths" : ""}`;
+          slot.innerHTML = `<span class="sp-cd-char-cur">${ch}</span>`;
+          ctx.digitsEl.appendChild(slot);
+        }
+        ctx.prevChars = nextChars;
+        return;
+      }
+      const slots = ctx.digitsEl.children;
+      for (let i = 0; i < nextChars.length; i++) {
+        const ch = nextChars[i];
+        const prevCh = oldChars[i];
+        if (ch === prevCh) continue;
+        const slot = slots[i];
+        if (!slot) continue;
+        if (animType === "none" || ch === ":" || ch === ".") {
+          slot.innerHTML = `<span class="sp-cd-char-cur">${ch}</span>`;
+          continue;
+        }
+        const dur = `${Math.max(100, Math.min(900, animMs || 340))}ms`;
+        const inAnim = animType === "slide-down" ? `sp-cd-slide-down-in ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "slide-up" ? `sp-cd-slide-up-in ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "flip" ? `sp-cd-flip-in ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "pop" ? `sp-cd-pop-in ${dur} cubic-bezier(0.22,1,0.36,1) both` : `sp-cd-fade-in ${dur} ease both`;
+        const outAnim = animType === "slide-down" ? `sp-cd-slide-down-out ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "slide-up" ? `sp-cd-slide-up-out ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "flip" ? `sp-cd-flip-out ${dur} cubic-bezier(0.22,1,0.36,1) both` : animType === "pop" ? "" : `sp-cd-fade-out ${dur} ease both`;
+        slot.innerHTML = (outAnim ? `<span class="sp-cd-char-prev" style="animation:${outAnim};">${prevCh}</span>` : "") + `<span class="sp-cd-char-cur" style="animation:${inAnim};">${ch}</span>`;
+      }
+      ctx.prevChars = nextChars;
+    }
+    function paintFrame(nowMs) {
+      if (ctx.disposed) return;
+      const c = ctx.cfg;
+      const st = c.style;
+      let remainingMs = (c.previewDurationSec || 600) * 1e3;
+      let totalMs = remainingMs;
+      let running = false;
+      let completed = false;
+      if (ctx.preview && ctx.preview.mode === "simulate") {
+        remainingMs = Math.max(0, Number(ctx.preview.remainingMs || 0));
+        totalMs = Math.max(remainingMs, Number(ctx.preview.totalMs || (c.previewDurationSec || 600) * 1e3));
+        running = Boolean(ctx.preview.playing);
+        completed = remainingMs <= 0;
+      } else if (ctx.liveTimer) {
+        const live = resolveTimerRemaining(ctx.liveTimer, nowMs);
+        remainingMs = live.remainingMs;
+        totalMs = live.totalMs || (c.previewDurationSec || 600) * 1e3;
+        running = live.running;
+        completed = live.completed;
+      } else {
+        remainingMs = (c.previewDurationSec || 600) * 1e3;
+        totalMs = remainingMs;
+        running = false;
+        completed = false;
+      }
+      const escState = (0, import_display_countdown.evaluateCountdownEscalation)(c, remainingMs, totalMs);
+      const fmt = (0, import_display_countdown.formatCountdownText)(remainingMs, c);
+      const wholeSec = Math.ceil(remainingMs / 1e3);
+      if (running && wholeSec > 0 && ctx.lastWholeSec !== null && wholeSec < ctx.lastWholeSec) {
+        if (escState.tickSound && escState.tickSound !== "none") {
+          playCountdownTone(escState.tickSound, c.soundVolume);
+        }
+      }
+      ctx.lastWholeSec = wholeSec;
+      if (completed) {
+        if (!ctx.zeroReachedAt) ctx.zeroReachedAt = nowMs;
+        if (!ctx.playedZeroSound && c.zeroSound && c.zeroSound !== "none" && (running || !ctx.isPreview)) {
+          ctx.playedZeroSound = true;
+          playCountdownTone(c.zeroSound, c.soundVolume);
+        }
+      } else {
+        ctx.zeroReachedAt = 0;
+        ctx.playedZeroSound = false;
+      }
+      const elapsedZeroSec = completed && ctx.zeroReachedAt ? (nowMs - ctx.zeroReachedAt) / 1e3 : 0;
+      const hideAfterZero = completed && (c.zeroBehavior === "fade-out" || c.zeroAutoHideSec > 0 && elapsedZeroSec >= c.zeroAutoHideSec);
+      ctx.stage.style.opacity = hideAfterZero ? "0" : "1";
+      ctx.stage.style.transition = hideAfterZero ? "opacity 0.6s ease" : "";
+      ctx.vignette.style.opacity = String(Math.max(0, Math.min(1, (escState.vignetteOpacity || 0) / 100)));
+      const rect = ctx.root.getBoundingClientRect();
+      const refDim = Math.max(120, Math.min(rect.width || 1280, rect.height || 720));
+      const basePx = Math.max(28, Math.round(refDim * 0.24));
+      const scaleRatio = Math.max(0.25, Math.min(4.8, (escState.sizePercent || 24) / 28));
+      const { xPct, yPct } = anchorOffsets(c.anchor, escState.overallProgress, c.glideToCenter);
+      ctx.stage.style.transform = `translate3d(${xPct}%, ${yPct}%, 0) scale(${scaleRatio.toFixed(4)})`;
+      const card = ctx.card;
+      card.style.fontFamily = st.fontFamily ? `"${st.fontFamily}", ui-sans-serif, system-ui, sans-serif` : "ui-sans-serif, system-ui, sans-serif";
+      card.style.fontWeight = st.fontWeight || "900";
+      card.style.fontSize = `${basePx}px`;
+      card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
+      card.style.color = escState.textColor;
+      card.style.padding = st.bgMode === "transparent" && st.borderWidth === 0 ? "0" : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
+      card.style.borderRadius = `${st.borderRadius ?? 24}px`;
+      card.style.border = st.borderWidth > 0 ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${escState.borderColor || st.borderColor}` : "none";
+      card.style.boxShadow = st.bgMode === "transparent" && st.borderWidth === 0 ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+      card.style.backdropFilter = st.bgMode === "glass" && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : "none";
+      card.style.webkitBackdropFilter = card.style.backdropFilter;
+      card.dataset.motion = completed ? "none" : escState.motion || "none";
+      const bgCss = buildBackgroundCss(st, escState.bgColor);
+      ctx.bgLayer.style.background = bgCss;
+      const hasFilter = st.bgBrightness !== 100 || st.bgContrast !== 100 || st.bgSaturation !== 100;
+      ctx.bgLayer.style.filter = hasFilter ? `brightness(${st.bgBrightness}%) contrast(${st.bgContrast}%) saturate(${st.bgSaturation}%)` : "none";
+      const textGlowPx = Math.round((escState.glowIntensity || 0) * 0.32);
+      const textShadows = [];
+      if (st.textShadow) textShadows.push("0 4px 18px rgba(0,0,0,0.55)");
+      if (textGlowPx > 0) textShadows.push(`0 0 ${textGlowPx}px ${escState.accentColor}`);
+      ctx.digitsEl.style.textShadow = textShadows.join(", ") || "none";
+      ctx.zeroTextEl.style.textShadow = ctx.digitsEl.style.textShadow;
+      if (st.textStrokeWidth > 0) {
+        ctx.digitsEl.style.webkitTextStroke = `${st.textStrokeWidth}px ${st.textStrokeColor || "#000000cc"}`;
+        ctx.zeroTextEl.style.webkitTextStroke = ctx.digitsEl.style.webkitTextStroke;
+      } else {
+        ctx.digitsEl.style.webkitTextStroke = "";
+        ctx.zeroTextEl.style.webkitTextStroke = "";
+      }
+      const resolvedTitle = c.title || (c.showTimerTitle ? ctx.liveTimer?.name || "" : "");
+      if (resolvedTitle) {
+        ctx.titleEl.textContent = resolvedTitle;
+        ctx.titleEl.style.color = escState.accentColor;
+        ctx.titleEl.hidden = false;
+      } else {
+        ctx.titleEl.hidden = true;
+      }
+      const showZeroText = completed && c.zeroBehavior === "text";
+      ctx.digitsEl.hidden = showZeroText;
+      ctx.zeroWrap.classList.toggle("is-visible", showZeroText);
+      ctx.zeroWrap.dataset.zeroAnim = c.zeroAnimation || "pop";
+      if (showZeroText) {
+        ctx.zeroTextEl.textContent = c.zeroText || "LIVE NOW!";
+        ctx.zeroTextEl.style.color = escState.textColor;
+        if (c.zeroSubtext) {
+          ctx.zeroSubEl.textContent = c.zeroSubtext;
+          ctx.zeroSubEl.hidden = false;
+        } else {
+          ctx.zeroSubEl.hidden = true;
+        }
+      } else {
+        updateDigits(fmt.text, c.digitAnimation, c.digitAnimMs);
+      }
+      ctx.progTrack.hidden = !c.showProgressBar;
+      if (c.showProgressBar) {
+        ctx.progFill.style.width = `${Math.round(escState.overallProgress * 1e3) / 10}%`;
+        ctx.progFill.style.background = escState.accentColor;
+      }
+      const needLoop = !document.hidden && (running && !(ctx.preview && ctx.preview.mode === "simulate") || completed && c.zeroAutoHideSec > 0 && elapsedZeroSec < c.zeroAutoHideSec);
+      if (needLoop) {
+        ctx.rafId = requestAnimationFrame(() => paintFrame(Date.now()));
+      } else {
+        ctx.rafId = 0;
+      }
+    }
+    if (ctx.rafId) {
+      cancelAnimationFrame(ctx.rafId);
+      ctx.rafId = 0;
+    }
+    paintFrame(Date.now());
+    return true;
+  }
+  var import_display_countdown, stylesInjected, sharedAudioCtx;
+  var init_display_countdown = __esm({
+    "public/js/overlay/display-countdown.js"() {
+      import_display_countdown = __toESM(require_display_countdown());
+      init_fonts();
+      stylesInjected = false;
+      sharedAudioCtx = null;
+    }
+  });
+
   // public/js/overlay/displays.js
   function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
@@ -10396,6 +11343,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
       return renderDisplayCarousel(host, element, mergedStatus, definition);
     }
+    if (definition.kind === "countdown") {
+      return renderDisplayCountdown(host, element, status, definition);
+    }
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
     if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition);
@@ -10491,6 +11441,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_bingo();
       init_display_checklist();
       init_display_carousel();
+      init_display_countdown();
       init_lifecycle();
       library = null;
       bingoStateCache = {};

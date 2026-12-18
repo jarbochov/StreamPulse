@@ -1055,3 +1055,70 @@ test('checklist and carousel displays persist, handle live Companion/API control
     assert.equal(badgeNorm.gradient.saturate, 90);
     assert.equal(badgeNorm.gradient.colors.length, 3);
 });
+
+test('escalating countdown display schema, multi-stage scaling, auto-trim formatting, and persistence', async () => {
+    const {
+        defaultCountdown,
+        normalizeDisplayCountdown,
+        evaluateCountdownEscalation,
+        formatCountdownText
+    } = require('../shared/display-countdown.cjs');
+
+    const cfg = normalizeDisplayCountdown({
+        ...defaultCountdown(),
+        timerId: 'starting-soon',
+        digitAnimation: 'slide-down',
+        zeroText: 'WE ARE LIVE!'
+    });
+    assert.equal(cfg.timerId, 'starting-soon');
+    assert.equal(cfg.stages.length, 3);
+    assert.equal(cfg.autoTrimUnits, true);
+
+    // Stage 1 (10:00 -> 1:00): starts at 22%, grows smoothly
+    const atStart = evaluateCountdownEscalation(cfg, 600000, 600000);
+    assert.equal(atStart.stageIndex, 0);
+    assert.equal(atStart.sizePercent, 22);
+    assert.equal(atStart.tickSound, 'none');
+
+    // Stage 2 (1:00 -> 0:10): 35s remaining is halfway through stage 2
+    const midWarn = evaluateCountdownEscalation(cfg, 35000, 600000);
+    assert.equal(midWarn.stageIndex, 1);
+    assert.ok(midWarn.sizePercent > 45 && midWarn.sizePercent < 55);
+    assert.equal(midWarn.tickSound, 'soft-tick');
+
+    // Stage 3 (0:10 -> 0:00): 0s hits full screen 96%
+    const atZero = evaluateCountdownEscalation(cfg, 0, 600000);
+    assert.equal(atZero.stageIndex, 2);
+    assert.equal(atZero.sizePercent, 96);
+    assert.equal(atZero.tickSound, 'beep');
+
+    // Auto-trim leading zero units (single-number seconds under 1:00)
+    assert.equal(formatCountdownText(3665000, cfg).text, '1:01:05');
+    assert.equal(formatCountdownText(125000, cfg).text, '2:05');
+    assert.equal(formatCountdownText(59000, cfg).text, '59');
+    assert.equal(formatCountdownText(9000, cfg).text, '9');
+    assert.equal(formatCountdownText(9400, { ...cfg, showTenthsUnder: 10 }).text, '9.4');
+    assert.equal(formatCountdownText(9000, { ...cfg, autoTrimUnits: false }).text, '0:09');
+
+    // Persist through VariableDisplaysService without requiring a Variable Set
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-vd-countdown-'));
+    try {
+        const svc = createDisplays({
+            dataDir: dir,
+            broadcast() {},
+            getCustomOverlays: () => [],
+            getSets: () => []
+        });
+        const saved = svc.save({
+            name: 'Starting Soon Hype',
+            kind: 'countdown',
+            countdown: cfg
+        });
+        assert.equal(saved.kind, 'countdown');
+        assert.equal(saved.countdown.timerId, 'starting-soon');
+        assert.equal(saved.countdown.zeroText, 'WE ARE LIVE!');
+        assert.equal(svc.getState().displays.length, 1);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

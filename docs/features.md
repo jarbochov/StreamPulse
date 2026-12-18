@@ -15,6 +15,7 @@ Visual canvas editor for multi-page OBS overlays.
 ### [Display Library](variable-displays.md)
 Design reusable data-driven widgets once, then drop them into any Custom Overlay or use them standalone via `/overlays/display.html?id=<id>`:
 - **Showcase Carousel**: Auto-responsive cards, Image-Only slides, Multi-Card Strip/Grid conveyor queues, 10 transitions, per-slide duration/gradient overrides, Visual Field Zones, and Sequential / Random / Weighted rotation.
+- **Escalating Countdown**: Bind to any StreamPulse timer and smoothly grow across configurable stages (e.g. 10:00 → 1:00 → 0:10 → full-screen 0:00) with per-digit Slide Down / Flip / Pop animations, single-number seconds auto-trim, per-stage colors/glow/vignette/tick sounds, custom completion text, and a live preview timeline scrubber.
 - **Checklist / Objectives**: Challenge-run goals with progress bar, check styles, and one-click "Check Next".
 - **Counters & Pips / Meters & Gauges**: Hearts, slashed 5-count tallies, HP bars with damage-drain trails, segmented bars, and radial rings.
 - **Badges & Strips, Tables, Inventories, News Tickers, and Bingo Cards**: All live-bound to Variables or Variable Sets.

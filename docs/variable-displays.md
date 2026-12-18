@@ -2,7 +2,7 @@
 
 Design reusable data-driven OBS widgets once in **Overlays → Display Library**—then drop them into any **Custom Overlay** or paste their standalone OBS URL (`/overlays/display.html?id=<id>`) straight into a Browser Source.
 
-Supported display types: **Inventory**, **Table**, **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, **Bingo Card**, **Checklist / Objectives**, and **Showcase Carousel**.
+Supported display types: **Inventory**, **Table**, **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, **Bingo Card**, **Checklist / Objectives**, **Showcase Carousel**, and **Escalating Countdown**.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
@@ -165,6 +165,14 @@ Use **Showcase Carousel** to cycle smoothly through sponsor cards, team rosters,
 - **Arrangements, Animations & Rotation**: Choose from 10 responsive arrangements (`auto`, `image-only`, `horizontal`, `horizontal-reverse`, `vertical`, `vertical-reverse`, `overlay`, `compact`, `multi` 2–6 card strip, `grid` 2–6 card grid) using CSS container queries so any OBS width/height adapts cleanly, plus element order, inline/corner badge placement, dot & progress bar positioning, 10 transitions (`fade`, `slide`, `slide-right`, `slide-up`, `slide-down`, `zoom`, `zoom-out`, `flip`, `blur`, `none`), and 3 rotation methods (`sequential`, `random`, `weighted`). Auto-pauses cleanly in hidden tabs.
 - **Typography, Alignment & Surface Styling**: Independent Broadcast & Google Font pickers for title and subtitle, font sizes, weights, case transform, letter spacing, text shadows, optional line clamping (`0` = no ellipses), and **Auto-Fit Text Scaling** (`Fill box` scale up & down by default, `Shrink to fit` without ellipses, or `Fixed pixel sizes`), plus horizontal/vertical alignment, image fit (`cover`/`contain`/`scale-down`), 9-point focal position, image padding/backdrop/radius, **Shared Color Palettes & Linear/Radial Gradients** (2–8 color stops, angle/radial center, smooth/hard-stepped bands, spread %, repeat, animated sweep, and background-only brightness/contrast/saturation controls matching Custom Overlay Editor), backdrop blur, accent stripes, card shadows, overlay scrim controls, and `#RRGGBBAA` / variable-bound colors.
 - **Live Control & Companion**: Step forward/back, jump to a slide, or pause/resume from a **Showcase Carousel** card in **Operator Mode**, directly in the Display Library live preview bar, or via Bitfocus Companion (`/api/variable-displays/:id/carousel/next`, `/prev`, `/goto?index=0`, `/pause?paused=1`).
+
+## Escalating Countdown displays
+
+Use **Escalating Countdown** (`kind: "countdown"`) to bind to any existing StreamPulse timer (or pass `?timer=<timerId>` in the OBS URL) and smoothly grow the timer across configurable stages as it approaches `00:00`:
+
+- **Configurable Escalation Stages**: Defaults to 3 stages (**10:00 → 1:00** gentle grow, **1:00 → 0:10** dramatic build-up, **0:10 → 0:00** full-screen takeover), with up to 6 custom stages—each with its own size range (%), text/accent/border/background colors, glow intensity, screen vignette, motion (`Pulse`, `Heartbeat`, `Shake`), and per-stage tick sound.
+- **Digit Roll & Auto-Trim Formatting**: Smooth per-digit **Slide Down (Odometer)**, **Slide Up**, **3D Flip**, **Pop/Punch**, **Fade**, or **Instant** transitions. Auto-trims leading zero units by default (so under 1:00 displays as single-number seconds `59`, `10`, `9`…) with optional `.0` tenths.
+- **Zero / Completion & Timeline Scrubber**: Configure custom completion text (`LIVE NOW!`), subtext, animation, auto-hide delay, and zero chime. Use the built-in live preview scrubber (**Play 1× / 15×** and jump buttons for `Start`, `1:00`, `0:10`, `0:03`, `0:00`) to tune the full curve without waiting 10 minutes.
 
 ## Standalone OBS Browser Source URL
 

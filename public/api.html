@@ -733,6 +733,8 @@
                     details: 'Companion-friendly GET/POST runtime endpoints for saved Checklist / Objectives displays: /checklist/toggle?index=0 (optional &checked=0|1), /checklist/next (checks the next incomplete item), and /checklist/reset. State persists in data/checklist-state.json.' },
                 { method: 'GET / POST', path: '/api/variable-displays/:id/carousel/next', desc: 'Step, jump, or pause a Showcase Carousel display',
                     details: 'Companion-friendly GET/POST runtime endpoints for saved Showcase Carousel displays: /carousel/next, /carousel/prev, /carousel/goto?index=0, and /carousel/pause (optional &paused=0|1; omits paused to toggle). Respects sequential, random, and weighted rotation modes.' },
+                { method: 'GET', path: '/overlays/display.html?id=:id&timer=:timerId', desc: 'Render a saved Escalating Countdown display in OBS',
+                    details: 'Binds to the saved StreamPulse timer (or overrides via ?timer=<timerId>) and animates GPU-composited multi-stage growth, per-digit Slide Down / Slide Up / 3D Flip / Pop transitions, auto-trimmed single-number seconds, per-stage colors/vignette/tick sounds, and custom completion text at 00:00.' },
                 { method: 'GET', path: '/api/variable-displays/:id', desc: 'Read one display design',
                     details: 'Returns one complete normalized definition or HTTP 404 { error }. IDs: letters, numbers, underscore, hyphen; maximum 60 characters.' },
                 { method: 'POST', path: '/api/variable-displays', desc: 'Create or replace a display',

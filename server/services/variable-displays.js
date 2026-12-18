@@ -211,7 +211,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 || (display.kind === 'bingo' && display.bingo?.sourceMode === 'set')
                 || (display.kind === 'checklist' && display.checklist?.sourceMode === 'set')
                 || (display.kind === 'carousel' && display.carousel?.sourceMode === 'set')
-                || !['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(display.kind);
+                || !['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(display.kind);
             if (!display.id || (needsCatalog && !display.catalogId)) throw new Error('Choose an item catalog and a display ID');
             if (display.id !== id) throw new Error('Invalid display ID');
             if (!displays.some(item => item.id === display.id) && displays.length >= 100) throw new Error('Display library is full');
