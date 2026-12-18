@@ -21,6 +21,7 @@ const KIND_TO_CARD = {
     bingo: 'bingo-display',
     checklist: 'checklist-display',
     carousel: 'carousel-display',
+    countdown: 'countdown-display',
     counter: 'counter-display',
     meter: 'meter-display',
     ticker: 'ticker-display'
@@ -31,6 +32,7 @@ const KIND_LABELS = {
     bingo: 'Bingo',
     checklist: 'Checklists',
     carousel: 'Carousels',
+    countdown: 'Countdowns',
     counter: 'Counters',
     meter: 'Meters',
     ticker: 'Tickers',

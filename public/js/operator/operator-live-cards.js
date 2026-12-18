@@ -7,6 +7,7 @@ import { isEditLocked } from './operator-state.js';
 
 let displaysCache = null;
 let varsCache = null;
+let timersCache = null;
 
 export async function fetchDisplaysCatalog(force = false) {
     if (!force && displaysCache) return displaysCache;
@@ -20,6 +21,12 @@ async function fetchVars(force = false) {
     if (!force && varsCache) return varsCache;
     varsCache = await api('/api/variables');
     return varsCache;
+}
+
+async function fetchTimers(force = false) {
+    if (!force && timersCache) return timersCache;
+    timersCache = await api('/api/timers');
+    return timersCache;
 }
 
 function undoToast(message, undoFn) {
@@ -348,6 +355,198 @@ registerCardType({
         if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update'].includes(type)) {
             displaysCache = null;
             varsCache = null;
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) { el._opCleanup?.(); }
+});
+
+// ============================================================
+// 2c. Escalating Countdown Controller Card
+// ============================================================
+function resolveCountdownLiveMs(t) {
+    if (!t) return 0;
+    const now = Date.now();
+    if (t.state === 'running') {
+        if (t.endsAt) return Math.max(0, Number(t.endsAt) - now);
+        if (t.startedAt && t.startingRemainingMs !== undefined) {
+            return Math.max(0, Number(t.startingRemainingMs) - Math.max(0, now - Number(t.startedAt)));
+        }
+    }
+    return Math.max(0, Number(t.remainingMs) || 0);
+}
+
+function formatCountdownReadout(ms) {
+    const totalSec = Math.ceil(Math.max(0, Number(ms) || 0) / 1000);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = n => String(n).padStart(2, '0');
+    return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function findActiveCountdownStage(stages, remSec) {
+    if (!Array.isArray(stages) || !stages.length) return null;
+    const ordered = [...stages].sort((a, b) => (Number(b.fromSeconds) || 0) - (Number(a.fromSeconds) || 0));
+    for (let i = 0; i < ordered.length; i++) {
+        if (remSec > (Number(ordered[i].toSeconds) || 0) || i === ordered.length - 1) return ordered[i];
+    }
+    return ordered[ordered.length - 1];
+}
+
+async function renderCountdownCard(el, card) {
+    const displayId = card.config?.displayId || '';
+    const [dispRes, timersRes] = await Promise.all([fetchDisplays(), fetchTimers()]);
+    const display = (dispRes.displays || []).find(d => d.id === displayId && d.kind === 'countdown');
+    if (!display) {
+        el.innerHTML = '<div style="color:var(--text-muted);font-size:.8rem;">Saved Escalating Countdown display not found.</div>';
+        return;
+    }
+    const cfg = display.countdown || {};
+    const timersObj = timersRes?.timers && typeof timersRes.timers === 'object' ? timersRes.timers : {};
+    const timersList = Object.values(timersObj).filter(Boolean);
+    const selectedTimerId = el._opSelectedTimerId || cfg.timerId || '';
+    const timer = selectedTimerId ? (timersObj[selectedTimerId] || timersList.find(t => t.id === selectedTimerId) || null) : null;
+    el._opCountdownState = { display, timer };
+
+    if (!timer) {
+        el.innerHTML = `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <div style="font-size:.82rem;color:var(--text-muted);">
+                    ${cfg.timerId ? `Bound timer <code>${esc(cfg.timerId)}</code> was not found.` : 'No StreamPulse timer is bound to this countdown yet.'}
+                </div>
+                ${timersList.length ? `
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        <select class="op-select" data-cd-pick-timer style="flex:1;min-width:160px;">
+                            <option value="">Control a timer…</option>
+                            ${timersList.map(t => `<option value="${esc(t.id)}">${esc(t.label || t.name || t.id)} (${esc(t.state || 'idle')})</option>`).join('')}
+                        </select>
+                    </div>
+                ` : '<a class="op-btn sm" href="/tools/timers.html">Create a Timer</a>'}
+                <div>
+                    <a class="op-btn sm" href="/variable-displays.html?id=${encodeURIComponent(display.id)}">Edit in Display Library</a>
+                </div>
+            </div>`;
+        return;
+    }
+
+    const ms = resolveCountdownLiveMs(timer);
+    const remSec = ms / 1000;
+    const running = timer.state === 'running';
+    const stages = Array.isArray(cfg.stages) ? cfg.stages : [];
+    const activeStage = findActiveCountdownStage(stages, remSec);
+    const orderedStages = [...stages].sort((a, b) => (Number(b.fromSeconds) || 0) - (Number(a.fromSeconds) || 0));
+
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div style="min-width:0;">
+                <div style="font-size:.82rem;font-weight:700;color:var(--text);">${esc(timer.label || timer.name || timer.id)}</div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:3px;">
+                    <span class="op-pill ${running ? 'is-live' : ''}">${esc(timer.state || 'idle')}</span>
+                    ${activeStage ? `<span class="op-pill" data-cd-stage-pill>${esc(activeStage.label || 'Stage')}</span>` : ''}
+                </div>
+            </div>
+            <div class="op-timer-readout ${running ? 'is-running' : ''}" data-cd-live-readout style="font-size:1.55rem;font-weight:800;font-variant-numeric:tabular-nums;">${esc(formatCountdownReadout(ms))}</div>
+        </div>
+        <div class="op-btn-row" style="margin-bottom:8px;">
+            <button type="button" class="op-btn sm ${running ? 'active' : 'primary'}" data-cd-timer-act="${running ? 'pause' : 'start'}" data-cd-timer-id="${esc(timer.id)}">
+                ${running ? OP_ICONS.pause : OP_ICONS.play} ${running ? 'Pause' : 'Start'}
+            </button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="reset" data-cd-timer-id="${esc(timer.id)}">Reset</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">-1m</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">-10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">+10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">+1m</button>
+        </div>
+        ${orderedStages.length ? `
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                <span style="font-size:.72rem;color:var(--text-muted);font-weight:600;">Jump:</span>
+                ${orderedStages.map(st => `
+                    <button type="button" class="op-btn sm ${activeStage?.id === st.id ? 'active' : ''}" data-cd-timer-act="set_time" data-cd-sec="${Number(st.fromSeconds) || 0}" data-cd-timer-id="${esc(timer.id)}" title="Set timer to ${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))}">
+                        ${esc(st.label || 'Stage')} (${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))})
+                    </button>
+                `).join('')}
+            </div>
+        ` : ''}`;
+}
+
+registerCardType({
+    type: 'countdown-display',
+    moduleId: 'displays',
+    label: 'Escalating Countdown',
+    description: 'Start, pause, reset, adjust time, or jump stages on a live Escalating Countdown.',
+    iconSvg: OP_ICONS.timers || OP_ICONS.board,
+    isEnabled: () => true,
+    async getPickerItems() {
+        const res = await fetchDisplays(true);
+        return (res.displays || [])
+            .filter(d => d.kind === 'countdown')
+            .map(d => ({
+                title: d.name,
+                subtitle: d.countdown?.timerId ? `Timer: ${d.countdown.timerId}` : 'Escalating countdown',
+                defaultTitle: d.name,
+                config: { displayId: d.id }
+            }));
+    },
+    mount(el, card) {
+        let tickTimer = null;
+        const syncTick = () => {
+            const st = el._opCountdownState;
+            const running = st?.timer?.state === 'running';
+            if (running && !document.hidden) {
+                if (!tickTimer) {
+                    tickTimer = setInterval(() => {
+                        if (document.hidden || !el._opCountdownState?.timer) return;
+                        const ms = resolveCountdownLiveMs(el._opCountdownState.timer);
+                        const readout = el.querySelector('[data-cd-live-readout]');
+                        if (readout) readout.textContent = formatCountdownReadout(ms);
+                        const stagePill = el.querySelector('[data-cd-stage-pill]');
+                        const stage = findActiveCountdownStage(el._opCountdownState.display?.countdown?.stages, ms / 1000);
+                        if (stagePill && stage) stagePill.textContent = stage.label || 'Stage';
+                    }, 500);
+                }
+            } else if (tickTimer) {
+                clearInterval(tickTimer);
+                tickTimer = null;
+            }
+        };
+        const refresh = () => renderCountdownCard(el, card).then(syncTick).catch(err => { el.textContent = err.message; });
+        const onClick = async e => {
+            if (isEditLocked()) return;
+            const btn = e.target.closest('[data-cd-timer-act]');
+            if (!btn) return;
+            const timerId = btn.dataset.cdTimerId;
+            const action = btn.dataset.cdTimerAct;
+            if (!timerId || !action) return;
+            const payload = btn.dataset.cdSec !== undefined ? { seconds: Number(btn.dataset.cdSec) || 0 } : {};
+            try {
+                await api(`/api/timers/${encodeURIComponent(timerId)}/${action}`, 'POST', payload);
+                await fetchTimers(true);
+                refresh();
+            } catch (err) {
+                toast(err.message || 'Timer action failed', 'error');
+            }
+        };
+        const onChange = e => {
+            const sel = e.target.closest('[data-cd-pick-timer]');
+            if (!sel || !sel.value) return;
+            el._opSelectedTimerId = sel.value;
+            refresh();
+        };
+        el.addEventListener('click', onClick);
+        el.addEventListener('change', onChange);
+        el._opRefresh = refresh;
+        el._opCleanup = () => {
+            if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+            el.removeEventListener('click', onClick);
+            el.removeEventListener('change', onChange);
+        };
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (['variable-displays', 'variable-displays-update', 'timers', 'timer-update', 'timers-update'].includes(type)) {
+            displaysCache = null;
+            timersCache = null;
             el._opRefresh?.();
         }
     },
@@ -970,7 +1169,7 @@ registerCardType({
                 stage.replaceChildren();
                 return;
             }
-            const [dispRes, varRes] = await Promise.all([fetchDisplays(), fetchVars()]);
+            const [dispRes, varRes, timersRes] = await Promise.all([fetchDisplays(), fetchVars(), fetchTimers().catch(() => ({ timers: {} }))]);
             const def = (dispRes.displays || []).find(d => d.id === displayId);
             if (!def) { stage.textContent = 'Display not found.'; return; }
             window.OverlayShared?.renderVariableDisplay?.(stage, {
@@ -980,7 +1179,10 @@ registerCardType({
                 variableDisplays: [def],
                 variableSets: varRes.sets || [],
                 customVars: varRes.variables || [],
-                bingoState: dispRes.bingoState || {}
+                bingoState: dispRes.bingoState || {},
+                checklistState: dispRes.checklistState || {},
+                carouselState: dispRes.carouselState || {},
+                timers: timersRes?.timers || {}
             });
         };
 
@@ -1010,8 +1212,8 @@ registerCardType({
         draw();
     },
     onSocket(el, card, type) {
-        if (['variables', 'variables-update', 'variable-displays', 'variable-displays-update'].includes(type)) {
-            displaysCache = null; varsCache = null; el._opRefresh?.();
+        if (['variables', 'variables-update', 'variable-displays', 'variable-displays-update', 'timers', 'timer-update', 'timers-update'].includes(type)) {
+            displaysCache = null; varsCache = null; timersCache = null; el._opRefresh?.();
         }
     },
     unmount(el) { el._opCleanup?.(); }
