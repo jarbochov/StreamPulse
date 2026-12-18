@@ -6427,6 +6427,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           zeroAutoHideSec: 0,
           zeroSound: "none",
           soundVolume: 65,
+          useStageColors: true,
           smoothColorBlend: true,
           scaleEasing: "ease-in-out",
           previewDurationSec: 600,
@@ -6459,6 +6460,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             fontFamily: "Inter",
             fontWeight: "900",
             fontStyle: "normal",
+            textColor: "#ffffff",
             letterSpacing: 0.02,
             textShadow: true,
             textShadowColor: "#00000099",
@@ -6515,6 +6517,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           zeroAutoHideSec: Math.round(num(input.zeroAutoHideSec, 0, 0, 120)),
           zeroSound: oneOf(input.zeroSound, ZERO_SOUNDS, def.zeroSound),
           soundVolume: Math.round(num(input.soundVolume, def.soundVolume, 0, 100)),
+          useStageColors: input.useStageColors !== false,
           smoothColorBlend: input.smoothColorBlend !== false,
           scaleEasing: oneOf(input.scaleEasing, SCALE_EASINGS, def.scaleEasing),
           previewDurationSec: Math.round(num(input.previewDurationSec, def.previewDurationSec, 10, 7200)),
@@ -6561,6 +6564,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 120) || def.style.fontFamily,
             fontWeight: ["400", "500", "600", "700", "800", "900"].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
             fontStyle: rawStyle.fontStyle === "italic" ? "italic" : "normal",
+            textColor: hexColor(rawStyle.textColor, def.style.textColor),
             letterSpacing: num(rawStyle.letterSpacing, def.style.letterSpacing, -0.06, 0.25),
             textShadow: rawStyle.textShadow !== false,
             textShadowColor: hexColor(rawStyle.textShadowColor, "#00000099"),
@@ -6645,13 +6649,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const rawStageProgress = remSec >= stage.fromSeconds ? 0 : remSec <= stage.toSeconds ? 1 : (stage.fromSeconds - remSec) / span;
         const eased = applyEasing(rawStageProgress, cfg.scaleEasing);
         const sizePercent = stage.startSize + (stage.endSize - stage.startSize) * eased;
-        let textColor = stage.textColor;
-        let accentColor = stage.accentColor;
-        let borderColor = stage.borderColor || cfg.style.borderColor;
-        let bgColor = stage.bgColor || "";
-        let glowIntensity = stage.glowIntensity;
-        let vignetteOpacity = stage.vignetteOpacity;
-        if (cfg.smoothColorBlend && nextStage && rawStageProgress > 0.65) {
+        let textColor = cfg.useStageColors ? stage.textColor : cfg.style.textColor || "#ffffff";
+        let accentColor = cfg.useStageColors ? stage.accentColor : cfg.style.textColor || "#ffffff";
+        let borderColor = cfg.useStageColors ? stage.borderColor || cfg.style.borderColor : cfg.style.borderColor;
+        let bgColor = cfg.useStageColors ? stage.bgColor || "" : "";
+        let glowIntensity = cfg.useStageColors ? stage.glowIntensity : 0;
+        let vignetteOpacity = cfg.useStageColors ? stage.vignetteOpacity : 0;
+        if (cfg.useStageColors && cfg.smoothColorBlend && nextStage && rawStageProgress > 0.65) {
           const blendT = applyEasing((rawStageProgress - 0.65) / 0.35, "ease-in-out");
           textColor = lerpHexColor(stage.textColor, nextStage.textColor, blendT);
           accentColor = lerpHexColor(stage.accentColor, nextStage.accentColor, blendT);
@@ -11146,29 +11150,30 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       card.style.fontSize = `${basePx}px`;
       card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
       card.style.color = escState.textColor;
-      card.style.padding = st.bgMode === "transparent" && st.borderWidth === 0 ? "0" : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
+      const hasBorder = (Number(st.borderWidth) || 0) > 0;
+      const hasSurface = st.bgMode !== "transparent" || hasBorder;
+      card.style.padding = !hasSurface ? "0" : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
       card.style.borderRadius = `${st.borderRadius ?? 24}px`;
       const effBorderColor = escState.borderColor || st.borderColor;
       const standardBorder = ["solid", "dashed", "dotted", "double"].includes(st.borderStyle || "solid");
-      card.style.border = st.borderWidth > 0 && standardBorder ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${effBorderColor}` : "none";
-      card.style.boxShadow = st.bgMode === "transparent" && st.borderWidth === 0 ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+      card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${effBorderColor}` : "none";
       card.style.backdropFilter = st.bgMode === "glass" && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : "none";
       card.style.webkitBackdropFilter = card.style.backdropFilter;
       card.dataset.motion = completed ? "none" : escState.motion || "none";
-      const borderSig = JSON.stringify([st.borderWidth, st.borderStyle, effBorderColor, st.borderRadius, st.borderGlow, st.borderAnimation]);
+      const borderSig = JSON.stringify([hasBorder ? st.borderWidth : 0, st.borderStyle, effBorderColor, st.borderRadius, hasBorder ? st.borderGlow : null, hasBorder ? st.borderAnimation : null]);
       if (ctx.lastBorderSig !== borderSig) {
         ctx.lastBorderSig = borderSig;
         applyBorderEffects(card, {
-          type: "shape",
-          style: {
-            borderWidth: st.borderWidth,
-            borderStyle: st.borderStyle || "solid",
-            borderColor: effBorderColor,
-            borderRadius: st.borderRadius ?? 24,
-            borderGlow: st.borderGlow,
-            borderAnimation: st.borderAnimation
-          }
-        });
+          borderWidth: hasBorder ? st.borderWidth : 0,
+          borderStyle: st.borderStyle || "solid",
+          borderColor: effBorderColor,
+          borderRadius: st.borderRadius ?? 24,
+          borderGlow: hasBorder ? st.borderGlow : { enabled: false },
+          borderAnimation: hasBorder ? st.borderAnimation : { type: "none" }
+        }, { type: "box" });
+      }
+      if (!(hasBorder && st.borderGlow?.enabled)) {
+        card.style.boxShadow = !hasSurface ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
       }
       const bgCss = buildBackgroundCss(st, escState.bgColor);
       ctx.bgLayer.style.background = bgCss;

@@ -88,6 +88,7 @@ function defaultCountdown() {
         zeroAutoHideSec: 0,
         zeroSound: 'none',
         soundVolume: 65,
+        useStageColors: true,
         smoothColorBlend: true,
         scaleEasing: 'ease-in-out',
         previewDurationSec: 600,
@@ -120,6 +121,7 @@ function defaultCountdown() {
             fontFamily: 'Inter',
             fontWeight: '900',
             fontStyle: 'normal',
+            textColor: '#ffffff',
             letterSpacing: 0.02,
             textShadow: true,
             textShadowColor: '#00000099',
@@ -180,6 +182,7 @@ function normalizeDisplayCountdown(input = {}) {
         zeroAutoHideSec: Math.round(num(input.zeroAutoHideSec, 0, 0, 120)),
         zeroSound: oneOf(input.zeroSound, ZERO_SOUNDS, def.zeroSound),
         soundVolume: Math.round(num(input.soundVolume, def.soundVolume, 0, 100)),
+        useStageColors: input.useStageColors !== false,
         smoothColorBlend: input.smoothColorBlend !== false,
         scaleEasing: oneOf(input.scaleEasing, SCALE_EASINGS, def.scaleEasing),
         previewDurationSec: Math.round(num(input.previewDurationSec, def.previewDurationSec, 10, 7200)),
@@ -226,6 +229,7 @@ function normalizeDisplayCountdown(input = {}) {
             fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 120) || def.style.fontFamily,
             fontWeight: ['400', '500', '600', '700', '800', '900'].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
             fontStyle: rawStyle.fontStyle === 'italic' ? 'italic' : 'normal',
+            textColor: hexColor(rawStyle.textColor, def.style.textColor),
             letterSpacing: num(rawStyle.letterSpacing, def.style.letterSpacing, -0.06, 0.25),
             textShadow: rawStyle.textShadow !== false,
             textShadowColor: hexColor(rawStyle.textShadowColor, '#00000099'),
@@ -327,14 +331,14 @@ function evaluateCountdownEscalation(config, remainingMs, totalMs = 0) {
     const sizePercent = stage.startSize + (stage.endSize - stage.startSize) * eased;
 
     // Optional smooth color/glow/vignette blend toward the upcoming stage during the final 35% of the current stage
-    let textColor = stage.textColor;
-    let accentColor = stage.accentColor;
-    let borderColor = stage.borderColor || cfg.style.borderColor;
-    let bgColor = stage.bgColor || '';
-    let glowIntensity = stage.glowIntensity;
-    let vignetteOpacity = stage.vignetteOpacity;
+    let textColor = cfg.useStageColors ? stage.textColor : (cfg.style.textColor || '#ffffff');
+    let accentColor = cfg.useStageColors ? stage.accentColor : (cfg.style.textColor || '#ffffff');
+    let borderColor = cfg.useStageColors ? (stage.borderColor || cfg.style.borderColor) : cfg.style.borderColor;
+    let bgColor = cfg.useStageColors ? (stage.bgColor || '') : '';
+    let glowIntensity = cfg.useStageColors ? stage.glowIntensity : 0;
+    let vignetteOpacity = cfg.useStageColors ? stage.vignetteOpacity : 0;
 
-    if (cfg.smoothColorBlend && nextStage && rawStageProgress > 0.65) {
+    if (cfg.useStageColors && cfg.smoothColorBlend && nextStage && rawStageProgress > 0.65) {
         const blendT = applyEasing((rawStageProgress - 0.65) / 0.35, 'ease-in-out');
         textColor = lerpHexColor(stage.textColor, nextStage.textColor, blendT);
         accentColor = lerpHexColor(stage.accentColor, nextStage.accentColor, blendT);

@@ -569,31 +569,32 @@ export function renderDisplayCountdown(host, element, status, definition) {
         card.style.fontSize = `${basePx}px`;
         card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
         card.style.color = escState.textColor;
-        card.style.padding = st.bgMode === 'transparent' && st.borderWidth === 0 ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
+        const hasBorder = (Number(st.borderWidth) || 0) > 0;
+        const hasSurface = st.bgMode !== 'transparent' || hasBorder;
+        card.style.padding = !hasSurface ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
         card.style.borderRadius = `${st.borderRadius ?? 24}px`;
         const effBorderColor = escState.borderColor || st.borderColor;
         const standardBorder = ['solid', 'dashed', 'dotted', 'double'].includes(st.borderStyle || 'solid');
-        card.style.border = st.borderWidth > 0 && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
-        card.style.boxShadow = st.bgMode === 'transparent' && st.borderWidth === 0 ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+        card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
         card.style.backdropFilter = st.bgMode === 'glass' && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
         card.style.webkitBackdropFilter = card.style.backdropFilter;
         card.dataset.motion = completed ? 'none' : (escState.motion || 'none');
 
         // Apply full StreamPulse border styles (all 31 styles), border glow, and border animations (all 17 animations)
-        const borderSig = JSON.stringify([st.borderWidth, st.borderStyle, effBorderColor, st.borderRadius, st.borderGlow, st.borderAnimation]);
+        const borderSig = JSON.stringify([hasBorder ? st.borderWidth : 0, st.borderStyle, effBorderColor, st.borderRadius, hasBorder ? st.borderGlow : null, hasBorder ? st.borderAnimation : null]);
         if (ctx.lastBorderSig !== borderSig) {
             ctx.lastBorderSig = borderSig;
             applyBorderEffects(card, {
-                type: 'shape',
-                style: {
-                    borderWidth: st.borderWidth,
-                    borderStyle: st.borderStyle || 'solid',
-                    borderColor: effBorderColor,
-                    borderRadius: st.borderRadius ?? 24,
-                    borderGlow: st.borderGlow,
-                    borderAnimation: st.borderAnimation
-                }
-            });
+                borderWidth: hasBorder ? st.borderWidth : 0,
+                borderStyle: st.borderStyle || 'solid',
+                borderColor: effBorderColor,
+                borderRadius: st.borderRadius ?? 24,
+                borderGlow: hasBorder ? st.borderGlow : { enabled: false },
+                borderAnimation: hasBorder ? st.borderAnimation : { type: 'none' }
+            }, { type: 'box' });
+        }
+        if (!(hasBorder && st.borderGlow?.enabled)) {
+            card.style.boxShadow = !hasSurface ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
         }
 
         // Background layer (allows brightness/contrast/saturation, image opacity, and animated gradient flow without affecting digits)

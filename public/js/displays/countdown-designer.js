@@ -59,30 +59,90 @@ function buildBorderAnimOptionsHtml(currentAnim) {
 }
 
 const THEME_PRESETS = {
+    cleanWhite: {
+        label: 'Clean White',
+        swatches: ['transparent', '#ffffff', '#e2e8f0'],
+        useStageColors: false,
+        style: {
+            bgMode: 'transparent', bgColor: '#00000000', backdropBlur: 0,
+            borderWidth: 0, borderRadius: 0, borderStyle: 'solid', borderColor: '#ffffff33',
+            borderGlow: { enabled: false, color: '#ffffff', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'none', padding: 0,
+            fontFamily: 'Inter', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: false, textShadowColor: '#00000099', textShadowBlur: 18,
+            textStrokeWidth: 0, textStrokeColor: '#000000cc'
+        }
+    },
     hype: {
         label: 'Hype Glass',
         swatches: ['#0f172a', '#38bdf8', '#ef4444'],
-        style: { bgMode: 'glass', bgColor: '#0f172acc', backdropBlur: 12, borderWidth: 2, borderRadius: 24, borderStyle: 'solid', borderColor: '#38bdf866', shadow: 'medium', padding: 28, fontFamily: 'Inter', fontWeight: '900', textShadow: true, textStrokeWidth: 0 }
+        useStageColors: true,
+        style: {
+            bgMode: 'glass', bgColor: '#0f172acc', backdropBlur: 12,
+            borderWidth: 2, borderRadius: 24, borderStyle: 'solid', borderColor: '#38bdf866',
+            borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'medium', padding: 28,
+            fontFamily: 'Inter', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: true, textStrokeWidth: 0
+        }
     },
     floating: {
-        label: 'Floating Text',
+        label: 'Floating Bold',
         swatches: ['transparent', '#ffffff', '#f59e0b'],
-        style: { bgMode: 'transparent', bgColor: '#00000000', backdropBlur: 0, borderWidth: 0, borderRadius: 0, borderStyle: 'solid', borderColor: '#00000000', shadow: 'none', padding: 0, fontFamily: 'Bebas Neue', fontWeight: '900', textShadow: true, textStrokeWidth: 2, textStrokeColor: '#000000cc' }
+        useStageColors: true,
+        style: {
+            bgMode: 'transparent', bgColor: '#00000000', backdropBlur: 0,
+            borderWidth: 0, borderRadius: 0, borderStyle: 'solid', borderColor: '#00000000',
+            borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'none', padding: 0,
+            fontFamily: 'Bebas Neue', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: true, textStrokeWidth: 2, textStrokeColor: '#000000cc'
+        }
     },
     neon: {
         label: 'Neon Arcade',
         swatches: ['#120824', '#e879f9', '#22d3ee'],
-        style: { bgMode: 'gradient', bgGradientType: 'linear', bgGradientAngle: 135, bgGradientColors: ['#120824eb', '#240b3beb'], backdropBlur: 8, borderWidth: 3, borderRadius: 14, borderStyle: 'solid', borderColor: '#22d3eeaa', shadow: 'neon', padding: 28, fontFamily: 'Orbitron', fontWeight: '900', textShadow: true, textStrokeWidth: 0 }
+        useStageColors: true,
+        style: {
+            bgMode: 'gradient', bgGradientType: 'linear', bgGradientAngle: 135, bgGradientColors: ['#120824eb', '#240b3beb'], backdropBlur: 8,
+            borderWidth: 3, borderRadius: 14, borderStyle: 'solid', borderColor: '#22d3eeaa',
+            borderGlow: { enabled: true, color: '#22d3ee', blur: 20, neon: true, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#e879f9', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'neon', padding: 28,
+            fontFamily: 'Orbitron', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: true, textStrokeWidth: 0
+        }
     },
     esports: {
         label: 'Esports HUD',
         swatches: ['#090d16', '#38bdf8', '#1e3a5f'],
-        style: { bgMode: 'gradient', bgGradientType: 'linear', bgGradientAngle: 160, bgGradientColors: ['#090d16f2', '#111c33f2'], backdropBlur: 6, borderWidth: 2, borderRadius: 8, borderStyle: 'solid', borderColor: '#38bdf866', shadow: 'dramatic', padding: 26, fontFamily: 'Rajdhani', fontWeight: '800', textShadow: true, textStrokeWidth: 0 }
+        useStageColors: true,
+        style: {
+            bgMode: 'gradient', bgGradientType: 'linear', bgGradientAngle: 160, bgGradientColors: ['#090d16f2', '#111c33f2'], backdropBlur: 6,
+            borderWidth: 2, borderRadius: 8, borderStyle: 'solid', borderColor: '#38bdf866',
+            borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'dramatic', padding: 26,
+            fontFamily: 'Rajdhani', fontWeight: '800', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: true, textStrokeWidth: 0
+        }
     },
     minimal: {
         label: 'Minimal Card',
         swatches: ['#111827', '#f8fafc', '#374151'],
-        style: { bgMode: 'solid', bgColor: '#111827e6', backdropBlur: 0, borderWidth: 1, borderRadius: 16, borderStyle: 'solid', borderColor: '#ffffff24', shadow: 'subtle', padding: 24, fontFamily: 'Montserrat', fontWeight: '800', textShadow: false, textStrokeWidth: 0 }
+        useStageColors: false,
+        style: {
+            bgMode: 'solid', bgColor: '#111827e6', backdropBlur: 0,
+            borderWidth: 1, borderRadius: 16, borderStyle: 'solid', borderColor: '#ffffff24',
+            borderGlow: { enabled: false, color: '#ffffff', blur: 12, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
+            shadow: 'subtle', padding: 24,
+            fontFamily: 'Montserrat', fontWeight: '800', fontStyle: 'normal', textColor: '#ffffff',
+            textShadow: false, textStrokeWidth: 0
+        }
     }
 };
 
@@ -159,6 +219,7 @@ export function defaultCountdown() {
         zeroAutoHideSec: 0,
         zeroSound: 'none',
         soundVolume: 65,
+        useStageColors: true,
         smoothColorBlend: true,
         scaleEasing: 'ease-in-out',
         previewDurationSec: 600,
@@ -191,6 +252,7 @@ export function defaultCountdown() {
             fontFamily: 'Inter',
             fontWeight: '900',
             fontStyle: 'normal',
+            textColor: '#ffffff',
             letterSpacing: 0.02,
             textShadow: true,
             textShadowColor: '#00000099',
@@ -231,9 +293,15 @@ function colorInput(attr, label, value, placeholder = '') {
     </label>`;
 }
 
+function sliderField(label, readoutId, value, unit, inputAttrs) {
+    return `<label class="display-field"><span style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><span>${esc(label)}</span><strong data-cd-readout="${esc(readoutId)}" data-cd-unit="${esc(unit)}" style="font-variant-numeric:tabular-nums;color:var(--text-primary);font-size:11.5px;">${esc(value)}${esc(unit)}</strong></span><input class="input" type="range" data-cd-readout-target="${esc(readoutId)}" ${inputAttrs} value="${esc(value)}"></label>`;
+}
+
 export function createCountdownDesigner(designHost, appearanceHost, { getDraft, getTimers, getPalettes, onChange, onPreviewTime, pickAsset, pickFont }) {
     const openStageExtras = new Set();
     let chainStages = true;
+    let lastNonZeroBorderWidth = 2;
+    let lastNonZeroStrokeWidth = 2;
 
     function ensureConfig() {
         const draft = getDraft();
@@ -309,7 +377,9 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     </div>
                 </div>
                 <details class="cd-stage-more" data-cd-stage-extra="${idx}"${isExtraOpen ? ' open' : ''}>
-                    <summary>Colors, Motion &amp; Tick Sound (${esc(st.motion === 'none' ? 'Static' : st.motion)} · ${esc(soundLabel)} · Glow ${st.glowIntensity}%)</summary>
+                    <summary>${cfg.useStageColors !== false
+                        ? `Colors, Motion &amp; Tick Sound (${esc(st.motion === 'none' ? 'Static' : st.motion)} · ${esc(soundLabel)} · Glow ${st.glowIntensity}%)`
+                        : `Motion &amp; Tick Sound (${esc(st.motion === 'none' ? 'Static' : st.motion)} · ${esc(soundLabel)})`}</summary>
                     <div class="cd-stage-more-body">
                         <div class="cd-grid">
                             <label class="display-field"><span>Stage motion</span>
@@ -330,15 +400,19 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                                     <option value="deep-pulse"${st.tickSound === 'deep-pulse' ? ' selected' : ''}>Deep Pulse</option>
                                 </select>
                             </label>
-                            <label class="display-field"><span>Glow (${st.glowIntensity}%)</span><input class="input" type="range" min="0" max="100" data-cd-stage="${idx}" data-cd-key="glowIntensity" value="${st.glowIntensity}"></label>
-                            <label class="display-field"><span>Screen vignette (${st.vignetteOpacity}%)</span><input class="input" type="range" min="0" max="95" data-cd-stage="${idx}" data-cd-key="vignetteOpacity" value="${st.vignetteOpacity}"></label>
+                            ${cfg.useStageColors !== false ? `
+                                ${sliderField('Glow', `stage-${idx}-glow`, st.glowIntensity, '%', `min="0" max="100" data-cd-stage="${idx}" data-cd-key="glowIntensity"`)}
+                                ${sliderField('Screen vignette', `stage-${idx}-vig`, st.vignetteOpacity, '%', `min="0" max="95" data-cd-stage="${idx}" data-cd-key="vignetteOpacity"`)}
+                            ` : ''}
                         </div>
-                        <div class="cd-grid">
-                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="textColor"`, 'Digit color', st.textColor, '#ffffff')}
-                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="accentColor"`, 'Accent / Glow color', st.accentColor, '#38bdf8')}
-                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="borderColor"`, 'Border override', st.borderColor, 'Inherit')}
-                            ${colorInput(`data-cd-stage="${idx}" data-cd-key="bgColor"`, 'Card BG override', st.bgColor, 'Inherit')}
-                        </div>
+                        ${cfg.useStageColors !== false ? `
+                            <div class="cd-grid">
+                                ${colorInput(`data-cd-stage="${idx}" data-cd-key="textColor"`, 'Digit color', st.textColor, '#ffffff')}
+                                ${colorInput(`data-cd-stage="${idx}" data-cd-key="accentColor"`, 'Accent / Glow color', st.accentColor, '#38bdf8')}
+                                ${colorInput(`data-cd-stage="${idx}" data-cd-key="borderColor"`, 'Border override', st.borderColor, 'Inherit')}
+                                ${colorInput(`data-cd-stage="${idx}" data-cd-key="bgColor"`, 'Card BG override', st.bgColor, 'Inherit')}
+                            </div>
+                        ` : '<p class="display-muted" style="margin:4px 0 0;font-size:11.5px;">Using a single text color across all stages. Enable “Shift colors per stage” in Appearance to customize per-stage colors and glow.</p>'}
                     </div>
                 </details>
             </div>`;
@@ -469,9 +543,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                             <option value="pulse"${cfg.zeroSound === 'pulse' ? ' selected' : ''}>Synth Rise</option>
                         </select>
                     </label>
-                    <label class="display-field"><span>Master volume (${cfg.soundVolume}%)</span>
-                        <input class="input" type="range" min="0" max="100" data-cd-prop="soundVolume" value="${cfg.soundVolume}">
-                    </label>
+                    ${sliderField('Master volume', 'soundVolume', cfg.soundVolume, '%', 'min="0" max="100" data-cd-prop="soundVolume"')}
                 </div>
             </div>
         `;
@@ -484,6 +556,12 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         const st = cfg.style;
         const glow = st.borderGlow || {};
         const anim = st.borderAnimation || {};
+        const hasBorder = (Number(st.borderWidth) || 0) > 0;
+        const hasSurface = st.bgMode !== 'transparent' || hasBorder;
+        const hasOutline = (Number(st.textStrokeWidth) || 0) > 0;
+        const useStageColors = cfg.useStageColors !== false;
+        if (hasBorder) lastNonZeroBorderWidth = Number(st.borderWidth);
+        if (hasOutline) lastNonZeroStrokeWidth = Number(st.textStrokeWidth);
         const palettes = Array.isArray(window.StreamPulsePalettes?.getPalettes?.())
             ? window.StreamPulsePalettes.getPalettes()
             : (Array.isArray(getPalettes?.()) ? getPalettes() : []);
@@ -494,8 +572,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         appearanceHost.innerHTML = `
             <div class="builder-card-heading">
                 <div>
-                    <h3>Appearance, Borders, Gradients &amp; Typography</h3>
-                    <p class="display-muted">Full StreamPulse styling: Shared Color Palettes, Linear/Radial gradients, Background Images, 31 Border Styles, 17 Border Animations, Border Glow, and 60+ Google + Uploaded Fonts.</p>
+                    <h3>Appearance</h3>
+                    <p class="display-muted">Start from a quick preset or customize typography, background, and borders.</p>
                 </div>
             </div>
             <div class="cd-theme-strip">
@@ -509,188 +587,196 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 `).join('')}
             </div>
 
-            <div class="cd-micro-head"><span>Background &amp; Surface</span></div>
-            <div class="cd-grid" style="margin-bottom:12px;">
-                <label class="display-field"><span>Background mode</span>
-                    <select class="input" data-cd-style="bgMode">
-                        <option value="glass"${st.bgMode === 'glass' ? ' selected' : ''}>Frosted Glass</option>
-                        <option value="solid"${st.bgMode === 'solid' ? ' selected' : ''}>Solid Color</option>
-                        <option value="gradient"${st.bgMode === 'gradient' ? ' selected' : ''}>Gradient &amp; Palettes</option>
-                        <option value="image"${st.bgMode === 'image' ? ' selected' : ''}>Background Image</option>
-                        <option value="transparent"${st.bgMode === 'transparent' ? ' selected' : ''}>Transparent (Text Only)</option>
+            <div class="cd-micro-head"><span>1. Text &amp; Typography</span></div>
+            <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+                <label class="display-field" style="flex:1;min-width:200px;"><span>Font family</span>
+                    <select class="input" data-cd-style="fontFamily">${buildFontOptionsHtml(st.fontFamily)}</select>
+                </label>
+                ${typeof pickFont === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-font="1">Variable / Token…</button>' : ''}
+            </div>
+            <div class="cd-grid" style="margin-bottom:8px;">
+                ${!useStageColors ? colorInput('data-cd-style="textColor"', 'Text color', st.textColor || '#ffffff', '#ffffff') : ''}
+                <label class="display-field"><span>Weight</span>
+                    <select class="input" data-cd-style="fontWeight">
+                        ${['400', '500', '600', '700', '800', '900'].map(w => `<option value="${w}"${String(st.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
                     </select>
                 </label>
-                ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color (#RRGGBBAA)', st.bgColor, '#0f172acc') : ''}
-                ${st.bgMode === 'glass' ? `<label class="display-field"><span>Backdrop blur (${st.backdropBlur}px)</span><input class="input" type="range" min="0" max="40" data-cd-style="backdropBlur" value="${st.backdropBlur}"></label>` : ''}
-                <label class="display-field"><span>Card padding (${st.padding}px)</span><input class="input" type="range" min="0" max="96" data-cd-style="padding" value="${st.padding}"></label>
+                <label class="display-field"><span>Style</span>
+                    <select class="input" data-cd-style="fontStyle">
+                        <option value="normal"${st.fontStyle !== 'italic' ? ' selected' : ''}>Normal</option>
+                        <option value="italic"${st.fontStyle === 'italic' ? ' selected' : ''}>Italic</option>
+                    </select>
+                </label>
+                ${sliderField('Letter spacing', 'letterSpacing', st.letterSpacing, 'em', 'min="-0.05" max="0.2" step="0.01" data-cd-style="letterSpacing"')}
             </div>
-            ${st.bgMode === 'image' ? `
-                <div class="cd-grad-panel">
-                    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
-                        <label class="display-field" style="flex:1;min-width:200px;"><span>Background image URL</span>
-                            <input class="input" data-cd-style="bgImageUrl" value="${esc(st.bgImageUrl || '')}" placeholder="/assets/bg.png or https://...">
-                        </label>
-                        ${typeof pickAsset === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-bg-asset="1">Choose Asset…</button>' : ''}
-                    </div>
-                    <div class="cd-grid">
-                        <label class="display-field"><span>Image fit</span>
-                            <select class="input" data-cd-style="bgImageFit">
-                                <option value="cover"${st.bgImageFit !== 'contain' ? ' selected' : ''}>Cover (Fill)</option>
-                                <option value="contain"${st.bgImageFit === 'contain' ? ' selected' : ''}>Contain (Fit)</option>
-                            </select>
-                        </label>
-                        <label class="display-field"><span>Image opacity (${st.bgImageOpacity ?? 100}%)</span><input class="input" type="range" min="0" max="100" data-cd-style="bgImageOpacity" value="${st.bgImageOpacity ?? 100}"></label>
-                        <label class="display-field"><span>Brightness (${st.bgBrightness}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgBrightness" value="${st.bgBrightness}"></label>
-                        <label class="display-field"><span>Contrast (${st.bgContrast}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgContrast" value="${st.bgContrast}"></label>
-                        <label class="display-field"><span>Saturation (${st.bgSaturation}%)</span><input class="input" type="range" min="0" max="250" data-cd-style="bgSaturation" value="${st.bgSaturation}"></label>
-                    </div>
-                </div>
-            ` : ''}
-            ${st.bgMode === 'gradient' ? `
-                <div class="cd-grad-panel">
-                    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
-                        <label class="display-field" style="flex:1;min-width:170px;"><span>Shared Color Palette</span>
-                            <select class="input" data-cd-palette-pick>
-                                <option value="">Custom stops…</option>
-                                ${palettes.map(p => `<option value="${esc(p.id)}"${st.bgGradientPalette === p.id ? ' selected' : ''}>${esc(p.name || p.id)}</option>`).join('')}
-                            </select>
-                        </label>
-                        <button type="button" class="btn btn-sm" data-cd-palette-lib="1">Library…</button>
-                        <button type="button" class="btn btn-sm" data-cd-palette-save="1">Save Palette</button>
-                    </div>
-                    <div class="cd-grid">
-                        <label class="display-field"><span>Gradient type</span>
-                            <select class="input" data-cd-style="bgGradientType">
-                                <option value="linear"${st.bgGradientType !== 'radial' ? ' selected' : ''}>Linear</option>
-                                <option value="radial"${st.bgGradientType === 'radial' ? ' selected' : ''}>Radial</option>
-                            </select>
-                        </label>
-                        ${st.bgGradientType !== 'radial'
-                            ? `<label class="display-field"><span>Angle (${st.bgGradientAngle}°)</span><input class="input" type="range" min="0" max="360" data-cd-style="bgGradientAngle" value="${st.bgGradientAngle}"></label>`
-                            : `<label class="display-field"><span>Radial center</span>
-                                <select class="input" data-cd-style="bgGradientPosition">
-                                    ${['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'].map(pos => `<option value="${pos}"${(st.bgGradientPosition || 'center') === pos ? ' selected' : ''}>${pos}</option>`).join('')}
-                                </select>
-                            </label>`}
-                        <label class="display-field"><span>Flow speed (${st.bgGradientSpeed ?? 8}s)</span><input class="input" type="range" min="1" max="60" data-cd-style="bgGradientSpeed" value="${st.bgGradientSpeed ?? 8}"></label>
-                    </div>
-                    <div class="cd-checks" style="margin-top:0;">
-                        <label class="display-check"><input type="checkbox" data-cd-style-bool="bgGradientAnimate"${st.bgGradientAnimate ? ' checked' : ''}> Animate gradient flow</label>
-                    </div>
-                    <div class="cd-grid">
-                        ${gradColors.map((col, idx) => `
-                            <div style="display:flex;gap:4px;align-items:flex-end;">
-                                <div style="flex:1;min-width:0;">${colorInput(`data-cd-grad-stop="${idx}"`, `Stop ${idx + 1}`, col, '#0f172ae6')}</div>
-                                ${gradColors.length > 2 ? `<button type="button" class="btn btn-sm" data-cd-grad-remove="${idx}" aria-label="Remove stop ${idx + 1}" style="margin-bottom:2px;">&times;</button>` : ''}
-                            </div>
-                        `).join('')}
-                        ${gradColors.length < 6 ? '<div style="display:flex;align-items:flex-end;"><button type="button" class="btn btn-sm" data-cd-grad-add="1">+ Add Color Stop</button></div>' : ''}
-                    </div>
-                    <div class="cd-grid">
-                        <label class="display-field"><span>BG Brightness (${st.bgBrightness}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgBrightness" value="${st.bgBrightness}"></label>
-                        <label class="display-field"><span>BG Contrast (${st.bgContrast}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgContrast" value="${st.bgContrast}"></label>
-                        <label class="display-field"><span>BG Saturation (${st.bgSaturation}%)</span><input class="input" type="range" min="0" max="250" data-cd-style="bgSaturation" value="${st.bgSaturation}"></label>
-                    </div>
+            <div class="cd-checks" style="margin-top:0;margin-bottom:8px;">
+                <label class="display-check"><input type="checkbox" data-cd-bool="useStageColors"${useStageColors ? ' checked' : ''}> Shift colors &amp; glow per stage</label>
+                <label class="display-check"><input type="checkbox" data-cd-style-bool="textShadow"${st.textShadow ? ' checked' : ''}> Drop shadow</label>
+                <label class="display-check"><input type="checkbox" data-cd-outline-toggle${hasOutline ? ' checked' : ''}> Text outline</label>
+            </div>
+            ${st.textShadow || hasOutline ? `
+                <div class="cd-grid" style="margin-bottom:8px;">
+                    ${st.textShadow ? colorInput('data-cd-style="textShadowColor"', 'Shadow color', st.textShadowColor || '#00000099', '#00000099') : ''}
+                    ${st.textShadow ? sliderField('Shadow blur', 'textShadowBlur', st.textShadowBlur ?? 18, 'px', 'min="0" max="60" data-cd-style="textShadowBlur"') : ''}
+                    ${hasOutline ? sliderField('Outline width', 'textStrokeWidth', st.textStrokeWidth, 'px', 'min="0.5" max="8" step="0.5" data-cd-style="textStrokeWidth"') : ''}
+                    ${hasOutline ? colorInput('data-cd-style="textStrokeColor"', 'Outline color', st.textStrokeColor, '#000000cc') : ''}
                 </div>
             ` : ''}
 
             <div class="cd-section">
-                <div class="cd-micro-head"><span>Border, Glow &amp; Border Animation (31 Styles · 17 Animations)</span></div>
+                <div class="cd-micro-head"><span>2. Background &amp; Card Surface</span></div>
                 <div class="cd-grid" style="margin-bottom:10px;">
-                    <label class="display-field"><span>Border width (${st.borderWidth}px)</span><input class="input" type="range" min="0" max="24" data-cd-style="borderWidth" value="${st.borderWidth}"></label>
-                    <label class="display-field"><span>Corner radius (${st.borderRadius}px)</span><input class="input" type="range" min="0" max="120" data-cd-style="borderRadius" value="${st.borderRadius}"></label>
-                    <label class="display-field"><span>Border style</span>
-                        <select class="input" data-cd-style="borderStyle">${buildBorderStyleOptionsHtml(st.borderStyle)}</select>
-                    </label>
-                    ${colorInput('data-cd-style="borderColor"', 'Default border color', st.borderColor, '#38bdf866')}
-                    <label class="display-field"><span>Card drop shadow</span>
-                        <select class="input" data-cd-style="shadow">
-                            <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
-                            <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
-                            <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
-                            <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
-                            <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
+                    <label class="display-field"><span>Background</span>
+                        <select class="input" data-cd-style="bgMode">
+                            <option value="transparent"${st.bgMode === 'transparent' ? ' selected' : ''}>None (Transparent)</option>
+                            <option value="glass"${st.bgMode === 'glass' ? ' selected' : ''}>Frosted Glass</option>
+                            <option value="solid"${st.bgMode === 'solid' ? ' selected' : ''}>Solid Color</option>
+                            <option value="gradient"${st.bgMode === 'gradient' ? ' selected' : ''}>Gradient &amp; Palettes</option>
+                            <option value="image"${st.bgMode === 'image' ? ' selected' : ''}>Background Image</option>
                         </select>
                     </label>
+                    ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color', st.bgColor, '#0f172acc') : ''}
+                    ${st.bgMode === 'glass' ? sliderField('Backdrop blur', 'backdropBlur', st.backdropBlur, 'px', 'min="0" max="40" data-cd-style="backdropBlur"') : ''}
+                    ${hasSurface ? sliderField('Padding', 'padding', st.padding, 'px', 'min="0" max="96" data-cd-style="padding"') : ''}
+                    ${hasSurface ? sliderField('Corner radius', 'borderRadius', st.borderRadius, 'px', 'min="0" max="120" data-cd-style="borderRadius"') : ''}
+                    ${hasSurface ? `
+                        <label class="display-field"><span>Card shadow</span>
+                            <select class="input" data-cd-style="shadow">
+                                <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
+                                <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
+                                <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
+                                <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
+                                <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
+                            </select>
+                        </label>
+                    ` : ''}
                 </div>
-                <div class="cd-grad-panel">
+                ${st.bgMode === 'image' ? `
+                    <div class="cd-grad-panel">
+                        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                            <label class="display-field" style="flex:1;min-width:200px;"><span>Image URL</span>
+                                <input class="input" data-cd-style="bgImageUrl" value="${esc(st.bgImageUrl || '')}" placeholder="/assets/bg.png or https://...">
+                            </label>
+                            ${typeof pickAsset === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-bg-asset="1">Choose Asset…</button>' : ''}
+                        </div>
+                        <div class="cd-grid">
+                            <label class="display-field"><span>Fit</span>
+                                <select class="input" data-cd-style="bgImageFit">
+                                    <option value="cover"${st.bgImageFit !== 'contain' ? ' selected' : ''}>Cover</option>
+                                    <option value="contain"${st.bgImageFit === 'contain' ? ' selected' : ''}>Contain</option>
+                                </select>
+                            </label>
+                            ${sliderField('Opacity', 'bgImageOpacity', st.bgImageOpacity ?? 100, '%', 'min="0" max="100" data-cd-style="bgImageOpacity"')}
+                            ${sliderField('Brightness', 'bgBrightness', st.bgBrightness, '%', 'min="20" max="200" data-cd-style="bgBrightness"')}
+                            ${sliderField('Contrast', 'bgContrast', st.bgContrast, '%', 'min="20" max="200" data-cd-style="bgContrast"')}
+                            ${sliderField('Saturation', 'bgSaturation', st.bgSaturation, '%', 'min="0" max="250" data-cd-style="bgSaturation"')}
+                        </div>
+                    </div>
+                ` : ''}
+                ${st.bgMode === 'gradient' ? `
+                    <div class="cd-grad-panel">
+                        <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                            <label class="display-field" style="flex:1;min-width:170px;"><span>Shared Color Palette</span>
+                                <select class="input" data-cd-palette-pick>
+                                    <option value="">Custom stops…</option>
+                                    ${palettes.map(p => `<option value="${esc(p.id)}"${st.bgGradientPalette === p.id ? ' selected' : ''}>${esc(p.name || p.id)}</option>`).join('')}
+                                </select>
+                            </label>
+                            <button type="button" class="btn btn-sm" data-cd-palette-lib="1">Library…</button>
+                            <button type="button" class="btn btn-sm" data-cd-palette-save="1">Save Palette</button>
+                        </div>
+                        <div class="cd-grid">
+                            <label class="display-field"><span>Type</span>
+                                <select class="input" data-cd-style="bgGradientType">
+                                    <option value="linear"${st.bgGradientType !== 'radial' ? ' selected' : ''}>Linear</option>
+                                    <option value="radial"${st.bgGradientType === 'radial' ? ' selected' : ''}>Radial</option>
+                                </select>
+                            </label>
+                            ${st.bgGradientType !== 'radial'
+                                ? sliderField('Angle', 'bgGradientAngle', st.bgGradientAngle, '°', 'min="0" max="360" data-cd-style="bgGradientAngle"')
+                                : `<label class="display-field"><span>Radial center</span>
+                                    <select class="input" data-cd-style="bgGradientPosition">
+                                        ${['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'].map(pos => `<option value="${pos}"${(st.bgGradientPosition || 'center') === pos ? ' selected' : ''}>${pos}</option>`).join('')}
+                                    </select>
+                                </label>`}
+                            ${st.bgGradientAnimate ? sliderField('Flow speed', 'bgGradientSpeed', st.bgGradientSpeed ?? 8, 's', 'min="1" max="60" data-cd-style="bgGradientSpeed"') : ''}
+                        </div>
+                        <div class="cd-checks" style="margin-top:0;">
+                            <label class="display-check"><input type="checkbox" data-cd-style-bool="bgGradientAnimate"${st.bgGradientAnimate ? ' checked' : ''}> Animate gradient flow</label>
+                        </div>
+                        <div class="cd-grid">
+                            ${gradColors.map((col, idx) => `
+                                <div style="display:flex;gap:4px;align-items:flex-end;">
+                                    <div style="flex:1;min-width:0;">${colorInput(`data-cd-grad-stop="${idx}"`, `Stop ${idx + 1}`, col, '#0f172ae6')}</div>
+                                    ${gradColors.length > 2 ? `<button type="button" class="btn btn-sm" data-cd-grad-remove="${idx}" aria-label="Remove stop ${idx + 1}" style="margin-bottom:2px;">&times;</button>` : ''}
+                                </div>
+                            `).join('')}
+                            ${gradColors.length < 6 ? '<div style="display:flex;align-items:flex-end;"><button type="button" class="btn btn-sm" data-cd-grad-add="1">+ Add Stop</button></div>' : ''}
+                        </div>
+                        <div class="cd-grid">
+                            ${sliderField('BG Brightness', 'bgBrightness', st.bgBrightness, '%', 'min="20" max="200" data-cd-style="bgBrightness"')}
+                            ${sliderField('BG Contrast', 'bgContrast', st.bgContrast, '%', 'min="20" max="200" data-cd-style="bgContrast"')}
+                            ${sliderField('BG Saturation', 'bgSaturation', st.bgSaturation, '%', 'min="0" max="250" data-cd-style="bgSaturation"')}
+                        </div>
+                    </div>
+                ` : ''}
+            </div>
+
+            <div class="cd-section">
+                <div class="cd-micro-head">
+                    <span>3. Border</span>
+                    <label class="display-check" style="text-transform:none;letter-spacing:0;font-weight:600;font-size:12px;color:var(--text-primary);">
+                        <input type="checkbox" data-cd-border-enabled${hasBorder ? ' checked' : ''}> Show border
+                    </label>
+                </div>
+                ${hasBorder ? `
+                    <div class="cd-grid" style="margin-bottom:10px;">
+                        ${sliderField('Border width', 'borderWidth', st.borderWidth, 'px', 'min="1" max="24" data-cd-style="borderWidth"')}
+                        <label class="display-field"><span>Border style</span>
+                            <select class="input" data-cd-style="borderStyle">${buildBorderStyleOptionsHtml(st.borderStyle)}</select>
+                        </label>
+                        ${colorInput('data-cd-style="borderColor"', 'Border color', st.borderColor, '#38bdf866')}
+                        <label class="display-field"><span>Border animation</span>
+                            <select class="input" data-cd-banim="type">${buildBorderAnimOptionsHtml(anim.type)}</select>
+                        </label>
+                    </div>
+                    ${anim.type && anim.type !== 'none' ? `
+                        <div class="cd-grad-panel" style="margin-bottom:10px;">
+                            <div class="cd-grid">
+                                <label class="display-field"><span>Animation speed (s)</span><input class="input" type="number" min="0.5" max="60" step="0.5" data-cd-banim="speed" value="${anim.speed ?? 4}"></label>
+                                ${sliderField('Spread / Size', 'banimSize', anim.size ?? 35, '%', 'min="5" max="100" data-cd-banim="size"')}
+                                ${colorInput('data-cd-banim="color2"', 'Beam / Accent color', anim.color2 || '#ffffff', '#ffffff')}
+                                ${anim.type === 'radial' ? `
+                                    <label class="display-field"><span>Radial mode</span>
+                                        <select class="input" data-cd-banim="mode">
+                                            ${[['spotlight', 'Spotlight'], ['two-tone', 'Two-tone'], ['fade-white', 'Fade to white'], ['fade-black', 'Fade to black'], ['rainbow', 'Rainbow']].map(([v, l]) => `<option value="${v}"${(anim.mode || 'spotlight') === v ? ' selected' : ''}>${l}</option>`).join('')}
+                                        </select>
+                                    </label>
+                                    <label class="display-field"><span>Direction</span>
+                                        <select class="input" data-cd-banim="direction">
+                                            <option value="cw"${(anim.direction || 'cw') === 'cw' ? ' selected' : ''}>Clockwise</option>
+                                            <option value="ccw"${anim.direction === 'ccw' ? ' selected' : ''}>Counter-clockwise</option>
+                                            <option value="alternate"${anim.direction === 'alternate' ? ' selected' : ''}>Alternate</option>
+                                        </select>
+                                    </label>
+                                ` : ''}
+                            </div>
+                        </div>
+                    ` : ''}
                     <div class="cd-checks" style="margin-top:0;">
                         <label class="display-check"><input type="checkbox" data-cd-glow-bool="enabled"${glow.enabled ? ' checked' : ''}> Border glow</label>
                         ${glow.enabled ? `
-                            <label class="display-check"><input type="checkbox" data-cd-glow-bool="neon"${glow.neon ? ' checked' : ''}> Neon core mode</label>
+                            <label class="display-check"><input type="checkbox" data-cd-glow-bool="neon"${glow.neon ? ' checked' : ''}> Neon core</label>
                             <label class="display-check"><input type="checkbox" data-cd-glow-bool="inner"${glow.inner ? ' checked' : ''}> Inner glow</label>
                         ` : ''}
                     </div>
                     ${glow.enabled ? `
-                        <div class="cd-grid">
+                        <div class="cd-grid" style="margin-top:8px;">
                             ${colorInput('data-cd-glow="color"', 'Glow color', glow.color || '#38bdf8', '#38bdf8')}
-                            <label class="display-field"><span>Glow blur (${glow.blur ?? 16}px)</span><input class="input" type="range" min="0" max="100" data-cd-glow="blur" value="${glow.blur ?? 16}"></label>
+                            ${sliderField('Glow blur', 'glowBlur', glow.blur ?? 16, 'px', 'min="0" max="100" data-cd-glow="blur"')}
                         </div>
                     ` : ''}
-                    <div class="cd-grid">
-                        <label class="display-field"><span>Border animation</span>
-                            <select class="input" data-cd-banim="type">${buildBorderAnimOptionsHtml(anim.type)}</select>
-                        </label>
-                        ${anim.type && anim.type !== 'none' ? `
-                            <label class="display-field"><span>Speed (${anim.speed ?? 4}s)</span><input class="input" type="number" min="0.5" max="60" step="0.5" data-cd-banim="speed" value="${anim.speed ?? 4}"></label>
-                            <label class="display-field"><span>Size / Spread (${anim.size ?? 35}%)</span><input class="input" type="range" min="5" max="100" data-cd-banim="size" value="${anim.size ?? 35}"></label>
-                            ${colorInput('data-cd-banim="color2"', 'Accent / Beam color', anim.color2 || '#ffffff', '#ffffff')}
-                        ` : ''}
-                        ${anim.type === 'radial' ? `
-                            <label class="display-field"><span>Radial mode</span>
-                                <select class="input" data-cd-banim="mode">
-                                    ${[['spotlight', 'Spotlight'], ['two-tone', 'Two-tone'], ['fade-white', 'Fade to white'], ['fade-black', 'Fade to black'], ['rainbow', 'Rainbow']].map(([v, l]) => `<option value="${v}"${(anim.mode || 'spotlight') === v ? ' selected' : ''}>${l}</option>`).join('')}
-                                </select>
-                            </label>
-                            <label class="display-field"><span>Direction</span>
-                                <select class="input" data-cd-banim="direction">
-                                    <option value="cw"${(anim.direction || 'cw') === 'cw' ? ' selected' : ''}>Clockwise</option>
-                                    <option value="ccw"${anim.direction === 'ccw' ? ' selected' : ''}>Counter-clockwise</option>
-                                    <option value="alternate"${anim.direction === 'alternate' ? ' selected' : ''}>Alternate</option>
-                                </select>
-                            </label>
-                        ` : ''}
-                    </div>
-                </div>
-            </div>
-
-            <div class="cd-section">
-                <div class="cd-micro-head"><span>Typography (Google &amp; Uploaded Fonts)</span></div>
-                <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
-                    <label class="display-field" style="flex:1;min-width:200px;"><span>Font family</span>
-                        <select class="input" data-cd-style="fontFamily">${buildFontOptionsHtml(st.fontFamily)}</select>
-                    </label>
-                    ${typeof pickFont === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-font="1">Variable / Token…</button>' : ''}
-                </div>
-                <div class="cd-grid">
-                    <label class="display-field"><span>Font weight</span>
-                        <select class="input" data-cd-style="fontWeight">
-                            ${['400', '500', '600', '700', '800', '900'].map(w => `<option value="${w}"${String(st.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
-                        </select>
-                    </label>
-                    <label class="display-field"><span>Font style</span>
-                        <select class="input" data-cd-style="fontStyle">
-                            <option value="normal"${st.fontStyle !== 'italic' ? ' selected' : ''}>Normal</option>
-                            <option value="italic"${st.fontStyle === 'italic' ? ' selected' : ''}>Italic</option>
-                        </select>
-                    </label>
-                    <label class="display-field"><span>Letter spacing (${st.letterSpacing}em)</span>
-                        <input class="input" type="range" min="-0.05" max="0.2" step="0.01" data-cd-style="letterSpacing" value="${st.letterSpacing}">
-                    </label>
-                    <label class="display-field"><span>Text outline (${st.textStrokeWidth}px)</span>
-                        <input class="input" type="range" min="0" max="8" step="0.5" data-cd-style="textStrokeWidth" value="${st.textStrokeWidth}">
-                    </label>
-                    ${st.textStrokeWidth > 0 ? colorInput('data-cd-style="textStrokeColor"', 'Outline color', st.textStrokeColor, '#000000cc') : ''}
-                </div>
-                <div class="cd-checks">
-                    <label class="display-check"><input type="checkbox" data-cd-style-bool="textShadow"${st.textShadow ? ' checked' : ''}> Drop shadow on digits</label>
-                </div>
-                ${st.textShadow ? `
-                    <div class="cd-grid" style="margin-top:8px;">
-                        ${colorInput('data-cd-style="textShadowColor"', 'Shadow color (#RRGGBBAA)', st.textShadowColor || '#00000099', '#00000099')}
-                        <label class="display-field"><span>Shadow blur (${st.textShadowBlur ?? 18}px)</span><input class="input" type="range" min="0" max="60" data-cd-style="textShadowBlur" value="${st.textShadowBlur ?? 18}"></label>
-                    </div>
-                ` : ''}
+                ` : '<p class="display-muted" style="margin:0;font-size:12px;">No border. Enable “Show border” above for border styles, glow, and animated frames.</p>'}
             </div>
         `;
     }
@@ -699,12 +785,29 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         const cfg = ensureConfig();
         if (!cfg) return;
         const t = e.target;
+        if (t.dataset.cdReadoutTarget) {
+            const root = appearanceHost?.contains(t) ? appearanceHost : designHost;
+            const out = root?.querySelector(`[data-cd-readout="${t.dataset.cdReadoutTarget}"]`);
+            if (out) out.textContent = `${t.value}${out.dataset.cdUnit || ''}`;
+        }
         if (t.dataset.cdColorSwatch) {
             const sibling = t.parentElement?.querySelector('input[type="text"]');
             if (sibling) {
                 sibling.value = t.value;
                 sibling.dispatchEvent(new Event('input', { bubbles: true }));
             }
+            return;
+        }
+        if (t.dataset.cdBorderEnabled !== undefined) {
+            cfg.style.borderWidth = t.checked ? Math.max(1, lastNonZeroBorderWidth || 2) : 0;
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (t.dataset.cdOutlineToggle !== undefined) {
+            cfg.style.textStrokeWidth = t.checked ? Math.max(0.5, lastNonZeroStrokeWidth || 2) : 0;
+            renderAppearance();
+            onChange();
             return;
         }
         if (t.dataset.cdChainToggle !== undefined) {
@@ -784,7 +887,12 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             return;
         }
         if (t.dataset.cdBool) {
-            cfg[t.dataset.cdBool] = Boolean(t.checked);
+            const k = t.dataset.cdBool;
+            cfg[k] = Boolean(t.checked);
+            if (k === 'useStageColors') {
+                renderDesign();
+                renderAppearance();
+            }
             onChange();
             return;
         }
@@ -792,16 +900,19 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             const k = t.dataset.cdStyle;
             if (['bgGradientAngle', 'bgGradientSpeed', 'bgImageOpacity', 'bgBrightness', 'bgContrast', 'bgSaturation', 'backdropBlur', 'borderWidth', 'borderRadius', 'padding', 'letterSpacing', 'textStrokeWidth', 'textShadowBlur'].includes(k)) {
                 cfg.style[k] = Number(t.value) || 0;
+                if (k === 'borderWidth' && cfg.style.borderWidth > 0) lastNonZeroBorderWidth = cfg.style.borderWidth;
+                if (k === 'textStrokeWidth' && cfg.style.textStrokeWidth > 0) lastNonZeroStrokeWidth = cfg.style.textStrokeWidth;
             } else {
                 cfg.style[k] = t.value;
             }
-            if (['bgMode', 'bgGradientType', 'textStrokeWidth'].includes(k)) renderAppearance();
+            if (['bgMode', 'bgGradientType'].includes(k)) renderAppearance();
             onChange();
             return;
         }
         if (t.dataset.cdStyleBool) {
-            cfg.style[t.dataset.cdStyleBool] = Boolean(t.checked);
-            if (t.dataset.cdStyleBool === 'textShadow') renderAppearance();
+            const k = t.dataset.cdStyleBool;
+            cfg.style[k] = Boolean(t.checked);
+            if (k === 'textShadow' || k === 'bgGradientAnimate') renderAppearance();
             onChange();
             return;
         }
@@ -908,7 +1019,14 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         if (themeBtn) {
             const preset = THEME_PRESETS[themeBtn.dataset.cdTheme];
             if (preset) {
-                cfg.style = { ...cfg.style, ...preset.style };
+                if (typeof preset.useStageColors === 'boolean') cfg.useStageColors = preset.useStageColors;
+                cfg.style = {
+                    ...cfg.style,
+                    ...preset.style,
+                    borderGlow: preset.style.borderGlow ? { ...preset.style.borderGlow } : { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+                    borderAnimation: preset.style.borderAnimation ? { ...preset.style.borderAnimation } : { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' }
+                };
+                renderDesign();
                 renderAppearance();
                 onChange();
             }
