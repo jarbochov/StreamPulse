@@ -29,6 +29,11 @@
     const rawDigitAnim = (params.get('digitanim') || 'none').trim().toLowerCase();
     const digitAnim = DIGIT_ANIMS.includes(rawDigitAnim) ? rawDigitAnim : 'none';
     const digitAnimMs = Math.max(100, Math.min(900, Number(params.get('digitanimms')) || 340));
+    const COLON_STYLES = ['solid', 'blink', 'pulse'];
+    const rawColon = (params.get('colon') || 'solid').trim().toLowerCase();
+    const colonStyle = COLON_STYLES.includes(rawColon) ? rawColon : 'solid';
+    if (colonStyle === 'blink') body.classList.add('tm-colon-blink');
+    else if (colonStyle === 'pulse') body.classList.add('tm-colon-pulse');
     let timerState = null;
     let timerSettings = { sound_enabled: false, sound_volume: 0.35 };
     let prevCompletionState = false;
@@ -351,7 +356,7 @@
 
     function renderAnimatedDigits(el, text) {
         const nextChars = String(text ?? '');
-        if (digitAnim === 'none') {
+        if (digitAnim === 'none' && !(colonStyle !== 'solid' && nextChars.includes(':'))) {
             el._prevDigits = undefined;
             setText(el, nextChars);
             return;
@@ -359,12 +364,15 @@
         const oldChars = el._prevDigits ?? '';
         if (oldChars === nextChars && el.children.length === nextChars.length) return;
         const dur = `${digitAnimMs}ms`;
-        const inAnim = digitAnim === 'slide-down' ? `tm-slide-down-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
+        const animateDigits = digitAnim !== 'none';
+        const inAnim = !animateDigits ? ''
+            : digitAnim === 'slide-down' ? `tm-slide-down-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'slide-up' ? `tm-slide-up-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'flip' ? `tm-flip-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'pop' ? `tm-pop-in ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : `tm-fade-in ${dur} ease both`;
-        const outAnim = digitAnim === 'slide-down' ? `tm-slide-down-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
+        const outAnim = !animateDigits ? ''
+            : digitAnim === 'slide-down' ? `tm-slide-down-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'slide-up' ? `tm-slide-up-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'flip' ? `tm-flip-out ${dur} cubic-bezier(0.22,1,0.36,1) both`
             : digitAnim === 'pop' ? ''
@@ -372,13 +380,14 @@
 
         const rebuild = oldChars.length !== nextChars.length || el.children.length !== nextChars.length;
         if (rebuild) {
-            const animateRebuild = Boolean(oldChars);
+            const animateRebuild = Boolean(oldChars) && animateDigits;
             el.innerHTML = '';
             for (let i = 0; i < nextChars.length; i++) {
                 const ch = nextChars[i];
                 const isDigit = ch >= '0' && ch <= '9';
+                const isColon = ch === ':';
                 const slot = document.createElement('span');
-                slot.className = `tm-digit-slot${isDigit ? '' : ' is-static'}`;
+                slot.className = `tm-digit-slot${isDigit ? '' : ' is-static'}${isColon ? ' is-colon' : ''}`;
                 slot.innerHTML = `<span class="tm-digit-cur"${animateRebuild && isDigit ? ` style="animation:${inAnim};"` : ''}>${ch}</span>`;
                 el.appendChild(slot);
             }
@@ -394,7 +403,7 @@
             const slot = slots[i];
             if (!slot) continue;
             const isDigit = ch >= '0' && ch <= '9';
-            if (!isDigit) {
+            if (!isDigit || !animateDigits) {
                 slot.innerHTML = `<span class="tm-digit-cur">${ch}</span>`;
                 continue;
             }
@@ -448,6 +457,7 @@
         setText(messageEl, live.completeMessage || '');
 
         if (live.showMainDisplay) {
+            body.classList.toggle('timer-paused', live.state !== 'running');
             const parts = formatParts(live.displayMs, fullUnits);
             if (altMode) renderAlt(parts, live);
             else { renderStandard(parts); renderCompact(parts); }

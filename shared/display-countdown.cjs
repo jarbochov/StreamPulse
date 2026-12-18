@@ -2,6 +2,7 @@ const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('./border-catalog.cjs');
 
 const ANCHORS = ['center', 'top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const DIGIT_ANIMATIONS = ['slide-down', 'slide-up', 'flip', 'pop', 'fade', 'none'];
+const COLON_STYLES = ['solid', 'blink', 'pulse'];
 const ZERO_BEHAVIORS = ['text', 'hold', 'fade-out'];
 const ZERO_ANIMATIONS = ['pop', 'pulse', 'flash', 'none'];
 const ZERO_SOUNDS = ['none', 'chime', 'bell', 'fanfare', 'pulse'];
@@ -78,6 +79,7 @@ function defaultCountdown() {
         glideToCenter: false,
         digitAnimation: 'slide-down',
         digitAnimMs: 340,
+        colonStyle: 'solid',
         autoTrimUnits: true,
         padLeadingUnit: false,
         showTenthsUnder: 0,
@@ -173,6 +175,7 @@ function normalizeDisplayCountdown(input = {}) {
         glideToCenter: input.glideToCenter === true || (ANCHORS.includes(input.endAnchor) && input.endAnchor === 'center'),
         digitAnimation: oneOf(input.digitAnimation, DIGIT_ANIMATIONS, def.digitAnimation),
         digitAnimMs: Math.round(num(input.digitAnimMs, def.digitAnimMs, 100, 900)),
+        colonStyle: oneOf(input.colonStyle, COLON_STYLES, def.colonStyle),
         autoTrimUnits: input.autoTrimUnits !== false,
         padLeadingUnit: input.padLeadingUnit === true,
         showTenthsUnder: [0, 10, 30, 60].includes(Number(input.showTenthsUnder)) ? Number(input.showTenthsUnder) : 0,
@@ -410,6 +413,7 @@ function formatCountdownText(remainingMs, config = {}) {
 module.exports = {
     ANCHORS,
     DIGIT_ANIMATIONS,
+    COLON_STYLES,
     ZERO_BEHAVIORS,
     ZERO_ANIMATIONS,
     ZERO_SOUNDS,

@@ -109,6 +109,21 @@ function ensureCountdownStyles() {
     padding: 0 0.04em;
     opacity: 0.82;
 }
+.sp-cd-digits[data-colon="blink"] .sp-cd-char.is-colon {
+    animation: sp-cd-colon-blink 1s steps(1, end) infinite;
+}
+.sp-cd-digits[data-colon="pulse"] .sp-cd-char.is-colon {
+    animation: sp-cd-colon-pulse 1s ease-in-out infinite;
+}
+@keyframes sp-cd-colon-blink {
+    0%, 49.9% { opacity: 0.92; }
+    50%, 100% { opacity: 0.14; }
+}
+@keyframes sp-cd-colon-pulse {
+    0%, 100% { opacity: 0.95; }
+    50% { opacity: 0.2; }
+}
+.sp-fx-paused .sp-cd-char.is-colon { animation-play-state: paused !important; }
 .sp-cd-char.is-tenths {
     font-size: 0.58em;
     opacity: 0.88;
@@ -513,8 +528,9 @@ export function renderDisplayCountdown(host, element, status, definition) {
                 const ch = nextChars[i];
                 const slot = document.createElement('span');
                 const isSep = ch === ':' || ch === '.';
+                const isColon = ch === ':';
                 const isTenths = dotIdx >= 0 && i > dotIdx;
-                slot.className = `sp-cd-char${isSep ? ' is-sep' : ''}${isTenths ? ' is-tenths' : ''}`;
+                slot.className = `sp-cd-char${isSep ? ' is-sep' : ''}${isColon ? ' is-colon' : ''}${isTenths ? ' is-tenths' : ''}`;
                 slot.innerHTML = `<span class="sp-cd-char-cur"${inAnim && !isSep ? ` style="animation:${inAnim};"` : ''}>${ch}</span>`;
                 ctx.digitsEl.appendChild(slot);
             }
@@ -703,6 +719,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
         // Zero text vs digits
         const showZeroText = completed && c.zeroBehavior === 'text';
         ctx.digitsEl.hidden = showZeroText;
+        ctx.digitsEl.dataset.colon = (!running && !ctx.isPreview) ? 'solid' : (c.colonStyle || 'solid');
         ctx.zeroWrap.classList.toggle('is-visible', showZeroText);
         ctx.zeroWrap.dataset.zeroAnim = c.zeroAnimation || 'pop';
         if (showZeroText) {

@@ -108,6 +108,7 @@
             <div class="cfg-row"><label>Layout</label><select id="display" onchange="refreshWizard()"><option value="standard">Standard</option><option value="compact">Compact</option><option value="stacked">Stacked (3 days / 4 hours…)</option><option value="ring">Ring</option><option value="flip">Flip clock</option><option value="banner">Banner (full width)</option></select></div>
             <div class="cfg-row" id="digitanim-row"><label>Digit animation</label><select id="digitanim" onchange="refreshWizard()"><option value="none">Instant (None)</option><option value="slide-down">Slide Down (Odometer)</option><option value="slide-up">Slide Up</option><option value="flip">3D Flip</option><option value="pop">Pop / Punch</option><option value="fade">Fade</option></select></div>
             <div class="cfg-row" id="digitanimms-row" style="display:none;"><label>Anim speed (ms)</label><input type="number" id="digitanimms" min="100" max="900" step="20" value="340" oninput="refreshWizard()"></div>
+            <div class="cfg-row" id="colon-row"><label>Colon (:) style</label><select id="colon" onchange="refreshWizard()"><option value="solid">Static</option><option value="blink">Digital Blink</option><option value="pulse">Smooth Pulse</option></select></div>
             <div class="cfg-row"><label>Theme</label><select id="theme" onchange="refreshWizard()"><option value="dark">Dark</option><option value="light">Light</option></select></div>
             <div class="cfg-row"><label>Units</label><select id="units" onchange="refreshWizard()"><option value="auto">Auto</option><option value="full">Full</option></select></div>
             <div class="cfg-row"><label>Timer font</label><select id="font" onchange="refreshWizard()"></select></div>
@@ -281,6 +282,10 @@
             const animMsVal = readCtrlVal('digitanimms') || '340';
             if (animMsVal !== '340') params.set('digitanimms', animMsVal);
         }
+        const colonVal = readCtrlVal('colon') || 'solid';
+        if (['compact', 'ring'].includes(document.getElementById('display').value) && colonVal !== 'solid') {
+            params.set('colon', colonVal);
+        }
         params.set('theme', document.getElementById('theme').value);
         params.set('units', document.getElementById('units').value);
         if (document.getElementById('milliseconds').checked) params.set('milliseconds', 'true');
@@ -318,6 +323,8 @@
         const digitAnimEl = document.getElementById('digitanim');
         document.getElementById('digitanim-row').style.display = isFlipLayout ? 'none' : '';
         document.getElementById('digitanimms-row').style.display = !isFlipLayout && digitAnimEl && digitAnimEl.value !== 'none' ? '' : 'none';
+        const colonRow = document.getElementById('colon-row');
+        if (colonRow) colonRow.style.display = ['compact', 'ring'].includes(document.getElementById('display').value) ? '' : 'none';
         if (timer && !document.getElementById('title').dataset.touched) {
             document.getElementById('title').value = '';
         }
@@ -427,7 +434,7 @@
 
     const WIZARD_STORAGE_KEY = 'streampulse_wizard_timer_v1';
     const WIZARD_CONTROL_IDS = [
-        'timer-id', 'overlay-kind', 'title', 'display', 'digitanim', 'digitanimms', 'theme', 'units', 'font', 'titlefont',
+        'timer-id', 'overlay-kind', 'title', 'display', 'digitanim', 'digitanimms', 'colon', 'theme', 'units', 'font', 'titlefont',
         'timerweight', 'titleweight', 'ringfill', 'fontscale', 'titlescale', 'show-title',
         'milliseconds', 'progress', 'sound', 'autostart', 'timercolor', 'textcolor', 'labelcolor',
         'progresscolor', 'titlecolor', 'bgcolor', 'gradient-on', 'grad1', 'grad2', 'grad3',

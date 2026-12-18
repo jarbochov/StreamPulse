@@ -209,6 +209,7 @@ export function defaultCountdown() {
         glideToCenter: false,
         digitAnimation: 'slide-down',
         digitAnimMs: 340,
+        colonStyle: 'solid',
         autoTrimUnits: true,
         padLeadingUnit: false,
         showTenthsUnder: 0,
@@ -507,6 +508,13 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     </label>
                     <label class="display-field"><span>Digit speed (ms)</span>
                         <input class="input" type="number" min="100" max="900" step="20" data-cd-prop="digitAnimMs" value="${cfg.digitAnimMs}">
+                    </label>
+                    <label class="display-field"><span>Colon (:) style</span>
+                        <select class="input" data-cd-prop="colonStyle">
+                            <option value="solid"${(cfg.colonStyle || 'solid') === 'solid' ? ' selected' : ''}>Static</option>
+                            <option value="blink"${cfg.colonStyle === 'blink' ? ' selected' : ''}>Digital Blink</option>
+                            <option value="pulse"${cfg.colonStyle === 'pulse' ? ' selected' : ''}>Smooth Pulse</option>
+                        </select>
                     </label>
                     <label class="display-field"><span>Show tenths (.0)</span>
                         <select class="input" data-cd-prop="showTenthsUnder">

@@ -325,3 +325,26 @@ body.layout-banner .message { margin: 0 auto; }
     from { opacity: 1; }
     to { opacity: 0; }
 }
+
+/* Digital clock colon blink / pulse (?colon=blink|pulse) */
+body.tm-colon-blink .delimiter,
+body.tm-colon-blink .tm-digit-slot.is-colon {
+    animation: tm-colon-blink 1s steps(1, end) infinite;
+}
+body.tm-colon-pulse .delimiter,
+body.tm-colon-pulse .tm-digit-slot.is-colon {
+    animation: tm-colon-pulse 1s ease-in-out infinite;
+}
+body.timer-paused .delimiter,
+body.timer-paused .tm-digit-slot.is-colon {
+    animation-play-state: paused !important;
+    opacity: 1;
+}
+@keyframes tm-colon-blink {
+    0%, 49.9% { opacity: 0.95; }
+    50%, 100% { opacity: 0.14; }
+}
+@keyframes tm-colon-pulse {
+    0%, 100% { opacity: 0.95; }
+    50% { opacity: 0.2; }
+}

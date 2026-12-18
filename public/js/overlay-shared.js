@@ -6344,6 +6344,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
       var ANCHORS = ["center", "top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"];
       var DIGIT_ANIMATIONS = ["slide-down", "slide-up", "flip", "pop", "fade", "none"];
+      var COLON_STYLES = ["solid", "blink", "pulse"];
       var ZERO_BEHAVIORS = ["text", "hold", "fade-out"];
       var ZERO_ANIMATIONS = ["pop", "pulse", "flash", "none"];
       var ZERO_SOUNDS = ["none", "chime", "bell", "fanfare", "pulse"];
@@ -6417,6 +6418,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           glideToCenter: false,
           digitAnimation: "slide-down",
           digitAnimMs: 340,
+          colonStyle: "solid",
           autoTrimUnits: true,
           padLeadingUnit: false,
           showTenthsUnder: 0,
@@ -6508,6 +6510,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           glideToCenter: input.glideToCenter === true || ANCHORS.includes(input.endAnchor) && input.endAnchor === "center",
           digitAnimation: oneOf(input.digitAnimation, DIGIT_ANIMATIONS, def.digitAnimation),
           digitAnimMs: Math.round(num(input.digitAnimMs, def.digitAnimMs, 100, 900)),
+          colonStyle: oneOf(input.colonStyle, COLON_STYLES, def.colonStyle),
           autoTrimUnits: input.autoTrimUnits !== false,
           padLeadingUnit: input.padLeadingUnit === true,
           showTenthsUnder: [0, 10, 30, 60].includes(Number(input.showTenthsUnder)) ? Number(input.showTenthsUnder) : 0,
@@ -6716,6 +6719,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       module.exports = {
         ANCHORS,
         DIGIT_ANIMATIONS,
+        COLON_STYLES,
         ZERO_BEHAVIORS,
         ZERO_ANIMATIONS,
         ZERO_SOUNDS,
@@ -10731,6 +10735,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     padding: 0 0.04em;
     opacity: 0.82;
 }
+.sp-cd-digits[data-colon="blink"] .sp-cd-char.is-colon {
+    animation: sp-cd-colon-blink 1s steps(1, end) infinite;
+}
+.sp-cd-digits[data-colon="pulse"] .sp-cd-char.is-colon {
+    animation: sp-cd-colon-pulse 1s ease-in-out infinite;
+}
+@keyframes sp-cd-colon-blink {
+    0%, 49.9% { opacity: 0.92; }
+    50%, 100% { opacity: 0.14; }
+}
+@keyframes sp-cd-colon-pulse {
+    0%, 100% { opacity: 0.95; }
+    50% { opacity: 0.2; }
+}
+.sp-fx-paused .sp-cd-char.is-colon { animation-play-state: paused !important; }
 .sp-cd-char.is-tenths {
     font-size: 0.58em;
     opacity: 0.88;
@@ -11101,8 +11120,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           const ch = nextChars[i];
           const slot = document.createElement("span");
           const isSep = ch === ":" || ch === ".";
+          const isColon = ch === ":";
           const isTenths = dotIdx >= 0 && i > dotIdx;
-          slot.className = `sp-cd-char${isSep ? " is-sep" : ""}${isTenths ? " is-tenths" : ""}`;
+          slot.className = `sp-cd-char${isSep ? " is-sep" : ""}${isColon ? " is-colon" : ""}${isTenths ? " is-tenths" : ""}`;
           slot.innerHTML = `<span class="sp-cd-char-cur"${inAnim && !isSep ? ` style="animation:${inAnim};"` : ""}>${ch}</span>`;
           ctx.digitsEl.appendChild(slot);
         }
@@ -11248,6 +11268,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       const showZeroText = completed && c.zeroBehavior === "text";
       ctx.digitsEl.hidden = showZeroText;
+      ctx.digitsEl.dataset.colon = !running && !ctx.isPreview ? "solid" : c.colonStyle || "solid";
       ctx.zeroWrap.classList.toggle("is-visible", showZeroText);
       ctx.zeroWrap.dataset.zeroAnim = c.zeroAnimation || "pop";
       if (showZeroText) {
