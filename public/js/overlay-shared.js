@@ -11146,8 +11146,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const layoutW = ctx.root.clientWidth || Number(element?.width) || 1280;
       const layoutH = ctx.root.clientHeight || Number(element?.height) || 720;
       const refDim = Math.max(120, Math.min(layoutW, layoutH));
-      const basePx = Math.max(24, Math.round(refDim * 0.25));
-      const scaleRatio = Math.max(0.15, Math.min(8, (escState.sizePercent || 25) / 25));
+      const basePx = Math.max(48, Math.round(refDim * 0.22));
       const card = ctx.card;
       const cleanFont = String(st.fontFamily || "Inter").trim();
       card.style.fontFamily = cleanFont.includes(",") || cleanFont.startsWith("'") || cleanFont.startsWith('"') ? cleanFont : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
@@ -11235,6 +11234,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         ctx.progFill.style.width = `${Math.round(escState.overallProgress * 1e3) / 10}%`;
         ctx.progFill.style.background = escState.accentColor;
       }
+      const cardW = Math.max(20, card.offsetWidth);
+      const cardH = Math.max(20, card.offsetHeight);
+      const fitScale = Math.min(layoutW * 0.92 / cardW, layoutH * 0.88 / cardH);
+      const scaleRatio = Math.max(0.05, Math.min(12, fitScale * ((escState.sizePercent || 25) / 100)));
       const targetEndAnchor = c.endAnchor || (c.glideToCenter ? "center" : "");
       const { xPx, yPx } = anchorPixelOffsets(
         c.anchor,
@@ -11243,8 +11246,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         c.scaleEasing,
         layoutW,
         layoutH,
-        card.offsetWidth,
-        card.offsetHeight,
+        cardW,
+        cardH,
         scaleRatio
       );
       ctx.stage.style.transform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;

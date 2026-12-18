@@ -571,14 +571,13 @@ export function renderDisplayCountdown(host, element, status, definition) {
         // Vignette
         ctx.vignette.style.opacity = String(Math.max(0, Math.min(1, (escState.vignetteOpacity || 0) / 100)));
 
-        // Responsive base font size scaled smoothly via GPU transform.
-        // Use layout dimensions (clientWidth/clientHeight) rather than getBoundingClientRect()
-        // so scaled studio previews match 1:1 with full-resolution OBS browser sources.
+        // Responsive base font size; exact scaleRatio is computed after digits/title/padding update
+        // using true layout dimensions (clientWidth/clientHeight) so 100% fits the canvas cleanly
+        // on 16:9, 9:16, and scaled studio previews alike without clipping.
         const layoutW = ctx.root.clientWidth || Number(element?.width) || 1280;
         const layoutH = ctx.root.clientHeight || Number(element?.height) || 720;
         const refDim = Math.max(120, Math.min(layoutW, layoutH));
-        const basePx = Math.max(24, Math.round(refDim * 0.25));
-        const scaleRatio = Math.max(0.15, Math.min(8, (escState.sizePercent || 25) / 25));
+        const basePx = Math.max(48, Math.round(refDim * 0.22));
 
         // Card visual style
         const card = ctx.card;
@@ -685,6 +684,13 @@ export function renderDisplayCountdown(host, element, status, definition) {
             ctx.progFill.style.background = escState.accentColor;
         }
 
+        // Compute fit-to-canvas scale so sizePercent=100% fills the canvas cleanly (both width & height)
+        // without clipping long strings like "10:00" or "LIVE NOW!", while still allowing >100% dramatic takeover.
+        const cardW = Math.max(20, card.offsetWidth);
+        const cardH = Math.max(20, card.offsetHeight);
+        const fitScale = Math.min((layoutW * 0.92) / cardW, (layoutH * 0.88) / cardH);
+        const scaleRatio = Math.max(0.05, Math.min(12, fitScale * ((escState.sizePercent || 25) / 100)));
+
         // Position stage cleanly in true canvas coordinates (Start Position → End Position)
         const targetEndAnchor = c.endAnchor || (c.glideToCenter ? 'center' : '');
         const { xPx, yPx } = anchorPixelOffsets(
@@ -694,8 +700,8 @@ export function renderDisplayCountdown(host, element, status, definition) {
             c.scaleEasing,
             layoutW,
             layoutH,
-            card.offsetWidth,
-            card.offsetHeight,
+            cardW,
+            cardH,
             scaleRatio
         );
         ctx.stage.style.transform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;
