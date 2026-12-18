@@ -11136,10 +11136,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ctx.stage.style.opacity = hideAfterZero ? "0" : "1";
       ctx.stage.style.transition = hideAfterZero ? "opacity 0.6s ease" : "";
       ctx.vignette.style.opacity = String(Math.max(0, Math.min(1, (escState.vignetteOpacity || 0) / 100)));
-      const rect = ctx.root.getBoundingClientRect();
-      const refDim = Math.max(120, Math.min(rect.width || 1280, rect.height || 720));
-      const basePx = Math.max(28, Math.round(refDim * 0.24));
-      const scaleRatio = Math.max(0.25, Math.min(4.8, (escState.sizePercent || 24) / 28));
+      const layoutW = ctx.root.clientWidth || Number(element?.width) || 1280;
+      const layoutH = ctx.root.clientHeight || Number(element?.height) || 720;
+      const refDim = Math.max(120, Math.min(layoutW, layoutH));
+      const basePx = Math.max(24, Math.round(refDim * 0.25));
+      const scaleRatio = Math.max(0.15, Math.min(8, (escState.sizePercent || 25) / 25));
       const { xPct, yPct } = anchorOffsets(c.anchor, escState.overallProgress, c.glideToCenter);
       ctx.stage.style.transform = `translate3d(${xPct}%, ${yPct}%, 0) scale(${scaleRatio.toFixed(4)})`;
       const card = ctx.card;
