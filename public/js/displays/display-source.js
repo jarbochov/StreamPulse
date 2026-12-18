@@ -20,6 +20,7 @@ function selectedField(set, fieldKey) {
 }
 
 export function displaySourceFields(binding = {}, sets = [], catalogId = '', kind = 'inventory', variables = [], definition = null) {
+    if (kind === 'countdown') return [];
     if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo' || kind === 'checklist' || kind === 'carousel') {
         const cfg = definition?.[kind] || {};
         if ((kind === 'checklist' || kind === 'carousel') && cfg.sourceMode === 'custom') return [];
@@ -149,6 +150,16 @@ export function updateDisplaySource(binding, path, value) {
 
 export function displaySourceSummary(binding = {}, sets = [], definition, enabled = true, variables = []) {
     if (!definition) return { ok: false, chain: 'Saved design', message: 'Choose an available saved design.' };
+    if (definition.kind === 'countdown') {
+        const cd = definition.countdown || {};
+        const stagesCount = Array.isArray(cd.stages) ? cd.stages.length : 0;
+        const timerLabel = cd.timerId ? `Bound timer: ${cd.timerId}` : 'Uses active / preview timer';
+        return {
+            ok: true,
+            chain: `${definition.name} · ${stagesCount} ${stagesCount === 1 ? 'stage' : 'stages'}`,
+            message: `${timerLabel}. Use the scrubber or Play buttons above to test escalation and digit roll.`
+        };
+    }
     if (definition.kind === 'counter' || definition.kind === 'meter' || definition.kind === 'ticker' || definition.kind === 'bingo' || definition.kind === 'checklist' || definition.kind === 'carousel') {
         const kind = definition.kind;
         const cfg = definition[kind] || {};

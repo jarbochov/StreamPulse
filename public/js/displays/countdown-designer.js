@@ -2,20 +2,61 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp
 
 const PLAY_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 
-const FONTS = [
-    ['Inter', 'Inter'],
-    ['Montserrat', 'Montserrat'],
-    ['Oswald', 'Oswald'],
-    ['Bebas Neue', 'Bebas Neue'],
-    ['Rajdhani', 'Rajdhani'],
-    ['Orbitron', 'Orbitron'],
-    ['Poppins', 'Poppins'],
-    ['Roboto', 'Roboto'],
-    ['JetBrains Mono', 'JetBrains Mono'],
-    ['Impact', 'Impact'],
-    ['Arial', 'Arial'],
-    ['sans-serif', 'System Sans-Serif']
-];
+function buildFontOptionsHtml(currentFont) {
+    const shared = window.OverlayShared || {};
+    const uploaded = (typeof shared.assetFonts === 'function' ? shared.assetFonts() : [])
+        .map(f => (typeof f === 'string' ? f : (f?.family || f?.name || '')))
+        .filter(Boolean);
+    const google = Array.isArray(shared.GOOGLE_FONTS) && shared.GOOGLE_FONTS.length
+        ? shared.GOOGLE_FONTS
+        : ['Inter', 'Montserrat', 'Oswald', 'Bebas Neue', 'Rajdhani', 'Orbitron', 'Poppins', 'Roboto', 'JetBrains Mono'];
+    const system = [
+        ['sans-serif', 'System Sans-Serif'],
+        ['Arial, sans-serif', 'Arial'],
+        ['Georgia, serif', 'Georgia'],
+        ['Impact, sans-serif', 'Impact'],
+        ['monospace', 'Monospace']
+    ];
+    const cleanCur = String(currentFont || 'Inter').trim();
+    const seen = new Set();
+    const opt = (val, label) => {
+        seen.add(val);
+        return `<option value="${esc(val)}"${cleanCur === val ? ' selected' : ''}>${esc(label)}</option>`;
+    };
+    let html = '';
+    if (uploaded.length) {
+        html += `<optgroup label="Uploaded Fonts">${uploaded.map(f => opt(f, f)).join('')}</optgroup>`;
+    }
+    html += `<optgroup label="Google Fonts">${google.map(f => opt(f, f)).join('')}</optgroup>`;
+    html += `<optgroup label="System Fonts">${system.map(([v, l]) => opt(v, l)).join('')}</optgroup>`;
+    if (cleanCur && !seen.has(cleanCur)) {
+        html = `<optgroup label="Custom / Variable"><option value="${esc(cleanCur)}" selected>${esc(cleanCur)}</option></optgroup>${html}`;
+    }
+    return html;
+}
+
+function buildBorderStyleOptionsHtml(currentStyle) {
+    const groups = window.OverlayShared?.BORDER_STYLE_GROUPS || [
+        { label: 'Standard', options: [{ id: 'solid', label: 'Solid' }, { id: 'dashed', label: 'Dashed' }, { id: 'dotted', label: 'Dotted' }, { id: 'double', label: 'Double' }] }
+    ];
+    const cur = currentStyle || 'solid';
+    return groups.map(g =>
+        `<optgroup label="${esc(g.label)}">${(g.options || []).map(o => `<option value="${esc(o.id)}"${cur === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</optgroup>`
+    ).join('');
+}
+
+function buildBorderAnimOptionsHtml(currentAnim) {
+    const groups = window.OverlayShared?.BORDER_ANIMATION_GROUPS || [
+        { label: 'Beams & Energy', options: [{ id: 'rotating', label: 'Rotating beam (spotlight)' }, { id: 'dual-beam', label: 'Twin chasing beams' }, { id: 'laser-scan', label: 'Laser scanner sweep' }, { id: 'plasma', label: 'Electric plasma arc' }] },
+        { label: 'Glow & Pulse', options: [{ id: 'radial', label: 'Radial rotating' }, { id: 'pulsing', label: 'Pulsing glow' }, { id: 'neon-flicker', label: 'Neon flicker' }, { id: 'heartbeat', label: 'Heartbeat' }] },
+        { label: 'Color & Perimeter', options: [{ id: 'gradient', label: 'Gradient sweep' }, { id: 'rainbow', label: 'Rainbow cycle' }, { id: 'marching', label: 'Marching ants' }] }
+    ];
+    const cur = currentAnim || 'none';
+    return `<option value="none"${cur === 'none' ? ' selected' : ''}>None (static)</option>`
+        + groups.map(g =>
+            `<optgroup label="${esc(g.label)}">${(g.options || []).map(o => `<option value="${esc(o.id)}"${cur === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</optgroup>`
+        ).join('');
+}
 
 const THEME_PRESETS = {
     hype: {
@@ -125,10 +166,16 @@ export function defaultCountdown() {
         style: {
             bgMode: 'glass',
             bgColor: '#0f172acc',
+            bgImageUrl: '',
+            bgImageFit: 'cover',
+            bgImageOpacity: 100,
             bgGradientType: 'linear',
             bgGradientAngle: 135,
+            bgGradientPosition: 'center',
             bgGradientColors: ['#0f172ae6', '#1e293be6'],
             bgGradientPalette: '',
+            bgGradientAnimate: false,
+            bgGradientSpeed: 8,
             bgBrightness: 100,
             bgContrast: 100,
             bgSaturation: 100,
@@ -137,12 +184,17 @@ export function defaultCountdown() {
             borderRadius: 24,
             borderStyle: 'solid',
             borderColor: '#38bdf866',
+            borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'medium',
             padding: 28,
             fontFamily: 'Inter',
             fontWeight: '900',
+            fontStyle: 'normal',
             letterSpacing: 0.02,
             textShadow: true,
+            textShadowColor: '#00000099',
+            textShadowBlur: 18,
             textStrokeWidth: 0,
             textStrokeColor: '#000000cc'
         }
@@ -179,7 +231,7 @@ function colorInput(attr, label, value, placeholder = '') {
     </label>`;
 }
 
-export function createCountdownDesigner(designHost, appearanceHost, { getDraft, getTimers, getPalettes, onChange, onPreviewTime }) {
+export function createCountdownDesigner(designHost, appearanceHost, { getDraft, getTimers, getPalettes, onChange, onPreviewTime, pickAsset, pickFont }) {
     const openStageExtras = new Set();
     let chainStages = true;
 
@@ -195,6 +247,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         if (!draft.countdown.style || typeof draft.countdown.style !== 'object') {
             draft.countdown.style = defaultCountdown().style;
         }
+        draft.countdown.style.borderGlow ||= { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false };
+        draft.countdown.style.borderAnimation ||= { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' };
         return draft.countdown;
     }
 
@@ -428,7 +482,11 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         const cfg = ensureConfig();
         if (!cfg) return;
         const st = cfg.style;
-        const palettes = Array.isArray(getPalettes?.()) ? getPalettes() : [];
+        const glow = st.borderGlow || {};
+        const anim = st.borderAnimation || {};
+        const palettes = Array.isArray(window.StreamPulsePalettes?.getPalettes?.())
+            ? window.StreamPulsePalettes.getPalettes()
+            : (Array.isArray(getPalettes?.()) ? getPalettes() : []);
         const gradColors = Array.isArray(st.bgGradientColors) && st.bgGradientColors.length >= 2
             ? st.bgGradientColors
             : ['#0f172ae6', '#1e293be6'];
@@ -436,8 +494,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         appearanceHost.innerHTML = `
             <div class="builder-card-heading">
                 <div>
-                    <h3>Appearance, Gradients &amp; Typography</h3>
-                    <p class="display-muted">Customize the card container, gradient background, borders, shadows, and typography.</p>
+                    <h3>Appearance, Borders, Gradients &amp; Typography</h3>
+                    <p class="display-muted">Full StreamPulse styling: Shared Color Palettes, Linear/Radial gradients, Background Images, 31 Border Styles, 17 Border Animations, Border Glow, and 60+ Google + Uploaded Fonts.</p>
                 </div>
             </div>
             <div class="cd-theme-strip">
@@ -457,16 +515,49 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     <select class="input" data-cd-style="bgMode">
                         <option value="glass"${st.bgMode === 'glass' ? ' selected' : ''}>Frosted Glass</option>
                         <option value="solid"${st.bgMode === 'solid' ? ' selected' : ''}>Solid Color</option>
-                        <option value="gradient"${st.bgMode === 'gradient' ? ' selected' : ''}>Gradient</option>
+                        <option value="gradient"${st.bgMode === 'gradient' ? ' selected' : ''}>Gradient &amp; Palettes</option>
+                        <option value="image"${st.bgMode === 'image' ? ' selected' : ''}>Background Image</option>
                         <option value="transparent"${st.bgMode === 'transparent' ? ' selected' : ''}>Transparent (Text Only)</option>
                     </select>
                 </label>
-                ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color', st.bgColor, '#0f172acc') : ''}
+                ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color (#RRGGBBAA)', st.bgColor, '#0f172acc') : ''}
                 ${st.bgMode === 'glass' ? `<label class="display-field"><span>Backdrop blur (${st.backdropBlur}px)</span><input class="input" type="range" min="0" max="40" data-cd-style="backdropBlur" value="${st.backdropBlur}"></label>` : ''}
-                <label class="display-field"><span>Padding (${st.padding}px)</span><input class="input" type="range" min="0" max="96" data-cd-style="padding" value="${st.padding}"></label>
+                <label class="display-field"><span>Card padding (${st.padding}px)</span><input class="input" type="range" min="0" max="96" data-cd-style="padding" value="${st.padding}"></label>
             </div>
+            ${st.bgMode === 'image' ? `
+                <div class="cd-grad-panel">
+                    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                        <label class="display-field" style="flex:1;min-width:200px;"><span>Background image URL</span>
+                            <input class="input" data-cd-style="bgImageUrl" value="${esc(st.bgImageUrl || '')}" placeholder="/assets/bg.png or https://...">
+                        </label>
+                        ${typeof pickAsset === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-bg-asset="1">Choose Asset…</button>' : ''}
+                    </div>
+                    <div class="cd-grid">
+                        <label class="display-field"><span>Image fit</span>
+                            <select class="input" data-cd-style="bgImageFit">
+                                <option value="cover"${st.bgImageFit !== 'contain' ? ' selected' : ''}>Cover (Fill)</option>
+                                <option value="contain"${st.bgImageFit === 'contain' ? ' selected' : ''}>Contain (Fit)</option>
+                            </select>
+                        </label>
+                        <label class="display-field"><span>Image opacity (${st.bgImageOpacity ?? 100}%)</span><input class="input" type="range" min="0" max="100" data-cd-style="bgImageOpacity" value="${st.bgImageOpacity ?? 100}"></label>
+                        <label class="display-field"><span>Brightness (${st.bgBrightness}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgBrightness" value="${st.bgBrightness}"></label>
+                        <label class="display-field"><span>Contrast (${st.bgContrast}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgContrast" value="${st.bgContrast}"></label>
+                        <label class="display-field"><span>Saturation (${st.bgSaturation}%)</span><input class="input" type="range" min="0" max="250" data-cd-style="bgSaturation" value="${st.bgSaturation}"></label>
+                    </div>
+                </div>
+            ` : ''}
             ${st.bgMode === 'gradient' ? `
                 <div class="cd-grad-panel">
+                    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+                        <label class="display-field" style="flex:1;min-width:170px;"><span>Shared Color Palette</span>
+                            <select class="input" data-cd-palette-pick>
+                                <option value="">Custom stops…</option>
+                                ${palettes.map(p => `<option value="${esc(p.id)}"${st.bgGradientPalette === p.id ? ' selected' : ''}>${esc(p.name || p.id)}</option>`).join('')}
+                            </select>
+                        </label>
+                        <button type="button" class="btn btn-sm" data-cd-palette-lib="1">Library…</button>
+                        <button type="button" class="btn btn-sm" data-cd-palette-save="1">Save Palette</button>
+                    </div>
                     <div class="cd-grid">
                         <label class="display-field"><span>Gradient type</span>
                             <select class="input" data-cd-style="bgGradientType">
@@ -474,18 +565,26 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                                 <option value="radial"${st.bgGradientType === 'radial' ? ' selected' : ''}>Radial</option>
                             </select>
                         </label>
-                        ${st.bgGradientType !== 'radial' ? `<label class="display-field"><span>Angle (${st.bgGradientAngle}°)</span><input class="input" type="range" min="0" max="360" data-cd-style="bgGradientAngle" value="${st.bgGradientAngle}"></label>` : ''}
-                        ${palettes.length ? `<label class="display-field"><span>Shared palette</span>
-                            <select class="input" data-cd-palette-pick>
-                                <option value="">Custom stops…</option>
-                                ${palettes.map(p => `<option value="${esc(p.id)}"${st.bgGradientPalette === p.id ? ' selected' : ''}>${esc(p.name || p.id)}</option>`).join('')}
-                            </select>
-                        </label>` : ''}
+                        ${st.bgGradientType !== 'radial'
+                            ? `<label class="display-field"><span>Angle (${st.bgGradientAngle}°)</span><input class="input" type="range" min="0" max="360" data-cd-style="bgGradientAngle" value="${st.bgGradientAngle}"></label>`
+                            : `<label class="display-field"><span>Radial center</span>
+                                <select class="input" data-cd-style="bgGradientPosition">
+                                    ${['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'].map(pos => `<option value="${pos}"${(st.bgGradientPosition || 'center') === pos ? ' selected' : ''}>${pos}</option>`).join('')}
+                                </select>
+                            </label>`}
+                        <label class="display-field"><span>Flow speed (${st.bgGradientSpeed ?? 8}s)</span><input class="input" type="range" min="1" max="60" data-cd-style="bgGradientSpeed" value="${st.bgGradientSpeed ?? 8}"></label>
+                    </div>
+                    <div class="cd-checks" style="margin-top:0;">
+                        <label class="display-check"><input type="checkbox" data-cd-style-bool="bgGradientAnimate"${st.bgGradientAnimate ? ' checked' : ''}> Animate gradient flow</label>
                     </div>
                     <div class="cd-grid">
-                        ${colorInput('data-cd-grad-stop="0"', 'Start color', gradColors[0], '#0f172ae6')}
-                        ${colorInput('data-cd-grad-stop="1"', 'End color', gradColors[1], '#1e293be6')}
-                        ${colorInput('data-cd-grad-stop="2"', '3rd color (optional)', gradColors[2] || '', 'None')}
+                        ${gradColors.map((col, idx) => `
+                            <div style="display:flex;gap:4px;align-items:flex-end;">
+                                <div style="flex:1;min-width:0;">${colorInput(`data-cd-grad-stop="${idx}"`, `Stop ${idx + 1}`, col, '#0f172ae6')}</div>
+                                ${gradColors.length > 2 ? `<button type="button" class="btn btn-sm" data-cd-grad-remove="${idx}" aria-label="Remove stop ${idx + 1}" style="margin-bottom:2px;">&times;</button>` : ''}
+                            </div>
+                        `).join('')}
+                        ${gradColors.length < 6 ? '<div style="display:flex;align-items:flex-end;"><button type="button" class="btn btn-sm" data-cd-grad-add="1">+ Add Color Stop</button></div>' : ''}
                     </div>
                     <div class="cd-grid">
                         <label class="display-field"><span>BG Brightness (${st.bgBrightness}%)</span><input class="input" type="range" min="20" max="200" data-cd-style="bgBrightness" value="${st.bgBrightness}"></label>
@@ -496,20 +595,15 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             ` : ''}
 
             <div class="cd-section">
-                <div class="cd-micro-head"><span>Border &amp; Shadow</span></div>
-                <div class="cd-grid">
-                    <label class="display-field"><span>Border width (${st.borderWidth}px)</span><input class="input" type="range" min="0" max="16" data-cd-style="borderWidth" value="${st.borderWidth}"></label>
+                <div class="cd-micro-head"><span>Border, Glow &amp; Border Animation (31 Styles · 17 Animations)</span></div>
+                <div class="cd-grid" style="margin-bottom:10px;">
+                    <label class="display-field"><span>Border width (${st.borderWidth}px)</span><input class="input" type="range" min="0" max="24" data-cd-style="borderWidth" value="${st.borderWidth}"></label>
                     <label class="display-field"><span>Corner radius (${st.borderRadius}px)</span><input class="input" type="range" min="0" max="120" data-cd-style="borderRadius" value="${st.borderRadius}"></label>
                     <label class="display-field"><span>Border style</span>
-                        <select class="input" data-cd-style="borderStyle">
-                            <option value="solid"${st.borderStyle === 'solid' ? ' selected' : ''}>Solid</option>
-                            <option value="dashed"${st.borderStyle === 'dashed' ? ' selected' : ''}>Dashed</option>
-                            <option value="dotted"${st.borderStyle === 'dotted' ? ' selected' : ''}>Dotted</option>
-                            <option value="double"${st.borderStyle === 'double' ? ' selected' : ''}>Double</option>
-                        </select>
+                        <select class="input" data-cd-style="borderStyle">${buildBorderStyleOptionsHtml(st.borderStyle)}</select>
                     </label>
                     ${colorInput('data-cd-style="borderColor"', 'Default border color', st.borderColor, '#38bdf866')}
-                    <label class="display-field"><span>Drop shadow</span>
+                    <label class="display-field"><span>Card drop shadow</span>
                         <select class="input" data-cd-style="shadow">
                             <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
                             <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
@@ -519,19 +613,65 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         </select>
                     </label>
                 </div>
+                <div class="cd-grad-panel">
+                    <div class="cd-checks" style="margin-top:0;">
+                        <label class="display-check"><input type="checkbox" data-cd-glow-bool="enabled"${glow.enabled ? ' checked' : ''}> Border glow</label>
+                        ${glow.enabled ? `
+                            <label class="display-check"><input type="checkbox" data-cd-glow-bool="neon"${glow.neon ? ' checked' : ''}> Neon core mode</label>
+                            <label class="display-check"><input type="checkbox" data-cd-glow-bool="inner"${glow.inner ? ' checked' : ''}> Inner glow</label>
+                        ` : ''}
+                    </div>
+                    ${glow.enabled ? `
+                        <div class="cd-grid">
+                            ${colorInput('data-cd-glow="color"', 'Glow color', glow.color || '#38bdf8', '#38bdf8')}
+                            <label class="display-field"><span>Glow blur (${glow.blur ?? 16}px)</span><input class="input" type="range" min="0" max="100" data-cd-glow="blur" value="${glow.blur ?? 16}"></label>
+                        </div>
+                    ` : ''}
+                    <div class="cd-grid">
+                        <label class="display-field"><span>Border animation</span>
+                            <select class="input" data-cd-banim="type">${buildBorderAnimOptionsHtml(anim.type)}</select>
+                        </label>
+                        ${anim.type && anim.type !== 'none' ? `
+                            <label class="display-field"><span>Speed (${anim.speed ?? 4}s)</span><input class="input" type="number" min="0.5" max="60" step="0.5" data-cd-banim="speed" value="${anim.speed ?? 4}"></label>
+                            <label class="display-field"><span>Size / Spread (${anim.size ?? 35}%)</span><input class="input" type="range" min="5" max="100" data-cd-banim="size" value="${anim.size ?? 35}"></label>
+                            ${colorInput('data-cd-banim="color2"', 'Accent / Beam color', anim.color2 || '#ffffff', '#ffffff')}
+                        ` : ''}
+                        ${anim.type === 'radial' ? `
+                            <label class="display-field"><span>Radial mode</span>
+                                <select class="input" data-cd-banim="mode">
+                                    ${[['spotlight', 'Spotlight'], ['two-tone', 'Two-tone'], ['fade-white', 'Fade to white'], ['fade-black', 'Fade to black'], ['rainbow', 'Rainbow']].map(([v, l]) => `<option value="${v}"${(anim.mode || 'spotlight') === v ? ' selected' : ''}>${l}</option>`).join('')}
+                                </select>
+                            </label>
+                            <label class="display-field"><span>Direction</span>
+                                <select class="input" data-cd-banim="direction">
+                                    <option value="cw"${(anim.direction || 'cw') === 'cw' ? ' selected' : ''}>Clockwise</option>
+                                    <option value="ccw"${anim.direction === 'ccw' ? ' selected' : ''}>Counter-clockwise</option>
+                                    <option value="alternate"${anim.direction === 'alternate' ? ' selected' : ''}>Alternate</option>
+                                </select>
+                            </label>
+                        ` : ''}
+                    </div>
+                </div>
             </div>
 
             <div class="cd-section">
-                <div class="cd-micro-head"><span>Typography</span></div>
-                <div class="cd-grid">
-                    <label class="display-field"><span>Font family</span>
-                        <select class="input" data-cd-style="fontFamily">
-                            ${FONTS.map(([val, label]) => `<option value="${esc(val)}"${st.fontFamily === val ? ' selected' : ''}>${esc(label)}</option>`).join('')}
-                        </select>
+                <div class="cd-micro-head"><span>Typography (Google &amp; Uploaded Fonts)</span></div>
+                <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+                    <label class="display-field" style="flex:1;min-width:200px;"><span>Font family</span>
+                        <select class="input" data-cd-style="fontFamily">${buildFontOptionsHtml(st.fontFamily)}</select>
                     </label>
+                    ${typeof pickFont === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-font="1">Variable / Token…</button>' : ''}
+                </div>
+                <div class="cd-grid">
                     <label class="display-field"><span>Font weight</span>
                         <select class="input" data-cd-style="fontWeight">
                             ${['400', '500', '600', '700', '800', '900'].map(w => `<option value="${w}"${String(st.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="display-field"><span>Font style</span>
+                        <select class="input" data-cd-style="fontStyle">
+                            <option value="normal"${st.fontStyle !== 'italic' ? ' selected' : ''}>Normal</option>
+                            <option value="italic"${st.fontStyle === 'italic' ? ' selected' : ''}>Italic</option>
                         </select>
                     </label>
                     <label class="display-field"><span>Letter spacing (${st.letterSpacing}em)</span>
@@ -545,6 +685,12 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 <div class="cd-checks">
                     <label class="display-check"><input type="checkbox" data-cd-style-bool="textShadow"${st.textShadow ? ' checked' : ''}> Drop shadow on digits</label>
                 </div>
+                ${st.textShadow ? `
+                    <div class="cd-grid" style="margin-top:8px;">
+                        ${colorInput('data-cd-style="textShadowColor"', 'Shadow color (#RRGGBBAA)', st.textShadowColor || '#00000099', '#00000099')}
+                        <label class="display-field"><span>Shadow blur (${st.textShadowBlur ?? 18}px)</span><input class="input" type="range" min="0" max="60" data-cd-style="textShadowBlur" value="${st.textShadowBlur ?? 18}"></label>
+                    </div>
+                ` : ''}
             </div>
         `;
     }
@@ -644,7 +790,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         }
         if (t.dataset.cdStyle) {
             const k = t.dataset.cdStyle;
-            if (['bgGradientAngle', 'bgBrightness', 'bgContrast', 'bgSaturation', 'backdropBlur', 'borderWidth', 'borderRadius', 'padding', 'letterSpacing', 'textStrokeWidth'].includes(k)) {
+            if (['bgGradientAngle', 'bgGradientSpeed', 'bgImageOpacity', 'bgBrightness', 'bgContrast', 'bgSaturation', 'backdropBlur', 'borderWidth', 'borderRadius', 'padding', 'letterSpacing', 'textStrokeWidth', 'textShadowBlur'].includes(k)) {
                 cfg.style[k] = Number(t.value) || 0;
             } else {
                 cfg.style[k] = t.value;
@@ -655,6 +801,26 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         }
         if (t.dataset.cdStyleBool) {
             cfg.style[t.dataset.cdStyleBool] = Boolean(t.checked);
+            if (t.dataset.cdStyleBool === 'textShadow') renderAppearance();
+            onChange();
+            return;
+        }
+        if (t.dataset.cdGlowBool) {
+            cfg.style.borderGlow[t.dataset.cdGlowBool] = Boolean(t.checked);
+            renderAppearance();
+            onChange();
+            return;
+        }
+        if (t.dataset.cdGlow) {
+            const k = t.dataset.cdGlow;
+            cfg.style.borderGlow[k] = k === 'blur' ? (Number(t.value) || 0) : t.value;
+            onChange();
+            return;
+        }
+        if (t.dataset.cdBanim) {
+            const k = t.dataset.cdBanim;
+            cfg.style.borderAnimation[k] = ['speed', 'size'].includes(k) ? (Number(t.value) || 0) : t.value;
+            if (k === 'type') renderAppearance();
             onChange();
             return;
         }
@@ -662,8 +828,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             const idx = Number(t.dataset.cdGradStop);
             const cols = Array.isArray(cfg.style.bgGradientColors) ? [...cfg.style.bgGradientColors] : ['#0f172ae6', '#1e293be6'];
             const val = String(t.value || '').trim();
-            if (idx === 2 && !val) cols.splice(2, 1);
-            else cols[idx] = val;
+            if (val) cols[idx] = val;
             cfg.style.bgGradientColors = cols.filter(Boolean);
             cfg.style.bgGradientPalette = '';
             onChange();
@@ -671,10 +836,13 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         }
         if (t.dataset.cdPalettePick !== undefined) {
             const pid = t.value;
-            const pal = (getPalettes?.() || []).find(p => p.id === pid);
+            const palettes = Array.isArray(window.StreamPulsePalettes?.getPalettes?.())
+                ? window.StreamPulsePalettes.getPalettes()
+                : (getPalettes?.() || []);
+            const pal = palettes.find(p => p.id === pid);
             if (pal && Array.isArray(pal.colors) && pal.colors.length >= 2) {
                 cfg.style.bgGradientPalette = pal.id;
-                cfg.style.bgGradientColors = pal.colors.slice(0, 4);
+                cfg.style.bgGradientColors = pal.colors.slice(0, 6);
                 renderAppearance();
                 onChange();
             }
@@ -744,6 +912,84 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 renderAppearance();
                 onChange();
             }
+            return;
+        }
+        if (e.target.closest('[data-cd-grad-add]')) {
+            const cols = Array.isArray(cfg.style.bgGradientColors) ? [...cfg.style.bgGradientColors] : ['#0f172ae6', '#1e293be6'];
+            if (cols.length < 6) {
+                cols.push('#a855f7e6');
+                cfg.style.bgGradientColors = cols;
+                cfg.style.bgGradientPalette = '';
+                renderAppearance();
+                onChange();
+            }
+            return;
+        }
+        const gradRm = e.target.closest('[data-cd-grad-remove]');
+        if (gradRm) {
+            const idx = Number(gradRm.dataset.cdGradRemove);
+            const cols = Array.isArray(cfg.style.bgGradientColors) ? [...cfg.style.bgGradientColors] : [];
+            if (cols.length > 2 && idx >= 0 && idx < cols.length) {
+                cols.splice(idx, 1);
+                cfg.style.bgGradientColors = cols;
+                cfg.style.bgGradientPalette = '';
+                renderAppearance();
+                onChange();
+            }
+            return;
+        }
+        if (e.target.closest('[data-cd-palette-lib]') && window.StreamPulsePalettes?.openManagerModal) {
+            window.StreamPulsePalettes.openManagerModal({
+                currentColors: cfg.style.bgGradientColors,
+                currentPaletteId: cfg.style.bgGradientPalette || '',
+                onSelect: picked => {
+                    if (picked && Array.isArray(picked.colors) && picked.colors.length >= 2) {
+                        cfg.style.bgGradientColors = picked.colors.slice(0, 6);
+                        cfg.style.bgGradientPalette = picked.paletteId || '';
+                        renderAppearance();
+                        onChange();
+                    }
+                }
+            });
+            return;
+        }
+        if (e.target.closest('[data-cd-palette-save]') && window.StreamPulsePalettes?.createPalette) {
+            const cols = Array.isArray(cfg.style.bgGradientColors) ? cfg.style.bgGradientColors : [];
+            if (cols.length < 2) return;
+            const doSave = async () => {
+                const name = window.StreamPulse?.prompt
+                    ? await window.StreamPulse.prompt('Save Color Palette', 'Save color palette to Shared Library as:', 'Countdown Palette')
+                    : 'Countdown Palette';
+                if (!name) return;
+                const created = await window.StreamPulsePalettes.createPalette({ name, colors: cols });
+                if (created?.id) cfg.style.bgGradientPalette = created.id;
+                renderAppearance();
+                onChange();
+            };
+            void doSave();
+            return;
+        }
+        if (e.target.closest('[data-cd-pick-bg-asset]') && typeof pickAsset === 'function') {
+            pickAsset({
+                kind: 'image',
+                onSelect: url => {
+                    if (!url) return;
+                    cfg.style.bgImageUrl = url;
+                    renderAppearance();
+                    onChange();
+                }
+            });
+            return;
+        }
+        if (e.target.closest('[data-cd-pick-font]') && typeof pickFont === 'function') {
+            pickFont({
+                onSelect: font => {
+                    if (!font) return;
+                    cfg.style.fontFamily = font;
+                    renderAppearance();
+                    onChange();
+                }
+            });
         }
     }
 

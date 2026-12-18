@@ -129,7 +129,10 @@ const countdownDesigner = createCountdownDesigner($('#countdown-design-controls'
         state.countdownPreviewRemainingMs = Math.max(0, Number(remainingMs) || 0);
         updateCountdownScrubberReadout();
         schedulePreview();
-    }
+    },
+    pickAsset: pickBadgeAsset,
+    pickFont: openFontPicker,
+    pickColor: openBadgeColorPicker
 });
 const badgeDesigner = createBadgeDesigner($('#badge-designer'), {
     getDraft: () => state.draft, getStatus: () => ({ variableSets: state.sets, customVars: state.variables }),
@@ -1154,6 +1157,9 @@ function addNewDisplay(requestedKind) {
     if (draft.kind === 'carousel') {
         draft.carousel = defaultCarousel();
     }
+    if (draft.kind === 'countdown') {
+        draft.countdown = defaultCountdown();
+    }
     if (draft.kind === 'table') {
         draft.table = defaultTable();
         const catalog = state.sets.find(set => set.id === draft.catalogId);
@@ -1307,6 +1313,7 @@ function validateDraft() {
         if (cfg.sourceMode === 'set' && cfg.cardMode === 'badge' && !cfg.badgeDisplayId) throw new Error('Choose a saved Badge design for this Carousel.');
         return;
     }
+    if (state.draft.kind === 'countdown') return;
     if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
     if (state.draft.kind === 'badge') return;
     if (state.draft.kind === 'table') {
@@ -1822,7 +1829,7 @@ async function start() {
     installEvents();
     try {
         const filter = localStorage.getItem('streampulse:display-library:filter');
-        if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(filter)) state.libraryFilter = filter;
+        if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(filter)) state.libraryFilter = filter;
         const usage = localStorage.getItem('streampulse:display-library:usage');
         if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
         const sort = localStorage.getItem('streampulse:display-library:sort');
@@ -1838,7 +1845,7 @@ async function start() {
             const display = state.displays.find(candidate => candidate.id === requestedId);
             if (!display) showAlert('That saved display could not be found.');
             else beginDraft(display);
-        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(requestedKind)) {
+        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind)) {
             addNewDisplay(requestedKind);
         }
         startLiveSources();

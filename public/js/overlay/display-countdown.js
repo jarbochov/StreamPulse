@@ -3,7 +3,8 @@ import {
     evaluateCountdownEscalation,
     formatCountdownText
 } from '../../../shared/display-countdown.cjs';
-import { loadGoogleFont } from './fonts.js';
+import { loadGoogleFont, loadAssetFonts } from './fonts.js';
+import { applyBorderEffects } from './styles.js';
 
 let stylesInjected = false;
 function ensureCountdownStyles() {
@@ -219,6 +220,11 @@ function ensureCountdownStyles() {
     0%, 100% { opacity: 1; filter: brightness(1); }
     25%, 65% { opacity: 0.72; filter: brightness(1.55); }
 }
+@keyframes sp-cd-grad-flow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
 .sp-cd-card[data-motion="pulse"] { animation: sp-cd-motion-pulse 1s ease-in-out infinite; }
 .sp-cd-card[data-motion="heartbeat"] { animation: sp-cd-motion-heartbeat 0.9s ease-in-out infinite; }
 .sp-cd-card[data-motion="shake"] { animation: sp-cd-motion-shake 0.36s linear infinite; }
@@ -334,12 +340,15 @@ function anchorOffsets(anchor, progress, glideToCenter) {
 function buildBackgroundCss(style, stageBgColor) {
     if (stageBgColor) return stageBgColor;
     if (style.bgMode === 'transparent') return 'transparent';
+    if (style.bgMode === 'image' && style.bgImageUrl) {
+        return `url("${String(style.bgImageUrl).replace(/"/g, '\\"')}") center / ${style.bgImageFit === 'contain' ? 'contain' : 'cover'} no-repeat`;
+    }
     if (style.bgMode === 'gradient') {
         const cols = Array.isArray(style.bgGradientColors) && style.bgGradientColors.length >= 2
             ? style.bgGradientColors
             : ['#0f172ae6', '#1e293be6'];
         if (style.bgGradientType === 'radial') {
-            return `radial-gradient(circle at center, ${cols.join(', ')})`;
+            return `radial-gradient(circle at ${style.bgGradientPosition || 'center'}, ${cols.join(', ')})`;
         }
         return `linear-gradient(${Number(style.bgGradientAngle) || 135}deg, ${cols.join(', ')})`;
     }
@@ -361,6 +370,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
     const cfg = normalizeDisplayCountdown(definition?.countdown || {});
     const style = cfg.style;
     if (style.fontFamily) loadGoogleFont(style.fontFamily);
+    loadAssetFonts();
 
     const preview = status?.countdownPreview || null;
     const isPreview = Boolean(preview);
@@ -550,22 +560,53 @@ export function renderDisplayCountdown(host, element, status, definition) {
 
         // Card visual style
         const card = ctx.card;
-        card.style.fontFamily = st.fontFamily ? `"${st.fontFamily}", ui-sans-serif, system-ui, sans-serif` : 'ui-sans-serif, system-ui, sans-serif';
+        const cleanFont = String(st.fontFamily || 'Inter').trim();
+        card.style.fontFamily = cleanFont.includes(',') || cleanFont.startsWith("'") || cleanFont.startsWith('"')
+            ? cleanFont
+            : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
         card.style.fontWeight = st.fontWeight || '900';
+        card.style.fontStyle = st.fontStyle === 'italic' ? 'italic' : 'normal';
         card.style.fontSize = `${basePx}px`;
         card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
         card.style.color = escState.textColor;
         card.style.padding = st.bgMode === 'transparent' && st.borderWidth === 0 ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
         card.style.borderRadius = `${st.borderRadius ?? 24}px`;
-        card.style.border = st.borderWidth > 0 ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${escState.borderColor || st.borderColor}` : 'none';
+        const effBorderColor = escState.borderColor || st.borderColor;
+        const standardBorder = ['solid', 'dashed', 'dotted', 'double'].includes(st.borderStyle || 'solid');
+        card.style.border = st.borderWidth > 0 && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
         card.style.boxShadow = st.bgMode === 'transparent' && st.borderWidth === 0 ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
         card.style.backdropFilter = st.bgMode === 'glass' && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
         card.style.webkitBackdropFilter = card.style.backdropFilter;
         card.dataset.motion = completed ? 'none' : (escState.motion || 'none');
 
-        // Background layer (allows brightness/contrast/saturation without affecting crisp digits!)
+        // Apply full StreamPulse border styles (all 31 styles), border glow, and border animations (all 17 animations)
+        const borderSig = JSON.stringify([st.borderWidth, st.borderStyle, effBorderColor, st.borderRadius, st.borderGlow, st.borderAnimation]);
+        if (ctx.lastBorderSig !== borderSig) {
+            ctx.lastBorderSig = borderSig;
+            applyBorderEffects(card, {
+                type: 'shape',
+                style: {
+                    borderWidth: st.borderWidth,
+                    borderStyle: st.borderStyle || 'solid',
+                    borderColor: effBorderColor,
+                    borderRadius: st.borderRadius ?? 24,
+                    borderGlow: st.borderGlow,
+                    borderAnimation: st.borderAnimation
+                }
+            });
+        }
+
+        // Background layer (allows brightness/contrast/saturation, image opacity, and animated gradient flow without affecting digits)
         const bgCss = buildBackgroundCss(st, escState.bgColor);
         ctx.bgLayer.style.background = bgCss;
+        ctx.bgLayer.style.opacity = st.bgMode === 'image' ? String(Math.max(0, Math.min(1, (st.bgImageOpacity ?? 100) / 100))) : '1';
+        if (st.bgMode === 'gradient' && st.bgGradientAnimate && !escState.bgColor) {
+            ctx.bgLayer.style.backgroundSize = '240% 240%';
+            ctx.bgLayer.style.animation = `sp-cd-grad-flow ${Math.max(1, Number(st.bgGradientSpeed) || 8)}s ease infinite`;
+        } else {
+            ctx.bgLayer.style.backgroundSize = '';
+            ctx.bgLayer.style.animation = '';
+        }
         const hasFilter = st.bgBrightness !== 100 || st.bgContrast !== 100 || st.bgSaturation !== 100;
         ctx.bgLayer.style.filter = hasFilter
             ? `brightness(${st.bgBrightness}%) contrast(${st.bgContrast}%) saturate(${st.bgSaturation}%)`
@@ -574,7 +615,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
         // Text shadow & stroke
         const textGlowPx = Math.round((escState.glowIntensity || 0) * 0.32);
         const textShadows = [];
-        if (st.textShadow) textShadows.push('0 4px 18px rgba(0,0,0,0.55)');
+        if (st.textShadow) textShadows.push(`0 4px ${st.textShadowBlur ?? 18}px ${st.textShadowColor || 'rgba(0,0,0,0.55)'}`);
         if (textGlowPx > 0) textShadows.push(`0 0 ${textGlowPx}px ${escState.accentColor}`);
         ctx.digitsEl.style.textShadow = textShadows.join(', ') || 'none';
         ctx.zeroTextEl.style.textShadow = ctx.digitsEl.style.textShadow;

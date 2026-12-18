@@ -1,3 +1,5 @@
+const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('./border-catalog.cjs');
+
 const ANCHORS = ['center', 'top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const DIGIT_ANIMATIONS = ['slide-down', 'slide-up', 'flip', 'pop', 'fade', 'none'];
 const ZERO_BEHAVIORS = ['text', 'hold', 'fade-out'];
@@ -6,7 +8,7 @@ const ZERO_SOUNDS = ['none', 'chime', 'bell', 'fanfare', 'pulse'];
 const TICK_SOUNDS = ['none', 'soft-tick', 'clock-tick', 'woodblock', 'beep', 'deep-pulse'];
 const STAGE_MOTIONS = ['none', 'pulse', 'heartbeat', 'shake', 'glow-breathe'];
 const SCALE_EASINGS = ['linear', 'ease-in', 'ease-out', 'ease-in-out'];
-const BG_MODES = ['transparent', 'solid', 'gradient', 'glass'];
+const BG_MODES = ['transparent', 'solid', 'gradient', 'glass', 'image'];
 
 const num = (v, fb, min, max) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.max(min, Math.min(max, Number(v))) : fb);
 const str = (v, fb = '', max = 80) => String(v ?? fb).trim().slice(0, max);
@@ -93,10 +95,16 @@ function defaultCountdown() {
         style: {
             bgMode: 'glass',
             bgColor: '#0f172acc',
+            bgImageUrl: '',
+            bgImageFit: 'cover',
+            bgImageOpacity: 100,
             bgGradientType: 'linear',
             bgGradientAngle: 135,
+            bgGradientPosition: 'center',
             bgGradientColors: ['#0f172ae6', '#1e293be6'],
             bgGradientPalette: '',
+            bgGradientAnimate: false,
+            bgGradientSpeed: 8,
             bgBrightness: 100,
             bgContrast: 100,
             bgSaturation: 100,
@@ -105,12 +113,17 @@ function defaultCountdown() {
             borderRadius: 24,
             borderStyle: 'solid',
             borderColor: '#38bdf866',
+            borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
+            borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'medium',
             padding: 28,
             fontFamily: 'Inter',
             fontWeight: '900',
+            fontStyle: 'normal',
             letterSpacing: 0.02,
             textShadow: true,
+            textShadowColor: '#00000099',
+            textShadowBlur: 18,
             textStrokeWidth: 0,
             textStrokeColor: '#000000cc'
         }
@@ -174,24 +187,49 @@ function normalizeDisplayCountdown(input = {}) {
         style: {
             bgMode: oneOf(rawStyle.bgMode, BG_MODES, def.style.bgMode),
             bgColor: hexColor(rawStyle.bgColor, def.style.bgColor),
+            bgImageUrl: str(rawStyle.bgImageUrl, '', 500),
+            bgImageFit: rawStyle.bgImageFit === 'contain' ? 'contain' : 'cover',
+            bgImageOpacity: Math.round(num(rawStyle.bgImageOpacity, 100, 0, 100)),
             bgGradientType: rawStyle.bgGradientType === 'radial' ? 'radial' : 'linear',
             bgGradientAngle: Math.round(num(rawStyle.bgGradientAngle, def.style.bgGradientAngle, 0, 360)),
+            bgGradientPosition: oneOf(rawStyle.bgGradientPosition, ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'], 'center'),
             bgGradientColors: rawGradColors.length >= 2 ? rawGradColors : [...def.style.bgGradientColors],
             bgGradientPalette: str(rawStyle.bgGradientPalette, '', 40),
+            bgGradientAnimate: rawStyle.bgGradientAnimate === true,
+            bgGradientSpeed: num(rawStyle.bgGradientSpeed, 8, 1, 60),
             bgBrightness: Math.round(num(rawStyle.bgBrightness, 100, 20, 200)),
             bgContrast: Math.round(num(rawStyle.bgContrast, 100, 20, 200)),
             bgSaturation: Math.round(num(rawStyle.bgSaturation, 100, 0, 250)),
             backdropBlur: Math.round(num(rawStyle.backdropBlur, def.style.backdropBlur, 0, 40)),
-            borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 16)),
+            borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 24)),
             borderRadius: Math.round(num(rawStyle.borderRadius, def.style.borderRadius, 0, 120)),
-            borderStyle: ['solid', 'dashed', 'dotted', 'double'].includes(rawStyle.borderStyle) ? rawStyle.borderStyle : 'solid',
+            borderStyle: BORDER_STYLES.includes(rawStyle.borderStyle) ? rawStyle.borderStyle : 'solid',
             borderColor: hexColor(rawStyle.borderColor, def.style.borderColor),
+            borderGlow: {
+                enabled: rawStyle.borderGlow?.enabled === true,
+                color: hexColor(rawStyle.borderGlow?.color, '#38bdf8'),
+                blur: Math.round(num(rawStyle.borderGlow?.blur, 16, 0, 100)),
+                neon: rawStyle.borderGlow?.neon === true,
+                inner: rawStyle.borderGlow?.inner === true
+            },
+            borderAnimation: {
+                type: BORDER_ANIM_TYPES.includes(rawStyle.borderAnimation?.type) ? rawStyle.borderAnimation.type : 'none',
+                speed: num(rawStyle.borderAnimation?.speed, 4, 0.5, 60),
+                size: Math.round(num(rawStyle.borderAnimation?.size, 35, 5, 100)),
+                color2: hexColor(rawStyle.borderAnimation?.color2, '#ffffff'),
+                color3: hexColor(rawStyle.borderAnimation?.color3, ''),
+                mode: oneOf(rawStyle.borderAnimation?.mode, ['spotlight', 'two-tone', 'fade-white', 'fade-black', 'rainbow'], 'spotlight'),
+                direction: oneOf(rawStyle.borderAnimation?.direction, ['cw', 'ccw', 'alternate'], 'cw')
+            },
             shadow: ['none', 'subtle', 'medium', 'dramatic', 'neon'].includes(rawStyle.shadow) ? rawStyle.shadow : def.style.shadow,
             padding: Math.round(num(rawStyle.padding, def.style.padding, 0, 96)),
-            fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 80) || def.style.fontFamily,
+            fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 120) || def.style.fontFamily,
             fontWeight: ['400', '500', '600', '700', '800', '900'].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
+            fontStyle: rawStyle.fontStyle === 'italic' ? 'italic' : 'normal',
             letterSpacing: num(rawStyle.letterSpacing, def.style.letterSpacing, -0.06, 0.25),
             textShadow: rawStyle.textShadow !== false,
+            textShadowColor: hexColor(rawStyle.textShadowColor, '#00000099'),
+            textShadowBlur: Math.round(num(rawStyle.textShadowBlur, 18, 0, 60)),
             textStrokeWidth: num(rawStyle.textStrokeWidth, 0, 0, 8),
             textStrokeColor: hexColor(rawStyle.textStrokeColor, def.style.textStrokeColor)
         }

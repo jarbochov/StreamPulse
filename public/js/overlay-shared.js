@@ -6341,6 +6341,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   // shared/display-countdown.cjs
   var require_display_countdown = __commonJS({
     "shared/display-countdown.cjs"(exports, module) {
+      var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
       var ANCHORS = ["center", "top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
       var DIGIT_ANIMATIONS = ["slide-down", "slide-up", "flip", "pop", "fade", "none"];
       var ZERO_BEHAVIORS = ["text", "hold", "fade-out"];
@@ -6349,7 +6350,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var TICK_SOUNDS = ["none", "soft-tick", "clock-tick", "woodblock", "beep", "deep-pulse"];
       var STAGE_MOTIONS = ["none", "pulse", "heartbeat", "shake", "glow-breathe"];
       var SCALE_EASINGS = ["linear", "ease-in", "ease-out", "ease-in-out"];
-      var BG_MODES = ["transparent", "solid", "gradient", "glass"];
+      var BG_MODES = ["transparent", "solid", "gradient", "glass", "image"];
       var num = (v, fb, min, max) => Number.isFinite(Number(v)) && v !== "" && v != null ? Math.max(min, Math.min(max, Number(v))) : fb;
       var str = (v, fb = "", max = 80) => String(v ?? fb).trim().slice(0, max);
       var hexColor = (v, fb = "") => /^#[0-9a-f]{3,8}$/i.test(String(v || "").trim()) ? String(v).trim() : fb;
@@ -6433,10 +6434,16 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           style: {
             bgMode: "glass",
             bgColor: "#0f172acc",
+            bgImageUrl: "",
+            bgImageFit: "cover",
+            bgImageOpacity: 100,
             bgGradientType: "linear",
             bgGradientAngle: 135,
+            bgGradientPosition: "center",
             bgGradientColors: ["#0f172ae6", "#1e293be6"],
             bgGradientPalette: "",
+            bgGradientAnimate: false,
+            bgGradientSpeed: 8,
             bgBrightness: 100,
             bgContrast: 100,
             bgSaturation: 100,
@@ -6445,12 +6452,17 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             borderRadius: 24,
             borderStyle: "solid",
             borderColor: "#38bdf866",
+            borderGlow: { enabled: false, color: "#38bdf8", blur: 16, neon: false, inner: false },
+            borderAnimation: { type: "none", speed: 4, size: 35, color2: "#ffffff", color3: "", mode: "spotlight", direction: "cw" },
             shadow: "medium",
             padding: 28,
             fontFamily: "Inter",
             fontWeight: "900",
+            fontStyle: "normal",
             letterSpacing: 0.02,
             textShadow: true,
+            textShadowColor: "#00000099",
+            textShadowBlur: 18,
             textStrokeWidth: 0,
             textStrokeColor: "#000000cc"
           }
@@ -6510,24 +6522,49 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           style: {
             bgMode: oneOf(rawStyle.bgMode, BG_MODES, def.style.bgMode),
             bgColor: hexColor(rawStyle.bgColor, def.style.bgColor),
+            bgImageUrl: str(rawStyle.bgImageUrl, "", 500),
+            bgImageFit: rawStyle.bgImageFit === "contain" ? "contain" : "cover",
+            bgImageOpacity: Math.round(num(rawStyle.bgImageOpacity, 100, 0, 100)),
             bgGradientType: rawStyle.bgGradientType === "radial" ? "radial" : "linear",
             bgGradientAngle: Math.round(num(rawStyle.bgGradientAngle, def.style.bgGradientAngle, 0, 360)),
+            bgGradientPosition: oneOf(rawStyle.bgGradientPosition, ["center", "top", "bottom", "left", "right", "top left", "top right", "bottom left", "bottom right"], "center"),
             bgGradientColors: rawGradColors.length >= 2 ? rawGradColors : [...def.style.bgGradientColors],
             bgGradientPalette: str(rawStyle.bgGradientPalette, "", 40),
+            bgGradientAnimate: rawStyle.bgGradientAnimate === true,
+            bgGradientSpeed: num(rawStyle.bgGradientSpeed, 8, 1, 60),
             bgBrightness: Math.round(num(rawStyle.bgBrightness, 100, 20, 200)),
             bgContrast: Math.round(num(rawStyle.bgContrast, 100, 20, 200)),
             bgSaturation: Math.round(num(rawStyle.bgSaturation, 100, 0, 250)),
             backdropBlur: Math.round(num(rawStyle.backdropBlur, def.style.backdropBlur, 0, 40)),
-            borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 16)),
+            borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 24)),
             borderRadius: Math.round(num(rawStyle.borderRadius, def.style.borderRadius, 0, 120)),
-            borderStyle: ["solid", "dashed", "dotted", "double"].includes(rawStyle.borderStyle) ? rawStyle.borderStyle : "solid",
+            borderStyle: BORDER_STYLES2.includes(rawStyle.borderStyle) ? rawStyle.borderStyle : "solid",
             borderColor: hexColor(rawStyle.borderColor, def.style.borderColor),
+            borderGlow: {
+              enabled: rawStyle.borderGlow?.enabled === true,
+              color: hexColor(rawStyle.borderGlow?.color, "#38bdf8"),
+              blur: Math.round(num(rawStyle.borderGlow?.blur, 16, 0, 100)),
+              neon: rawStyle.borderGlow?.neon === true,
+              inner: rawStyle.borderGlow?.inner === true
+            },
+            borderAnimation: {
+              type: BORDER_ANIM_TYPES2.includes(rawStyle.borderAnimation?.type) ? rawStyle.borderAnimation.type : "none",
+              speed: num(rawStyle.borderAnimation?.speed, 4, 0.5, 60),
+              size: Math.round(num(rawStyle.borderAnimation?.size, 35, 5, 100)),
+              color2: hexColor(rawStyle.borderAnimation?.color2, "#ffffff"),
+              color3: hexColor(rawStyle.borderAnimation?.color3, ""),
+              mode: oneOf(rawStyle.borderAnimation?.mode, ["spotlight", "two-tone", "fade-white", "fade-black", "rainbow"], "spotlight"),
+              direction: oneOf(rawStyle.borderAnimation?.direction, ["cw", "ccw", "alternate"], "cw")
+            },
             shadow: ["none", "subtle", "medium", "dramatic", "neon"].includes(rawStyle.shadow) ? rawStyle.shadow : def.style.shadow,
             padding: Math.round(num(rawStyle.padding, def.style.padding, 0, 96)),
-            fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 80) || def.style.fontFamily,
+            fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 120) || def.style.fontFamily,
             fontWeight: ["400", "500", "600", "700", "800", "900"].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
+            fontStyle: rawStyle.fontStyle === "italic" ? "italic" : "normal",
             letterSpacing: num(rawStyle.letterSpacing, def.style.letterSpacing, -0.06, 0.25),
             textShadow: rawStyle.textShadow !== false,
+            textShadowColor: hexColor(rawStyle.textShadowColor, "#00000099"),
+            textShadowBlur: Math.round(num(rawStyle.textShadowBlur, 18, 0, 60)),
             textStrokeWidth: num(rawStyle.textStrokeWidth, 0, 0, 8),
             textStrokeColor: hexColor(rawStyle.textStrokeColor, def.style.textStrokeColor)
           }
@@ -10799,6 +10836,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     0%, 100% { opacity: 1; filter: brightness(1); }
     25%, 65% { opacity: 0.72; filter: brightness(1.55); }
 }
+@keyframes sp-cd-grad-flow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
 .sp-cd-card[data-motion="pulse"] { animation: sp-cd-motion-pulse 1s ease-in-out infinite; }
 .sp-cd-card[data-motion="heartbeat"] { animation: sp-cd-motion-heartbeat 0.9s ease-in-out infinite; }
 .sp-cd-card[data-motion="shake"] { animation: sp-cd-motion-shake 0.36s linear infinite; }
@@ -10912,10 +10954,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function buildBackgroundCss(style, stageBgColor) {
     if (stageBgColor) return stageBgColor;
     if (style.bgMode === "transparent") return "transparent";
+    if (style.bgMode === "image" && style.bgImageUrl) {
+      return `url("${String(style.bgImageUrl).replace(/"/g, '\\"')}") center / ${style.bgImageFit === "contain" ? "contain" : "cover"} no-repeat`;
+    }
     if (style.bgMode === "gradient") {
       const cols = Array.isArray(style.bgGradientColors) && style.bgGradientColors.length >= 2 ? style.bgGradientColors : ["#0f172ae6", "#1e293be6"];
       if (style.bgGradientType === "radial") {
-        return `radial-gradient(circle at center, ${cols.join(", ")})`;
+        return `radial-gradient(circle at ${style.bgGradientPosition || "center"}, ${cols.join(", ")})`;
       }
       return `linear-gradient(${Number(style.bgGradientAngle) || 135}deg, ${cols.join(", ")})`;
     }
@@ -10935,6 +10980,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const cfg = (0, import_display_countdown.normalizeDisplayCountdown)(definition?.countdown || {});
     const style = cfg.style;
     if (style.fontFamily) loadGoogleFont(style.fontFamily);
+    loadAssetFonts();
     const preview = status?.countdownPreview || null;
     const isPreview = Boolean(preview);
     const boundTimerId = element?.display?.timerId || cfg.timerId || "";
@@ -11093,25 +11139,52 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const { xPct, yPct } = anchorOffsets(c.anchor, escState.overallProgress, c.glideToCenter);
       ctx.stage.style.transform = `translate3d(${xPct}%, ${yPct}%, 0) scale(${scaleRatio.toFixed(4)})`;
       const card = ctx.card;
-      card.style.fontFamily = st.fontFamily ? `"${st.fontFamily}", ui-sans-serif, system-ui, sans-serif` : "ui-sans-serif, system-ui, sans-serif";
+      const cleanFont = String(st.fontFamily || "Inter").trim();
+      card.style.fontFamily = cleanFont.includes(",") || cleanFont.startsWith("'") || cleanFont.startsWith('"') ? cleanFont : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
       card.style.fontWeight = st.fontWeight || "900";
+      card.style.fontStyle = st.fontStyle === "italic" ? "italic" : "normal";
       card.style.fontSize = `${basePx}px`;
       card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
       card.style.color = escState.textColor;
       card.style.padding = st.bgMode === "transparent" && st.borderWidth === 0 ? "0" : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
       card.style.borderRadius = `${st.borderRadius ?? 24}px`;
-      card.style.border = st.borderWidth > 0 ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${escState.borderColor || st.borderColor}` : "none";
+      const effBorderColor = escState.borderColor || st.borderColor;
+      const standardBorder = ["solid", "dashed", "dotted", "double"].includes(st.borderStyle || "solid");
+      card.style.border = st.borderWidth > 0 && standardBorder ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${effBorderColor}` : "none";
       card.style.boxShadow = st.bgMode === "transparent" && st.borderWidth === 0 ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
       card.style.backdropFilter = st.bgMode === "glass" && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : "none";
       card.style.webkitBackdropFilter = card.style.backdropFilter;
       card.dataset.motion = completed ? "none" : escState.motion || "none";
+      const borderSig = JSON.stringify([st.borderWidth, st.borderStyle, effBorderColor, st.borderRadius, st.borderGlow, st.borderAnimation]);
+      if (ctx.lastBorderSig !== borderSig) {
+        ctx.lastBorderSig = borderSig;
+        applyBorderEffects(card, {
+          type: "shape",
+          style: {
+            borderWidth: st.borderWidth,
+            borderStyle: st.borderStyle || "solid",
+            borderColor: effBorderColor,
+            borderRadius: st.borderRadius ?? 24,
+            borderGlow: st.borderGlow,
+            borderAnimation: st.borderAnimation
+          }
+        });
+      }
       const bgCss = buildBackgroundCss(st, escState.bgColor);
       ctx.bgLayer.style.background = bgCss;
+      ctx.bgLayer.style.opacity = st.bgMode === "image" ? String(Math.max(0, Math.min(1, (st.bgImageOpacity ?? 100) / 100))) : "1";
+      if (st.bgMode === "gradient" && st.bgGradientAnimate && !escState.bgColor) {
+        ctx.bgLayer.style.backgroundSize = "240% 240%";
+        ctx.bgLayer.style.animation = `sp-cd-grad-flow ${Math.max(1, Number(st.bgGradientSpeed) || 8)}s ease infinite`;
+      } else {
+        ctx.bgLayer.style.backgroundSize = "";
+        ctx.bgLayer.style.animation = "";
+      }
       const hasFilter = st.bgBrightness !== 100 || st.bgContrast !== 100 || st.bgSaturation !== 100;
       ctx.bgLayer.style.filter = hasFilter ? `brightness(${st.bgBrightness}%) contrast(${st.bgContrast}%) saturate(${st.bgSaturation}%)` : "none";
       const textGlowPx = Math.round((escState.glowIntensity || 0) * 0.32);
       const textShadows = [];
-      if (st.textShadow) textShadows.push("0 4px 18px rgba(0,0,0,0.55)");
+      if (st.textShadow) textShadows.push(`0 4px ${st.textShadowBlur ?? 18}px ${st.textShadowColor || "rgba(0,0,0,0.55)"}`);
       if (textGlowPx > 0) textShadows.push(`0 0 ${textGlowPx}px ${escState.accentColor}`);
       ctx.digitsEl.style.textShadow = textShadows.join(", ") || "none";
       ctx.zeroTextEl.style.textShadow = ctx.digitsEl.style.textShadow;
@@ -11170,6 +11243,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     "public/js/overlay/display-countdown.js"() {
       import_display_countdown = __toESM(require_display_countdown());
       init_fonts();
+      init_styles();
       stylesInjected = false;
       sharedAudioCtx = null;
     }
