@@ -192,6 +192,8 @@ const themeManager = createThemeManager({
     getDisplays: () => state.displays,
     request,
     styledConfirm: (t, m, o) => styledConfirm(t, m, o),
+    pickColor: openBadgeColorPicker,
+    pickFont: openFontPicker,
     onThemesChanged: async res => {
         if (Array.isArray(res?.themes)) state.themes = res.themes;
         if (typeof res?.defaultThemeId === 'string') state.defaultThemeId = res.defaultThemeId;

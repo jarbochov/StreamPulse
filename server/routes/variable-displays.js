@@ -25,7 +25,7 @@ module.exports = function createVariableDisplayRoutes(service) {
                     }
                 } else if (['POST', 'PUT'].includes(req.method)) {
                     const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
-                    sendJson(res, service.saveTheme(body, themeId || body.id));
+                    sendJson(res, service.saveTheme(body, themeId || body.id || undefined));
                 } else if (req.method === 'DELETE' && themeId) {
                     sendJson(res, service.deleteTheme(themeId));
                 } else {

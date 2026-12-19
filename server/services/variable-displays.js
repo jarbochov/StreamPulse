@@ -114,8 +114,9 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         get(id) { return copy(displays.find(display => display.id === id) || null); },
         listThemes() { return { themes: copy(themes), defaultThemeId }; },
         getTheme(id) { return copy(themes.find(t => t.id === id) || null); },
-        saveTheme(input, id = input?.id || `theme-${randomUUID().slice(0, 8)}`) {
-            const theme = normalizeDisplayTheme(input, id);
+        saveTheme(input, id = '') {
+            const resolvedId = String(id || input?.id || '').trim() || `theme-${randomUUID().slice(0, 8)}`;
+            const theme = normalizeDisplayTheme(input, resolvedId);
             if (!theme.id) throw new Error('Invalid theme ID');
             const exists = themes.some(t => t.id === theme.id);
             if (!exists && themes.length >= 50) throw new Error('Shared themes limit reached (50)');

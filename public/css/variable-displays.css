@@ -920,6 +920,14 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .dl-theme-row-meta strong { font-size: .84rem; overflow-wrap: anywhere; }
 .dl-theme-row-meta span { font-size: .72rem; color: var(--text-muted); }
 .dl-theme-editor { display: grid; gap: 14px; }
+.dl-theme-error {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    background: rgba(248, 113, 113, 0.12);
+    color: #fca5a5;
+    font-size: .8rem;
+}
 .dl-theme-preview {
     padding: 14px 16px;
     display: grid;

@@ -1,9 +1,16 @@
 'use strict';
 
+const borderCatalog = require('./border-catalog.cjs');
+
 const THEME_OVERRIDE_KEYS = [
     'fontFamily',
     'fontWeight',
+    'bgMode',
     'background',
+    'bgGradientTo',
+    'bgGradientType',
+    'bgGradientAngle',
+    'bgGradientAnimate',
     'surface',
     'color',
     'mutedColor',
@@ -11,12 +18,23 @@ const THEME_OVERRIDE_KEYS = [
     'accentSecondary',
     'borderColor',
     'borderWidth',
+    'borderStyle',
+    'borderGlow',
+    'borderAnimation',
     'radius',
     'shadow',
     'blur'
 ];
 
 const SHADOW_MODES = ['none', 'soft', 'crisp', 'glow'];
+const BG_MODES = ['solid', 'gradient'];
+const GRADIENT_TYPES = ['linear', 'radial', 'conic'];
+const VALID_BORDER_STYLES = new Set(
+    (Array.isArray(borderCatalog.BORDER_STYLES) ? borderCatalog.BORDER_STYLES : []).map(s => (typeof s === 'string' ? s : s?.id)).filter(Boolean)
+);
+const VALID_BORDER_ANIMS = new Set(
+    (Array.isArray(borderCatalog.BORDER_ANIM_TYPES) ? borderCatalog.BORDER_ANIM_TYPES : []).map(a => (typeof a === 'string' ? a : a?.id)).filter(Boolean)
+);
 
 const DEFAULT_DISPLAY_THEME = {
     id: '',
@@ -24,7 +42,12 @@ const DEFAULT_DISPLAY_THEME = {
     description: '',
     fontFamily: "'Inter', sans-serif",
     fontWeight: '700',
+    bgMode: 'solid',
     background: '#0f172ae6',
+    bgGradientTo: '#1e1b4be6',
+    bgGradientType: 'linear',
+    bgGradientAngle: 135,
+    bgGradientAnimate: false,
     surface: '#182338cc',
     color: '#f8fafc',
     mutedColor: '#94a3b8',
@@ -32,6 +55,9 @@ const DEFAULT_DISPLAY_THEME = {
     accentSecondary: '#818cf8',
     borderColor: '#ffffff24',
     borderWidth: 1,
+    borderStyle: 'solid',
+    borderGlow: false,
+    borderAnimation: 'none',
     radius: 12,
     shadow: 'soft',
     blur: 10
@@ -42,27 +68,40 @@ const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const num = (value, fallback, min, max) => (Number.isFinite(Number(value)) && value !== '' && value != null
     ? Math.max(min, Math.min(max, Number(value)))
     : fallback);
-const hexColor = (value, fallback) => (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(String(value || '').trim())
-    ? String(value).trim()
-    : fallback);
+const isVarToken = value => /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(String(value || '').trim());
+const colorOrToken = (value, fallback) => {
+    const clean = String(value || '').trim();
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || isVarToken(clean)) return clean;
+    return fallback;
+};
 
 function normalizeDisplayTheme(input = {}, id = input.id) {
     const src = input && typeof input === 'object' ? input : {};
     const weight = String(src.fontWeight ?? DEFAULT_DISPLAY_THEME.fontWeight).trim();
+    const rawStyle = String(src.borderStyle || DEFAULT_DISPLAY_THEME.borderStyle).trim();
+    const rawAnim = String(src.borderAnimation || DEFAULT_DISPLAY_THEME.borderAnimation).trim();
     return {
         id: key(id || src.id),
         name: text(src.name, 80) || DEFAULT_DISPLAY_THEME.name,
         description: text(src.description, 160),
-        fontFamily: text(src.fontFamily, 120).replace(/[;{}<>]/g, '') || DEFAULT_DISPLAY_THEME.fontFamily,
+        fontFamily: text(src.fontFamily, 140).replace(/[;<>]/g, '') || DEFAULT_DISPLAY_THEME.fontFamily,
         fontWeight: ['400', '500', '600', '700', '800', '900'].includes(weight) ? weight : DEFAULT_DISPLAY_THEME.fontWeight,
-        background: hexColor(src.background, DEFAULT_DISPLAY_THEME.background),
-        surface: hexColor(src.surface, DEFAULT_DISPLAY_THEME.surface),
-        color: hexColor(src.color, DEFAULT_DISPLAY_THEME.color),
-        mutedColor: hexColor(src.mutedColor, DEFAULT_DISPLAY_THEME.mutedColor),
-        accent: hexColor(src.accent, DEFAULT_DISPLAY_THEME.accent),
-        accentSecondary: hexColor(src.accentSecondary, DEFAULT_DISPLAY_THEME.accentSecondary),
-        borderColor: hexColor(src.borderColor, DEFAULT_DISPLAY_THEME.borderColor),
+        bgMode: BG_MODES.includes(src.bgMode) ? src.bgMode : DEFAULT_DISPLAY_THEME.bgMode,
+        background: colorOrToken(src.background, DEFAULT_DISPLAY_THEME.background),
+        bgGradientTo: colorOrToken(src.bgGradientTo, DEFAULT_DISPLAY_THEME.bgGradientTo),
+        bgGradientType: GRADIENT_TYPES.includes(src.bgGradientType) ? src.bgGradientType : DEFAULT_DISPLAY_THEME.bgGradientType,
+        bgGradientAngle: Math.round(num(src.bgGradientAngle, DEFAULT_DISPLAY_THEME.bgGradientAngle, 0, 360)),
+        bgGradientAnimate: src.bgGradientAnimate === true,
+        surface: colorOrToken(src.surface, DEFAULT_DISPLAY_THEME.surface),
+        color: colorOrToken(src.color, DEFAULT_DISPLAY_THEME.color),
+        mutedColor: colorOrToken(src.mutedColor, DEFAULT_DISPLAY_THEME.mutedColor),
+        accent: colorOrToken(src.accent, DEFAULT_DISPLAY_THEME.accent),
+        accentSecondary: colorOrToken(src.accentSecondary, DEFAULT_DISPLAY_THEME.accentSecondary),
+        borderColor: colorOrToken(src.borderColor, DEFAULT_DISPLAY_THEME.borderColor),
         borderWidth: Math.round(num(src.borderWidth, DEFAULT_DISPLAY_THEME.borderWidth, 0, 12)),
+        borderStyle: (!VALID_BORDER_STYLES.size || VALID_BORDER_STYLES.has(rawStyle)) ? rawStyle : DEFAULT_DISPLAY_THEME.borderStyle,
+        borderGlow: src.borderGlow === true,
+        borderAnimation: (!VALID_BORDER_ANIMS.size || VALID_BORDER_ANIMS.has(rawAnim)) ? rawAnim : DEFAULT_DISPLAY_THEME.borderAnimation,
         radius: Math.round(num(src.radius, DEFAULT_DISPLAY_THEME.radius, 0, 48)),
         shadow: SHADOW_MODES.includes(src.shadow) ? src.shadow : DEFAULT_DISPLAY_THEME.shadow,
         blur: Math.round(num(src.blur, DEFAULT_DISPLAY_THEME.blur, 0, 32))
@@ -82,14 +121,13 @@ function cloneJson(value) {
 function shadowCssForMode(mode, accent) {
     if (mode === 'none') return 'none';
     if (mode === 'crisp') return '0 6px 0 rgba(0, 0, 0, 0.42)';
-    if (mode === 'glow') return `0 0 22px ${accent.slice(0, 7)}66, 0 8px 22px rgba(0, 0, 0, 0.45)`;
+    if (mode === 'glow') return `0 0 22px ${String(accent || '#38bdf8').slice(0, 7)}66, 0 8px 22px rgba(0, 0, 0, 0.45)`;
     return '0 8px 24px rgba(0, 0, 0, 0.35)';
 }
 
 /**
- * Applies a live-linked Shared Display Theme onto a Display Library definition,
+ * Applies a live-linked Shared Display Theme onto any of the 11 Display Library kinds,
  * preserving any keys listed in `display.themeOverrides`.
- * Returns a fresh cloned display object (never mutates the input).
  */
 function applyDisplayTheme(display, theme) {
     if (!display || !theme) return display;
@@ -98,8 +136,9 @@ function applyDisplayTheme(display, theme) {
     const allow = k => !overrides.has(k);
     const t = normalizeDisplayTheme(theme, theme.id);
     const kind = out.kind || 'inventory';
+    const isGrad = t.bgMode === 'gradient';
 
-    if (kind === 'inventory') {
+    if (kind === 'inventory' || kind === 'table') {
         const s = out.style || (out.style = {});
         if (allow('background')) s.background = t.background;
         if (allow('surface')) s.cellBackground = t.surface;
@@ -108,73 +147,75 @@ function applyDisplayTheme(display, theme) {
         if (allow('borderWidth')) s.borderWidth = t.borderWidth;
         if (allow('radius')) s.radius = t.radius;
         if (allow('fontFamily')) s.fontFamily = t.fontFamily;
-        return out;
-    }
-
-    if (kind === 'table' && out.table) {
-        const tb = out.table;
-        if (allow('fontFamily')) tb.fontFamily = t.fontFamily;
-        if (allow('background')) tb.background = t.background;
-        if (allow('surface')) tb.rowBackground = t.surface;
-        if (allow('color')) tb.color = t.color;
-        if (allow('mutedColor')) tb.headerColor = t.mutedColor;
-        if (allow('accent')) tb.accentColor = t.accent;
-        if (allow('borderColor')) tb.borderColor = t.borderColor;
-        if (allow('borderWidth')) tb.borderWidth = t.borderWidth;
-        if (allow('radius')) tb.radius = t.radius;
+        if (kind === 'table' && out.table && allow('surface')) {
+            out.table.alternateColor = t.surface;
+        }
         return out;
     }
 
     if (kind === 'badge' && out.badge) {
-        const b = out.badge;
-        const card = b.card || (b.card = {});
-        if (allow('background')) card.background = t.background;
-        if (allow('borderColor')) card.borderColor = t.borderColor;
-        if (allow('borderWidth')) card.borderWidth = t.borderWidth;
-        if (allow('radius')) card.radius = t.radius;
-        if (allow('blur')) card.blur = t.blur;
-        if (allow('color')) b.color = t.color;
-        if (allow('accent')) b.accentColor = t.accent;
-        if (allow('fontFamily')) b.fontFamily = t.fontFamily;
+        const st = out.badge.style || (out.badge.style = {});
+        if (allow('background')) st.background = t.background;
+        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
+            st.gradient = isGrad
+                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate }
+                : { enabled: false };
+        }
+        if (allow('color')) st.color = t.color;
+        if (allow('fontFamily')) st.fontFamily = t.fontFamily;
+        if (allow('fontWeight')) st.fontWeight = t.fontWeight;
+        if (allow('borderColor')) st.borderColor = t.borderColor;
+        if (allow('borderWidth')) st.borderWidth = t.borderWidth;
+        if (allow('borderStyle')) st.borderStyle = t.borderStyle;
+        if (allow('borderGlow')) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
+        if (allow('borderAnimation')) st.borderAnimation = { type: t.borderAnimation };
+        if (allow('radius')) st.borderRadius = t.radius;
+        if (allow('blur')) st.blur = t.blur;
         return out;
     }
 
     if (kind === 'counter' && out.counter) {
         const c = out.counter;
         if (allow('fontFamily')) c.fontFamily = t.fontFamily;
-        if (allow('fontWeight')) c.fontWeight = t.fontWeight;
-        if (allow('background')) c.background = t.background;
-        if (allow('surface')) c.inactiveColor = t.surface;
-        if (allow('color')) c.textColor = t.color;
-        if (allow('accent')) c.accentColor = t.accent;
-        if (allow('borderColor')) c.borderColor = t.borderColor;
-        if (allow('borderWidth')) c.borderWidth = t.borderWidth;
-        if (allow('radius')) c.radius = t.radius;
+        if (allow('background')) c.rowBackground = t.background;
+        if (allow('surface')) c.emptyColor = t.surface;
+        if (allow('color')) c.labelColor = t.color;
+        if (allow('mutedColor')) c.readoutColor = t.mutedColor;
+        if (allow('accent')) c.filledColor = t.accent;
+        if (allow('accentSecondary')) c.capReachedColor = t.accentSecondary;
+        if (allow('borderColor')) {
+            c.rowBorderColor = t.borderColor;
+            c.outlineColor = t.borderColor;
+        }
+        if (allow('borderWidth')) c.rowBorderWidth = t.borderWidth;
+        if (allow('radius')) c.rowRadius = t.radius;
         return out;
     }
 
     if (kind === 'meter' && out.meter) {
         const m = out.meter;
         if (allow('fontFamily')) m.fontFamily = t.fontFamily;
-        if (allow('fontWeight')) m.fontWeight = t.fontWeight;
-        if (allow('background')) m.background = t.background;
+        if (allow('background')) m.rowBackground = t.background;
         if (allow('surface')) m.trackColor = t.surface;
-        if (allow('color')) m.textColor = t.color;
+        if (allow('color')) m.labelColor = t.color;
+        if (allow('mutedColor')) m.readoutColor = t.mutedColor;
         if (allow('accent')) m.fillColor = t.accent;
-        if (allow('accentSecondary')) m.fillColorEnd = t.accentSecondary;
-        if (allow('borderColor')) m.borderColor = t.borderColor;
-        if (allow('borderWidth')) m.borderWidth = t.borderWidth;
-        if (allow('radius')) m.radius = t.radius;
+        if (allow('accentSecondary')) m.trailColor = t.accentSecondary;
+        if (allow('borderColor')) m.rowBorderColor = t.borderColor;
+        if (allow('borderWidth')) m.rowBorderWidth = t.borderWidth;
+        if (allow('radius')) m.rowRadius = t.radius;
         return out;
     }
 
     if (kind === 'ticker' && out.ticker) {
         const tk = out.ticker;
         if (allow('fontFamily')) tk.fontFamily = t.fontFamily;
-        if (allow('fontWeight')) tk.fontWeight = t.fontWeight;
         if (allow('background')) tk.background = t.background;
         if (allow('color')) tk.textColor = t.color;
-        if (allow('accent')) tk.accentColor = t.accent;
+        if (allow('accent')) {
+            tk.accentColor = t.accent;
+            tk.badgeBackground = t.accent;
+        }
         if (allow('borderColor')) tk.borderColor = t.borderColor;
         if (allow('borderWidth')) tk.borderWidth = t.borderWidth;
         if (allow('radius')) tk.radius = t.radius;
@@ -184,14 +225,20 @@ function applyDisplayTheme(display, theme) {
     if (kind === 'bingo' && out.bingo) {
         const bg = out.bingo;
         if (allow('fontFamily')) bg.fontFamily = t.fontFamily;
-        if (allow('background')) bg.background = t.background;
+        if (allow('background')) {
+            bg.boardBackground = t.background;
+            bg.headerBackground = t.background;
+        }
         if (allow('surface')) bg.cellBackground = t.surface;
-        if (allow('color')) bg.textColor = t.color;
+        if (allow('color')) {
+            bg.textColor = t.color;
+            bg.headerTextColor = t.color;
+        }
         if (allow('accent')) bg.stampColor = t.accent;
         if (allow('accentSecondary')) bg.bingoColor = t.accentSecondary;
         if (allow('borderColor')) bg.borderColor = t.borderColor;
-        if (allow('borderWidth')) bg.borderWidth = t.borderWidth;
-        if (allow('radius')) bg.radius = t.radius;
+        if (allow('borderWidth')) bg.borderWidth = Math.min(6, t.borderWidth);
+        if (allow('radius')) bg.radius = Math.min(32, t.radius);
         return out;
     }
 
@@ -203,6 +250,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('color')) cl.textColor = t.color;
         if (allow('mutedColor')) cl.doneTextColor = t.mutedColor;
         if (allow('accent')) cl.accentColor = t.accent;
+        if (allow('accentSecondary')) cl.doneColor = t.accentSecondary;
         if (allow('borderColor')) cl.borderColor = t.borderColor;
         if (allow('borderWidth')) cl.borderWidth = t.borderWidth;
         if (allow('radius')) cl.radius = t.radius;
@@ -212,11 +260,22 @@ function applyDisplayTheme(display, theme) {
     if (kind === 'carousel' && out.carousel) {
         const cr = out.carousel;
         if (allow('fontFamily')) cr.fontFamily = t.fontFamily;
+        if (allow('fontWeight')) cr.titleWeight = Number(t.fontWeight) || 700;
         if (allow('background')) cr.background = t.background;
-        if (allow('surface')) cr.cardBackground = t.surface;
-        if (allow('color')) cr.textColor = t.color;
+        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
+            cr.backgroundEnd = isGrad ? t.bgGradientTo : '';
+            cr.gradientAngle = t.bgGradientAngle;
+            cr.gradient = isGrad
+                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate, speed: 6, colors: [t.background, t.bgGradientTo] }
+                : { ...(cr.gradient || {}), enabled: false };
+        }
+        if (allow('color')) cr.titleColor = t.color;
         if (allow('mutedColor')) cr.subtitleColor = t.mutedColor;
-        if (allow('accent')) cr.accentColor = t.accent;
+        if (allow('accent')) {
+            cr.accentColor = t.accent;
+            cr.badgeBackground = t.accent;
+            cr.dotActiveColor = t.accent;
+        }
         if (allow('borderColor')) cr.borderColor = t.borderColor;
         if (allow('borderWidth')) cr.borderWidth = t.borderWidth;
         if (allow('radius')) cr.radius = t.radius;
@@ -226,16 +285,26 @@ function applyDisplayTheme(display, theme) {
     }
 
     if (kind === 'countdown' && out.countdown) {
-        const cd = out.countdown;
-        if (allow('fontFamily')) cd.fontFamily = t.fontFamily;
-        if (allow('fontWeight')) cd.fontWeight = t.fontWeight;
-        if (allow('background')) cd.bgColor = t.background;
-        if (allow('color')) cd.textColor = t.color;
-        if (allow('accent')) cd.accentColor = t.accent;
-        if (allow('borderColor')) cd.borderColor = t.borderColor;
-        if (allow('borderWidth')) cd.borderWidth = t.borderWidth;
-        if (allow('radius')) cd.borderRadius = t.radius;
-        if (allow('shadow')) cd.textShadow = t.shadow;
+        const st = out.countdown.style || (out.countdown.style = {});
+        if (allow('fontFamily')) st.fontFamily = t.fontFamily;
+        if (allow('fontWeight')) st.fontWeight = t.fontWeight;
+        if (allow('bgMode')) st.bgMode = isGrad ? 'gradient' : 'solid';
+        if (allow('background')) st.bgColor = t.background;
+        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
+            st.bgGradientType = t.bgGradientType;
+            st.bgGradientAngle = t.bgGradientAngle;
+            st.bgGradientColors = [t.background, t.bgGradientTo];
+            st.bgGradientAnimate = t.bgGradientAnimate;
+        }
+        if (allow('blur')) st.backdropBlur = t.blur;
+        if (allow('color')) st.textColor = t.color;
+        if (allow('borderColor')) st.borderColor = t.borderColor;
+        if (allow('borderWidth')) st.borderWidth = t.borderWidth;
+        if (allow('borderStyle')) st.borderStyle = t.borderStyle;
+        if (allow('borderGlow')) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
+        if (allow('borderAnimation')) st.borderAnimation = { type: t.borderAnimation };
+        if (allow('radius')) st.borderRadius = t.radius;
+        if (allow('shadow')) st.shadow = t.shadow !== 'none';
         return out;
     }
 
@@ -246,6 +315,11 @@ function applyDisplayTheme(display, theme) {
         if (allow('fontFamily')) st.fontFamily = t.fontFamily;
         if (allow('fontWeight')) st.fontWeight = t.fontWeight;
         if (allow('background')) st.background = t.background;
+        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
+            st.gradient = isGrad
+                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate }
+                : { enabled: false };
+        }
         if (allow('color')) st.color = t.color;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;
@@ -268,6 +342,8 @@ function applyDisplayTheme(display, theme) {
 module.exports = {
     THEME_OVERRIDE_KEYS,
     SHADOW_MODES,
+    BG_MODES,
+    GRADIENT_TYPES,
     DEFAULT_DISPLAY_THEME,
     normalizeDisplayTheme,
     normalizeThemeOverrides,

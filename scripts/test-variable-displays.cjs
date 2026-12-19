@@ -1165,18 +1165,48 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-vd-themes-'));
     try {
         const svc = createDisplays({ dataDir: dir });
+        // Regression: empty string id: '' must auto-generate a theme ID cleanly
         const { theme } = svc.saveTheme({
+            id: '',
             name: 'Main Brand',
             fontFamily: "'Montserrat', sans-serif",
+            bgMode: 'gradient',
             background: '#0a0f1ce6',
+            bgGradientTo: '#1e1b4be6',
+            bgGradientAngle: 90,
             surface: '#162036cc',
             color: '#f8fafc',
+            mutedColor: '#94a3b8',
             accent: '#f43f5e',
+            accentSecondary: '#38bdf8',
             borderWidth: 2,
+            borderStyle: 'neon-tube',
+            borderAnimation: 'rotating',
+            borderGlow: true,
             radius: 16,
             setAsDefault: true
-        });
+        }, '');
+        assert.ok(theme.id.startsWith('theme-'));
         assert.equal(svc.listThemes().defaultThemeId, theme.id);
+        assert.equal(theme.bgMode, 'gradient');
+        assert.equal(theme.borderStyle, 'neon-tube');
+        assert.equal(theme.borderAnimation, 'rotating');
+
+        // Verify accurate mapping across counter, carousel, countdown, and bingo schemas
+        const normTheme = normalizeDisplayTheme(theme);
+        const counterDisp = applyDisplayTheme({ kind: 'counter', themeId: theme.id, counter: { rowBackground: '#000000', filledColor: '#ffffff' } }, normTheme);
+        assert.equal(counterDisp.counter.rowBackground, '#0a0f1ce6');
+        assert.equal(counterDisp.counter.filledColor, '#f43f5e');
+
+        const carouselDisp = applyDisplayTheme({ kind: 'carousel', themeId: theme.id, carousel: { background: '#000000', titleColor: '#ffffff' } }, normTheme);
+        assert.equal(carouselDisp.carousel.titleColor, '#f8fafc');
+        assert.equal(carouselDisp.carousel.gradient.enabled, true);
+        assert.equal(carouselDisp.carousel.gradient.to, '#1e1b4be6');
+
+        const countdownDisp = applyDisplayTheme({ kind: 'countdown', themeId: theme.id, countdown: { style: { bgMode: 'solid', borderStyle: 'solid' } } }, normTheme);
+        assert.equal(countdownDisp.countdown.style.bgMode, 'gradient');
+        assert.equal(countdownDisp.countdown.style.borderStyle, 'neon-tube');
+        assert.equal(countdownDisp.countdown.style.borderAnimation.type, 'rotating');
 
         const sb = svc.save({
             name: 'Host Mic Badge',
