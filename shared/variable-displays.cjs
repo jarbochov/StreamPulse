@@ -10,7 +10,7 @@ const { normalizeDisplayCountdown } = require('./display-countdown.cjs');
 const { normalizeDisplaySpeakerBadge } = require('./display-speaker-badge.cjs');
 const { normalizeLowerThird, normalizeQuoteCard, normalizeStatusBug } = require('./display-broadcast.cjs');
 const { normalizeLeaderboard, normalizeScoreBug, normalizeKpiStrip } = require('./display-competition.cjs');
-const { normalizeSplits, normalizeTimeline, normalizeComparison } = require('./display-timing.cjs');
+const { normalizeSplits, normalizeTimeline, normalizeComparison, normalizeClock } = require('./display-timing.cjs');
 const { normalizeThemeOverrides } = require('./display-themes.cjs');
 const key = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
@@ -21,7 +21,7 @@ const DISPLAY_KINDS = [
     'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
     'lower-third', 'quote-card', 'status-bug',
     'leaderboard', 'score-bug', 'kpi-strip',
-    'splits', 'timeline', 'comparison'
+    'splits', 'timeline', 'comparison', 'clock'
 ];
 
 function normalizeDisplay(input = {}, id = input.id) {
@@ -68,6 +68,7 @@ function normalizeDisplay(input = {}, id = input.id) {
         ...(input.kind === 'splits' ? { splits: normalizeSplits(input.splits) } : {}),
         ...(input.kind === 'timeline' ? { timeline: normalizeTimeline(input.timeline) } : {}),
         ...(input.kind === 'comparison' ? { comparison: normalizeComparison(input.comparison) } : {}),
+        ...(input.kind === 'clock' ? { clock: normalizeClock(input.clock) } : {}),
         catalogId: key(input.catalogId), imageField: key(input.imageField) || 'image', labelField: key(input.labelField) || 'name',
         layout: {
             mode: input.layout?.mode === 'fixed' ? 'fixed' : 'flow',

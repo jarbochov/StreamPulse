@@ -195,11 +195,94 @@ function normalizeComparison(input = {}) {
     };
 }
 
+// ============================================================
+// 10. CLOCK & DATE (DIGITAL + ANALOG)
+// ============================================================
+const CLOCK_PRESETS = {
+    'broadcast-pill': {
+        label: 'Broadcast Pill',
+        mode: 'digital',
+        layout: 'inline',
+        dateFormat: 'iso',
+        tzDisplay: 'short',
+        showSeconds: true,
+        style: { bgMode: 'gradient', background: '#2a7b9b66', bgGradientTo: '#57c78566', bgGradientAngle: 315, surface: '#182338aa', color: '#ffffffdd', mutedColor: '#e2e8f0cc', accent: '#7adb5c', accentSecondary: '#38bdf8', borderColor: '#7adb5c66', borderWidth: 1, radius: 8, blur: 8, shadow: 'soft', padding: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: '700' }
+    },
+    'studio-digital': {
+        label: 'Studio Digital',
+        mode: 'digital',
+        layout: 'stacked',
+        dateFormat: 'full',
+        tzDisplay: 'short',
+        showSeconds: true,
+        style: { bgMode: 'solid', background: '#0b1120f2', surface: '#182338cc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#38bdf8', accentSecondary: '#818cf8', borderColor: '#38bdf855', borderWidth: 2, radius: 14, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: '800' }
+    },
+    'swiss-analog': {
+        label: 'Swiss Analog',
+        mode: 'analog',
+        layout: 'stacked',
+        dialStyle: 'ticks',
+        secondMotion: 'tick',
+        dateFormat: 'weekday-short',
+        tzDisplay: 'none',
+        showSeconds: true,
+        style: { bgMode: 'solid', background: '#0f172af2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#ef4444', accentSecondary: '#38bdf8', borderColor: '#ffffff33', borderWidth: 2, radius: 999, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+    },
+    'analog-desk': {
+        label: 'Analog + Digital Desk',
+        mode: 'analog-digital',
+        layout: 'inline',
+        dialStyle: 'numbers',
+        secondMotion: 'tick',
+        dateFormat: 'medium',
+        tzDisplay: 'short',
+        showSeconds: true,
+        style: { bgMode: 'gradient', background: '#0b1222f2', bgGradientTo: '#162447f2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#cbd5e1', accent: '#38bdf8', accentSecondary: '#f59e0b', borderColor: '#38bdf866', borderWidth: 2, radius: 16, blur: 12, shadow: 'soft', padding: 16, fontFamily: "'Montserrat', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        mode: 'digital',
+        layout: 'inline',
+        dateFormat: 'none',
+        tzDisplay: 'none',
+        showSeconds: true,
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+    }
+};
+
+function normalizeClock(input = {}) {
+    const src = input && typeof input === 'object' ? input : {};
+    return {
+        mode: pick(src.mode, ['digital', 'analog', 'analog-digital'], 'digital'),
+        layout: pick(src.layout, ['inline', 'stacked', 'split', 'minimal'], 'inline'),
+        hour12: src.hour12 !== false,
+        showAmPm: src.showAmPm !== false,
+        padHours: src.padHours === true,
+        showSeconds: src.showSeconds !== false,
+        colonStyle: pick(src.colonStyle, ['steady', 'blink', 'pulse'], 'steady'),
+        dateFormat: pick(src.dateFormat, ['none', 'iso', 'short', 'medium', 'long', 'full', 'weekday-short', 'custom'], 'iso'),
+        customDateFormat: txt(src.customDateFormat, 'YYYY-MM-DD', 60),
+        timeZone: txt(src.timeZone, 'local', 64),
+        tzDisplay: pick(src.tzDisplay, ['none', 'short', 'long', 'offset', 'custom'], 'short'),
+        customTzLabel: txt(src.customTzLabel, '', 32),
+        locale: txt(src.locale, 'en-US', 24),
+        label: txt(src.label, '', 48),
+        dialStyle: pick(src.dialStyle, ['ticks', 'numbers', 'roman', 'minimal', 'none'], 'ticks'),
+        secondMotion: pick(src.secondMotion, ['tick', 'sweep'], 'tick'),
+        dialSize: Math.round(clamp(src.dialSize, 132, 64, 360)),
+        timeSize: Math.round(clamp(src.timeSize, 36, 14, 96)),
+        dateSize: Math.round(clamp(src.dateSize, 15, 10, 42)),
+        style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
+    };
+}
+
 module.exports = {
     SPLITS_PRESETS,
     normalizeSplits,
     TIMELINE_PRESETS,
     normalizeTimeline,
     COMPARISON_PRESETS,
-    normalizeComparison
+    normalizeComparison,
+    CLOCK_PRESETS,
+    normalizeClock
 };

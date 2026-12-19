@@ -39,12 +39,13 @@ const KIND_LABELS = {
     'kpi-strip': 'Live Stat / KPI Strip',
     splits: 'Splits / Segments',
     timeline: 'Run-of-Show Timeline',
-    comparison: 'Head-to-Head Compare'
+    comparison: 'Head-to-Head Compare',
+    clock: 'Clock & Date'
 };
 const ALL_KINDS = Object.keys(KIND_LABELS);
 const NO_CATALOG_KINDS = new Set([
     'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
-    'lower-third', 'quote-card', 'status-bug', 'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison'
+    'lower-third', 'quote-card', 'status-bug', 'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison', 'clock'
 ]);
 const BROADCAST_PREVIEW_DIMS = {
     'lower-third': [680, 140],
@@ -55,7 +56,8 @@ const BROADCAST_PREVIEW_DIMS = {
     'kpi-strip': [640, 120],
     splits: [380, 380],
     timeline: [760, 160],
-    comparison: [580, 340]
+    comparison: [580, 340],
+    clock: [520, 180]
 };
 const BROADCAST_INTROS = {
     'lower-third': 'Design broadcast-grade animated lower-thirds and chyrons with cue queues, transitions, and 1-click Operator & Companion firing.',
@@ -66,7 +68,8 @@ const BROADCAST_INTROS = {
     'kpi-strip': 'Combine multiple live Variables, Timers, and templates into one unified broadcast telemetry strip.',
     splits: 'Track speedrun or segment splits against PB/best times with color-coded ahead, behind, and gold split deltas.',
     timeline: 'Display your live Run-of-Show with completed, active, and upcoming segments synced from Operator Mode or Companion.',
-    comparison: 'Compare two Variable Set entries side-by-side with opposing numeric stat bars and automatic winner highlights.'
+    comparison: 'Compare two Variable Set entries side-by-side with opposing numeric stat bars and automatic winner highlights.',
+    clock: 'Build customizable digital, analog SVG watch, or hybrid broadcast clocks with timezone, locale, date verbosity, and colon animations.'
 };
 const PREVIEW_KEY = 'streampulse:display-library:preview';
 const defaults = () => ({

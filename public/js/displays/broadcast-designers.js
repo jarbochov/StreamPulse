@@ -11,7 +11,8 @@ const KIND_PROP = {
     'kpi-strip': 'kpiStrip',
     splits: 'splits',
     timeline: 'timeline',
-    comparison: 'comparison'
+    comparison: 'comparison',
+    clock: 'clock'
 };
 
 const KIND_NORMALIZER = {
@@ -23,7 +24,8 @@ const KIND_NORMALIZER = {
     'kpi-strip': 'normalizeKpiStrip',
     splits: 'normalizeSplits',
     timeline: 'normalizeTimeline',
-    comparison: 'normalizeComparison'
+    comparison: 'normalizeComparison',
+    clock: 'normalizeClock'
 };
 
 const KIND_PRESETS = {
@@ -35,7 +37,8 @@ const KIND_PRESETS = {
     'kpi-strip': 'KPI_STRIP_PRESETS',
     splits: 'SPLITS_PRESETS',
     timeline: 'TIMELINE_PRESETS',
-    comparison: 'COMPARISON_PRESETS'
+    comparison: 'COMPARISON_PRESETS',
+    clock: 'CLOCK_PRESETS'
 };
 
 const GRIP_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
@@ -447,6 +450,58 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         </div>
                     ` : ''}
                 </div>`;
+        } else if (k === 'clock') {
+            const tzChoices = [
+                ['local', 'Local System Time'],
+                ['America/New_York', 'Eastern (America/New_York)'],
+                ['America/Chicago', 'Central (America/Chicago)'],
+                ['America/Denver', 'Mountain (America/Denver)'],
+                ['America/Los_Angeles', 'Pacific (America/Los_Angeles)'],
+                ['UTC', 'UTC'],
+                ['Europe/London', 'London (Europe/London)'],
+                ['Europe/Berlin', 'Central Europe (Europe/Berlin)'],
+                ['Asia/Tokyo', 'Tokyo (Asia/Tokyo)']
+            ];
+            const isKnownTz = tzChoices.some(([v]) => v === cfg.timeZone);
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Clock Mode &amp; Layout</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Mode</span><select class="input" data-bc-f="mode" data-bc-rerender="1">${[['digital', 'Digital'], ['analog', 'Analog Watch'], ['analog-digital', 'Analog + Digital']].map(([v, l]) => `<option value="${v}"${cfg.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['inline', 'Inline Broadcast Strip'], ['stacked', 'Stacked'], ['split', 'Split (Date | Time)'], ['minimal', 'Minimal']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Optional Label</span><input type="text" class="input" data-bc-f="label" value="${esc(cfg.label)}" placeholder="e.g. STUDIO TIME"></label>
+                        <label class="field-label"><span>Colon Animation</span><select class="input" data-bc-f="colonStyle">${[['steady', 'Steady'], ['blink', 'Digital Blink'], ['pulse', 'Smooth Pulse']].map(([v, l]) => `<option value="${v}"${cfg.colonStyle === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Time Font Size (px)</span><input type="number" class="input" data-bc-num="timeSize" min="14" max="96" value="${cfg.timeSize}"></label>
+                        <label class="field-label"><span>Date Font Size (px)</span><input type="number" class="input" data-bc-num="dateSize" min="10" max="42" value="${cfg.dateSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="hour12" ${cfg.hour12 ? 'checked' : ''}><span>12-Hour Clock</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showAmPm" ${cfg.showAmPm ? 'checked' : ''}><span>AM / PM</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="padHours" ${cfg.padHours ? 'checked' : ''}><span>Leading Zero (09:00)</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showSeconds" ${cfg.showSeconds ? 'checked' : ''}><span>Show Seconds</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Date, Timezone &amp; Verbosity</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Date Format</span><select class="input" data-bc-f="dateFormat" data-bc-rerender="1">${[['none', 'Hidden (Time Only)'], ['iso', 'ISO (2026-12-19)'], ['short', 'Short (12/19/26)'], ['medium', 'Medium (Dec 19, 2026)'], ['long', 'Long (December 19, 2026)'], ['full', 'Full (Saturday, December 19, 2026)'], ['weekday-short', 'Weekday Short (Sat, Dec 19)'], ['custom', 'Custom Pattern']].map(([v, l]) => `<option value="${v}"${cfg.dateFormat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        ${cfg.dateFormat === 'custom' ? `<label class="field-label"><span>Custom Pattern (YYYY, MMM, DD, ddd)</span><input type="text" class="input" data-bc-f="customDateFormat" value="${esc(cfg.customDateFormat)}" placeholder="ddd, MMM DD YYYY"></label>` : ''}
+                        <label class="field-label"><span>Timezone</span><select class="input" data-bc-f="timeZone">${tzChoices.map(([v, l]) => `<option value="${esc(v)}"${cfg.timeZone === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}${!isKnownTz ? `<option value="${esc(cfg.timeZone)}" selected>${esc(cfg.timeZone)}</option>` : ''}</select></label>
+                        <label class="field-label"><span>Timezone Display</span><select class="input" data-bc-f="tzDisplay" data-bc-rerender="1">${[['none', 'Hidden'], ['short', 'Short (EST)'], ['long', 'Full (Eastern Standard Time)'], ['offset', 'Offset (GMT-5)'], ['custom', 'Custom Label']].map(([v, l]) => `<option value="${v}"${cfg.tzDisplay === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        ${cfg.tzDisplay === 'custom' ? `<label class="field-label"><span>Custom TZ Label</span><input type="text" class="input" data-bc-f="customTzLabel" value="${esc(cfg.customTzLabel)}" placeholder="e.g. ET"></label>` : ''}
+                        <label class="field-label"><span>Locale</span><select class="input" data-bc-f="locale">${[['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['en-CA', 'English (CA)'], ['de-DE', 'Deutsch'], ['fr-FR', 'Français'], ['ja-JP', '日本語']].map(([v, l]) => `<option value="${v}"${cfg.locale === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                    </div>
+                </div>
+                ${cfg.mode !== 'digital' ? `
+                    <div class="inspector-section">
+                        <div class="micro-head">Analog Watch Face</div>
+                        <div class="dl-theme-form-grid">
+                            <label class="field-label"><span>Dial Markers</span><select class="input" data-bc-f="dialStyle">${[['ticks', '60 Ticks (Swiss)'], ['numbers', 'Arabic (1–12)'], ['roman', 'Roman (I–XII)'], ['minimal', '4 Cardinal Dots'], ['none', 'Clean Face']].map(([v, l]) => `<option value="${v}"${cfg.dialStyle === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                            <label class="field-label"><span>Second Hand Motion</span><select class="input" data-bc-f="secondMotion"><option value="tick"${cfg.secondMotion === 'tick' ? ' selected' : ''}>Crisp 1s Tick (Lowest CPU)</option><option value="sweep"${cfg.secondMotion === 'sweep' ? ' selected' : ''}>Smooth Sweep</option></select></label>
+                            <label class="field-label"><span>Dial Diameter (px)</span><input type="number" class="input" data-bc-num="dialSize" min="64" max="360" value="${cfg.dialSize}"></label>
+                        </div>
+                    </div>
+                ` : ''}`;
         }
     }
 
@@ -475,7 +530,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 if (!d || !cfg) return;
                 const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
                 if (!preset) return;
-                for (const prop of ['layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar', 'highlightTop3', 'dividers']) {
+                for (const prop of ['layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar', 'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion']) {
                     if (preset[prop] !== undefined) cfg[prop] = preset[prop];
                 }
                 if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };

@@ -501,3 +501,50 @@ registerSimpleBroadcastCard({
         return true;
     }
 });
+
+// 10. CLOCK & DATE
+registerSimpleBroadcastCard({
+    type: 'clock-display',
+    kind: 'clock',
+    label: 'Clock & Date Control',
+    description: 'Toggle visibility, switch Digital/Analog mode, 12h/24h, seconds, or timezone live.',
+    renderBody(el, { display, live, readOnly }) {
+        const cfg = display.clock || {};
+        const visible = live.visible !== false;
+        const mode = live.mode || cfg.mode || 'digital';
+        const hour12 = live.hour12 !== undefined ? Boolean(live.hour12) : cfg.hour12 !== false;
+        const showSeconds = live.showSeconds !== undefined ? Boolean(live.showSeconds) : cfg.showSeconds !== false;
+        const tz = live.timeZone || cfg.timeZone || 'local';
+        const dis = readOnly ? 'disabled' : '';
+        const tzs = [['local', 'Local'], ['America/New_York', 'ET'], ['America/Chicago', 'CT'], ['America/Denver', 'MT'], ['America/Los_Angeles', 'PT'], ['UTC', 'UTC'], ['Europe/London', 'London'], ['Asia/Tokyo', 'Tokyo']];
+        el.innerHTML = `
+            <div style="display:grid;gap:.45rem;">
+                <div style="display:flex;gap:.35rem;flex-wrap:wrap;">
+                    <button type="button" class="op-btn sm ${visible ? 'primary' : ''}" data-clk-act="toggle" ${dis}>${visible ? 'Visible' : 'Hidden'}</button>
+                    <button type="button" class="op-btn sm ${hour12 ? 'primary' : ''}" data-clk-act="hour12" ${dis}>${hour12 ? '12h' : '24h'}</button>
+                    <button type="button" class="op-btn sm ${showSeconds ? 'primary' : ''}" data-clk-act="seconds" ${dis}>Sec: ${showSeconds ? 'On' : 'Off'}</button>
+                </div>
+                <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;">
+                    ${[['digital', 'Digital'], ['analog', 'Analog'], ['analog-digital', 'Hybrid']].map(([m, l]) => `
+                        <button type="button" class="op-btn sm ${mode === m ? 'primary' : ''}" data-clk-mode="${m}" ${dis}>${l}</button>
+                    `).join('')}
+                    <select class="op-input" data-clk-tz="1" style="width:auto;margin-left:auto;" ${dis}>
+                        ${tzs.map(([v, l]) => `<option value="${esc(v)}"${tz === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+                    </select>
+                </div>
+            </div>`;
+    },
+    async handleClick(e, { displayId }) {
+        const act = e.target.closest('[data-clk-act]');
+        if (act) { await fireLive(displayId, act.dataset.clkAct); return true; }
+        const m = e.target.closest('[data-clk-mode]');
+        if (m) { await fireLive(displayId, 'mode', { mode: m.dataset.clkMode }); return true; }
+        return false;
+    },
+    async handleChange(e, { displayId }) {
+        const sel = e.target.closest('[data-clk-tz]');
+        if (!sel) return false;
+        await fireLive(displayId, 'tz', { timeZone: sel.value });
+        return true;
+    }
+});

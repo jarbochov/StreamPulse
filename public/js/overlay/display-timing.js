@@ -1,4 +1,5 @@
 import {
+    normalizeClock,
     normalizeComparison,
     normalizeSplits,
     normalizeTimeline
@@ -368,5 +369,317 @@ export function renderDisplayComparison(host, element, status, definition) {
 
     root.append(card);
     host.append(root);
+    return true;
+}
+
+// ============================================================
+// 10. CLOCK & DATE (DIGITAL + ANALOG)
+// ============================================================
+const ROMAN_HOURS = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+
+function ensureClockCss() {
+    if (document.getElementById('sp-clock-display-css')) return;
+    const style = document.createElement('style');
+    style.id = 'sp-clock-display-css';
+    style.textContent = `
+@keyframes sp-clk-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.15; } }
+@keyframes sp-clk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.sp-clk-colon-blink { animation: sp-clk-blink 1s step-end infinite; }
+.sp-clk-colon-pulse { animation: sp-clk-pulse 1s ease-in-out infinite; }
+`;
+    document.head.appendChild(style);
+}
+
+function getTzParts(now, timeZone, locale) {
+    const opts = {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        weekday: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'
+    };
+    if (timeZone && timeZone !== 'local') opts.timeZone = timeZone;
+    let dtf;
+    try {
+        dtf = new Intl.DateTimeFormat(locale || 'en-US', opts);
+    } catch {
+        delete opts.timeZone;
+        dtf = new Intl.DateTimeFormat('en-US', opts);
+    }
+    const map = {};
+    for (const p of dtf.formatToParts(now)) map[p.type] = p.value;
+    return {
+        year: Number(map.year) || now.getFullYear(),
+        month: Number(map.month) || (now.getMonth() + 1),
+        day: Number(map.day) || now.getDate(),
+        hour24: Number(map.hour) % 24,
+        minute: Number(map.minute) || 0,
+        second: Number(map.second) || 0,
+        ms: now.getMilliseconds(),
+        tz: opts.timeZone
+    };
+}
+
+function formatClockDate(now, cfg, tz) {
+    if (cfg.dateFormat === 'none') return '';
+    const loc = cfg.locale || 'en-US';
+    const base = tz ? { timeZone: tz } : {};
+    try {
+        if (cfg.dateFormat === 'iso') return now.toLocaleDateString('en-CA', { ...base, year: 'numeric', month: '2-digit', day: '2-digit' });
+        if (cfg.dateFormat === 'short') return now.toLocaleDateString(loc, { ...base, dateStyle: 'short' });
+        if (cfg.dateFormat === 'medium') return now.toLocaleDateString(loc, { ...base, dateStyle: 'medium' });
+        if (cfg.dateFormat === 'long') return now.toLocaleDateString(loc, { ...base, dateStyle: 'long' });
+        if (cfg.dateFormat === 'full') return now.toLocaleDateString(loc, { ...base, dateStyle: 'full' });
+        if (cfg.dateFormat === 'weekday-short') return now.toLocaleDateString(loc, { ...base, weekday: 'short', month: 'short', day: 'numeric' });
+        if (cfg.dateFormat === 'custom') {
+            const p = getTzParts(now, tz || 'local', loc);
+            const monthLong = now.toLocaleDateString(loc, { ...base, month: 'long' });
+            const monthShort = now.toLocaleDateString(loc, { ...base, month: 'short' });
+            const wdLong = now.toLocaleDateString(loc, { ...base, weekday: 'long' });
+            const wdShort = now.toLocaleDateString(loc, { ...base, weekday: 'short' });
+            return String(cfg.customDateFormat || 'YYYY-MM-DD')
+                .replace(/YYYY/g, String(p.year))
+                .replace(/YY/g, String(p.year).slice(-2))
+                .replace(/MMMM/g, monthLong)
+                .replace(/MMM/g, monthShort)
+                .replace(/MM/g, String(p.month).padStart(2, '0'))
+                .replace(/DD/g, String(p.day).padStart(2, '0'))
+                .replace(/dddd/g, wdLong)
+                .replace(/ddd/g, wdShort);
+        }
+    } catch { /* fallback below */ }
+    return now.toLocaleDateString(loc);
+}
+
+function formatClockTz(now, cfg, tz) {
+    if (cfg.tzDisplay === 'none') return '';
+    if (cfg.tzDisplay === 'custom') return cfg.customTzLabel || '';
+    const loc = cfg.locale || 'en-US';
+    const optName = cfg.tzDisplay === 'long' ? 'long' : cfg.tzDisplay === 'offset' ? 'shortOffset' : 'short';
+    try {
+        const parts = new Intl.DateTimeFormat(loc, { ...(tz ? { timeZone: tz } : {}), timeZoneName: optName }).formatToParts(now);
+        return parts.find(p => p.type === 'timeZoneName')?.value || '';
+    } catch {
+        return '';
+    }
+}
+
+function buildAnalogSvg(cfg, palette) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120');
+    svg.setAttribute('width', String(cfg.dialSize));
+    svg.setAttribute('height', String(cfg.dialSize));
+    svg.style.flex = 'none';
+    svg.style.display = 'block';
+
+    const face = document.createElementNS(NS, 'circle');
+    face.setAttribute('cx', '60');
+    face.setAttribute('cy', '60');
+    face.setAttribute('r', '56');
+    face.setAttribute('fill', palette.isTransparent ? 'none' : palette.surface);
+    face.setAttribute('stroke', palette.hasBorder ? palette.borderColor : palette.muted);
+    face.setAttribute('stroke-width', '2');
+    svg.append(face);
+
+    if (cfg.dialStyle === 'ticks') {
+        for (let i = 0; i < 60; i++) {
+            const major = i % 5 === 0;
+            const ang = (i * 6 - 90) * Math.PI / 180;
+            const r1 = major ? 44 : 49;
+            const r2 = 53;
+            const line = document.createElementNS(NS, 'line');
+            line.setAttribute('x1', (60 + r1 * Math.cos(ang)).toFixed(2));
+            line.setAttribute('y1', (60 + r1 * Math.sin(ang)).toFixed(2));
+            line.setAttribute('x2', (60 + r2 * Math.cos(ang)).toFixed(2));
+            line.setAttribute('y2', (60 + r2 * Math.sin(ang)).toFixed(2));
+            line.setAttribute('stroke', major ? palette.color : palette.muted);
+            line.setAttribute('stroke-width', major ? '2.2' : '1');
+            line.setAttribute('stroke-linecap', 'round');
+            svg.append(line);
+        }
+    } else if (cfg.dialStyle === 'numbers' || cfg.dialStyle === 'roman') {
+        for (let i = 0; i < 12; i++) {
+            const ang = (i * 30 - 90) * Math.PI / 180;
+            const t = document.createElementNS(NS, 'text');
+            t.setAttribute('x', (60 + 44 * Math.cos(ang)).toFixed(2));
+            t.setAttribute('y', (60 + 44 * Math.sin(ang) + 3.5).toFixed(2));
+            t.setAttribute('text-anchor', 'middle');
+            t.setAttribute('fill', palette.color);
+            t.setAttribute('font-size', cfg.dialStyle === 'roman' ? '9' : '10.5');
+            t.setAttribute('font-weight', '700');
+            t.textContent = cfg.dialStyle === 'roman' ? ROMAN_HOURS[i] : String(i === 0 ? 12 : i);
+            svg.append(t);
+        }
+    } else if (cfg.dialStyle === 'minimal') {
+        for (let i = 0; i < 4; i++) {
+            const ang = (i * 90 - 90) * Math.PI / 180;
+            const dot = document.createElementNS(NS, 'circle');
+            dot.setAttribute('cx', (60 + 46 * Math.cos(ang)).toFixed(2));
+            dot.setAttribute('cy', (60 + 46 * Math.sin(ang)).toFixed(2));
+            dot.setAttribute('r', '2.5');
+            dot.setAttribute('fill', palette.accent);
+            svg.append(dot);
+        }
+    }
+
+    const mkHand = (y2, w, color) => {
+        const l = document.createElementNS(NS, 'line');
+        l.setAttribute('x1', '60');
+        l.setAttribute('y1', '60');
+        l.setAttribute('x2', '60');
+        l.setAttribute('y2', String(y2));
+        l.setAttribute('stroke', color);
+        l.setAttribute('stroke-width', String(w));
+        l.setAttribute('stroke-linecap', 'round');
+        return l;
+    };
+    const hHand = mkHand(28, 3.6, palette.color);
+    const mHand = mkHand(17, 2.5, palette.color);
+    const sHand = cfg.showSeconds ? mkHand(14, 1.4, palette.accent) : null;
+    const pin = document.createElementNS(NS, 'circle');
+    pin.setAttribute('cx', '60');
+    pin.setAttribute('cy', '60');
+    pin.setAttribute('r', '3.2');
+    pin.setAttribute('fill', palette.accent);
+    svg.append(hHand, mHand);
+    if (sHand) svg.append(sHand);
+    svg.append(pin);
+    return { svg, hHand, mHand, sHand };
+}
+
+export function renderDisplayClock(host, element, status, definition) {
+    ensureClockCss();
+    const baseCfg = normalizeClock(definition.clock);
+    const live = status?.broadcastState?.[definition.id] || {};
+    const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+    const cfg = {
+        ...baseCfg,
+        mode: params.get('mode') || live.mode || baseCfg.mode,
+        timeZone: params.get('tz') || live.timeZone || baseCfg.timeZone,
+        hour12: params.has('hour12') ? params.get('hour12') !== '0' : (live.hour12 !== undefined ? live.hour12 : baseCfg.hour12),
+        showSeconds: params.has('seconds') ? params.get('seconds') !== '0' : (live.showSeconds !== undefined ? live.showSeconds : baseCfg.showSeconds),
+        dateFormat: params.get('date') || baseCfg.dateFormat
+    };
+    const visible = live.visible !== false;
+
+    const root = document.createElement('div');
+    root.className = 'sp-variable-display sp-bc-root';
+
+    const card = document.createElement('div');
+    card.className = `sp-bc-card${visible ? '' : ' is-hidden'}`;
+    const isStacked = cfg.layout === 'stacked' || (cfg.mode === 'analog' && cfg.layout !== 'inline');
+    const isSplit = cfg.layout === 'split';
+    Object.assign(card.style, {
+        width: cfg.layout === 'minimal' || cfg.layout === 'inline' ? 'auto' : '100%',
+        display: 'inline-flex',
+        flexDirection: isStacked ? 'column' : 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: cfg.layout === 'minimal' ? '8px' : '14px',
+        fontVariantNumeric: 'tabular-nums'
+    });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+
+    let analog = null;
+    if (cfg.mode === 'analog' || cfg.mode === 'analog-digital') {
+        analog = buildAnalogSvg(cfg, palette);
+        card.append(analog.svg);
+    }
+
+    const textWrap = document.createElement('div');
+    Object.assign(textWrap.style, {
+        display: 'flex',
+        flexDirection: cfg.layout === 'inline' ? 'row' : 'column',
+        alignItems: cfg.layout === 'inline' ? 'baseline' : (isStacked ? 'center' : 'flex-start'),
+        gap: cfg.layout === 'inline' ? '12px' : '4px',
+        flexWrap: 'wrap',
+        justifyContent: 'center'
+    });
+
+    const labelEl = cfg.label ? document.createElement('div') : null;
+    if (labelEl) {
+        labelEl.textContent = expandVariables(cfg.label, status);
+        Object.assign(labelEl.style, { fontSize: `${Math.max(10, cfg.dateSize - 2)}px`, fontWeight: '800', letterSpacing: '0.09em', textTransform: 'uppercase', color: palette.accent });
+    }
+
+    const dateEl = cfg.dateFormat !== 'none' ? document.createElement('div') : null;
+    if (dateEl) {
+        Object.assign(dateEl.style, {
+            fontSize: `${cfg.dateSize}px`,
+            fontWeight: '600',
+            color: cfg.layout === 'inline' ? palette.color : palette.muted,
+            whiteSpace: 'nowrap',
+            paddingRight: isSplit && palette.hasBorder ? '12px' : '0',
+            borderRight: isSplit && palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none'
+        });
+    }
+
+    const timeEl = cfg.mode !== 'analog' ? document.createElement('div') : null;
+    if (timeEl) {
+        Object.assign(timeEl.style, {
+            display: 'inline-flex',
+            alignItems: 'baseline',
+            gap: '2px',
+            fontSize: `${cfg.timeSize}px`,
+            fontWeight: String(cfg.style.fontWeight || '700'),
+            lineHeight: '1.08',
+            whiteSpace: 'nowrap'
+        });
+    }
+
+    if (labelEl) textWrap.append(labelEl);
+    if (cfg.layout === 'inline' || isSplit) {
+        if (dateEl) textWrap.append(dateEl);
+        if (timeEl) textWrap.append(timeEl);
+    } else {
+        if (timeEl) textWrap.append(timeEl);
+        if (dateEl) textWrap.append(dateEl);
+    }
+    if (textWrap.hasChildNodes()) card.append(textWrap);
+    root.append(card);
+    host.append(root);
+
+    const colonCls = cfg.colonStyle === 'blink' ? 'sp-clk-colon-blink' : cfg.colonStyle === 'pulse' ? 'sp-clk-colon-pulse' : '';
+    const renderTick = () => {
+        if (!root.isConnected || document.hidden) return;
+        const now = new Date();
+        const p = getTzParts(now, cfg.timeZone, cfg.locale);
+        if (analog) {
+            const sec = cfg.secondMotion === 'sweep' ? (p.second + p.ms / 1000) : p.second;
+            const min = p.minute + sec / 60;
+            const hr = (p.hour24 % 12) + min / 60;
+            analog.hHand.setAttribute('transform', `rotate(${(hr * 30).toFixed(2)} 60 60)`);
+            analog.mHand.setAttribute('transform', `rotate(${(min * 6).toFixed(2)} 60 60)`);
+            if (analog.sHand) analog.sHand.setAttribute('transform', `rotate(${(sec * 6).toFixed(2)} 60 60)`);
+        }
+        if (dateEl) {
+            const dStr = formatClockDate(now, cfg, p.tz);
+            const tzStr = cfg.mode === 'analog' ? formatClockTz(now, cfg, p.tz) : '';
+            dateEl.textContent = [dStr, tzStr].filter(Boolean).join(' ');
+        }
+        if (timeEl) {
+            const rawHr = cfg.hour12 ? ((p.hour24 % 12) || 12) : p.hour24;
+            const hrStr = cfg.padHours || !cfg.hour12 ? String(rawHr).padStart(2, '0') : String(rawHr);
+            const minStr = String(p.minute).padStart(2, '0');
+            const secStr = String(p.second).padStart(2, '0');
+            const ampm = cfg.hour12 && cfg.showAmPm ? (p.hour24 >= 12 ? 'PM' : 'AM') : '';
+            const tzStr = formatClockTz(now, cfg, p.tz);
+            const colon = colonCls ? `<span class="${colonCls}">:</span>` : ':';
+            timeEl.innerHTML = `${hrStr}${colon}${minStr}${cfg.showSeconds ? `${colon}${secStr}` : ''}${ampm ? `<span style="font-size:.55em;margin-left:.25em;opacity:.9;">${ampm}</span>` : ''}${tzStr ? `<span style="font-size:.48em;margin-left:.35em;color:${palette.muted};">${tzStr}</span>` : ''}`;
+        }
+    };
+
+    renderTick();
+    if (analog && cfg.showSeconds && cfg.secondMotion === 'sweep') {
+        let rafId = 0;
+        const loop = () => {
+            renderTick();
+            rafId = requestAnimationFrame(loop);
+        };
+        rafId = requestAnimationFrame(loop);
+        root._cleanup = () => cancelAnimationFrame(rafId);
+    } else {
+        const iv = setInterval(renderTick, 1000);
+        root._cleanup = () => clearInterval(iv);
+    }
     return true;
 }

@@ -357,7 +357,8 @@ function applyDisplayTheme(display, theme) {
         'kpi-strip': 'kpiStrip',
         splits: 'splits',
         timeline: 'timeline',
-        comparison: 'comparison'
+        comparison: 'comparison',
+        clock: 'clock'
     };
     const commonProp = COMMON_STYLE_MAP[kind];
     if (commonProp && out[commonProp]) {

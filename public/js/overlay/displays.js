@@ -12,7 +12,7 @@ import { renderDisplayCarousel } from './display-carousel.js';
 import { renderDisplayCountdown } from './display-countdown.js';
 import { renderDisplayLowerThird, renderDisplayQuoteCard, renderDisplayStatusBug } from './display-broadcast.js';
 import { renderDisplayKpiStrip, renderDisplayLeaderboard, renderDisplayScoreBug } from './display-competition.js';
-import { renderDisplayComparison, renderDisplaySplits, renderDisplayTimeline } from './display-timing.js';
+import { renderDisplayClock, renderDisplayComparison, renderDisplaySplits, renderDisplayTimeline } from './display-timing.js';
 import { renderSpeakerBadge } from './speakers.js';
 import { applyDisplayBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
@@ -285,6 +285,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (definition.kind === 'splits') return renderDisplaySplits(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'timeline') return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'comparison') return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'clock') return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);
     if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition);

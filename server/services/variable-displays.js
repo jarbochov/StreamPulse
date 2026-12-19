@@ -366,6 +366,16 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                     rightEntryId: String(cur.rightEntryId ?? cmp.rightEntryId ?? '')
                 });
             }
+            if (display.kind === 'clock') {
+                const clk = display.clock || {};
+                return copy({
+                    visible: cur.visible !== false,
+                    mode: String(cur.mode || clk.mode || 'digital'),
+                    timeZone: String(cur.timeZone || clk.timeZone || 'local'),
+                    hour12: cur.hour12 !== undefined ? Boolean(cur.hour12) : clk.hour12 !== false,
+                    showSeconds: cur.showSeconds !== undefined ? Boolean(cur.showSeconds) : clk.showSeconds !== false
+                });
+            }
             return copy(cur);
         },
         applyLiveAction(id, action, payload = {}) {
@@ -511,6 +521,23 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 } else {
                     throw new Error(`Unsupported action "${act}" for comparison`);
                 }
+            } else if (display.kind === 'clock') {
+                if (act === 'show') next.visible = true;
+                else if (act === 'hide') next.visible = false;
+                else if (act === 'toggle') next.visible = !cur.visible;
+                else if (act === 'mode' && ['digital', 'analog', 'analog-digital'].includes(String(payload.mode || payload.value))) {
+                    next.mode = String(payload.mode || payload.value);
+                } else if (act === 'tz' && (payload.tz || payload.timeZone || payload.value)) {
+                    next.timeZone = String(payload.tz || payload.timeZone || payload.value).slice(0, 64);
+                } else if (act === 'hour12') {
+                    const v = payload.value ?? payload.hour12;
+                    next.hour12 = v !== undefined ? (v === true || v === '1' || v === 'true') : !cur.hour12;
+                } else if (act === 'seconds') {
+                    const v = payload.value ?? payload.showSeconds;
+                    next.showSeconds = v !== undefined ? (v === true || v === '1' || v === 'true') : !cur.showSeconds;
+                } else {
+                    throw new Error(`Unsupported action "${act}" for clock`);
+                }
             } else {
                 throw new Error(`Live actions not supported for display kind "${display.kind}"`);
             }
@@ -526,7 +553,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             const display = normalize(input, id);
             const NO_CATALOG_KINDS = new Set([
                 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
-                'lower-third', 'quote-card', 'status-bug', 'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison'
+                'lower-third', 'quote-card', 'status-bug', 'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison', 'clock'
             ]);
             const needsCatalog = (display.kind === 'counter' && display.counter?.sourceMode === 'set')
                 || (display.kind === 'meter' && display.meter?.sourceMode === 'set')

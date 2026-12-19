@@ -37,7 +37,8 @@ const KIND_TO_CARD = {
     'kpi-strip': 'kpi-strip-display',
     splits: 'splits-display',
     timeline: 'timeline-display',
-    comparison: 'comparison-display'
+    comparison: 'comparison-display',
+    clock: 'clock-display'
 };
 
 const KIND_LABELS = {
@@ -61,7 +62,8 @@ const KIND_LABELS = {
     'kpi-strip': 'KPI Strips',
     splits: 'Splits',
     timeline: 'Timelines',
-    comparison: 'Comparisons'
+    comparison: 'Comparisons',
+    clock: 'Clocks'
 };
 
 const MODE_PREF_PREFIX = 'streampulse_op_disp_mode_';

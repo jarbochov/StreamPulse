@@ -1219,7 +1219,8 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
             'kpi-strip': 'kpiStrip',
             splits: 'splits',
             timeline: 'timeline',
-            comparison: 'comparison'
+            comparison: 'comparison',
+            clock: 'clock'
         };
         for (const kind of DISPLAY_KINDS) {
             const sample = normalizeDisplay({
@@ -1256,6 +1257,10 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
         const sp = svc.save({ name: 'Run Splits', kind: 'splits', themeId: theme.id });
         assert.equal(svc.applyLiveAction(sp.id, 'split', { elapsedMs: 65000 }).activeIndex, 1);
         assert.equal(svc.applyLiveAction(sp.id, 'undo').activeIndex, 0);
+        const clk = svc.save({ name: 'Studio Clock', kind: 'clock', themeId: theme.id });
+        assert.equal(svc.applyLiveAction(clk.id, 'mode', { mode: 'analog' }).mode, 'analog');
+        assert.equal(svc.applyLiveAction(clk.id, 'tz', { timeZone: 'UTC' }).timeZone, 'UTC');
+        assert.equal(svc.applyLiveAction(clk.id, 'hour12', { value: false }).hour12, false);
 
         const sb = svc.save({
             name: 'Host Mic Badge',
