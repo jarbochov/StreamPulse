@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizeSourceState, sameSourceTarget, pruneSourceTransitions, validateSourceTransitions } = require('./obs-source-states');
-const { normalizeSourceSlot, normalizeSourcePool, normalizeSlotTransition, normalizeSlotPreset, slotInputs } = require('./obs-source-slots');
+const { normalizeSourceSlot, normalizeSourcePool, normalizeSceneAudioRule, normalizeSlotTransition, normalizeSlotPreset, slotInputs } = require('./obs-source-slots');
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const createDimensionProbe = require('./obs-layout-dimensions');
@@ -651,6 +651,7 @@ function defaultState() {
         sources: {},
         framingPresets: [],
         sourcePools: [],
+        sceneAudioRules: [],
         sourceSlots: [],
         sourceSlotPresets: [],
         sourceStates: [],
@@ -793,6 +794,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         const itemTransitions = {};
         const sourceStates = [];
         const sourcePools = [];
+        const sceneAudioRules = [];
         const sourceSlots = [];
         const sourceSlotPresets = [];
         for (const rawPool of (Array.isArray(raw.sourcePools) ? raw.sourcePools.slice(0, 60) : [])) {
@@ -800,6 +802,12 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 const normalized = normalizeSourcePool(rawPool);
                 if (!sourcePools.some(pool => pool.id === normalized.id)) sourcePools.push(normalized);
             } catch { /* Keep valid pools when a restored entry is malformed. */ }
+        }
+        for (const rawRule of (Array.isArray(raw.sceneAudioRules) ? raw.sceneAudioRules.slice(0, 60) : [])) {
+            try {
+                const normalized = normalizeSceneAudioRule(rawRule);
+                if (!sceneAudioRules.some(rule => rule.id === normalized.id)) sceneAudioRules.push(normalized);
+            } catch { /* Keep valid scene audio rules when a restored entry is malformed. */ }
         }
         for (const rawSlot of (Array.isArray(raw.sourceSlots) ? raw.sourceSlots.slice(0, 100) : [])) {
             try {
@@ -857,6 +865,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             sources,
             framingPresets,
             sourcePools,
+            sceneAudioRules,
             sourceSlots,
             sourceSlotPresets,
             sourceStates,
@@ -1106,6 +1115,28 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             for (const slot of (state.sourceSlots || [])) {
                 if (slot.poolId === id) slot.poolId = null;
             }
+            persist();
+            return getPublicState();
+        },
+        saveSceneAudioRule(input, id = '') {
+            if (!state.sceneAudioRules) state.sceneAudioRules = [];
+            const lookupId = id || input?.id || '';
+            const previous = lookupId ? state.sceneAudioRules.find(rule => rule.id === lookupId) : null;
+            const next = normalizeSceneAudioRule({ ...previous, ...input, ...(id ? { id } : {}) });
+            const index = state.sceneAudioRules.findIndex(rule => rule.id === next.id);
+            if (index >= 0) state.sceneAudioRules[index] = next;
+            else {
+                if (state.sceneAudioRules.length >= 60) throw new Error('Scene audio rule limit reached (60)');
+                state.sceneAudioRules.push(next);
+            }
+            persist();
+            return { sceneAudioRule: copy(next), state: getPublicState() };
+        },
+        deleteSceneAudioRule(id) {
+            if (!state.sceneAudioRules) state.sceneAudioRules = [];
+            const before = state.sceneAudioRules.length;
+            state.sceneAudioRules = state.sceneAudioRules.filter(rule => rule.id !== id);
+            if (state.sceneAudioRules.length === before) throw Object.assign(new Error('Scene audio rule not found'), { statusCode: 404 });
             persist();
             return getPublicState();
         },

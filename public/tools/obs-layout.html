@@ -846,6 +846,56 @@
                     </div>
                     <div id="ol-mgr-pool-list" class="ol-mgr-list"></div>
                 </div>
+
+                <div class="ol-mgr-section" style="margin-top:20px;">
+                    <div class="ol-micro-head">
+                        <span>Scene Audio Rules (Non-Slot) <span id="ol-mgr-scene-audio-count" class="ol-pill">0</span></span>
+                        <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-scene-audio-new">+ New Scene Rule</button>
+                    </div>
+                    <p class="ol-state-help" style="margin:0 0 10px;">For standalone scenes without a Source Slot (like a resizable app-capture scene). Automatically mute Music or other audio inputs while matching scenes are live in OBS, and optionally unmute a scene-specific input (like Safari Audio).</p>
+                    <div id="ol-mgr-scene-audio-editor" class="ol-mgr-form" hidden>
+                        <div class="ol-micro-head">
+                            <span id="ol-mgr-scene-audio-form-title">New Scene Audio Rule</span>
+                            <button type="button" class="btn btn-secondary btn-sm" id="ol-mgr-scene-audio-cancel">Cancel</button>
+                        </div>
+                        <div class="ol-field" style="margin-bottom:8px;">
+                            <label for="ol-mgr-scene-audio-name">Rule name</label>
+                            <input type="text" id="ol-mgr-scene-audio-name" class="input" placeholder="e.g. App Capture (Safari)" maxlength="80">
+                        </div>
+                        <div class="ol-micro-head"><span>Trigger when any of these scenes is live (including nested)</span></div>
+                        <div id="ol-mgr-sa-scenes-chips" class="ol-audio-chips" style="margin-bottom:6px;"></div>
+                        <div class="ol-mgr-audio-row" style="margin-bottom:8px;">
+                            <div class="ol-audio-combo">
+                                <input type="search" id="ol-mgr-sa-scenes-search" class="input ol-audio-combo-input" aria-label="Filter and add trigger OBS scene" placeholder="Filter &amp; add OBS scene…" autocomplete="off">
+                                <div id="ol-mgr-sa-scenes-results" class="ol-audio-combo-list" hidden role="listbox"></div>
+                            </div>
+                        </div>
+                        <div class="ol-micro-head"><span>Auto-mute audio inputs</span></div>
+                        <div id="ol-mgr-sa-mute-chips" class="ol-audio-chips" style="margin-bottom:6px;"></div>
+                        <div class="ol-mgr-audio-row" style="margin-bottom:8px;">
+                            <div class="ol-audio-combo">
+                                <input type="search" id="ol-mgr-sa-mute-search" class="input ol-audio-combo-input" aria-label="Filter and add audio input to auto-mute" placeholder="Filter &amp; add audio to mute (e.g. Music)…" autocomplete="off">
+                                <div id="ol-mgr-sa-mute-results" class="ol-audio-combo-list" hidden role="listbox"></div>
+                            </div>
+                        </div>
+                        <div class="ol-micro-head"><span>Auto-unmute audio inputs (optional)</span></div>
+                        <div id="ol-mgr-sa-unmute-chips" class="ol-audio-chips" style="margin-bottom:6px;"></div>
+                        <div class="ol-mgr-audio-row" style="margin-bottom:8px;">
+                            <div class="ol-audio-combo">
+                                <input type="search" id="ol-mgr-sa-unmute-search" class="input ol-audio-combo-input" aria-label="Filter and add audio input to auto-unmute" placeholder="Filter &amp; add audio to unmute (e.g. Safari Audio)…" autocomplete="off">
+                                <div id="ol-mgr-sa-unmute-results" class="ol-audio-combo-list" hidden role="listbox"></div>
+                            </div>
+                        </div>
+                        <label class="ol-check" style="margin-bottom:8px;">
+                            <input type="checkbox" id="ol-mgr-sa-restore" checked>
+                            <span>Auto-restore muted inputs when leaving these scenes</span>
+                        </label>
+                        <div class="ol-toolbar-group" style="justify-content:flex-end;">
+                            <button type="button" class="btn btn-primary btn-sm" id="ol-mgr-scene-audio-save">Save Rule &amp; Apply Audio</button>
+                        </div>
+                    </div>
+                    <div id="ol-mgr-scene-audio-list" class="ol-mgr-list"></div>
+                </div>
             </div>
         </div>
     </section>

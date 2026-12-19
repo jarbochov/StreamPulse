@@ -1540,9 +1540,11 @@ module.exports = function createObsLayoutRoutes({
         const st = obsLayoutService.getState();
         const slots = st.sourceSlots || [];
         const pools = st.sourcePools || [];
+        const sceneAudioRules = st.sceneAudioRules || [];
         const hasSceneMutes = slots.some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
         const hasExclusiveAudio = pools.some(p => Array.isArray(p.exclusiveAudioSources) && p.exclusiveAudioSources.length > 0);
-        if (!hasSceneMutes && !hasExclusiveAudio) return [];
+        const hasSceneAudioRules = sceneAudioRules.some(r => r && r.enabled !== false);
+        if (!hasSceneMutes && !hasExclusiveAudio && !hasSceneAudioRules) return [];
         return sourceSlotRoutes.applyAudioMutePlan(slots, { currentScene: sceneName });
     };
     handler.handleInputMuteChange = async (eventData = {}) => {

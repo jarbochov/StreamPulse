@@ -1829,7 +1829,26 @@
                         { name:'skipAudio', desc:'Skip linked audio mute reconciliation', values:'0 | 1', default:'0' }
                     ],
                     body: '{ "id":"preset-interview", "skipAudio":false }',
-                    details: 'Applies all slot assignments from the saved Routing Preset in one call and reconciles linked follow-mode audio mutes once. Companion action: OBS Layout: Apply source slot routing preset (obs_layout_slot_preset_apply); Companion feedback: OBS Layout: Slot routing preset active (obs_slot_preset_active); variables: obs_slot_<slug>_active, obs_slot_<slug>_pool, obs_slot_<slug>_count, obs_slot_presets_count, obs_slot_preset_active. Returns {ok:true,preset,updatedSlots,skipped,audioChanges,state}.'
+                    details: 'Applies all slot assignments from the saved Routing Preset in one call and reconciles linked follow-mode audio mutes, pool exclusive audio, and standalone Scene Audio Rules once. Companion action: OBS Layout: Apply source slot routing preset (obs_layout_slot_preset_apply); Companion feedback: OBS Layout: Slot routing preset active (obs_slot_preset_active); variables: obs_slot_<slug>_active, _mode, _standby_source, _audio, _audio_obs, _audio_sources, _audio_muted, _pool, _count, obs_slot_presets_count, obs_slot_preset_active. Returns {ok:true,preset,updatedSlots,skipped,audioChanges,state}.'
+                },
+                {
+                    method: 'GET / POST / DELETE', path: '/api/obs-layout/scene-audio-rules',
+                    desc: 'List, save, or delete standalone Scene Audio Rules (non-slot scenes)',
+                    params: [{ name:'id', desc:'Rule ID (for DELETE)', values:'string', default:'required for DELETE' }],
+                    body: '{ "name":"App Capture (Safari)", "scenes":["App Capture"], "muteSources":["Music"], "unmuteSources":["Safari Audio"], "restoreOnExit":true, "enabled":true }',
+                    details: 'Auto-mutes or auto-unmutes OBS audio inputs whenever any listed scene (including nested scenes) is live, independent of Source Slots. GET returns {sceneAudioRules}. POST saves and reconciles audio (pass syncObs:false to skip immediate OBS writes). DELETE ?id=... removes the rule and reconciles audio.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/obs-layout/scene-audio-rules/toggle',
+                    desc: 'Enable, disable, or toggle a Scene Audio Rule',
+                    companion: true,
+                    params: [
+                        { name:'id', desc:'Scene Audio Rule ID', values:'string', default:'required' },
+                        { name:'enabled', desc:'Explicit target state', values:'0 | 1', default:'toggle' },
+                        { name:'mode', desc:'Named target state', values:'enable | disable', default:'toggle' }
+                    ],
+                    body: '{ "id":"scene-audio-...", "enabled":true }',
+                    details: 'Toggles a standalone Scene Audio Rule on or off and immediately reconciles OBS audio mutes. Returns {ok:true,sceneAudioRule,state,audioChanges}.'
                 },
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-slot-presets/:id',

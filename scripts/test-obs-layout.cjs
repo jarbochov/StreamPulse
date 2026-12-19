@@ -3792,3 +3792,42 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('standalone scene audio rules mute, unmute, restore on exit, and respect enabled flag', () => {
+    const { normalizeSceneAudioRule, computeAudioMutePlan } = require('../server/services/obs-source-slots');
+    const rule = normalizeSceneAudioRule({
+        name: 'App Capture (Safari)',
+        scenes: ['App Capture', 'App Capture'],
+        muteSources: ['Music'],
+        unmuteSources: ['Safari Audio'],
+        restoreOnExit: true
+    });
+    assert.deepEqual(rule.scenes, ['App Capture']);
+    assert.equal(rule.enabled, true);
+
+    const activePlan = computeAudioMutePlan([], {
+        currentScene: 'App Capture',
+        sceneAudioRules: [rule],
+        autoMutedExclusive: new Set()
+    });
+    assert.deepEqual(activePlan, [
+        { inputName: 'Safari Audio', muted: false, sceneRule: rule.id },
+        { inputName: 'Music', muted: true, exclusive: true }
+    ]);
+
+    const exitPlan = computeAudioMutePlan([], {
+        currentScene: 'Just Chatting',
+        sceneAudioRules: [rule],
+        autoMutedExclusive: new Set(['Music'])
+    });
+    assert.deepEqual(exitPlan, [
+        { inputName: 'Music', muted: false, exclusiveRestore: true }
+    ]);
+
+    const disabledPlan = computeAudioMutePlan([], {
+        currentScene: 'App Capture',
+        sceneAudioRules: [{ ...rule, enabled: false }],
+        autoMutedExclusive: new Set()
+    });
+    assert.deepEqual(disabledPlan, []);
+});

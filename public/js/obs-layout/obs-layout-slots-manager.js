@@ -46,6 +46,10 @@ export function createSourceSlotsManager(hooks) {
     let editingSlotId = null;
     let poolDraftSources = [];
     let poolDraftExclusiveAudio = [];
+    let editingSceneAudioId = null;
+    let saDraftScenes = [];
+    let saDraftMute = [];
+    let saDraftUnmute = [];
     let slotDraftSources = [];
     let draftDrag = null;
     let slotCardDrag = null;
@@ -81,6 +85,7 @@ export function createSourceSlotsManager(hooks) {
 
     const state = () => hooks.getState();
     const pools = () => state().sourcePools || [];
+    const sceneAudioRules = () => state().sceneAudioRules || [];
     const slots = () => state().sourceSlots || [];
     const presets = () => state().sourceSlotPresets || [];
     const listen = (el, ev, fn) => el?.addEventListener(ev, fn);
@@ -613,6 +618,70 @@ export function createSourceSlotsManager(hooks) {
         }
     }
 
+    function renderSceneAudioCombo(chipsId, searchId, resultsId, items, candidates, pickAttr, removeAttr, iconHtml, placeholderEmpty, placeholderMore, openResults = false) {
+        const chipsEl = $(chipsId);
+        const searchEl = $(searchId);
+        const resultsEl = $(resultsId);
+        if (chipsEl) {
+            chipsEl.innerHTML = items.map((name, idx) =>
+                `<span class="ol-audio-chip">${iconHtml}<span>${esc(name)}</span><button type="button" ${removeAttr}="${idx}" aria-label="Remove ${esc(name)}">${ICONS.close}</button></span>`
+            ).join('');
+            chipsEl.hidden = items.length === 0;
+        }
+        if (searchEl) searchEl.placeholder = items.length ? placeholderMore : placeholderEmpty;
+        if (resultsEl) {
+            const available = candidates.filter(name => !items.includes(name));
+            renderAudioComboOptions(resultsEl, available, searchEl?.value || '', pickAttr);
+            if (!openResults) resultsEl.hidden = true;
+        }
+    }
+
+    function renderSceneAudioEditor() {
+        const scenes = [...new Set([...(catalog.scenes || []).map(s => s.sceneName || s), ...hostSceneChoices()].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        const audioList = allAudioCandidates();
+        renderSceneAudioCombo('ol-mgr-sa-scenes-chips', 'ol-mgr-sa-scenes-search', 'ol-mgr-sa-scenes-results', saDraftScenes, scenes, 'data-sa-scene-pick', 'data-sa-scene-remove', ICONS.video, 'Filter & add OBS scene…', 'Filter & add another OBS scene…');
+        renderSceneAudioCombo('ol-mgr-sa-mute-chips', 'ol-mgr-sa-mute-search', 'ol-mgr-sa-mute-results', saDraftMute, audioList, 'data-sa-mute-pick', 'data-sa-mute-remove', ICONS.volumeOff, 'Filter & add audio to mute (e.g. Music)…', 'Filter & add another input to mute…');
+        renderSceneAudioCombo('ol-mgr-sa-unmute-chips', 'ol-mgr-sa-unmute-search', 'ol-mgr-sa-unmute-results', saDraftUnmute, audioList, 'data-sa-unmute-pick', 'data-sa-unmute-remove', ICONS.volumeOn, 'Filter & add audio to unmute (e.g. Safari Audio)…', 'Filter & add another input to unmute…');
+    }
+
+    function renderSceneAudioList() {
+        const list = $('ol-mgr-scene-audio-list');
+        if (!list) return;
+        const allRules = sceneAudioRules();
+        if ($('ol-mgr-scene-audio-count')) $('ol-mgr-scene-audio-count').textContent = String(allRules.length);
+        if (!allRules.length) {
+            list.innerHTML = '<div class="ol-state-help">No scene audio rules yet. Use this for standalone scenes without a Source Slot that should auto-mute Music or unmute app audio when live.</div>';
+            return;
+        }
+        const activeScenes = new Set(catalog.activeProgramScenes || []);
+        if (catalog.currentProgramScene) activeScenes.add(catalog.currentProgramScene);
+        list.innerHTML = allRules.map(rule => {
+            const isEnabled = rule.enabled !== false;
+            const isLive = isEnabled && (rule.scenes || []).some(sc => activeScenes.has(sc));
+            const muteCount = (rule.muteSources || []).length;
+            const unmuteCount = (rule.unmuteSources || []).length;
+            return `<div class="ol-mgr-card" data-sa-rule-id="${esc(rule.id)}" style="${isEnabled ? '' : 'opacity:0.65;'}">
+                <div class="ol-mgr-card-head">
+                    <div class="ol-mgr-card-title">
+                        <strong>${esc(rule.name)}</strong>
+                        <span>${esc((rule.scenes || []).join(', '))}</span>
+                    </div>
+                    <div class="ol-toolbar-group">
+                        ${isLive ? '<span class="ol-sync-pill is-ok" style="padding:1px 7px;font-size:10px;">Live</span>' : ''}
+                        ${!isEnabled ? '<span class="ol-pill">Disabled</span>' : ''}
+                        ${muteCount ? `<span class="ol-pill" title="Auto-mutes: ${esc(rule.muteSources.join(', '))}${rule.restoreOnExit !== false ? ' (auto-restores on exit)' : ''}">Mute: ${esc(muteCount === 1 ? rule.muteSources[0] : `${muteCount} inputs`)}</span>` : ''}
+                        ${unmuteCount ? `<span class="ol-pill beta" title="Auto-unmutes: ${esc(rule.unmuteSources.join(', '))}">Unmute: ${esc(unmuteCount === 1 ? rule.unmuteSources[0] : `${unmuteCount} inputs`)}</span>` : ''}
+                    </div>
+                </div>
+                <div class="ol-toolbar-group">
+                    <button type="button" class="btn btn-secondary btn-sm" data-sa-toggle="${esc(rule.id)}"${busy ? ' disabled' : ''}>${isEnabled ? 'Disable' : 'Enable'}</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-sa-edit="${esc(rule.id)}">Edit</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-sa-delete="${esc(rule.id)}">Delete</button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
     function renderPoolsList() {
         const list = $('ol-mgr-pool-list');
         if (!list) return;
@@ -907,6 +976,8 @@ export function createSourceSlotsManager(hooks) {
         renderPoolEditor();
         renderSlotWizard();
         renderPoolsList();
+        renderSceneAudioEditor();
+        renderSceneAudioList();
         renderSlotsList();
     }
 
@@ -1387,6 +1458,159 @@ export function createSourceSlotsManager(hooks) {
                         hooks.notice(`Deleted Source Pool "${pool.name}".`);
                     } catch (err) {
                         hooks.notice(`Source Pool: ${err.message}`);
+                    } finally {
+                        busy = false; render();
+                    }
+                }
+            });
+        }
+    });
+
+    // --- SCENE AUDIO RULES EVENTS (Non-Slot) ---
+    function bindSceneAudioCombo(chipsId, searchId, resultsId, getList, getCandidates, pickAttr, removeAttr, iconHtml, placeholderEmpty, placeholderMore) {
+        const searchEl = $(searchId);
+        const resultsEl = $(resultsId);
+        const refresh = open => renderSceneAudioCombo(chipsId, searchId, resultsId, getList(), getCandidates(), pickAttr, removeAttr, iconHtml, placeholderEmpty, placeholderMore, open);
+        listen(searchEl, 'focus', () => { refresh(true); if (resultsEl) resultsEl.hidden = false; });
+        listen(searchEl, 'input', () => { refresh(true); if (resultsEl) resultsEl.hidden = false; });
+        listen(searchEl, 'keydown', e => {
+            if (e.key === 'Escape' && resultsEl) { resultsEl.hidden = true; e.target.blur(); }
+            else if (e.key === 'Enter' && resultsEl) {
+                const firstOpt = resultsEl.querySelector(`[${pickAttr}]`);
+                if (firstOpt) { e.preventDefault(); firstOpt.click(); }
+            }
+        });
+        listen(searchEl?.parentElement, 'focusout', e => {
+            const combo = searchEl?.parentElement;
+            if (!combo || (e.relatedTarget && combo.contains(e.relatedTarget))) return;
+            if (resultsEl) resultsEl.hidden = true;
+        });
+        listen(resultsEl, 'mousedown', e => {
+            if (e.target.closest(`[${pickAttr}]`)) e.preventDefault();
+        });
+        listen(resultsEl, 'click', e => {
+            const opt = e.target.closest(`[${pickAttr}]`);
+            if (!opt) return;
+            const val = String(opt.getAttribute(pickAttr) || '').trim();
+            const list = getList();
+            if (val && !list.includes(val)) list.push(val);
+            if (searchEl) searchEl.value = '';
+            refresh(false);
+        });
+        listen($(chipsId), 'click', e => {
+            const rm = e.target.closest(`[${removeAttr}]`);
+            if (!rm) return;
+            const idx = Number(rm.getAttribute(removeAttr));
+            if (Number.isInteger(idx) && idx >= 0) {
+                getList().splice(idx, 1);
+                refresh(false);
+            }
+        });
+    }
+    const getSceneChoicesForRule = () => [...new Set([...(catalog.scenes || []).map(s => s.sceneName || s), ...hostSceneChoices()].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    bindSceneAudioCombo('ol-mgr-sa-scenes-chips', 'ol-mgr-sa-scenes-search', 'ol-mgr-sa-scenes-results', () => saDraftScenes, getSceneChoicesForRule, 'data-sa-scene-pick', 'data-sa-scene-remove', ICONS.video, 'Filter & add OBS scene…', 'Filter & add another OBS scene…');
+    bindSceneAudioCombo('ol-mgr-sa-mute-chips', 'ol-mgr-sa-mute-search', 'ol-mgr-sa-mute-results', () => saDraftMute, allAudioCandidates, 'data-sa-mute-pick', 'data-sa-mute-remove', ICONS.volumeOff, 'Filter & add audio to mute (e.g. Music)…', 'Filter & add another input to mute…');
+    bindSceneAudioCombo('ol-mgr-sa-unmute-chips', 'ol-mgr-sa-unmute-search', 'ol-mgr-sa-unmute-results', () => saDraftUnmute, allAudioCandidates, 'data-sa-unmute-pick', 'data-sa-unmute-remove', ICONS.volumeOn, 'Filter & add audio to unmute (e.g. Safari Audio)…', 'Filter & add another input to unmute…');
+
+    listen($('ol-mgr-scene-audio-new'), 'click', () => {
+        editingSceneAudioId = null;
+        saDraftScenes = [];
+        saDraftMute = [];
+        saDraftUnmute = [];
+        if ($('ol-mgr-scene-audio-form-title')) $('ol-mgr-scene-audio-form-title').textContent = 'New Scene Audio Rule';
+        if ($('ol-mgr-scene-audio-name')) $('ol-mgr-scene-audio-name').value = '';
+        if ($('ol-mgr-sa-restore')) $('ol-mgr-sa-restore').checked = true;
+        if ($('ol-mgr-scene-audio-editor')) {
+            $('ol-mgr-scene-audio-editor').hidden = false;
+            $('ol-mgr-scene-audio-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+        renderSceneAudioEditor();
+    });
+    listen($('ol-mgr-scene-audio-cancel'), 'click', () => {
+        if ($('ol-mgr-scene-audio-editor')) $('ol-mgr-scene-audio-editor').hidden = true;
+    });
+    listen($('ol-mgr-scene-audio-save'), 'click', async () => {
+        if (busy) return;
+        const name = String($('ol-mgr-scene-audio-name')?.value || '').trim();
+        if (!name) { hooks.notice('Give this scene audio rule a name.'); return; }
+        if (!saDraftScenes.length) { hooks.notice('Select at least one OBS scene for this rule.'); return; }
+        if (!saDraftMute.length && !saDraftUnmute.length) { hooks.notice('Add at least one audio input to mute or unmute.'); return; }
+        busy = true; render();
+        try {
+            const res = await hooks.api('/api/obs-layout/scene-audio-rules', {
+                method: 'POST',
+                body: JSON.stringify({
+                    id: editingSceneAudioId || undefined,
+                    name,
+                    scenes: saDraftScenes,
+                    muteSources: saDraftMute,
+                    unmuteSources: saDraftUnmute,
+                    restoreOnExit: Boolean($('ol-mgr-sa-restore')?.checked)
+                })
+            });
+            hooks.setState(res.state);
+            if ($('ol-mgr-scene-audio-editor')) $('ol-mgr-scene-audio-editor').hidden = true;
+            hooks.notice(`Saved Scene Audio Rule "${res.sceneAudioRule.name}".`);
+        } catch (err) {
+            hooks.notice(`Scene Audio Rule: ${err.message}`);
+        } finally {
+            busy = false; render();
+        }
+    });
+    listen($('ol-mgr-scene-audio-list'), 'click', async e => {
+        const toggleBtn = e.target.closest('[data-sa-toggle]');
+        if (toggleBtn && !busy) {
+            const id = toggleBtn.dataset.saToggle;
+            busy = true; render();
+            try {
+                const res = await hooks.api('/api/obs-layout/scene-audio-rules/toggle', {
+                    method: 'POST',
+                    body: JSON.stringify({ id })
+                });
+                if (res.state) hooks.setState(res.state);
+                hooks.notice(`${res.sceneAudioRule?.enabled === false ? 'Disabled' : 'Enabled'} "${res.sceneAudioRule?.name || 'rule'}".`);
+            } catch (err) {
+                hooks.notice(`Scene Audio Rule: ${err.message}`);
+            } finally {
+                busy = false; render();
+            }
+            return;
+        }
+        const editBtn = e.target.closest('[data-sa-edit]');
+        if (editBtn) {
+            const rule = sceneAudioRules().find(r => r.id === editBtn.dataset.saEdit);
+            if (!rule) return;
+            editingSceneAudioId = rule.id;
+            saDraftScenes = [...(rule.scenes || [])];
+            saDraftMute = [...(rule.muteSources || [])];
+            saDraftUnmute = [...(rule.unmuteSources || [])];
+            if ($('ol-mgr-scene-audio-form-title')) $('ol-mgr-scene-audio-form-title').textContent = `Edit Rule: ${rule.name}`;
+            if ($('ol-mgr-scene-audio-name')) $('ol-mgr-scene-audio-name').value = rule.name;
+            if ($('ol-mgr-sa-restore')) $('ol-mgr-sa-restore').checked = rule.restoreOnExit !== false;
+            if ($('ol-mgr-scene-audio-editor')) {
+                $('ol-mgr-scene-audio-editor').hidden = false;
+                $('ol-mgr-scene-audio-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            renderSceneAudioEditor();
+            return;
+        }
+        const delBtn = e.target.closest('[data-sa-delete]');
+        if (delBtn && !busy) {
+            const rule = sceneAudioRules().find(r => r.id === delBtn.dataset.saDelete);
+            if (!rule) return;
+            hooks.confirm({
+                title: `Delete Scene Audio Rule "${rule.name}"?`,
+                desc: 'Standalone scenes will no longer automatically mute or unmute these inputs.',
+                okLabel: 'Delete Rule',
+                danger: true,
+                onConfirm: async () => {
+                    busy = true; render();
+                    try {
+                        const res = await hooks.api(`/api/obs-layout/scene-audio-rules?id=${encodeURIComponent(rule.id)}`, { method: 'DELETE' });
+                        hooks.setState(res.state);
+                        hooks.notice(`Deleted Scene Audio Rule "${rule.name}".`);
+                    } catch (err) {
+                        hooks.notice(`Scene Audio Rule: ${err.message}`);
                     } finally {
                         busy = false; render();
                     }

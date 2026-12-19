@@ -241,8 +241,10 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         );
         const hasSceneMutes = (slots || []).some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
         const pools = obsLayoutService.getState().sourcePools || [];
+        const sceneAudioRules = obsLayoutService.getState().sceneAudioRules || [];
         const hasExclusiveAudio = pools.some(p => Array.isArray(p.exclusiveAudioSources) && p.exclusiveAudioSources.length > 0);
-        const needSceneWalk = hasFollowAudio && (hasSceneMutes || hasExclusiveAudio);
+        const hasSceneAudioRules = sceneAudioRules.some(r => r && r.enabled !== false);
+        const needSceneWalk = (hasFollowAudio && (hasSceneMutes || hasExclusiveAudio)) || hasSceneAudioRules;
         if (!activeScene && needSceneWalk) {
             try {
                 const curRes = await obsService.callRequest('GetCurrentProgramScene');
@@ -262,6 +264,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             requireSlotInScene: Boolean(hasExclusiveAudio && resolvedActiveScenes && resolvedActiveScenes.size > 0),
             pipOverrideSlotIds,
             pools,
+            sceneAudioRules,
             autoMutedExclusive
         });
         const changes = await Promise.all(plan.map(async (entry) => {
@@ -297,7 +300,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
             const matchingPoolIds = new Set(pools
                 .filter(pool => Array.isArray(pool.exclusiveAudioSources) && pool.exclusiveAudioSources.includes(inputName))
                 .map(pool => pool.id));
-            if (matchingPoolIds.size) {
+            if (matchingPoolIds.size || autoMutedExclusive.has(inputName)) {
                 autoMutedExclusive.delete(inputName);
                 let changedAny = false;
                 for (const slot of slots) {
@@ -568,8 +571,57 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
     async function handleRoutes(req, res, url, pathname) {
         if (!pathname.startsWith('/api/obs-layout/source-slots')
             && !pathname.startsWith('/api/obs-layout/source-pools')
+            && !pathname.startsWith('/api/obs-layout/scene-audio-rules')
             && !pathname.startsWith('/api/obs-layout/source-slot-presets')) {
             return false;
+        }
+
+        // --- SCENE AUDIO RULES (non-slot scenes) ---
+        if (pathname === '/api/obs-layout/scene-audio-rules' && req.method === 'GET') {
+            sendJson(res, { sceneAudioRules: obsLayoutService.getState().sceneAudioRules || [] });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/scene-audio-rules' && req.method === 'POST') {
+            const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
+            const result = obsLayoutService.saveSceneAudioRule(body, body.id || '');
+            let audioChanges = [];
+            if (body.syncObs !== false && isObsReady()) {
+                audioChanges = await applyAudioMutePlan(result.state.sourceSlots || []);
+            }
+            sendJson(res, { ok: true, ...result, audioChanges });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/scene-audio-rules' && req.method === 'DELETE') {
+            const id = String(url.searchParams.get('id') || '').trim();
+            if (!id) { sendError(res, 'Missing scene audio rule id', 400); return true; }
+            const state = obsLayoutService.deleteSceneAudioRule(id);
+            let audioChanges = [];
+            if (isObsReady()) audioChanges = await applyAudioMutePlan(state.sourceSlots || []);
+            sendJson(res, { ok: true, state, audioChanges });
+            return true;
+        }
+        if (pathname === '/api/obs-layout/scene-audio-rules/toggle' && ['GET', 'POST'].includes(req.method)) {
+            const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {
+                id: url.searchParams.get('id'),
+                enabled: url.searchParams.get('enabled'),
+                mode: url.searchParams.get('mode')
+            };
+            const id = String(body.id || '').trim();
+            if (!id) { sendError(res, 'Missing scene audio rule id', 400); return true; }
+            const rule = (obsLayoutService.getState().sceneAudioRules || []).find(r => r.id === id);
+            if (!rule) { sendError(res, 'Scene audio rule not found', 404); return true; }
+            const mode = String(body.mode || '').trim().toLowerCase();
+            let nextEnabled = !rule.enabled;
+            if (mode === 'enable' || mode === 'on') nextEnabled = true;
+            else if (mode === 'disable' || mode === 'off') nextEnabled = false;
+            else if (body.enabled !== undefined && body.enabled !== null && body.enabled !== '') {
+                nextEnabled = body.enabled === true || body.enabled === 'true' || body.enabled === '1' || body.enabled === 1;
+            }
+            const result = obsLayoutService.saveSceneAudioRule({ ...rule, enabled: nextEnabled }, rule.id);
+            let audioChanges = [];
+            if (isObsReady()) audioChanges = await applyAudioMutePlan(result.state.sourceSlots || []);
+            sendJson(res, { ok: true, ...result, audioChanges });
+            return true;
         }
 
         // --- SOURCE SLOT ROUTING PRESETS ---

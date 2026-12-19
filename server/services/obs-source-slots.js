@@ -87,6 +87,36 @@ function normalizeSourcePool(raw) {
     };
 }
 
+function normalizeSceneAudioRule(raw) {
+    if (!raw || typeof raw !== 'object') throw new Error('Missing scene audio rule');
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('A scene audio rule needs a name');
+    const id = raw.id || `scene-audio-${crypto.randomBytes(6).toString('hex')}`;
+    if (!/^[a-z0-9_-]{1,60}$/i.test(id)) throw new Error('Invalid scene audio rule ID');
+    const scenes = [...new Set((Array.isArray(raw.scenes) ? raw.scenes : [])
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 40);
+    if (!scenes.length) throw new Error('Select at least one scene for this rule');
+    const muteSources = [...new Set((Array.isArray(raw.muteSources) ? raw.muteSources : [])
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 24);
+    const unmuteSources = [...new Set((Array.isArray(raw.unmuteSources) ? raw.unmuteSources : [])
+        .map(v => String(v || '').trim().slice(0, 120))
+        .filter(Boolean))].slice(0, 24);
+    if (!muteSources.length && !unmuteSources.length) {
+        throw new Error('Select at least one audio input to mute or unmute');
+    }
+    return {
+        id,
+        name,
+        scenes,
+        muteSources,
+        unmuteSources,
+        restoreOnExit: raw.restoreOnExit !== false,
+        enabled: raw.enabled !== false
+    };
+}
+
 function normalizeSourceSlot(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('Missing source slot');
     const slotScene = String(raw.slotScene || '').trim().slice(0, 120);
@@ -278,7 +308,7 @@ function resolveSlotSelectionPlan(slots, targetSlotId, nextSourceName, { pools =
  * Slots with `audioMuted: true` or whose `mutedScenes` matches `currentScene` or any enabled nested scene
  * in `activeScenes` do not unmute their audio.
  */
-function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', activeScenes = null, requireSlotInScene = false, pipOverrideSlotIds = null, pools = null, autoMutedExclusive = null } = {}) {
+function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', activeScenes = null, requireSlotInScene = false, pipOverrideSlotIds = null, pools = null, sceneAudioRules = null, autoMutedExclusive = null } = {}) {
     const activeSet = activeSlotIds ? new Set(activeSlotIds) : null;
     const sceneSet = new Set();
     if (activeScenes) {
@@ -333,6 +363,32 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
         } else if (pool.restoreExclusiveAudio && autoMutedExclusive) {
             for (const exclName of list) {
                 if (autoMutedExclusive.has(exclName)) exclusiveRestore.add(exclName);
+            }
+        }
+    }
+    // Standalone scene-level audio rules (for non-slot scenes like resizable app captures)
+    for (const rule of (Array.isArray(sceneAudioRules) ? sceneAudioRules : [])) {
+        if (!rule || rule.enabled === false) continue;
+        const ruleScenes = Array.isArray(rule.scenes) ? rule.scenes : [];
+        const isActive = sceneSet.size > 0 && ruleScenes.some(sc => sceneSet.has(sc));
+        if (isActive) {
+            for (const unmuteName of (Array.isArray(rule.unmuteSources) ? rule.unmuteSources : [])) {
+                if (!unmuteName) continue;
+                shouldUnmute.add(unmuteName);
+                exclusiveMute.delete(unmuteName);
+                exclusiveRestore.delete(unmuteName);
+                if (!plannedNames.has(unmuteName)) {
+                    plan.push({ inputName: unmuteName, muted: false, sceneRule: rule.id });
+                    plannedNames.add(unmuteName);
+                }
+            }
+            for (const muteName of (Array.isArray(rule.muteSources) ? rule.muteSources : [])) {
+                if (!muteName || shouldUnmute.has(muteName)) continue;
+                exclusiveMute.add(muteName);
+            }
+        } else if (rule.restoreOnExit !== false && autoMutedExclusive) {
+            for (const muteName of (Array.isArray(rule.muteSources) ? rule.muteSources : [])) {
+                if (muteName && autoMutedExclusive.has(muteName)) exclusiveRestore.add(muteName);
             }
         }
     }
@@ -401,6 +457,7 @@ module.exports = {
     normalizeSlotTransition,
     normalizeSlotSource,
     normalizeSourcePool,
+    normalizeSceneAudioRule,
     normalizeSourceSlot,
     effectiveSlotSource,
     slotInputs,
