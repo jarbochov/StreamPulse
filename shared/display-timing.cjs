@@ -272,6 +272,8 @@ function normalizeClock(input = {}) {
         dialSize: Math.round(clamp(src.dialSize, 132, 64, 360)),
         timeSize: Math.round(clamp(src.timeSize, 36, 14, 96)),
         dateSize: Math.round(clamp(src.dateSize, 15, 10, 42)),
+        ampmScale: Math.round(clamp(src.ampmScale, 55, 30, 120)),
+        tzScale: Math.round(clamp(src.tzScale, 48, 30, 120)),
         style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
     };
 }

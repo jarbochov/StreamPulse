@@ -7720,6 +7720,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dialSize: Math.round(clamp(src.dialSize, 132, 64, 360)),
           timeSize: Math.round(clamp(src.timeSize, 36, 14, 96)),
           dateSize: Math.round(clamp(src.dateSize, 15, 10, 42)),
+          ampmScale: Math.round(clamp(src.ampmScale, 55, 30, 120)),
+          tzScale: Math.round(clamp(src.tzScale, 48, 30, 120)),
           style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
         };
       }
@@ -14260,11 +14262,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       card.append(analog.svg);
     }
     const textWrap = document.createElement("div");
+    const isRowText = cfg.layout === "inline" || isSplit || cfg.layout === "minimal";
     Object.assign(textWrap.style, {
       display: "flex",
-      flexDirection: cfg.layout === "inline" ? "row" : "column",
-      alignItems: cfg.layout === "inline" ? "baseline" : isStacked ? "center" : "flex-start",
-      gap: cfg.layout === "inline" ? "12px" : "4px",
+      flexDirection: isRowText ? "row" : "column",
+      alignItems: isSplit ? "center" : isRowText ? "baseline" : "center",
+      gap: isSplit ? "14px" : cfg.layout === "minimal" ? "8px" : isRowText ? "12px" : "6px",
       flexWrap: "wrap",
       justifyContent: "center"
     });
@@ -14278,10 +14281,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(dateEl.style, {
         fontSize: `${cfg.dateSize}px`,
         fontWeight: "600",
-        color: cfg.layout === "inline" ? palette.color : palette.muted,
+        color: cfg.layout === "inline" || isSplit ? palette.color : palette.muted,
         whiteSpace: "nowrap",
-        paddingRight: isSplit && palette.hasBorder ? "12px" : "0",
-        borderRight: isSplit && palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
+        paddingRight: isSplit && palette.hasBorder ? "14px" : "0",
+        borderRight: isSplit && palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
+        paddingTop: !isRowText && palette.hasBorder ? "6px" : "0",
+        borderTop: !isRowText && palette.hasBorder && cfg.mode !== "analog" ? `1px solid ${palette.borderColor}` : "none"
       });
     }
     const timeEl = cfg.mode !== "analog" ? document.createElement("div") : null;
@@ -14289,7 +14294,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(timeEl.style, {
         display: "inline-flex",
         alignItems: "baseline",
-        gap: "2px",
+        gap: "0",
         fontSize: `${cfg.timeSize}px`,
         fontWeight: String(cfg.style.fontWeight || "700"),
         lineHeight: "1.08",
@@ -14332,8 +14337,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         const secStr = String(p.second).padStart(2, "0");
         const ampm = cfg.hour12 && cfg.showAmPm ? p.hour24 >= 12 ? "PM" : "AM" : "";
         const tzStr = formatClockTz(now, cfg, p.tz);
-        const colon = colonCls ? `<span class="${colonCls}">:</span>` : ":";
-        timeEl.innerHTML = `${hrStr}${colon}${minStr}${cfg.showSeconds ? `${colon}${secStr}` : ""}${ampm ? `<span style="font-size:.55em;margin-left:.25em;opacity:.9;">${ampm}</span>` : ""}${tzStr ? `<span style="font-size:.48em;margin-left:.35em;color:${palette.muted};">${tzStr}</span>` : ""}`;
+        const colon = colonCls ? `<span class="${colonCls}" style="display:inline-block;">:</span>` : ":";
+        const ampmEm = ((Number(cfg.ampmScale) || 55) / 100).toFixed(2);
+        const tzEm = ((Number(cfg.tzScale) || 48) / 100).toFixed(2);
+        timeEl.innerHTML = `${hrStr}${colon}${minStr}${cfg.showSeconds ? `${colon}${secStr}` : ""}${ampm ? `<span style="font-size:${ampmEm}em;margin-left:.22em;opacity:.9;">${ampm}</span>` : ""}${tzStr ? `<span style="font-size:${tzEm}em;margin-left:.32em;color:${palette.muted};">${tzStr}</span>` : ""}`;
       }
     };
     renderTick();

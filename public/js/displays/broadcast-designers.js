@@ -473,6 +473,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="field-label"><span>Colon Animation</span><select class="input" data-bc-f="colonStyle">${[['steady', 'Steady'], ['blink', 'Digital Blink'], ['pulse', 'Smooth Pulse']].map(([v, l]) => `<option value="${v}"${cfg.colonStyle === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
                         <label class="field-label"><span>Time Font Size (px)</span><input type="number" class="input" data-bc-num="timeSize" min="14" max="96" value="${cfg.timeSize}"></label>
                         <label class="field-label"><span>Date Font Size (px)</span><input type="number" class="input" data-bc-num="dateSize" min="10" max="42" value="${cfg.dateSize}"></label>
+                        <label class="field-label"><span>AM / PM Size (%)</span><input type="number" class="input" data-bc-num="ampmScale" min="30" max="120" value="${cfg.ampmScale ?? 55}"></label>
+                        <label class="field-label"><span>Timezone Size (%)</span><input type="number" class="input" data-bc-num="tzScale" min="30" max="120" value="${cfg.tzScale ?? 48}"></label>
                     </div>
                     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
                         <label class="check-row"><input type="checkbox" data-bc-bool="hour12" ${cfg.hour12 ? 'checked' : ''}><span>12-Hour Clock</span></label>
