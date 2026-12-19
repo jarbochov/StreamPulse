@@ -2605,3 +2605,30 @@ html[data-op-touch="1"] .op-chatlog-row-actions {
     color: var(--accent);
     cursor: pointer;
 }
+
+/* Live Table Editor Operator Card */
+.op-live-table td {
+    min-width: 72px;
+}
+.op-tbl-label {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+.op-tbl-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+.op-tbl-num {
+    width: 62px !important;
+    text-align: center;
+    padding: 3px 5px !important;
+    font-variant-numeric: tabular-nums;
+}
+.op-tbl-text,
+.op-tbl-select {
+    min-width: 100px;
+    padding: 4px 7px !important;
+    font-size: .76rem !important;
+}

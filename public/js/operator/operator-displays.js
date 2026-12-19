@@ -25,6 +25,9 @@ const KIND_TO_CARD = {
     counter: 'counter-display',
     meter: 'meter-display',
     ticker: 'ticker-display',
+    table: 'table-display',
+    inventory: 'inventory-display',
+    badge: 'badge-display',
     'speaker-badge': 'speaker-badge-display'
 };
 

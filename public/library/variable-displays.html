@@ -19,15 +19,41 @@
     </header>
     <main class="display-page">
         <div id="display-alert" class="display-alert" role="status" aria-live="polite" hidden></div>
-        <section id="display-library" class="display-library" aria-label="Saved displays">
-            <details id="display-create-details" class="display-create-section display-create-details" aria-labelledby="create-heading" open>
-                <summary class="display-create-summary">
-                    <span class="display-create-summary-left">
-                        <h3 id="create-heading">Create a display</h3>
-                        <span class="display-muted">Choose a presentation type. Bind live data later.</span>
-                    </span>
-                    <svg class="display-create-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
-                </summary>
+        <section id="display-library" class="display-library" aria-label="Display Library">
+            <div class="sub-nav-bar" style="margin-bottom:14px;">
+                <div class="sub-nav-inner">
+                    <div class="sub-nav-group" role="tablist" aria-label="Display Library Views">
+                        <button type="button" class="sub-nav-btn active" role="tab" aria-selected="true" data-lib-tab="saved">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                            Saved Designs
+                            <span id="display-count" class="pill" style="margin-left:4px;font-size:.7rem;">0</span>
+                        </button>
+                        <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-lib-tab="create">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+                            Create New Display
+                            <span id="display-types-count" class="pill" style="margin-left:4px;font-size:.7rem;">11</span>
+                        </button>
+                    </div>
+                    <div class="sub-nav-actions">
+                        <button id="manage-themes-btn" class="btn btn-sm display-tool-btn" type="button" title="Create and manage Shared Themes across all Display Library items">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                            Shared Themes <span id="themes-count-pill" class="pill" style="margin-left:3px;font-size:.7rem;">0</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="display-create-panel" class="display-create-section" aria-labelledby="create-heading" hidden>
+                <div class="display-create-panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+                    <div>
+                        <h3 id="create-heading" style="margin:0;">Create a display</h3>
+                        <span class="display-muted" style="font-size:.82rem;">Choose a presentation type. Bind live Variable Sets, Timers, or OBS audio later.</span>
+                    </div>
+                    <label class="display-search" style="min-width:220px;max-width:300px;">
+                        <span class="sr-only">Filter display types</span>
+                        <input id="display-create-search" class="input" type="search" placeholder="Filter display types…">
+                    </label>
+                </div>
                 <div class="display-create-groups">
                     <div class="display-create-group">
                         <div class="display-create-group-label">Data &amp; Cards</div>
@@ -56,8 +82,9 @@
                         </div>
                     </div>
                 </div>
-            </details>
-            <div class="display-section-heading saved-displays-heading"><h3>Saved designs</h3><span id="display-count" class="display-muted"></span></div>
+            </div>
+
+            <div id="display-saved-panel">
             <div class="display-library-tools">
                 <label class="display-search">
                     <span class="sr-only">Search saved displays</span>
@@ -97,10 +124,6 @@
                         <option value="usage">Sort: Most used</option>
                         <option value="kind">Sort: Type</option>
                     </select>
-                    <button id="manage-themes-btn" class="btn btn-sm display-tool-btn" type="button" title="Create and manage Shared Themes across all Display Library items">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-                        Shared Themes <span id="themes-count-pill" class="pill" style="margin-left:3px;font-size:.7rem;">0</span>
-                    </button>
                     <button id="import-display-btn" class="btn btn-sm display-tool-btn" type="button">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         Import JSON
@@ -109,6 +132,7 @@
                 </div>
             </div>
             <div id="display-list" class="display-list" aria-live="polite"></div>
+            </div>
         </section>
 
         <section id="display-builder" class="display-builder" hidden>

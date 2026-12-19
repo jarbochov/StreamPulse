@@ -369,7 +369,9 @@ function renderLibrary() {
     if (usageSelect) usageSelect.value = state.libraryUsage;
     const sortSelect = $('#display-sort');
     if (sortSelect) sortSelect.value = state.librarySort;
-    $('#display-count').textContent = `${state.displays.length} / 100 saved`;
+    $('#display-count').textContent = `${state.displays.length}`;
+    const typesCountEl = $('#display-types-count');
+    if (typesCountEl) typesCountEl.textContent = String(document.querySelectorAll('[data-new-kind]').length);
     const atLimit = state.displays.length >= 100;
     document.querySelectorAll('[data-new-kind]').forEach(button => { button.disabled = atLimit; });
     const importBtn = $('#import-display-btn');
@@ -1752,16 +1754,42 @@ function installEvents() {
         try { localStorage.setItem('streampulse:display-library:filter', state.libraryFilter); } catch { /* Optional preference. */ }
         renderLibrary();
     });
-    const createDetails = $('#display-create-details');
-    if (createDetails) {
-        try {
-            const savedOpen = localStorage.getItem('streampulse:display-library:create-open');
-            if (savedOpen === '0') createDetails.open = false;
-        } catch { /* Optional preference. */ }
-        createDetails.addEventListener('toggle', () => {
-            try { localStorage.setItem('streampulse:display-library:create-open', createDetails.open ? '1' : '0'); } catch { /* Optional preference. */ }
+    function setLibraryTab(tab, persist = true) {
+        const next = tab === 'create' ? 'create' : 'saved';
+        const savedPanel = $('#display-saved-panel');
+        const createPanel = $('#display-create-panel');
+        if (savedPanel) savedPanel.hidden = next !== 'saved';
+        if (createPanel) createPanel.hidden = next !== 'create';
+        document.querySelectorAll('[data-lib-tab]').forEach(btn => {
+            const active = btn.dataset.libTab === next;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
         });
+        if (persist) {
+            try { localStorage.setItem('streampulse:display-library:tab', next); } catch { /* Optional preference. */ }
+        }
     }
+    document.querySelectorAll('[data-lib-tab]').forEach(btn => {
+        btn.addEventListener('click', () => setLibraryTab(btn.dataset.libTab));
+    });
+    try {
+        const savedTab = localStorage.getItem('streampulse:display-library:tab');
+        setLibraryTab(savedTab === 'create' ? 'create' : 'saved', false);
+    } catch {
+        setLibraryTab('saved', false);
+    }
+    $('#display-create-search')?.addEventListener('input', event => {
+        const q = String(event.target.value || '').trim().toLowerCase();
+        document.querySelectorAll('#display-create-panel .display-create-group').forEach(group => {
+            let visible = 0;
+            group.querySelectorAll('.display-create-card').forEach(card => {
+                const match = !q || card.textContent.toLowerCase().includes(q) || String(card.dataset.newKind || '').toLowerCase().includes(q);
+                card.hidden = !match;
+                if (match) visible += 1;
+            });
+            group.hidden = visible === 0;
+        });
+    });
     $('#display-usage-filter')?.addEventListener('change', event => {
         state.libraryUsage = event.target.value;
         try { localStorage.setItem('streampulse:display-library:usage', state.libraryUsage); } catch { /* Optional preference. */ }
