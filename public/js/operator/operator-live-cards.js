@@ -535,17 +535,28 @@ registerCardType({
         };
         el.addEventListener('click', onClick);
         el.addEventListener('change', onChange);
+        const onVisibility = () => {
+            if (document.hidden) {
+                if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+            } else {
+                syncTick();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
         el._opRefresh = refresh;
         el._opCleanup = () => {
             if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+            document.removeEventListener('visibilitychange', onVisibility);
             el.removeEventListener('click', onClick);
             el.removeEventListener('change', onChange);
         };
         refresh();
     },
     onSocket(el, card, type) {
-        if (['variable-displays', 'variable-displays-update', 'timers', 'timer-update', 'timers-update'].includes(type)) {
+        if (type === 'variable-displays' || type === 'variable-displays-update') {
             displaysCache = null;
+            el._opRefresh?.();
+        } else if (type === 'timers' || type === 'timer-update' || type === 'timers-update') {
             timersCache = null;
             el._opRefresh?.();
         }

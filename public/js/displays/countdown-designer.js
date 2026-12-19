@@ -435,7 +435,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                 <label class="display-field"><span>Bound StreamPulse Timer</span>
                     <select class="input" data-cd-prop="timerId">
                         <option value="">(Preview / Pass ?timer= in URL)</option>
-                        ${timers.map(t => `<option value="${esc(t.id)}"${cfg.timerId === t.id ? ' selected' : ''}>${esc(t.name || t.id)} (${t.kind || 'countdown'})</option>`).join('')}
+                        ${timers.map(t => `<option value="${esc(t.id)}"${cfg.timerId === t.id ? ' selected' : ''}>${esc(t.label || t.name || t.id)} (${t.kind || 'countdown'})</option>`).join('')}
                     </select>
                 </label>
                 <label class="display-field"><span>Custom title (optional)</span>
@@ -448,7 +448,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             <div class="cd-checks" style="margin-top:0;margin-bottom:14px;">
                 <label class="display-check"><input type="checkbox" data-cd-bool="showTimerTitle"${cfg.showTimerTitle ? ' checked' : ''}> Use timer name as title</label>
                 <label class="display-check"><input type="checkbox" data-cd-bool="showProgressBar"${cfg.showProgressBar ? ' checked' : ''}> Show progress bar</label>
-                <label class="display-check"><input type="checkbox" data-cd-bool="smoothColorBlend"${cfg.smoothColorBlend ? ' checked' : ''}> Smoothly blend colors between stages</label>
+                ${cfg.useStageColors !== false ? `<label class="display-check"><input type="checkbox" data-cd-bool="smoothColorBlend"${cfg.smoothColorBlend ? ' checked' : ''}> Smoothly blend colors between stages</label>` : ''}
             </div>
 
                 <div class="cd-micro-head">

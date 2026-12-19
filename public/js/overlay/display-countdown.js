@@ -492,9 +492,19 @@ export function renderDisplayCountdown(host, element, status, definition) {
             disposed: false
         };
         host._spCountdownCtx = ctx;
+        const onVisibility = () => {
+            if (ctx.disposed) return;
+            if (document.hidden) {
+                if (ctx.rafId) { cancelAnimationFrame(ctx.rafId); ctx.rafId = 0; }
+            } else if (!ctx.rafId) {
+                paintFrame(Date.now());
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
         const prevCleanup = host._spCleanup;
         host._spCleanup = () => {
             ctx.disposed = true;
+            document.removeEventListener('visibilitychange', onVisibility);
             if (ctx.rafId) { cancelAnimationFrame(ctx.rafId); ctx.rafId = 0; }
             delete host._spCountdownCtx;
             if (typeof prevCleanup === 'function') prevCleanup();
@@ -628,38 +638,55 @@ export function renderDisplayCountdown(host, element, status, definition) {
         // Vignette
         ctx.vignette.style.opacity = String(Math.max(0, Math.min(1, (escState.vignetteOpacity || 0) / 100)));
 
-        // Responsive base font size; exact scaleRatio is computed after digits/title/padding update
-        // using true layout dimensions (clientWidth/clientHeight) so 100% fits the canvas cleanly
-        // on 16:9, 9:16, and scaled studio previews alike without clipping.
-        const layoutW = ctx.root.clientWidth || Number(element?.width) || 1280;
-        const layoutH = ctx.root.clientHeight || Number(element?.height) || 720;
-        const refDim = Math.max(120, Math.min(layoutW, layoutH));
+        // Responsive base font size; use true layout dimensions (clientWidth/clientHeight)
+        // so 100% fits cleanly on 16:9, 9:16, and scaled studio previews alike without clipping.
+        // Cache layout & card style signatures to avoid per-frame DOM thrash and forced reflows.
+        const layoutW = ctx.layoutW || (ctx.layoutW = ctx.root.clientWidth || Number(element?.width) || 1280);
+        const layoutH = ctx.layoutH || (ctx.layoutH = ctx.root.clientHeight || Number(element?.height) || 720);
+        const elW = ctx.root.clientWidth || layoutW;
+        const elH = ctx.root.clientHeight || layoutH;
+        const curLayoutW = elW;
+        const curLayoutH = elH;
+        ctx.layoutW = curLayoutW;
+        ctx.layoutH = curLayoutH;
+        const refDim = Math.max(120, Math.min(curLayoutW, curLayoutH));
         const basePx = Math.max(48, Math.round(refDim * 0.22));
 
-        // Card visual style
+        // Card visual style (only touch DOM when values change)
         const card = ctx.card;
-        const cleanFont = String(st.fontFamily || 'Inter').trim();
-        card.style.fontFamily = cleanFont.includes(',') || cleanFont.startsWith("'") || cleanFont.startsWith('"')
-            ? cleanFont
-            : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
-        card.style.fontWeight = st.fontWeight || '900';
-        card.style.fontStyle = st.fontStyle === 'italic' ? 'italic' : 'normal';
-        card.style.fontSize = `${basePx}px`;
-        card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
-        card.style.color = escState.textColor;
         const hasBorder = (Number(st.borderWidth) || 0) > 0;
         const hasSurface = st.bgMode !== 'transparent' || hasBorder;
-        card.style.padding = !hasSurface ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
-        card.style.borderRadius = `${st.borderRadius ?? 24}px`;
         const effBorderColor = escState.borderColor || st.borderColor;
         const standardBorder = ['solid', 'dashed', 'dotted', 'double'].includes(st.borderStyle || 'solid');
-        card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
-        card.style.backdropFilter = st.bgMode === 'glass' && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
-        card.style.webkitBackdropFilter = card.style.backdropFilter;
-        card.dataset.motion = completed ? 'none' : (escState.motion || 'none');
+        const nextMotion = completed ? 'none' : (escState.motion || 'none');
+
+        const cardStyleSig = `${st.fontFamily}|${st.fontWeight}|${st.fontStyle}|${basePx}|${st.letterSpacing}|${escState.textColor}|${hasSurface ? st.padding : 0}|${st.borderRadius}|${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.bgMode}|${st.backdropBlur}|${st.shadow}|${escState.accentColor}|${Math.round(escState.glowIntensity || 0)}`;
+        if (ctx.lastCardStyleSig !== cardStyleSig) {
+            ctx.lastCardStyleSig = cardStyleSig;
+            const cleanFont = String(st.fontFamily || 'Inter').trim();
+            card.style.fontFamily = cleanFont.includes(',') || cleanFont.startsWith("'") || cleanFont.startsWith('"')
+                ? cleanFont
+                : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
+            card.style.fontWeight = st.fontWeight || '900';
+            card.style.fontStyle = st.fontStyle === 'italic' ? 'italic' : 'normal';
+            card.style.fontSize = `${basePx}px`;
+            card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
+            card.style.color = escState.textColor;
+            card.style.padding = !hasSurface ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
+            card.style.borderRadius = `${st.borderRadius ?? 24}px`;
+            card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
+            card.style.backdropFilter = st.bgMode === 'glass' && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
+            card.style.webkitBackdropFilter = card.style.backdropFilter;
+            if (!(hasBorder && st.borderGlow?.enabled)) {
+                card.style.boxShadow = !hasSurface ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+            }
+        }
+        if (card.dataset.motion !== nextMotion) card.dataset.motion = nextMotion;
 
         // Apply full StreamPulse border styles (all 31 styles), border glow, and border animations (all 17 animations)
-        const borderSig = JSON.stringify([hasBorder ? st.borderWidth : 0, st.borderStyle, effBorderColor, st.borderRadius, hasBorder ? st.borderGlow : null, hasBorder ? st.borderAnimation : null]);
+        const glow = hasBorder ? st.borderGlow : null;
+        const banim = hasBorder ? st.borderAnimation : null;
+        const borderSig = `${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.borderRadius}|${glow?.enabled ? `${glow.color}:${glow.blur}:${glow.neon}:${glow.inner}` : '0'}|${banim?.type || 'none'}:${banim?.speed || 0}:${banim?.size || 0}:${banim?.color2 || ''}:${banim?.color3 || ''}:${banim?.mode || ''}:${banim?.direction || ''}`;
         if (ctx.lastBorderSig !== borderSig) {
             ctx.lastBorderSig = borderSig;
             applyBorderEffects(card, {
@@ -671,46 +698,53 @@ export function renderDisplayCountdown(host, element, status, definition) {
                 borderAnimation: hasBorder ? st.borderAnimation : { type: 'none' }
             }, { type: 'box' });
         }
-        if (!(hasBorder && st.borderGlow?.enabled)) {
-            card.style.boxShadow = !hasSurface ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
-        }
 
         // Background layer (allows brightness/contrast/saturation, image opacity, and animated gradient flow without affecting digits)
-        const bgCss = buildBackgroundCss(st, escState.bgColor);
-        ctx.bgLayer.style.background = bgCss;
-        ctx.bgLayer.style.opacity = st.bgMode === 'image' ? String(Math.max(0, Math.min(1, (st.bgImageOpacity ?? 100) / 100))) : '1';
-        if (st.bgMode === 'gradient' && st.bgGradientAnimate && !escState.bgColor) {
-            ctx.bgLayer.style.backgroundSize = '240% 240%';
-            ctx.bgLayer.style.animation = `sp-cd-grad-flow ${Math.max(1, Number(st.bgGradientSpeed) || 8)}s ease infinite`;
-        } else {
-            ctx.bgLayer.style.backgroundSize = '';
-            ctx.bgLayer.style.animation = '';
+        const bgSig = `${st.bgMode}|${escState.bgColor || ''}|${st.bgColor}|${st.bgImageUrl}|${st.bgImageFit}|${st.bgImageOpacity}|${st.bgGradientType}|${st.bgGradientAngle}|${st.bgGradientPosition}|${(st.bgGradientColors || []).join(',')}|${st.bgGradientAnimate}|${st.bgGradientSpeed}|${st.bgBrightness}|${st.bgContrast}|${st.bgSaturation}`;
+        if (ctx.lastBgSig !== bgSig) {
+            ctx.lastBgSig = bgSig;
+            const bgCss = buildBackgroundCss(st, escState.bgColor);
+            ctx.bgLayer.style.background = bgCss;
+            ctx.bgLayer.style.opacity = st.bgMode === 'image' ? String(Math.max(0, Math.min(1, (st.bgImageOpacity ?? 100) / 100))) : '1';
+            if (st.bgMode === 'gradient' && st.bgGradientAnimate && !escState.bgColor) {
+                ctx.bgLayer.style.backgroundSize = '240% 240%';
+                ctx.bgLayer.style.animation = `sp-cd-grad-flow ${Math.max(1, Number(st.bgGradientSpeed) || 8)}s ease infinite`;
+            } else {
+                ctx.bgLayer.style.backgroundSize = '';
+                ctx.bgLayer.style.animation = '';
+            }
+            const hasFilter = st.bgBrightness !== 100 || st.bgContrast !== 100 || st.bgSaturation !== 100;
+            ctx.bgLayer.style.filter = hasFilter
+                ? `brightness(${st.bgBrightness}%) contrast(${st.bgContrast}%) saturate(${st.bgSaturation}%)`
+                : 'none';
         }
-        const hasFilter = st.bgBrightness !== 100 || st.bgContrast !== 100 || st.bgSaturation !== 100;
-        ctx.bgLayer.style.filter = hasFilter
-            ? `brightness(${st.bgBrightness}%) contrast(${st.bgContrast}%) saturate(${st.bgSaturation}%)`
-            : 'none';
 
         // Text shadow & stroke
         const textGlowPx = Math.round((escState.glowIntensity || 0) * 0.32);
-        const textShadows = [];
-        if (st.textShadow) textShadows.push(`0 4px ${st.textShadowBlur ?? 18}px ${st.textShadowColor || 'rgba(0,0,0,0.55)'}`);
-        if (textGlowPx > 0) textShadows.push(`0 0 ${textGlowPx}px ${escState.accentColor}`);
-        ctx.digitsEl.style.textShadow = textShadows.join(', ') || 'none';
-        ctx.zeroTextEl.style.textShadow = ctx.digitsEl.style.textShadow;
-        if (st.textStrokeWidth > 0) {
-            ctx.digitsEl.style.webkitTextStroke = `${st.textStrokeWidth}px ${st.textStrokeColor || '#000000cc'}`;
-            ctx.zeroTextEl.style.webkitTextStroke = ctx.digitsEl.style.webkitTextStroke;
-        } else {
-            ctx.digitsEl.style.webkitTextStroke = '';
-            ctx.zeroTextEl.style.webkitTextStroke = '';
+        const textFxSig = `${st.textShadow ? `${st.textShadowBlur}:${st.textShadowColor}` : '0'}|${textGlowPx}:${escState.accentColor}|${st.textStrokeWidth}:${st.textStrokeColor}`;
+        if (ctx.lastTextFxSig !== textFxSig) {
+            ctx.lastTextFxSig = textFxSig;
+            const textShadows = [];
+            if (st.textShadow) textShadows.push(`0 4px ${st.textShadowBlur ?? 18}px ${st.textShadowColor || 'rgba(0,0,0,0.55)'}`);
+            if (textGlowPx > 0) textShadows.push(`0 0 ${textGlowPx}px ${escState.accentColor}`);
+            const shadowStr = textShadows.join(', ') || 'none';
+            ctx.digitsEl.style.textShadow = shadowStr;
+            ctx.zeroTextEl.style.textShadow = shadowStr;
+            if (st.textStrokeWidth > 0) {
+                const strokeStr = `${st.textStrokeWidth}px ${st.textStrokeColor || '#000000cc'}`;
+                ctx.digitsEl.style.webkitTextStroke = strokeStr;
+                ctx.zeroTextEl.style.webkitTextStroke = strokeStr;
+            } else {
+                ctx.digitsEl.style.webkitTextStroke = '';
+                ctx.zeroTextEl.style.webkitTextStroke = '';
+            }
         }
 
-        // Title
-        const resolvedTitle = c.title || (c.showTimerTitle ? (ctx.liveTimer?.name || '') : '');
+        // Title (timers expose .label, not .name)
+        const resolvedTitle = c.title || (c.showTimerTitle ? (ctx.liveTimer?.label || ctx.liveTimer?.name || '') : '');
         if (resolvedTitle) {
-            ctx.titleEl.textContent = resolvedTitle;
-            ctx.titleEl.style.color = escState.accentColor;
+            if (ctx.titleEl.textContent !== resolvedTitle) ctx.titleEl.textContent = resolvedTitle;
+            if (ctx.titleEl.style.color !== escState.accentColor) ctx.titleEl.style.color = escState.accentColor;
             ctx.titleEl.hidden = false;
         } else {
             ctx.titleEl.hidden = true;
@@ -723,10 +757,11 @@ export function renderDisplayCountdown(host, element, status, definition) {
         ctx.zeroWrap.classList.toggle('is-visible', showZeroText);
         ctx.zeroWrap.dataset.zeroAnim = c.zeroAnimation || 'pop';
         if (showZeroText) {
-            ctx.zeroTextEl.textContent = c.zeroText || 'LIVE NOW!';
-            ctx.zeroTextEl.style.color = escState.textColor;
+            const zText = c.zeroText || 'LIVE NOW!';
+            if (ctx.zeroTextEl.textContent !== zText) ctx.zeroTextEl.textContent = zText;
+            if (ctx.zeroTextEl.style.color !== escState.textColor) ctx.zeroTextEl.style.color = escState.textColor;
             if (c.zeroSubtext) {
-                ctx.zeroSubEl.textContent = c.zeroSubtext;
+                if (ctx.zeroSubEl.textContent !== c.zeroSubtext) ctx.zeroSubEl.textContent = c.zeroSubtext;
                 ctx.zeroSubEl.hidden = false;
             } else {
                 ctx.zeroSubEl.hidden = true;
@@ -742,12 +777,18 @@ export function renderDisplayCountdown(host, element, status, definition) {
             ctx.progFill.style.background = escState.accentColor;
         }
 
-        // Compute fit-to-canvas scale so sizePercent=100% fills the canvas cleanly (both width & height)
-        // without clipping long strings like "10:00" or "LIVE NOW!", while still allowing >100% dramatic takeover.
-        // For completion text, cap effective size at 90% so Pop (1.08x) / Pulse (1.045x) animations stay inside bounds.
-        const cardW = Math.max(20, card.offsetWidth);
-        const cardH = Math.max(20, card.offsetHeight);
-        const fitScale = Math.min((layoutW * 0.92) / cardW, (layoutH * 0.88) / cardH);
+        // Compute fit-to-canvas scale (cached unless text shape, title, layout, or card style changes)
+        const measureKey = `${curLayoutW}x${curLayoutH}|${showZeroText ? `Z:${c.zeroText}|${c.zeroSubtext}` : `D:${fmt.text.length}:${fmt.showTenths ? 1 : 0}`}|${resolvedTitle}|${c.showProgressBar ? 1 : 0}|${st.fontFamily}|${st.fontWeight}|${st.letterSpacing}|${hasSurface ? st.padding : 0}|${hasBorder ? st.borderWidth : 0}`;
+        let cardW = ctx.cachedCardW || 0;
+        let cardH = ctx.cachedCardH || 0;
+        if (ctx.lastMeasureKey !== measureKey || !cardW || !cardH) {
+            ctx.lastMeasureKey = measureKey;
+            cardW = Math.max(20, card.offsetWidth);
+            cardH = Math.max(20, card.offsetHeight);
+            ctx.cachedCardW = cardW;
+            ctx.cachedCardH = cardH;
+        }
+        const fitScale = Math.min((curLayoutW * 0.92) / cardW, (curLayoutH * 0.88) / cardH);
         const targetPct = showZeroText ? Math.min(escState.sizePercent || 90, 90) : (escState.sizePercent || 25);
         const scaleRatio = Math.max(0.05, Math.min(12, fitScale * (targetPct / 100)));
 
@@ -758,13 +799,17 @@ export function renderDisplayCountdown(host, element, status, definition) {
             targetEndAnchor,
             escState.overallProgress,
             c.scaleEasing,
-            layoutW,
-            layoutH,
+            curLayoutW,
+            curLayoutH,
             cardW,
             cardH,
             scaleRatio
         );
-        ctx.stage.style.transform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;
+        const nextTransform = `translate3d(${xPx}px, ${yPx}px, 0) scale(${scaleRatio.toFixed(4)})`;
+        if (ctx.lastTransform !== nextTransform) {
+            ctx.lastTransform = nextTransform;
+            ctx.stage.style.transform = nextTransform;
+        }
 
         // Only keep rAF alive if live timer is running (or zero auto-hide is counting) and tab is visible
         const needLoop = !document.hidden && (

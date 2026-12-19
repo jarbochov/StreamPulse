@@ -3738,7 +3738,10 @@
 
         document.getElementById('op-btn-refresh-manifest')?.addEventListener('click', refreshManifestPreview);
         document.getElementById('op-btn-reset-defaults')?.addEventListener('click', async () => {
-            if (!confirm('Reset all Pattern Profiles and Assignments back to defaults?')) return;
+            const ok = window.StreamPulse?.confirm
+                ? await window.StreamPulse.confirm('Reset Pattern Studio', 'Reset all Pattern Profiles and Assignments back to defaults?', { danger: true, confirmText: 'Reset' })
+                : confirm('Reset all Pattern Profiles and Assignments back to defaults?');
+            if (!ok) return;
             const res = await fetch('/api/obs-patterns/reset-defaults', { method: 'POST' });
             const data = await res.json();
             if (!res.ok) { showToast(data.error || 'Reset failed'); return; }

@@ -584,7 +584,7 @@
             renderTable();
             if (activeView === 'people') renderPeopleTable();
         } catch (err) {
-            document.getElementById('stats-table-body').innerHTML = `<tr><td colspan="8" class="empty">${escapeHtml(err.message || 'Unable to load hashtag stats.')}</td></tr>`;
+            document.getElementById('stats-table-body').innerHTML = `<tr><td colspan="9" class="empty">${escapeHtml(err.message || 'Unable to load hashtag stats.')}</td></tr>`;
         }
     }
 
@@ -662,7 +662,10 @@
     refreshStats();
     refreshTimer = pollVisible(refreshStats, 15000);
     window.addEventListener('resize', fitTopHashtag);
-    window.addEventListener('beforeunload', () => clearInterval(refreshTimer));
+    window.addEventListener('pagehide', () => {
+        clearInterval(refreshTimer);
+        window.removeEventListener('resize', fitTopHashtag);
+    });
     </script>
 </body>
 </html>
