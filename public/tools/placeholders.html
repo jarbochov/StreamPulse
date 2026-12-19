@@ -256,6 +256,30 @@
         .live-slot-pill { display: inline-block; margin-left: .35rem; padding: .06rem .38rem; border-radius: 999px; font-size: .68rem; font-weight: 600; background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent); vertical-align: middle; }
         .roster-sub { font-size: .76rem; color: var(--text-muted); }
         .roster-controls { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; }
+        .roster-view-seg { display: inline-flex; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
+        .roster-view-btn { display: inline-flex; align-items: center; gap: .28rem; padding: .18rem .5rem; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font: inherit; font-size: .74rem; font-weight: 600; cursor: pointer; transition: all .14s; }
+        .roster-view-btn:hover { color: var(--text); }
+        .roster-view-btn.active { background: var(--bg-card); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+        .roster-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+        .roster-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+        .roster-table th { text-align: left; padding: .48rem .65rem; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); background: var(--bg-card); border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .roster-table td { padding: .46rem .65rem; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text); overflow-wrap: anywhere; }
+        .roster-table tbody tr:last-child td { border-bottom: 0; }
+        .roster-tbl-row:hover td { background: rgba(255,255,255,.025); }
+        .roster-tbl-row.is-live td { background: rgba(88,166,255,.08); }
+        .roster-tbl-row.is-disabled td { opacity: .55; }
+        .roster-tbl-row.is-disabled .roster-tbl-label { text-decoration: line-through; }
+        .roster-tbl-entry-inner { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-weight: 600; }
+        .roster-tbl-thumb { width: 26px; height: 26px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border); display: block; }
+        .roster-tbl-color { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+        .roster-tbl-swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border); display: inline-block; flex: none; }
+        .roster-tbl-tags { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .roster-tbl-pill { display: inline-block; padding: .08rem .4rem; border-radius: 999px; font-size: .7rem; font-weight: 600; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
+        .roster-tbl-pill.is-on { color: #4ade80; border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.1); }
+        .roster-tbl-actions { white-space: nowrap; }
+        .roster-tbl-actions .roster-controls { justify-content: flex-end; flex-wrap: nowrap; }
+        .vp-features-box { background: var(--bg-inset); border: 1px solid var(--border); border-radius: 8px; padding: .65rem .75rem; display: grid; gap: .45rem; }
+        .vp-features-grid { display: flex; flex-wrap: wrap; gap: .55rem 1.1rem; }
         .vp-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.64); z-index: 99990; display: flex; align-items: center; justify-content: center; padding: 16px; }
         .vp-modal { background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; width: min(680px, 100%); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
         .vp-modal-head { display: flex; justify-content: space-between; align-items: center; padding: .85rem 1.1rem; border-bottom: 1px solid var(--border); flex-shrink: 0; }

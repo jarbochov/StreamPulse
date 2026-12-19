@@ -13,10 +13,13 @@ const SVG_IMAGE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const SVG_GRIP = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>';
 const SVG_PLAY = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
 const SVG_PAUSE = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
+const SVG_CARDS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>';
+const SVG_TABLE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>';
 
 let dragPayload = null;
 let reloadHandler = async () => {};
 let rosterFilter = localStorage.getItem('variables_roster_filter') || '';
+let rosterView = localStorage.getItem('variables_roster_view') === 'table' ? 'table' : 'cards';
 let directoryFilter = localStorage.getItem('variables_directory_filter') || '';
 let directoryMode = localStorage.getItem('variables_dir_mode') || 'all';
 const openTokenKeys = new Set();
@@ -24,7 +27,15 @@ const directItemState = new Map();
 let activePickerCleanup = null;
 
 function supportsRotation(setObj) {
-    return (setObj?.slotsCount || 0) < 2;
+    return (setObj?.slotsCount || 0) < 2 && setObj?.features?.rotation !== false;
+}
+
+function supportsGroup(setObj) {
+    return setObj?.features?.group !== false;
+}
+
+function supportsDirectTokens(setObj) {
+    return setObj?.features?.directTokens !== false;
 }
 
 function getNextRotationEntry(setObj) {
@@ -385,7 +396,7 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
     const inGroup = entry.inGroup !== false;
 
     const summary = getEntrySummary(setObj, entry);
-    const posBadge = enabledPos > 0
+    const posBadge = supportsDirectTokens(setObj) && enabledPos > 0
         ? `<code class="copyable" style="font-size:.68rem; padding:.06rem .32rem;" title="Click to copy positional placeholder {{var.${esc(setObj.id)}.${enabledPos}}}" data-copy="{{var.${esc(setObj.id)}.${enabledPos}}}">#${enabledPos}</code>`
         : '';
     const liveBadge = [
@@ -406,11 +417,129 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
             </div>
             <div class="roster-controls">
                 ${assignControl}
-                <button type="button" class="b sm ${inGroup ? 'is-in-group' : ''}" data-set-act="toggle-group-entry" data-entry="${esc(entry.id)}" title="${inGroup ? 'Included in Group token & Group Strip (click to exclude)' : 'Excluded from Group token & Group Strip (click to include)'}">${inGroup ? 'In Group' : 'Out'}</button>
+                ${supportsGroup(setObj) ? `<button type="button" class="b sm ${inGroup ? 'is-in-group' : ''}" data-set-act="toggle-group-entry" data-entry="${esc(entry.id)}" title="${inGroup ? 'Included in Group token & Group Strip (click to exclude)' : 'Excluded from Group token & Group Strip (click to include)'}">${inGroup ? 'In Group' : 'Out'}</button>` : ''}
                 <button type="button" class="b sm ${isEnabled ? '' : 'primary'}" data-set-act="toggle-entry" data-entry="${esc(entry.id)}" title="${isEnabled ? 'Disable in rotation' : 'Enable in rotation'}">${isEnabled ? 'On' : 'Off'}</button>
                 <button type="button" class="b sm" data-set-act="edit-entry" data-entry="${esc(entry.id)}" title="Edit entry">${SVG_EDIT}</button>
                 <button type="button" class="b sm danger" data-set-act="delete-entry" data-entry="${esc(entry.id)}" title="Remove entry">${SVG_TRASH}</button>
             </div>
+        </div>
+    `;
+}
+
+function formatTableCell(field, rawVal) {
+    if (field.type === 'image') {
+        const src = String(rawVal || '').trim();
+        return src
+            ? `<img class="roster-tbl-thumb" src="${esc(src)}" alt="">`
+            : '<span class="muted">—</span>';
+    }
+    if (field.type === 'color') {
+        const hex = String(rawVal || '').trim();
+        return hex
+            ? `<span class="roster-tbl-color"><span class="roster-tbl-swatch" style="background:${esc(hex)};"></span><code>${esc(hex)}</code></span>`
+            : '<span class="muted">—</span>';
+    }
+    if (field.type === 'toggle') {
+        const on = rawVal === true || rawVal === 'true';
+        return `<span class="roster-tbl-pill ${on ? 'is-on' : ''}">${on ? 'On' : 'Off'}</span>`;
+    }
+    if (field.type === 'tags') {
+        const list = Array.isArray(rawVal) ? rawVal : String(rawVal || '').split(',').map(s => s.trim()).filter(Boolean);
+        return list.length
+            ? `<div class="roster-tbl-tags">${list.map(t => `<span class="roster-tbl-pill">${esc(t)}</span>`).join('')}</div>`
+            : '<span class="muted">—</span>';
+    }
+    if (field.type === 'ref' || field.type === 'ref_list') {
+        const target = (state.variableSets || []).find(s => s.id === field.targetSet);
+        const ids = Array.isArray(rawVal) ? rawVal : String(rawVal || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (!ids.length) return '<span class="muted">—</span>';
+        const labels = ids.map(id => target?.roster?.find(r => r.id === id)?.label || id);
+        return esc(labels.join(', '));
+    }
+    if (field.type === 'checklist') {
+        let count = 0;
+        try {
+            const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal || '{}') : (rawVal || {});
+            count = Object.values(parsed).filter(v => Number(v) > 0).length;
+        } catch { /* ignore */ }
+        return `<span class="roster-tbl-pill">${count} tracked</span>`;
+    }
+    if (field.type === 'icon') {
+        const cls = String(rawVal || '').trim();
+        return cls ? `<i class="${esc(cls)}" title="${esc(cls)}"></i>` : '<span class="muted">—</span>';
+    }
+    const text = String(rawVal ?? '').trim();
+    return text ? esc(text) : '<span class="muted">—</span>';
+}
+
+function renderRosterTable(setObj, filteredRoster, enabledPosById) {
+    const slotsCount = setObj.slotsCount || 0;
+    const fields = setObj.fields || [];
+    const rot = setObj.rotation || {};
+    const rotLiveActive = supportsRotation(setObj) && Boolean(rot.enabled);
+    const showGroup = supportsGroup(setObj);
+    const showDirect = supportsDirectTokens(setObj);
+    const slotLabel = idx => (setObj.slotNames?.[idx] || '').trim() || `Slot ${idx + 1}`;
+
+    const rowsHtml = filteredRoster.map(entry => {
+        const isEnabled = entry.enabled !== false;
+        const inGroup = entry.inGroup !== false;
+        const liveSlotLabels = slotsCount > 0
+            ? (setObj.slots || []).map((id, idx) => (id === entry.id ? slotLabel(idx) : '')).filter(Boolean)
+            : [];
+        const isRotatingNow = rotLiveActive && rot.entryId === entry.id;
+        const isLive = slotsCount === 0 ? setObj.activeEntry === entry.id : liveSlotLabels.length > 0;
+        const enabledPos = enabledPosById.get(entry.id) || 0;
+        const posBadge = showDirect && enabledPos > 0
+            ? `<code class="copyable" style="font-size:.68rem; padding:.06rem .3rem;" title="Click to copy {{var.${esc(setObj.id)}.${enabledPos}}}" data-copy="{{var.${esc(setObj.id)}.${enabledPos}}}">#${enabledPos}</code> `
+            : '';
+        const badges = [
+            isRotatingNow ? '<span class="rot-live-pill">Rotating</span>' : '',
+            liveSlotLabels.length ? `<span class="live-slot-pill">${esc(liveSlotLabels.join(', '))}</span>` : '',
+            slotsCount === 0 && isLive ? `<span class="live-slot-pill">${rotLiveActive ? 'Default' : 'Live'}</span>` : ''
+        ].filter(Boolean).join(' ');
+        const assignBtn = slotsCount === 0
+            ? `<button type="button" class="b sm ${isLive ? 'primary' : ''}" data-set-act="assign" data-slot="1" data-entry="${esc(entry.id)}">${isLive ? (rotLiveActive ? 'Default' : 'Live') : (rotLiveActive ? 'Default' : 'Activate')}</button>`
+            : '';
+
+        return `
+            <tr class="roster-tbl-row ${isLive ? 'is-live' : ''} ${!isEnabled ? 'is-disabled' : ''}"
+                ${slotsCount > 0 ? 'draggable="true"' : ''}
+                data-set="${esc(setObj.id)}"
+                data-entry="${esc(entry.id)}">
+                <td class="roster-tbl-entry">
+                    <div class="roster-tbl-entry-inner">
+                        ${slotsCount > 0 ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : ''}
+                        <span class="roster-tbl-label">${posBadge}${esc(entry.label)}</span>
+                        ${badges}
+                    </div>
+                </td>
+                ${fields.map(f => `<td>${formatTableCell(f, entry.values?.[f.key])}</td>`).join('')}
+                <td class="roster-tbl-actions">
+                    <div class="roster-controls">
+                        ${assignBtn}
+                        ${showGroup ? `<button type="button" class="b sm ${inGroup ? 'is-in-group' : ''}" data-set-act="toggle-group-entry" data-entry="${esc(entry.id)}" title="${inGroup ? 'Included in Group token (click to exclude)' : 'Excluded from Group token (click to include)'}">${inGroup ? 'In Group' : 'Out'}</button>` : ''}
+                        <button type="button" class="b sm ${isEnabled ? '' : 'primary'}" data-set-act="toggle-entry" data-entry="${esc(entry.id)}" title="${isEnabled ? 'Disable entry' : 'Enable entry'}">${isEnabled ? 'On' : 'Off'}</button>
+                        <button type="button" class="b sm" data-set-act="edit-entry" data-entry="${esc(entry.id)}" title="Edit entry">${SVG_EDIT}</button>
+                        <button type="button" class="b sm danger" data-set-act="delete-entry" data-entry="${esc(entry.id)}" title="Remove entry">${SVG_TRASH}</button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    return `
+        <div class="roster-table-wrap">
+            <table class="roster-table">
+                <thead>
+                    <tr>
+                        <th>Entry</th>
+                        ${fields.map(f => `<th>${esc(f.label || f.key)}</th>`).join('')}
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
         </div>
     `;
 }
@@ -455,6 +584,7 @@ function renderRotationBar(setObj) {
 }
 
 function renderGroupBar(setObj) {
+    if (!supportsGroup(setObj)) return '';
     const group = setObj.group || { separator: ', ', lastSeparator: '', itemTemplate: '' };
     const sep = group.separator !== undefined ? group.separator : ', ';
     const lastSep = group.lastSeparator || '';
@@ -509,6 +639,7 @@ function renderGroupBar(setObj) {
 }
 
 function renderDirectItemTokensBar(setObj) {
+    if (!supportsDirectTokens(setObj)) return '';
     const shared = window.OverlayShared;
     const choices = shared?.listSetItemChoices
         ? shared.listSetItemChoices(setObj)
@@ -742,10 +873,13 @@ export function renderSets() {
         if (entry.enabled !== false) enabledPosById.set(entry.id, ++enabledIdx);
     }
     const rosterHtml = filteredRoster.length
-        ? filteredRoster.map(entry => renderRosterItem(activeSet, entry, enabledPosById.get(entry.id) || 0)).join('')
+        ? (rosterView === 'table'
+            ? renderRosterTable(activeSet, filteredRoster, enabledPosById)
+            : `<div class="roster-list">${filteredRoster.map(entry => renderRosterItem(activeSet, entry, enabledPosById.get(entry.id) || 0)).join('')}</div>`)
         : `<div class="muted" style="font-size:.82rem; padding:.5rem 0;">${(activeSet.roster || []).length ? 'No entries match your filter.' : 'No entries yet. Click "+ Add Entry" or "Import CSV" above to populate this set.'}</div>`;
 
     const slotBadge = slotsCount === 0 ? 'Preset mode (0 slots)' : `${slotsCount} output slot${slotsCount === 1 ? '' : 's'}`;
+    const useSplit = slotsCount > 0 && rosterView !== 'table';
 
     host.innerHTML = `
         <div class="sets-directory-layout">
@@ -772,7 +906,7 @@ export function renderSets() {
                 ${renderRotationBar(activeSet)}
                 ${renderGroupBar(activeSet)}
                 ${renderDirectItemTokensBar(activeSet)}
-                <div class="${slotsCount > 0 ? 'sets-split' : ''}" style="${slotsCount > 0 ? '' : 'display:grid; gap:1rem;'}">
+                <div class="${useSplit ? 'sets-split' : ''}" style="${useSplit ? '' : 'display:grid; gap:1rem;'}">
                     <div>
                         <div class="set-section-title">
                             <span>${slotsCount > 0 ? 'Output Channels' : 'Output'}</span>
@@ -786,10 +920,14 @@ export function renderSets() {
                         </div>
                         ${outputHtml}
                     </div>
-                    <div class="roster-section ${slotsCount > 0 ? 'sets-roster-pane' : ''}">
+                    <div class="roster-section ${useSplit ? 'sets-roster-pane' : ''}">
                         <div class="set-section-title" style="flex-wrap:wrap;">
                             <span title="${slotsCount > 0 ? 'Drag entries onto any output slot' : 'Activate a saved preset'}">${slotsCount > 0 ? 'Roster library' : 'Saved presets'}</span>
                             <div style="display:flex; gap:.35rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500; flex-wrap:wrap;">
+                                <div class="roster-view-seg" role="group" aria-label="Roster view">
+                                    <button type="button" class="roster-view-btn${rosterView === 'cards' ? ' active' : ''}" data-roster-view="cards" aria-pressed="${rosterView === 'cards'}" title="Card list view">${SVG_CARDS} Cards</button>
+                                    <button type="button" class="roster-view-btn${rosterView === 'table' ? ' active' : ''}" data-roster-view="table" aria-pressed="${rosterView === 'table'}" title="Table view">${SVG_TABLE} Table</button>
+                                </div>
                                 ${(activeSet.roster || []).length > 4 || rosterFilter ? `<input type="search" id="set-roster-filter" value="${esc(rosterFilter)}" placeholder="Filter entries..." style="padding:.22rem .55rem; font-size:.78rem; width:10rem;">` : ''}
                                 ${(() => {
                                     const hasChecklist = (activeSet.fields || []).some(f => f.type === 'checklist');
@@ -804,7 +942,7 @@ export function renderSets() {
                                 <label class="b sm" style="display:inline-flex; align-items:center; cursor:pointer;">Import CSV<input type="file" data-set-csv-import accept=".csv,text/csv" hidden></label>
                             </div>
                         </div>
-                        <div class="roster-list">${rosterHtml}</div>
+                        ${rosterHtml}
                     </div>
                 </div>
             </div>
@@ -932,6 +1070,23 @@ export function openSetModal(existing = null) {
             <label>Output Slots (0 = Direct Preset mode, 1+ = Multi-Slot channels)
                 <input type="number" id="vp-set-slots" min="0" max="24" value="${existing?.slotsCount ?? 0}">
             </label>
+            <div class="vp-features-box">
+                <span class="muted" style="font-weight:600; font-size:.76rem; text-transform:uppercase; letter-spacing:.05em;">Optional Features</span>
+                <div class="vp-features-grid">
+                    <label class="vp-check" title="Generate {{var.${esc(existing?.id || 'set')}_group}} tokens and show In Group toggles on entries">
+                        <input type="checkbox" id="vp-set-feat-group" ${existing?.features?.group !== false ? 'checked' : ''}>
+                        <span>Group output &amp; In Group toggles</span>
+                    </label>
+                    <label class="vp-check" title="Show Timed Auto-Rotation controls for 0-slot and 1-slot sets">
+                        <input type="checkbox" id="vp-set-feat-rotation" ${existing?.features?.rotation !== false ? 'checked' : ''}>
+                        <span>Timed auto-rotation</span>
+                    </label>
+                    <label class="vp-check" title="Show Direct Item Tokens panel and #N positional badges">
+                        <input type="checkbox" id="vp-set-feat-direct" ${existing?.features?.directTokens !== false ? 'checked' : ''}>
+                        <span>Direct item tokens panel</span>
+                    </label>
+                </div>
+            </div>
             <div class="vp-fields-box">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:.5rem;">
                     <span class="muted" style="font-weight:600;">Entry fields</span>
@@ -1006,6 +1161,11 @@ export function openSetModal(existing = null) {
             const payload = {
                 name: nameInput.value.trim() || setId,
                 slotsCount: Number.isFinite(parsedSlots) ? Math.max(0, parsedSlots) : 0,
+                features: {
+                    group: Boolean(modal.querySelector('#vp-set-feat-group')?.checked),
+                    rotation: Boolean(modal.querySelector('#vp-set-feat-rotation')?.checked),
+                    directTokens: Boolean(modal.querySelector('#vp-set-feat-direct')?.checked)
+                },
                 fields: fields.map(f => {
                     const base = { key: slugId(f.key) || 'field', label: f.label.trim() || f.key, type: f.type, ...(f.icon ? { icon: f.icon } : {}) };
                     if (f.type === 'ref') {
@@ -1555,6 +1715,13 @@ export function bindSetEvents(onReload) {
                 toast(err.message, 'error');
                 dirRotBtn.disabled = false;
             }
+            return;
+        }
+        const viewBtn = e.target.closest('[data-roster-view]');
+        if (viewBtn) {
+            rosterView = viewBtn.dataset.rosterView === 'table' ? 'table' : 'cards';
+            localStorage.setItem('variables_roster_view', rosterView);
+            renderSets();
             return;
         }
         const pill = e.target.closest('[data-select-set]');

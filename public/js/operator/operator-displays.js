@@ -210,7 +210,7 @@ async function openAddDisplayPicker(displaysCatalog, onToggleDisplay) {
         mountedEntries = [];
     };
 
-    const mountDisplayPanelBody = (body, display, mode) => {
+    const mountDisplayPanelBody = (body, display, mode, { autoOpen = false } = {}) => {
         const cardType = mode === 'monitor' || !KIND_TO_CARD[display.kind]
             ? 'live-monitor'
             : KIND_TO_CARD[display.kind];
@@ -223,10 +223,12 @@ async function openAddDisplayPicker(displaysCatalog, onToggleDisplay) {
             id: `domain-disp-${cardType}-${display.id}`,
             type: cardType,
             title: display.name,
-            config: { displayId: display.id }
+            config: { displayId: display.id, ...(autoOpen ? { autoOpen: true } : {}) }
         };
         mountedEntries.push({ def, body, card });
-        Promise.resolve(def.mount(body, card, hostCtx)).catch(() => {});
+        Promise.resolve(def.mount(body, card, hostCtx)).catch(err => {
+            body.innerHTML = `<div style="font-size:.82rem;color:#f87171;">Could not load display widget: ${esc(err?.message || 'Unknown error')}</div>`;
+        });
     };
 
     const renderDisplaysDomain = async ({ forceFetch = false } = {}) => {
@@ -276,7 +278,7 @@ async function openAddDisplayPicker(displaysCatalog, onToggleDisplay) {
                 if (!display) {
                     body.innerHTML = `<div style="font-size:.84rem;color:var(--text-muted);">Display <code>${esc(focusedId)}</code> was not found in Display Library.</div>`;
                 } else {
-                    mountDisplayPanelBody(body, display, mode);
+                    mountDisplayPanelBody(body, display, mode, { autoOpen: true });
                 }
             }
             return;

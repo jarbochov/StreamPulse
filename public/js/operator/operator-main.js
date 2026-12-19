@@ -183,8 +183,8 @@ function renderTabs() {
     return enabledMods;
 }
 
-async function switchTab(nextTabId, { updateHash = true, forceRemount = false } = {}) {
-    const enabledMods = listEnabledModules(operatorState.status, getCurrentProfile());
+async function switchTab(nextTabId, { updateHash = true, forceRemount = false, allowHidden = false } = {}) {
+    const enabledMods = listEnabledModules(operatorState.status, getCurrentProfile(), { includeHidden: allowHidden });
     const targetMod = enabledMods.find(m => m.id === nextTabId) || enabledMods[0];
     if (!targetMod) return;
     if (currentMountedId === targetMod.id && !forceRemount) return;
@@ -346,7 +346,7 @@ function bindShellEvents() {
     window.addEventListener('hashchange', () => {
         const hashTab = parseInitialTabFromHash();
         if (hashTab && hashTab !== operatorState.activeTab) {
-            switchTab(hashTab, { updateHash: false });
+            switchTab(hashTab, { updateHash: false, allowHidden: true });
         } else if (hashTab === 'displays' || hashTab === 'runbook') {
             remountActive();
         }
@@ -369,7 +369,7 @@ async function init() {
 
     const hashTab = parseInitialTabFromHash();
     const initialTab = hashTab || operatorState.activeTab || 'board';
-    await switchTab(initialTab, { updateHash: !hashTab });
+    await switchTab(initialTab, { updateHash: !hashTab, allowHidden: Boolean(hashTab) });
 
     connectLiveSocket({
         path: '/',

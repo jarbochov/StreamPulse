@@ -480,12 +480,22 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const candidateActive = normSetId(patch?.activeEntry ?? cur?.activeEntry ?? '');
         const activeEntry = validRosterIds.has(candidateActive) ? candidateActive : '';
 
+        const features = normalizeSetFeatures({ ...(cur?.features || {}), ...(patch?.features && typeof patch.features === 'object' ? patch.features : {}) });
         const rawRotation = normalizeRotation({ ...(cur?.rotation || {}), ...(patch?.rotation || {}) }, validRosterIds);
-        // Multi-slot sets (2+ slots) are queue/slot managed rather than single-spotlight timer rotated.
-        const rotation = slotsCount >= 2 ? { ...rawRotation, enabled: false } : rawRotation;
+        // Multi-slot sets (2+ slots) or sets with rotation disabled are not timer-rotated.
+        const rotation = (slotsCount >= 2 || !features.rotation) ? { ...rawRotation, enabled: false } : rawRotation;
         const group = normalizeGroup({ ...(cur?.group || {}), ...(patch?.group && typeof patch.group === 'object' ? patch.group : {}) });
 
-        return { id, name, slotsCount, fields, roster, slots, slotNames, slotQueues, activeEntry, rotation, group, updatedAt: Date.now() };
+        return { id, name, slotsCount, fields, roster, slots, slotNames, slotQueues, activeEntry, rotation, group, features, updatedAt: Date.now() };
+    }
+
+    function normalizeSetFeatures(raw = {}) {
+        const src = raw && typeof raw === 'object' ? raw : {};
+        return {
+            group: src.group !== false && src.group !== 'false' && src.group !== 0 && src.group !== '0',
+            rotation: src.rotation !== false && src.rotation !== 'false' && src.rotation !== 0 && src.rotation !== '0',
+            directTokens: src.directTokens !== false && src.directTokens !== 'false' && src.directTokens !== 0 && src.directTokens !== '0'
+        };
     }
 
     function normalizeGroup(raw = {}) {
@@ -563,33 +573,36 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         };
 
         // Dynamic Group tokens (all active members with inGroup !== false, zero empty slots)
+        const features = normalizeSetFeatures(setObj.features || {});
         const groupCfg = normalizeGroup(setObj.group || {});
         const sep = groupCfg.separator;
         const lastSep = groupCfg.lastSeparator;
-        const groupEntries = (setObj.roster || []).filter(r => r.inGroup !== false);
-        const groupItems = groupEntries.map(e => formatGroupItem(groupCfg.itemTemplate, e, setObj.fields)).filter(Boolean);
-        writeField(`${setObj.id}_group`, 'text', joinWithSeparators(groupItems, sep, lastSep));
-        writeField(`${setObj.id}_group_count`, 'counter', groupEntries.length);
+        if (features.group) {
+            const groupEntries = (setObj.roster || []).filter(r => r.inGroup !== false);
+            const groupItems = groupEntries.map(e => formatGroupItem(groupCfg.itemTemplate, e, setObj.fields)).filter(Boolean);
+            writeField(`${setObj.id}_group`, 'text', joinWithSeparators(groupItems, sep, lastSep));
+            writeField(`${setObj.id}_group_count`, 'counter', groupEntries.length);
 
-        const imgField = (setObj.fields || []).find(f => f.type === 'image')
-            || (setObj.fields || []).find(f => /avatar|photo|image|img|icon|pic|logo/i.test(f.key));
-        const subField = (setObj.fields || []).find(f => f.type === 'text' && f !== setObj.fields[0]);
-        const groupMembers = groupEntries.map(e => ({
-            id: e.id,
-            label: e.label,
-            text: formatGroupItem(groupCfg.itemTemplate, e, setObj.fields) || e.label,
-            sub: subField ? String(e.values?.[subField.key] ?? '').trim() : '',
-            image: imgField ? String(e.values?.[imgField.key] ?? '').trim() : '',
-            values: e.values || {}
-        }));
-        writeField(`${setObj.id}_group_members`, 'text', JSON.stringify(groupMembers), { hidden: true });
+            const imgField = (setObj.fields || []).find(f => f.type === 'image')
+                || (setObj.fields || []).find(f => /avatar|photo|image|img|icon|pic|logo/i.test(f.key));
+            const subField = (setObj.fields || []).find(f => f.type === 'text' && f !== setObj.fields[0]);
+            const groupMembers = groupEntries.map(e => ({
+                id: e.id,
+                label: e.label,
+                text: formatGroupItem(groupCfg.itemTemplate, e, setObj.fields) || e.label,
+                sub: subField ? String(e.values?.[subField.key] ?? '').trim() : '',
+                image: imgField ? String(e.values?.[imgField.key] ?? '').trim() : '',
+                values: e.values || {}
+            }));
+            writeField(`${setObj.id}_group_members`, 'text', JSON.stringify(groupMembers), { hidden: true });
 
-        for (const f of setObj.fields) {
-            const vals = groupEntries.map(e => {
-                const v = resolveSetFieldValue(f, e);
-                return f.type === 'checklist' ? '' : String(v ?? '').trim();
-            }).filter(Boolean);
-            writeField(`${setObj.id}_group_${f.key}`, 'text', joinWithSeparators(vals, sep, lastSep));
+            for (const f of setObj.fields) {
+                const vals = groupEntries.map(e => {
+                    const v = resolveSetFieldValue(f, e);
+                    return f.type === 'checklist' ? '' : String(v ?? '').trim();
+                }).filter(Boolean);
+                writeField(`${setObj.id}_group_${f.key}`, 'text', joinWithSeparators(vals, sep, lastSep));
+            }
         }
 
         if (setObj.slotsCount === 0) {

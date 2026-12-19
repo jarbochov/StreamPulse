@@ -1170,7 +1170,8 @@ registerCardType({
     mount(el, card) {
         const displayId = card.config?.displayId || '';
         const storageKey = `streampulse_op_monitor_open_${card.id}`;
-        let isOpen = localStorage.getItem(storageKey) === '1';
+        const savedOpen = localStorage.getItem(storageKey);
+        let isOpen = savedOpen !== null ? savedOpen === '1' : Boolean(card.config?.autoOpen);
 
         const renderPreview = async () => {
             const stage = el.querySelector('[data-mon-stage]');
