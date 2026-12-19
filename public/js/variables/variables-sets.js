@@ -19,7 +19,7 @@ const SVG_TABLE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" s
 let dragPayload = null;
 let reloadHandler = async () => {};
 let rosterFilter = localStorage.getItem('variables_roster_filter') || '';
-let rosterView = localStorage.getItem('variables_roster_view') === 'table' ? 'table' : 'cards';
+let rosterView = localStorage.getItem('variables_roster_view') === 'cards' ? 'cards' : 'table';
 let directoryFilter = localStorage.getItem('variables_directory_filter') || '';
 let directoryMode = localStorage.getItem('variables_dir_mode') || 'all';
 const openTokenKeys = new Set();
@@ -342,36 +342,31 @@ function renderActivePresetBar(setObj, entry) {
     }).join('');
     const subFields = entry ? getEntrySummary(setObj, entry) : '';
     const rotLive = supportsRotation(setObj) && Boolean(setObj.rotation?.enabled);
-    const titleLabel = rotLive
-        ? (entry ? 'Default Output (unfollowed overlays)' : 'Default Output (None)')
-        : (entry ? 'Active Output' : 'No Active Entry');
+    const titleLabel = rotLive ? 'Default' : 'Active';
 
     return `
-        <div class="slot-card ${entry ? 'filled' : 'empty'}">
-            <div class="slot-head">
+        <div class="set-preset-strip ${entry ? 'filled' : 'empty'}">
+            <div class="set-preset-main">
                 <span class="badge">${titleLabel}</span>
+                ${entry ? `
+                    ${getEntryThumb(setObj, entry)}
+                    <div class="set-preset-info">
+                        <strong>${esc(entry.label)}</strong>
+                        ${subFields ? `<span class="muted">${esc(subFields)}</span>` : ''}
+                    </div>
+                ` : '<span class="muted" style="font-size:.8rem;">No active preset — click Activate on any entry below.</span>'}
+            </div>
+            <div class="set-preset-right">
                 <div class="slot-actions">
                     <button type="button" class="b sm" data-set-act="prev" data-slot="1" title="Previous entry">${SVG_PREV}</button>
                     <button type="button" class="b sm" data-set-act="next" data-slot="1" title="Next entry">${SVG_NEXT}</button>
                     <button type="button" class="b sm" data-set-act="clear" data-slot="1" title="Clear active output" ${entry ? '' : 'disabled'}>${SVG_CLEAR}</button>
                 </div>
+                <details class="slot-tokens" data-token-key="${esc(setObj.id)}:preset"${openTokenKeys.has(`${setObj.id}:preset`) ? ' open' : ''}>
+                    <summary>Tokens (${(setObj.fields || []).length})</summary>
+                    <div class="token-pills">${tokens}</div>
+                </details>
             </div>
-            ${rotLive ? `<div class="muted" style="font-size:.73rem;">Following overlays show the <strong>Live Rotation</strong> entry above; overlays without Follow use this fallback.</div>` : ''}
-            ${entry ? `
-                <div class="slot-body">
-                    ${getEntryThumb(setObj, entry)}
-                    <div class="slot-info">
-                        <div class="slot-title">${esc(entry.label)}</div>
-                        ${subFields ? `<div class="slot-sub">${esc(subFields)}</div>` : ''}
-                    </div>
-                </div>
-            ` : `
-                <div class="slot-empty-hint">Click Activate on any entry below to push its default values live</div>
-            `}
-            <details class="slot-tokens" data-token-key="${esc(setObj.id)}:preset"${openTokenKeys.has(`${setObj.id}:preset`) ? ' open' : ''}>
-                <summary>Output Tokens (${(setObj.fields || []).length})</summary>
-                <div class="token-pills">${tokens}</div>
-            </details>
         </div>
     `;
 }
@@ -426,7 +421,7 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
     `;
 }
 
-function formatTableCell(field, rawVal) {
+function formatTableCell(field, rawVal, entryId = '') {
     if (field.type === 'image') {
         const src = String(rawVal || '').trim();
         return src
@@ -441,7 +436,12 @@ function formatTableCell(field, rawVal) {
     }
     if (field.type === 'toggle') {
         const on = rawVal === true || rawVal === 'true';
-        return `<span class="roster-tbl-pill ${on ? 'is-on' : ''}">${on ? 'On' : 'Off'}</span>`;
+        return `<button type="button" class="roster-tbl-pill roster-tbl-toggle ${on ? 'is-on' : ''}" data-tbl-toggle="${esc(field.key)}" data-entry="${esc(entryId)}" data-next-val="${on ? 'false' : 'true'}" title="Click to toggle ${esc(field.label || field.key)}">${on ? 'On' : 'Off'}</button>`;
+    }
+    if (field.type === 'counter') {
+        const num = Number(rawVal) || 0;
+        const step = Number(field.step) > 0 ? Number(field.step) : 1;
+        return `<span class="roster-tbl-counter"><button type="button" class="roster-tbl-step" data-tbl-step="${esc(field.key)}" data-entry="${esc(entryId)}" data-delta="${-step}" aria-label="Decrease ${esc(field.label || field.key)}">-</button><span class="roster-tbl-num">${esc(num)}${field.max != null && field.max !== '' ? `<span class="muted">/${esc(field.max)}</span>` : ''}</span><button type="button" class="roster-tbl-step" data-tbl-step="${esc(field.key)}" data-entry="${esc(entryId)}" data-delta="${step}" aria-label="Increase ${esc(field.label || field.key)}">+</button></span>`;
     }
     if (field.type === 'tags') {
         const list = Array.isArray(rawVal) ? rawVal : String(rawVal || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -514,7 +514,7 @@ function renderRosterTable(setObj, filteredRoster, enabledPosById) {
                         ${badges}
                     </div>
                 </td>
-                ${fields.map(f => `<td>${formatTableCell(f, entry.values?.[f.key])}</td>`).join('')}
+                ${fields.map(f => `<td>${formatTableCell(f, entry.values?.[f.key], entry.id)}</td>`).join('')}
                 <td class="roster-tbl-actions">
                     <div class="roster-controls">
                         ${assignBtn}
@@ -554,33 +554,34 @@ function renderRotationBar(setObj) {
     const { pct } = isLive ? rotationTiming(setObj) : { pct: 0 };
     const tr = ['fade', 'slide-up', 'flip', 'none'];
     const trLabel = { fade: 'Crossfade', 'slide-up': 'Slide up', flip: 'Flip', none: 'Instant' };
+    const isOpen = isLive || openTokenKeys.has(`${setObj.id}:rot`);
 
     return `
-        <div class="set-rot-panel${isLive ? ' is-live' : ''}">
-            <div class="set-rot-top">
-                <div class="set-rot-status">
+        <details class="set-group-panel set-rot-details${isLive ? ' is-live' : ''}" data-rot-details="${esc(setObj.id)}"${isOpen ? ' open' : ''}>
+            <summary>
+                <span style="display:inline-flex; align-items:center; gap:.45rem; flex-wrap:wrap;">
                     <span class="set-rot-pulse" aria-hidden="true"></span>
-                    <span class="set-section-title" style="margin:0;"><span>Live Rotation</span></span>
-                    <span class="badge${isLive ? ' badge-now' : ''}">${isLive ? 'Running' : 'Paused'}</span>
-                    ${isLive ? `<span class="set-rot-now">${entry ? esc(entry.label) : 'No active entry'}</span>` : ''}
+                    <strong style="font-size:.82rem;">Live Rotation</strong>
+                    <span class="badge${isLive ? ' badge-now' : ''}">${isLive ? 'Running' : 'Off'}</span>
+                    ${isLive ? `<span class="set-rot-now">${entry ? esc(entry.label) : 'No active entry'}</span>` : '<span class="muted" style="font-size:.76rem;">Cycle entries on a timer</span>'}
                     ${isLive ? `<span class="set-rot-next" data-rot-countdown="${esc(setObj.id)}">${esc(rotationCountdownText(setObj))}</span>` : ''}
-                </div>
-                <div class="set-rot-actions">
+                </span>
+                <span class="set-rot-actions" onclick="event.stopPropagation()">
                     ${isLive ? `<button type="button" class="b sm" data-set-act="rotation/prev" title="Previous rotation entry">${SVG_PREV}</button><button type="button" class="b sm" data-set-act="rotation/next" title="Next rotation entry">${SVG_NEXT}</button>` : ''}
-                    <button type="button" class="b sm${isLive ? '' : ' primary'}" data-set-act="rotation/${isLive ? 'stop' : 'start'}">${isLive ? 'Pause rotation' : 'Start rotation'}</button>
+                    <button type="button" class="b sm${isLive ? '' : ' primary'}" data-set-act="rotation/${isLive ? 'stop' : 'start'}">${isLive ? 'Pause' : 'Start'}</button>
+                </span>
+            </summary>
+            <div class="set-group-body">
+                <div class="set-rot-controls" style="border-top:0; padding-top:0;">
+                    <label>Every <input type="number" min="1" max="3600" data-rot-field="intervalSeconds" value="${Number(rot.intervalSeconds) || 10}" style="width:4.2rem;"> s</label>
+                    <label>Order <select data-rot-field="mode"><option value="sequential"${rot.mode !== 'random' ? ' selected' : ''}>In order</option><option value="random"${rot.mode === 'random' ? ' selected' : ''}>Random</option></select></label>
+                    <label>Transition <select data-rot-field="transition">${tr.map(t => `<option value="${t}"${(rot.transition || 'fade') === t ? ' selected' : ''}>${trLabel[t]}</option>`).join('')}</select></label>
+                    <label>Duration <input type="number" min="50" max="2000" step="50" data-rot-field="durationMs" value="${Number(rot.durationMs) || 350}" style="width:4.4rem;"> ms</label>
                 </div>
+                ${isLive && enabledCount < 2 ? `<div class="rot-warn-note">Enable at least 2 roster entries for automatic rotation to cycle.</div>` : ''}
             </div>
-            <div class="set-rot-controls">
-                <label>Every <input type="number" min="1" max="3600" data-rot-field="intervalSeconds" value="${Number(rot.intervalSeconds) || 10}" style="width:4.2rem;"> s</label>
-                <label>Order <select data-rot-field="mode"><option value="sequential"${rot.mode !== 'random' ? ' selected' : ''}>In order</option><option value="random"${rot.mode === 'random' ? ' selected' : ''}>Random</option></select></label>
-                <label>Transition <select data-rot-field="transition">${tr.map(t => `<option value="${t}"${(rot.transition || 'fade') === t ? ' selected' : ''}>${trLabel[t]}</option>`).join('')}</select></label>
-                <label>Duration <input type="number" min="50" max="2000" step="50" data-rot-field="durationMs" value="${Number(rot.durationMs) || 350}" style="width:4.4rem;"> ms</label>
-                <span style="flex:1"></span>
-                <span>Shared clock for overlays with <strong>Follow</strong> enabled in the editor's Sets tab.</span>
-            </div>
-            ${isLive && enabledCount < 2 ? `<div class="rot-warn-note">Enable at least 2 roster entries for automatic rotation to cycle.</div>` : ''}
             ${isLive ? `<div class="set-rot-track" aria-hidden="true"><div class="set-rot-fill" data-rot-progress="${esc(setObj.id)}" style="width:${pct}%"></div></div>` : ''}
-        </div>`;
+        </details>`;
 }
 
 function renderGroupBar(setObj) {
@@ -881,70 +882,84 @@ export function renderSets() {
     const slotBadge = slotsCount === 0 ? 'Preset mode (0 slots)' : `${slotsCount} output slot${slotsCount === 1 ? '' : 's'}`;
     const useSplit = slotsCount > 0 && rosterView !== 'table';
 
+    const trackerLinkHtml = (() => {
+        const hasChecklist = (activeSet.fields || []).some(f => f.type === 'checklist');
+        if (hasChecklist) {
+            return `<a class="set-more-item" href="/operator.html#${encodeURIComponent(activeSet.id)}/matrix">Open Tracker</a>`;
+        }
+        const matrixOwner = (state.variableSets || []).find(s => s.id !== activeSet.id && (s.fields || []).some(f => f.type === 'checklist' && f.targetSet === activeSet.id));
+        return matrixOwner ? `<a class="set-more-item" href="/operator.html#${encodeURIComponent(matrixOwner.id)}/matrix">Tracker: ${esc(matrixOwner.name)}</a>` : '';
+    })();
+
+    const toolsHtml = [
+        renderRotationBar(activeSet),
+        renderGroupBar(activeSet),
+        renderDirectItemTokensBar(activeSet)
+    ].filter(Boolean).join('');
+
     host.innerHTML = `
         <div class="sets-directory-layout">
             ${dirHtml}
             <div class="set-workspace" data-set-card="${esc(activeSet.id)}">
                 <div class="set-card-head">
-                    <div style="display:grid; gap:.35rem; min-width:0;">
-                        <div style="display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;">
-                            <strong style="font-size:1.02rem;">${esc(activeSet.name)}</strong>
+                    <div style="display:grid; gap:.3rem; min-width:0;">
+                        <div style="display:flex; align-items:center; gap:.45rem; flex-wrap:wrap;">
+                            <strong style="font-size:1.05rem;">${esc(activeSet.name)}</strong>
                             <code class="badge">${esc(activeSet.id)}</code>
                             <span class="badge">${slotBadge}</span>
-                            <span class="badge">${(activeSet.roster || []).length} entries</span>
+                            <span class="badge">${(activeSet.roster || []).length} ${(activeSet.roster || []).length === 1 ? 'entry' : 'entries'}</span>
                         </div>
                         ${renderSetConsumers(activeSet)}
                     </div>
                     <div class="set-card-actions">
                         <button type="button" class="b sm primary" data-set-act="add-entry">${SVG_PLUS} Add Entry</button>
-                        <button type="button" class="b sm" data-set-act="inc-slot" title="Add an output slot">+ Slot</button>
-                        ${slotsCount > 0 ? '<button type="button" class="b sm" data-set-act="dec-slot" title="Remove last output slot">- Slot</button>' : ''}
                         <button type="button" class="b sm" data-set-act="edit-set">${SVG_EDIT} Edit Set</button>
-                        <button type="button" class="b sm danger" data-set-act="delete-set" title="Delete set">${SVG_TRASH}</button>
+                        <details class="set-more-menu">
+                            <summary class="b sm" title="More set actions">More</summary>
+                            <div class="set-more-pop">
+                                <button type="button" class="set-more-item" data-set-act="inc-slot">+ Add Output Slot</button>
+                                ${slotsCount > 0 ? '<button type="button" class="set-more-item" data-set-act="dec-slot">- Remove Last Slot</button>' : ''}
+                                <a class="set-more-item" href="/operator.html#${encodeURIComponent(activeSet.id)}">Open Operator Grid</a>
+                                ${trackerLinkHtml}
+                                <a class="set-more-item" href="/api/variables/sets/${encodeURIComponent(activeSet.id)}/export?format=csv" download="${esc(activeSet.id)}-roster.csv">Export CSV</a>
+                                <label class="set-more-item" style="cursor:pointer;">Import CSV<input type="file" data-set-csv-import accept=".csv,text/csv" hidden></label>
+                                <div class="set-more-sep"></div>
+                                <button type="button" class="set-more-item is-danger" data-set-act="delete-set">Delete Set</button>
+                            </div>
+                        </details>
                     </div>
                 </div>
-                ${renderRotationBar(activeSet)}
-                ${renderGroupBar(activeSet)}
-                ${renderDirectItemTokensBar(activeSet)}
-                <div class="${useSplit ? 'sets-split' : ''}" style="${useSplit ? '' : 'display:grid; gap:1rem;'}">
+                <div class="${useSplit ? 'sets-split' : ''}" style="${useSplit ? '' : 'display:grid; gap:.85rem;'}">
                     <div>
-                        <div class="set-section-title">
-                            <span>${slotsCount > 0 ? 'Output Channels' : 'Output'}</span>
-                            ${slotsCount > 1 ? `
-                                <div style="display:flex; gap:.3rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500;">
-                                    <span class="muted" style="font-size:.74rem;">Shift Queue:</span>
-                                    <button type="button" class="b sm" data-set-act="rewind" title="Shift all slots back">${SVG_PREV} Prev</button>
-                                    <button type="button" class="b sm" data-set-act="advance" title="Shift all slots forward">Next ${SVG_NEXT}</button>
-                                </div>
-                            ` : ''}
-                        </div>
+                        ${slotsCount > 0 ? `
+                            <div class="set-section-title">
+                                <span>Output Channels</span>
+                                ${slotsCount > 1 ? `
+                                    <div style="display:flex; gap:.3rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500;">
+                                        <span class="muted" style="font-size:.74rem;">Shift Queue:</span>
+                                        <button type="button" class="b sm" data-set-act="rewind" title="Shift all slots back">${SVG_PREV} Prev</button>
+                                        <button type="button" class="b sm" data-set-act="advance" title="Shift all slots forward">Next ${SVG_NEXT}</button>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        ` : ''}
                         ${outputHtml}
                     </div>
                     <div class="roster-section ${useSplit ? 'sets-roster-pane' : ''}">
                         <div class="set-section-title" style="flex-wrap:wrap;">
-                            <span title="${slotsCount > 0 ? 'Drag entries onto any output slot' : 'Activate a saved preset'}">${slotsCount > 0 ? 'Roster library' : 'Saved presets'}</span>
-                            <div style="display:flex; gap:.35rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500; flex-wrap:wrap;">
-                                <div class="roster-view-seg" role="group" aria-label="Roster view">
-                                    <button type="button" class="roster-view-btn${rosterView === 'cards' ? ' active' : ''}" data-roster-view="cards" aria-pressed="${rosterView === 'cards'}" title="Card list view">${SVG_CARDS} Cards</button>
+                            <span title="${slotsCount > 0 ? 'Drag entries onto any output slot' : 'Manage entries in this set'}">${slotsCount > 0 ? 'Entries' : 'Entries'} (${filteredRoster.length}${(activeSet.roster || []).length !== filteredRoster.length ? ` / ${(activeSet.roster || []).length}` : ''})</span>
+                            <div style="display:flex; gap:.4rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500; flex-wrap:wrap;">
+                                ${(activeSet.roster || []).length > 3 || rosterFilter ? `<input type="search" id="set-roster-filter" value="${esc(rosterFilter)}" placeholder="Filter entries..." style="padding:.24rem .55rem; font-size:.78rem; width:11rem;">` : ''}
+                                <div class="roster-view-seg" role="group" aria-label="Entries view">
                                     <button type="button" class="roster-view-btn${rosterView === 'table' ? ' active' : ''}" data-roster-view="table" aria-pressed="${rosterView === 'table'}" title="Table view">${SVG_TABLE} Table</button>
+                                    <button type="button" class="roster-view-btn${rosterView === 'cards' ? ' active' : ''}" data-roster-view="cards" aria-pressed="${rosterView === 'cards'}" title="Card list view">${SVG_CARDS} Cards</button>
                                 </div>
-                                ${(activeSet.roster || []).length > 4 || rosterFilter ? `<input type="search" id="set-roster-filter" value="${esc(rosterFilter)}" placeholder="Filter entries..." style="padding:.22rem .55rem; font-size:.78rem; width:10rem;">` : ''}
-                                ${(() => {
-                                    const hasChecklist = (activeSet.fields || []).some(f => f.type === 'checklist');
-                                    if (hasChecklist) {
-                                        return `<a class="b sm" href="/operator.html#${encodeURIComponent(activeSet.id)}/matrix" style="text-decoration:none;">Open Tracker</a>`;
-                                    }
-                                    const matrixOwner = (state.variableSets || []).find(s => s.id !== activeSet.id && (s.fields || []).some(f => f.type === 'checklist' && f.targetSet === activeSet.id));
-                                    return matrixOwner ? `<a class="b sm" href="/operator.html#${encodeURIComponent(matrixOwner.id)}/matrix" style="text-decoration:none;">Tracker: ${esc(matrixOwner.name)}</a>` : '';
-                                })()}
-                                <a class="b sm" href="/operator.html#${encodeURIComponent(activeSet.id)}" style="text-decoration:none;">Operator Grid</a>
-                                <a class="b sm" href="/api/variables/sets/${encodeURIComponent(activeSet.id)}/export?format=csv" download="${esc(activeSet.id)}-roster.csv" style="text-decoration:none;">Export CSV</a>
-                                <label class="b sm" style="display:inline-flex; align-items:center; cursor:pointer;">Import CSV<input type="file" data-set-csv-import accept=".csv,text/csv" hidden></label>
                             </div>
                         </div>
                         ${rosterHtml}
                     </div>
                 </div>
+                ${toolsHtml ? `<div class="set-tools-stack">${toolsHtml}</div>` : ''}
             </div>
         </div>
     `;
@@ -1594,6 +1609,12 @@ export function bindSetEvents(onReload) {
             else openTokenKeys.delete(det.dataset.tokenKey);
             return;
         }
+        const rotDet = e.target.closest('[data-rot-details]');
+        if (rotDet) {
+            const key = `${rotDet.dataset.rotDetails}:rot`;
+            if (rotDet.open) openTokenKeys.add(key);
+            else openTokenKeys.delete(key);
+        }
         const grpDet = e.target.closest('[data-group-details]');
         if (grpDet) {
             const key = `${grpDet.dataset.groupDetails}:group`;
@@ -1715,6 +1736,31 @@ export function bindSetEvents(onReload) {
                 toast(err.message, 'error');
                 dirRotBtn.disabled = false;
             }
+            return;
+        }
+        const tblToggle = e.target.closest('[data-tbl-toggle]');
+        const tblCard = e.target.closest('[data-set-card]');
+        if (tblToggle && tblCard) {
+            try {
+                await api(`/api/variables/sets/${encodeURIComponent(tblCard.dataset.setCard)}/entry/set`, 'POST', {
+                    entry: tblToggle.dataset.entry,
+                    field: tblToggle.dataset.tblToggle,
+                    value: tblToggle.dataset.nextVal
+                });
+                await reloadHandler();
+            } catch (err) { toast(err.message, 'error'); }
+            return;
+        }
+        const tblStep = e.target.closest('[data-tbl-step]');
+        if (tblStep && tblCard) {
+            try {
+                await api(`/api/variables/sets/${encodeURIComponent(tblCard.dataset.setCard)}/entry/step`, 'POST', {
+                    entry: tblStep.dataset.entry,
+                    field: tblStep.dataset.tblStep,
+                    delta: Number(tblStep.dataset.delta) || 1
+                });
+                await reloadHandler();
+            } catch (err) { toast(err.message, 'error'); }
             return;
         }
         const viewBtn = e.target.closest('[data-roster-view]');
