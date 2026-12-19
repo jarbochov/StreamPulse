@@ -44,8 +44,11 @@ This document provides project architecture context, mandatory UI/UX design rule
 - Every new Display Library kind added to `DISPLAY_KINDS` (`shared/variable-displays.cjs`) **must** be a first-class participant in the Shared Display Theme Library (`shared/display-themes.cjs`):
   - Wire `applyDisplayTheme()` in `shared/display-themes.cjs` for the new kind's exact schema (colors, surfaces, typography, gradients where supported, `borderStyle`, `borderGlow`, `borderAnimation`, radius, blur, and shadow), respecting `themeOverrides`.
   - Support `themeId`, `themeOverrides`, live-linked updates, one-click **Apply & Detach**, and automatic inheritance of `defaultThemeId` when creating a new display in `public/js/displays/display-library.js`.
-  - Render all standard border styles, border glow, and border animations via `applyDisplayBorderEffects()` / `applyBorderEffects()` in `public/js/overlay/styles.js` so themes render identically in preview and live OBS overlays.
-  - Use StreamPulse's standard shared pickers in every designer (uploaded custom fonts + full Google Fonts + system fonts + `Var` font/color bindings, `BORDER_STYLE_GROUPS`, `BORDER_ANIMATION_GROUPS`, and solid/gradient background options) rather than ad-hoc stripped-down inputs.
+  - Render all standard border styles, border glow, and border animations via `applyDisplayBorderEffects()` / `applyBorderEffects()` in `public/js/overlay/styles.js` so themes render identically in preview and live OBS overlays. Never append border-effect overlay `<div>`s directly inside `<table>` elements — wrap tables in a `.sp-table-frame` container, and keep internal row dividers as crisp `1px` hairlines.
+  - Use StreamPulse's standard shared pickers in every designer (uploaded custom fonts + full Google Fonts + system fonts + `Var` font/color bindings, `BORDER_STYLE_GROUPS`, `BORDER_ANIMATION_GROUPS`, and transparent/solid/gradient background options) rather than ad-hoc stripped-down inputs.
+  - **Transparent, Borderless & Pure Text-Only Support**: Support `bgMode: 'transparent'`, `'transparent'` color tokens, `borderWidth: 0` (removing outer borders, inner dividers, backdrop blur, and card shadows cleanly), configurable `textShadow` for readability over video, and a 1-click **Pure White Text (Transparent)** preset.
+  - **No Dead / No-Op Controls**: Every layout, transition, animation, or style option shown in a designer must map to a visibly distinct, tested rendering branch — never ship placeholder options that do nothing.
+  - **Full Operator Mode & Companion Parity**: Every Display Library kind must have a dedicated live control card registered in `KIND_TO_CARD` (`public/js/operator/operator-displays.js`), work via `#display=<id>` dock deep links, and expose Companion-friendly `GET`/`POST` live control endpoints.
   - Verify the new kind passes the automated `DISPLAY_KINDS` Shared Theme coverage test in `scripts/test-variable-displays.cjs`.
 
 ---
@@ -64,8 +67,11 @@ This document provides project architecture context, mandatory UI/UX design rule
 
 ### Density & Clutter Control
 - Keep controls visually calm and spacious. Avoid overwhelming walls of buttons or unorganized option lists.
-- When options expand (such as 7+ custom game collections or extensive choices), collapse them gracefully into overflow menus, chips, or searchable multi-select pickers rather than cluttering the primary toolbar.
+- When options expand (such as 7+ custom game collections or extensive display types), separate Saved vs Create views into `.sub-nav-bar` tabs or collapse choices gracefully into overflow menus, chips, or searchable pickers rather than cluttering the primary toolbar.
 - **Drag-and-Drop Reordering Only (Never Up/Down Arrows)**: Always use drag-and-drop with a crisp grip handle SVG for reordering lists, cues, cards, rows, or layers — **never** render up/down arrow buttons (`↑`/`↓`) for item reordering.
+- **Strict No-Ellipsis Policy**: Never use `text-overflow: ellipsis` to cut off broadcast text, titles, hashtags, or overlay values. Use fluid auto-scaling (`clamp()`, container queries, or fit-to-box) and clean wrapping so content remains 100% readable.
+- **Native Links for New-Tab Navigation**: When opening another StreamPulse page or Operator dock in a new tab (especially inside `<details>` dropdown menus or over LAN HTTP), use native `<a href="..." target="_blank" rel="noopener">` links rather than `<button>` + `window.open(...)` so browsers never popup-block or drop the navigation.
+- **Visible Error Feedback & Styled Dialogs**: Never fail silently on API errors — render clear inline error banners or toasts, and always use StreamPulse's styled dialogs rather than native `window.alert` / `window.confirm`.
 
 ### Primary & Secondary Navigation Patterns
 - **Primary Segmented Navigation (`.tabs-nav`, `.tab-btn`)**:
@@ -103,7 +109,7 @@ This document provides project architecture context, mandatory UI/UX design rule
 
 ### Responsive Design
 - Studio interfaces, controllers, and docks must be fully responsive across desktop, tablet, and mobile screens (no horizontal scrollbar leaks, responsive grids, and clean mobile overflow navigation).
-- Overlays must be resolution-independent from 720p to 1080p, 1440p, 4K, and 9:16 vertical displays using container queries (`@container`), fluid clamping (`clamp(...)`), and scalable preview viewports.
+- Overlays and Display Library items (including Tables) must fill their placement/OBS Browser Source container width responsively rather than locking to narrow fixed widths, and stay resolution-independent from 720p to 1080p, 1440p, 4K, and 9:16 vertical displays using container queries (`@container`), fluid clamping (`clamp(...)`), and scalable preview viewports.
 
 ### State Persistence & Navigation Memory
 - Always persist user view preferences (active tab, calendar vs list view, filter states like `hideUnmatched`, active period, preview sample data, canvas backdrop) in `localStorage` or URL query params so page reloads do not reset the streamer's context.
@@ -164,7 +170,7 @@ This document provides project architecture context, mandatory UI/UX design rule
 - **Always commit and push all changes** (`git commit` and `git push`) automatically after completing and verifying a task.
 - **Never create git tags** during commits or pushes.
 - Keep commits focused, descriptive, and atomic.
-- Verify changes with existing test suites (`npm test`) before pushing.
+- Verify changes with existing test suites (`npm test`) and headless browser smoke checks (0 `pageerror`s, verified live rendering of every new display/layout/effect) before pushing.
 - **Documentation & GitHub Pages Sync**:
   - Always update the documentation in `docs/`, `public/docs.html`, and the in-app API reference (`public/api.html`) whenever adding, modifying, or refactoring features, studio controllers, overlays, APIs, or configurations.
   - Keep all API docs and feature guides **comprehensive and human-readable**: document every endpoint, HTTP method (`GET` and `POST`/`PUT`/`DELETE`), query parameter, request body, response shape, generated variable/token naming, and clear step-by-step usage examples showing how to use the feature in practice (OBS, Companion, and UI workflows).
