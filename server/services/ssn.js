@@ -821,7 +821,6 @@ function createSsnService({
         const chatData = getChatData();
         const bannedHashtags = getBannedHashtags();
         const isSessionOnly = range === 'session' || range?.session;
-        const hasDateRange = Boolean(range && !isSessionOnly && (range.from || range.to));
         const statsTags = Object.keys(statsData?.hashtags || {});
         const sessionTags = Object.keys(chatData?.hashtags || {});
         const allTags = new Set([...statsTags, ...sessionTags, ...bannedHashtags]);
@@ -888,9 +887,9 @@ function createSsnService({
             });
         }
 
-        // Merge per-person usage stats (all-time from Community Insights when no date range narrows it;
+        // Merge per-person usage stats (from Community Insights, date-filtered when a range is supplied;
         // plus current-session users as fallback when Community Insights isn't enabled/ready)
-        const hasPeopleUsage = !hasDateRange && !isSessionOnly && peopleUsage && typeof peopleUsage === 'object' && Object.keys(peopleUsage).length > 0;
+        const hasPeopleUsage = !isSessionOnly && peopleUsage && typeof peopleUsage === 'object' && Object.keys(peopleUsage).length > 0;
         if (hasPeopleUsage) {
             for (const entry of Object.values(peopleUsage)) {
                 const rec = ensurePerson(entry?.user);

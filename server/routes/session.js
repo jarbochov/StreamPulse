@@ -151,7 +151,7 @@ function createSessionRoutes({
 
         if (pathname === '/api/hashtags/stats' && req.method === 'GET') {
             const range = buildDateRange(url.searchParams);
-            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage());
+            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage(range));
             sendJson(res, {
                 ...stats,
                 range
@@ -161,7 +161,7 @@ function createSessionRoutes({
 
         if (pathname === '/api/hashtags/stats.csv' && req.method === 'GET') {
             const range = buildDateRange(url.searchParams);
-            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage());
+            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage(range));
             const view = (url.searchParams.get('view') || 'hashtags').trim().toLowerCase() === 'people' ? 'people' : 'hashtags';
             const csvCell = (val) => {
                 const s = String(val ?? '');

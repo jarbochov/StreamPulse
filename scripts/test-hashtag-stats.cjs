@@ -6,6 +6,9 @@ const http = require('node:http');
 const os = require('node:os');
 const { createSsnService } = require('../server/services/ssn');
 const { createSessionRoutes } = require('../server/routes/session');
+const { createCommunityInsights } = require('../server/services/community-insights');
+const fs = require('node:fs');
+const path = require('node:path');
 
 describe('Hashtag stats per-person rollup & CSV export', () => {
     function buildFixture() {
@@ -115,6 +118,71 @@ describe('Hashtag stats per-person rollup & CSV export', () => {
         } finally {
             server.closeAllConnections?.();
             await new Promise(resolve => server.close(resolve));
+        }
+    });
+
+    it('filters per-person hashtag usage by date range using Community Insights daily buckets', async () => {
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-ht-days-'));
+        const sessionsDir = path.join(tmp, 'sessions');
+        fs.mkdirSync(sessionsDir, { recursive: true });
+        const chatLogPath = path.join(tmp, 'chatlog.jsonl');
+        const records = [
+            { user: 'Alice', ts: Date.parse('2026-03-01T12:00:00Z'), message: 'Hello #chaos #hype' },
+            { user: 'Alice', ts: Date.parse('2026-03-01T13:00:00Z'), message: 'Again #chaos #spam' },
+            { user: 'Alice', ts: Date.parse('2026-03-10T12:00:00Z'), message: 'Later #gg' },
+            { user: 'Bob', ts: Date.parse('2026-03-10T14:00:00Z'), message: 'GG #gg #gg' }
+        ];
+        fs.writeFileSync(chatLogPath, records.map(r => JSON.stringify(r)).join('\n') + '\n');
+        const banned = new Set(['#spam']);
+        const insights = createCommunityInsights({
+            dataDir: tmp,
+            sessionsDir,
+            chatLogPath,
+            getConfig: () => ({ community_insights_enabled: true, hashtags_enabled: true }),
+            getChatData: () => ({ startedAt: '2026-03-01T00:00:00Z', hashtags: {} }),
+            getArchivedSessions: () => ({ sessions: [] }),
+            sessionFilename: () => 'chat-current.json',
+            flushChatLog: () => {},
+            filterRecords: list => list,
+            isExcluded: () => false,
+            isBotMessage: () => false,
+            getBannedHashtags: () => banned,
+            isLive: () => false,
+            allowSummaryFallback: () => false,
+            safeWriteFileSync: (file, data) => fs.writeFileSync(file, data)
+        });
+        try {
+            insights.start({ forceRebuild: true });
+            for (let i = 0; i < 40 && insights.status().phase !== 'ready'; i++) {
+                await new Promise(r => setTimeout(r, 25));
+            }
+            assert.equal(insights.status().phase, 'ready');
+
+            const allTime = insights.getPeopleHashtagUsage();
+            assert.equal(allTime.alice.totalUses, 4);
+            assert.equal(allTime.alice.uniqueUsed, 3);
+            assert.equal(allTime.bob.totalUses, 2);
+
+            const mar1 = insights.getPeopleHashtagUsage({ from: '2026-03-01', to: '2026-03-01' });
+            assert.equal(mar1.alice.totalUses, 3);
+            assert.equal(mar1.alice.uniqueUsed, 2);
+            assert.equal(mar1.alice.topTag, '#chaos');
+            assert.equal(mar1.bob, undefined);
+
+            const mar10 = insights.getPeopleHashtagUsage({ from: '2026-03-10', to: '2026-03-10' });
+            assert.equal(mar10.alice.totalUses, 1);
+            assert.equal(mar10.alice.topTag, '#gg');
+            assert.equal(mar10.bob.totalUses, 2);
+
+            const { ssnService } = buildFixture();
+            const rangedStats = ssnService.collectHashtagStats({ from: '2026-03-10', to: '2026-03-10' }, insights.getTagOriginators(), mar10);
+            assert.equal(rangedStats.usageIndexed, true);
+            const aliceRow = rangedStats.people.find(p => p.user.toLowerCase() === 'alice');
+            assert.equal(aliceRow.usedMentions, 1);
+            assert.equal(aliceRow.topUsedTag, '#gg');
+        } finally {
+            insights.stop();
+            fs.rmSync(tmp, { recursive: true, force: true });
         }
     });
 });

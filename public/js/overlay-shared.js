@@ -9499,9 +9499,6 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
 }
 .sp-carousel-clamp {
     overflow: hidden;
-    text-overflow: ellipsis;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
 }
 .sp-carousel-dots {
     position: relative;
@@ -9789,7 +9786,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function applyLineClamp(el, lines) {
     if (!lines || lines <= 0) return;
     el.classList.add("sp-carousel-clamp");
-    el.style.webkitLineClamp = String(lines);
+    el.style.maxHeight = `${lines * 1.32}em`;
   }
   function renderDisplayCarousel(host, element, status = {}, definition = {}) {
     ensureCarouselStyles();

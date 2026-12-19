@@ -4,7 +4,7 @@ const readline = require('readline');
 
 const nameKey = value => String(value || '').trim().replace(/^@/, '').toLowerCase();
 const dictionary = value => Object.assign(Object.create(null), value || {});
-const emptyIndex = () => ({ version: 1, complete: false, people: dictionary(), tags: dictionary(), streams: dictionary(), emoteImages: dictionary(), announcements: dictionary() });
+const emptyIndex = () => ({ version: 2, complete: false, people: dictionary(), tags: dictionary(), streams: dictionary(), emoteImages: dictionary(), announcements: dictionary() });
 function emoteImageUrl(value) {
     if (typeof value !== 'string' || value.length > 2048) return '';
     try {
@@ -55,7 +55,7 @@ function createCommunityInsights({
     }
     function person(target, key) {
         if (!Object.hasOwn(target.people, key)) {
-            target.people[key] = { hashtags: dictionary(), emotes: dictionary(), streams: dictionary(), lastActivity: 0, lastReturn: null };
+            target.people[key] = { hashtags: dictionary(), hashtagDays: dictionary(), emotes: dictionary(), streams: dictionary(), lastActivity: 0, lastReturn: null };
         }
         return target.people[key];
     }
@@ -155,8 +155,14 @@ function createCommunityInsights({
             entry.lastActivity = ts;
         }
         const extracted = extract(record);
+        const day = Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 10) : '';
         for (const tag of extracted.hashtags) {
             entry.hashtags[tag] = (entry.hashtags[tag] || 0) + 1;
+            if (day) {
+                if (!entry.hashtagDays) entry.hashtagDays = dictionary();
+                if (!entry.hashtagDays[day]) entry.hashtagDays[day] = dictionary();
+                entry.hashtagDays[day][tag] = (entry.hashtagDays[day][tag] || 0) + 1;
+            }
             const first = target.tags[tag];
             if (Number.isFinite(ts) && (!first || ts < first.ts)) target.tags[tag] = { user: key, ts };
         }
@@ -454,10 +460,18 @@ function createCommunityInsights({
     function load() {
         try {
             const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
-            if (stored.version !== 1 || !stored.people || !stored.tags || !stored.streams) return false;
+            if (stored.version !== 2 || !stored.people || !stored.tags || !stored.streams) return false;
             index = { ...stored, people: dictionary(stored.people), tags: dictionary(stored.tags), streams: dictionary(stored.streams), emoteImages: dictionary(stored.emoteImages), announcements: dictionary(stored.announcements) };
             for (const entry of Object.values(index.people)) {
                 entry.hashtags = dictionary(entry.hashtags);
+                const rawDays = entry.hashtagDays && typeof entry.hashtagDays === 'object' ? entry.hashtagDays : null;
+                const cleanDays = dictionary();
+                if (rawDays) {
+                    for (const [dayKey, dayTags] of Object.entries(rawDays)) {
+                        cleanDays[dayKey] = dictionary(dayTags);
+                    }
+                }
+                entry.hashtagDays = cleanDays;
                 entry.emotes = dictionary(entry.emotes);
                 entry.streams = dictionary(entry.streams);
             }
@@ -525,17 +539,38 @@ function createCommunityInsights({
         }
         return out;
     }
-    function getPeopleHashtagUsage() {
+    function getPeopleHashtagUsage(range = null) {
         if (!enabled() || phase !== 'ready') return {};
         const banned = getBannedHashtags();
+        const hasRange = Boolean(range && (range.from || range.to));
+        const from = range?.from || null;
+        const to = range?.to || null;
         const out = {};
         for (const [userKey, entry] of Object.entries(index.people)) {
             if (!userKey || isExcluded(userKey) || !entry?.hashtags) continue;
+            let tagCounts;
+            if (hasRange) {
+                const days = entry.hashtagDays;
+                if (!days) continue;
+                tagCounts = Object.create(null);
+                for (const [day, counts] of Object.entries(days)) {
+                    if (from && day < from) continue;
+                    if (to && day > to) continue;
+                    if (!counts || typeof counts !== 'object') continue;
+                    for (const [tag, count] of Object.entries(counts)) {
+                        const n = Number(count) || 0;
+                        if (n <= 0 || banned.has(tag)) continue;
+                        tagCounts[tag] = (tagCounts[tag] || 0) + n;
+                    }
+                }
+            } else {
+                tagCounts = entry.hashtags;
+            }
             let totalUses = 0;
             let uniqueUsed = 0;
             let topTag = null;
             let topCount = 0;
-            for (const [tag, count] of Object.entries(entry.hashtags)) {
+            for (const [tag, count] of Object.entries(tagCounts)) {
                 const n = Number(count) || 0;
                 if (n <= 0 || banned.has(tag)) continue;
                 totalUses += n;
