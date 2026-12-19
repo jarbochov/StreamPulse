@@ -505,7 +505,7 @@ function createOverflowPill(count, cfg, pop) {
         padding: '2px 7px',
         borderRadius: '999px',
         fontSize: `${Math.max(11, Math.round(cfg.markerSize * 0.52))}px`,
-        fontWeight: '700',
+        fontWeight: 'inherit',
         fontVariantNumeric: 'tabular-nums',
         lineHeight: '1.2',
         color: cfg.overflowColor,
@@ -662,7 +662,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
             readoutEl.textContent = formatCounterReadout(row.value, row.cap, cfg.readout);
             Object.assign(readoutEl.style, {
                 color: cfg.readoutColor,
-                fontWeight: '700',
+                fontWeight: 'inherit',
                 fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.92))}px`,
                 fontVariantNumeric: 'tabular-nums',
                 whiteSpace: 'nowrap',

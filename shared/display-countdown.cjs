@@ -122,7 +122,7 @@ function defaultCountdown() {
             shadow: 'medium',
             padding: 28,
             fontFamily: 'Inter',
-            fontWeight: '900',
+            fontWeight: '400',
             fontStyle: 'normal',
             textColor: '#ffffff',
             letterSpacing: 0.02,

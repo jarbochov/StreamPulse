@@ -40,7 +40,7 @@ export function renderSavedBadge(host, element, status, definition) {
     Object.assign(node.style, {
         background: style.background || 'transparent', borderRadius: `${style.borderRadius || 0}px`,
         padding: `${style.padding || 0}px`, fontFamily: style.fontFamily || 'sans-serif',
-        fontSize: `${style.fontSize || 20}px`, fontWeight: style.fontWeight || '600',
+        fontSize: `${style.fontSize || 20}px`, fontWeight: style.fontWeight || '400',
         color: style.color || '#ffffff', opacity: style.opacity ?? 1,
         lineHeight: style.lineHeight || 1.2, letterSpacing: `${style.letterSpacing || 0}px`
     });

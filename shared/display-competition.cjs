@@ -29,32 +29,32 @@ const LEADERBOARD_PRESETS = {
         label: 'Esports Standings',
         layout: 'bars',
         highlightTop3: true,
-        style: { background: '#090d1af2', bgMode: 'gradient', bgGradientTo: '#131d38f2', bgGradientAngle: 145, surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 2, radius: 12, fontFamily: "'Rajdhani', sans-serif", fontWeight: '700' }
+        style: { background: '#090d1af2', bgMode: 'gradient', bgGradientTo: '#131d38f2', bgGradientAngle: 145, surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 2, radius: 12, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'sports-table': {
         label: 'Sports Desk',
         layout: 'table',
         highlightTop3: true,
-        style: { background: '#0f172af5', bgMode: 'solid', surface: '#1e293bcc', accent: '#f59e0b', accentSecondary: '#ef4444', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: '700' }
+        style: { background: '#0f172af5', bgMode: 'solid', surface: '#1e293bcc', accent: '#f59e0b', accentSecondary: '#ef4444', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'compact',
         highlightTop3: false,
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '600' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-arcade': {
         label: 'Neon Arcade',
         layout: 'bars',
         highlightTop3: true,
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
         highlightTop3: false,
         showBar: false,
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -92,27 +92,27 @@ const SCORE_BUG_PRESETS = {
     'broadcast-sports': {
         label: 'Broadcast Sports',
         layout: 'bar',
-        style: { background: '#0b1222f5', bgMode: 'gradient', bgGradientTo: '#162447f5', bgGradientAngle: 90, surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#f59e0b', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: '700' }
+        style: { background: '#0b1222f5', bgMode: 'gradient', bgGradientTo: '#162447f5', bgGradientAngle: 90, surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#f59e0b', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: '400' }
     },
     'esports-hud': {
         label: 'Esports HUD',
         layout: 'split',
-        style: { background: '#090d1af5', bgMode: 'solid', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '800' }
+        style: { background: '#090d1af5', bgMode: 'solid', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'bar',
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff14', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2a', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff14', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2a', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-versus': {
         label: 'Neon Versus',
         layout: 'bar',
-        style: { background: '#0c0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0c0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -158,31 +158,31 @@ const KPI_STRIP_PRESETS = {
         label: 'Telemetry Bar',
         layout: 'horizontal',
         dividers: true,
-        style: { background: '#0b1120f2', bgMode: 'solid', surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf844', borderWidth: 1, radius: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: '700' }
+        style: { background: '#0b1120f2', bgMode: 'solid', surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf844', borderWidth: 1, radius: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: '400' }
     },
     'esports-hud': {
         label: 'Esports HUD',
         layout: 'horizontal',
         dividers: true,
-        style: { background: '#090d1af5', bgMode: 'gradient', bgGradientTo: '#162040f5', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '700' }
+        style: { background: '#090d1af5', bgMode: 'gradient', bgGradientTo: '#162040f5', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'grid',
         dividers: false,
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-matrix': {
         label: 'Neon Matrix',
         layout: 'horizontal',
         dividers: true,
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'horizontal',
         dividers: false,
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 

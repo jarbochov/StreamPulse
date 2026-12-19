@@ -231,7 +231,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
             if (item.sub) {
                 const sub = document.createElement('span');
                 sub.textContent = item.sub;
-                Object.assign(sub.style, { opacity: '0.72', fontWeight: '500', fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.88))}px` });
+                Object.assign(sub.style, { opacity: '0.72', fontWeight: 'inherit', fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.88))}px` });
                 node.appendChild(sub);
             }
             pass.appendChild(node);

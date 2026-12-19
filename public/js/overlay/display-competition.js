@@ -52,7 +52,7 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
             paddingBottom: palette.hasBorder ? '8px' : '4px',
             borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none',
             fontSize: `${Math.round(cfg.fontSize * 0.95)}px`,
-            fontWeight: '800',
+            fontWeight: 'inherit',
             letterSpacing: '0.07em',
             textTransform: 'uppercase',
             color: palette.accent
@@ -82,13 +82,13 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
                 borderTop: `3px solid ${topColor}`,
                 textAlign: 'center'
             });
-            pod.innerHTML = `<span style="font-size:11px;font-weight:900;color:${topColor};">#${rIdx + 1}</span>`;
+            pod.innerHTML = `<span style="font-size:11px;font-weight:inherit;color:${topColor};">#${rIdx + 1}</span>`;
             const nm = document.createElement('span');
             nm.textContent = row.label;
-            Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: '800', wordBreak: 'break-word' });
+            Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: 'inherit', wordBreak: 'break-word' });
             const sc = document.createElement('span');
             sc.textContent = `${cfg.scorePrefix}${row.score}${cfg.scoreSuffix}`;
-            Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: '800', color: topColor, fontVariantNumeric: 'tabular-nums' });
+            Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: 'inherit', color: topColor, fontVariantNumeric: 'tabular-nums' });
             pod.append(nm, sc);
             podiumWrap.append(pod);
         }
@@ -132,7 +132,7 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
                 position: 'relative',
                 minWidth: '28px',
                 textAlign: 'center',
-                fontWeight: '800',
+                fontWeight: 'inherit',
                 fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
                 color: cfg.highlightTop3 && idx < 3 ? topColor : palette.muted,
                 fontVariantNumeric: 'tabular-nums'
@@ -153,7 +153,7 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
         Object.assign(nameWrap.style, { position: 'relative', display: 'flex', flexDirection: 'column', flex: '1', minWidth: '0' });
         const nm = document.createElement('span');
         nm.textContent = row.label;
-        Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: String(cfg.style.fontWeight || '700'), wordBreak: 'break-word' });
+        Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: String(cfg.style.fontWeight || '400'), wordBreak: 'break-word' });
         nameWrap.append(nm);
         if (row.subtitle) {
             const sub = document.createElement('span');
@@ -168,7 +168,7 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
         Object.assign(sc.style, {
             position: 'relative',
             fontSize: `${cfg.fontSize}px`,
-            fontWeight: '800',
+            fontWeight: 'inherit',
             fontVariantNumeric: 'tabular-nums',
             color: cfg.highlightTop3 && idx === 0 ? topColor : palette.color,
             whiteSpace: 'nowrap'
@@ -264,7 +264,7 @@ export function renderDisplayScoreBug(host, element, status, definition) {
         Object.assign(meta.style, { display: 'flex', flexDirection: 'column', gap: '3px', alignItems: alignRight ? 'flex-end' : 'flex-start' });
         const nm = document.createElement('span');
         nm.textContent = cfg.layout === 'compact' && side.shortName ? side.shortName : side.name;
-        Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || '700'), letterSpacing: '0.03em' });
+        Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || '400'), letterSpacing: '0.03em' });
         meta.append(nm);
         if (cfg.showSeries && winPips > 0) {
             const pips = document.createElement('div');
@@ -283,7 +283,7 @@ export function renderDisplayScoreBug(host, element, status, definition) {
         sc.textContent = String(side.score);
         Object.assign(sc.style, {
             fontSize: `${Math.round(cfg.fontSize * 1.25)}px`,
-            fontWeight: '900',
+            fontWeight: 'inherit',
             fontVariantNumeric: 'tabular-nums',
             color: sColor,
             minWidth: '28px',
@@ -298,12 +298,12 @@ export function renderDisplayScoreBug(host, element, status, definition) {
     if (cfg.showRound && roundText) {
         const rd = document.createElement('span');
         rd.textContent = expandVariables(roundText, status);
-        Object.assign(rd.style, { fontSize: '11px', fontWeight: '800', letterSpacing: '0.08em', textTransform: 'uppercase', color: palette.muted, whiteSpace: 'nowrap' });
+        Object.assign(rd.style, { fontSize: '11px', fontWeight: 'inherit', letterSpacing: '0.08em', textTransform: 'uppercase', color: palette.muted, whiteSpace: 'nowrap' });
         center.append(rd);
     }
     const vs = document.createElement('span');
     vs.textContent = 'VS';
-    Object.assign(vs.style, { fontSize: '11px', fontWeight: '800', color: palette.accent, opacity: '0.8' });
+    Object.assign(vs.style, { fontSize: '11px', fontWeight: 'inherit', color: palette.accent, opacity: '0.8' });
     center.append(vs);
 
     card.append(buildSide(left, false), center, buildSide(right, true));
@@ -369,7 +369,7 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
         valEl.textContent = `${item.prefix}${rawVal}${item.suffix}`;
         Object.assign(valEl.style, {
             fontSize: `clamp(14px, ${cfg.valueSize}px, 8cqw)`,
-            fontWeight: String(cfg.style.fontWeight || '800'),
+            fontWeight: String(cfg.style.fontWeight || '400'),
             fontVariantNumeric: 'tabular-nums',
             color: item.accent ? cellAccent : palette.color,
             lineHeight: '1.1'
@@ -378,7 +378,7 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
         lblEl.textContent = expandVariables(item.label, status);
         Object.assign(lblEl.style, {
             fontSize: `${cfg.labelSize}px`,
-            fontWeight: '700',
+            fontWeight: 'inherit',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: palette.muted

@@ -62,7 +62,7 @@ function defaultSpeakerBadge() {
             pillFontFamily: '',
             fontSize: 18,
             autoSize: false,
-            fontWeight: '700',
+            fontWeight: '400',
             lineHeight: 1.2,
             letterSpacing: 0,
             paddingX: 16,

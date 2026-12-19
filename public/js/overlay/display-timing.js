@@ -52,7 +52,7 @@ export function renderDisplaySplits(host, element, status, definition) {
         });
         const tEl = document.createElement('span');
         tEl.textContent = expandVariables(cfg.title, status);
-        Object.assign(tEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: '800', letterSpacing: '0.05em', color: palette.accent });
+        Object.assign(tEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: 'inherit', letterSpacing: '0.05em', color: palette.accent });
         const sEl = document.createElement('span');
         sEl.textContent = expandVariables(cfg.subtitle, status);
         Object.assign(sEl.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted });
@@ -87,7 +87,7 @@ export function renderDisplaySplits(host, element, status, definition) {
 
         const nm = document.createElement('span');
         nm.textContent = seg.name;
-        Object.assign(nm.style, { fontWeight: isCurrent ? '800' : '600', color: isCurrent ? palette.color : (i < activeIdx ? palette.muted : palette.color) });
+        Object.assign(nm.style, { fontWeight: 'inherit', color: isCurrent ? palette.color : (i < activeIdx ? palette.muted : palette.color) });
         row.append(nm);
 
         if (cfg.showDelta) {
@@ -98,14 +98,14 @@ export function renderDisplaySplits(host, element, status, definition) {
             } else {
                 dEl.textContent = '';
             }
-            Object.assign(dEl.style, { fontWeight: '700', fontVariantNumeric: 'tabular-nums', fontSize: `${Math.max(11, cfg.fontSize - 1)}px` });
+            Object.assign(dEl.style, { fontWeight: 'inherit', fontVariantNumeric: 'tabular-nums', fontSize: `${Math.max(11, cfg.fontSize - 1)}px` });
             row.append(dEl);
         }
 
         const timeEl = document.createElement('span');
         timeEl.textContent = hasTime ? fmtSplitMs(splitTime) : (cfg.showPb && seg.pbMs > 0 ? fmtSplitMs(seg.pbMs) : '—');
         Object.assign(timeEl.style, {
-            fontWeight: hasTime ? '700' : '500',
+            fontWeight: 'inherit',
             fontVariantNumeric: 'tabular-nums',
             color: hasTime ? palette.color : palette.muted
         });
@@ -155,7 +155,7 @@ export function renderDisplayTimeline(host, element, status, definition) {
             alignItems: 'center',
             justifyContent: 'space-between',
             fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
-            fontWeight: '800',
+            fontWeight: 'inherit',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: palette.accent
@@ -195,7 +195,7 @@ export function renderDisplayTimeline(host, element, status, definition) {
             num.textContent = isDone ? 'DONE' : (isActive ? 'NOW' : String(idx + 1).padStart(2, '0'));
             Object.assign(num.style, {
                 fontSize: '10px',
-                fontWeight: '800',
+                fontWeight: 'inherit',
                 letterSpacing: '0.07em',
                 padding: '2px 6px',
                 borderRadius: '4px',
@@ -210,7 +210,7 @@ export function renderDisplayTimeline(host, element, status, definition) {
         Object.assign(meta.style, { display: 'flex', flexDirection: 'column', gap: '2px', flex: '1', minWidth: '0' });
         const ttl = document.createElement('span');
         ttl.textContent = seg.title;
-        Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: isActive ? '800' : '600', textDecoration: isDone ? 'line-through' : 'none', wordBreak: 'break-word' });
+        Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: 'inherit', textDecoration: isDone ? 'line-through' : 'none', wordBreak: 'break-word' });
         meta.append(ttl);
         if (seg.subtitle && cfg.layout !== 'compact') {
             const sub = document.createElement('span');
@@ -223,7 +223,7 @@ export function renderDisplayTimeline(host, element, status, definition) {
         if (cfg.showDuration && seg.durationMin > 0) {
             const dur = document.createElement('span');
             dur.textContent = `${seg.durationMin}m`;
-            Object.assign(dur.style, { fontSize: '11px', fontWeight: '700', color: palette.muted, fontVariantNumeric: 'tabular-nums', flex: 'none' });
+            Object.assign(dur.style, { fontSize: '11px', fontWeight: 'inherit', color: palette.muted, fontVariantNumeric: 'tabular-nums', flex: 'none' });
             item.append(dur);
         }
         list.append(item);
@@ -286,7 +286,7 @@ export function renderDisplayComparison(host, element, status, definition) {
     if (cfg.showHeader && cfg.title) {
         const ttl = document.createElement('div');
         ttl.textContent = expandVariables(cfg.title, status);
-        Object.assign(ttl.style, { textAlign: 'center', fontSize: '12px', fontWeight: '800', letterSpacing: '0.1em', textTransform: 'uppercase', color: palette.muted });
+        Object.assign(ttl.style, { textAlign: 'center', fontSize: '12px', fontWeight: 'inherit', letterSpacing: '0.1em', textTransform: 'uppercase', color: palette.muted });
         card.append(ttl);
     }
 
@@ -318,13 +318,13 @@ export function renderDisplayComparison(host, element, status, definition) {
         }
         const n = document.createElement('span');
         n.textContent = name;
-        Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: '800', color, wordBreak: 'break-word', textAlign: isVersus ? 'center' : (alignRight ? 'right' : 'left') });
+        Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: 'inherit', color, wordBreak: 'break-word', textAlign: isVersus ? 'center' : (alignRight ? 'right' : 'left') });
         h.append(n);
         return h;
     };
     const vsBadge = document.createElement('span');
     vsBadge.textContent = 'VS';
-    Object.assign(vsBadge.style, { fontSize: '12px', fontWeight: '900', padding: '4px 8px', borderRadius: '999px', background: palette.surface, color: palette.muted });
+    Object.assign(vsBadge.style, { fontSize: '12px', fontWeight: 'inherit', padding: '4px 8px', borderRadius: '999px', background: palette.surface, color: palette.muted });
     header.append(makeHead(leftName, leftAvatar, leftCol, false), vsBadge, makeHead(rightName, rightAvatar, rightCol, true));
     card.append(header);
 
@@ -339,13 +339,13 @@ export function renderDisplayComparison(host, element, status, definition) {
         Object.assign(top.style, { display: 'grid', gridTemplateColumns: 'auto minmax(0,1fr) auto', alignItems: 'center', gap: '8px', fontSize: `${cfg.fontSize}px` });
         const va = document.createElement('span');
         va.textContent = String(st.a);
-        Object.assign(va.style, { fontWeight: st.a >= st.b ? '800' : '600', color: st.a > st.b ? leftCol : palette.color, fontVariantNumeric: 'tabular-nums' });
+        Object.assign(va.style, { fontWeight: 'inherit', color: st.a > st.b ? leftCol : palette.color, fontVariantNumeric: 'tabular-nums' });
         const lbl = document.createElement('span');
         lbl.textContent = st.label;
-        Object.assign(lbl.style, { textAlign: 'center', fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', color: palette.muted });
+        Object.assign(lbl.style, { textAlign: 'center', fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, fontWeight: 'inherit', textTransform: 'uppercase', letterSpacing: '0.06em', color: palette.muted });
         const vb = document.createElement('span');
         vb.textContent = String(st.b);
-        Object.assign(vb.style, { fontWeight: st.b >= st.a ? '800' : '600', color: st.b > st.a ? rightCol : palette.color, fontVariantNumeric: 'tabular-nums' });
+        Object.assign(vb.style, { fontWeight: 'inherit', color: st.b > st.a ? rightCol : palette.color, fontVariantNumeric: 'tabular-nums' });
         top.append(va, lbl, vb);
 
         const bars = document.createElement('div');
@@ -505,7 +505,7 @@ function buildAnalogSvg(cfg, palette) {
             t.setAttribute('text-anchor', 'middle');
             t.setAttribute('fill', palette.color);
             t.setAttribute('font-size', cfg.dialStyle === 'roman' ? '9' : '10.5');
-            t.setAttribute('font-weight', '700');
+            t.setAttribute('font-weight', String(cfg.style.fontWeight || '400'));
             t.textContent = cfg.dialStyle === 'roman' ? ROMAN_HOURS[i] : String(i === 0 ? 12 : i);
             svg.append(t);
         }
@@ -599,14 +599,14 @@ export function renderDisplayClock(host, element, status, definition) {
     const labelEl = cfg.label ? document.createElement('div') : null;
     if (labelEl) {
         labelEl.textContent = expandVariables(cfg.label, status);
-        Object.assign(labelEl.style, { fontSize: `${Math.max(10, cfg.dateSize - 2)}px`, fontWeight: '800', letterSpacing: '0.09em', textTransform: 'uppercase', color: palette.accent });
+        Object.assign(labelEl.style, { fontSize: `${Math.max(10, cfg.dateSize - 2)}px`, fontWeight: 'inherit', letterSpacing: '0.09em', textTransform: 'uppercase', color: palette.accent });
     }
 
     const dateEl = cfg.dateFormat !== 'none' ? document.createElement('div') : null;
     if (dateEl) {
         Object.assign(dateEl.style, {
             fontSize: `${cfg.dateSize}px`,
-            fontWeight: '600',
+            fontWeight: 'inherit',
             color: (cfg.layout === 'inline' || isSplit) ? palette.color : palette.muted,
             whiteSpace: 'nowrap',
             paddingRight: isSplit && palette.hasBorder ? '14px' : '0',
@@ -623,7 +623,7 @@ export function renderDisplayClock(host, element, status, definition) {
             alignItems: 'baseline',
             gap: '0',
             fontSize: `${cfg.timeSize}px`,
-            fontWeight: String(cfg.style.fontWeight || '700'),
+            fontWeight: String(cfg.style.fontWeight || '400'),
             lineHeight: '1.08',
             whiteSpace: 'nowrap'
         });

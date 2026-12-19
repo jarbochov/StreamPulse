@@ -15,7 +15,7 @@ const DEFAULT_THEME = {
     name: 'Broadcast Theme',
     description: '',
     fontFamily: "'Inter', sans-serif",
-    fontWeight: '700',
+    fontWeight: '400',
     bgMode: 'solid',
     background: '#0f172ae6',
     bgGradientTo: '#1e1b4be6',

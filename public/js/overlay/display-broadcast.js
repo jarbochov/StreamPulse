@@ -79,6 +79,7 @@ export function applyBroadcastSurface(node, st = {}, status = {}) {
     }
     node.style.color = color;
     node.style.fontFamily = st.fontFamily || "'Inter', sans-serif";
+    node.style.fontWeight = String(st.fontWeight || '400');
     node.style.borderRadius = `${Number(st.radius) || 0}px`;
     node.style.padding = `${Number(st.padding) || 0}px`;
     node.style.border = hasBorder ? `${bw}px solid ${borderColor}` : 'none';
@@ -225,20 +226,20 @@ export function renderDisplayLowerThird(host, element, status, definition) {
         if (cfg.showTag && cue.tag) {
             const t = document.createElement('span');
             t.textContent = expandVariables(cue.tag, status);
-            Object.assign(t.style, { fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`, fontWeight: '900', letterSpacing: '0.09em', textTransform: 'uppercase', opacity: '0.85' });
+            Object.assign(t.style, { fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`, fontWeight: 'inherit', letterSpacing: '0.09em', textTransform: 'uppercase', opacity: '0.85' });
             leftPane.append(t);
         }
         if (cfg.showKicker && cue.kicker) {
             const k = document.createElement('span');
             k.textContent = expandVariables(cue.kicker, status);
-            Object.assign(k.style, { fontSize: `${cfg.kickerSize}px`, fontWeight: '800', letterSpacing: cfg.uppercaseKicker ? '0.07em' : '0.01em', textTransform: cfg.uppercaseKicker ? 'uppercase' : 'none' });
+            Object.assign(k.style, { fontSize: `${cfg.kickerSize}px`, fontWeight: 'inherit', letterSpacing: cfg.uppercaseKicker ? '0.07em' : '0.01em', textTransform: cfg.uppercaseKicker ? 'uppercase' : 'none' });
             leftPane.append(k);
         }
         const rightPane = document.createElement('div');
         Object.assign(rightPane.style, { padding: `${padPx}px ${Math.round(padPx * 1.25)}px`, flex: '1', minWidth: '0', textAlign: cfg.align });
         const headline = document.createElement('div');
         headline.textContent = expandVariables(cue.headline || '', status);
-        Object.assign(headline.style, { fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`, fontWeight: String(cfg.style.fontWeight || '700'), lineHeight: '1.15', wordBreak: 'break-word' });
+        Object.assign(headline.style, { fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`, fontWeight: String(cfg.style.fontWeight || '400'), lineHeight: '1.15', wordBreak: 'break-word' });
         rightPane.append(headline);
         if (leftPane.hasChildNodes()) card.append(leftPane);
         card.append(rightPane);
@@ -262,7 +263,7 @@ export function renderDisplayLowerThird(host, element, status, definition) {
                 Object.assign(tag.style, {
                     background: effAccent,
                     color: '#090d16',
-                    fontWeight: '800',
+                    fontWeight: 'inherit',
                     fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`,
                     letterSpacing: '0.07em',
                     padding: '2px 8px',
@@ -277,7 +278,7 @@ export function renderDisplayLowerThird(host, element, status, definition) {
                 Object.assign(kicker.style, {
                     color: palette.muted,
                     fontSize: `${cfg.kickerSize}px`,
-                    fontWeight: '700',
+                    fontWeight: 'inherit',
                     letterSpacing: cfg.uppercaseKicker ? '0.08em' : '0.01em',
                     textTransform: cfg.uppercaseKicker ? 'uppercase' : 'none'
                 });
@@ -290,7 +291,7 @@ export function renderDisplayLowerThird(host, element, status, definition) {
         headline.textContent = expandVariables(cue.headline || '', status);
         Object.assign(headline.style, {
             fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`,
-            fontWeight: String(cfg.style.fontWeight || '700'),
+            fontWeight: String(cfg.style.fontWeight || '400'),
             lineHeight: '1.15',
             wordBreak: 'break-word'
         });
@@ -388,7 +389,7 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
             borderRadius: '999px',
             padding: isMinimal ? '0' : '3px 10px',
             fontSize: '11px',
-            fontWeight: '800',
+            fontWeight: 'inherit',
             letterSpacing: '0.08em',
             textTransform: 'uppercase'
         });
@@ -420,7 +421,7 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
         if (cue.author) {
             const a = document.createElement('span');
             a.textContent = `${isMinimal ? '— ' : ''}${expandVariables(cue.author, status)}`;
-            Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: '700', color: palette.color });
+            Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: 'inherit', color: palette.color });
             meta.append(a);
         }
         if (cfg.showRole && cue.role) {
@@ -466,7 +467,7 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
     qText.textContent = expandVariables(cue.quote || '', status);
     Object.assign(qText.style, {
         fontSize: `clamp(14px, ${cfg.quoteSize}px, 7cqw)`,
-        fontWeight: String(cfg.style.fontWeight || '600'),
+        fontWeight: String(cfg.style.fontWeight || '400'),
         fontStyle: cfg.layout === 'editorial' ? 'italic' : 'normal',
         lineHeight: '1.35',
         wordBreak: 'break-word',
@@ -554,7 +555,7 @@ export function renderDisplayStatusBug(host, element, status, definition) {
     lbl.textContent = expandVariables(active?.label || 'LIVE', status);
     Object.assign(lbl.style, {
         fontSize: `${cfg.fontSize}px`,
-        fontWeight: String(cfg.style.fontWeight || '800'),
+        fontWeight: String(cfg.style.fontWeight || '400'),
         letterSpacing: '0.06em',
         whiteSpace: 'nowrap'
     });
@@ -581,7 +582,7 @@ export function renderDisplayStatusBug(host, element, status, definition) {
             }
             const sub = document.createElement('span');
             sub.textContent = expandVariables(active.sublabel, status);
-            Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: '600', whiteSpace: 'nowrap' });
+            Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: 'inherit', whiteSpace: 'nowrap' });
             secGroup.append(sub);
         }
         if (cfg.showClock) {

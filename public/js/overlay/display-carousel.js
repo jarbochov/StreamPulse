@@ -420,7 +420,7 @@ function ensureCarouselStyles() {
     display: inline-flex;
     align-items: center;
     padding: 0.28em 0.78em;
-    font-weight: 800;
+    font-weight: inherit;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     line-height: 1.2;
@@ -612,7 +612,7 @@ function ensureCarouselStyles() {
     opacity: 0.72;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-weight: 700;
+    font-weight: inherit;
 }
 .sp-carousel-bp-stat-val {
     font-weight: 750;

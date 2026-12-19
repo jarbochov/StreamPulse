@@ -27,23 +27,23 @@ const pick = (v, list, fb) => (list.includes(v) ? v : fb);
 const SPLITS_PRESETS = {
     'speedrun-classic': {
         label: 'Speedrun Classic',
-        style: { background: '#0b1120f5', bgMode: 'solid', surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: '700' }
+        style: { background: '#0b1120f5', bgMode: 'solid', surface: '#182338cc', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: '400' }
     },
     'esports-telemetry': {
         label: 'Esports Telemetry',
-        style: { background: '#090d1af5', bgMode: 'gradient', bgGradientTo: '#131d38f5', surface: '#162040cc', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '700' }
+        style: { background: '#090d1af5', bgMode: 'gradient', bgGradientTo: '#131d38f5', surface: '#162040cc', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '600' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-rush': {
         label: 'Neon Rush',
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: '400' }
     }
 };
 
@@ -86,27 +86,27 @@ const TIMELINE_PRESETS = {
     'broadcast-rundown': {
         label: 'Broadcast Rundown',
         layout: 'horizontal',
-        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'podcast-deck': {
         label: 'Podcast Deck',
         layout: 'vertical',
-        style: { background: '#111827f2', bgMode: 'solid', surface: '#1f2937cc', accent: '#f59e0b', accentSecondary: '#10b981', color: '#f9fafb', mutedColor: '#9ca3af', borderColor: '#f59e0b55', borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: '700' }
+        style: { background: '#111827f2', bgMode: 'solid', surface: '#1f2937cc', accent: '#f59e0b', accentSecondary: '#10b981', color: '#f9fafb', mutedColor: '#9ca3af', borderColor: '#f59e0b55', borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'horizontal',
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '600' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-stage': {
         label: 'Neon Stage',
         layout: 'horizontal',
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -150,27 +150,27 @@ const COMPARISON_PRESETS = {
     'matchup-desk': {
         label: 'Matchup Desk',
         layout: 'bars',
-        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#f43f5e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 14, fontFamily: "'Oswald', sans-serif", fontWeight: '700' }
+        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#f43f5e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 14, fontFamily: "'Oswald', sans-serif", fontWeight: '400' }
     },
     'esports-compare': {
         label: 'Esports Compare',
         layout: 'versus',
-        style: { background: '#090d1af5', bgMode: 'solid', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 8, fontFamily: "'Rajdhani', sans-serif", fontWeight: '700' }
+        style: { background: '#090d1af5', bgMode: 'solid', surface: '#131d38cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 8, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'bars',
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '600' }
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff26', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-showdown': {
         label: 'Neon Showdown',
         layout: 'versus',
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -206,7 +206,7 @@ const CLOCK_PRESETS = {
         dateFormat: 'iso',
         tzDisplay: 'short',
         showSeconds: true,
-        style: { bgMode: 'gradient', background: '#2a7b9b66', bgGradientTo: '#57c78566', bgGradientAngle: 315, surface: '#182338aa', color: '#ffffffdd', mutedColor: '#e2e8f0cc', accent: '#7adb5c', accentSecondary: '#38bdf8', borderColor: '#7adb5c66', borderWidth: 1, radius: 8, blur: 8, shadow: 'soft', padding: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: '700' }
+        style: { bgMode: 'gradient', background: '#2a7b9b66', bgGradientTo: '#57c78566', bgGradientAngle: 315, surface: '#182338aa', color: '#ffffffdd', mutedColor: '#e2e8f0cc', accent: '#7adb5c', accentSecondary: '#38bdf8', borderColor: '#7adb5c66', borderWidth: 1, radius: 8, blur: 8, shadow: 'soft', padding: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: '400' }
     },
     'studio-digital': {
         label: 'Studio Digital',
@@ -215,7 +215,7 @@ const CLOCK_PRESETS = {
         dateFormat: 'full',
         tzDisplay: 'short',
         showSeconds: true,
-        style: { bgMode: 'solid', background: '#0b1120f2', surface: '#182338cc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#38bdf8', accentSecondary: '#818cf8', borderColor: '#38bdf855', borderWidth: 2, radius: 14, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'solid', background: '#0b1120f2', surface: '#182338cc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#38bdf8', accentSecondary: '#818cf8', borderColor: '#38bdf855', borderWidth: 2, radius: 14, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'swiss-analog': {
         label: 'Swiss Analog',
@@ -226,7 +226,7 @@ const CLOCK_PRESETS = {
         dateFormat: 'weekday-short',
         tzDisplay: 'none',
         showSeconds: true,
-        style: { bgMode: 'solid', background: '#0f172af2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#ef4444', accentSecondary: '#38bdf8', borderColor: '#ffffff33', borderWidth: 2, radius: 999, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { bgMode: 'solid', background: '#0f172af2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#94a3b8', accent: '#ef4444', accentSecondary: '#38bdf8', borderColor: '#ffffff33', borderWidth: 2, radius: 999, blur: 10, shadow: 'soft', padding: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'analog-desk': {
         label: 'Analog + Digital Desk',
@@ -237,7 +237,7 @@ const CLOCK_PRESETS = {
         dateFormat: 'medium',
         tzDisplay: 'short',
         showSeconds: true,
-        style: { bgMode: 'gradient', background: '#0b1222f2', bgGradientTo: '#162447f2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#cbd5e1', accent: '#38bdf8', accentSecondary: '#f59e0b', borderColor: '#38bdf866', borderWidth: 2, radius: 16, blur: 12, shadow: 'soft', padding: 16, fontFamily: "'Montserrat', sans-serif", fontWeight: '700' }
+        style: { bgMode: 'gradient', background: '#0b1222f2', bgGradientTo: '#162447f2', surface: '#1e293bcc', color: '#f8fafc', mutedColor: '#cbd5e1', accent: '#38bdf8', accentSecondary: '#f59e0b', borderColor: '#38bdf866', borderWidth: 2, radius: 16, blur: 12, shadow: 'soft', padding: 16, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
@@ -246,7 +246,7 @@ const CLOCK_PRESETS = {
         dateFormat: 'none',
         tzDisplay: 'none',
         showSeconds: true,
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 

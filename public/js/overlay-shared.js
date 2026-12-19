@@ -6512,7 +6512,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             shadow: "medium",
             padding: 28,
             fontFamily: "Inter",
-            fontWeight: "900",
+            fontWeight: "400",
             fontStyle: "normal",
             textColor: "#ffffff",
             letterSpacing: 0.02,
@@ -6848,7 +6848,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             pillFontFamily: "",
             fontSize: 18,
             autoSize: false,
-            fontWeight: "700",
+            fontWeight: "400",
             lineHeight: 1.2,
             letterSpacing: 0,
             paddingX: 16,
@@ -6964,7 +6964,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       function normalizeCommonStyle(src = {}, defaults = {}) {
         const d = {
           fontFamily: "'Inter', sans-serif",
-          fontWeight: "700",
+          fontWeight: "400",
           bgMode: "solid",
           background: "#0f172ae6",
           bgGradientTo: "#1e1b4be6",
@@ -7038,42 +7038,42 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           layout: "classic",
           accentBar: "left",
           transition: "slide-left",
-          style: { background: "#0b1222f0", bgMode: "gradient", bgGradientTo: "#162447f0", bgGradientAngle: 105, accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ef444488", borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+          style: { background: "#0b1222f0", bgMode: "gradient", bgGradientTo: "#162447f0", bgGradientAngle: 105, accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ef444488", borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
         },
         "esports-hud": {
           label: "Esports HUD",
           layout: "split",
           accentBar: "left",
           transition: "wipe",
-          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "stacked",
           accentBar: "bottom",
           transition: "slide-up",
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-cyber": {
           label: "Neon Cyber",
           layout: "ribbon",
           accentBar: "left",
           transition: "wipe",
-          style: { background: "#0c0820ee", bgMode: "gradient", bgGradientTo: "#240b36ee", bgGradientAngle: 120, accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0c0820ee", bgMode: "gradient", bgGradientTo: "#240b36ee", bgGradientAngle: 120, accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         newsroom: {
           label: "Newsroom",
           layout: "classic",
           accentBar: "top",
           transition: "slide-up",
-          style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "800" }
+          style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "minimal-bar",
           accentBar: "none",
           transition: "fade",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeLowerThird2(input = {}) {
@@ -7117,32 +7117,32 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Editorial Dark",
           layout: "editorial",
           transition: "fade",
-          style: { background: "#0f172af2", bgMode: "gradient", bgGradientTo: "#1e293bf2", bgGradientAngle: 145, accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: "600" }
+          style: { background: "#0f172af2", bgMode: "gradient", bgGradientTo: "#1e293bf2", bgGradientAngle: 145, accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: "400" }
         },
         "broadcast-callout": {
           label: "Broadcast Callout",
           layout: "callout",
           transition: "slide-up",
-          style: { background: "#111827f2", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#d1d5db", borderColor: "#f59e0b88", borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: "700" }
+          style: { background: "#111827f2", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#d1d5db", borderColor: "#f59e0b88", borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "minimal",
           transition: "fade",
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#a855f7", accentSecondary: "#ec4899", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#a855f7", accentSecondary: "#ec4899", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-spotlight": {
           label: "Neon Spotlight",
           layout: "spotlight",
           transition: "scale",
-          style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "700" }
+          style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "minimal",
           transition: "fade",
           showQuoteMark: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeQuoteCard2(input = {}) {
@@ -7185,35 +7185,35 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           layout: "pill",
           showDot: true,
           showClock: true,
-          style: { background: "#0b1120eb", bgMode: "solid", accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { background: "#0b1120eb", bgMode: "solid", accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "esports-bug": {
           label: "Esports Bug",
           layout: "tag",
           showDot: true,
           showClock: false,
-          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "800" }
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "split-clock",
           showDot: true,
           showClock: true,
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#22c55e", accentSecondary: "#38bdf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#22c55e", accentSecondary: "#38bdf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-status": {
           label: "Neon Status",
           layout: "pill",
           showDot: true,
           showClock: false,
-          style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
           showDot: false,
           showClock: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeStatusBug2(input = {}) {
@@ -7284,32 +7284,32 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Esports Standings",
           layout: "bars",
           highlightTop3: true,
-          style: { background: "#090d1af2", bgMode: "gradient", bgGradientTo: "#131d38f2", bgGradientAngle: 145, surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 2, radius: 12, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+          style: { background: "#090d1af2", bgMode: "gradient", bgGradientTo: "#131d38f2", bgGradientAngle: 145, surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 2, radius: 12, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "sports-table": {
           label: "Sports Desk",
           layout: "table",
           highlightTop3: true,
-          style: { background: "#0f172af5", bgMode: "solid", surface: "#1e293bcc", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+          style: { background: "#0f172af5", bgMode: "solid", surface: "#1e293bcc", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "compact",
           highlightTop3: false,
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-arcade": {
           label: "Neon Arcade",
           layout: "bars",
           highlightTop3: true,
-          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
           highlightTop3: false,
           showBar: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeLeaderboard2(input = {}) {
@@ -7342,27 +7342,27 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "broadcast-sports": {
           label: "Broadcast Sports",
           layout: "bar",
-          style: { background: "#0b1222f5", bgMode: "gradient", bgGradientTo: "#162447f5", bgGradientAngle: 90, surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f59e0b", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+          style: { background: "#0b1222f5", bgMode: "gradient", bgGradientTo: "#162447f5", bgGradientAngle: 90, surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f59e0b", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
         },
         "esports-hud": {
           label: "Esports HUD",
           layout: "split",
-          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "800" }
+          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "bar",
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff14", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2a", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff14", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2a", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-versus": {
           label: "Neon Versus",
           layout: "bar",
-          style: { background: "#0c0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0c0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeSide(src = {}, fallback = {}) {
@@ -7402,31 +7402,31 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Telemetry Bar",
           layout: "horizontal",
           dividers: true,
-          style: { background: "#0b1120f2", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: "700" }
+          style: { background: "#0b1120f2", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: "400" }
         },
         "esports-hud": {
           label: "Esports HUD",
           layout: "horizontal",
           dividers: true,
-          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#162040f5", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#162040f5", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "grid",
           dividers: false,
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-matrix": {
           label: "Neon Matrix",
           layout: "horizontal",
           dividers: true,
-          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "horizontal",
           dividers: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeKpiStrip2(input = {}) {
@@ -7495,23 +7495,23 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var SPLITS_PRESETS = {
         "speedrun-classic": {
           label: "Speedrun Classic",
-          style: { background: "#0b1120f5", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: "700" }
+          style: { background: "#0b1120f5", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: "400" }
         },
         "esports-telemetry": {
           label: "Esports Telemetry",
-          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#131d38f5", surface: "#162040cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#131d38f5", surface: "#162040cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-rush": {
           label: "Neon Rush",
-          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: "400" }
         }
       };
       function normalizeSplits2(input = {}) {
@@ -7547,27 +7547,27 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "broadcast-rundown": {
           label: "Broadcast Rundown",
           layout: "horizontal",
-          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "podcast-deck": {
           label: "Podcast Deck",
           layout: "vertical",
-          style: { background: "#111827f2", bgMode: "solid", surface: "#1f2937cc", accent: "#f59e0b", accentSecondary: "#10b981", color: "#f9fafb", mutedColor: "#9ca3af", borderColor: "#f59e0b55", borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: "700" }
+          style: { background: "#111827f2", bgMode: "solid", surface: "#1f2937cc", accent: "#f59e0b", accentSecondary: "#10b981", color: "#f9fafb", mutedColor: "#9ca3af", borderColor: "#f59e0b55", borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "horizontal",
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-stage": {
           label: "Neon Stage",
           layout: "horizontal",
-          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeTimeline2(input = {}) {
@@ -7604,27 +7604,27 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "matchup-desk": {
           label: "Matchup Desk",
           layout: "bars",
-          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f43f5e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 14, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f43f5e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 14, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
         },
         "esports-compare": {
           label: "Esports Compare",
           layout: "versus",
-          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 8, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 8, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "minimal-glass": {
           label: "Minimal Glass",
           layout: "bars",
-          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "neon-showdown": {
           label: "Neon Showdown",
           layout: "versus",
-          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeComparison2(input = {}) {
@@ -7655,7 +7655,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dateFormat: "iso",
           tzDisplay: "short",
           showSeconds: true,
-          style: { bgMode: "gradient", background: "#2a7b9b66", bgGradientTo: "#57c78566", bgGradientAngle: 315, surface: "#182338aa", color: "#ffffffdd", mutedColor: "#e2e8f0cc", accent: "#7adb5c", accentSecondary: "#38bdf8", borderColor: "#7adb5c66", borderWidth: 1, radius: 8, blur: 8, shadow: "soft", padding: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: "700" }
+          style: { bgMode: "gradient", background: "#2a7b9b66", bgGradientTo: "#57c78566", bgGradientAngle: 315, surface: "#182338aa", color: "#ffffffdd", mutedColor: "#e2e8f0cc", accent: "#7adb5c", accentSecondary: "#38bdf8", borderColor: "#7adb5c66", borderWidth: 1, radius: 8, blur: 8, shadow: "soft", padding: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: "400" }
         },
         "studio-digital": {
           label: "Studio Digital",
@@ -7664,7 +7664,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dateFormat: "full",
           tzDisplay: "short",
           showSeconds: true,
-          style: { bgMode: "solid", background: "#0b1120f2", surface: "#182338cc", color: "#f8fafc", mutedColor: "#94a3b8", accent: "#38bdf8", accentSecondary: "#818cf8", borderColor: "#38bdf855", borderWidth: 2, radius: 14, blur: 10, shadow: "soft", padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: "800" }
+          style: { bgMode: "solid", background: "#0b1120f2", surface: "#182338cc", color: "#f8fafc", mutedColor: "#94a3b8", accent: "#38bdf8", accentSecondary: "#818cf8", borderColor: "#38bdf855", borderWidth: 2, radius: 14, blur: 10, shadow: "soft", padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
         },
         "swiss-analog": {
           label: "Swiss Analog",
@@ -7675,7 +7675,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dateFormat: "weekday-short",
           tzDisplay: "none",
           showSeconds: true,
-          style: { bgMode: "solid", background: "#0f172af2", surface: "#1e293bcc", color: "#f8fafc", mutedColor: "#94a3b8", accent: "#ef4444", accentSecondary: "#38bdf8", borderColor: "#ffffff33", borderWidth: 2, radius: 999, blur: 10, shadow: "soft", padding: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+          style: { bgMode: "solid", background: "#0f172af2", surface: "#1e293bcc", color: "#f8fafc", mutedColor: "#94a3b8", accent: "#ef4444", accentSecondary: "#38bdf8", borderColor: "#ffffff33", borderWidth: 2, radius: 999, blur: 10, shadow: "soft", padding: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "analog-desk": {
           label: "Analog + Digital Desk",
@@ -7686,7 +7686,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dateFormat: "medium",
           tzDisplay: "short",
           showSeconds: true,
-          style: { bgMode: "gradient", background: "#0b1222f2", bgGradientTo: "#162447f2", surface: "#1e293bcc", color: "#f8fafc", mutedColor: "#cbd5e1", accent: "#38bdf8", accentSecondary: "#f59e0b", borderColor: "#38bdf866", borderWidth: 2, radius: 16, blur: 12, shadow: "soft", padding: 16, fontFamily: "'Montserrat', sans-serif", fontWeight: "700" }
+          style: { bgMode: "gradient", background: "#0b1222f2", bgGradientTo: "#162447f2", surface: "#1e293bcc", color: "#f8fafc", mutedColor: "#cbd5e1", accent: "#38bdf8", accentSecondary: "#f59e0b", borderColor: "#38bdf866", borderWidth: 2, radius: 16, blur: 12, shadow: "soft", padding: 16, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
         },
         "text-only": {
           label: "Pure White Text (Transparent)",
@@ -7695,7 +7695,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           dateFormat: "none",
           tzDisplay: "none",
           showSeconds: true,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         }
       };
       function normalizeClock2(input = {}) {
@@ -7780,7 +7780,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         name: "Broadcast Theme",
         description: "",
         fontFamily: "'Inter', sans-serif",
-        fontWeight: "700",
+        fontWeight: "400",
         bgMode: "solid",
         background: "#0f172ae6",
         bgGradientTo: "#1e1b4be6",
@@ -8421,7 +8421,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       padding: `${style.padding || 0}px`,
       fontFamily: style.fontFamily || "sans-serif",
       fontSize: `${style.fontSize || 20}px`,
-      fontWeight: style.fontWeight || "600",
+      fontWeight: style.fontWeight || "400",
       color: style.color || "#ffffff",
       opacity: style.opacity ?? 1,
       lineHeight: style.lineHeight || 1.2,
@@ -8877,7 +8877,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
       padding: "2px 7px",
       borderRadius: "999px",
       fontSize: `${Math.max(11, Math.round(cfg.markerSize * 0.52))}px`,
-      fontWeight: "700",
+      fontWeight: "inherit",
       fontVariantNumeric: "tabular-nums",
       lineHeight: "1.2",
       color: cfg.overflowColor,
@@ -9012,7 +9012,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
         readoutEl.textContent = (0, import_display_counter.formatCounterReadout)(row.value, row.cap, cfg.readout);
         Object.assign(readoutEl.style, {
           color: cfg.readoutColor,
-          fontWeight: "700",
+          fontWeight: "inherit",
           fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.92))}px`,
           fontVariantNumeric: "tabular-nums",
           whiteSpace: "nowrap",
@@ -9213,7 +9213,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
       center.textContent = cfg.readout === "percent" || cfg.readout === "both" ? `${Math.round(row.pct)}%` : (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, cfg.readout);
       Object.assign(center.style, {
         position: "absolute",
-        fontWeight: "800",
+        fontWeight: "inherit",
         fontSize: `${Math.max(12, Math.round(size * 0.22))}px`,
         fontVariantNumeric: "tabular-nums",
         color: cfg.readoutColor
@@ -9282,7 +9282,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
           const lbl = document.createElement("span");
           lbl.className = "sp-meter-label";
           lbl.textContent = row.label;
-          Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "700", fontSize: `${cfg.fontSize}px`, textAlign: "center" });
+          Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "inherit", fontSize: `${cfg.fontSize}px`, textAlign: "center" });
           rowEl.appendChild(lbl);
         }
         if (cfg.readout === "both") {
@@ -9319,14 +9319,14 @@ html.sp-fx-paused .sp-meter-ring-fg {
           const lbl = document.createElement("span");
           lbl.className = "sp-meter-label";
           lbl.textContent = row.label;
-          Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "700", fontSize: `${cfg.fontSize}px` });
+          Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "inherit", fontSize: `${cfg.fontSize}px` });
           rowEl.appendChild(lbl);
         }
         if (readoutText) {
           const rd = document.createElement("span");
           rd.className = "sp-meter-readout";
           rd.textContent = readoutText;
-          Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", fontWeight: "700" });
+          Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", fontWeight: "inherit" });
           rowEl.appendChild(rd);
         }
       } else {
@@ -9337,14 +9337,14 @@ html.sp-fx-paused .sp-meter-ring-fg {
             const lbl = document.createElement("span");
             lbl.className = "sp-meter-label";
             lbl.textContent = row.label;
-            Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "700", fontSize: `${cfg.fontSize}px`, whiteSpace: "normal", overflowWrap: "break-word" });
+            Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: "inherit", fontSize: `${cfg.fontSize}px`, whiteSpace: "normal", overflowWrap: "break-word" });
             header.appendChild(lbl);
           }
           if (readoutText) {
             const rd = document.createElement("span");
             rd.className = "sp-meter-readout";
             rd.textContent = readoutText;
-            Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: "700", fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" });
+            Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: "inherit", fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" });
             header.appendChild(rd);
           }
           rowEl.appendChild(header);
@@ -9659,7 +9659,7 @@ html.sp-fx-paused .sp-ticker-track {
         if (item.sub) {
           const sub = document.createElement("span");
           sub.textContent = item.sub;
-          Object.assign(sub.style, { opacity: "0.72", fontWeight: "500", fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.88))}px` });
+          Object.assign(sub.style, { opacity: "0.72", fontWeight: "inherit", fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.88))}px` });
           node.appendChild(sub);
         }
         pass.appendChild(node);
@@ -9913,7 +9913,7 @@ html.sp-fx-paused .sp-bingo-banner {
           borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
           background: headerBg,
           color: headerText,
-          fontWeight: "800",
+          fontWeight: "inherit",
           fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.15))}px`,
           letterSpacing: "0.08em",
           textTransform: "uppercase",
@@ -10005,7 +10005,7 @@ html.sp-fx-paused .sp-bingo-banner {
         borderRadius: "999px",
         background: bingoColor,
         color: "#090d16",
-        fontWeight: "900",
+        fontWeight: "inherit",
         fontSize: `${Math.max(16, Math.round(cfg.fontSize * 1.65))}px`,
         letterSpacing: "0.12em",
         textTransform: "uppercase",
@@ -10321,7 +10321,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         titleEl.textContent = resolved.title;
         Object.assign(titleEl.style, {
           color: textColor,
-          fontWeight: "800",
+          fontWeight: "inherit",
           fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
           letterSpacing: "0.07em",
           textTransform: "uppercase",
@@ -10895,7 +10895,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     display: inline-flex;
     align-items: center;
     padding: 0.28em 0.78em;
-    font-weight: 800;
+    font-weight: inherit;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     line-height: 1.2;
@@ -11087,7 +11087,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     opacity: 0.72;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-weight: 700;
+    font-weight: inherit;
 }
 .sp-carousel-bp-stat-val {
     font-weight: 750;
@@ -12141,7 +12141,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 }
 .sp-cd-title {
     font-size: 0.2em;
-    font-weight: 700;
+    font-weight: inherit;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     opacity: 0.86;
@@ -12223,13 +12223,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 }
 .sp-cd-zero-text {
     font-size: 0.62em;
-    font-weight: 900;
+    font-weight: inherit;
     letter-spacing: 0.06em;
     white-space: nowrap;
 }
 .sp-cd-zero-sub {
     font-size: 0.22em;
-    font-weight: 600;
+    font-weight: inherit;
     opacity: 0.85;
     letter-spacing: 0.04em;
 }
@@ -12672,7 +12672,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         ctx.lastCardStyleSig = cardStyleSig;
         const cleanFont = String(st.fontFamily || "Inter").trim();
         card.style.fontFamily = cleanFont.includes(",") || cleanFont.startsWith("'") || cleanFont.startsWith('"') ? cleanFont : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
-        card.style.fontWeight = st.fontWeight || "900";
+        card.style.fontWeight = st.fontWeight || "400";
         card.style.fontStyle = st.fontStyle === "italic" ? "italic" : "normal";
         card.style.fontSize = `${basePx}px`;
         card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;
@@ -12904,6 +12904,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     node.style.color = color;
     node.style.fontFamily = st.fontFamily || "'Inter', sans-serif";
+    node.style.fontWeight = String(st.fontWeight || "400");
     node.style.borderRadius = `${Number(st.radius) || 0}px`;
     node.style.padding = `${Number(st.padding) || 0}px`;
     node.style.border = hasBorder ? `${bw}px solid ${borderColor}` : "none";
@@ -13031,20 +13032,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (cfg.showTag && cue.tag) {
         const t = document.createElement("span");
         t.textContent = expandVariables(cue.tag, status);
-        Object.assign(t.style, { fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`, fontWeight: "900", letterSpacing: "0.09em", textTransform: "uppercase", opacity: "0.85" });
+        Object.assign(t.style, { fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`, fontWeight: "inherit", letterSpacing: "0.09em", textTransform: "uppercase", opacity: "0.85" });
         leftPane.append(t);
       }
       if (cfg.showKicker && cue.kicker) {
         const k = document.createElement("span");
         k.textContent = expandVariables(cue.kicker, status);
-        Object.assign(k.style, { fontSize: `${cfg.kickerSize}px`, fontWeight: "800", letterSpacing: cfg.uppercaseKicker ? "0.07em" : "0.01em", textTransform: cfg.uppercaseKicker ? "uppercase" : "none" });
+        Object.assign(k.style, { fontSize: `${cfg.kickerSize}px`, fontWeight: "inherit", letterSpacing: cfg.uppercaseKicker ? "0.07em" : "0.01em", textTransform: cfg.uppercaseKicker ? "uppercase" : "none" });
         leftPane.append(k);
       }
       const rightPane = document.createElement("div");
       Object.assign(rightPane.style, { padding: `${padPx}px ${Math.round(padPx * 1.25)}px`, flex: "1", minWidth: "0", textAlign: cfg.align });
       const headline = document.createElement("div");
       headline.textContent = expandVariables(cue.headline || "", status);
-      Object.assign(headline.style, { fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`, fontWeight: String(cfg.style.fontWeight || "700"), lineHeight: "1.15", wordBreak: "break-word" });
+      Object.assign(headline.style, { fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`, fontWeight: String(cfg.style.fontWeight || "400"), lineHeight: "1.15", wordBreak: "break-word" });
       rightPane.append(headline);
       if (leftPane.hasChildNodes()) card.append(leftPane);
       card.append(rightPane);
@@ -13067,7 +13068,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           Object.assign(tag.style, {
             background: effAccent,
             color: "#090d16",
-            fontWeight: "800",
+            fontWeight: "inherit",
             fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`,
             letterSpacing: "0.07em",
             padding: "2px 8px",
@@ -13082,7 +13083,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           Object.assign(kicker.style, {
             color: palette.muted,
             fontSize: `${cfg.kickerSize}px`,
-            fontWeight: "700",
+            fontWeight: "inherit",
             letterSpacing: cfg.uppercaseKicker ? "0.08em" : "0.01em",
             textTransform: cfg.uppercaseKicker ? "uppercase" : "none"
           });
@@ -13094,7 +13095,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       headline.textContent = expandVariables(cue.headline || "", status);
       Object.assign(headline.style, {
         fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`,
-        fontWeight: String(cfg.style.fontWeight || "700"),
+        fontWeight: String(cfg.style.fontWeight || "400"),
         lineHeight: "1.15",
         wordBreak: "break-word"
       });
@@ -13181,7 +13182,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         borderRadius: "999px",
         padding: isMinimal ? "0" : "3px 10px",
         fontSize: "11px",
-        fontWeight: "800",
+        fontWeight: "inherit",
         letterSpacing: "0.08em",
         textTransform: "uppercase"
       });
@@ -13212,7 +13213,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (cue.author) {
         const a = document.createElement("span");
         a.textContent = `${isMinimal ? "\u2014 " : ""}${expandVariables(cue.author, status)}`;
-        Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: "700", color: palette.color });
+        Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: "inherit", color: palette.color });
         meta.append(a);
       }
       if (cfg.showRole && cue.role) {
@@ -13254,7 +13255,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     qText.textContent = expandVariables(cue.quote || "", status);
     Object.assign(qText.style, {
       fontSize: `clamp(14px, ${cfg.quoteSize}px, 7cqw)`,
-      fontWeight: String(cfg.style.fontWeight || "600"),
+      fontWeight: String(cfg.style.fontWeight || "400"),
       fontStyle: cfg.layout === "editorial" ? "italic" : "normal",
       lineHeight: "1.35",
       wordBreak: "break-word",
@@ -13331,7 +13332,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     lbl.textContent = expandVariables(active?.label || "LIVE", status);
     Object.assign(lbl.style, {
       fontSize: `${cfg.fontSize}px`,
-      fontWeight: String(cfg.style.fontWeight || "800"),
+      fontWeight: String(cfg.style.fontWeight || "400"),
       letterSpacing: "0.06em",
       whiteSpace: "nowrap"
     });
@@ -13357,7 +13358,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         const sub = document.createElement("span");
         sub.textContent = expandVariables(active.sublabel, status);
-        Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: "600", whiteSpace: "nowrap" });
+        Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: "inherit", whiteSpace: "nowrap" });
         secGroup.append(sub);
       }
       if (cfg.showClock) {
@@ -13434,7 +13435,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         paddingBottom: palette.hasBorder ? "8px" : "4px",
         borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
         fontSize: `${Math.round(cfg.fontSize * 0.95)}px`,
-        fontWeight: "800",
+        fontWeight: "inherit",
         letterSpacing: "0.07em",
         textTransform: "uppercase",
         color: palette.accent
@@ -13463,13 +13464,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           borderTop: `3px solid ${topColor}`,
           textAlign: "center"
         });
-        pod.innerHTML = `<span style="font-size:11px;font-weight:900;color:${topColor};">#${rIdx + 1}</span>`;
+        pod.innerHTML = `<span style="font-size:11px;font-weight:inherit;color:${topColor};">#${rIdx + 1}</span>`;
         const nm = document.createElement("span");
         nm.textContent = row.label;
-        Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "800", wordBreak: "break-word" });
+        Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", wordBreak: "break-word" });
         const sc = document.createElement("span");
         sc.textContent = `${cfg.scorePrefix}${row.score}${cfg.scoreSuffix}`;
-        Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: "800", color: topColor, fontVariantNumeric: "tabular-nums" });
+        Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: "inherit", color: topColor, fontVariantNumeric: "tabular-nums" });
         pod.append(nm, sc);
         podiumWrap.append(pod);
       }
@@ -13511,7 +13512,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           position: "relative",
           minWidth: "28px",
           textAlign: "center",
-          fontWeight: "800",
+          fontWeight: "inherit",
           fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
           color: cfg.highlightTop3 && idx < 3 ? topColor : palette.muted,
           fontVariantNumeric: "tabular-nums"
@@ -13530,7 +13531,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(nameWrap.style, { position: "relative", display: "flex", flexDirection: "column", flex: "1", minWidth: "0" });
       const nm = document.createElement("span");
       nm.textContent = row.label;
-      Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: String(cfg.style.fontWeight || "700"), wordBreak: "break-word" });
+      Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: String(cfg.style.fontWeight || "400"), wordBreak: "break-word" });
       nameWrap.append(nm);
       if (row.subtitle) {
         const sub = document.createElement("span");
@@ -13544,7 +13545,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(sc.style, {
         position: "relative",
         fontSize: `${cfg.fontSize}px`,
-        fontWeight: "800",
+        fontWeight: "inherit",
         fontVariantNumeric: "tabular-nums",
         color: cfg.highlightTop3 && idx === 0 ? topColor : palette.color,
         whiteSpace: "nowrap"
@@ -13627,7 +13628,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "3px", alignItems: alignRight ? "flex-end" : "flex-start" });
       const nm = document.createElement("span");
       nm.textContent = cfg.layout === "compact" && side.shortName ? side.shortName : side.name;
-      Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || "700"), letterSpacing: "0.03em" });
+      Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || "400"), letterSpacing: "0.03em" });
       meta.append(nm);
       if (cfg.showSeries && winPips > 0) {
         const pips = document.createElement("div");
@@ -13645,7 +13646,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       sc.textContent = String(side.score);
       Object.assign(sc.style, {
         fontSize: `${Math.round(cfg.fontSize * 1.25)}px`,
-        fontWeight: "900",
+        fontWeight: "inherit",
         fontVariantNumeric: "tabular-nums",
         color: sColor,
         minWidth: "28px",
@@ -13659,12 +13660,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (cfg.showRound && roundText) {
       const rd = document.createElement("span");
       rd.textContent = expandVariables(roundText, status);
-      Object.assign(rd.style, { fontSize: "11px", fontWeight: "800", letterSpacing: "0.08em", textTransform: "uppercase", color: palette.muted, whiteSpace: "nowrap" });
+      Object.assign(rd.style, { fontSize: "11px", fontWeight: "inherit", letterSpacing: "0.08em", textTransform: "uppercase", color: palette.muted, whiteSpace: "nowrap" });
       center.append(rd);
     }
     const vs = document.createElement("span");
     vs.textContent = "VS";
-    Object.assign(vs.style, { fontSize: "11px", fontWeight: "800", color: palette.accent, opacity: "0.8" });
+    Object.assign(vs.style, { fontSize: "11px", fontWeight: "inherit", color: palette.accent, opacity: "0.8" });
     center.append(vs);
     card.append(buildSide(left, false), center, buildSide(right, true));
     root2.append(card);
@@ -13721,7 +13722,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       valEl.textContent = `${item.prefix}${rawVal}${item.suffix}`;
       Object.assign(valEl.style, {
         fontSize: `clamp(14px, ${cfg.valueSize}px, 8cqw)`,
-        fontWeight: String(cfg.style.fontWeight || "800"),
+        fontWeight: String(cfg.style.fontWeight || "400"),
         fontVariantNumeric: "tabular-nums",
         color: item.accent ? cellAccent : palette.color,
         lineHeight: "1.1"
@@ -13730,7 +13731,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       lblEl.textContent = expandVariables(item.label, status);
       Object.assign(lblEl.style, {
         fontSize: `${cfg.labelSize}px`,
-        fontWeight: "700",
+        fontWeight: "inherit",
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         color: palette.muted
@@ -13788,7 +13789,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       });
       const tEl = document.createElement("span");
       tEl.textContent = expandVariables(cfg.title, status);
-      Object.assign(tEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: "800", letterSpacing: "0.05em", color: palette.accent });
+      Object.assign(tEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: "inherit", letterSpacing: "0.05em", color: palette.accent });
       const sEl = document.createElement("span");
       sEl.textContent = expandVariables(cfg.subtitle, status);
       Object.assign(sEl.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted });
@@ -13819,7 +13820,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       });
       const nm = document.createElement("span");
       nm.textContent = seg.name;
-      Object.assign(nm.style, { fontWeight: isCurrent ? "800" : "600", color: isCurrent ? palette.color : i < activeIdx ? palette.muted : palette.color });
+      Object.assign(nm.style, { fontWeight: "inherit", color: isCurrent ? palette.color : i < activeIdx ? palette.muted : palette.color });
       row.append(nm);
       if (cfg.showDelta) {
         const dEl = document.createElement("span");
@@ -13829,13 +13830,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         } else {
           dEl.textContent = "";
         }
-        Object.assign(dEl.style, { fontWeight: "700", fontVariantNumeric: "tabular-nums", fontSize: `${Math.max(11, cfg.fontSize - 1)}px` });
+        Object.assign(dEl.style, { fontWeight: "inherit", fontVariantNumeric: "tabular-nums", fontSize: `${Math.max(11, cfg.fontSize - 1)}px` });
         row.append(dEl);
       }
       const timeEl = document.createElement("span");
       timeEl.textContent = hasTime ? fmtSplitMs(splitTime) : cfg.showPb && seg.pbMs > 0 ? fmtSplitMs(seg.pbMs) : "\u2014";
       Object.assign(timeEl.style, {
-        fontWeight: hasTime ? "700" : "500",
+        fontWeight: "inherit",
         fontVariantNumeric: "tabular-nums",
         color: hasTime ? palette.color : palette.muted
       });
@@ -13876,7 +13877,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         alignItems: "center",
         justifyContent: "space-between",
         fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
-        fontWeight: "800",
+        fontWeight: "inherit",
         letterSpacing: "0.08em",
         textTransform: "uppercase",
         color: palette.accent
@@ -13913,7 +13914,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         num.textContent = isDone ? "DONE" : isActive ? "NOW" : String(idx + 1).padStart(2, "0");
         Object.assign(num.style, {
           fontSize: "10px",
-          fontWeight: "800",
+          fontWeight: "inherit",
           letterSpacing: "0.07em",
           padding: "2px 6px",
           borderRadius: "4px",
@@ -13927,7 +13928,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px", flex: "1", minWidth: "0" });
       const ttl = document.createElement("span");
       ttl.textContent = seg.title;
-      Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: isActive ? "800" : "600", textDecoration: isDone ? "line-through" : "none", wordBreak: "break-word" });
+      Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", textDecoration: isDone ? "line-through" : "none", wordBreak: "break-word" });
       meta.append(ttl);
       if (seg.subtitle && cfg.layout !== "compact") {
         const sub = document.createElement("span");
@@ -13939,7 +13940,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (cfg.showDuration && seg.durationMin > 0) {
         const dur = document.createElement("span");
         dur.textContent = `${seg.durationMin}m`;
-        Object.assign(dur.style, { fontSize: "11px", fontWeight: "700", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
+        Object.assign(dur.style, { fontSize: "11px", fontWeight: "inherit", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
         item.append(dur);
       }
       list.append(item);
@@ -13989,7 +13990,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (cfg.showHeader && cfg.title) {
       const ttl = document.createElement("div");
       ttl.textContent = expandVariables(cfg.title, status);
-      Object.assign(ttl.style, { textAlign: "center", fontSize: "12px", fontWeight: "800", letterSpacing: "0.1em", textTransform: "uppercase", color: palette.muted });
+      Object.assign(ttl.style, { textAlign: "center", fontSize: "12px", fontWeight: "inherit", letterSpacing: "0.1em", textTransform: "uppercase", color: palette.muted });
       card.append(ttl);
     }
     const header = document.createElement("div");
@@ -14020,13 +14021,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       const n = document.createElement("span");
       n.textContent = name;
-      Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: "800", color, wordBreak: "break-word", textAlign: isVersus ? "center" : alignRight ? "right" : "left" });
+      Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: "inherit", color, wordBreak: "break-word", textAlign: isVersus ? "center" : alignRight ? "right" : "left" });
       h.append(n);
       return h;
     };
     const vsBadge = document.createElement("span");
     vsBadge.textContent = "VS";
-    Object.assign(vsBadge.style, { fontSize: "12px", fontWeight: "900", padding: "4px 8px", borderRadius: "999px", background: palette.surface, color: palette.muted });
+    Object.assign(vsBadge.style, { fontSize: "12px", fontWeight: "inherit", padding: "4px 8px", borderRadius: "999px", background: palette.surface, color: palette.muted });
     header.append(makeHead(leftName, leftAvatar, leftCol, false), vsBadge, makeHead(rightName, rightAvatar, rightCol, true));
     card.append(header);
     stats.forEach((st) => {
@@ -14039,13 +14040,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(top.style, { display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", alignItems: "center", gap: "8px", fontSize: `${cfg.fontSize}px` });
       const va = document.createElement("span");
       va.textContent = String(st.a);
-      Object.assign(va.style, { fontWeight: st.a >= st.b ? "800" : "600", color: st.a > st.b ? leftCol : palette.color, fontVariantNumeric: "tabular-nums" });
+      Object.assign(va.style, { fontWeight: "inherit", color: st.a > st.b ? leftCol : palette.color, fontVariantNumeric: "tabular-nums" });
       const lbl = document.createElement("span");
       lbl.textContent = st.label;
-      Object.assign(lbl.style, { textAlign: "center", fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.06em", color: palette.muted });
+      Object.assign(lbl.style, { textAlign: "center", fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, fontWeight: "inherit", textTransform: "uppercase", letterSpacing: "0.06em", color: palette.muted });
       const vb = document.createElement("span");
       vb.textContent = String(st.b);
-      Object.assign(vb.style, { fontWeight: st.b >= st.a ? "800" : "600", color: st.b > st.a ? rightCol : palette.color, fontVariantNumeric: "tabular-nums" });
+      Object.assign(vb.style, { fontWeight: "inherit", color: st.b > st.a ? rightCol : palette.color, fontVariantNumeric: "tabular-nums" });
       top.append(va, lbl, vb);
       const bars = document.createElement("div");
       Object.assign(bars.style, { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", height: "8px" });
@@ -14187,7 +14188,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         t.setAttribute("text-anchor", "middle");
         t.setAttribute("fill", palette.color);
         t.setAttribute("font-size", cfg.dialStyle === "roman" ? "9" : "10.5");
-        t.setAttribute("font-weight", "700");
+        t.setAttribute("font-weight", String(cfg.style.fontWeight || "400"));
         t.textContent = cfg.dialStyle === "roman" ? ROMAN_HOURS[i] : String(i === 0 ? 12 : i);
         svg.append(t);
       }
@@ -14274,13 +14275,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const labelEl = cfg.label ? document.createElement("div") : null;
     if (labelEl) {
       labelEl.textContent = expandVariables(cfg.label, status);
-      Object.assign(labelEl.style, { fontSize: `${Math.max(10, cfg.dateSize - 2)}px`, fontWeight: "800", letterSpacing: "0.09em", textTransform: "uppercase", color: palette.accent });
+      Object.assign(labelEl.style, { fontSize: `${Math.max(10, cfg.dateSize - 2)}px`, fontWeight: "inherit", letterSpacing: "0.09em", textTransform: "uppercase", color: palette.accent });
     }
     const dateEl = cfg.dateFormat !== "none" ? document.createElement("div") : null;
     if (dateEl) {
       Object.assign(dateEl.style, {
         fontSize: `${cfg.dateSize}px`,
-        fontWeight: "600",
+        fontWeight: "inherit",
         color: cfg.layout === "inline" || isSplit ? palette.color : palette.muted,
         whiteSpace: "nowrap",
         paddingRight: isSplit && palette.hasBorder ? "14px" : "0",
@@ -14296,7 +14297,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         alignItems: "baseline",
         gap: "0",
         fontSize: `${cfg.timeSize}px`,
-        fontWeight: String(cfg.style.fontWeight || "700"),
+        fontWeight: String(cfg.style.fontWeight || "400"),
         lineHeight: "1.08",
         whiteSpace: "nowrap"
       });
@@ -14398,14 +14399,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
 .sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
 .sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 700); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
-.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: 600; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
 .sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
 .sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--sb-line-height, 1.2); color: inherit; }
 .sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; color: inherit; }
 
 /* Call-In Badges & Live Status Indicator */
-.sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
+.sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: inherit; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
 .cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-sb-callin-tag.size-compact { font-size: calc(var(--sb-tag-size, 10px) * 0.9); padding: calc(1px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); gap: calc(4px * var(--sb-fit-scale, 1)); }
 .sp-sb-callin-tag.size-small { font-size: calc(var(--sb-tag-size, 10px) * 0.95); padding: calc(2px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); }
@@ -14436,8 +14437,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 /* Layout 2: C-SPAN Banner */
 .sp-sb-card.layout-cspan-banner { flex-direction: column; justify-content: flex-start; padding: 0; min-height: 0; }
 .sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
-.sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
-.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
+.sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
+.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
 .sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
 .sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
 .sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }

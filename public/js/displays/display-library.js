@@ -669,7 +669,7 @@ function beginDraft(display = defaults()) {
         state.draft.badge ||= {
             width: 640, height: 360,
             imageGroup: { ...defaultImageGroupConfig(set), fallbackMode: 'initials', showLabels: true, layout: 'cards', cardFrame: true, labelPosition: 'right', cardWidthMode: 'fixed', cardWidth: 280, shape: 'rounded', cardPaddingX: 12, cardPaddingY: 10 },
-            style: { fontFamily: 'sans-serif', fontSize: 20, color: '#ffffff', fontWeight: '600' }, mediaFilter: {}
+            style: { fontFamily: 'sans-serif', fontSize: 20, color: '#ffffff', fontWeight: '400' }, mediaFilter: {}
         };
         if (state.draft.badge.imageGroup.showLabels == null) state.draft.badge.imageGroup.showLabels = Boolean(state.draft.badge.imageGroup.fields?.length);
         for (const key of ['setId', 'filterMode', 'linkedSource', 'onlySelected', 'showMode']) delete state.draft.badge.imageGroup[key];

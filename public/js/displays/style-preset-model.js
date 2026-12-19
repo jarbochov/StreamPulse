@@ -64,7 +64,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderAnimation: { type: 'none' },
             shadow: { blur: 14, color: 'rgba(2,132,199,0.35)' },
             color: '#e0f2fe',
-            fontWeight: '700',
+            fontWeight: '400',
             textTransform: 'uppercase',
             textShadow: { blur: 2, x: 0, y: 2, color: 'rgba(0,0,0,0.8)' },
             textAnimation: { type: 'none' }
@@ -89,7 +89,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderAnimation: { type: 'none' },
             shadow: { blur: 16, color: 'rgba(15,23,42,0.5)' },
             color: '#ffffff',
-            fontWeight: '700',
+            fontWeight: '400',
             tabularNums: true,
             textShadow: { blur: 3, x: 0, y: 1, color: 'rgba(0,0,0,0.4)' },
             textAnimation: { type: 'none' }
@@ -114,7 +114,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderAnimation: { type: 'none' },
             shadow: { blur: 18, color: 'rgba(0,0,0,0.65)' },
             color: '#fef08a',
-            fontWeight: '700',
+            fontWeight: '400',
             textShadow: { blur: 2, x: 1, y: 2, color: 'rgba(0,0,0,0.85)' },
             textAnimation: { type: 'none' }
         }
@@ -138,7 +138,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderAnimation: { type: 'none' },
             shadow: { blur: 14, color: 'rgba(0,0,0,0.6)' },
             color: '#fde68a',
-            fontWeight: '700',
+            fontWeight: '400',
             textTransform: 'uppercase',
             textAnimation: { type: 'none' }
         }
@@ -161,7 +161,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderGradient: { enabled: false },
             borderAnimation: { type: 'none' },
             color: '#f8fafc',
-            fontWeight: '700',
+            fontWeight: '400',
             textAnimation: { type: 'glitch', speed: 2.5, intensity: 45 }
         }
     },
@@ -183,7 +183,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderGradient: { enabled: false },
             borderAnimation: { type: 'none' },
             color: '#cbd5e1',
-            fontWeight: '700',
+            fontWeight: '400',
             textGradient: { enabled: true, type: 'linear', angle: 115, from: '#cbd5e1', mid: '#ffffff', to: '#94a3b8', animate: true, speed: 4 },
             textAnimation: { type: 'char-wave', speed: 2.8, intensity: 45 }
         }
@@ -206,7 +206,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderGradient: { enabled: false },
             borderAnimation: { type: 'dual-beam', speed: 3.5, size: 35, color2: '#7dd3fc' },
             color: '#e0f2fe',
-            fontWeight: '700',
+            fontWeight: '400',
             textTransform: 'uppercase',
             textAnimation: { type: 'none' }
         }
@@ -230,7 +230,7 @@ export const BUILTIN_STYLE_PRESETS = [
             borderAnimation: { type: 'none' },
             shadow: { blur: 18, color: 'rgba(0,0,0,0.65)' },
             color: '#fef3c7',
-            fontWeight: '700',
+            fontWeight: '400',
             textAnimation: { type: 'none' }
         }
     }

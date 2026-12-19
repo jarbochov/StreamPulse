@@ -161,7 +161,7 @@ function createRingVisual(row, cfg) {
             : formatMeterReadout(row.value, row.cap, row.pct, cfg.readout);
         Object.assign(center.style, {
             position: 'absolute',
-            fontWeight: '800',
+            fontWeight: 'inherit',
             fontSize: `${Math.max(12, Math.round(size * 0.22))}px`,
             fontVariantNumeric: 'tabular-nums',
             color: cfg.readoutColor
@@ -245,7 +245,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
                 const lbl = document.createElement('span');
                 lbl.className = 'sp-meter-label';
                 lbl.textContent = row.label;
-                Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: '700', fontSize: `${cfg.fontSize}px`, textAlign: 'center' });
+                Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: 'inherit', fontSize: `${cfg.fontSize}px`, textAlign: 'center' });
                 rowEl.appendChild(lbl);
             }
             if (cfg.readout === 'both') {
@@ -280,14 +280,14 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
                 const lbl = document.createElement('span');
                 lbl.className = 'sp-meter-label';
                 lbl.textContent = row.label;
-                Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: '700', fontSize: `${cfg.fontSize}px` });
+                Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: 'inherit', fontSize: `${cfg.fontSize}px` });
                 rowEl.appendChild(lbl);
             }
             if (readoutText) {
                 const rd = document.createElement('span');
                 rd.className = 'sp-meter-readout';
                 rd.textContent = readoutText;
-                Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', fontWeight: '700' });
+                Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', fontWeight: 'inherit' });
                 rowEl.appendChild(rd);
             }
         } else {
@@ -299,14 +299,14 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
                     const lbl = document.createElement('span');
                     lbl.className = 'sp-meter-label';
                     lbl.textContent = row.label;
-                    Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: '700', fontSize: `${cfg.fontSize}px`, whiteSpace: 'normal', overflowWrap: 'break-word' });
+                    Object.assign(lbl.style, { color: cfg.labelColor, fontWeight: 'inherit', fontSize: `${cfg.fontSize}px`, whiteSpace: 'normal', overflowWrap: 'break-word' });
                     header.appendChild(lbl);
                 }
                 if (readoutText) {
                     const rd = document.createElement('span');
                     rd.className = 'sp-meter-readout';
                     rd.textContent = readoutText;
-                    Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: '700', fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' });
+                    Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: 'inherit', fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' });
                     header.appendChild(rd);
                 }
                 rowEl.appendChild(header);

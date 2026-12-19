@@ -73,7 +73,7 @@ function ensureCountdownStyles() {
 }
 .sp-cd-title {
     font-size: 0.2em;
-    font-weight: 700;
+    font-weight: inherit;
     letter-spacing: 0.14em;
     text-transform: uppercase;
     opacity: 0.86;
@@ -155,13 +155,13 @@ function ensureCountdownStyles() {
 }
 .sp-cd-zero-text {
     font-size: 0.62em;
-    font-weight: 900;
+    font-weight: inherit;
     letter-spacing: 0.06em;
     white-space: nowrap;
 }
 .sp-cd-zero-sub {
     font-size: 0.22em;
-    font-weight: 600;
+    font-weight: inherit;
     opacity: 0.85;
     letter-spacing: 0.04em;
 }
@@ -667,7 +667,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
             card.style.fontFamily = cleanFont.includes(',') || cleanFont.startsWith("'") || cleanFont.startsWith('"')
                 ? cleanFont
                 : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
-            card.style.fontWeight = st.fontWeight || '900';
+            card.style.fontWeight = st.fontWeight || '400';
             card.style.fontStyle = st.fontStyle === 'italic' ? 'italic' : 'normal';
             card.style.fontSize = `${basePx}px`;
             card.style.letterSpacing = `${st.letterSpacing ?? 0.02}em`;

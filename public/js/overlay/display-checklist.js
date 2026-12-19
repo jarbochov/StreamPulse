@@ -286,7 +286,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
             titleEl.textContent = resolved.title;
             Object.assign(titleEl.style, {
                 color: textColor,
-                fontWeight: '800',
+                fontWeight: 'inherit',
                 fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
                 letterSpacing: '0.07em',
                 textTransform: 'uppercase',

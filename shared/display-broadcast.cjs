@@ -27,7 +27,7 @@ const pick = (v, list, fb) => (list.includes(v) ? v : fb);
 function normalizeCommonStyle(src = {}, defaults = {}) {
     const d = {
         fontFamily: "'Inter', sans-serif",
-        fontWeight: '700',
+        fontWeight: '400',
         bgMode: 'solid',
         background: '#0f172ae6',
         bgGradientTo: '#1e1b4be6',
@@ -105,42 +105,42 @@ const LOWER_THIRD_PRESETS = {
         layout: 'classic',
         accentBar: 'left',
         transition: 'slide-left',
-        style: { background: '#0b1222f0', bgMode: 'gradient', bgGradientTo: '#162447f0', bgGradientAngle: 105, accent: '#ef4444', accentSecondary: '#f97316', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ef444488', borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: '700' }
+        style: { background: '#0b1222f0', bgMode: 'gradient', bgGradientTo: '#162447f0', bgGradientAngle: 105, accent: '#ef4444', accentSecondary: '#f97316', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ef444488', borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: '400' }
     },
     'esports-hud': {
         label: 'Esports HUD',
         layout: 'split',
         accentBar: 'left',
         transition: 'wipe',
-        style: { background: '#090d1af2', bgMode: 'solid', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: '700' }
+        style: { background: '#090d1af2', bgMode: 'solid', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'stacked',
         accentBar: 'bottom',
         transition: 'slide-up',
-        style: { background: '#0f172acc', bgMode: 'solid', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { background: '#0f172acc', bgMode: 'solid', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-cyber': {
         label: 'Neon Cyber',
         layout: 'ribbon',
         accentBar: 'left',
         transition: 'wipe',
-        style: { background: '#0c0820ee', bgMode: 'gradient', bgGradientTo: '#240b36ee', bgGradientAngle: 120, accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0c0820ee', bgMode: 'gradient', bgGradientTo: '#240b36ee', bgGradientAngle: 120, accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     newsroom: {
         label: 'Newsroom',
         layout: 'classic',
         accentBar: 'top',
         transition: 'slide-up',
-        style: { background: '#111827f5', bgMode: 'solid', accent: '#f59e0b', accentSecondary: '#fbbf24', color: '#f9fafb', mutedColor: '#d1d5db', borderColor: '#f59e0b66', borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: '800' }
+        style: { background: '#111827f5', bgMode: 'solid', accent: '#f59e0b', accentSecondary: '#fbbf24', color: '#f9fafb', mutedColor: '#d1d5db', borderColor: '#f59e0b66', borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'minimal-bar',
         accentBar: 'none',
         transition: 'fade',
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -191,32 +191,32 @@ const QUOTE_CARD_PRESETS = {
         label: 'Editorial Dark',
         layout: 'editorial',
         transition: 'fade',
-        style: { background: '#0f172af2', bgMode: 'gradient', bgGradientTo: '#1e293bf2', bgGradientAngle: 145, accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf844', borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: '600' }
+        style: { background: '#0f172af2', bgMode: 'gradient', bgGradientTo: '#1e293bf2', bgGradientAngle: 145, accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf844', borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: '400' }
     },
     'broadcast-callout': {
         label: 'Broadcast Callout',
         layout: 'callout',
         transition: 'slide-up',
-        style: { background: '#111827f2', bgMode: 'solid', accent: '#f59e0b', accentSecondary: '#ef4444', color: '#ffffff', mutedColor: '#d1d5db', borderColor: '#f59e0b88', borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: '700' }
+        style: { background: '#111827f2', bgMode: 'solid', accent: '#f59e0b', accentSecondary: '#ef4444', color: '#ffffff', mutedColor: '#d1d5db', borderColor: '#f59e0b88', borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'minimal',
         transition: 'fade',
-        style: { background: '#0f172acc', bgMode: 'solid', accent: '#a855f7', accentSecondary: '#ec4899', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: '600' }
+        style: { background: '#0f172acc', bgMode: 'solid', accent: '#a855f7', accentSecondary: '#ec4899', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-spotlight': {
         label: 'Neon Spotlight',
         layout: 'spotlight',
         transition: 'scale',
-        style: { background: '#09091bf0', bgMode: 'gradient', bgGradientTo: '#1e1038f0', bgGradientAngle: 135, accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: '700' }
+        style: { background: '#09091bf0', bgMode: 'gradient', bgGradientTo: '#1e1038f0', bgGradientAngle: 135, accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'minimal',
         transition: 'fade',
         showQuoteMark: false,
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 
@@ -266,35 +266,35 @@ const STATUS_BUG_PRESETS = {
         layout: 'pill',
         showDot: true,
         showClock: true,
-        style: { background: '#0b1120eb', bgMode: 'solid', accent: '#ef4444', accentSecondary: '#f97316', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { background: '#0b1120eb', bgMode: 'solid', accent: '#ef4444', accentSecondary: '#f97316', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#ffffff24', borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'esports-bug': {
         label: 'Esports Bug',
         layout: 'tag',
         showDot: true,
         showClock: false,
-        style: { background: '#090d1af2', bgMode: 'solid', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '800' }
+        style: { background: '#090d1af2', bgMode: 'solid', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee99', borderWidth: 2, borderStyle: 'chamfer', radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
     },
     'minimal-glass': {
         label: 'Minimal Glass',
         layout: 'split-clock',
         showDot: true,
         showClock: true,
-        style: { background: '#0f172acc', bgMode: 'solid', accent: '#22c55e', accentSecondary: '#38bdf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
+        style: { background: '#0f172acc', bgMode: 'solid', accent: '#22c55e', accentSecondary: '#38bdf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff2e', borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'neon-status': {
         label: 'Neon Status',
         layout: 'pill',
         showDot: true,
         showClock: false,
-        style: { background: '#0e0a24f0', bgMode: 'gradient', bgGradientTo: '#240b36f0', accent: '#f43f5e', accentSecondary: '#38bdf8', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+        style: { background: '#0e0a24f0', bgMode: 'gradient', bgGradientTo: '#240b36f0', accent: '#f43f5e', accentSecondary: '#38bdf8', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
         showDot: false,
         showClock: false,
-        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
 

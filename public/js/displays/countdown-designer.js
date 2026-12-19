@@ -70,7 +70,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: false, color: '#ffffff', blur: 16, neon: false, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'none', padding: 0,
-            fontFamily: 'Inter', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Inter', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: false, textShadowColor: '#00000099', textShadowBlur: 18,
             textStrokeWidth: 0, textStrokeColor: '#000000cc'
         }
@@ -85,7 +85,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'medium', padding: 28,
-            fontFamily: 'Inter', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Inter', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: true, textStrokeWidth: 0
         }
     },
@@ -99,7 +99,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'none', padding: 0,
-            fontFamily: 'Bebas Neue', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Bebas Neue', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: true, textStrokeWidth: 2, textStrokeColor: '#000000cc'
         }
     },
@@ -113,7 +113,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: true, color: '#22d3ee', blur: 20, neon: true, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#e879f9', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'neon', padding: 28,
-            fontFamily: 'Orbitron', fontWeight: '900', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Orbitron', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: true, textStrokeWidth: 0
         }
     },
@@ -127,7 +127,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: false, color: '#38bdf8', blur: 16, neon: false, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'dramatic', padding: 26,
-            fontFamily: 'Rajdhani', fontWeight: '800', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Rajdhani', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: true, textStrokeWidth: 0
         }
     },
@@ -141,7 +141,7 @@ const THEME_PRESETS = {
             borderGlow: { enabled: false, color: '#ffffff', blur: 12, neon: false, inner: false },
             borderAnimation: { type: 'none', speed: 4, size: 35, color2: '#ffffff', color3: '', mode: 'spotlight', direction: 'cw' },
             shadow: 'subtle', padding: 24,
-            fontFamily: 'Montserrat', fontWeight: '800', fontStyle: 'normal', textColor: '#ffffff',
+            fontFamily: 'Montserrat', fontWeight: '400', fontStyle: 'normal', textColor: '#ffffff',
             textShadow: false, textStrokeWidth: 0
         }
     }
@@ -253,7 +253,7 @@ export function defaultCountdown() {
             shadow: 'medium',
             padding: 28,
             fontFamily: 'Inter',
-            fontWeight: '900',
+            fontWeight: '400',
             fontStyle: 'normal',
             textColor: '#ffffff',
             letterSpacing: 0.02,

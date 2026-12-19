@@ -39,7 +39,7 @@ export function defaultSpeakerBadge() {
         audio: { inputName: 'Mic/Aux', thresholdDb: -36, holdMs: 280 },
         visibility: { showAvatar: true, showHandle: true, showPronouns: false, showLocation: false, showStatus: false, showEq: true },
         effects: { highlightOnSpeak: true, popOnSpeak: true, pulseRing: true, dimWhenIdle: false, idleOpacity: 0.7, activeColor: '#6366f1', glowSpread: 16, barColor: '#6366f1', statusColor: '#22c55e' },
-        style: { background: '#0f172ae6', color: '#f8fafc', borderColor: '#ffffff24', borderWidth: 1, borderRadius: 14, blur: 10, shadow: '0 8px 24px rgba(0,0,0,0.35)', fontFamily: "'Inter', sans-serif", subtitleFontFamily: '', pillFontFamily: '', fontSize: 18, autoSize: false, fontWeight: '700', lineHeight: 1.2, letterSpacing: 0, paddingX: 16, paddingY: 10, align: 'left', valign: 'center' }
+        style: { background: '#0f172ae6', color: '#f8fafc', borderColor: '#ffffff24', borderWidth: 1, borderRadius: 14, blur: 10, shadow: '0 8px 24px rgba(0,0,0,0.35)', fontFamily: "'Inter', sans-serif", subtitleFontFamily: '', pillFontFamily: '', fontSize: 18, autoSize: false, fontWeight: '400', lineHeight: 1.2, letterSpacing: 0, paddingX: 16, paddingY: 10, align: 'left', valign: 'center' }
     };
 }
 
