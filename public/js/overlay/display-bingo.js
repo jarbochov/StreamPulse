@@ -4,6 +4,7 @@ import {
 } from '../../../shared/display-bingo.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -176,6 +177,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
         boxSizing: 'border-box',
         overflow: 'hidden'
     });
+    applyDisplayBorderEffects(boardEl, definition.bingo || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     if (cfg.showHeader && cfg.headerText) {
         const letters = cfg.headerText.replace(/\s+/g, '');

@@ -1269,6 +1269,46 @@ function applyBorderGradient(node, style = {}, element = {}) {
     applyBorderEffects(node, style, element);
 }
 
+// Applies full StreamPulse border styles, glows, and animations to Display Library containers.
+// Returns immediately with zero overhead when using a plain static solid border.
+function applyDisplayBorderEffects(node, cfg = {}, { borderWidth, borderColor, borderRadius, width, height, preserveShadow = true } = {}) {
+    if (!node) return;
+    const w = Math.max(0, Number(borderWidth ?? cfg.borderWidth) || 0);
+    const bStyle = cfg.borderStyle || 'solid';
+    const glow = cfg.borderGlow;
+    const anim = cfg.borderAnimation;
+    const hasFx = bStyle !== 'solid' || Boolean(glow?.enabled) || Boolean(anim?.type && anim.type !== 'none');
+    if (!hasFx) return;
+    if (!node.style.position || node.style.position === 'static') node.style.position = 'relative';
+    const bColor = borderColor ?? cfg.borderColor ?? '#38bdf8';
+    const bRadius = borderRadius ?? cfg.borderRadius ?? cfg.radius ?? 0;
+    const run = () => {
+        if (!node.isConnected && !width) return;
+        const prevShadow = preserveShadow ? node.style.boxShadow : '';
+        applyBorderEffects(node, {
+            borderWidth: w,
+            borderStyle: bStyle,
+            borderColor: bColor,
+            borderRadius: bRadius,
+            borderGlow: glow || { enabled: false },
+            borderAnimation: anim || { type: 'none' }
+        }, {
+            type: 'box',
+            width: Math.max(24, Number(width) || node.offsetWidth || 320),
+            height: Math.max(24, Number(height) || node.offsetHeight || 80)
+        });
+        if (prevShadow && prevShadow !== 'none') {
+            const cur = node.style.boxShadow;
+            node.style.boxShadow = cur && cur !== 'none' ? `${cur}, ${prevShadow}` : prevShadow;
+        }
+    };
+    if (node.isConnected && (node.offsetWidth > 0 || width > 0)) {
+        run();
+    } else {
+        requestAnimationFrame(run);
+    }
+}
+
 // Outline, text shadow and case/decoration apply to the text itself (and inherit into markdown and alert text).
 function textEffectStyle(style = {}, type = '') {
     if (type === 'icon') return {};
@@ -1725,4 +1765,4 @@ function shadowClipStyle(element) {
     return { overflow: 'visible', overflowClipMargin: '' };
 }
 
-export { BORDER_ANIM_TYPES, BORDER_STYLES, TEXT_ANIM_TYPES, applyBorderEffects, applyBorderGradient, applyTextAnimation, borderPlacement, decorationStyle, gradientCss, gradientStops, gradientStyle, hasBoxFill, resolveBorderRadius, shadowClipStyle, textEffectStyle };
+export { BORDER_ANIM_TYPES, BORDER_STYLES, TEXT_ANIM_TYPES, applyBorderEffects, applyBorderGradient, applyDisplayBorderEffects, applyTextAnimation, borderPlacement, decorationStyle, gradientCss, gradientStops, gradientStyle, hasBoxFill, resolveBorderRadius, shadowClipStyle, textEffectStyle };

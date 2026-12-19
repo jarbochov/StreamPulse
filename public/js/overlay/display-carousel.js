@@ -6,6 +6,7 @@ import {
 } from '../../../shared/display-carousel.cjs';
 import { loadGoogleFont } from './fonts.js';
 import { renderSavedBadge } from './display-badges.js';
+import { applyDisplayBorderEffects } from './styles.js';
 import { gradientStyle } from './styles.js';
 
 let carouselStyleInjected = false;
@@ -918,6 +919,7 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none';
         card.style.borderRadius = `${cfg.radius}px`;
         card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+        applyDisplayBorderEffects(card, definition.carousel || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
         card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
         card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
         if (accentBarEl) accentBarEl.style.background = effAccent;

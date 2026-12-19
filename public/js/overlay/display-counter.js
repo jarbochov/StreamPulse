@@ -6,6 +6,7 @@ import {
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
 import { ensureFontAwesome, sanitizeIconClass } from './icons.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 let clipIdCounter = 0;
 
@@ -623,6 +624,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
             minWidth: '0',
             maxWidth: '100%'
         });
+        applyDisplayBorderEffects(rowEl, definition.counter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
 
         const labelEl = labelPos !== 'none' ? document.createElement('span') : null;
         if (labelEl) {

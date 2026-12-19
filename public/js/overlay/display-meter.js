@@ -5,6 +5,7 @@ import {
 } from '../../../shared/display-meter.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -234,6 +235,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
             boxSizing: 'border-box',
             fontFamily: cfg.fontFamily
         });
+        applyDisplayBorderEffects(rowEl, definition.meter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
 
         const readoutText = formatMeterReadout(row.value, row.cap, row.pct, cfg.readout);
 

@@ -4,6 +4,7 @@ import {
 } from '../../../shared/display-checklist.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -264,6 +265,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
         boxSizing: 'border-box',
         overflow: 'hidden'
     });
+    applyDisplayBorderEffects(card, definition.checklist || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     const showTitle = cfg.showHeader && Boolean(resolved.title);
     const showTopRow = showTitle || cfg.showCounter;

@@ -11,6 +11,7 @@ import { renderDisplayChecklist } from './display-checklist.js';
 import { renderDisplayCarousel } from './display-carousel.js';
 import { renderDisplayCountdown } from './display-countdown.js';
 import { renderSpeakerBadge } from './speakers.js';
+import { applyDisplayBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
 
 let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
@@ -301,7 +302,8 @@ export function renderVariableDisplay(host, element, status = {}) {
     const unit = 'var(--display-unit)';
     root.style.setProperty('--display-unit', `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = value => `calc(${unit} * ${value})`;
-    Object.assign(board.style, { boxSizing: 'border-box', width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize) });
+    Object.assign(board.style, { boxSizing: 'border-box', width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
     if (style.showOwner) {
         const heading = document.createElement('div');
         heading.textContent = owner?.label || definition.name;

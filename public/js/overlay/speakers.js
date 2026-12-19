@@ -1,6 +1,6 @@
 import { root } from './environment.js';
 import { loadGoogleFont } from './fonts.js';
-import { gradientStyle } from './styles.js';
+import { applyDisplayBorderEffects, gradientStyle } from './styles.js';
 import { resolveColorToken, resolveStyleVariables } from './variables.js';
 
 
@@ -330,6 +330,15 @@ function renderSpeakerBadge(node, element, options = {}) {
     }
 
     card.replaceChildren();
+    if (s && typeof s === 'object') {
+        const bw = s.borderWidth != null && s.borderWidth !== '' ? Number(s.borderWidth) : 2;
+        const br = layout === 'compact-pill' ? 999 : (s.borderRadius != null && s.borderRadius !== '' ? Number(s.borderRadius) : 14);
+        applyDisplayBorderEffects(card, s, {
+            borderWidth: bw,
+            borderColor: s.borderColor || 'rgba(255, 255, 255, 0.12)',
+            borderRadius: br
+        });
+    }
 
     // 1. Avatar
     const avatarShape = sp.avatarShape || 'circle';

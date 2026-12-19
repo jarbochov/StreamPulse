@@ -1,5 +1,6 @@
 import { getDisplayRows, displayFieldValue } from '../../../shared/display-table.cjs';
 import { expandVariables } from './variables.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 export function renderDisplayTable(host, element, status, definition) {
     const { set, entries } = getDisplayRows(status.variableSets, definition, element.display);
@@ -16,7 +17,8 @@ export function renderDisplayTable(host, element, status, definition) {
     root.style.setProperty('--display-unit', `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = value => `calc(var(--display-unit) * ${value})`;
     const table = document.createElement('table');
-    Object.assign(table.style, { width: px(width), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '0', padding: px(style.padding), background: style.background, color: style.color, fontSize: px(style.fontSize), lineHeight: '1.25', fontFamily: style.fontFamily, borderRadius: px(style.radius), overflow: 'hidden' });
+    Object.assign(table.style, { width: px(width), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '0', padding: px(style.padding), background: style.background, color: style.color, fontSize: px(style.fontSize), lineHeight: '1.25', fontFamily: style.fontFamily, borderRadius: px(style.radius), overflow: 'hidden', position: 'relative' });
+    applyDisplayBorderEffects(table, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
     const weights = config.columns.reduce((sum, column) => sum + column.width, 0);
     const columns = document.createElement('colgroup');
     for (const column of config.columns) {

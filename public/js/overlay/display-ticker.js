@@ -4,6 +4,7 @@ import {
 } from '../../../shared/display-ticker.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
+import { applyDisplayBorderEffects } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -164,6 +165,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
         overflow: 'hidden',
         boxSizing: 'border-box'
     });
+    applyDisplayBorderEffects(shell, definition.ticker || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     if (cfg.badgeText) {
         const badge = document.createElement('div');

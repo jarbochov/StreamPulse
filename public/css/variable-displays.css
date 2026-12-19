@@ -929,7 +929,9 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
     font-size: .8rem;
 }
 .dl-theme-preview {
-    padding: 14px 16px;
+    position: relative;
+    box-sizing: border-box;
+    padding: 16px 18px;
     display: grid;
     gap: 10px;
 }

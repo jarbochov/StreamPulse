@@ -137,6 +137,13 @@ function applyDisplayTheme(display, theme) {
     const t = normalizeDisplayTheme(theme, theme.id);
     const kind = out.kind || 'inventory';
     const isGrad = t.bgMode === 'gradient';
+    const borderGlowObj = { enabled: t.borderGlow, color: t.accent, blur: 16, neon: t.borderStyle === 'neon-tube', inner: false };
+    const borderAnimObj = { type: t.borderAnimation, speed: 4, size: 35, color2: t.accent, color3: t.accentSecondary, mode: 'spotlight', direction: 'cw' };
+    const applyBorderFx = target => {
+        if (allow('borderStyle')) target.borderStyle = t.borderStyle;
+        if (allow('borderGlow')) target.borderGlow = { ...borderGlowObj };
+        if (allow('borderAnimation')) target.borderAnimation = { ...borderAnimObj };
+    };
 
     if (kind === 'inventory' || kind === 'table') {
         const s = out.style || (out.style = {});
@@ -145,6 +152,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('color')) s.color = t.color;
         if (allow('borderColor')) s.borderColor = t.borderColor;
         if (allow('borderWidth')) s.borderWidth = t.borderWidth;
+        applyBorderFx(s);
         if (allow('radius')) s.radius = t.radius;
         if (allow('fontFamily')) s.fontFamily = t.fontFamily;
         if (kind === 'table' && out.table && allow('surface')) {
@@ -166,9 +174,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('fontWeight')) st.fontWeight = t.fontWeight;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;
-        if (allow('borderStyle')) st.borderStyle = t.borderStyle;
-        if (allow('borderGlow')) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
-        if (allow('borderAnimation')) st.borderAnimation = { type: t.borderAnimation };
+        applyBorderFx(st);
         if (allow('radius')) st.borderRadius = t.radius;
         if (allow('blur')) st.blur = t.blur;
         return out;
@@ -188,6 +194,7 @@ function applyDisplayTheme(display, theme) {
             c.outlineColor = t.borderColor;
         }
         if (allow('borderWidth')) c.rowBorderWidth = t.borderWidth;
+        applyBorderFx(c);
         if (allow('radius')) c.rowRadius = t.radius;
         return out;
     }
@@ -203,6 +210,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('accentSecondary')) m.trailColor = t.accentSecondary;
         if (allow('borderColor')) m.rowBorderColor = t.borderColor;
         if (allow('borderWidth')) m.rowBorderWidth = t.borderWidth;
+        applyBorderFx(m);
         if (allow('radius')) m.rowRadius = t.radius;
         return out;
     }
@@ -218,6 +226,7 @@ function applyDisplayTheme(display, theme) {
         }
         if (allow('borderColor')) tk.borderColor = t.borderColor;
         if (allow('borderWidth')) tk.borderWidth = t.borderWidth;
+        applyBorderFx(tk);
         if (allow('radius')) tk.radius = t.radius;
         return out;
     }
@@ -238,6 +247,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('accentSecondary')) bg.bingoColor = t.accentSecondary;
         if (allow('borderColor')) bg.borderColor = t.borderColor;
         if (allow('borderWidth')) bg.borderWidth = Math.min(6, t.borderWidth);
+        applyBorderFx(bg);
         if (allow('radius')) bg.radius = Math.min(32, t.radius);
         return out;
     }
@@ -253,6 +263,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('accentSecondary')) cl.doneColor = t.accentSecondary;
         if (allow('borderColor')) cl.borderColor = t.borderColor;
         if (allow('borderWidth')) cl.borderWidth = t.borderWidth;
+        applyBorderFx(cl);
         if (allow('radius')) cl.radius = t.radius;
         return out;
     }
@@ -278,6 +289,7 @@ function applyDisplayTheme(display, theme) {
         }
         if (allow('borderColor')) cr.borderColor = t.borderColor;
         if (allow('borderWidth')) cr.borderWidth = t.borderWidth;
+        applyBorderFx(cr);
         if (allow('radius')) cr.radius = t.radius;
         if (allow('shadow')) cr.cardShadow = t.shadow;
         if (allow('blur')) cr.backdropBlur = t.blur;
@@ -300,9 +312,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('color')) st.textColor = t.color;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;
-        if (allow('borderStyle')) st.borderStyle = t.borderStyle;
-        if (allow('borderGlow')) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
-        if (allow('borderAnimation')) st.borderAnimation = { type: t.borderAnimation };
+        applyBorderFx(st);
         if (allow('radius')) st.borderRadius = t.radius;
         if (allow('shadow')) st.shadow = t.shadow !== 'none';
         return out;
@@ -323,6 +333,7 @@ function applyDisplayTheme(display, theme) {
         if (allow('color')) st.color = t.color;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;
+        applyBorderFx(st);
         if (allow('radius')) st.borderRadius = t.radius;
         if (allow('blur')) st.blur = t.blur;
         if (allow('shadow')) st.shadow = shadowCssForMode(t.shadow, t.accent);

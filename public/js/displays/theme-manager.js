@@ -27,8 +27,8 @@ const DEFAULT_THEME = {
     mutedColor: '#94a3b8',
     accent: '#38bdf8',
     accentSecondary: '#818cf8',
-    borderColor: '#ffffff24',
-    borderWidth: 1,
+    borderColor: '#38bdf880',
+    borderWidth: 2,
     borderStyle: 'solid',
     borderGlow: false,
     borderAnimation: 'none',
@@ -51,20 +51,31 @@ function getStandardFontGroups(currentFont) {
     return { custom, uploaded, google, system: SYSTEM_FONTS };
 }
 
-function getBorderStyles() {
-    const raw = window.OverlayShared?.BORDER_STYLES;
-    if (Array.isArray(raw) && raw.length) {
-        return raw.map(item => (typeof item === 'string' ? [item, item] : [item.id, item.label || item.name || item.id]));
+function buildBorderStyleOptionsHtml(selected) {
+    const groups = window.OverlayShared?.BORDER_STYLE_GROUPS;
+    if (Array.isArray(groups) && groups.length) {
+        return groups.map(g => `<optgroup label="${esc(g.label)}">${(g.options || []).map(o => `<option value="${esc(o.id)}"${selected === o.id ? ' selected' : ''}>${esc(o.label || o.id)}</option>`).join('')}</optgroup>`).join('');
     }
-    return [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['double', 'Double'], ['neon-tube', 'Neon Tube'], ['chamfer', 'Chamfer']];
+    const raw = window.OverlayShared?.BORDER_STYLES || ['solid', 'dashed', 'dotted', 'double', 'neon-tube', 'chamfer'];
+    return raw.map(item => {
+        const val = typeof item === 'string' ? item : item.id;
+        const lbl = typeof item === 'string' ? item : (item.label || item.name || item.id);
+        return `<option value="${esc(val)}"${selected === val ? ' selected' : ''}>${esc(lbl)}</option>`;
+    }).join('');
 }
 
-function getBorderAnims() {
-    const raw = window.OverlayShared?.BORDER_ANIM_TYPES;
-    if (Array.isArray(raw) && raw.length) {
-        return raw.map(item => (typeof item === 'string' ? [item, item] : [item.id, item.label || item.name || item.id]));
+function buildBorderAnimOptionsHtml(selected) {
+    const groups = window.OverlayShared?.BORDER_ANIMATION_GROUPS;
+    if (Array.isArray(groups) && groups.length) {
+        const noneOpt = `<option value="none"${(!selected || selected === 'none') ? ' selected' : ''}>None</option>`;
+        return noneOpt + groups.map(g => `<optgroup label="${esc(g.label)}">${(g.options || []).map(o => `<option value="${esc(o.id)}"${selected === o.id ? ' selected' : ''}>${esc(o.label || o.id)}</option>`).join('')}</optgroup>`).join('');
     }
-    return [['none', 'None'], ['pulse', 'Pulse'], ['rainbow', 'Rainbow'], ['shimmer', 'Shimmer'], ['neon-flicker', 'Neon Flicker']];
+    const raw = window.OverlayShared?.BORDER_ANIM_TYPES || ['none', 'rotating', 'dual-beam', 'pulsing', 'rainbow'];
+    return raw.map(item => {
+        const val = typeof item === 'string' ? item : item.id;
+        const lbl = typeof item === 'string' ? item : (item.label || item.name || item.id);
+        return `<option value="${esc(val)}"${selected === val ? ' selected' : ''}>${esc(lbl)}</option>`;
+    }).join('');
 }
 
 function colorRow(label, field, value, { allowVar = true } = {}) {
@@ -83,32 +94,127 @@ function colorRow(label, field, value, { allowVar = true } = {}) {
 }
 
 function renderSwatchPreview(t) {
-    const bg = t.bgMode === 'gradient'
-        ? (t.bgGradientType === 'radial'
-            ? `radial-gradient(circle, ${t.background}, ${t.bgGradientTo})`
-            : t.bgGradientType === 'conic'
-                ? `conic-gradient(from ${Number(t.bgGradientAngle) || 0}deg, ${t.background}, ${t.bgGradientTo}, ${t.background})`
-                : `linear-gradient(${Number(t.bgGradientAngle) || 135}deg, ${t.background}, ${t.bgGradientTo})`)
-        : t.background;
-    const cssBorderStyle = ['solid', 'dashed', 'dotted', 'double', 'groove', 'ridge'].includes(t.borderStyle) ? t.borderStyle : 'solid';
-    const glow = t.borderGlow ? `0 0 18px ${String(t.accent || '#38bdf8').slice(0, 7)}66` : '';
-    const baseShadow = t.shadow === 'none' ? '' : t.shadow === 'crisp' ? '0 5px 0 rgba(0,0,0,0.45)' : '0 8px 20px rgba(0,0,0,0.35)';
-    const boxShadow = [glow, baseShadow].filter(Boolean).join(', ') || 'none';
     return `
-        <div class="dl-theme-preview" style="background:${esc(bg)};color:${esc(t.color)};border:${Number(t.borderWidth) || 0}px ${cssBorderStyle} ${esc(t.borderColor)};border-radius:${Number(t.radius) || 0}px;font-family:${esc(t.fontFamily)};box-shadow:${esc(boxShadow)};">
+        <div class="dl-theme-preview" data-theme-preview="1">
             <div class="dl-theme-preview-head">
-                <span style="font-weight:${esc(t.fontWeight)};">${esc(t.name || 'Broadcast Display')}</span>
-                <span class="dl-theme-preview-pill" style="background:${esc(t.accent)};color:#090d16;">LIVE</span>
+                <span data-tp-title></span>
+                <span class="dl-theme-preview-pill" data-tp-pill style="color:#090d16;">LIVE</span>
             </div>
-            <div class="dl-theme-preview-card" style="background:${esc(t.surface)};border-radius:${Math.max(4, (Number(t.radius) || 8) - 4)}px;border:1px solid ${esc(t.borderColor)};">
+            <div class="dl-theme-preview-card" data-tp-card>
                 <span style="font-weight:600;">Primary Value</span>
-                <span style="color:${esc(t.mutedColor)};font-size:.75rem;">${esc(t.borderStyle)}${t.borderAnimation && t.borderAnimation !== 'none' ? ` · ${esc(t.borderAnimation)}` : ''}${t.bgMode === 'gradient' ? ' · Gradient' : ''}</span>
+                <span data-tp-meta style="font-size:.75rem;"></span>
             </div>
-            <div class="dl-theme-preview-bar" style="background:${esc(t.surface)};">
-                <div style="width:68%;height:100%;background:linear-gradient(90deg, ${esc(t.accent)}, ${esc(t.accentSecondary)});border-radius:999px;"></div>
+            <div class="dl-theme-preview-bar" data-tp-bar-track>
+                <div data-tp-bar-fill style="width:68%;height:100%;border-radius:999px;"></div>
             </div>
         </div>
     `;
+}
+
+function syncThemePreview(previewEl, t) {
+    if (!previewEl || !t) return;
+    const shared = window.OverlayShared || {};
+    if (t.bgMode === 'gradient') {
+        const gSpec = {
+            enabled: true,
+            type: t.bgGradientType || 'linear',
+            angle: Number(t.bgGradientAngle) || 135,
+            from: t.background,
+            to: t.bgGradientTo,
+            animate: Boolean(t.bgGradientAnimate),
+            speed: 6
+        };
+        if (typeof shared.gradientStyle === 'function') {
+            const gs = shared.gradientStyle(gSpec);
+            previewEl.style.background = gs.background || t.background;
+            previewEl.style.backgroundSize = gs.backgroundSize || '';
+            previewEl.style.animation = gs.animation || '';
+        } else {
+            previewEl.style.background = `linear-gradient(${gSpec.angle}deg, ${t.background}, ${t.bgGradientTo})`;
+            previewEl.style.backgroundSize = '';
+            previewEl.style.animation = '';
+        }
+    } else {
+        previewEl.style.background = t.background;
+        previewEl.style.backgroundSize = '';
+        previewEl.style.animation = '';
+    }
+    previewEl.style.color = t.color;
+    previewEl.style.fontFamily = t.fontFamily;
+    previewEl.style.borderRadius = `${Number(t.radius) || 0}px`;
+
+    const titleEl = previewEl.querySelector('[data-tp-title]');
+    if (titleEl) {
+        titleEl.textContent = t.name || 'Broadcast Display';
+        titleEl.style.fontWeight = String(t.fontWeight || '700');
+    }
+    const pillEl = previewEl.querySelector('[data-tp-pill]');
+    if (pillEl) pillEl.style.background = t.accent;
+    const cardEl = previewEl.querySelector('[data-tp-card]');
+    if (cardEl) {
+        cardEl.style.background = t.surface;
+        cardEl.style.borderRadius = `${Math.max(4, (Number(t.radius) || 8) - 4)}px`;
+        cardEl.style.border = `1px solid ${t.borderColor}`;
+    }
+    const metaEl = previewEl.querySelector('[data-tp-meta]');
+    if (metaEl) {
+        metaEl.style.color = t.mutedColor;
+        metaEl.textContent = `${t.borderStyle}${t.borderAnimation && t.borderAnimation !== 'none' ? ` · ${t.borderAnimation}` : ''}${t.bgMode === 'gradient' ? ' · Gradient' : ''}`;
+    }
+    const trackEl = previewEl.querySelector('[data-tp-bar-track]');
+    if (trackEl) trackEl.style.background = t.surface;
+    const fillEl = previewEl.querySelector('[data-tp-bar-fill]');
+    if (fillEl) fillEl.style.background = `linear-gradient(90deg, ${t.accent}, ${t.accentSecondary})`;
+
+    const bw = Math.max(0, Number(t.borderWidth) || 0);
+    const radius = Math.max(0, Number(t.radius) || 0);
+    const applyFx = () => {
+        if (!previewEl.isConnected) return;
+        const w = Math.max(120, previewEl.offsetWidth || 440);
+        const h = Math.max(64, previewEl.offsetHeight || 130);
+        if (typeof shared.applyBorderEffects === 'function') {
+            shared.applyBorderEffects(previewEl, {
+                borderWidth: bw,
+                borderStyle: t.borderStyle || 'solid',
+                borderColor: t.borderColor || '#38bdf8',
+                borderRadius: radius,
+                borderGlow: {
+                    enabled: Boolean(t.borderGlow),
+                    color: t.accent || '#38bdf8',
+                    blur: 16,
+                    neon: t.borderStyle === 'neon-tube',
+                    inner: false
+                },
+                borderAnimation: {
+                    type: t.borderAnimation || 'none',
+                    speed: 4,
+                    size: 35,
+                    color2: t.accent || '#38bdf8',
+                    color3: t.accentSecondary || '#818cf8',
+                    mode: 'spotlight',
+                    direction: 'cw'
+                }
+            }, { type: 'box', width: w, height: h });
+        } else {
+            previewEl.style.border = bw > 0 ? `${bw}px ${t.borderStyle || 'solid'} ${t.borderColor}` : 'none';
+        }
+        const baseShadow = t.shadow === 'none'
+            ? ''
+            : t.shadow === 'crisp'
+                ? '0 5px 0 rgba(0,0,0,0.45)'
+                : t.shadow === 'glow'
+                    ? `0 0 22px ${String(t.accent || '#38bdf8').slice(0, 7)}66`
+                    : '0 8px 20px rgba(0,0,0,0.35)';
+        if (baseShadow) {
+            const cur = previewEl.style.boxShadow;
+            previewEl.style.boxShadow = cur && cur !== 'none' ? `${cur}, ${baseShadow}` : baseShadow;
+        }
+    };
+    if (previewEl.offsetWidth > 0) {
+        applyFx();
+    } else {
+        requestAnimationFrame(applyFx);
+    }
 }
 
 export function createThemeManager({
@@ -127,6 +233,8 @@ export function createThemeManager({
 
     function close() {
         if (modalEl) {
+            const preview = modalEl.querySelector('[data-theme-preview]');
+            if (preview) window.OverlayShared?.cleanupNode?.(preview);
             modalEl.remove();
             modalEl = null;
         }
@@ -167,8 +275,6 @@ export function createThemeManager({
         const isExisting = Boolean(d && d.id && themes.some(t => t.id === d.id));
         const isDef = Boolean(d && d.id && d.id === defaultId);
         const fontGroups = d ? getStandardFontGroups(d.fontFamily) : null;
-        const borderStyles = getBorderStyles();
-        const borderAnims = getBorderAnims();
 
         const fontSelectHtml = d ? `
             <div style="display:flex;gap:6px;">
@@ -260,13 +366,13 @@ export function createThemeManager({
                         <label class="field-label">
                             <span>Border Style</span>
                             <select class="input" data-theme-field="borderStyle">
-                                ${borderStyles.map(([val, lbl]) => `<option value="${esc(val)}"${d.borderStyle === val ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                                ${buildBorderStyleOptionsHtml(d.borderStyle)}
                             </select>
                         </label>
                         <label class="field-label">
                             <span>Border Animation</span>
                             <select class="input" data-theme-field="borderAnimation">
-                                ${borderAnims.map(([val, lbl]) => `<option value="${esc(val)}"${d.borderAnimation === val ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                                ${buildBorderAnimOptionsHtml(d.borderAnimation)}
                             </select>
                         </label>
                         ${colorRow('Border Color', 'borderColor', d.borderColor, { allowVar: Boolean(pickColor) })}
@@ -302,6 +408,8 @@ export function createThemeManager({
             </div>
         ` : '<div class="muted" style="padding:1rem;font-size:.85rem;">Select a theme on the left or click <strong>+ New Theme</strong> to create one.</div>';
 
+        const oldPreview = modalEl.querySelector('[data-theme-preview]');
+        if (oldPreview) window.OverlayShared?.cleanupNode?.(oldPreview);
         modalEl.querySelector('.dl-theme-modal-body').innerHTML = `
             <div class="dl-theme-modal-grid">
                 <div class="dl-theme-sidebar">
@@ -311,6 +419,10 @@ export function createThemeManager({
                 <div class="dl-theme-main">${editorHtml}</div>
             </div>
         `;
+        if (d) {
+            const previewEl = modalEl.querySelector('[data-theme-preview]');
+            syncThemePreview(previewEl, d);
+        }
     }
 
     function open(selectThemeId = '') {
@@ -446,14 +558,24 @@ export function createThemeManager({
             const boolEl = e.target.closest('[data-theme-bool]');
             if (boolEl) {
                 activeThemeDraft[boolEl.dataset.themeBool] = Boolean(boolEl.checked);
-                renderModal();
+                const previewEl = modalEl.querySelector('[data-theme-preview]');
+                if (previewEl) syncThemePreview(previewEl, activeThemeDraft);
                 return;
             }
             const fieldEl = e.target.closest('[data-theme-field]');
-            if (fieldEl && fieldEl.dataset.themeField === 'bgMode') {
+            if (!fieldEl) return;
+            const field = fieldEl.dataset.themeField;
+            if (field === 'bgMode') {
                 activeThemeDraft.bgMode = fieldEl.value;
                 renderModal();
+                return;
             }
+            activeThemeDraft[field] = ['borderWidth', 'radius', 'blur', 'bgGradientAngle'].includes(field)
+                ? Number(fieldEl.value)
+                : fieldEl.value;
+            if (field === 'fontFamily') window.OverlayShared?.loadGoogleFont?.(fieldEl.value);
+            const previewEl = modalEl.querySelector('[data-theme-preview]');
+            if (previewEl) syncThemePreview(previewEl, activeThemeDraft);
         });
 
         modalEl.addEventListener('input', e => {
@@ -466,8 +588,8 @@ export function createThemeManager({
                 activeThemeDraft[field] = `${pick.value}${alpha}`;
                 const textInput = modalEl.querySelector(`[data-theme-field="${field}"]`);
                 if (textInput) textInput.value = activeThemeDraft[field];
-                const previewEl = modalEl.querySelector('.dl-theme-preview');
-                if (previewEl) previewEl.outerHTML = renderSwatchPreview(activeThemeDraft);
+                const previewEl = modalEl.querySelector('[data-theme-preview]');
+                if (previewEl) syncThemePreview(previewEl, activeThemeDraft);
                 return;
             }
             const fieldEl = e.target.closest('[data-theme-field]');
@@ -477,8 +599,8 @@ export function createThemeManager({
                 ? Number(fieldEl.value)
                 : fieldEl.value;
             if (field === 'fontFamily') window.OverlayShared?.loadGoogleFont?.(fieldEl.value);
-            const previewEl = modalEl.querySelector('.dl-theme-preview');
-            if (previewEl) previewEl.outerHTML = renderSwatchPreview(activeThemeDraft);
+            const previewEl = modalEl.querySelector('[data-theme-preview]');
+            if (previewEl) syncThemePreview(previewEl, activeThemeDraft);
         });
 
         document.body.appendChild(modalEl);

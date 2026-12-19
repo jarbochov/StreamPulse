@@ -2527,6 +2527,43 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   function applyBorderGradient(node, style = {}, element = {}) {
     applyBorderEffects(node, style, element);
   }
+  function applyDisplayBorderEffects(node, cfg = {}, { borderWidth, borderColor, borderRadius, width, height, preserveShadow = true } = {}) {
+    if (!node) return;
+    const w = Math.max(0, Number(borderWidth ?? cfg.borderWidth) || 0);
+    const bStyle = cfg.borderStyle || "solid";
+    const glow = cfg.borderGlow;
+    const anim = cfg.borderAnimation;
+    const hasFx = bStyle !== "solid" || Boolean(glow?.enabled) || Boolean(anim?.type && anim.type !== "none");
+    if (!hasFx) return;
+    if (!node.style.position || node.style.position === "static") node.style.position = "relative";
+    const bColor = borderColor ?? cfg.borderColor ?? "#38bdf8";
+    const bRadius = borderRadius ?? cfg.borderRadius ?? cfg.radius ?? 0;
+    const run = () => {
+      if (!node.isConnected && !width) return;
+      const prevShadow = preserveShadow ? node.style.boxShadow : "";
+      applyBorderEffects(node, {
+        borderWidth: w,
+        borderStyle: bStyle,
+        borderColor: bColor,
+        borderRadius: bRadius,
+        borderGlow: glow || { enabled: false },
+        borderAnimation: anim || { type: "none" }
+      }, {
+        type: "box",
+        width: Math.max(24, Number(width) || node.offsetWidth || 320),
+        height: Math.max(24, Number(height) || node.offsetHeight || 80)
+      });
+      if (prevShadow && prevShadow !== "none") {
+        const cur = node.style.boxShadow;
+        node.style.boxShadow = cur && cur !== "none" ? `${cur}, ${prevShadow}` : prevShadow;
+      }
+    };
+    if (node.isConnected && (node.offsetWidth > 0 || width > 0)) {
+      run();
+    } else {
+      requestAnimationFrame(run);
+    }
+  }
   function textEffectStyle(style = {}, type = "") {
     if (type === "icon") return {};
     const stroke = style.textStroke?.width > 0;
@@ -7025,6 +7062,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const t = normalizeDisplayTheme(theme, theme.id);
         const kind = out.kind || "inventory";
         const isGrad = t.bgMode === "gradient";
+        const borderGlowObj = { enabled: t.borderGlow, color: t.accent, blur: 16, neon: t.borderStyle === "neon-tube", inner: false };
+        const borderAnimObj = { type: t.borderAnimation, speed: 4, size: 35, color2: t.accent, color3: t.accentSecondary, mode: "spotlight", direction: "cw" };
+        const applyBorderFx = (target) => {
+          if (allow("borderStyle")) target.borderStyle = t.borderStyle;
+          if (allow("borderGlow")) target.borderGlow = { ...borderGlowObj };
+          if (allow("borderAnimation")) target.borderAnimation = { ...borderAnimObj };
+        };
         if (kind === "inventory" || kind === "table") {
           const s = out.style || (out.style = {});
           if (allow("background")) s.background = t.background;
@@ -7032,6 +7076,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("color")) s.color = t.color;
           if (allow("borderColor")) s.borderColor = t.borderColor;
           if (allow("borderWidth")) s.borderWidth = t.borderWidth;
+          applyBorderFx(s);
           if (allow("radius")) s.radius = t.radius;
           if (allow("fontFamily")) s.fontFamily = t.fontFamily;
           if (kind === "table" && out.table && allow("surface")) {
@@ -7050,9 +7095,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("fontWeight")) st.fontWeight = t.fontWeight;
           if (allow("borderColor")) st.borderColor = t.borderColor;
           if (allow("borderWidth")) st.borderWidth = t.borderWidth;
-          if (allow("borderStyle")) st.borderStyle = t.borderStyle;
-          if (allow("borderGlow")) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
-          if (allow("borderAnimation")) st.borderAnimation = { type: t.borderAnimation };
+          applyBorderFx(st);
           if (allow("radius")) st.borderRadius = t.radius;
           if (allow("blur")) st.blur = t.blur;
           return out;
@@ -7071,6 +7114,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
             c.outlineColor = t.borderColor;
           }
           if (allow("borderWidth")) c.rowBorderWidth = t.borderWidth;
+          applyBorderFx(c);
           if (allow("radius")) c.rowRadius = t.radius;
           return out;
         }
@@ -7085,6 +7129,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("accentSecondary")) m.trailColor = t.accentSecondary;
           if (allow("borderColor")) m.rowBorderColor = t.borderColor;
           if (allow("borderWidth")) m.rowBorderWidth = t.borderWidth;
+          applyBorderFx(m);
           if (allow("radius")) m.rowRadius = t.radius;
           return out;
         }
@@ -7099,6 +7144,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           }
           if (allow("borderColor")) tk.borderColor = t.borderColor;
           if (allow("borderWidth")) tk.borderWidth = t.borderWidth;
+          applyBorderFx(tk);
           if (allow("radius")) tk.radius = t.radius;
           return out;
         }
@@ -7118,6 +7164,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("accentSecondary")) bg.bingoColor = t.accentSecondary;
           if (allow("borderColor")) bg.borderColor = t.borderColor;
           if (allow("borderWidth")) bg.borderWidth = Math.min(6, t.borderWidth);
+          applyBorderFx(bg);
           if (allow("radius")) bg.radius = Math.min(32, t.radius);
           return out;
         }
@@ -7132,6 +7179,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("accentSecondary")) cl.doneColor = t.accentSecondary;
           if (allow("borderColor")) cl.borderColor = t.borderColor;
           if (allow("borderWidth")) cl.borderWidth = t.borderWidth;
+          applyBorderFx(cl);
           if (allow("radius")) cl.radius = t.radius;
           return out;
         }
@@ -7154,6 +7202,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           }
           if (allow("borderColor")) cr.borderColor = t.borderColor;
           if (allow("borderWidth")) cr.borderWidth = t.borderWidth;
+          applyBorderFx(cr);
           if (allow("radius")) cr.radius = t.radius;
           if (allow("shadow")) cr.cardShadow = t.shadow;
           if (allow("blur")) cr.backdropBlur = t.blur;
@@ -7175,9 +7224,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("color")) st.textColor = t.color;
           if (allow("borderColor")) st.borderColor = t.borderColor;
           if (allow("borderWidth")) st.borderWidth = t.borderWidth;
-          if (allow("borderStyle")) st.borderStyle = t.borderStyle;
-          if (allow("borderGlow")) st.borderGlow = { enabled: t.borderGlow, color: t.accent, blur: 16 };
-          if (allow("borderAnimation")) st.borderAnimation = { type: t.borderAnimation };
+          applyBorderFx(st);
           if (allow("radius")) st.borderRadius = t.radius;
           if (allow("shadow")) st.shadow = t.shadow !== "none";
           return out;
@@ -7195,6 +7242,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           if (allow("color")) st.color = t.color;
           if (allow("borderColor")) st.borderColor = t.borderColor;
           if (allow("borderWidth")) st.borderWidth = t.borderWidth;
+          applyBorderFx(st);
           if (allow("radius")) st.borderRadius = t.radius;
           if (allow("blur")) st.blur = t.blur;
           if (allow("shadow")) st.shadow = shadowCssForMode(t.shadow, t.accent);
@@ -7354,7 +7402,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     root2.style.setProperty("--display-unit", `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = (value) => `calc(var(--display-unit) * ${value})`;
     const table = document.createElement("table");
-    Object.assign(table.style, { width: px(width), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: "0", padding: px(style.padding), background: style.background, color: style.color, fontSize: px(style.fontSize), lineHeight: "1.25", fontFamily: style.fontFamily, borderRadius: px(style.radius), overflow: "hidden" });
+    Object.assign(table.style, { width: px(width), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: "0", padding: px(style.padding), background: style.background, color: style.color, fontSize: px(style.fontSize), lineHeight: "1.25", fontFamily: style.fontFamily, borderRadius: px(style.radius), overflow: "hidden", position: "relative" });
+    applyDisplayBorderEffects(table, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
     const weights = config.columns.reduce((sum, column) => sum + column.width, 0);
     const columns = document.createElement("colgroup");
     for (const column of config.columns) {
@@ -7430,6 +7479,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "public/js/overlay/display-table.js"() {
       import_display_table = __toESM(require_display_table());
       init_variables();
+      init_styles();
     }
   });
 
@@ -8035,6 +8085,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
         minWidth: "0",
         maxWidth: "100%"
       });
+      applyDisplayBorderEffects(rowEl, definition.counter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
       const labelEl = labelPos !== "none" ? document.createElement("span") : null;
       if (labelEl) {
         labelEl.className = "sp-counter-label";
@@ -8116,6 +8167,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
       init_variables();
       init_fonts();
       init_icons();
+      init_styles();
       clipIdCounter = 0;
       SVG_NS = "http://www.w3.org/2000/svg";
       MAX_RENDER_MARKERS = 100;
@@ -8329,6 +8381,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
         boxSizing: "border-box",
         fontFamily: cfg.fontFamily
       });
+      applyDisplayBorderEffects(rowEl, definition.meter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
       const readoutText = (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, cfg.readout);
       if (isRing) {
         rowEl.appendChild(createRingVisual(row, cfg));
@@ -8481,6 +8534,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
       import_display_meter = __toESM(require_display_meter());
       init_variables();
       init_fonts();
+      init_styles();
       SVG_NS2 = "http://www.w3.org/2000/svg";
     }
   });
@@ -8649,6 +8703,7 @@ html.sp-fx-paused .sp-ticker-track {
       overflow: "hidden",
       boxSizing: "border-box"
     });
+    applyDisplayBorderEffects(shell, definition.ticker || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     if (cfg.badgeText) {
       const badge = document.createElement("div");
       badge.className = "sp-ticker-badge";
@@ -8746,6 +8801,7 @@ html.sp-fx-paused .sp-ticker-track {
       import_display_ticker = __toESM(require_display_ticker());
       init_variables();
       init_fonts();
+      init_styles();
       SVG_NS3 = "http://www.w3.org/2000/svg";
     }
   });
@@ -8928,6 +8984,7 @@ html.sp-fx-paused .sp-bingo-banner {
       boxSizing: "border-box",
       overflow: "hidden"
     });
+    applyDisplayBorderEffects(boardEl, definition.bingo || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     if (cfg.showHeader && cfg.headerText) {
       const letters = cfg.headerText.replace(/\s+/g, "");
       if (letters.length === board.size) {
@@ -9106,6 +9163,7 @@ html.sp-fx-paused .sp-bingo-banner {
       import_display_bingo = __toESM(require_display_bingo());
       init_variables();
       init_fonts();
+      init_styles();
       SVG_NS4 = "http://www.w3.org/2000/svg";
     }
   });
@@ -9351,6 +9409,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
       boxSizing: "border-box",
       overflow: "hidden"
     });
+    applyDisplayBorderEffects(card, definition.checklist || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     const showTitle = cfg.showHeader && Boolean(resolved.title);
     const showTopRow = showTitle || cfg.showCounter;
     if (showTopRow) {
@@ -9527,6 +9586,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
       import_display_checklist = __toESM(require_display_checklist());
       init_variables();
       init_fonts();
+      init_styles();
       SVG_NS5 = "http://www.w3.org/2000/svg";
     }
   });
@@ -10411,6 +10471,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none";
       card.style.borderRadius = `${cfg.radius}px`;
       card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+      applyDisplayBorderEffects(card, definition.carousel || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
       card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
       card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
       if (accentBarEl) accentBarEl.style.background = effAccent;
@@ -11111,6 +11172,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_display_carousel = __toESM(require_display_carousel());
       init_fonts();
       init_display_badges();
+      init_styles();
       init_styles();
       carouselStyleInjected = false;
     }
@@ -12178,6 +12240,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     card.replaceChildren();
+    if (s && typeof s === "object") {
+      const bw = s.borderWidth != null && s.borderWidth !== "" ? Number(s.borderWidth) : 2;
+      const br = layout === "compact-pill" ? 999 : s.borderRadius != null && s.borderRadius !== "" ? Number(s.borderRadius) : 14;
+      applyDisplayBorderEffects(card, s, {
+        borderWidth: bw,
+        borderColor: s.borderColor || "rgba(255, 255, 255, 0.12)",
+        borderRadius: br
+      });
+    }
     const avatarShape = sp.avatarShape || "circle";
     const avatarWrap = document.createElement("div");
     avatarWrap.className = `sp-sb-avatar-wrap shape-${avatarShape}`;
@@ -12706,7 +12777,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const unit = "var(--display-unit)";
     root2.style.setProperty("--display-unit", `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = (value) => `calc(${unit} * ${value})`;
-    Object.assign(board.style, { boxSizing: "border-box", width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize) });
+    Object.assign(board.style, { boxSizing: "border-box", width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
     if (style.showOwner) {
       const heading = document.createElement("div");
       heading.textContent = owner?.label || definition.name;
@@ -12772,6 +12844,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_carousel();
       init_display_countdown();
       init_speakers();
+      init_styles();
       init_lifecycle();
       library = null;
       themesCache = [];
@@ -18498,7 +18571,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_displays();
       init_display_counter();
       init_display_countdown();
-      root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
+      root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
       Object.assign(root.OverlayShared, import_numeric_bindings4.default);
