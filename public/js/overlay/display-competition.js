@@ -62,7 +62,41 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
     }
 
     const rankColors = [cfg.goldColor, cfg.silverColor, cfg.bronzeColor];
-    rows.forEach((row, idx) => {
+    let listStartIdx = 0;
+    if (cfg.layout === 'podium' && rows.length >= 2) {
+        const podiumWrap = document.createElement('div');
+        Object.assign(podiumWrap.style, { display: 'grid', gridTemplateColumns: rows.length >= 3 ? '1fr 1.15fr 1fr' : '1fr 1fr', alignItems: 'end', gap: '8px', marginBottom: '4px' });
+        const order = rows.length >= 3 ? [1, 0, 2] : [0, 1];
+        for (const rIdx of order) {
+            const row = rows[rIdx];
+            const topColor = rankColors[rIdx] || palette.accent;
+            const pod = document.createElement('div');
+            Object.assign(pod.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '4px',
+                padding: rIdx === 0 ? '14px 8px' : '10px 8px',
+                borderRadius: `${Math.max(6, cfg.style.radius - 2)}px`,
+                background: palette.surface,
+                borderTop: `3px solid ${topColor}`,
+                textAlign: 'center'
+            });
+            pod.innerHTML = `<span style="font-size:11px;font-weight:900;color:${topColor};">#${rIdx + 1}</span>`;
+            const nm = document.createElement('span');
+            nm.textContent = row.label;
+            Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: '800', wordBreak: 'break-word' });
+            const sc = document.createElement('span');
+            sc.textContent = `${cfg.scorePrefix}${row.score}${cfg.scoreSuffix}`;
+            Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: '800', color: topColor, fontVariantNumeric: 'tabular-nums' });
+            pod.append(nm, sc);
+            podiumWrap.append(pod);
+        }
+        card.append(podiumWrap);
+        listStartIdx = Math.min(3, rows.length);
+    }
+    rows.slice(listStartIdx).forEach((row, offset) => {
+        const idx = listStartIdx + offset;
         const rEl = document.createElement('div');
         const topColor = cfg.highlightTop3 && idx < 3 ? rankColors[idx] : palette.accent;
         Object.assign(rEl.style, {
@@ -186,13 +220,19 @@ export function renderDisplayScoreBug(host, element, status, definition) {
 
     const card = document.createElement('div');
     card.className = 'sp-bc-card';
+    const isSplitHud = cfg.layout === 'split';
     Object.assign(card.style, {
         display: 'grid',
         gridTemplateColumns: cfg.layout === 'stacked' ? '1fr' : 'minmax(0,1fr) auto minmax(0,1fr)',
         alignItems: 'center',
-        gap: '10px'
+        gap: isSplitHud ? '18px' : '10px'
     });
     const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (isSplitHud) {
+        card.style.background = 'transparent';
+        card.style.border = 'none';
+        card.style.boxShadow = 'none';
+    }
 
     const buildSide = (side, alignRight) => {
         const sColor = resolveBroadcastColor(side.color, palette.accent, status);

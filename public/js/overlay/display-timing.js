@@ -290,21 +290,34 @@ export function renderDisplayComparison(host, element, status, definition) {
     }
 
     const header = document.createElement('div');
-    Object.assign(header.style, { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto minmax(0,1fr)', alignItems: 'center', gap: '10px' });
+    const isVersus = cfg.layout === 'versus';
+    const isCompact = cfg.layout === 'compact';
+    Object.assign(header.style, { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto minmax(0,1fr)', alignItems: 'center', gap: isCompact ? '6px' : '10px' });
     const makeHead = (name, avatar, color, alignRight) => {
         const h = document.createElement('div');
-        Object.assign(h.style, { display: 'flex', alignItems: 'center', flexDirection: alignRight ? 'row-reverse' : 'row', gap: '10px', minWidth: '0' });
+        Object.assign(h.style, {
+            display: 'flex',
+            alignItems: 'center',
+            flexDirection: isVersus ? 'column' : (alignRight ? 'row-reverse' : 'row'),
+            gap: isVersus ? '6px' : '10px',
+            minWidth: '0',
+            padding: isVersus ? '10px 8px' : '0',
+            borderRadius: isVersus ? `${Math.max(6, cfg.style.radius - 4)}px` : '0',
+            background: isVersus && !palette.isTransparent ? palette.surface : 'transparent',
+            borderTop: isVersus && (!palette.isTransparent || palette.hasBorder) ? `3px solid ${color}` : 'none'
+        });
         if (cfg.showAvatars && avatar) {
             const img = document.createElement('img');
             img.src = avatar;
             img.alt = '';
             img.referrerPolicy = 'no-referrer';
-            Object.assign(img.style, { width: '38px', height: '38px', borderRadius: '999px', objectFit: 'cover', border: `2px solid ${color}`, flex: 'none' });
+            const avSize = isVersus ? '52px' : (isCompact ? '26px' : '38px');
+            Object.assign(img.style, { width: avSize, height: avSize, borderRadius: '999px', objectFit: 'cover', border: `2px solid ${color}`, flex: 'none' });
             h.append(img);
         }
         const n = document.createElement('span');
         n.textContent = name;
-        Object.assign(n.style, { fontSize: `${cfg.fontSize + 3}px`, fontWeight: '800', color, wordBreak: 'break-word', textAlign: alignRight ? 'right' : 'left' });
+        Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: '800', color, wordBreak: 'break-word', textAlign: isVersus ? 'center' : (alignRight ? 'right' : 'left') });
         h.append(n);
         return h;
     };

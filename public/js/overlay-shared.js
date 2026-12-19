@@ -12868,14 +12868,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.style.justifyContent = cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start";
     const card = document.createElement("div");
     card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : " is-hidden"}`;
-    card.style.width = cfg.layout === "minimal-bar" ? "auto" : "100%";
+    const isMinimalBar = cfg.layout === "minimal-bar";
+    const isSplit = cfg.layout === "split";
+    const isStacked = cfg.layout === "stacked";
+    const isRibbon = cfg.layout === "ribbon";
+    card.style.width = isMinimalBar ? "auto" : "100%";
     card.style.display = "flex";
-    card.style.alignItems = "center";
-    card.style.gap = "14px";
+    card.style.flexDirection = isStacked ? "column" : "row";
+    card.style.alignItems = isStacked ? cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start" : "center";
+    card.style.gap = isSplit ? "0px" : "14px";
     card.style.overflow = "hidden";
+    if (isRibbon) card.style.transform = "skewX(-8deg)";
     const palette = applyBroadcastSurface(card, cfg.style, status);
     const effAccent = cue.accent ? resolveBroadcastColor(cue.accent, palette.accent, status) : palette.accent;
-    if (cfg.accentBar !== "none") {
+    if (isSplit) card.style.padding = "0";
+    if (cfg.accentBar !== "none" && !isSplit) {
       const bar = document.createElement("div");
       bar.setAttribute("aria-hidden", "true");
       if (cfg.accentBar === "left") {
@@ -12888,64 +12895,122 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       card.append(bar);
     }
+    const innerSkew = isRibbon ? "skewX(8deg)" : "";
+    const padPx = Number(cfg.style.padding) || 16;
     if (cfg.showAvatar && cue.avatar) {
       const img = document.createElement("img");
       img.src = cue.avatar;
       img.alt = "";
       img.referrerPolicy = "no-referrer";
-      Object.assign(img.style, { width: `${Math.round(cfg.headlineSize * 1.9)}px`, height: `${Math.round(cfg.headlineSize * 1.9)}px`, borderRadius: "10px", objectFit: "cover", flex: "none", border: `2px solid ${effAccent}66` });
+      Object.assign(img.style, {
+        width: `${Math.round(cfg.headlineSize * 1.9)}px`,
+        height: `${Math.round(cfg.headlineSize * 1.9)}px`,
+        borderRadius: "10px",
+        objectFit: "cover",
+        flex: "none",
+        border: `2px solid ${effAccent}66`,
+        marginLeft: isSplit ? `${padPx}px` : "0",
+        transform: innerSkew
+      });
       card.append(img);
     }
-    const body = document.createElement("div");
-    Object.assign(body.style, { display: "flex", flexDirection: "column", gap: "4px", minWidth: "0", flex: "1", textAlign: cfg.align });
-    if (cfg.showKicker && cue.kicker || cfg.showTag && cue.tag) {
-      const topRow = document.createElement("div");
-      Object.assign(topRow.style, {
+    if (isSplit) {
+      const leftPane = document.createElement("div");
+      Object.assign(leftPane.style, {
         display: "flex",
-        alignItems: "center",
-        gap: "8px",
-        flexWrap: "wrap",
-        justifyContent: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start"
+        flexDirection: "column",
+        justifyContent: "center",
+        gap: "4px",
+        padding: `${padPx}px ${Math.round(padPx * 1.25)}px`,
+        background: effAccent,
+        color: "#090d16",
+        flex: "none",
+        alignSelf: "stretch"
       });
       if (cfg.showTag && cue.tag) {
-        const tag = document.createElement("span");
-        tag.textContent = expandVariables(cue.tag, status);
-        Object.assign(tag.style, {
-          background: effAccent,
-          color: "#090d16",
-          fontWeight: "800",
-          fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`,
-          letterSpacing: "0.07em",
-          padding: "2px 8px",
-          borderRadius: "4px",
-          textTransform: "uppercase"
-        });
-        topRow.append(tag);
+        const t = document.createElement("span");
+        t.textContent = expandVariables(cue.tag, status);
+        Object.assign(t.style, { fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`, fontWeight: "900", letterSpacing: "0.09em", textTransform: "uppercase", opacity: "0.85" });
+        leftPane.append(t);
       }
       if (cfg.showKicker && cue.kicker) {
-        const kicker = document.createElement("span");
-        kicker.textContent = expandVariables(cue.kicker, status);
-        Object.assign(kicker.style, {
-          color: palette.muted,
-          fontSize: `${cfg.kickerSize}px`,
-          fontWeight: "700",
-          letterSpacing: cfg.uppercaseKicker ? "0.08em" : "0.01em",
-          textTransform: cfg.uppercaseKicker ? "uppercase" : "none"
-        });
-        topRow.append(kicker);
+        const k = document.createElement("span");
+        k.textContent = expandVariables(cue.kicker, status);
+        Object.assign(k.style, { fontSize: `${cfg.kickerSize}px`, fontWeight: "800", letterSpacing: cfg.uppercaseKicker ? "0.07em" : "0.01em", textTransform: cfg.uppercaseKicker ? "uppercase" : "none" });
+        leftPane.append(k);
       }
-      body.append(topRow);
+      const rightPane = document.createElement("div");
+      Object.assign(rightPane.style, { padding: `${padPx}px ${Math.round(padPx * 1.25)}px`, flex: "1", minWidth: "0", textAlign: cfg.align });
+      const headline = document.createElement("div");
+      headline.textContent = expandVariables(cue.headline || "", status);
+      Object.assign(headline.style, { fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`, fontWeight: String(cfg.style.fontWeight || "700"), lineHeight: "1.15", wordBreak: "break-word" });
+      rightPane.append(headline);
+      if (leftPane.hasChildNodes()) card.append(leftPane);
+      card.append(rightPane);
+    } else {
+      const body = document.createElement("div");
+      Object.assign(body.style, { display: "flex", flexDirection: "column", gap: isStacked ? "8px" : "4px", minWidth: "0", flex: "1", textAlign: cfg.align, transform: innerSkew });
+      const makeMetaRow = () => {
+        if (!(cfg.showKicker && cue.kicker || cfg.showTag && cue.tag)) return null;
+        const topRow = document.createElement("div");
+        Object.assign(topRow.style, {
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          flexWrap: "wrap",
+          justifyContent: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start"
+        });
+        if (cfg.showTag && cue.tag) {
+          const tag = document.createElement("span");
+          tag.textContent = expandVariables(cue.tag, status);
+          Object.assign(tag.style, {
+            background: effAccent,
+            color: "#090d16",
+            fontWeight: "800",
+            fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`,
+            letterSpacing: "0.07em",
+            padding: "2px 8px",
+            borderRadius: "4px",
+            textTransform: "uppercase"
+          });
+          topRow.append(tag);
+        }
+        if (cfg.showKicker && cue.kicker) {
+          const kicker = document.createElement("span");
+          kicker.textContent = expandVariables(cue.kicker, status);
+          Object.assign(kicker.style, {
+            color: palette.muted,
+            fontSize: `${cfg.kickerSize}px`,
+            fontWeight: "700",
+            letterSpacing: cfg.uppercaseKicker ? "0.08em" : "0.01em",
+            textTransform: cfg.uppercaseKicker ? "uppercase" : "none"
+          });
+          topRow.append(kicker);
+        }
+        return topRow;
+      };
+      const headline = document.createElement("div");
+      headline.textContent = expandVariables(cue.headline || "", status);
+      Object.assign(headline.style, {
+        fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`,
+        fontWeight: String(cfg.style.fontWeight || "700"),
+        lineHeight: "1.15",
+        wordBreak: "break-word"
+      });
+      const metaRow = makeMetaRow();
+      if (isStacked) {
+        body.append(headline);
+        if (metaRow) {
+          const rule = document.createElement("div");
+          Object.assign(rule.style, { width: "56px", height: "3px", borderRadius: "999px", background: effAccent, alignSelf: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start" });
+          body.append(rule, metaRow);
+        }
+      } else {
+        if (metaRow) body.append(metaRow);
+        body.append(headline);
+      }
+      card.append(body);
     }
-    const headline = document.createElement("div");
-    headline.textContent = expandVariables(cue.headline || "", status);
-    Object.assign(headline.style, {
-      fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`,
-      fontWeight: String(cfg.style.fontWeight || "700"),
-      lineHeight: "1.15",
-      wordBreak: "break-word"
-    });
-    body.append(headline);
-    card.append(body);
     root2.append(card);
     host.append(root2);
     if (visible && cfg.autoHideSec > 0 && live.shownAt > 0 && !status.preview) {
@@ -12984,67 +13049,68 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     const card = document.createElement("div");
     card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : " is-hidden"}`;
-    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "14px" });
+    const isSpotlight = cfg.layout === "spotlight";
+    const isCallout = cfg.layout === "callout";
+    const isMinimal = cfg.layout === "minimal";
+    Object.assign(card.style, {
+      display: "flex",
+      flexDirection: "column",
+      gap: isMinimal ? "8px" : "14px",
+      alignItems: isSpotlight ? "center" : "stretch",
+      textAlign: isSpotlight ? "center" : "left",
+      overflow: "hidden"
+    });
     const palette = applyBroadcastSurface(card, cfg.style, status);
-    if (cfg.showCategory && cue.category) {
+    if (isCallout) {
+      const bar = document.createElement("div");
+      bar.setAttribute("aria-hidden", "true");
+      Object.assign(bar.style, { position: "absolute", left: "0", top: "0", bottom: "0", width: "5px", background: `linear-gradient(180deg, ${palette.accent}, ${palette.accentSecondary})` });
+      card.style.paddingLeft = `${(Number(cfg.style.padding) || 20) + 10}px`;
+      card.append(bar);
+    }
+    const makeCategoryEl = () => {
+      if (!cfg.showCategory || !cue.category) return null;
       const cat = document.createElement("span");
       cat.textContent = expandVariables(cue.category, status);
       Object.assign(cat.style, {
-        alignSelf: "flex-start",
-        background: `${palette.accent}24`,
+        alignSelf: isSpotlight ? "center" : "flex-start",
+        background: isMinimal ? "transparent" : `${palette.accent}24`,
         color: palette.accent,
-        border: `1px solid ${palette.accent}55`,
+        border: isMinimal ? "none" : `1px solid ${palette.accent}55`,
         borderRadius: "999px",
-        padding: "3px 10px",
+        padding: isMinimal ? "0" : "3px 10px",
         fontSize: "11px",
         fontWeight: "800",
         letterSpacing: "0.08em",
         textTransform: "uppercase"
       });
-      card.append(cat);
-    }
-    const quoteWrap = document.createElement("div");
-    Object.assign(quoteWrap.style, { display: "flex", gap: "12px", alignItems: "flex-start" });
-    if (cfg.showQuoteMark) {
-      const mark = document.createElement("div");
-      mark.setAttribute("aria-hidden", "true");
-      mark.innerHTML = `<svg viewBox="0 0 24 24" width="${Math.round(cfg.quoteSize * 1.2)}" height="${Math.round(cfg.quoteSize * 1.2)}" fill="${palette.accent}" opacity="0.85"><path d="M10 7H6a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2H5v2h1a4 4 0 0 0 4-4V7Zm10 0h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4V7Z"/></svg>`;
-      mark.style.flex = "none";
-      quoteWrap.append(mark);
-    }
-    const qText = document.createElement("div");
-    qText.textContent = expandVariables(cue.quote || "", status);
-    Object.assign(qText.style, {
-      fontSize: `clamp(14px, ${cfg.quoteSize}px, 7cqw)`,
-      fontWeight: String(cfg.style.fontWeight || "600"),
-      lineHeight: "1.35",
-      wordBreak: "break-word",
-      flex: "1"
-    });
-    quoteWrap.append(qText);
-    card.append(quoteWrap);
-    if (cue.author || cfg.showRole && cue.role) {
+      return cat;
+    };
+    const makeAttributionEl = () => {
+      if (!(cue.author || cfg.showRole && cue.role)) return null;
       const foot = document.createElement("div");
       Object.assign(foot.style, {
         display: "flex",
         alignItems: "center",
-        gap: "10px",
-        paddingTop: palette.hasBorder ? "10px" : "2px",
-        borderTop: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
+        justifyContent: isSpotlight ? "center" : "flex-start",
+        flexDirection: isSpotlight ? "column" : "row",
+        gap: isSpotlight ? "4px" : "10px",
+        paddingTop: isCallout || isMinimal ? "0" : palette.hasBorder ? "10px" : "2px",
+        borderTop: !isCallout && !isMinimal && palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
       });
       if (cfg.showAvatar && cue.avatar) {
         const img = document.createElement("img");
         img.src = cue.avatar;
         img.alt = "";
         img.referrerPolicy = "no-referrer";
-        Object.assign(img.style, { width: "36px", height: "36px", borderRadius: "999px", objectFit: "cover", flex: "none", border: `2px solid ${palette.accent}66` });
+        Object.assign(img.style, { width: isSpotlight ? "44px" : "36px", height: isSpotlight ? "44px" : "36px", borderRadius: "999px", objectFit: "cover", flex: "none", border: `2px solid ${palette.accent}66` });
         foot.append(img);
       }
       const meta = document.createElement("div");
-      Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px" });
+      Object.assign(meta.style, { display: "flex", flexDirection: isMinimal ? "row" : "column", alignItems: isMinimal ? "baseline" : isSpotlight ? "center" : "flex-start", gap: isMinimal ? "8px" : "2px", flexWrap: "wrap" });
       if (cue.author) {
         const a = document.createElement("span");
-        a.textContent = expandVariables(cue.author, status);
+        a.textContent = `${isMinimal ? "\u2014 " : ""}${expandVariables(cue.author, status)}`;
         Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: "700", color: palette.color });
         meta.append(a);
       }
@@ -13055,8 +13121,47 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         meta.append(r);
       }
       foot.append(meta);
-      card.append(foot);
+      return foot;
+    };
+    const catEl = makeCategoryEl();
+    const attrEl = makeAttributionEl();
+    if (isCallout) {
+      const topBar = document.createElement("div");
+      Object.assign(topBar.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" });
+      if (attrEl) topBar.append(attrEl);
+      if (catEl) topBar.append(catEl);
+      if (topBar.hasChildNodes()) card.append(topBar);
+    } else if (catEl) {
+      card.append(catEl);
     }
+    const quoteWrap = document.createElement("div");
+    Object.assign(quoteWrap.style, {
+      display: "flex",
+      flexDirection: isSpotlight ? "column" : "row",
+      gap: isSpotlight ? "6px" : "12px",
+      alignItems: isSpotlight ? "center" : "flex-start"
+    });
+    if (cfg.showQuoteMark) {
+      const mark = document.createElement("div");
+      mark.setAttribute("aria-hidden", "true");
+      const markSize = Math.round(cfg.quoteSize * (isSpotlight ? 1.5 : 1.2));
+      mark.innerHTML = `<svg viewBox="0 0 24 24" width="${markSize}" height="${markSize}" fill="${palette.accent}" opacity="0.85"><path d="M10 7H6a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2H5v2h1a4 4 0 0 0 4-4V7Zm10 0h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4V7Z"/></svg>`;
+      mark.style.flex = "none";
+      quoteWrap.append(mark);
+    }
+    const qText = document.createElement("div");
+    qText.textContent = expandVariables(cue.quote || "", status);
+    Object.assign(qText.style, {
+      fontSize: `clamp(14px, ${cfg.quoteSize}px, 7cqw)`,
+      fontWeight: String(cfg.style.fontWeight || "600"),
+      fontStyle: cfg.layout === "editorial" ? "italic" : "normal",
+      lineHeight: "1.35",
+      wordBreak: "break-word",
+      flex: "1"
+    });
+    quoteWrap.append(qText);
+    card.append(quoteWrap);
+    if (!isCallout && attrEl) card.append(attrEl);
     root2.append(card);
     host.append(root2);
     return true;
@@ -13090,21 +13195,36 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.className = "sp-variable-display sp-bc-root";
     const pill = document.createElement("div");
     pill.className = `sp-bc-card${visible ? "" : " is-hidden"}`;
+    const isTag = cfg.layout === "tag";
+    const isSplitClock = cfg.layout === "split-clock";
+    const isCompact = cfg.layout === "compact";
     Object.assign(pill.style, {
       width: "auto",
       display: "inline-flex",
-      alignItems: "center",
-      gap: "10px",
-      padding: `${cfg.style.padding}px ${Math.round(cfg.style.padding * 1.5)}px`
+      flexDirection: isSplitClock ? "column" : "row",
+      alignItems: isSplitClock ? "flex-start" : "center",
+      gap: isTag ? "0px" : isCompact ? "6px" : "10px",
+      overflow: "hidden"
     });
     const palette = applyBroadcastSurface(pill, cfg.style, status);
     const stateCol = resolveBroadcastColor(active?.color, palette.accent, status);
+    const pad2 = Number(cfg.style.padding) || 10;
+    pill.style.padding = isTag ? "0" : isCompact ? `${Math.max(2, Math.round(pad2 * 0.5))}px ${Math.max(6, pad2)}px` : `${pad2}px ${Math.round(pad2 * 1.5)}px`;
+    const primaryGroup = document.createElement("div");
+    Object.assign(primaryGroup.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: isCompact ? "6px" : "8px",
+      padding: isTag ? `${pad2}px ${Math.round(pad2 * 1.3)}px` : "0",
+      background: isTag ? stateCol : "transparent",
+      color: isTag ? "#090d16" : palette.color
+    });
     if (cfg.showDot) {
       const dot = document.createElement("span");
       dot.className = `sp-bc-dot${active?.pulse ? " is-pulse" : ""}`;
-      dot.style.background = stateCol;
-      dot.style.boxShadow = `0 0 10px ${stateCol}`;
-      pill.append(dot);
+      dot.style.background = isTag ? "#090d16" : stateCol;
+      dot.style.boxShadow = isTag ? "none" : `0 0 10px ${stateCol}`;
+      primaryGroup.append(dot);
     }
     const lbl = document.createElement("span");
     lbl.textContent = expandVariables(active?.label || "LIVE", status);
@@ -13114,33 +13234,50 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       letterSpacing: "0.06em",
       whiteSpace: "nowrap"
     });
-    pill.append(lbl);
-    if (cfg.showSublabel && active?.sublabel) {
-      const sep = document.createElement("span");
-      sep.textContent = "\xB7";
-      sep.style.color = palette.muted;
-      const sub = document.createElement("span");
-      sub.textContent = expandVariables(active.sublabel, status);
-      Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: "600", whiteSpace: "nowrap" });
-      pill.append(sep, sub);
-    }
-    if (cfg.showClock) {
-      const clock2 = document.createElement("span");
-      clock2.textContent = formatBugClock(cfg.clockFormat);
-      Object.assign(clock2.style, {
-        marginLeft: "4px",
-        paddingLeft: palette.hasBorder ? "10px" : "6px",
-        borderLeft: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
-        fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
-        fontVariantNumeric: "tabular-nums",
-        color: palette.muted,
-        whiteSpace: "nowrap"
+    primaryGroup.append(lbl);
+    pill.append(primaryGroup);
+    const hasSub = cfg.showSublabel && active?.sublabel && !isCompact;
+    if (hasSub || cfg.showClock) {
+      const secGroup = document.createElement("div");
+      Object.assign(secGroup.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "8px",
+        padding: isTag ? `${pad2}px ${Math.round(pad2 * 1.3)}px` : "0",
+        borderTop: isSplitClock && palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
+        paddingTop: isSplitClock ? "4px" : isTag ? `${pad2}px` : "0"
       });
-      pill.append(clock2);
-      const tick = setInterval(() => {
-        if (!document.hidden && clock2.isConnected) clock2.textContent = formatBugClock(cfg.clockFormat);
-      }, 1e3);
-      root2._cleanup = () => clearInterval(tick);
+      if (hasSub) {
+        if (!isTag && !isSplitClock) {
+          const sep = document.createElement("span");
+          sep.textContent = "\xB7";
+          sep.style.color = palette.muted;
+          secGroup.append(sep);
+        }
+        const sub = document.createElement("span");
+        sub.textContent = expandVariables(active.sublabel, status);
+        Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: "600", whiteSpace: "nowrap" });
+        secGroup.append(sub);
+      }
+      if (cfg.showClock) {
+        const clock2 = document.createElement("span");
+        clock2.textContent = formatBugClock(cfg.clockFormat);
+        Object.assign(clock2.style, {
+          marginLeft: hasSub ? "4px" : "0",
+          paddingLeft: hasSub && palette.hasBorder ? "10px" : "0",
+          borderLeft: hasSub && palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
+          fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+          fontVariantNumeric: "tabular-nums",
+          color: palette.muted,
+          whiteSpace: "nowrap"
+        });
+        secGroup.append(clock2);
+        const tick = setInterval(() => {
+          if (!document.hidden && clock2.isConnected) clock2.textContent = formatBugClock(cfg.clockFormat);
+        }, 1e3);
+        root2._cleanup = () => clearInterval(tick);
+      }
+      pill.append(secGroup);
     }
     root2.append(pill);
     host.append(root2);
@@ -13205,7 +13342,41 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       card.append(head);
     }
     const rankColors = [cfg.goldColor, cfg.silverColor, cfg.bronzeColor];
-    rows.forEach((row, idx) => {
+    let listStartIdx = 0;
+    if (cfg.layout === "podium" && rows.length >= 2) {
+      const podiumWrap = document.createElement("div");
+      Object.assign(podiumWrap.style, { display: "grid", gridTemplateColumns: rows.length >= 3 ? "1fr 1.15fr 1fr" : "1fr 1fr", alignItems: "end", gap: "8px", marginBottom: "4px" });
+      const order = rows.length >= 3 ? [1, 0, 2] : [0, 1];
+      for (const rIdx of order) {
+        const row = rows[rIdx];
+        const topColor = rankColors[rIdx] || palette.accent;
+        const pod = document.createElement("div");
+        Object.assign(pod.style, {
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: "4px",
+          padding: rIdx === 0 ? "14px 8px" : "10px 8px",
+          borderRadius: `${Math.max(6, cfg.style.radius - 2)}px`,
+          background: palette.surface,
+          borderTop: `3px solid ${topColor}`,
+          textAlign: "center"
+        });
+        pod.innerHTML = `<span style="font-size:11px;font-weight:900;color:${topColor};">#${rIdx + 1}</span>`;
+        const nm = document.createElement("span");
+        nm.textContent = row.label;
+        Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "800", wordBreak: "break-word" });
+        const sc = document.createElement("span");
+        sc.textContent = `${cfg.scorePrefix}${row.score}${cfg.scoreSuffix}`;
+        Object.assign(sc.style, { fontSize: `${Math.max(12, cfg.fontSize - 1)}px`, fontWeight: "800", color: topColor, fontVariantNumeric: "tabular-nums" });
+        pod.append(nm, sc);
+        podiumWrap.append(pod);
+      }
+      card.append(podiumWrap);
+      listStartIdx = Math.min(3, rows.length);
+    }
+    rows.slice(listStartIdx).forEach((row, offset) => {
+      const idx = listStartIdx + offset;
       const rEl = document.createElement("div");
       const topColor = cfg.highlightTop3 && idx < 3 ? rankColors[idx] : palette.accent;
       Object.assign(rEl.style, {
@@ -13313,13 +13484,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     root2.className = "sp-variable-display sp-bc-root";
     const card = document.createElement("div");
     card.className = "sp-bc-card";
+    const isSplitHud = cfg.layout === "split";
     Object.assign(card.style, {
       display: "grid",
       gridTemplateColumns: cfg.layout === "stacked" ? "1fr" : "minmax(0,1fr) auto minmax(0,1fr)",
       alignItems: "center",
-      gap: "10px"
+      gap: isSplitHud ? "18px" : "10px"
     });
     const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (isSplitHud) {
+      card.style.background = "transparent";
+      card.style.border = "none";
+      card.style.boxShadow = "none";
+    }
     const buildSide = (side, alignRight) => {
       const sColor = resolveBroadcastColor(side.color, palette.accent, status);
       const box = document.createElement("div");
@@ -13715,21 +13892,34 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       card.append(ttl);
     }
     const header = document.createElement("div");
-    Object.assign(header.style, { display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: "10px" });
+    const isVersus = cfg.layout === "versus";
+    const isCompact = cfg.layout === "compact";
+    Object.assign(header.style, { display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: isCompact ? "6px" : "10px" });
     const makeHead = (name, avatar, color, alignRight) => {
       const h = document.createElement("div");
-      Object.assign(h.style, { display: "flex", alignItems: "center", flexDirection: alignRight ? "row-reverse" : "row", gap: "10px", minWidth: "0" });
+      Object.assign(h.style, {
+        display: "flex",
+        alignItems: "center",
+        flexDirection: isVersus ? "column" : alignRight ? "row-reverse" : "row",
+        gap: isVersus ? "6px" : "10px",
+        minWidth: "0",
+        padding: isVersus ? "10px 8px" : "0",
+        borderRadius: isVersus ? `${Math.max(6, cfg.style.radius - 4)}px` : "0",
+        background: isVersus && !palette.isTransparent ? palette.surface : "transparent",
+        borderTop: isVersus && (!palette.isTransparent || palette.hasBorder) ? `3px solid ${color}` : "none"
+      });
       if (cfg.showAvatars && avatar) {
         const img = document.createElement("img");
         img.src = avatar;
         img.alt = "";
         img.referrerPolicy = "no-referrer";
-        Object.assign(img.style, { width: "38px", height: "38px", borderRadius: "999px", objectFit: "cover", border: `2px solid ${color}`, flex: "none" });
+        const avSize = isVersus ? "52px" : isCompact ? "26px" : "38px";
+        Object.assign(img.style, { width: avSize, height: avSize, borderRadius: "999px", objectFit: "cover", border: `2px solid ${color}`, flex: "none" });
         h.append(img);
       }
       const n = document.createElement("span");
       n.textContent = name;
-      Object.assign(n.style, { fontSize: `${cfg.fontSize + 3}px`, fontWeight: "800", color, wordBreak: "break-word", textAlign: alignRight ? "right" : "left" });
+      Object.assign(n.style, { fontSize: `${cfg.fontSize + (isCompact ? 1 : 3)}px`, fontWeight: "800", color, wordBreak: "break-word", textAlign: isVersus ? "center" : alignRight ? "right" : "left" });
       h.append(n);
       return h;
     };
