@@ -6751,6 +6751,404 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     }
   });
 
+  // shared/display-speaker-badge.cjs
+  var require_display_speaker_badge = __commonJS({
+    "shared/display-speaker-badge.cjs"(exports, module) {
+      "use strict";
+      var SPEAKER_LAYOUTS = ["horizontal", "cspan-banner", "compact-pill", "vertical-card", "avatar-only"];
+      var AVATAR_SHAPES = ["circle", "squircle", "square"];
+      var text = (value, limit = 120) => String(value ?? "").trim().slice(0, limit);
+      var num = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
+      var hexColor = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(String(value || "").trim()) ? String(value).trim() : fallback;
+      function defaultSpeakerBadge() {
+        return {
+          layout: "horizontal",
+          profile: {
+            name: "Host",
+            handle: "@channel",
+            pronouns: "",
+            location: "",
+            statusTag: "LIVE",
+            avatar: "",
+            avatarShape: "circle",
+            avatarScale: 1,
+            iconScale: 1
+          },
+          audio: {
+            inputName: "Mic/Aux",
+            thresholdDb: -36,
+            holdMs: 280
+          },
+          visibility: {
+            showAvatar: true,
+            showHandle: true,
+            showPronouns: false,
+            showLocation: false,
+            showStatus: false,
+            showEq: true
+          },
+          effects: {
+            highlightOnSpeak: true,
+            popOnSpeak: true,
+            pulseRing: true,
+            dimWhenIdle: false,
+            idleOpacity: 0.7,
+            activeColor: "#6366f1",
+            glowSpread: 16,
+            barColor: "#6366f1",
+            statusColor: "#22c55e"
+          },
+          style: {
+            background: "#0f172ae6",
+            color: "#f8fafc",
+            borderColor: "#ffffff24",
+            borderWidth: 1,
+            borderRadius: 14,
+            blur: 10,
+            shadow: "0 8px 24px rgba(0,0,0,0.35)",
+            fontFamily: "'Inter', sans-serif",
+            subtitleFontFamily: "",
+            pillFontFamily: "",
+            fontSize: 18,
+            autoSize: false,
+            fontWeight: "700",
+            lineHeight: 1.2,
+            letterSpacing: 0,
+            paddingX: 16,
+            paddingY: 10,
+            align: "left",
+            valign: "center"
+          }
+        };
+      }
+      function normalizeDisplaySpeakerBadge(input = {}) {
+        const def = defaultSpeakerBadge();
+        const src = input && typeof input === "object" ? input : {};
+        const prof = src.profile || {};
+        const aud = src.audio || {};
+        const vis = src.visibility || {};
+        const fx = src.effects || {};
+        const st = src.style || {};
+        const cleanFont = (value) => text(value, 120).replace(/[;{}<>]/g, "");
+        return {
+          layout: SPEAKER_LAYOUTS.includes(src.layout) ? src.layout : def.layout,
+          profile: {
+            name: text(prof.name, 80) || def.profile.name,
+            handle: text(prof.handle, 80),
+            pronouns: text(prof.pronouns, 40),
+            location: text(prof.location, 80),
+            statusTag: text(prof.statusTag, 40),
+            avatar: text(prof.avatar, 500),
+            avatarShape: AVATAR_SHAPES.includes(prof.avatarShape) ? prof.avatarShape : def.profile.avatarShape,
+            avatarScale: num(prof.avatarScale, def.profile.avatarScale, 0.5, 2),
+            iconScale: num(prof.iconScale, def.profile.iconScale, 0.5, 2)
+          },
+          audio: {
+            inputName: text(aud.inputName, 120) || def.audio.inputName,
+            thresholdDb: num(aud.thresholdDb, def.audio.thresholdDb, -70, 0),
+            holdMs: Math.round(num(aud.holdMs, def.audio.holdMs, 50, 2e3))
+          },
+          visibility: {
+            showAvatar: vis.showAvatar !== false,
+            showHandle: vis.showHandle !== false,
+            showPronouns: vis.showPronouns === true,
+            showLocation: vis.showLocation === true,
+            showStatus: vis.showStatus === true,
+            showEq: vis.showEq !== false
+          },
+          effects: {
+            highlightOnSpeak: fx.highlightOnSpeak !== false,
+            popOnSpeak: fx.popOnSpeak !== false,
+            pulseRing: fx.pulseRing !== false,
+            dimWhenIdle: fx.dimWhenIdle === true,
+            idleOpacity: num(fx.idleOpacity, def.effects.idleOpacity, 0.1, 1),
+            activeColor: hexColor(fx.activeColor, def.effects.activeColor),
+            glowSpread: Math.round(num(fx.glowSpread, def.effects.glowSpread, 0, 48)),
+            barColor: hexColor(fx.barColor, def.effects.barColor),
+            statusColor: hexColor(fx.statusColor, def.effects.statusColor)
+          },
+          style: {
+            background: hexColor(st.background, def.style.background),
+            color: hexColor(st.color, def.style.color),
+            borderColor: hexColor(st.borderColor, def.style.borderColor),
+            borderWidth: Math.round(num(st.borderWidth, def.style.borderWidth, 0, 12)),
+            borderRadius: Math.round(num(st.borderRadius, def.style.borderRadius, 0, 64)),
+            blur: Math.round(num(st.blur, def.style.blur, 0, 32)),
+            shadow: text(st.shadow, 160) || def.style.shadow,
+            fontFamily: cleanFont(st.fontFamily) || def.style.fontFamily,
+            subtitleFontFamily: cleanFont(st.subtitleFontFamily),
+            pillFontFamily: cleanFont(st.pillFontFamily),
+            fontSize: Math.round(num(st.fontSize, def.style.fontSize, 10, 64)),
+            autoSize: st.autoSize === true,
+            fontWeight: ["400", "500", "600", "700", "800", "900"].includes(String(st.fontWeight)) ? String(st.fontWeight) : def.style.fontWeight,
+            lineHeight: num(st.lineHeight, def.style.lineHeight, 0.9, 2),
+            letterSpacing: num(st.letterSpacing, def.style.letterSpacing, -2, 10),
+            paddingX: Math.round(num(st.paddingX, def.style.paddingX, 0, 64)),
+            paddingY: Math.round(num(st.paddingY, def.style.paddingY, 0, 48)),
+            align: ["left", "center", "right"].includes(st.align) ? st.align : def.style.align,
+            valign: ["top", "center", "bottom"].includes(st.valign) ? st.valign : def.style.valign
+          }
+        };
+      }
+      module.exports = {
+        SPEAKER_LAYOUTS,
+        AVATAR_SHAPES,
+        defaultSpeakerBadge,
+        normalizeDisplaySpeakerBadge
+      };
+    }
+  });
+
+  // shared/display-themes.cjs
+  var require_display_themes = __commonJS({
+    "shared/display-themes.cjs"(exports, module) {
+      "use strict";
+      var THEME_OVERRIDE_KEYS = [
+        "fontFamily",
+        "fontWeight",
+        "background",
+        "surface",
+        "color",
+        "mutedColor",
+        "accent",
+        "accentSecondary",
+        "borderColor",
+        "borderWidth",
+        "radius",
+        "shadow",
+        "blur"
+      ];
+      var SHADOW_MODES = ["none", "soft", "crisp", "glow"];
+      var DEFAULT_DISPLAY_THEME = {
+        id: "",
+        name: "Broadcast Theme",
+        description: "",
+        fontFamily: "'Inter', sans-serif",
+        fontWeight: "700",
+        background: "#0f172ae6",
+        surface: "#182338cc",
+        color: "#f8fafc",
+        mutedColor: "#94a3b8",
+        accent: "#38bdf8",
+        accentSecondary: "#818cf8",
+        borderColor: "#ffffff24",
+        borderWidth: 1,
+        radius: 12,
+        shadow: "soft",
+        blur: 10
+      };
+      var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
+      var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
+      var num = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
+      var hexColor = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(String(value || "").trim()) ? String(value).trim() : fallback;
+      function normalizeDisplayTheme(input = {}, id = input.id) {
+        const src = input && typeof input === "object" ? input : {};
+        const weight = String(src.fontWeight ?? DEFAULT_DISPLAY_THEME.fontWeight).trim();
+        return {
+          id: key(id || src.id),
+          name: text(src.name, 80) || DEFAULT_DISPLAY_THEME.name,
+          description: text(src.description, 160),
+          fontFamily: text(src.fontFamily, 120).replace(/[;{}<>]/g, "") || DEFAULT_DISPLAY_THEME.fontFamily,
+          fontWeight: ["400", "500", "600", "700", "800", "900"].includes(weight) ? weight : DEFAULT_DISPLAY_THEME.fontWeight,
+          background: hexColor(src.background, DEFAULT_DISPLAY_THEME.background),
+          surface: hexColor(src.surface, DEFAULT_DISPLAY_THEME.surface),
+          color: hexColor(src.color, DEFAULT_DISPLAY_THEME.color),
+          mutedColor: hexColor(src.mutedColor, DEFAULT_DISPLAY_THEME.mutedColor),
+          accent: hexColor(src.accent, DEFAULT_DISPLAY_THEME.accent),
+          accentSecondary: hexColor(src.accentSecondary, DEFAULT_DISPLAY_THEME.accentSecondary),
+          borderColor: hexColor(src.borderColor, DEFAULT_DISPLAY_THEME.borderColor),
+          borderWidth: Math.round(num(src.borderWidth, DEFAULT_DISPLAY_THEME.borderWidth, 0, 12)),
+          radius: Math.round(num(src.radius, DEFAULT_DISPLAY_THEME.radius, 0, 48)),
+          shadow: SHADOW_MODES.includes(src.shadow) ? src.shadow : DEFAULT_DISPLAY_THEME.shadow,
+          blur: Math.round(num(src.blur, DEFAULT_DISPLAY_THEME.blur, 0, 32))
+        };
+      }
+      function normalizeThemeOverrides(raw) {
+        if (!Array.isArray(raw)) return [];
+        const allowed = new Set(THEME_OVERRIDE_KEYS);
+        return [...new Set(raw.map((k) => String(k || "").trim()).filter((k) => allowed.has(k)))];
+      }
+      function cloneJson(value) {
+        return JSON.parse(JSON.stringify(value));
+      }
+      function shadowCssForMode(mode, accent) {
+        if (mode === "none") return "none";
+        if (mode === "crisp") return "0 6px 0 rgba(0, 0, 0, 0.42)";
+        if (mode === "glow") return `0 0 22px ${accent.slice(0, 7)}66, 0 8px 22px rgba(0, 0, 0, 0.45)`;
+        return "0 8px 24px rgba(0, 0, 0, 0.35)";
+      }
+      function applyDisplayTheme2(display, theme) {
+        if (!display || !theme) return display;
+        const out = cloneJson(display);
+        const overrides = new Set(normalizeThemeOverrides(out.themeOverrides));
+        const allow = (k) => !overrides.has(k);
+        const t = normalizeDisplayTheme(theme, theme.id);
+        const kind = out.kind || "inventory";
+        if (kind === "inventory") {
+          const s = out.style || (out.style = {});
+          if (allow("background")) s.background = t.background;
+          if (allow("surface")) s.cellBackground = t.surface;
+          if (allow("color")) s.color = t.color;
+          if (allow("borderColor")) s.borderColor = t.borderColor;
+          if (allow("borderWidth")) s.borderWidth = t.borderWidth;
+          if (allow("radius")) s.radius = t.radius;
+          if (allow("fontFamily")) s.fontFamily = t.fontFamily;
+          return out;
+        }
+        if (kind === "table" && out.table) {
+          const tb = out.table;
+          if (allow("fontFamily")) tb.fontFamily = t.fontFamily;
+          if (allow("background")) tb.background = t.background;
+          if (allow("surface")) tb.rowBackground = t.surface;
+          if (allow("color")) tb.color = t.color;
+          if (allow("mutedColor")) tb.headerColor = t.mutedColor;
+          if (allow("accent")) tb.accentColor = t.accent;
+          if (allow("borderColor")) tb.borderColor = t.borderColor;
+          if (allow("borderWidth")) tb.borderWidth = t.borderWidth;
+          if (allow("radius")) tb.radius = t.radius;
+          return out;
+        }
+        if (kind === "badge" && out.badge) {
+          const b = out.badge;
+          const card = b.card || (b.card = {});
+          if (allow("background")) card.background = t.background;
+          if (allow("borderColor")) card.borderColor = t.borderColor;
+          if (allow("borderWidth")) card.borderWidth = t.borderWidth;
+          if (allow("radius")) card.radius = t.radius;
+          if (allow("blur")) card.blur = t.blur;
+          if (allow("color")) b.color = t.color;
+          if (allow("accent")) b.accentColor = t.accent;
+          if (allow("fontFamily")) b.fontFamily = t.fontFamily;
+          return out;
+        }
+        if (kind === "counter" && out.counter) {
+          const c = out.counter;
+          if (allow("fontFamily")) c.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) c.fontWeight = t.fontWeight;
+          if (allow("background")) c.background = t.background;
+          if (allow("surface")) c.inactiveColor = t.surface;
+          if (allow("color")) c.textColor = t.color;
+          if (allow("accent")) c.accentColor = t.accent;
+          if (allow("borderColor")) c.borderColor = t.borderColor;
+          if (allow("borderWidth")) c.borderWidth = t.borderWidth;
+          if (allow("radius")) c.radius = t.radius;
+          return out;
+        }
+        if (kind === "meter" && out.meter) {
+          const m = out.meter;
+          if (allow("fontFamily")) m.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) m.fontWeight = t.fontWeight;
+          if (allow("background")) m.background = t.background;
+          if (allow("surface")) m.trackColor = t.surface;
+          if (allow("color")) m.textColor = t.color;
+          if (allow("accent")) m.fillColor = t.accent;
+          if (allow("accentSecondary")) m.fillColorEnd = t.accentSecondary;
+          if (allow("borderColor")) m.borderColor = t.borderColor;
+          if (allow("borderWidth")) m.borderWidth = t.borderWidth;
+          if (allow("radius")) m.radius = t.radius;
+          return out;
+        }
+        if (kind === "ticker" && out.ticker) {
+          const tk = out.ticker;
+          if (allow("fontFamily")) tk.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) tk.fontWeight = t.fontWeight;
+          if (allow("background")) tk.background = t.background;
+          if (allow("color")) tk.textColor = t.color;
+          if (allow("accent")) tk.accentColor = t.accent;
+          if (allow("borderColor")) tk.borderColor = t.borderColor;
+          if (allow("borderWidth")) tk.borderWidth = t.borderWidth;
+          if (allow("radius")) tk.radius = t.radius;
+          return out;
+        }
+        if (kind === "bingo" && out.bingo) {
+          const bg = out.bingo;
+          if (allow("fontFamily")) bg.fontFamily = t.fontFamily;
+          if (allow("background")) bg.background = t.background;
+          if (allow("surface")) bg.cellBackground = t.surface;
+          if (allow("color")) bg.textColor = t.color;
+          if (allow("accent")) bg.stampColor = t.accent;
+          if (allow("accentSecondary")) bg.bingoColor = t.accentSecondary;
+          if (allow("borderColor")) bg.borderColor = t.borderColor;
+          if (allow("borderWidth")) bg.borderWidth = t.borderWidth;
+          if (allow("radius")) bg.radius = t.radius;
+          return out;
+        }
+        if (kind === "checklist" && out.checklist) {
+          const cl = out.checklist;
+          if (allow("fontFamily")) cl.fontFamily = t.fontFamily;
+          if (allow("background")) cl.background = t.background;
+          if (allow("surface")) cl.itemBackground = t.surface;
+          if (allow("color")) cl.textColor = t.color;
+          if (allow("mutedColor")) cl.doneTextColor = t.mutedColor;
+          if (allow("accent")) cl.accentColor = t.accent;
+          if (allow("borderColor")) cl.borderColor = t.borderColor;
+          if (allow("borderWidth")) cl.borderWidth = t.borderWidth;
+          if (allow("radius")) cl.radius = t.radius;
+          return out;
+        }
+        if (kind === "carousel" && out.carousel) {
+          const cr = out.carousel;
+          if (allow("fontFamily")) cr.fontFamily = t.fontFamily;
+          if (allow("background")) cr.background = t.background;
+          if (allow("surface")) cr.cardBackground = t.surface;
+          if (allow("color")) cr.textColor = t.color;
+          if (allow("mutedColor")) cr.subtitleColor = t.mutedColor;
+          if (allow("accent")) cr.accentColor = t.accent;
+          if (allow("borderColor")) cr.borderColor = t.borderColor;
+          if (allow("borderWidth")) cr.borderWidth = t.borderWidth;
+          if (allow("radius")) cr.radius = t.radius;
+          if (allow("shadow")) cr.cardShadow = t.shadow;
+          if (allow("blur")) cr.backdropBlur = t.blur;
+          return out;
+        }
+        if (kind === "countdown" && out.countdown) {
+          const cd = out.countdown;
+          if (allow("fontFamily")) cd.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) cd.fontWeight = t.fontWeight;
+          if (allow("background")) cd.bgColor = t.background;
+          if (allow("color")) cd.textColor = t.color;
+          if (allow("accent")) cd.accentColor = t.accent;
+          if (allow("borderColor")) cd.borderColor = t.borderColor;
+          if (allow("borderWidth")) cd.borderWidth = t.borderWidth;
+          if (allow("radius")) cd.borderRadius = t.radius;
+          if (allow("shadow")) cd.textShadow = t.shadow;
+          return out;
+        }
+        if (kind === "speaker-badge" && out.speakerBadge) {
+          const sb = out.speakerBadge;
+          const st = sb.style || (sb.style = {});
+          const fx = sb.effects || (sb.effects = {});
+          if (allow("fontFamily")) st.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) st.fontWeight = t.fontWeight;
+          if (allow("background")) st.background = t.background;
+          if (allow("color")) st.color = t.color;
+          if (allow("borderColor")) st.borderColor = t.borderColor;
+          if (allow("borderWidth")) st.borderWidth = t.borderWidth;
+          if (allow("radius")) st.borderRadius = t.radius;
+          if (allow("blur")) st.blur = t.blur;
+          if (allow("shadow")) st.shadow = shadowCssForMode(t.shadow, t.accent);
+          if (allow("accent")) {
+            fx.activeColor = t.accent;
+            fx.barColor = t.accent;
+          }
+          if (allow("accentSecondary")) {
+            fx.statusColor = t.accentSecondary;
+          }
+          return out;
+        }
+        return out;
+      }
+      module.exports = {
+        THEME_OVERRIDE_KEYS,
+        SHADOW_MODES,
+        DEFAULT_DISPLAY_THEME,
+        normalizeDisplayTheme,
+        normalizeThemeOverrides,
+        applyDisplayTheme: applyDisplayTheme2
+      };
+    }
+  });
+
   // shared/variable-displays.cjs
   var require_variable_displays = __commonJS({
     "shared/variable-displays.cjs"(exports, module) {
@@ -6763,12 +7161,14 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var { normalizeDisplayChecklist: normalizeDisplayChecklist2 } = require_display_checklist();
       var { normalizeDisplayCarousel: normalizeDisplayCarousel2 } = require_display_carousel();
       var { normalizeDisplayCountdown: normalizeDisplayCountdown2 } = require_display_countdown();
+      var { normalizeDisplaySpeakerBadge } = require_display_speaker_badge();
+      var { normalizeThemeOverrides } = require_display_themes();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
       function normalizeDisplay(input = {}, id = input.id) {
-        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown"].includes(input.kind)) throw new Error("Unsupported display kind");
+        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown", "speaker-badge"].includes(input.kind)) throw new Error("Unsupported display kind");
         const seen = /* @__PURE__ */ new Set();
         const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
           const cells = /* @__PURE__ */ new Set();
@@ -6792,6 +7192,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           id: key(id),
           name: text(input.name) || `${input.kind || "inventory"} display`,
           kind: input.kind || "inventory",
+          themeId: key(input.themeId || ""),
+          themeOverrides: normalizeThemeOverrides(input.themeOverrides),
           ...input.kind === "table" ? { table: normalizeDisplayTable(input.table) } : {},
           ...input.kind === "badge" ? { badge: JSON.parse(JSON.stringify(input.badge || {})) } : {},
           ...input.kind === "counter" ? { counter: normalizeDisplayCounter2(input.counter) } : {},
@@ -6801,6 +7203,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           ...input.kind === "checklist" ? { checklist: normalizeDisplayChecklist2(input.checklist) } : {},
           ...input.kind === "carousel" ? { carousel: normalizeDisplayCarousel2(input.carousel) } : {},
           ...input.kind === "countdown" ? { countdown: normalizeDisplayCountdown2(input.countdown) } : {},
+          ...input.kind === "speaker-badge" ? { speakerBadge: normalizeDisplaySpeakerBadge(input.speakerBadge) } : {},
           catalogId: key(input.catalogId),
           imageField: key(input.imageField) || "image",
           labelField: key(input.labelField) || "name",
@@ -11403,9 +11806,558 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
+  // public/js/overlay/speakers.js
+  function ensureSpeakerBadgeStyle() {
+    if (document.getElementById("sp-speaker-badge-style")) return;
+    const tag = document.createElement("style");
+    tag.id = "sp-speaker-badge-style";
+    tag.textContent = `
+.sp-sb-card { box-sizing: border-box; display: flex; position: relative; width: 100%; height: 100%; container-type: size; transition: transform 0.18s ease-out, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.2s ease; overflow: hidden; user-select: none; font-family: inherit; color: inherit; box-shadow: var(--sb-base-shadow, 0 4px 16px rgba(0,0,0,0.25)); }
+.sp-sb-card.is-speaking.has-highlight { border-color: var(--sb-active-color, #6366f1) !important; box-shadow: 0 0 var(--sb-glow-spread, 14px) var(--sb-active-glow, rgba(99, 102, 241, 0.45)), var(--sb-base-shadow, 0 4px 20px rgba(0,0,0,0.35)) !important; }
+.sp-sb-card.is-speaking.has-pop { transform: scale(1.03); }
+.sp-sb-card.is-idle.has-dim { opacity: var(--sb-idle-opacity, 0.7) !important; }
+
+/* Avatar Wrap & Shapes */
+.sp-sb-avatar-wrap { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: var(--sb-avatar-size, 48px); height: var(--sb-avatar-size, 48px); }
+.sp-sb-avatar-wrap.shape-circle, .sp-sb-avatar.shape-circle, .sp-sb-avatar-placeholder.shape-circle { border-radius: 50%; }
+.sp-sb-avatar-wrap.shape-squircle, .sp-sb-avatar.shape-squircle, .sp-sb-avatar-placeholder.shape-squircle { border-radius: 26%; }
+.sp-sb-avatar-wrap.shape-square, .sp-sb-avatar.shape-square, .sp-sb-avatar-placeholder.shape-square { border-radius: 8px; }
+.sp-sb-avatar { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sp-sb-avatar-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: currentColor; box-sizing: border-box; }
+.sp-sb-avatar-placeholder svg { width: calc(55% * var(--sb-icon-scale, 1)); height: calc(55% * var(--sb-icon-scale, 1)); opacity: 0.75; }
+
+/* Pulse Ring Halo */
+.sp-sb-pulse-ring { position: absolute; inset: -5px; border-radius: inherit; border: 2px solid var(--sb-active-color, #6366f1); opacity: 0; pointer-events: none; transform: scale(0.95); }
+.is-speaking .sp-sb-pulse-ring { animation: spSbPulse 1.3s ease-out infinite; }
+@keyframes spSbPulse { 0% { transform: scale(0.95); opacity: 0.85; } 50% { transform: scale(1.18); opacity: 0.3; } 100% { transform: scale(1.35); opacity: 0; } }
+
+/* Metadata & Proportional Typography */
+.sp-sb-meta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(3px * var(--sb-fit-scale, 1)); }
+.sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
+.sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
+.sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 700); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
+.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: 600; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
+.sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
+.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--sb-line-height, 1.2); color: inherit; }
+.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; color: inherit; }
+
+/* Call-In Badges & Live Status Indicator */
+.sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
+.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-sb-callin-tag.size-compact { font-size: calc(var(--sb-tag-size, 10px) * 0.9); padding: calc(1px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); gap: calc(4px * var(--sb-fit-scale, 1)); }
+.sp-sb-callin-tag.size-small { font-size: calc(var(--sb-tag-size, 10px) * 0.95); padding: calc(2px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); }
+.cspan-live-dot { width: calc(7px * var(--sb-fit-scale, 1)); height: calc(7px * var(--sb-fit-scale, 1)); border-radius: 50%; background: currentColor; display: inline-block; flex-shrink: 0; }
+.sp-sb-location svg { width: calc(11px * var(--sb-fit-scale, 1)); height: calc(11px * var(--sb-fit-scale, 1)); flex-shrink: 0; }
+.is-speaking .cspan-live-dot { box-shadow: 0 0 8px currentColor; animation: spSbBlink 0.8s infinite alternate; }
+@keyframes spSbBlink { from { opacity: 0.4; transform: scale(0.9); } to { opacity: 1; transform: scale(1.2); } }
+
+/* EQ Audio Visualizer Bars */
+.sp-sb-eq-bars { display: inline-flex; align-items: flex-end; gap: calc(3px * var(--sb-fit-scale, 1)); height: calc(20px * var(--sb-fit-scale, 1)); flex-shrink: 0; padding: 0 calc(4px * var(--sb-fit-scale, 1)); }
+.sp-sb-eq-bar { width: calc(3.5px * var(--sb-fit-scale, 1)); border-radius: 999px; background: var(--sb-bar-color, var(--sb-active-color, #6366f1)); height: calc(4px * var(--sb-fit-scale, 1)); transition: height 0.12s ease, opacity 0.15s ease; opacity: 0.35; }
+.is-speaking .sp-sb-eq-bar { opacity: 1; animation: spSbEqBounce 0.5s ease-in-out infinite alternate; }
+.is-speaking .sp-sb-eq-bar:nth-child(1) { animation-delay: 0.05s; }
+.is-speaking .sp-sb-eq-bar:nth-child(2) { animation-delay: 0.18s; }
+.is-speaking .sp-sb-eq-bar:nth-child(3) { animation-delay: 0.32s; }
+.is-speaking .sp-sb-eq-bar:nth-child(4) { animation-delay: 0.12s; }
+.is-speaking .sp-sb-eq-bar:nth-child(5) { animation-delay: 0.25s; }
+.is-speaking .sp-sb-eq-bar:nth-child(6) { animation-delay: 0.08s; }
+.is-speaking .sp-sb-eq-bar:nth-child(7) { animation-delay: 0.22s; }
+.is-speaking .sp-sb-eq-bar:nth-child(8) { animation-delay: 0.38s; }
+@keyframes spSbEqBounce { 0% { height: calc(4px * var(--sb-fit-scale, 1)); } 30% { height: calc(18px * var(--sb-fit-scale, 1)); } 60% { height: calc(8px * var(--sb-fit-scale, 1)); } 100% { height: calc(20px * var(--sb-fit-scale, 1)); } }
+
+/* Layout 1: Horizontal Lower-Third */
+.sp-sb-card.layout-horizontal { flex-direction: row; align-items: var(--sb-valign, center); gap: calc(12px * var(--sb-fit-scale, 1)); padding: var(--sb-padding-y, 10px) var(--sb-padding-x, 16px); }
+.sp-sb-card.layout-horizontal .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 48px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
+.sp-sb-card.layout-horizontal.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(48px, min(80cqh, 24cqw)); }
+
+/* Layout 2: C-SPAN Banner */
+.sp-sb-card.layout-cspan-banner { flex-direction: column; justify-content: flex-start; padding: 0; min-height: 0; }
+.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
+.sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
+.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
+.sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
+.sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
+.sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }
+.sp-sb-card.layout-cspan-banner .sp-sb-name { font-size: var(--sb-font-size, 18px); font-weight: var(--sb-font-weight, 800); }
+
+/* Layout 3: Compact Pill */
+.sp-sb-card.layout-compact-pill { flex-direction: row; align-items: var(--sb-valign, center); gap: calc(9px * var(--sb-fit-scale, 1)); padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 14px); border-radius: 999px !important; }
+.sp-sb-card.layout-compact-pill .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 32px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
+.sp-sb-card.layout-compact-pill.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(32px, min(80cqh, 24cqw)); }
+.sp-sb-card.layout-compact-pill .sp-sb-name { font-size: var(--sb-font-size, 14px); font-weight: var(--sb-font-weight, 700); }
+.sp-sb-card.layout-compact-pill .sp-sb-eq-bars { height: calc(16px * var(--sb-fit-scale, 1)); }
+
+/* Layout 4: Vertical Sidebar Card */
+.sp-sb-card.layout-vertical-card { flex-direction: column; align-items: var(--sb-justify, center); justify-content: var(--sb-valign, center); padding: var(--sb-padding-y, 14px) var(--sb-padding-x, 12px); gap: calc(6px * var(--sb-fit-scale, 1)); }
+.sp-sb-card.layout-vertical-card .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 64px) * var(--sb-avatar-scale, 1)), 40cqh, 100cqw); }
+.sp-sb-card.layout-vertical-card.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(64px, min(30cqh, 60cqw)); }
+.sp-sb-card.layout-vertical-card .sp-sb-meta { flex: 0 0 auto; width: 100%; }
+.sp-sb-card.layout-vertical-card .sp-sb-row { gap: calc(4px * var(--sb-fit-scale, 1)); }
+.sp-sb-card.layout-vertical-card .sp-sb-callin-tag, .sp-sb-card.layout-vertical-card .sp-sb-pronouns { max-width: 100%; }
+.sp-sb-card.layout-vertical-card .sp-sb-eq-bars { margin-top: calc(4px * var(--sb-fit-scale, 1)); }
+
+/* Layout 5: Avatar Only */
+.sp-sb-card.layout-avatar-only { justify-content: center; align-items: center; overflow: visible; padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.sp-sb-card.layout-avatar-only .sp-sb-avatar-wrap { width: calc(100% * var(--sb-avatar-scale, 1)); height: calc(100% * var(--sb-avatar-scale, 1)); transition: transform 0.18s ease-out, box-shadow 0.18s ease; }
+.sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar-wrap { box-shadow: 0 0 var(--sb-glow-spread, 16px) var(--sb-active-glow, rgba(99, 102, 241, 0.6)); }
+.sp-sb-card.layout-avatar-only.is-speaking.has-pop { transform: none; }
+.sp-sb-card.layout-avatar-only.is-speaking.has-pop .sp-sb-avatar-wrap { transform: scale(1.06); }
+.sp-sb-card.layout-avatar-only .sp-sb-avatar, .sp-sb-card.layout-avatar-only .sp-sb-avatar-placeholder { border: 2.5px solid rgba(255, 255, 255, 0.2); box-sizing: border-box; transition: border-color 0.18s ease; }
+.sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar, .sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar-placeholder { border-color: var(--sb-active-color, #6366f1) !important; }
+.sp-sb-card.layout-avatar-only .avatar-corner-eq { position: absolute; bottom: 2px; right: 2px; background: rgba(0, 0, 0, 0.65); padding: 2px 4px; border-radius: 4px; height: 14px; }
+@media (prefers-reduced-motion: reduce) {
+.sp-sb-card, .sp-sb-avatar-wrap { transition: none !important; }
+.sp-sb-card.is-speaking.has-pop, .sp-sb-card.layout-avatar-only.is-speaking.has-pop .sp-sb-avatar-wrap { transform: none; }
+.sp-sb-card .sp-sb-pulse-ring, .sp-sb-card .sp-sb-eq-bar, .sp-sb-card .cspan-live-dot { animation: none; }
+}
+`;
+    document.head.appendChild(tag);
+  }
+  function fitSpeakerBadge(node) {
+    const card = node.querySelector(":scope > .sp-sb-card");
+    if (!node.isConnected || !card || card.classList.contains("layout-avatar-only") || !card.clientHeight || !card.clientWidth) return;
+    const fitKey = `${card.clientWidth}x${card.clientHeight}:${card._speakerRenderKey || ""}`;
+    if (card._lastFitKey === fitKey) return;
+    card._lastFitKey = fitKey;
+    const base = card._speakerBaseFontSize;
+    const meta = card.querySelector(".sp-sb-meta");
+    const content = [...card.querySelectorAll(".sp-sb-meta, .sp-sb-name, .sp-sb-row, .sp-sb-handle, .sp-sb-avatar-wrap, .sp-sb-eq-bars, .cspan-header-bar")];
+    const groups = [card, ...card.querySelectorAll(".cspan-main-row, .sp-sb-meta, .sp-sb-row")];
+    const applySize = (size) => {
+      const scale = size / base;
+      card.style.setProperty("--sb-fit-scale", String(Math.max(0.75, Math.min(1.5, scale))));
+      card.style.setProperty("--sb-font-size", `${size}px`);
+      for (const [key, ratio] of [["handle", 0.72], ["pronouns", 0.65], ["tag", 0.6], ["loc", 0.65]]) {
+        card.style.setProperty(`--sb-${key}-size`, `${Math.max(2.5, Math.round(size * ratio))}px`);
+      }
+      card.style.letterSpacing = `${card._speakerLetterSpacing * scale}px`;
+    };
+    const fits = (size) => {
+      applySize(size);
+      if (meta && meta.scrollHeight > meta.clientHeight + 1) return false;
+      const contained = content.every((child) => {
+        const container = child.closest(".cspan-main-row") || card;
+        const box = container.getBoundingClientRect(), style = root.getComputedStyle(container);
+        const scale = box.width / container.offsetWidth;
+        const tolerance = 1.5 * scale;
+        const rect = child.getBoundingClientRect();
+        return rect.left >= box.left + parseFloat(style.paddingLeft) * scale - tolerance && rect.right <= box.right - parseFloat(style.paddingRight) * scale + tolerance && rect.top >= box.top + parseFloat(style.paddingTop) * scale - tolerance && rect.bottom <= box.bottom - parseFloat(style.paddingBottom) * scale + tolerance && (!child.matches(".sp-sb-name, .sp-sb-row, .sp-sb-handle") || child.scrollWidth <= child.clientWidth + 1);
+      });
+      return contained && groups.every((group) => {
+        const boxes = [...group.children].map((child) => child.getBoundingClientRect());
+        return boxes.every((a, i) => boxes.slice(i + 1).every((b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5));
+      });
+    };
+    let lo = Math.min(4, base), hi = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
+    if (fits(hi)) return;
+    while (hi - lo > 0.5) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    applySize(lo);
+  }
+  function renderSpeakerBadge(node, element, options = {}) {
+    ensureSpeakerBadgeStyle();
+    const b = element.speakerBadge || {};
+    const sp = b.speaker || {};
+    const callIn = sp.callIn || {};
+    const re = b.reaction || {};
+    const s = resolveStyleVariables(element.style || {}, options.status || {}, {});
+    const layout = b.layout || "horizontal";
+    const speaking = Boolean(options.speaking);
+    const activeColor = re.activeColor || "#6366f1";
+    const glowSpread = Math.max(0, Number(re.glowSpread ?? 14) || 0);
+    const barColor = re.visualizerColor === "match" ? activeColor : re.visualizerColor || activeColor;
+    node.style.padding = "0";
+    node.style.background = "transparent";
+    node.style.border = "0";
+    node.style.boxShadow = "none";
+    node.style.overflow = "visible";
+    let card = node.querySelector(":scope > .sp-sb-card");
+    if (!card) {
+      node.replaceChildren();
+      card = document.createElement("div");
+      node.appendChild(card);
+    }
+    const hasHighlight = re.highlightBorder !== false;
+    const hasPop = re.motionPop !== false;
+    const hasDim = Boolean(re.dimWhenIdle);
+    if (layout === "avatar-only" && node._fitObserver) {
+      node._fitObserver.disconnect();
+      delete node._fitObserver;
+    }
+    const renderKey = JSON.stringify([b, s, Boolean(options.preview)]);
+    if (card._speakerRenderKey === renderKey && card.childElementCount > 0) {
+      card.classList.toggle("is-speaking", speaking);
+      card.classList.toggle("is-idle", !speaking);
+      return;
+    }
+    card._speakerRenderKey = renderKey;
+    card._lastFitKey = "";
+    card.className = `sp-sb-card layout-${layout} ${speaking ? "is-speaking" : "is-idle"}${b.autoSize !== false ? " is-auto-size" : ""}${hasHighlight ? " has-highlight" : ""}${hasPop ? " has-pop" : ""}${hasDim ? " has-dim" : ""}`;
+    card.style.setProperty("--sb-active-color", activeColor);
+    card.style.setProperty("--sb-glow-spread", `${glowSpread}px`);
+    card.style.setProperty("--sb-active-glow", activeColor + (activeColor.length === 7 ? "55" : ""));
+    card.style.setProperty("--sb-idle-opacity", String(re.idleOpacity ?? 0.7));
+    card.style.setProperty("--sb-bar-color", barColor);
+    card.style.setProperty("--cspan-status-color", callIn.statusColor || "#22c55e");
+    card.style.setProperty("--sb-avatar-scale", String(Math.max(0.5, Math.min(2, Number(sp.avatarScale) || 1))));
+    card.style.setProperty("--sb-icon-scale", String(Math.max(0.5, Math.min(1.8, Number(sp.iconScale) || 1))));
+    card.style.setProperty("--sb-fit-scale", "1");
+    const padding = layout === "horizontal" ? [16, 10] : layout === "compact-pill" ? [14, 6] : layout === "vertical-card" ? [12, 14] : [12, 6];
+    card.style.setProperty("--sb-padding-x", `${b.paddingX ?? padding[0]}px`);
+    card.style.setProperty("--sb-padding-y", `${b.paddingY ?? padding[1]}px`);
+    const subtitleFont = resolveColorToken(b.typography?.subtitleFontFamily, options.status || {}, {}) || "inherit";
+    const pillFont = resolveColorToken(b.typography?.pillFontFamily, options.status || {}, {}) || "inherit";
+    card.style.setProperty("--sb-subtitle-font", subtitleFont);
+    card.style.setProperty("--sb-pill-font", pillFont);
+    for (const font of [subtitleFont, pillFont]) if (font !== "inherit") loadGoogleFont(font);
+    const defaultFs = layout === "cspan-banner" ? 18 : layout === "compact-pill" ? 14 : layout === "vertical-card" ? 16 : 17;
+    const fs = Number(s.fontSize) > 0 ? Number(s.fontSize) : defaultFs;
+    card._speakerAutoSize = b.autoSize !== false;
+    card._speakerBaseFontSize = card._speakerAutoSize ? defaultFs : fs;
+    card._speakerLetterSpacing = Number(s.letterSpacing) || 0;
+    if (layout !== "avatar-only" && root.requestAnimationFrame) {
+      const scheduleFit = () => {
+        if (node._speakerFitFrame) root.cancelAnimationFrame(node._speakerFitFrame);
+        node._speakerFitFrame = root.requestAnimationFrame(() => {
+          node._speakerFitFrame = 0;
+          fitSpeakerBadge(node);
+        });
+      };
+      scheduleFit();
+      if (!node._fitObserver && root.ResizeObserver) {
+        node._fitObserver = new root.ResizeObserver(scheduleFit);
+        node._fitObserver.observe(node);
+      }
+    }
+    card.style.setProperty("--sb-font-size", `${fs}px`);
+    card.style.setProperty("--sb-handle-size", `${Math.max(9, Math.round(fs * 0.72))}px`);
+    card.style.setProperty("--sb-pronouns-size", `${Math.max(9, Math.round(fs * 0.65))}px`);
+    card.style.setProperty("--sb-tag-size", `${Math.max(8, Math.round(fs * 0.6))}px`);
+    card.style.setProperty("--sb-loc-size", `${Math.max(8, Math.round(fs * 0.65))}px`);
+    card.style.setProperty("--sb-line-height", String(Number(s.lineHeight) > 0 ? s.lineHeight : 1.2));
+    const textAlign = s.textAlign || (layout === "vertical-card" ? "center" : "left");
+    card.style.setProperty("--sb-justify", textAlign === "right" ? "flex-end" : textAlign === "center" ? "center" : "flex-start");
+    card.style.setProperty("--sb-valign", s.verticalAlign === "top" ? "flex-start" : s.verticalAlign === "bottom" ? "flex-end" : "center");
+    card.style.letterSpacing = `${Number(s.letterSpacing) || 0}px`;
+    if (s.fontWeight) {
+      card.style.setProperty("--sb-font-weight", String(s.fontWeight));
+    } else if (card.style.removeProperty) {
+      card.style.removeProperty("--sb-font-weight");
+    } else {
+      card.style.setProperty("--sb-font-weight", "");
+    }
+    card.style.color = s.color || "#ffffff";
+    if (s.fontFamily) {
+      card.style.fontFamily = s.fontFamily;
+      loadGoogleFont(s.fontFamily);
+    } else {
+      card.style.fontFamily = "";
+    }
+    card.style.textAlign = textAlign;
+    if (layout === "avatar-only") {
+      card.style.background = "transparent";
+      card.style.backgroundImage = "none";
+      card.style.backgroundSize = "";
+      card.style.animation = "";
+      card.style.borderColor = "transparent";
+      card.style.borderWidth = "0";
+      card.style.borderRadius = "0";
+      card.style.setProperty("--sb-base-shadow", "none");
+      card.style.backdropFilter = "";
+      card.style.webkitBackdropFilter = "";
+    } else {
+      if (s.gradient?.enabled) {
+        const gradStyle = gradientStyle(s.gradient);
+        card.style.background = gradStyle.background;
+        card.style.backgroundSize = gradStyle.backgroundSize;
+        card.style.animation = gradStyle.animation;
+      } else if (s.background !== void 0 && s.background !== "") {
+        card.style.background = s.background;
+        card.style.backgroundImage = "none";
+        card.style.backgroundSize = "";
+        card.style.animation = "";
+      } else {
+        card.style.background = "rgba(18, 18, 26, 0.9)";
+        card.style.backgroundImage = "none";
+        card.style.backgroundSize = "";
+        card.style.animation = "";
+      }
+      card.style.borderColor = s.borderColor || "rgba(255, 255, 255, 0.12)";
+      card.style.borderWidth = `${s.borderWidth != null && s.borderWidth !== "" ? s.borderWidth : 2}px`;
+      card.style.borderStyle = s.borderStyle || "solid";
+      card.style.borderRadius = layout === "compact-pill" ? "999px" : `${s.borderRadius != null && s.borderRadius !== "" ? s.borderRadius : 14}px`;
+      if (Number(s.blur) > 0) {
+        card.style.backdropFilter = `blur(${s.blur}px)`;
+        card.style.webkitBackdropFilter = `blur(${s.blur}px)`;
+      } else {
+        card.style.backdropFilter = "";
+        card.style.webkitBackdropFilter = "";
+      }
+      if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
+        const sh = s.shadow;
+        card.style.setProperty("--sb-base-shadow", `${sh.x || 0}px ${sh.y != null ? sh.y : 4}px ${sh.blur || 0}px ${sh.spread || 0}px ${sh.color || "rgba(0,0,0,0.5)"}`);
+      } else {
+        card.style.setProperty("--sb-base-shadow", "0 4px 16px rgba(0,0,0,0.25)");
+      }
+    }
+    card.replaceChildren();
+    const avatarShape = sp.avatarShape || "circle";
+    const avatarWrap = document.createElement("div");
+    avatarWrap.className = `sp-sb-avatar-wrap shape-${avatarShape}`;
+    const isCallIn = layout === "cspan-banner" || callIn.enabled;
+    if (sp.avatarSrc) {
+      const img = document.createElement("img");
+      img.className = `sp-sb-avatar shape-${avatarShape}`;
+      img.src = sp.avatarSrc;
+      img.alt = sp.name || "Speaker avatar";
+      img.draggable = false;
+      avatarWrap.appendChild(img);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = `sp-sb-avatar-placeholder shape-${avatarShape}`;
+      if (isCallIn) {
+        placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>';
+      } else {
+        placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>';
+      }
+      avatarWrap.appendChild(placeholder);
+    }
+    if (re.visualizer === "pulse-ring" || re.visualizer === "both" || layout === "avatar-only") {
+      const ring = document.createElement("div");
+      ring.className = "sp-sb-pulse-ring";
+      avatarWrap.appendChild(ring);
+    }
+    const buildEqBars = (customClass = "") => {
+      if (re.visualizer !== "bars" && re.visualizer !== "both") return null;
+      const barContainer = document.createElement("div");
+      barContainer.className = `sp-sb-eq-bars ${customClass}`.trim();
+      const count = Math.max(3, Math.min(8, Number(re.barCount) || 5));
+      for (let i = 0; i < count; i++) {
+        const bar = document.createElement("span");
+        bar.className = "sp-sb-eq-bar";
+        barContainer.appendChild(bar);
+      }
+      return barContainer;
+    };
+    const buildCallInPill = (size = "normal") => {
+      if (!callIn.enabled) return null;
+      const pill = document.createElement("span");
+      pill.className = `sp-sb-callin-tag size-${size}`;
+      const dot = document.createElement("span");
+      dot.className = "cspan-live-dot";
+      pill.appendChild(dot);
+      const label = document.createElement("span");
+      label.className = "cspan-status-label";
+      label.textContent = callIn.statusText || "ON THE LINE";
+      pill.appendChild(label);
+      return pill;
+    };
+    const buildLocationEl = () => {
+      if (callIn.showLocation === false || !callIn.location) return null;
+      const loc2 = document.createElement("span");
+      loc2.className = "sp-sb-location";
+      loc2.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:2px;opacity:0.85;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
+      const txt = document.createElement("span");
+      txt.textContent = callIn.location;
+      loc2.appendChild(txt);
+      return loc2;
+    };
+    if (layout === "avatar-only") {
+      card.appendChild(avatarWrap);
+      const eq2 = buildEqBars("avatar-corner-eq");
+      if (eq2) card.appendChild(eq2);
+      return;
+    }
+    if (layout === "cspan-banner") {
+      const header = document.createElement("div");
+      header.className = "cspan-header-bar";
+      const statusTag = document.createElement("span");
+      statusTag.className = "cspan-status-tag";
+      const dot = document.createElement("span");
+      dot.className = "cspan-live-dot";
+      statusTag.appendChild(dot);
+      const statusLabel = document.createElement("span");
+      statusLabel.className = "cspan-status-label";
+      statusLabel.textContent = callIn.statusText || "ON THE LINE";
+      statusTag.appendChild(statusLabel);
+      header.appendChild(statusTag);
+      if (callIn.showLocation !== false && callIn.location) {
+        const loc2 = document.createElement("span");
+        loc2.className = "cspan-location";
+        loc2.textContent = callIn.location;
+        header.appendChild(loc2);
+      }
+      card.appendChild(header);
+      const mainRow = document.createElement("div");
+      mainRow.className = "cspan-main-row";
+      if (sp.showAvatar !== false) {
+        mainRow.appendChild(avatarWrap);
+      }
+      const meta2 = document.createElement("div");
+      meta2.className = "sp-sb-meta";
+      const nameRow2 = document.createElement("div");
+      nameRow2.className = "sp-sb-row";
+      const nameEl2 = document.createElement("span");
+      nameEl2.className = "sp-sb-name";
+      nameEl2.textContent = sp.name || "Caller";
+      nameRow2.appendChild(nameEl2);
+      const detailsRow2 = document.createElement("div");
+      detailsRow2.className = "sp-sb-row sp-sb-details";
+      if (sp.showPronouns !== false && sp.pronouns) {
+        const pro = document.createElement("span");
+        pro.className = "sp-sb-pronouns";
+        pro.textContent = sp.pronouns;
+        detailsRow2.appendChild(pro);
+      }
+      meta2.appendChild(nameRow2);
+      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
+      if (sp.showHandle !== false && sp.handle) {
+        const hEl = document.createElement("span");
+        hEl.className = "sp-sb-handle";
+        hEl.textContent = sp.handle;
+        meta2.appendChild(hEl);
+      }
+      mainRow.appendChild(meta2);
+      const eq2 = buildEqBars();
+      if (eq2) mainRow.appendChild(eq2);
+      card.appendChild(mainRow);
+      return;
+    }
+    if (layout === "vertical-card") {
+      if (sp.showAvatar !== false) {
+        card.appendChild(avatarWrap);
+      }
+      const callPill2 = buildCallInPill("small");
+      const meta2 = document.createElement("div");
+      meta2.className = "sp-sb-meta";
+      const nameRow2 = document.createElement("div");
+      nameRow2.className = "sp-sb-row";
+      const nameEl2 = document.createElement("span");
+      nameEl2.className = "sp-sb-name";
+      nameEl2.textContent = sp.name || "Speaker";
+      nameRow2.appendChild(nameEl2);
+      const detailsRow2 = document.createElement("div");
+      detailsRow2.className = "sp-sb-row sp-sb-details";
+      if (sp.showPronouns !== false && sp.pronouns) {
+        const pro = document.createElement("span");
+        pro.className = "sp-sb-pronouns";
+        pro.textContent = sp.pronouns;
+        detailsRow2.appendChild(pro);
+      }
+      if (callPill2) detailsRow2.appendChild(callPill2);
+      meta2.appendChild(nameRow2);
+      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
+      const subRow2 = document.createElement("div");
+      subRow2.className = "sp-sb-row sp-sb-subrow";
+      if (sp.showHandle !== false && sp.handle) {
+        const hEl = document.createElement("span");
+        hEl.className = "sp-sb-handle";
+        hEl.textContent = sp.handle;
+        subRow2.appendChild(hEl);
+      }
+      const loc2 = buildLocationEl();
+      if (loc2) subRow2.appendChild(loc2);
+      if (subRow2.hasChildNodes()) meta2.appendChild(subRow2);
+      card.appendChild(meta2);
+      const eq2 = buildEqBars();
+      if (eq2) card.appendChild(eq2);
+      return;
+    }
+    if (layout === "compact-pill") {
+      if (sp.showAvatar !== false) {
+        card.appendChild(avatarWrap);
+      }
+      const callPill2 = buildCallInPill("compact");
+      const meta2 = document.createElement("div");
+      meta2.className = "sp-sb-meta";
+      const nameRow2 = document.createElement("div");
+      nameRow2.className = "sp-sb-row";
+      const nameEl2 = document.createElement("span");
+      nameEl2.className = "sp-sb-name";
+      nameEl2.textContent = sp.name || "Speaker";
+      nameRow2.appendChild(nameEl2);
+      const detailsRow2 = document.createElement("div");
+      detailsRow2.className = "sp-sb-row sp-sb-details";
+      const subRow2 = document.createElement("div");
+      subRow2.className = "sp-sb-row sp-sb-subrow";
+      if (sp.showPronouns !== false && sp.pronouns) {
+        const pro = document.createElement("span");
+        pro.className = "sp-sb-pronouns";
+        pro.textContent = sp.pronouns;
+        detailsRow2.appendChild(pro);
+      }
+      if (callPill2) detailsRow2.appendChild(callPill2);
+      if (sp.showHandle !== false && sp.handle) {
+        const hEl = document.createElement("span");
+        hEl.className = "sp-sb-handle";
+        hEl.textContent = sp.handle;
+        subRow2.appendChild(hEl);
+      }
+      const loc2 = buildLocationEl();
+      if (loc2) subRow2.appendChild(loc2);
+      meta2.appendChild(nameRow2);
+      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
+      if (subRow2.hasChildNodes()) meta2.appendChild(subRow2);
+      card.appendChild(meta2);
+      const eq2 = buildEqBars();
+      if (eq2) card.appendChild(eq2);
+      return;
+    }
+    if (sp.showAvatar !== false) {
+      card.appendChild(avatarWrap);
+    }
+    const meta = document.createElement("div");
+    meta.className = "sp-sb-meta";
+    const nameRow = document.createElement("div");
+    nameRow.className = "sp-sb-row";
+    const nameEl = document.createElement("span");
+    nameEl.className = "sp-sb-name";
+    nameEl.textContent = sp.name || "Speaker";
+    nameRow.appendChild(nameEl);
+    const detailsRow = document.createElement("div");
+    detailsRow.className = "sp-sb-row sp-sb-details";
+    if (sp.showPronouns !== false && sp.pronouns) {
+      const pro = document.createElement("span");
+      pro.className = "sp-sb-pronouns";
+      pro.textContent = sp.pronouns;
+      detailsRow.appendChild(pro);
+    }
+    const callPill = buildCallInPill("normal");
+    if (callPill) detailsRow.appendChild(callPill);
+    meta.appendChild(nameRow);
+    if (detailsRow.hasChildNodes()) meta.appendChild(detailsRow);
+    const subRow = document.createElement("div");
+    subRow.className = "sp-sb-row sp-sb-subrow";
+    if (sp.showHandle !== false && sp.handle) {
+      const hEl = document.createElement("span");
+      hEl.className = "sp-sb-handle";
+      hEl.textContent = sp.handle;
+      subRow.appendChild(hEl);
+    }
+    const loc = buildLocationEl();
+    if (loc) subRow.appendChild(loc);
+    if (subRow.hasChildNodes()) meta.appendChild(subRow);
+    card.appendChild(meta);
+    const eq = buildEqBars();
+    if (eq) card.appendChild(eq);
+  }
+  var init_speakers = __esm({
+    "public/js/overlay/speakers.js"() {
+      init_environment();
+      init_fonts();
+      init_styles();
+      init_variables();
+    }
+  });
+
   // public/js/overlay/displays.js
   function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
+    if (Array.isArray(data.themes)) themesCache = data.themes;
     if (data.bingoState && typeof data.bingoState === "object") bingoStateCache = data.bingoState;
     if (data.checklistState && typeof data.checklistState === "object") checklistStateCache = data.checklistState;
     if (data.carouselState && typeof data.carouselState === "object") carouselStateCache = data.carouselState;
@@ -11427,6 +12379,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     status.variableDisplays = library || [];
+    if (!status.displayThemes) status.displayThemes = themesCache;
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
@@ -11523,10 +12476,83 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function renderVariableDisplay(host, element, status = {}) {
     const binding = element.display || {};
-    const definition = status.variableDisplays?.find((display) => display.id === binding.displayId);
+    const rawDefinition = status.variableDisplays?.find((display) => display.id === binding.displayId);
+    const themes = Array.isArray(status.displayThemes) ? status.displayThemes : themesCache;
+    const linkedTheme = rawDefinition?.themeId ? themes.find((t) => t.id === rawDefinition.themeId) : null;
+    const definition = linkedTheme ? (0, import_display_themes.applyDisplayTheme)(rawDefinition, linkedTheme) : rawDefinition;
     if (definition?.kind === "countdown") {
       host._displaySignature = "";
       return renderDisplayCountdown(host, element, status, definition);
+    }
+    if (definition?.kind === "speaker-badge") {
+      const sb = definition.speakerBadge || {};
+      const prof = sb.profile || {};
+      const vis = sb.visibility || {};
+      const fx = sb.effects || {};
+      const st = sb.style || {};
+      const speaking = Boolean(status.speakerSpeaking?.[definition.id] ?? status.simulateSpeaking);
+      const sig = JSON.stringify([definition, speaking, element.style, element.width, element.height]);
+      if (host._displaySignature === sig && host.querySelector(".sp-variable-display")) return true;
+      host._displaySignature = sig;
+      for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
+      host.replaceChildren();
+      const wrap = document.createElement("div");
+      wrap.className = "sp-variable-display";
+      Object.assign(wrap.style, { width: "100%", height: "100%" });
+      const synthEl = {
+        id: definition.id,
+        type: "speaker-badge",
+        style: {
+          ...st,
+          textAlign: st.align || "left",
+          verticalAlign: st.valign || "center",
+          ...element.style || {}
+        },
+        speakerBadge: {
+          layout: sb.layout || "horizontal",
+          autoSize: st.autoSize === true,
+          paddingX: st.paddingX,
+          paddingY: st.paddingY,
+          typography: {
+            subtitleFontFamily: st.subtitleFontFamily || "",
+            pillFontFamily: st.pillFontFamily || ""
+          },
+          audio: sb.audio || {},
+          speaker: {
+            name: prof.name || "Host",
+            handle: prof.handle || "",
+            pronouns: prof.pronouns || "",
+            avatarSrc: prof.avatar || "",
+            avatarShape: prof.avatarShape || "circle",
+            avatarScale: prof.avatarScale ?? 1,
+            iconScale: prof.iconScale ?? 1,
+            showAvatar: vis.showAvatar !== false,
+            showHandle: vis.showHandle !== false,
+            showPronouns: vis.showPronouns === true,
+            callIn: {
+              enabled: vis.showStatus === true || sb.layout === "cspan-banner",
+              statusText: prof.statusTag || "LIVE",
+              statusColor: fx.statusColor || "#22c55e",
+              location: prof.location || "",
+              showLocation: vis.showLocation === true
+            }
+          },
+          reaction: {
+            activeColor: fx.activeColor || "#6366f1",
+            glowSpread: fx.glowSpread ?? 16,
+            visualizer: vis.showEq !== false ? "bars" : "none",
+            visualizerColor: fx.barColor || "match",
+            highlightBorder: fx.highlightOnSpeak !== false,
+            motionPop: fx.popOnSpeak !== false,
+            pulseRing: fx.pulseRing !== false,
+            dimWhenIdle: fx.dimWhenIdle === true,
+            idleOpacity: fx.idleOpacity ?? 0.7
+          }
+        }
+      };
+      renderSpeakerBadge(wrap, synthEl, { preview: Boolean(status.preview), speaking, status });
+      host.append(wrap);
+      return true;
     }
     const catalog = status.variableSets?.find((set) => set.id === definition?.catalogId);
     const { set: ownerSet, entry: owner } = (0, import_variable_displays.resolveDisplayOwner)(status.variableSets, binding);
@@ -11657,10 +12683,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_variable_links, library, bingoStateCache, checklistStateCache, carouselStateCache, revision, pending;
+  var import_variable_displays, import_display_themes, import_variable_links, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, revision, pending;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
+      import_display_themes = __toESM(require_display_themes());
       import_variable_links = __toESM(require_variable_links());
       init_display_table();
       init_display_badges();
@@ -11671,8 +12698,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_checklist();
       init_display_carousel();
       init_display_countdown();
+      init_speakers();
       init_lifecycle();
       library = null;
+      themesCache = [];
       bingoStateCache = {};
       checklistStateCache = {};
       carouselStateCache = {};
@@ -16339,554 +17368,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
-  // public/js/overlay/speakers.js
-  function ensureSpeakerBadgeStyle() {
-    if (document.getElementById("sp-speaker-badge-style")) return;
-    const tag = document.createElement("style");
-    tag.id = "sp-speaker-badge-style";
-    tag.textContent = `
-.sp-sb-card { box-sizing: border-box; display: flex; position: relative; width: 100%; height: 100%; container-type: size; transition: transform 0.18s ease-out, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.2s ease; overflow: hidden; user-select: none; font-family: inherit; color: inherit; box-shadow: var(--sb-base-shadow, 0 4px 16px rgba(0,0,0,0.25)); }
-.sp-sb-card.is-speaking.has-highlight { border-color: var(--sb-active-color, #6366f1) !important; box-shadow: 0 0 var(--sb-glow-spread, 14px) var(--sb-active-glow, rgba(99, 102, 241, 0.45)), var(--sb-base-shadow, 0 4px 20px rgba(0,0,0,0.35)) !important; }
-.sp-sb-card.is-speaking.has-pop { transform: scale(1.03); }
-.sp-sb-card.is-idle.has-dim { opacity: var(--sb-idle-opacity, 0.7) !important; }
-
-/* Avatar Wrap & Shapes */
-.sp-sb-avatar-wrap { position: relative; flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: var(--sb-avatar-size, 48px); height: var(--sb-avatar-size, 48px); }
-.sp-sb-avatar-wrap.shape-circle, .sp-sb-avatar.shape-circle, .sp-sb-avatar-placeholder.shape-circle { border-radius: 50%; }
-.sp-sb-avatar-wrap.shape-squircle, .sp-sb-avatar.shape-squircle, .sp-sb-avatar-placeholder.shape-squircle { border-radius: 26%; }
-.sp-sb-avatar-wrap.shape-square, .sp-sb-avatar.shape-square, .sp-sb-avatar-placeholder.shape-square { border-radius: 8px; }
-.sp-sb-avatar { width: 100%; height: 100%; object-fit: cover; display: block; }
-.sp-sb-avatar-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.12); color: currentColor; box-sizing: border-box; }
-.sp-sb-avatar-placeholder svg { width: calc(55% * var(--sb-icon-scale, 1)); height: calc(55% * var(--sb-icon-scale, 1)); opacity: 0.75; }
-
-/* Pulse Ring Halo */
-.sp-sb-pulse-ring { position: absolute; inset: -5px; border-radius: inherit; border: 2px solid var(--sb-active-color, #6366f1); opacity: 0; pointer-events: none; transform: scale(0.95); }
-.is-speaking .sp-sb-pulse-ring { animation: spSbPulse 1.3s ease-out infinite; }
-@keyframes spSbPulse { 0% { transform: scale(0.95); opacity: 0.85; } 50% { transform: scale(1.18); opacity: 0.3; } 100% { transform: scale(1.35); opacity: 0; } }
-
-/* Metadata & Proportional Typography */
-.sp-sb-meta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(3px * var(--sb-fit-scale, 1)); }
-.sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
-.sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
-.sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 700); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
-.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: 600; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
-.sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
-.sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
-.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--sb-line-height, 1.2); color: inherit; }
-.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; color: inherit; }
-
-/* Call-In Badges & Live Status Indicator */
-.sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
-.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-sb-callin-tag.size-compact { font-size: calc(var(--sb-tag-size, 10px) * 0.9); padding: calc(1px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); gap: calc(4px * var(--sb-fit-scale, 1)); }
-.sp-sb-callin-tag.size-small { font-size: calc(var(--sb-tag-size, 10px) * 0.95); padding: calc(2px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); }
-.cspan-live-dot { width: calc(7px * var(--sb-fit-scale, 1)); height: calc(7px * var(--sb-fit-scale, 1)); border-radius: 50%; background: currentColor; display: inline-block; flex-shrink: 0; }
-.sp-sb-location svg { width: calc(11px * var(--sb-fit-scale, 1)); height: calc(11px * var(--sb-fit-scale, 1)); flex-shrink: 0; }
-.is-speaking .cspan-live-dot { box-shadow: 0 0 8px currentColor; animation: spSbBlink 0.8s infinite alternate; }
-@keyframes spSbBlink { from { opacity: 0.4; transform: scale(0.9); } to { opacity: 1; transform: scale(1.2); } }
-
-/* EQ Audio Visualizer Bars */
-.sp-sb-eq-bars { display: inline-flex; align-items: flex-end; gap: calc(3px * var(--sb-fit-scale, 1)); height: calc(20px * var(--sb-fit-scale, 1)); flex-shrink: 0; padding: 0 calc(4px * var(--sb-fit-scale, 1)); }
-.sp-sb-eq-bar { width: calc(3.5px * var(--sb-fit-scale, 1)); border-radius: 999px; background: var(--sb-bar-color, var(--sb-active-color, #6366f1)); height: calc(4px * var(--sb-fit-scale, 1)); transition: height 0.12s ease, opacity 0.15s ease; opacity: 0.35; }
-.is-speaking .sp-sb-eq-bar { opacity: 1; animation: spSbEqBounce 0.5s ease-in-out infinite alternate; }
-.is-speaking .sp-sb-eq-bar:nth-child(1) { animation-delay: 0.05s; }
-.is-speaking .sp-sb-eq-bar:nth-child(2) { animation-delay: 0.18s; }
-.is-speaking .sp-sb-eq-bar:nth-child(3) { animation-delay: 0.32s; }
-.is-speaking .sp-sb-eq-bar:nth-child(4) { animation-delay: 0.12s; }
-.is-speaking .sp-sb-eq-bar:nth-child(5) { animation-delay: 0.25s; }
-.is-speaking .sp-sb-eq-bar:nth-child(6) { animation-delay: 0.08s; }
-.is-speaking .sp-sb-eq-bar:nth-child(7) { animation-delay: 0.22s; }
-.is-speaking .sp-sb-eq-bar:nth-child(8) { animation-delay: 0.38s; }
-@keyframes spSbEqBounce { 0% { height: calc(4px * var(--sb-fit-scale, 1)); } 30% { height: calc(18px * var(--sb-fit-scale, 1)); } 60% { height: calc(8px * var(--sb-fit-scale, 1)); } 100% { height: calc(20px * var(--sb-fit-scale, 1)); } }
-
-/* Layout 1: Horizontal Lower-Third */
-.sp-sb-card.layout-horizontal { flex-direction: row; align-items: var(--sb-valign, center); gap: calc(12px * var(--sb-fit-scale, 1)); padding: var(--sb-padding-y, 10px) var(--sb-padding-x, 16px); }
-.sp-sb-card.layout-horizontal .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 48px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
-.sp-sb-card.layout-horizontal.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(48px, min(80cqh, 24cqw)); }
-
-/* Layout 2: C-SPAN Banner */
-.sp-sb-card.layout-cspan-banner { flex-direction: column; justify-content: flex-start; padding: 0; min-height: 0; }
-.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
-.sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
-.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
-.sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
-.sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
-.sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }
-.sp-sb-card.layout-cspan-banner .sp-sb-name { font-size: var(--sb-font-size, 18px); font-weight: var(--sb-font-weight, 800); }
-
-/* Layout 3: Compact Pill */
-.sp-sb-card.layout-compact-pill { flex-direction: row; align-items: var(--sb-valign, center); gap: calc(9px * var(--sb-fit-scale, 1)); padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 14px); border-radius: 999px !important; }
-.sp-sb-card.layout-compact-pill .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 32px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
-.sp-sb-card.layout-compact-pill.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(32px, min(80cqh, 24cqw)); }
-.sp-sb-card.layout-compact-pill .sp-sb-name { font-size: var(--sb-font-size, 14px); font-weight: var(--sb-font-weight, 700); }
-.sp-sb-card.layout-compact-pill .sp-sb-eq-bars { height: calc(16px * var(--sb-fit-scale, 1)); }
-
-/* Layout 4: Vertical Sidebar Card */
-.sp-sb-card.layout-vertical-card { flex-direction: column; align-items: var(--sb-justify, center); justify-content: var(--sb-valign, center); padding: var(--sb-padding-y, 14px) var(--sb-padding-x, 12px); gap: calc(6px * var(--sb-fit-scale, 1)); }
-.sp-sb-card.layout-vertical-card .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 64px) * var(--sb-avatar-scale, 1)), 40cqh, 100cqw); }
-.sp-sb-card.layout-vertical-card.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(64px, min(30cqh, 60cqw)); }
-.sp-sb-card.layout-vertical-card .sp-sb-meta { flex: 0 0 auto; width: 100%; }
-.sp-sb-card.layout-vertical-card .sp-sb-row { gap: calc(4px * var(--sb-fit-scale, 1)); }
-.sp-sb-card.layout-vertical-card .sp-sb-callin-tag, .sp-sb-card.layout-vertical-card .sp-sb-pronouns { max-width: 100%; }
-.sp-sb-card.layout-vertical-card .sp-sb-eq-bars { margin-top: calc(4px * var(--sb-fit-scale, 1)); }
-
-/* Layout 5: Avatar Only */
-.sp-sb-card.layout-avatar-only { justify-content: center; align-items: center; overflow: visible; padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
-.sp-sb-card.layout-avatar-only .sp-sb-avatar-wrap { width: calc(100% * var(--sb-avatar-scale, 1)); height: calc(100% * var(--sb-avatar-scale, 1)); transition: transform 0.18s ease-out, box-shadow 0.18s ease; }
-.sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar-wrap { box-shadow: 0 0 var(--sb-glow-spread, 16px) var(--sb-active-glow, rgba(99, 102, 241, 0.6)); }
-.sp-sb-card.layout-avatar-only.is-speaking.has-pop { transform: none; }
-.sp-sb-card.layout-avatar-only.is-speaking.has-pop .sp-sb-avatar-wrap { transform: scale(1.06); }
-.sp-sb-card.layout-avatar-only .sp-sb-avatar, .sp-sb-card.layout-avatar-only .sp-sb-avatar-placeholder { border: 2.5px solid rgba(255, 255, 255, 0.2); box-sizing: border-box; transition: border-color 0.18s ease; }
-.sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar, .sp-sb-card.layout-avatar-only.is-speaking.has-highlight .sp-sb-avatar-placeholder { border-color: var(--sb-active-color, #6366f1) !important; }
-.sp-sb-card.layout-avatar-only .avatar-corner-eq { position: absolute; bottom: 2px; right: 2px; background: rgba(0, 0, 0, 0.65); padding: 2px 4px; border-radius: 4px; height: 14px; }
-@media (prefers-reduced-motion: reduce) {
-.sp-sb-card, .sp-sb-avatar-wrap { transition: none !important; }
-.sp-sb-card.is-speaking.has-pop, .sp-sb-card.layout-avatar-only.is-speaking.has-pop .sp-sb-avatar-wrap { transform: none; }
-.sp-sb-card .sp-sb-pulse-ring, .sp-sb-card .sp-sb-eq-bar, .sp-sb-card .cspan-live-dot { animation: none; }
-}
-`;
-    document.head.appendChild(tag);
-  }
-  function fitSpeakerBadge(node) {
-    const card = node.querySelector(":scope > .sp-sb-card");
-    if (!node.isConnected || !card || card.classList.contains("layout-avatar-only") || !card.clientHeight || !card.clientWidth) return;
-    const fitKey = `${card.clientWidth}x${card.clientHeight}:${card._speakerRenderKey || ""}`;
-    if (card._lastFitKey === fitKey) return;
-    card._lastFitKey = fitKey;
-    const base = card._speakerBaseFontSize;
-    const meta = card.querySelector(".sp-sb-meta");
-    const content = [...card.querySelectorAll(".sp-sb-meta, .sp-sb-name, .sp-sb-row, .sp-sb-handle, .sp-sb-avatar-wrap, .sp-sb-eq-bars, .cspan-header-bar")];
-    const groups = [card, ...card.querySelectorAll(".cspan-main-row, .sp-sb-meta, .sp-sb-row")];
-    const applySize = (size) => {
-      const scale = size / base;
-      card.style.setProperty("--sb-fit-scale", String(Math.max(0.75, Math.min(1.5, scale))));
-      card.style.setProperty("--sb-font-size", `${size}px`);
-      for (const [key, ratio] of [["handle", 0.72], ["pronouns", 0.65], ["tag", 0.6], ["loc", 0.65]]) {
-        card.style.setProperty(`--sb-${key}-size`, `${Math.max(2.5, Math.round(size * ratio))}px`);
-      }
-      card.style.letterSpacing = `${card._speakerLetterSpacing * scale}px`;
-    };
-    const fits = (size) => {
-      applySize(size);
-      if (meta && meta.scrollHeight > meta.clientHeight + 1) return false;
-      const contained = content.every((child) => {
-        const container = child.closest(".cspan-main-row") || card;
-        const box = container.getBoundingClientRect(), style = root.getComputedStyle(container);
-        const scale = box.width / container.offsetWidth;
-        const tolerance = 1.5 * scale;
-        const rect = child.getBoundingClientRect();
-        return rect.left >= box.left + parseFloat(style.paddingLeft) * scale - tolerance && rect.right <= box.right - parseFloat(style.paddingRight) * scale + tolerance && rect.top >= box.top + parseFloat(style.paddingTop) * scale - tolerance && rect.bottom <= box.bottom - parseFloat(style.paddingBottom) * scale + tolerance && (!child.matches(".sp-sb-name, .sp-sb-row, .sp-sb-handle") || child.scrollWidth <= child.clientWidth + 1);
-      });
-      return contained && groups.every((group) => {
-        const boxes = [...group.children].map((child) => child.getBoundingClientRect());
-        return boxes.every((a, i) => boxes.slice(i + 1).every((b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5));
-      });
-    };
-    let lo = Math.min(4, base), hi = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
-    if (fits(hi)) return;
-    while (hi - lo > 0.5) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) lo = mid;
-      else hi = mid;
-    }
-    applySize(lo);
-  }
-  function renderSpeakerBadge(node, element, options = {}) {
-    ensureSpeakerBadgeStyle();
-    const b = element.speakerBadge || {};
-    const sp = b.speaker || {};
-    const callIn = sp.callIn || {};
-    const re = b.reaction || {};
-    const s = resolveStyleVariables(element.style || {}, options.status || {}, {});
-    const layout = b.layout || "horizontal";
-    const speaking = Boolean(options.speaking);
-    const activeColor = re.activeColor || "#6366f1";
-    const glowSpread = Math.max(0, Number(re.glowSpread ?? 14) || 0);
-    const barColor = re.visualizerColor === "match" ? activeColor : re.visualizerColor || activeColor;
-    node.style.padding = "0";
-    node.style.background = "transparent";
-    node.style.border = "0";
-    node.style.boxShadow = "none";
-    node.style.overflow = "visible";
-    let card = node.querySelector(":scope > .sp-sb-card");
-    if (!card) {
-      node.replaceChildren();
-      card = document.createElement("div");
-      node.appendChild(card);
-    }
-    const hasHighlight = re.highlightBorder !== false;
-    const hasPop = re.motionPop !== false;
-    const hasDim = Boolean(re.dimWhenIdle);
-    if (layout === "avatar-only" && node._fitObserver) {
-      node._fitObserver.disconnect();
-      delete node._fitObserver;
-    }
-    const renderKey = JSON.stringify([b, s, Boolean(options.preview)]);
-    if (card._speakerRenderKey === renderKey && card.childElementCount > 0) {
-      card.classList.toggle("is-speaking", speaking);
-      card.classList.toggle("is-idle", !speaking);
-      return;
-    }
-    card._speakerRenderKey = renderKey;
-    card._lastFitKey = "";
-    card.className = `sp-sb-card layout-${layout} ${speaking ? "is-speaking" : "is-idle"}${b.autoSize !== false ? " is-auto-size" : ""}${hasHighlight ? " has-highlight" : ""}${hasPop ? " has-pop" : ""}${hasDim ? " has-dim" : ""}`;
-    card.style.setProperty("--sb-active-color", activeColor);
-    card.style.setProperty("--sb-glow-spread", `${glowSpread}px`);
-    card.style.setProperty("--sb-active-glow", activeColor + (activeColor.length === 7 ? "55" : ""));
-    card.style.setProperty("--sb-idle-opacity", String(re.idleOpacity ?? 0.7));
-    card.style.setProperty("--sb-bar-color", barColor);
-    card.style.setProperty("--cspan-status-color", callIn.statusColor || "#22c55e");
-    card.style.setProperty("--sb-avatar-scale", String(Math.max(0.5, Math.min(2, Number(sp.avatarScale) || 1))));
-    card.style.setProperty("--sb-icon-scale", String(Math.max(0.5, Math.min(1.8, Number(sp.iconScale) || 1))));
-    card.style.setProperty("--sb-fit-scale", "1");
-    const padding = layout === "horizontal" ? [16, 10] : layout === "compact-pill" ? [14, 6] : layout === "vertical-card" ? [12, 14] : [12, 6];
-    card.style.setProperty("--sb-padding-x", `${b.paddingX ?? padding[0]}px`);
-    card.style.setProperty("--sb-padding-y", `${b.paddingY ?? padding[1]}px`);
-    const subtitleFont = resolveColorToken(b.typography?.subtitleFontFamily, options.status || {}, {}) || "inherit";
-    const pillFont = resolveColorToken(b.typography?.pillFontFamily, options.status || {}, {}) || "inherit";
-    card.style.setProperty("--sb-subtitle-font", subtitleFont);
-    card.style.setProperty("--sb-pill-font", pillFont);
-    for (const font of [subtitleFont, pillFont]) if (font !== "inherit") loadGoogleFont(font);
-    const defaultFs = layout === "cspan-banner" ? 18 : layout === "compact-pill" ? 14 : layout === "vertical-card" ? 16 : 17;
-    const fs = Number(s.fontSize) > 0 ? Number(s.fontSize) : defaultFs;
-    card._speakerAutoSize = b.autoSize !== false;
-    card._speakerBaseFontSize = card._speakerAutoSize ? defaultFs : fs;
-    card._speakerLetterSpacing = Number(s.letterSpacing) || 0;
-    if (layout !== "avatar-only" && root.requestAnimationFrame) {
-      const scheduleFit = () => {
-        if (node._speakerFitFrame) root.cancelAnimationFrame(node._speakerFitFrame);
-        node._speakerFitFrame = root.requestAnimationFrame(() => {
-          node._speakerFitFrame = 0;
-          fitSpeakerBadge(node);
-        });
-      };
-      scheduleFit();
-      if (!node._fitObserver && root.ResizeObserver) {
-        node._fitObserver = new root.ResizeObserver(scheduleFit);
-        node._fitObserver.observe(node);
-      }
-    }
-    card.style.setProperty("--sb-font-size", `${fs}px`);
-    card.style.setProperty("--sb-handle-size", `${Math.max(9, Math.round(fs * 0.72))}px`);
-    card.style.setProperty("--sb-pronouns-size", `${Math.max(9, Math.round(fs * 0.65))}px`);
-    card.style.setProperty("--sb-tag-size", `${Math.max(8, Math.round(fs * 0.6))}px`);
-    card.style.setProperty("--sb-loc-size", `${Math.max(8, Math.round(fs * 0.65))}px`);
-    card.style.setProperty("--sb-line-height", String(Number(s.lineHeight) > 0 ? s.lineHeight : 1.2));
-    const textAlign = s.textAlign || (layout === "vertical-card" ? "center" : "left");
-    card.style.setProperty("--sb-justify", textAlign === "right" ? "flex-end" : textAlign === "center" ? "center" : "flex-start");
-    card.style.setProperty("--sb-valign", s.verticalAlign === "top" ? "flex-start" : s.verticalAlign === "bottom" ? "flex-end" : "center");
-    card.style.letterSpacing = `${Number(s.letterSpacing) || 0}px`;
-    if (s.fontWeight) {
-      card.style.setProperty("--sb-font-weight", String(s.fontWeight));
-    } else if (card.style.removeProperty) {
-      card.style.removeProperty("--sb-font-weight");
-    } else {
-      card.style.setProperty("--sb-font-weight", "");
-    }
-    card.style.color = s.color || "#ffffff";
-    if (s.fontFamily) {
-      card.style.fontFamily = s.fontFamily;
-      loadGoogleFont(s.fontFamily);
-    } else {
-      card.style.fontFamily = "";
-    }
-    card.style.textAlign = textAlign;
-    if (layout === "avatar-only") {
-      card.style.background = "transparent";
-      card.style.backgroundImage = "none";
-      card.style.backgroundSize = "";
-      card.style.animation = "";
-      card.style.borderColor = "transparent";
-      card.style.borderWidth = "0";
-      card.style.borderRadius = "0";
-      card.style.setProperty("--sb-base-shadow", "none");
-      card.style.backdropFilter = "";
-      card.style.webkitBackdropFilter = "";
-    } else {
-      if (s.gradient?.enabled) {
-        const gradStyle = gradientStyle(s.gradient);
-        card.style.background = gradStyle.background;
-        card.style.backgroundSize = gradStyle.backgroundSize;
-        card.style.animation = gradStyle.animation;
-      } else if (s.background !== void 0 && s.background !== "") {
-        card.style.background = s.background;
-        card.style.backgroundImage = "none";
-        card.style.backgroundSize = "";
-        card.style.animation = "";
-      } else {
-        card.style.background = "rgba(18, 18, 26, 0.9)";
-        card.style.backgroundImage = "none";
-        card.style.backgroundSize = "";
-        card.style.animation = "";
-      }
-      card.style.borderColor = s.borderColor || "rgba(255, 255, 255, 0.12)";
-      card.style.borderWidth = `${s.borderWidth != null && s.borderWidth !== "" ? s.borderWidth : 2}px`;
-      card.style.borderStyle = s.borderStyle || "solid";
-      card.style.borderRadius = layout === "compact-pill" ? "999px" : `${s.borderRadius != null && s.borderRadius !== "" ? s.borderRadius : 14}px`;
-      if (Number(s.blur) > 0) {
-        card.style.backdropFilter = `blur(${s.blur}px)`;
-        card.style.webkitBackdropFilter = `blur(${s.blur}px)`;
-      } else {
-        card.style.backdropFilter = "";
-        card.style.webkitBackdropFilter = "";
-      }
-      if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
-        const sh = s.shadow;
-        card.style.setProperty("--sb-base-shadow", `${sh.x || 0}px ${sh.y != null ? sh.y : 4}px ${sh.blur || 0}px ${sh.spread || 0}px ${sh.color || "rgba(0,0,0,0.5)"}`);
-      } else {
-        card.style.setProperty("--sb-base-shadow", "0 4px 16px rgba(0,0,0,0.25)");
-      }
-    }
-    card.replaceChildren();
-    const avatarShape = sp.avatarShape || "circle";
-    const avatarWrap = document.createElement("div");
-    avatarWrap.className = `sp-sb-avatar-wrap shape-${avatarShape}`;
-    const isCallIn = layout === "cspan-banner" || callIn.enabled;
-    if (sp.avatarSrc) {
-      const img = document.createElement("img");
-      img.className = `sp-sb-avatar shape-${avatarShape}`;
-      img.src = sp.avatarSrc;
-      img.alt = sp.name || "Speaker avatar";
-      img.draggable = false;
-      avatarWrap.appendChild(img);
-    } else {
-      const placeholder = document.createElement("div");
-      placeholder.className = `sp-sb-avatar-placeholder shape-${avatarShape}`;
-      if (isCallIn) {
-        placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>';
-      } else {
-        placeholder.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>';
-      }
-      avatarWrap.appendChild(placeholder);
-    }
-    if (re.visualizer === "pulse-ring" || re.visualizer === "both" || layout === "avatar-only") {
-      const ring = document.createElement("div");
-      ring.className = "sp-sb-pulse-ring";
-      avatarWrap.appendChild(ring);
-    }
-    const buildEqBars = (customClass = "") => {
-      if (re.visualizer !== "bars" && re.visualizer !== "both") return null;
-      const barContainer = document.createElement("div");
-      barContainer.className = `sp-sb-eq-bars ${customClass}`.trim();
-      const count = Math.max(3, Math.min(8, Number(re.barCount) || 5));
-      for (let i = 0; i < count; i++) {
-        const bar = document.createElement("span");
-        bar.className = "sp-sb-eq-bar";
-        barContainer.appendChild(bar);
-      }
-      return barContainer;
-    };
-    const buildCallInPill = (size = "normal") => {
-      if (!callIn.enabled) return null;
-      const pill = document.createElement("span");
-      pill.className = `sp-sb-callin-tag size-${size}`;
-      const dot = document.createElement("span");
-      dot.className = "cspan-live-dot";
-      pill.appendChild(dot);
-      const label = document.createElement("span");
-      label.className = "cspan-status-label";
-      label.textContent = callIn.statusText || "ON THE LINE";
-      pill.appendChild(label);
-      return pill;
-    };
-    const buildLocationEl = () => {
-      if (callIn.showLocation === false || !callIn.location) return null;
-      const loc2 = document.createElement("span");
-      loc2.className = "sp-sb-location";
-      loc2.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:2px;opacity:0.85;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
-      const txt = document.createElement("span");
-      txt.textContent = callIn.location;
-      loc2.appendChild(txt);
-      return loc2;
-    };
-    if (layout === "avatar-only") {
-      card.appendChild(avatarWrap);
-      const eq2 = buildEqBars("avatar-corner-eq");
-      if (eq2) card.appendChild(eq2);
-      return;
-    }
-    if (layout === "cspan-banner") {
-      const header = document.createElement("div");
-      header.className = "cspan-header-bar";
-      const statusTag = document.createElement("span");
-      statusTag.className = "cspan-status-tag";
-      const dot = document.createElement("span");
-      dot.className = "cspan-live-dot";
-      statusTag.appendChild(dot);
-      const statusLabel = document.createElement("span");
-      statusLabel.className = "cspan-status-label";
-      statusLabel.textContent = callIn.statusText || "ON THE LINE";
-      statusTag.appendChild(statusLabel);
-      header.appendChild(statusTag);
-      if (callIn.showLocation !== false && callIn.location) {
-        const loc2 = document.createElement("span");
-        loc2.className = "cspan-location";
-        loc2.textContent = callIn.location;
-        header.appendChild(loc2);
-      }
-      card.appendChild(header);
-      const mainRow = document.createElement("div");
-      mainRow.className = "cspan-main-row";
-      if (sp.showAvatar !== false) {
-        mainRow.appendChild(avatarWrap);
-      }
-      const meta2 = document.createElement("div");
-      meta2.className = "sp-sb-meta";
-      const nameRow2 = document.createElement("div");
-      nameRow2.className = "sp-sb-row";
-      const nameEl2 = document.createElement("span");
-      nameEl2.className = "sp-sb-name";
-      nameEl2.textContent = sp.name || "Caller";
-      nameRow2.appendChild(nameEl2);
-      const detailsRow2 = document.createElement("div");
-      detailsRow2.className = "sp-sb-row sp-sb-details";
-      if (sp.showPronouns !== false && sp.pronouns) {
-        const pro = document.createElement("span");
-        pro.className = "sp-sb-pronouns";
-        pro.textContent = sp.pronouns;
-        detailsRow2.appendChild(pro);
-      }
-      meta2.appendChild(nameRow2);
-      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
-      if (sp.showHandle !== false && sp.handle) {
-        const hEl = document.createElement("span");
-        hEl.className = "sp-sb-handle";
-        hEl.textContent = sp.handle;
-        meta2.appendChild(hEl);
-      }
-      mainRow.appendChild(meta2);
-      const eq2 = buildEqBars();
-      if (eq2) mainRow.appendChild(eq2);
-      card.appendChild(mainRow);
-      return;
-    }
-    if (layout === "vertical-card") {
-      if (sp.showAvatar !== false) {
-        card.appendChild(avatarWrap);
-      }
-      const callPill2 = buildCallInPill("small");
-      const meta2 = document.createElement("div");
-      meta2.className = "sp-sb-meta";
-      const nameRow2 = document.createElement("div");
-      nameRow2.className = "sp-sb-row";
-      const nameEl2 = document.createElement("span");
-      nameEl2.className = "sp-sb-name";
-      nameEl2.textContent = sp.name || "Speaker";
-      nameRow2.appendChild(nameEl2);
-      const detailsRow2 = document.createElement("div");
-      detailsRow2.className = "sp-sb-row sp-sb-details";
-      if (sp.showPronouns !== false && sp.pronouns) {
-        const pro = document.createElement("span");
-        pro.className = "sp-sb-pronouns";
-        pro.textContent = sp.pronouns;
-        detailsRow2.appendChild(pro);
-      }
-      if (callPill2) detailsRow2.appendChild(callPill2);
-      meta2.appendChild(nameRow2);
-      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
-      const subRow2 = document.createElement("div");
-      subRow2.className = "sp-sb-row sp-sb-subrow";
-      if (sp.showHandle !== false && sp.handle) {
-        const hEl = document.createElement("span");
-        hEl.className = "sp-sb-handle";
-        hEl.textContent = sp.handle;
-        subRow2.appendChild(hEl);
-      }
-      const loc2 = buildLocationEl();
-      if (loc2) subRow2.appendChild(loc2);
-      if (subRow2.hasChildNodes()) meta2.appendChild(subRow2);
-      card.appendChild(meta2);
-      const eq2 = buildEqBars();
-      if (eq2) card.appendChild(eq2);
-      return;
-    }
-    if (layout === "compact-pill") {
-      if (sp.showAvatar !== false) {
-        card.appendChild(avatarWrap);
-      }
-      const callPill2 = buildCallInPill("compact");
-      const meta2 = document.createElement("div");
-      meta2.className = "sp-sb-meta";
-      const nameRow2 = document.createElement("div");
-      nameRow2.className = "sp-sb-row";
-      const nameEl2 = document.createElement("span");
-      nameEl2.className = "sp-sb-name";
-      nameEl2.textContent = sp.name || "Speaker";
-      nameRow2.appendChild(nameEl2);
-      const detailsRow2 = document.createElement("div");
-      detailsRow2.className = "sp-sb-row sp-sb-details";
-      const subRow2 = document.createElement("div");
-      subRow2.className = "sp-sb-row sp-sb-subrow";
-      if (sp.showPronouns !== false && sp.pronouns) {
-        const pro = document.createElement("span");
-        pro.className = "sp-sb-pronouns";
-        pro.textContent = sp.pronouns;
-        detailsRow2.appendChild(pro);
-      }
-      if (callPill2) detailsRow2.appendChild(callPill2);
-      if (sp.showHandle !== false && sp.handle) {
-        const hEl = document.createElement("span");
-        hEl.className = "sp-sb-handle";
-        hEl.textContent = sp.handle;
-        subRow2.appendChild(hEl);
-      }
-      const loc2 = buildLocationEl();
-      if (loc2) subRow2.appendChild(loc2);
-      meta2.appendChild(nameRow2);
-      if (detailsRow2.hasChildNodes()) meta2.appendChild(detailsRow2);
-      if (subRow2.hasChildNodes()) meta2.appendChild(subRow2);
-      card.appendChild(meta2);
-      const eq2 = buildEqBars();
-      if (eq2) card.appendChild(eq2);
-      return;
-    }
-    if (sp.showAvatar !== false) {
-      card.appendChild(avatarWrap);
-    }
-    const meta = document.createElement("div");
-    meta.className = "sp-sb-meta";
-    const nameRow = document.createElement("div");
-    nameRow.className = "sp-sb-row";
-    const nameEl = document.createElement("span");
-    nameEl.className = "sp-sb-name";
-    nameEl.textContent = sp.name || "Speaker";
-    nameRow.appendChild(nameEl);
-    const detailsRow = document.createElement("div");
-    detailsRow.className = "sp-sb-row sp-sb-details";
-    if (sp.showPronouns !== false && sp.pronouns) {
-      const pro = document.createElement("span");
-      pro.className = "sp-sb-pronouns";
-      pro.textContent = sp.pronouns;
-      detailsRow.appendChild(pro);
-    }
-    const callPill = buildCallInPill("normal");
-    if (callPill) detailsRow.appendChild(callPill);
-    meta.appendChild(nameRow);
-    if (detailsRow.hasChildNodes()) meta.appendChild(detailsRow);
-    const subRow = document.createElement("div");
-    subRow.className = "sp-sb-row sp-sb-subrow";
-    if (sp.showHandle !== false && sp.handle) {
-      const hEl = document.createElement("span");
-      hEl.className = "sp-sb-handle";
-      hEl.textContent = sp.handle;
-      subRow.appendChild(hEl);
-    }
-    const loc = buildLocationEl();
-    if (loc) subRow.appendChild(loc);
-    if (subRow.hasChildNodes()) meta.appendChild(subRow);
-    card.appendChild(meta);
-    const eq = buildEqBars();
-    if (eq) card.appendChild(eq);
-  }
-  var init_speakers = __esm({
-    "public/js/overlay/speakers.js"() {
-      init_environment();
-      init_fonts();
-      init_styles();
-      init_variables();
-    }
-  });
-
   // public/js/overlay/text-cycle.js
   function resolveCycleLines(element, expand) {
     const raw = elementContent(element) || "";
@@ -17937,6 +18418,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_display_meter3 = __toESM(require_display_meter());
       var import_display_ticker3 = __toESM(require_display_ticker());
       var import_display_bingo3 = __toESM(require_display_bingo());
+      var import_display_themes2 = __toESM(require_display_themes());
+      var import_display_speaker_badge = __toESM(require_display_speaker_badge());
       var import_variable_paths2 = __toESM(require_variable_paths());
       var import_border_catalog2 = __toESM(require_border_catalog());
       init_displays();
@@ -17953,6 +18436,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_display_meter3.default);
       Object.assign(root.OverlayShared, import_display_ticker3.default);
       Object.assign(root.OverlayShared, import_display_bingo3.default);
+      Object.assign(root.OverlayShared, import_display_themes2.default);
+      Object.assign(root.OverlayShared, import_display_speaker_badge.default);
       Object.assign(root.OverlayShared, { variableKey: import_variable_paths2.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });

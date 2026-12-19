@@ -24,7 +24,8 @@ const KIND_TO_CARD = {
     countdown: 'countdown-display',
     counter: 'counter-display',
     meter: 'meter-display',
-    ticker: 'ticker-display'
+    ticker: 'ticker-display',
+    'speaker-badge': 'speaker-badge-display'
 };
 
 const KIND_LABELS = {
@@ -38,7 +39,8 @@ const KIND_LABELS = {
     ticker: 'Tickers',
     inventory: 'Inventory',
     table: 'Tables',
-    badge: 'Badges'
+    badge: 'Badges',
+    'speaker-badge': 'Speaker Badges'
 };
 
 const MODE_PREF_PREFIX = 'streampulse_op_disp_mode_';

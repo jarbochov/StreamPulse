@@ -970,8 +970,6 @@ export async function refreshLiveStatus() {
             ...(await response.json()),
             ...(Array.isArray(prevSets) ? { variableSets: prevSets } : {})
         };
-        const badgeBtn = $('menu-add-speaker-badge');
-        if (badgeBtn) badgeBtn.hidden = !state.liveStatus?.modules?.speakerBadges;
         const vsEnabled = state.liveStatus?.modules?.variableSets !== false;
         const tabSets = $('tab-sets');
         if (tabSets) tabSets.hidden = !vsEnabled;
@@ -1295,10 +1293,6 @@ function initEventListeners() {
         const items = addMenu?.querySelectorAll('.menu-item-btn[data-add]') || [];
         items.forEach(btn => {
             // Respect feature flags before applying the search filter.
-            if (btn.id === 'menu-add-speaker-badge' && !state.liveStatus?.modules?.speakerBadges) {
-                btn.hidden = true;
-                return;
-            }
             if (btn.id === 'menu-add-data-display' && state.liveStatus?.modules?.variableSets === false) {
                 btn.hidden = true;
                 return;

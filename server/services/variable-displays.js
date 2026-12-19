@@ -3,13 +3,18 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { normalizeDisplay } = require('../../shared/variable-displays.cjs');
 const { pickNextCarouselIndex } = require('../../shared/display-carousel.cjs');
+const { normalizeDisplayTheme } = require('../../shared/display-themes.cjs');
+const { normalizeDisplaySpeakerBadge } = require('../../shared/display-speaker-badge.cjs');
 const { normalizeBadge } = require('./display-badges');
 
 module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [] }) {
     const file = path.join(dataDir, 'variable-displays.json');
+    const themesFile = path.join(dataDir, 'display-themes.json');
     const bingoFile = path.join(dataDir, 'bingo-state.json');
     const checklistFile = path.join(dataDir, 'checklist-state.json');
     let displays = [];
+    let themes = [];
+    let defaultThemeId = '';
     let bingoState = {};
     let checklistState = {};
     const carouselState = {};
@@ -17,6 +22,8 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     const copy = value => globalThis.structuredClone(value);
     const emitState = () => ({
         displays: copy(displays),
+        themes: copy(themes),
+        defaultThemeId,
         bingoState: copy(bingoState),
         checklistState: copy(checklistState),
         carouselState: copy(carouselState),
@@ -41,6 +48,21 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             try { return [normalize(input)]; } catch { return []; }
         });
         try {
+            const rawThemes = JSON.parse(fs.readFileSync(themesFile, 'utf8'));
+            const list = Array.isArray(rawThemes) ? rawThemes : (Array.isArray(rawThemes?.themes) ? rawThemes.themes : []);
+            themes = list.slice(0, 50).flatMap(item => {
+                try {
+                    const t = normalizeDisplayTheme(item);
+                    return t.id ? [t] : [];
+                } catch { return []; }
+            });
+            const defId = String(rawThemes?.defaultThemeId || '').trim();
+            defaultThemeId = themes.some(t => t.id === defId) ? defId : '';
+        } catch {
+            themes = [];
+            defaultThemeId = '';
+        }
+        try {
             const rawBingo = JSON.parse(fs.readFileSync(bingoFile, 'utf8'));
             bingoState = rawBingo && typeof rawBingo === 'object' && !Array.isArray(rawBingo) ? rawBingo : {};
         } catch { bingoState = {}; }
@@ -55,6 +77,16 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         fs.writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2));
         fs.renameSync(`${file}.tmp`, file);
         displays = next;
+        revision = Math.max(Date.now(), revision + 1);
+        onChange(emitState());
+    }
+    function persistThemes(nextThemes, nextDefault = defaultThemeId) {
+        const cleanDefault = nextThemes.some(t => t.id === nextDefault) ? nextDefault : '';
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(`${themesFile}.tmp`, JSON.stringify({ defaultThemeId: cleanDefault, themes: nextThemes }, null, 2));
+        fs.renameSync(`${themesFile}.tmp`, themesFile);
+        themes = nextThemes;
+        defaultThemeId = cleanDefault;
         revision = Math.max(Date.now(), revision + 1);
         onChange(emitState());
     }
@@ -80,6 +112,83 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         getState: () => emitState(),
         getRevision: () => revision,
         get(id) { return copy(displays.find(display => display.id === id) || null); },
+        listThemes() { return { themes: copy(themes), defaultThemeId }; },
+        getTheme(id) { return copy(themes.find(t => t.id === id) || null); },
+        saveTheme(input, id = input?.id || `theme-${randomUUID().slice(0, 8)}`) {
+            const theme = normalizeDisplayTheme(input, id);
+            if (!theme.id) throw new Error('Invalid theme ID');
+            const exists = themes.some(t => t.id === theme.id);
+            if (!exists && themes.length >= 50) throw new Error('Shared themes limit reached (50)');
+            const next = exists
+                ? themes.map(t => (t.id === theme.id ? theme : t))
+                : [...themes, theme];
+            const nextDefault = input?.setAsDefault === true ? theme.id : defaultThemeId;
+            persistThemes(next, nextDefault);
+            return { theme: copy(theme), themes: copy(themes), defaultThemeId };
+        },
+        setDefaultTheme(themeId = '') {
+            const clean = String(themeId || '').trim();
+            if (clean && !themes.some(t => t.id === clean)) throw new Error('Theme not found');
+            persistThemes(themes, clean);
+            return { defaultThemeId, themes: copy(themes) };
+        },
+        deleteTheme(id) {
+            if (!themes.some(t => t.id === id)) throw new Error('Theme not found');
+            const nextThemes = themes.filter(t => t.id !== id);
+            const nextDefault = defaultThemeId === id ? '' : defaultThemeId;
+            // Clear themeId on any displays referencing the deleted theme
+            const hadRefs = displays.some(d => d.themeId === id);
+            if (hadRefs) {
+                const nextDisplays = displays.map(d => (d.themeId === id ? { ...d, themeId: '', themeOverrides: [] } : d));
+                fs.mkdirSync(dataDir, { recursive: true });
+                fs.writeFileSync(`${file}.tmp`, JSON.stringify(nextDisplays, null, 2));
+                fs.renameSync(`${file}.tmp`, file);
+                displays = nextDisplays;
+            }
+            persistThemes(nextThemes, nextDefault);
+            return { ok: true, themes: copy(themes), defaultThemeId };
+        },
+        updateSpeakerBadge(id, patch = {}) {
+            const existing = displays.find(d => d.id === id && d.kind === 'speaker-badge');
+            if (!existing) throw new Error('Speaker badge display not found');
+            const cur = existing.speakerBadge || normalizeDisplaySpeakerBadge({});
+            const nextSb = normalizeDisplaySpeakerBadge({
+                ...cur,
+                layout: patch.layout ?? cur.layout,
+                profile: {
+                    ...cur.profile,
+                    ...(patch.profile || {}),
+                    ...(patch.name !== undefined ? { name: patch.name } : {}),
+                    ...(patch.handle !== undefined ? { handle: patch.handle } : {}),
+                    ...(patch.pronouns !== undefined ? { pronouns: patch.pronouns } : {}),
+                    ...(patch.location !== undefined ? { location: patch.location } : {}),
+                    ...(patch.statusTag !== undefined ? { statusTag: patch.statusTag } : {}),
+                    ...(patch.avatar !== undefined ? { avatar: patch.avatar } : {})
+                },
+                audio: {
+                    ...cur.audio,
+                    ...(patch.audio || {}),
+                    ...(patch.inputName !== undefined ? { inputName: patch.inputName } : {}),
+                    ...(patch.thresholdDb !== undefined ? { thresholdDb: patch.thresholdDb } : {}),
+                    ...(patch.holdMs !== undefined ? { holdMs: patch.holdMs } : {})
+                },
+                visibility: {
+                    ...cur.visibility,
+                    ...(patch.visibility || {}),
+                    ...(patch.showAvatar !== undefined ? { showAvatar: patch.showAvatar } : {}),
+                    ...(patch.showHandle !== undefined ? { showHandle: patch.showHandle } : {}),
+                    ...(patch.showPronouns !== undefined ? { showPronouns: patch.showPronouns } : {}),
+                    ...(patch.showLocation !== undefined ? { showLocation: patch.showLocation } : {}),
+                    ...(patch.showStatus !== undefined ? { showStatus: patch.showStatus } : {}),
+                    ...(patch.showEq !== undefined ? { showEq: patch.showEq } : {})
+                },
+                effects: { ...cur.effects, ...(patch.effects || {}) },
+                style: { ...cur.style, ...(patch.style || {}) }
+            });
+            const updated = normalize({ ...existing, speakerBadge: nextSb }, existing.id);
+            persist([...displays.filter(d => d.id !== existing.id), updated]);
+            return copy(updated);
+        },
         getBingoState(id) {
             const cur = bingoState[id] || { stamped: [], order: [] };
             return copy({ stamped: Array.isArray(cur.stamped) ? cur.stamped : [], order: Array.isArray(cur.order) ? cur.order : [] });
@@ -211,7 +320,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 || (display.kind === 'bingo' && display.bingo?.sourceMode === 'set')
                 || (display.kind === 'checklist' && display.checklist?.sourceMode === 'set')
                 || (display.kind === 'carousel' && display.carousel?.sourceMode === 'set')
-                || !['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(display.kind);
+                || !['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(display.kind);
             if (!display.id || (needsCatalog && !display.catalogId)) throw new Error('Choose an item catalog and a display ID');
             if (display.id !== id) throw new Error('Invalid display ID');
             if (!displays.some(item => item.id === display.id) && displays.length >= 100) throw new Error('Display library is full');

@@ -126,12 +126,39 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
         renderRaf = requestAnimationFrame(renderNow);
     }
 
+    let speakerReleaseTimer = 0;
+
+    function handleSpeakerAudioMeter(data) {
+        if (!data?.input || !Number.isFinite(data.db)) return;
+        const def = (state.variableDisplays || []).find(d => d.id === displayId && d.kind === 'speaker-badge');
+        if (!def) return;
+        const audio = def.speakerBadge?.audio || {};
+        if ((audio.inputName || 'Mic/Aux') !== data.input) return;
+        const gate = Number(audio.thresholdDb ?? -36);
+        const hold = Math.max(50, Number(audio.holdMs) || 280);
+        if (!state.speakerSpeaking) state.speakerSpeaking = {};
+        if (data.db >= gate) {
+            clearTimeout(speakerReleaseTimer);
+            const wasSpeaking = Boolean(state.speakerSpeaking[displayId]);
+            state.speakerSpeaking[displayId] = true;
+            if (!wasSpeaking) scheduleRender();
+            speakerReleaseTimer = setTimeout(() => {
+                speakerReleaseTimer = 0;
+                if (state.speakerSpeaking?.[displayId]) {
+                    state.speakerSpeaking[displayId] = false;
+                    scheduleRender();
+                }
+            }, hold + 1);
+        }
+    }
+
     async function refreshDisplays() {
         try {
             const res = await fetch('/api/variable-displays', { cache: 'no-store' });
             if (!res.ok) return;
             const data = await res.json();
             state.variableDisplays = Array.isArray(data.displays) ? data.displays : [];
+            if (Array.isArray(data.themes)) state.displayThemes = data.themes;
             if (data.bingoState && typeof data.bingoState === 'object') state.bingoState = data.bingoState;
             if (data.checklistState && typeof data.checklistState === 'object') state.checklistState = data.checklistState;
             if (data.carouselState && typeof data.carouselState === 'object') state.carouselState = data.carouselState;
@@ -168,13 +195,16 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
             ws.onmessage = ev => {
                 try {
                     const msg = JSON.parse(ev.data);
-                    if (msg.type === 'variable-displays' && msg.data) {
+                    if ((msg.type === 'variable-displays' || msg.type === 'variable-displays-update') && msg.data) {
                         state.variableDisplays = Array.isArray(msg.data.displays) ? msg.data.displays : state.variableDisplays;
+                        if (Array.isArray(msg.data.themes)) state.displayThemes = msg.data.themes;
                         if (msg.data.bingoState) state.bingoState = msg.data.bingoState;
                         if (msg.data.checklistState) state.checklistState = msg.data.checklistState;
                         if (msg.data.carouselState) state.carouselState = msg.data.carouselState;
                         window.OverlayShared?.setDisplayLibrary?.(msg.data);
                         scheduleRender();
+                    } else if (msg.type === 'obs-audio-meter' && msg.data) {
+                        handleSpeakerAudioMeter(msg.data);
                     } else if (msg.type === 'variables-update' && msg.data) {
                         if (Array.isArray(msg.data.sets)) state.variableSets = msg.data.sets;
                         if (Array.isArray(msg.data.variables)) state.customVars = msg.data.variables;
@@ -208,6 +238,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     window.addEventListener('resize', scheduleRender);
     window.addEventListener('pagehide', () => {
         clearTimeout(reconnectTimer);
+        clearTimeout(speakerReleaseTimer);
         if (renderRaf) cancelAnimationFrame(renderRaf);
         if (ws) { try { ws.close(); } catch { /* ignore */ } }
     });

@@ -8,6 +8,8 @@ import { createBingoDesigner, defaultBingo } from './bingo-designer.js';
 import { createChecklistDesigner, defaultChecklist } from './checklist-designer.js';
 import { createCarouselDesigner, defaultCarousel } from './carousel-designer.js';
 import { createCountdownDesigner, defaultCountdown } from './countdown-designer.js';
+import { createSpeakerBadgeDesigner, defaultSpeakerBadge } from './speaker-badge-designer.js';
+import { createThemeManager } from './theme-manager.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
 import { setDisplayFormContext, refreshBoundDisplayNumbers } from './display-form.js';
@@ -47,10 +49,10 @@ const BROADCAST_FONTS = [
 const isColorVarToken = value => /^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(String(value || '').trim());
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
-    displays: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
+    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
-    carouselPreviewIndex: 0, carouselPreviewPaused: false,
+    carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false,
     countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
     bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
@@ -176,20 +178,82 @@ async function request(url, options = {}) {
     return data;
 }
 
+const speakerBadgeDesigner = createSpeakerBadgeDesigner($('#speaker-badge-design-controls'), $('#speaker-badge-appearance-controls'), {
+    getDraft: () => state.draft,
+    getAudioInputs: () => state.audioInputs,
+    getSimulateSpeaking: () => state.speakerSimulateSpeaking,
+    setSimulateSpeaking: next => { state.speakerSimulateSpeaking = Boolean(next); },
+    pickAsset: pickBadgeAsset,
+    onChange: () => { markDirty(); schedulePreview(); }
+});
+const themeManager = createThemeManager({
+    getThemes: () => state.themes,
+    getDefaultThemeId: () => state.defaultThemeId,
+    getDisplays: () => state.displays,
+    request,
+    styledConfirm: (t, m, o) => styledConfirm(t, m, o),
+    onThemesChanged: async res => {
+        if (Array.isArray(res?.themes)) state.themes = res.themes;
+        if (typeof res?.defaultThemeId === 'string') state.defaultThemeId = res.defaultThemeId;
+        updateThemesCountPill();
+        if (state.draft && !builderView.hidden) {
+            renderBuilderThemeBar();
+            schedulePreview();
+        } else {
+            renderLibrary();
+        }
+    }
+});
+
+function updateThemesCountPill() {
+    const pill = $('#themes-count-pill');
+    if (pill) pill.textContent = String(state.themes.length);
+}
+
+function renderBuilderThemeBar() {
+    const bar = $('#builder-theme-bar');
+    if (!bar || !state.draft) return;
+    const themeId = state.draft.themeId || '';
+    const linked = themeId ? state.themes.find(t => t.id === themeId) : null;
+    const overrideCount = Array.isArray(state.draft.themeOverrides) ? state.draft.themeOverrides.length : 0;
+    bar.innerHTML = `
+        <div class="dl-builder-theme-left">
+            <span class="dl-builder-theme-label">Shared Theme</span>
+            <select id="builder-theme-select" class="input select" style="min-width:190px;max-width:260px;" aria-label="Shared Display Theme">
+                <option value="">None (Custom styling)</option>
+                ${state.themes.map(t => `<option value="${esc(t.id)}"${t.id === themeId ? ' selected' : ''}>${esc(t.name)}${t.id === state.defaultThemeId ? ' (Default)' : ''}</option>`).join('')}
+            </select>
+            ${linked ? `<span class="display-muted" style="font-size:.76rem;">Live-linked${overrideCount ? ` · ${overrideCount} override${overrideCount === 1 ? '' : 's'}` : ''}</span>` : ''}
+        </div>
+        <div class="dl-builder-theme-actions">
+            ${linked ? '<button type="button" class="btn btn-sm" data-builder-theme-act="detach" title="Copy theme colors &amp; fonts into this display and unlink">Apply &amp; Detach</button>' : ''}
+            ${linked && overrideCount ? '<button type="button" class="btn btn-sm" data-builder-theme-act="reset-overrides">Reset Overrides</button>' : ''}
+            <button type="button" class="btn btn-sm" data-builder-theme-act="manage">${linked ? 'Edit Theme' : 'Manage Themes'}</button>
+        </div>
+    `;
+}
+
 async function loadLibrary() {
-    const [library, variables, timersRes, palettesRes] = await Promise.all([
+    const [library, variables, timersRes, palettesRes, obsAudioRes] = await Promise.all([
         request('/api/variable-displays'),
         request('/api/variables'),
         request('/api/timers').catch(() => ({ timers: {} })),
-        request('/api/palettes').catch(() => ({ palettes: [] }))
+        request('/api/palettes').catch(() => ({ palettes: [] })),
+        request('/api/obs-layout/source-slots/obs-catalog').catch(() => ({ audioInputs: [] }))
     ]);
     state.displays = Array.isArray(library.displays) ? library.displays : [];
+    state.themes = Array.isArray(library.themes) ? library.themes : [];
+    state.defaultThemeId = typeof library.defaultThemeId === 'string' ? library.defaultThemeId : '';
+    state.audioInputs = Array.isArray(obsAudioRes?.audioInputs)
+        ? obsAudioRes.audioInputs.map(a => (typeof a === 'string' ? a : a?.inputName)).filter(Boolean)
+        : [];
     state.usageCounts = library.usageCounts && typeof library.usageCounts === 'object' ? library.usageCounts : {};
     state.sets = Array.isArray(variables.sets) ? variables.sets : [];
     state.variables = Array.isArray(variables.variables) ? variables.variables : [];
     state.timers = timersRes?.timers && typeof timersRes.timers === 'object' ? timersRes.timers : {};
     state.palettes = Array.isArray(palettesRes?.palettes) ? palettesRes.palettes : (Array.isArray(palettesRes) ? palettesRes : []);
     state.loaded = true;
+    updateThemesCountPill();
     window.OverlayShared?.loadAssetFonts?.();
     renderLibrary();
 }
@@ -236,6 +300,10 @@ function displaySummary(display) {
         const cd = display.countdown || {};
         const boundTimer = cd.timerId ? state.timers?.[cd.timerId] : null;
         return [boundTimer?.name || cd.timerId || 'Any timer (?timer=)', `${(cd.stages || []).length || 3} stages`, cd.digitAnimation || 'slide-down'];
+    }
+    if (display.kind === 'speaker-badge') {
+        const sb = display.speakerBadge || {};
+        return [sb.profile?.name || 'Host', `OBS: ${sb.audio?.inputName || 'Mic/Aux'}`, 'Speaker Badge'];
     }
     return [
         set?.name || 'Catalog unavailable',
@@ -348,7 +416,7 @@ function renderLibrary() {
             <div class="display-card-illustration" aria-hidden="true">${illustration}</div>
             <div class="display-list-head">
                 <h3>${esc(display.name)}</h3>
-                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : display.kind === 'countdown' ? 'Countdown' : 'Inventory')}</span>
+                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'speaker-badge' ? 'Speaker Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : display.kind === 'countdown' ? 'Countdown' : 'Inventory')}</span>
             </div>
             <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
@@ -517,6 +585,10 @@ function beginDraft(display = defaults()) {
         state.countdownPreviewMode = 'simulate';
         state.countdownPreviewRemainingMs = (Number(state.draft.countdown.previewDurationSec) || 600) * 1000;
         syncCountdownScrubberRange();
+    }
+    if (state.draft.kind === 'speaker-badge') {
+        state.draft.speakerBadge = { ...defaultSpeakerBadge(), ...(state.draft.speakerBadge || {}) };
+        state.speakerSimulateSpeaking = false;
     }
     if (state.draft.kind === 'badge') {
         const set = state.sets.find(set => set.id === state.draft.catalogId);
@@ -756,36 +828,43 @@ function renderBuilder() {
     const kind = state.draft.kind || 'inventory';
     builderView.dataset.kind = kind;
     document.querySelectorAll('[data-kinds]').forEach(node => { node.hidden = !node.dataset.kinds.split(' ').includes(kind); });
-    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} designer`;
+    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'speaker-badge' ? 'Speaker Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} designer`;
     $('#builder-intro').textContent = kind === 'inventory'
         ? 'Arrange catalog items into reusable sections. Bind each player’s tracker in the overlay placement.'
         : kind === 'table'
             ? 'Choose columns, linked fields and row ordering. The preview source is local to this device; each placement chooses its own live rows.'
-            : kind === 'counter'
-                ? 'Visualize counters and scores as pips, filled & outlined hearts, custom icons, or 5-count slashed tally marks.'
-                : kind === 'meter'
-                    ? 'Build RPG HP bars, segmented meters, radial ring gauges, and vertical bars with optional damage trails and color thresholds.'
-                    : kind === 'ticker'
-                        ? 'Create smooth GPU-composited broadcast news ribbons from any List variable or Variable Set.'
-                        : kind === 'bingo'
-                            ? 'Design 3×3, 4×4, or 5×5 Stream Bingo cards with automatic row/column/diagonal line detection, stamp styles, and Operator Mode click-to-stamp.'
-                            : kind === 'checklist'
-                                ? 'Track stream objectives, challenge runs, or speedrun milestones with progress bars, active-next highlights, and 1-click completion.'
-                                : kind === 'carousel'
-                                    ? 'Showcase sponsors, team rosters, featured items, or custom broadcast slides with smooth auto-cycling transitions.'
-                                    : kind === 'countdown'
-                                        ? 'Bind to any StreamPulse timer and configure multi-stage growth, per-digit roll animations, stage colors, and optional tick sounds as it approaches 00:00.'
-                                        : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
+            : kind === 'speaker-badge'
+                ? 'Design OBS audio-reactive speaker nameplates and avatars that light up automatically when your mic or guest audio crosses the gate.'
+                : kind === 'counter'
+                    ? 'Visualize counters and scores as pips, filled & outlined hearts, custom icons, or 5-count slashed tally marks.'
+                    : kind === 'meter'
+                        ? 'Build RPG HP bars, segmented meters, radial ring gauges, and vertical bars with optional damage trails and color thresholds.'
+                        : kind === 'ticker'
+                            ? 'Create smooth GPU-composited broadcast news ribbons from any List variable or Variable Set.'
+                            : kind === 'bingo'
+                                ? 'Design 3×3, 4×4, or 5×5 Stream Bingo cards with automatic row/column/diagonal line detection, stamp styles, and Operator Mode click-to-stamp.'
+                                : kind === 'checklist'
+                                    ? 'Track stream objectives, challenge runs, or speedrun milestones with progress bars, active-next highlights, and 1-click completion.'
+                                    : kind === 'carousel'
+                                        ? 'Showcase sponsors, team rosters, featured items, or custom broadcast slides with smooth auto-cycling transitions.'
+                                        : kind === 'countdown'
+                                            ? 'Bind to any StreamPulse timer and configure multi-stage growth, per-digit roll animations, stage colors, and optional tick sounds as it approaches 00:00.'
+                                            : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
     $('#display-name').value = state.draft.name || '';
     $('#duplicate-display').disabled = !state.draft.id || state.displays.length >= 100;
-    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) renderCatalogControls();
+    renderBuilderThemeBar();
+    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(kind)) renderCatalogControls();
     else {
         $('#preview-binding-help').textContent = kind === 'countdown'
             ? 'Bind a StreamPulse timer in Design, or override with ?timer=<timerId> in your OBS Browser Source URL.'
-            : 'Each overlay placement can use the saved source or override with a specific variable or Variable Set.';
+            : kind === 'speaker-badge'
+                ? 'Triggers automatically from OBS audio meters for the selected input.'
+                : 'Each overlay placement can use the saved source or override with a specific variable or Variable Set.';
         $('#placement-source-step').textContent = kind === 'countdown'
             ? 'Add this Display URL as a full-canvas (e.g. 1920×1080) OBS Browser Source so the final countdown can take over the screen.'
-            : 'Use the saved source as-is, or override the bound variable/set for this placement.';
+            : kind === 'speaker-badge'
+                ? 'Add this Display URL as an OBS Browser Source (e.g. 420×110 for horizontal, 220×260 for vertical) or place it inside any Custom Overlay.'
+                : 'Use the saved source as-is, or override the bound variable/set for this placement.';
     }
     if (kind === 'inventory') { renderCatalogItems(); renderSections(); }
     if (kind === 'table') tableDesigner.render();
@@ -797,6 +876,7 @@ function renderBuilder() {
     if (kind === 'checklist') checklistDesigner.render();
     if (kind === 'carousel') carouselDesigner.render();
     if (kind === 'countdown') { countdownDesigner.render(); syncCountdownScrubberRange(); }
+    if (kind === 'speaker-badge') speakerBadgeDesigner.render();
     renderLayoutControls();
     renderPreviewControls();
     applyBuilderView();
@@ -854,7 +934,9 @@ function schedulePreview() {
                                 ? [560, 220]
                                 : state.draft.kind === 'countdown'
                                     ? [1280, 720]
-                                    : isNumericPreview
+                                    : state.draft.kind === 'speaker-badge'
+                                        ? (state.draft.speakerBadge?.layout === 'vertical-card' ? [220, 260] : state.draft.speakerBadge?.layout === 'avatar-only' ? [160, 160] : [420, 110])
+                                        : isNumericPreview
                                     ? [560, 220]
                                     : [640, 360];
         const [width, height] = state.previewResolution === 'native' ? native : state.previewResolution.split('x').map(Number);
@@ -891,6 +973,9 @@ function schedulePreview() {
             display: { ...state.previewBinding, displayId: display.id }
         }, {
             variableDisplays: [display, ...state.displays.filter(d => d && d.id !== display.id)],
+            displayThemes: state.themes,
+            preview: true,
+            simulateSpeaking: state.draft.kind === 'speaker-badge' ? state.speakerSimulateSpeaking : false,
             variableSets: previewSets,
             customVars: previewVars,
             timers: state.timers,
@@ -1137,9 +1222,13 @@ async function addNewDisplay(requestedKind) {
     }
     const draft = defaults();
     const fallbackKind = state.libraryFilter !== 'all' ? state.libraryFilter : 'inventory';
-    draft.kind = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind) ? requestedKind : fallbackKind;
-    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : draft.kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} display`;
-    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
+    draft.kind = ['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind) ? requestedKind : fallbackKind;
+    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'speaker-badge' ? 'Speaker Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : draft.kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} display`;
+    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
+    if (state.defaultThemeId && state.themes.some(t => t.id === state.defaultThemeId)) {
+        draft.themeId = state.defaultThemeId;
+        draft.themeOverrides = [];
+    }
     const requestedCatalog = new URLSearchParams(location.search).get('catalog');
     if (state.sets.some(set => set.id === requestedCatalog)) draft.catalogId = requestedCatalog;
     if (draft.kind === 'counter') {
@@ -1168,6 +1257,9 @@ async function addNewDisplay(requestedKind) {
     }
     if (draft.kind === 'countdown') {
         draft.countdown = defaultCountdown();
+    }
+    if (draft.kind === 'speaker-badge') {
+        draft.speakerBadge = defaultSpeakerBadge();
     }
     if (draft.kind === 'table') {
         draft.table = defaultTable();
@@ -1224,7 +1316,7 @@ async function importDisplayJson(file) {
             throw new Error('JSON file does not contain a valid display object.');
         }
         const kind = candidate.kind || 'inventory';
-        if (!['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) {
+        if (!['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) {
             throw new Error(`Unsupported display type “${kind}”.`);
         }
         const payload = { ...clone(candidate), id: '' };
@@ -1323,7 +1415,7 @@ function validateDraft() {
         if (cfg.sourceMode === 'set' && cfg.cardMode === 'badge' && !cfg.badgeDisplayId) throw new Error('Choose a saved Badge design for this Carousel.');
         return;
     }
-    if (state.draft.kind === 'countdown') return;
+    if (state.draft.kind === 'countdown' || state.draft.kind === 'speaker-badge') return;
     if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
     if (state.draft.kind === 'badge') return;
     if (state.draft.kind === 'table') {
@@ -1620,6 +1712,39 @@ function installEvents() {
     document.querySelectorAll('[data-new-kind]').forEach(button => button.addEventListener('click', () => {
         addNewDisplay(button.dataset.newKind);
     }));
+    $('#manage-themes-btn')?.addEventListener('click', () => themeManager.open());
+    $('#builder-theme-bar')?.addEventListener('change', event => {
+        const sel = event.target.closest('#builder-theme-select');
+        if (!sel || !state.draft) return;
+        state.draft.themeId = sel.value || '';
+        state.draft.themeOverrides = [];
+        renderBuilderThemeBar();
+        markDirty();
+        schedulePreview();
+    });
+    $('#builder-theme-bar')?.addEventListener('click', event => {
+        const btn = event.target.closest('[data-builder-theme-act]');
+        if (!btn || !state.draft) return;
+        const act = btn.dataset.builderThemeAct;
+        if (act === 'manage') {
+            themeManager.open(state.draft.themeId || '');
+        } else if (act === 'detach') {
+            const theme = state.themes.find(t => t.id === state.draft.themeId);
+            if (theme && window.OverlayShared?.applyDisplayTheme) {
+                const applied = window.OverlayShared.applyDisplayTheme(state.draft, theme);
+                applied.themeId = '';
+                applied.themeOverrides = [];
+                state.draft = applied;
+                renderBuilder();
+                showAlert(`Applied “${theme.name}” values and detached from shared theme.`, 'info');
+            }
+        } else if (act === 'reset-overrides') {
+            state.draft.themeOverrides = [];
+            renderBuilderThemeBar();
+            markDirty();
+            schedulePreview();
+        }
+    });
     $('#display-kind-filter')?.addEventListener('change', event => {
         state.libraryFilter = event.target.value;
         try { localStorage.setItem('streampulse:display-library:filter', state.libraryFilter); } catch { /* Optional preference. */ }
@@ -1827,8 +1952,17 @@ function startLiveSources() {
             }
             if ((message.type === 'variable-displays' || message.type === 'variable-displays-update') && message.data) {
                 if (Array.isArray(message.data.displays)) state.displays = message.data.displays;
+                if (Array.isArray(message.data.themes)) {
+                    state.themes = message.data.themes;
+                    updateThemesCountPill();
+                }
+                if (typeof message.data.defaultThemeId === 'string') state.defaultThemeId = message.data.defaultThemeId;
                 if (message.data.usageCounts && typeof message.data.usageCounts === 'object') state.usageCounts = message.data.usageCounts;
-                if (!state.draft) {
+                if (state.draft && !builderView.hidden) {
+                    renderBuilderThemeBar();
+                    if (document.hidden) state.pendingPreviewRedraw = true;
+                    else schedulePreview();
+                } else if (!state.draft) {
                     if (document.hidden) state.pendingLibraryRefresh = true;
                     else renderLibrary();
                 }
@@ -1851,7 +1985,7 @@ async function start() {
     installEvents();
     try {
         const filter = localStorage.getItem('streampulse:display-library:filter');
-        if (['all', 'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(filter)) state.libraryFilter = filter;
+        if (['all', 'inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(filter)) state.libraryFilter = filter;
         const usage = localStorage.getItem('streampulse:display-library:usage');
         if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
         const sort = localStorage.getItem('streampulse:display-library:sort');
@@ -1867,7 +2001,7 @@ async function start() {
             const display = state.displays.find(candidate => candidate.id === requestedId);
             if (!display) showAlert('That saved display could not be found.');
             else beginDraft(display);
-        } else if (['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind)) {
+        } else if (['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind)) {
             addNewDisplay(requestedKind);
         }
         startLiveSources();

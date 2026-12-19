@@ -7,13 +7,15 @@ const { normalizeDisplayBingo } = require('./display-bingo.cjs');
 const { normalizeDisplayChecklist } = require('./display-checklist.cjs');
 const { normalizeDisplayCarousel } = require('./display-carousel.cjs');
 const { normalizeDisplayCountdown } = require('./display-countdown.cjs');
+const { normalizeDisplaySpeakerBadge } = require('./display-speaker-badge.cjs');
+const { normalizeThemeOverrides } = require('./display-themes.cjs');
 const key = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== '' && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value : fallback;
 
 function normalizeDisplay(input = {}, id = input.id) {
-    if (input.kind && !['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(input.kind)) throw new Error('Unsupported display kind');
+    if (input.kind && !['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(input.kind)) throw new Error('Unsupported display kind');
     const seen = new Set();
     const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
         const cells = new Set();
@@ -35,6 +37,8 @@ function normalizeDisplay(input = {}, id = input.id) {
     const style = input.style || {};
     return {
         id: key(id), name: text(input.name) || `${input.kind || 'inventory'} display`, kind: input.kind || 'inventory',
+        themeId: key(input.themeId || ''),
+        themeOverrides: normalizeThemeOverrides(input.themeOverrides),
         ...(input.kind === 'table' ? { table: normalizeDisplayTable(input.table) } : {}),
         ...(input.kind === 'badge' ? { badge: JSON.parse(JSON.stringify(input.badge || {})) } : {}),
         ...(input.kind === 'counter' ? { counter: normalizeDisplayCounter(input.counter) } : {}),
@@ -44,6 +48,7 @@ function normalizeDisplay(input = {}, id = input.id) {
         ...(input.kind === 'checklist' ? { checklist: normalizeDisplayChecklist(input.checklist) } : {}),
         ...(input.kind === 'carousel' ? { carousel: normalizeDisplayCarousel(input.carousel) } : {}),
         ...(input.kind === 'countdown' ? { countdown: normalizeDisplayCountdown(input.countdown) } : {}),
+        ...(input.kind === 'speaker-badge' ? { speakerBadge: normalizeDisplaySpeakerBadge(input.speakerBadge) } : {}),
         catalogId: key(input.catalogId), imageField: key(input.imageField) || 'image', labelField: key(input.labelField) || 'name',
         layout: {
             mode: input.layout?.mode === 'fixed' ? 'fixed' : 'flow',

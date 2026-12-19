@@ -2,6 +2,71 @@ const { readRequestBody, sendJson, sendError } = require('./helpers');
 
 module.exports = function createVariableDisplayRoutes(service) {
     return async (req, res, url) => {
+        if (url.pathname === '/api/variable-displays/themes/default' && req.method === 'POST') {
+            try {
+                const body = JSON.parse(await readRequestBody(req, 16 * 1024) || '{}');
+                sendJson(res, service.setDefaultTheme(body.themeId || ''));
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
+        const themeMatch = url.pathname.match(/^\/api\/variable-displays\/themes(?:\/([a-z0-9_-]{1,60}))?$/i);
+        if (themeMatch) {
+            const themeId = themeMatch[1];
+            try {
+                if (req.method === 'GET') {
+                    if (themeId) {
+                        const found = service.getTheme(themeId);
+                        if (!found) sendError(res, 'Theme not found', 404);
+                        else sendJson(res, found);
+                    } else {
+                        sendJson(res, service.listThemes());
+                    }
+                } else if (['POST', 'PUT'].includes(req.method)) {
+                    const body = JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
+                    sendJson(res, service.saveTheme(body, themeId || body.id));
+                } else if (req.method === 'DELETE' && themeId) {
+                    sendJson(res, service.deleteTheme(themeId));
+                } else {
+                    sendError(res, 'Method not allowed', 405);
+                }
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
+        const speakerMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/speaker$/i);
+        if (speakerMatch) {
+            const id = speakerMatch[1];
+            try {
+                if (req.method === 'GET' && !url.searchParams.size) {
+                    const found = service.get(id);
+                    if (!found || found.kind !== 'speaker-badge') sendError(res, 'Speaker badge display not found', 404);
+                    else sendJson(res, found);
+                    return true;
+                }
+                if (req.method === 'GET' || req.method === 'POST' || req.method === 'PUT') {
+                    const body = req.method === 'GET' ? {} : JSON.parse(await readRequestBody(req, 64 * 1024) || '{}');
+                    const patch = { ...body };
+                    const parseBool = v => (v === '1' || v === 'true' || v === true ? true : (v === '0' || v === 'false' || v === false ? false : undefined));
+                    for (const f of ['name', 'handle', 'pronouns', 'location', 'statusTag', 'avatar', 'inputName', 'layout']) {
+                        if (url.searchParams.has(f)) patch[f] = url.searchParams.get(f);
+                    }
+                    for (const f of ['showAvatar', 'showHandle', 'showPronouns', 'showLocation', 'showStatus', 'showEq']) {
+                        if (url.searchParams.has(f)) patch[f] = parseBool(url.searchParams.get(f));
+                    }
+                    if (url.searchParams.has('thresholdDb')) patch.thresholdDb = Number(url.searchParams.get('thresholdDb'));
+                    if (url.searchParams.has('holdMs')) patch.holdMs = Number(url.searchParams.get('holdMs'));
+                    sendJson(res, { ok: true, display: service.updateSpeakerBadge(id, patch) });
+                    return true;
+                }
+                sendError(res, 'Method not allowed', 405);
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
         const bingoMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/bingo(?:\/(toggle|shuffle|reset))?$/i);
         if (bingoMatch) {
             const id = bingoMatch[1];

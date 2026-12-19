@@ -1,4 +1,5 @@
 import { resolveDisplayOwner } from '../../../shared/variable-displays.cjs';
+import { applyDisplayTheme } from '../../../shared/display-themes.cjs';
 import { trackerMax } from '../../../shared/variable-links.cjs';
 import { renderDisplayTable } from './display-table.js';
 import { renderSavedBadge } from './display-badges.js';
@@ -9,11 +10,13 @@ import { renderDisplayBingo } from './display-bingo.js';
 import { renderDisplayChecklist } from './display-checklist.js';
 import { renderDisplayCarousel } from './display-carousel.js';
 import { renderDisplayCountdown } from './display-countdown.js';
+import { renderSpeakerBadge } from './speakers.js';
 import { cleanupNode } from './lifecycle.js';
 
-let library = null, bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
+let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
 export function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
+    if (Array.isArray(data.themes)) themesCache = data.themes;
     if (data.bingoState && typeof data.bingoState === 'object') bingoStateCache = data.bingoState;
     if (data.checklistState && typeof data.checklistState === 'object') checklistStateCache = data.checklistState;
     if (data.carouselState && typeof data.carouselState === 'object') carouselStateCache = data.carouselState;
@@ -31,6 +34,7 @@ export async function loadDisplayLibrary(status, elements) {
         try { await pending; } catch { /* Retry after the next status refresh. */ }
     }
     status.variableDisplays = library || [];
+    if (!status.displayThemes) status.displayThemes = themesCache;
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
@@ -130,10 +134,83 @@ function scopedVariableSets(definition, binding, variableSets) {
 
 export function renderVariableDisplay(host, element, status = {}) {
     const binding = element.display || {};
-    const definition = status.variableDisplays?.find(display => display.id === binding.displayId);
+    const rawDefinition = status.variableDisplays?.find(display => display.id === binding.displayId);
+    const themes = Array.isArray(status.displayThemes) ? status.displayThemes : themesCache;
+    const linkedTheme = rawDefinition?.themeId ? themes.find(t => t.id === rawDefinition.themeId) : null;
+    const definition = linkedTheme ? applyDisplayTheme(rawDefinition, linkedTheme) : rawDefinition;
     if (definition?.kind === 'countdown') {
         host._displaySignature = '';
         return renderDisplayCountdown(host, element, status, definition);
+    }
+    if (definition?.kind === 'speaker-badge') {
+        const sb = definition.speakerBadge || {};
+        const prof = sb.profile || {};
+        const vis = sb.visibility || {};
+        const fx = sb.effects || {};
+        const st = sb.style || {};
+        const speaking = Boolean(status.speakerSpeaking?.[definition.id] ?? status.simulateSpeaking);
+        const sig = JSON.stringify([definition, speaking, element.style, element.width, element.height]);
+        if (host._displaySignature === sig && host.querySelector('.sp-variable-display')) return true;
+        host._displaySignature = sig;
+        for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);
+        host.replaceChildren();
+        const wrap = document.createElement('div');
+        wrap.className = 'sp-variable-display';
+        Object.assign(wrap.style, { width: '100%', height: '100%' });
+        const synthEl = {
+            id: definition.id,
+            type: 'speaker-badge',
+            style: {
+                ...st,
+                textAlign: st.align || 'left',
+                verticalAlign: st.valign || 'center',
+                ...(element.style || {})
+            },
+            speakerBadge: {
+                layout: sb.layout || 'horizontal',
+                autoSize: st.autoSize === true,
+                paddingX: st.paddingX,
+                paddingY: st.paddingY,
+                typography: {
+                    subtitleFontFamily: st.subtitleFontFamily || '',
+                    pillFontFamily: st.pillFontFamily || ''
+                },
+                audio: sb.audio || {},
+                speaker: {
+                    name: prof.name || 'Host',
+                    handle: prof.handle || '',
+                    pronouns: prof.pronouns || '',
+                    avatarSrc: prof.avatar || '',
+                    avatarShape: prof.avatarShape || 'circle',
+                    avatarScale: prof.avatarScale ?? 1,
+                    iconScale: prof.iconScale ?? 1,
+                    showAvatar: vis.showAvatar !== false,
+                    showHandle: vis.showHandle !== false,
+                    showPronouns: vis.showPronouns === true,
+                    callIn: {
+                        enabled: vis.showStatus === true || sb.layout === 'cspan-banner',
+                        statusText: prof.statusTag || 'LIVE',
+                        statusColor: fx.statusColor || '#22c55e',
+                        location: prof.location || '',
+                        showLocation: vis.showLocation === true
+                    }
+                },
+                reaction: {
+                    activeColor: fx.activeColor || '#6366f1',
+                    glowSpread: fx.glowSpread ?? 16,
+                    visualizer: vis.showEq !== false ? 'bars' : 'none',
+                    visualizerColor: fx.barColor || 'match',
+                    highlightBorder: fx.highlightOnSpeak !== false,
+                    motionPop: fx.popOnSpeak !== false,
+                    pulseRing: fx.pulseRing !== false,
+                    dimWhenIdle: fx.dimWhenIdle === true,
+                    idleOpacity: fx.idleOpacity ?? 0.7
+                }
+            }
+        };
+        renderSpeakerBadge(wrap, synthEl, { preview: Boolean(status.preview), speaking, status });
+        host.append(wrap);
+        return true;
     }
     const catalog = status.variableSets?.find(set => set.id === definition?.catalogId);
     const { set: ownerSet, entry: owner } = resolveDisplayOwner(status.variableSets, binding);

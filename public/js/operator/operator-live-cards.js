@@ -1242,6 +1242,7 @@ registerCardType({
                 display: { displayId: def.id }
             }, {
                 variableDisplays: [def],
+                displayThemes: dispRes.themes || [],
                 variableSets: varRes.sets || [],
                 customVars: varRes.variables || [],
                 bingoState: dispRes.bingoState || {},
@@ -1279,6 +1280,120 @@ registerCardType({
     onSocket(el, card, type) {
         if (['variables', 'variables-update', 'variable-displays', 'variable-displays-update', 'timers', 'timer-update', 'timers-update'].includes(type)) {
             displaysCache = null; varsCache = null; timersCache = null; el._opRefresh?.();
+        }
+    },
+    unmount(el) { el._opCleanup?.(); }
+});
+
+// ============================================================
+// 7. Speaker Badge Live Control Card (Display Library)
+// ============================================================
+async function renderSpeakerBadgeCard(el, card) {
+    const displayId = card.config?.displayId || '';
+    const dispRes = await fetchDisplays();
+    const display = (dispRes.displays || []).find(d => d.id === displayId && d.kind === 'speaker-badge');
+    if (!display) {
+        el.innerHTML = '<div style="color:var(--text-muted);font-size:.8rem;">Saved Speaker Badge display not found.</div>';
+        return;
+    }
+    const sb = display.speakerBadge || {};
+    const prof = sb.profile || {};
+    const aud = sb.audio || {};
+    const vis = sb.visibility || {};
+    const readOnly = isEditLocked();
+    el.innerHTML = `
+        <form class="op-sb-form" data-sb-form="1" style="display:grid;gap:.45rem;">
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem;">
+                <label style="display:grid;gap:2px;font-size:.72rem;color:var(--text-muted);">Name
+                    <input type="text" class="op-input" name="name" value="${esc(prof.name || '')}" ${readOnly ? 'disabled' : ''}>
+                </label>
+                <label style="display:grid;gap:2px;font-size:.72rem;color:var(--text-muted);">Handle / Role
+                    <input type="text" class="op-input" name="handle" value="${esc(prof.handle || '')}" ${readOnly ? 'disabled' : ''}>
+                </label>
+                <label style="display:grid;gap:2px;font-size:.72rem;color:var(--text-muted);">Pronouns
+                    <input type="text" class="op-input" name="pronouns" value="${esc(prof.pronouns || '')}" ${readOnly ? 'disabled' : ''}>
+                </label>
+                <label style="display:grid;gap:2px;font-size:.72rem;color:var(--text-muted);">OBS Audio Input
+                    <input type="text" class="op-input" name="inputName" value="${esc(aud.inputName || 'Mic/Aux')}" ${readOnly ? 'disabled' : ''}>
+                </label>
+            </div>
+            <div style="display:flex;gap:.35rem;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+                <div style="display:flex;gap:.3rem;flex-wrap:wrap;">
+                    ${[['showAvatar', 'Avatar'], ['showHandle', 'Handle'], ['showPronouns', 'Pronouns'], ['showStatus', 'Status'], ['showEq', 'EQ']].map(([k, lbl]) => `
+                        <button type="button" class="op-btn sm ${vis[k] ? 'primary' : ''}" data-sb-vis="${k}" data-sb-val="${vis[k] ? '0' : '1'}" ${readOnly ? 'disabled' : ''}>${lbl}</button>
+                    `).join('')}
+                </div>
+                ${readOnly ? '' : '<button type="submit" class="op-btn sm primary">Update Live</button>'}
+            </div>
+        </form>`;
+}
+
+registerCardType({
+    type: 'speaker-badge-display',
+    moduleId: 'displays',
+    label: 'Speaker Badge Control',
+    description: 'Update Speaker Badge name, handle, pronouns, OBS audio source, and detail visibility live.',
+    iconSvg: OP_ICONS.board,
+    isEnabled: () => true,
+    async getPickerItems() {
+        const res = await fetchDisplays(true);
+        return (res.displays || [])
+            .filter(d => d.kind === 'speaker-badge')
+            .map(d => ({
+                title: d.name,
+                subtitle: `${d.speakerBadge?.profile?.name || 'Host'} · ${d.speakerBadge?.audio?.inputName || 'Mic/Aux'}`,
+                defaultTitle: d.name,
+                config: { displayId: d.id }
+            }));
+    },
+    mount(el, card) {
+        const displayId = card.config?.displayId || '';
+        const refresh = () => renderSpeakerBadgeCard(el, card).catch(err => { el.textContent = err.message; });
+        const onSubmit = async e => {
+            const form = e.target.closest('[data-sb-form]');
+            if (!form || isEditLocked() || !displayId) return;
+            e.preventDefault();
+            const fd = new FormData(form);
+            try {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/speaker`, 'POST', {
+                    name: String(fd.get('name') || ''),
+                    handle: String(fd.get('handle') || ''),
+                    pronouns: String(fd.get('pronouns') || ''),
+                    inputName: String(fd.get('inputName') || '')
+                });
+                await fetchDisplays(true);
+                refresh();
+                toast('Updated Speaker Badge', 'success');
+            } catch (err) {
+                toast(err?.message || 'Failed to update Speaker Badge', 'error');
+            }
+        };
+        const onClick = async e => {
+            const btn = e.target.closest('[data-sb-vis]');
+            if (!btn || isEditLocked() || !displayId) return;
+            try {
+                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/speaker`, 'POST', {
+                    [btn.dataset.sbVis]: btn.dataset.sbVal === '1'
+                });
+                await fetchDisplays(true);
+                refresh();
+            } catch (err) {
+                toast(err?.message || 'Failed to toggle detail', 'error');
+            }
+        };
+        el.addEventListener('submit', onSubmit);
+        el.addEventListener('click', onClick);
+        el._opRefresh = refresh;
+        el._opCleanup = () => {
+            el.removeEventListener('submit', onSubmit);
+            el.removeEventListener('click', onClick);
+        };
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (['variable-displays', 'variable-displays-update'].includes(type)) {
+            displaysCache = null;
+            el._opRefresh?.();
         }
     },
     unmount(el) { el._opCleanup?.(); }

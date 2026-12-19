@@ -1159,3 +1159,55 @@ test('escalating countdown display schema, multi-stage scaling, auto-trim format
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('Shared Display Library Themes live-link, override, default, and Display Library Speaker Badges update live', () => {
+    const { applyDisplayTheme, normalizeDisplayTheme } = require('../shared/display-themes.cjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-vd-themes-'));
+    try {
+        const svc = createDisplays({ dataDir: dir });
+        const { theme } = svc.saveTheme({
+            name: 'Main Brand',
+            fontFamily: "'Montserrat', sans-serif",
+            background: '#0a0f1ce6',
+            surface: '#162036cc',
+            color: '#f8fafc',
+            accent: '#f43f5e',
+            borderWidth: 2,
+            radius: 16,
+            setAsDefault: true
+        });
+        assert.equal(svc.listThemes().defaultThemeId, theme.id);
+
+        const sb = svc.save({
+            name: 'Host Mic Badge',
+            kind: 'speaker-badge',
+            themeId: theme.id,
+            themeOverrides: ['borderWidth'],
+            speakerBadge: {
+                layout: 'horizontal',
+                profile: { name: 'Alex', handle: '@alex' },
+                audio: { inputName: 'Shure SM7B', thresholdDb: -34 },
+                style: { borderWidth: 4 }
+            }
+        });
+        assert.equal(sb.kind, 'speaker-badge');
+        assert.equal(sb.themeId, theme.id);
+
+        const resolved = applyDisplayTheme(sb, normalizeDisplayTheme(theme));
+        assert.equal(resolved.speakerBadge.style.fontFamily, "'Montserrat', sans-serif");
+        assert.equal(resolved.speakerBadge.effects.activeColor, '#f43f5e');
+        assert.equal(resolved.speakerBadge.style.borderWidth, 4); // respected themeOverrides
+
+        const updated = svc.updateSpeakerBadge(sb.id, { name: 'Sam', pronouns: 'they/them', showPronouns: true, inputName: 'Guest Mic' });
+        assert.equal(updated.speakerBadge.profile.name, 'Sam');
+        assert.equal(updated.speakerBadge.profile.pronouns, 'they/them');
+        assert.equal(updated.speakerBadge.visibility.showPronouns, true);
+        assert.equal(updated.speakerBadge.audio.inputName, 'Guest Mic');
+
+        svc.deleteTheme(theme.id);
+        assert.equal(svc.listThemes().defaultThemeId, '');
+        assert.equal(svc.get(sb.id).themeId, '');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
