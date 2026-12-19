@@ -418,9 +418,12 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .display-card-menu > summary { cursor: pointer; list-style: none; display: grid; place-items: center; width: 32px; height: 30px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-muted); }
 .display-card-menu > summary::-webkit-details-marker { display: none; }
 .display-card-menu > div { position: absolute; z-index: 6; right: 0; top: 36px; display: grid; min-width: 184px; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); box-shadow: 0 8px 25px #00000033; }
-.display-card-menu button { text-align: left; border: 0; border-radius: 4px; background: none; color: var(--text); padding: 8px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.display-card-menu button:hover:not(:disabled) { background: var(--bg-inset); }
-.display-card-menu button:disabled { opacity: .45; cursor: default; }
+.display-card-menu button,
+.display-card-menu a { display: block; text-align: left; text-decoration: none; border: 0; border-radius: 4px; background: none; color: var(--text); padding: 8px 10px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.display-card-menu button:hover:not(:disabled),
+.display-card-menu a:hover:not(.is-disabled) { background: var(--bg-inset); }
+.display-card-menu button:disabled,
+.display-card-menu a.is-disabled { opacity: .45; cursor: default; pointer-events: none; }
 .display-card-menu [data-action=delete] { color: var(--danger); }
 .display-card-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--border); }
 .builder-share-menu > summary { width: auto; height: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; color: var(--text); }

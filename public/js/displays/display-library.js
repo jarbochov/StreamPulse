@@ -484,7 +484,7 @@ function renderLibrary() {
             <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
                 <button class="btn btn-sm btn-primary" type="button" data-action="edit" data-id="${esc(display.id)}">Edit</button>
-                <details class="display-card-menu"><summary aria-label="More actions for ${esc(display.name)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary><div><button type="button" data-action="copy-obs-url" data-id="${esc(display.id)}">Copy OBS URL</button><button type="button" data-action="open-operator" data-id="${esc(display.id)}">Open in Operator</button><button type="button" data-action="copy-operator-url" data-id="${esc(display.id)}">Copy Operator Dock Link</button><hr><button type="button" data-action="export-json" data-id="${esc(display.id)}">Export JSON</button><button type="button" data-action="duplicate" data-id="${esc(display.id)}">Duplicate design</button><button type="button" data-action="delete" data-id="${esc(display.id)}">Delete design</button></div></details>
+                <details class="display-card-menu"><summary aria-label="More actions for ${esc(display.name)}"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary><div><button type="button" data-action="copy-obs-url" data-id="${esc(display.id)}">Copy OBS URL</button><a href="${esc(operatorUrlFor(display.id))}" target="_blank" rel="noopener">Open in Operator</a><button type="button" data-action="copy-operator-url" data-id="${esc(display.id)}">Copy Operator Dock Link</button><hr><button type="button" data-action="export-json" data-id="${esc(display.id)}">Export JSON</button><button type="button" data-action="duplicate" data-id="${esc(display.id)}">Duplicate design</button><button type="button" data-action="delete" data-id="${esc(display.id)}">Delete design</button></div></details>
             </div>
         </article>`;
     }).join('');
@@ -547,7 +547,11 @@ function markDirty() {
     const copyObsBtn = $('#copy-obs-url');
     if (copyObsBtn) copyObsBtn.disabled = !hasSavedId;
     const openOpBtn = $('#open-operator');
-    if (openOpBtn) openOpBtn.disabled = !hasSavedId;
+    if (openOpBtn) {
+        openOpBtn.href = hasSavedId ? operatorUrlFor(state.draft.id) : '#';
+        openOpBtn.setAttribute('aria-disabled', String(!hasSavedId));
+        openOpBtn.classList.toggle('is-disabled', !hasSavedId);
+    }
     const copyOpBtn = $('#copy-operator-url');
     if (copyOpBtn) copyOpBtn.disabled = !hasSavedId;
     return dirty;
@@ -1974,10 +1978,13 @@ function installEvents() {
     $('#copy-obs-url')?.addEventListener('click', () => {
         if (state.draft?.id) copyToClipboard(obsUrlFor(state.draft.id), 'OBS URL');
     });
-    $('#open-operator')?.addEventListener('click', () => {
+    $('#open-operator')?.addEventListener('click', event => {
+        if (!state.draft?.id) {
+            event.preventDefault();
+            return;
+        }
         const menu = $('#builder-operator-menu');
-        if (menu) menu.open = false;
-        if (state.draft?.id) window.open(operatorUrlFor(state.draft.id), '_blank', 'noopener');
+        setTimeout(() => { if (menu) menu.open = false; }, 0);
     });
     $('#copy-operator-url')?.addEventListener('click', () => {
         const menu = $('#builder-operator-menu');
