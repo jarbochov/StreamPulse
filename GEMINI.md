@@ -40,6 +40,14 @@ This document provides project architecture context, mandatory UI/UX design rule
   - Companion HTTP GET/POST triggers and WebSocket event broadcasting.
   - Test suites (`scripts/test-<domain>.cjs`).
 
+### Display Library & Shared Themes Standard
+- Every new Display Library kind added to `DISPLAY_KINDS` (`shared/variable-displays.cjs`) **must** be a first-class participant in the Shared Display Theme Library (`shared/display-themes.cjs`):
+  - Wire `applyDisplayTheme()` in `shared/display-themes.cjs` for the new kind's exact schema (colors, surfaces, typography, gradients where supported, `borderStyle`, `borderGlow`, `borderAnimation`, radius, blur, and shadow), respecting `themeOverrides`.
+  - Support `themeId`, `themeOverrides`, live-linked updates, one-click **Apply & Detach**, and automatic inheritance of `defaultThemeId` when creating a new display in `public/js/displays/display-library.js`.
+  - Render all standard border styles, border glow, and border animations via `applyDisplayBorderEffects()` / `applyBorderEffects()` in `public/js/overlay/styles.js` so themes render identically in preview and live OBS overlays.
+  - Use StreamPulse's standard shared pickers in every designer (uploaded custom fonts + full Google Fonts + system fonts + `Var` font/color bindings, `BORDER_STYLE_GROUPS`, `BORDER_ANIMATION_GROUPS`, and solid/gradient background options) rather than ad-hoc stripped-down inputs.
+  - Verify the new kind passes the automated `DISPLAY_KINDS` Shared Theme coverage test in `scripts/test-variable-displays.cjs`.
+
 ---
 
 ## 2. UI/UX Design System & Centralized Styling

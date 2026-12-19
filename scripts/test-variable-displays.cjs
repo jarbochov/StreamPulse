@@ -1208,6 +1208,29 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
         assert.equal(countdownDisp.countdown.style.borderStyle, 'neon-tube');
         assert.equal(countdownDisp.countdown.style.borderAnimation.type, 'rotating');
 
+        // Guard: every registered Display Library kind must be wired into applyDisplayTheme
+        const { DISPLAY_KINDS, normalizeDisplay } = require('../shared/variable-displays.cjs');
+        for (const kind of DISPLAY_KINDS) {
+            const sample = normalizeDisplay({
+                id: `theme-check-${kind}`,
+                name: `Check ${kind}`,
+                kind,
+                themeId: theme.id,
+                badge: kind === 'badge' ? { style: {} } : undefined
+            });
+            const themed = applyDisplayTheme(sample, normTheme);
+            const target = (kind === 'inventory' || kind === 'table') ? themed.style
+                : kind === 'badge' ? themed.badge?.style
+                    : kind === 'countdown' ? themed.countdown?.style
+                        : kind === 'speaker-badge' ? themed.speakerBadge?.style
+                            : themed[kind];
+            assert.ok(target, `Display kind "${kind}" must expose a theme target in applyDisplayTheme`);
+            assert.equal(target.fontFamily, "'Montserrat', sans-serif", `Display kind "${kind}" must inherit theme fontFamily`);
+            assert.equal(target.borderStyle, 'neon-tube', `Display kind "${kind}" must inherit theme borderStyle`);
+            assert.equal(target.borderGlow?.enabled, true, `Display kind "${kind}" must inherit theme borderGlow`);
+            assert.equal(target.borderAnimation?.type, 'rotating', `Display kind "${kind}" must inherit theme borderAnimation`);
+        }
+
         const sb = svc.save({
             name: 'Host Mic Badge',
             kind: 'speaker-badge',

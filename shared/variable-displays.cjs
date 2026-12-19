@@ -14,8 +14,10 @@ const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== '' && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value : fallback;
 
+const DISPLAY_KINDS = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'];
+
 function normalizeDisplay(input = {}, id = input.id) {
-    if (input.kind && !['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(input.kind)) throw new Error('Unsupported display kind');
+    if (input.kind && !DISPLAY_KINDS.includes(input.kind)) throw new Error('Unsupported display kind');
     const seen = new Set();
     const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
         const cells = new Set();
@@ -94,4 +96,4 @@ function normalizeDisplayBinding(input = {}) {
     };
 }
 
-module.exports = { normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner };
+module.exports = { DISPLAY_KINDS, normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner };

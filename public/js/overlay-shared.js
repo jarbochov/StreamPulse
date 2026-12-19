@@ -7288,8 +7288,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
+      var DISPLAY_KINDS = ["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown", "speaker-badge"];
       function normalizeDisplay(input = {}, id = input.id) {
-        if (input.kind && !["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown", "speaker-badge"].includes(input.kind)) throw new Error("Unsupported display kind");
+        if (input.kind && !DISPLAY_KINDS.includes(input.kind)) throw new Error("Unsupported display kind");
         const seen = /* @__PURE__ */ new Set();
         const sections = (Array.isArray(input.sections) ? input.sections : []).slice(0, 20).map((section, index) => {
           const cells = /* @__PURE__ */ new Set();
@@ -7382,7 +7383,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           ...input.variableName ? { variableName: String(input.variableName).replace(/[^a-z0-9_.-]/gi, "").slice(0, 80) } : {}
         };
       }
-      module.exports = { normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner: resolveDisplayOwner3 };
+      module.exports = { DISPLAY_KINDS, normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner: resolveDisplayOwner3 };
     }
   });
 
