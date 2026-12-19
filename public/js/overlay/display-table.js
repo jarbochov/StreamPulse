@@ -16,9 +16,25 @@ export function renderDisplayTable(host, element, status, definition) {
     const height = Math.max(1, style.padding * 2 + entries.length * rowHeight + (config.showHeader ? headerHeight : 0));
     root.style.setProperty('--display-unit', `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = value => `calc(var(--display-unit) * ${value})`;
+    const frame = document.createElement('div');
+    frame.className = 'sp-table-frame';
+    Object.assign(frame.style, {
+        position: 'relative',
+        boxSizing: 'border-box',
+        width: px(width),
+        padding: px(style.padding),
+        background: style.background,
+        color: style.color,
+        fontSize: px(style.fontSize),
+        lineHeight: '1.25',
+        fontFamily: style.fontFamily,
+        borderRadius: px(style.radius),
+        border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${style.borderColor}` : 'none',
+        overflow: 'hidden'
+    });
+    applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
     const table = document.createElement('table');
-    Object.assign(table.style, { width: px(width), tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '0', padding: px(style.padding), background: style.background, color: style.color, fontSize: px(style.fontSize), lineHeight: '1.25', fontFamily: style.fontFamily, borderRadius: px(style.radius), overflow: 'hidden', position: 'relative' });
-    applyDisplayBorderEffects(table, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
+    Object.assign(table.style, { width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', borderSpacing: '0', background: 'transparent', color: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', fontFamily: 'inherit' });
     const weights = config.columns.reduce((sum, column) => sum + column.width, 0);
     const columns = document.createElement('colgroup');
     for (const column of config.columns) {
@@ -27,10 +43,11 @@ export function renderDisplayTable(host, element, status, definition) {
         columns.append(col);
     }
     table.append(columns);
-    const cellStyle = (cell, column, height) => Object.assign(cell.style, {
+    const rowDivider = style.borderWidth > 0 ? `1px solid ${style.borderColor}` : 'none';
+    const cellStyle = (cell, column, height, isLastRow = false) => Object.assign(cell.style, {
         height: px(height), maxHeight: px(height), boxSizing: 'border-box', padding: `0 ${px(8)}`,
-        textAlign: column.align, verticalAlign: 'middle', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        borderBottom: `${px(style.borderWidth)} solid ${style.borderColor}`
+        textAlign: column.align, verticalAlign: 'middle', overflow: 'hidden', whiteSpace: 'nowrap',
+        borderBottom: isLastRow ? 'none' : rowDivider
     });
     if (config.showHeader) {
         const thead = document.createElement('thead');
@@ -51,10 +68,11 @@ export function renderDisplayTable(host, element, status, definition) {
         const tr = document.createElement('tr');
         tr.dataset.displayRow = entry.id;
         tr.style.background = index % 2 ? config.alternateColor : 'transparent';
+        const isLast = index === entries.length - 1;
         for (const column of config.columns) {
             const td = document.createElement('td');
             td.dataset.displayColumn = column.key;
-            cellStyle(td, column, rowHeight);
+            cellStyle(td, column, rowHeight, isLast);
             const result = displayFieldValue(status.variableSets, set, entry, column.key);
             const value = String(result.value);
             if (column.type === 'image' && value) {
@@ -79,7 +97,8 @@ export function renderDisplayTable(host, element, status, definition) {
         tbody.append(tr);
     }
     table.append(tbody);
-    root.append(table);
+    frame.append(table);
+    root.append(frame);
     host.append(root);
     return true;
 }
