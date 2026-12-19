@@ -1,6 +1,6 @@
 'use strict';
 
-import { api, esc } from '../shared/client-core.js';
+import { api, esc, toast } from '../shared/client-core.js';
 import { OP_ICONS } from './operator-icons.js';
 import { registerCardType, registerOperatorModule } from './operator-registry.js';
 
@@ -9,6 +9,8 @@ const LIMITS = [25, 60, 100, 150];
 const DEFAULT_PREFS = { scale: 100, limit: 60, showTime: true, showPlatform: true };
 
 const CHAT_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+const PIN_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const CLIP_ICON = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
 
 const PLATFORM_LABELS = {
     twitch: 'TW',
@@ -18,6 +20,10 @@ const PLATFORM_LABELS = {
     discord: 'DC',
     trovo: 'TV'
 };
+
+function highlightKey(item) {
+    return `${item.ts}::${String(item.user || '').toLowerCase()}`;
+}
 
 function loadPrefs(override = {}) {
     let saved = {};
@@ -62,11 +68,15 @@ function normalizeEntry(entry) {
     };
 }
 
-function buildRowElement(item, prefs) {
+function buildRowElement(item, prefs, pinnedKeys) {
+    const key = highlightKey(item);
+    const isPinned = pinnedKeys.has(key);
     const row = document.createElement('div');
     row.className = 'op-chatlog-row';
     if (item.event) row.classList.add('is-event');
     if (item.donation) row.classList.add('is-donation');
+    if (isPinned) row.classList.add('is-pinned');
+    row.dataset.msgKey = key;
 
     if (prefs.showTime) {
         const timeEl = document.createElement('span');
@@ -93,6 +103,11 @@ function buildRowElement(item, prefs) {
     msgEl.textContent = item.message || (item.event ? `[${item.event}]` : '');
     row.appendChild(msgEl);
 
+    const actions = document.createElement('span');
+    actions.className = 'op-chatlog-row-actions';
+    actions.innerHTML = `<button type="button" class="op-chatlog-act${isPinned ? ' is-active' : ''}" data-row-act="pin" aria-pressed="${isPinned}" title="${isPinned ? 'Unpin highlight' : 'Pin to highlights'}">${PIN_ICON}</button><button type="button" class="op-chatlog-act" data-row-act="clip" title="Mark clip candidate at this message">${CLIP_ICON}</button>`;
+    row.appendChild(actions);
+
     return row;
 }
 
@@ -104,6 +119,19 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
     let paused = false;
     let disposed = false;
     let unreadWhilePaused = 0;
+    let filterText = '';
+    let filterPlatform = '';
+    const pinnedKeys = new Set();
+
+    const matchesFilter = (item) => {
+        if (filterPlatform && item.type !== filterPlatform) return false;
+        if (filterText) {
+            const q = filterText;
+            const hay = `${item.user} ${item.message}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    };
 
     container.innerHTML = `
         <div class="op-chatlog-wrap${fullHeight ? ' is-full' : ''}" style="--op-chatlog-scale:${prefs.scale / 100};">
@@ -125,6 +153,17 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
                     <button type="button" class="op-btn sm op-chatlog-clear" title="Clear visible list (does not delete server chat log)">Clear</button>
                 </div>
             </div>
+            <div class="op-chatlog-filter-row">
+                <input type="search" class="op-chatlog-search" placeholder="Filter by user or text…" aria-label="Filter chat messages">
+                <select class="op-select op-chatlog-plat-filter" aria-label="Filter by platform">
+                    <option value="">All platforms</option>
+                    <option value="twitch">Twitch</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="kick">Kick</option>
+                    <option value="tiktok">TikTok</option>
+                    <option value="discord">Discord</option>
+                </select>
+            </div>
             <div class="op-chatlog-list" role="log" aria-live="polite" aria-relevant="additions"></div>
             <div class="op-chatlog-status" hidden></div>
         </div>`;
@@ -135,6 +174,8 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
     const scaleInput = container.querySelector('.op-chatlog-scale-input');
     const scaleVal = container.querySelector('.op-chatlog-scale-val');
     const limitSel = container.querySelector('.op-chatlog-limit');
+    const searchInput = container.querySelector('.op-chatlog-search');
+    const platFilterSel = container.querySelector('.op-chatlog-plat-filter');
     const pauseBtn = container.querySelector('.op-chatlog-pause');
     const clearBtn = container.querySelector('.op-chatlog-clear');
 
@@ -174,10 +215,22 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
     function rebuildDom() {
         if (!listEl || disposed) return;
         const frag = document.createDocumentFragment();
-        for (const item of entries) frag.appendChild(buildRowElement(item, prefs));
+        let shown = 0;
+        for (const item of entries) {
+            if (!matchesFilter(item)) continue;
+            frag.appendChild(buildRowElement(item, prefs, pinnedKeys));
+            shown++;
+        }
         listEl.textContent = '';
-        listEl.appendChild(frag);
-        listEl.scrollTop = listEl.scrollHeight;
+        if (shown === 0 && (filterText || filterPlatform)) {
+            const empty = document.createElement('div');
+            empty.className = 'op-chatlog-empty';
+            empty.textContent = 'No messages match the current filter.';
+            listEl.appendChild(empty);
+        } else {
+            listEl.appendChild(frag);
+            listEl.scrollTop = listEl.scrollHeight;
+        }
     }
 
     function flushPending() {
@@ -185,16 +238,23 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
         if (disposed || document.hidden || paused || !pending.length || !listEl) return;
         const batch = pending.splice(0, pending.length);
         const frag = document.createDocumentFragment();
+        let appended = 0;
         for (const item of batch) {
             entries.push(item);
-            frag.appendChild(buildRowElement(item, prefs));
+            if (!matchesFilter(item)) continue;
+            frag.appendChild(buildRowElement(item, prefs, pinnedKeys));
+            appended++;
         }
-        listEl.appendChild(frag);
+        if (appended > 0) {
+            const emptyEl = listEl.querySelector('.op-chatlog-empty');
+            if (emptyEl) emptyEl.remove();
+            listEl.appendChild(frag);
+        }
         trimBuffer(entries);
         while (listEl.childElementCount > prefs.limit) {
             listEl.firstElementChild.remove();
         }
-        listEl.scrollTop = listEl.scrollHeight;
+        if (appended > 0) listEl.scrollTop = listEl.scrollHeight;
     }
 
     function scheduleFlush() {
@@ -252,6 +312,66 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
         savePrefs(prefs);
         rebuildDom();
     };
+    const onSearchInput = () => {
+        filterText = String(searchInput?.value || '').trim().toLowerCase();
+        rebuildDom();
+    };
+    const onPlatFilterChange = () => {
+        filterPlatform = String(platFilterSel?.value || '').trim().toLowerCase();
+        rebuildDom();
+    };
+    const onRowAction = async e => {
+        const btn = e.target.closest('[data-row-act]');
+        if (!btn) return;
+        const row = btn.closest('.op-chatlog-row');
+        const key = row?.dataset.msgKey;
+        if (!key) return;
+        const item = entries.find(m => highlightKey(m) === key);
+        if (!item) return;
+        const act = btn.dataset.rowAct;
+        btn.disabled = true;
+        try {
+            if (act === 'pin') {
+                const wasPinned = pinnedKeys.has(key);
+                if (wasPinned) {
+                    await api('/api/highlights', 'DELETE', { ts: item.ts, user: item.user });
+                    pinnedKeys.delete(key);
+                    row.classList.remove('is-pinned');
+                    btn.classList.remove('is-active');
+                    btn.setAttribute('aria-pressed', 'false');
+                    btn.title = 'Pin to highlights';
+                    toast('Unpinned highlight', 'info');
+                } else {
+                    await api('/api/highlights', 'POST', {
+                        ts: item.ts,
+                        user: item.user,
+                        message: item.message,
+                        type: item.type,
+                        event: item.event || undefined,
+                        donation: item.donation || undefined,
+                        session: 'current'
+                    });
+                    pinnedKeys.add(key);
+                    row.classList.add('is-pinned');
+                    btn.classList.add('is-active');
+                    btn.setAttribute('aria-pressed', 'true');
+                    btn.title = 'Unpin highlight';
+                    toast(`Pinned message from ${item.user}`, 'success');
+                }
+            } else if (act === 'clip') {
+                await api('/api/clip-candidates', 'POST', {
+                    reason: 'manual-marker',
+                    timestamp: item.ts,
+                    details: { user: item.user, message: item.message }
+                });
+                toast(`Marked clip candidate (${item.user})`, 'success');
+            }
+        } catch (err) {
+            toast(err?.message || 'Action failed', 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    };
     const onPauseClick = () => setPaused(!paused);
     const onClearClick = () => {
         entries = [];
@@ -264,16 +384,25 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
 
     document.addEventListener('visibilitychange', onVisibility);
     listEl?.addEventListener('scroll', onScroll, { passive: true });
+    listEl?.addEventListener('click', onRowAction);
     scaleInput?.addEventListener('input', onScaleInput);
     limitSel?.addEventListener('change', onLimitChange);
+    searchInput?.addEventListener('input', onSearchInput);
+    platFilterSel?.addEventListener('change', onPlatFilterChange);
     wrap?.addEventListener('click', onOptClick);
     pauseBtn?.addEventListener('click', onPauseClick);
     clearBtn?.addEventListener('click', onClearClick);
     statusEl?.addEventListener('click', onStatusClick);
 
-    // Single bounded seed fetch (only the last `limit` messages)
-    api(`/api/chat-log?limit=${prefs.limit}`).then(res => {
+    // Single bounded seed fetch (only the last `limit` messages) + current pinned highlights
+    Promise.all([
+        api(`/api/chat-log?limit=${prefs.limit}`),
+        api('/api/highlights?session=current').catch(() => [])
+    ]).then(([res, highlights]) => {
         if (disposed) return;
+        for (const h of (Array.isArray(highlights) ? highlights : [])) {
+            if (h?.ts && h?.user) pinnedKeys.add(highlightKey(h));
+        }
         const seeded = Array.isArray(res?.messages) ? res.messages.map(normalizeEntry).filter(Boolean) : [];
         entries = seeded.slice(-prefs.limit);
         rebuildDom();
@@ -292,14 +421,18 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
             if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
             document.removeEventListener('visibilitychange', onVisibility);
             listEl?.removeEventListener('scroll', onScroll);
+            listEl?.removeEventListener('click', onRowAction);
             scaleInput?.removeEventListener('input', onScaleInput);
             limitSel?.removeEventListener('change', onLimitChange);
+            searchInput?.removeEventListener('input', onSearchInput);
+            platFilterSel?.removeEventListener('change', onPlatFilterChange);
             wrap?.removeEventListener('click', onOptClick);
             pauseBtn?.removeEventListener('click', onPauseClick);
             clearBtn?.removeEventListener('click', onClearClick);
             statusEl?.removeEventListener('click', onStatusClick);
             entries = [];
             pending = [];
+            pinnedKeys.clear();
             if (listEl) listEl.textContent = '';
         }
     };

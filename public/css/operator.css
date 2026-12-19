@@ -2484,9 +2484,76 @@ html[data-op-touch="1"] .op-obs-empty-btn { min-height: 42px; font-size: .8rem; 
     align-items: baseline;
     flex-wrap: wrap;
     gap: .35em;
-    padding: .12em .25em;
+    padding: .14em .28em;
     border-radius: 4px;
     overflow-wrap: anywhere;
+    position: relative;
+}
+.op-chatlog-row:hover,
+.op-chatlog-row:focus-within {
+    background: rgba(255, 255, 255, 0.04);
+}
+.op-chatlog-row.is-pinned {
+    background: rgba(88, 166, 255, 0.14);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.op-chatlog-filter-row {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    flex-wrap: wrap;
+}
+.op-chatlog-search {
+    flex: 1 1 140px;
+    min-width: 120px;
+    font-size: .75rem;
+    padding: .22rem .5rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text);
+}
+.op-chatlog-plat-filter {
+    font-size: .72rem;
+    padding: .2rem .4rem;
+    min-height: 26px;
+}
+.op-chatlog-row-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    opacity: 0;
+    transition: opacity .12s ease;
+    flex: none;
+}
+.op-chatlog-row:hover .op-chatlog-row-actions,
+.op-chatlog-row:focus-within .op-chatlog-row-actions,
+.op-chatlog-row.is-pinned .op-chatlog-row-actions,
+html[data-op-touch="1"] .op-chatlog-row-actions {
+    opacity: 1;
+}
+.op-chatlog-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    cursor: pointer;
+}
+.op-chatlog-act:hover {
+    color: var(--text);
+    border-color: var(--accent);
+}
+.op-chatlog-act.is-active {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft, rgba(88, 166, 255, 0.16));
 }
 .op-chatlog-row.is-event {
     background: rgba(88, 166, 255, 0.08);
