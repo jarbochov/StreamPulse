@@ -35,9 +35,9 @@
         .btn.danger:hover { border-color: var(--danger); background: var(--danger-soft-bg); }
         .status-line { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.75rem; }
         .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; }
-        .stat { text-align: center; padding: 0.85rem; background: var(--bg-inset); border-radius: 6px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
+        .stat { text-align: center; padding: 0.85rem; background: var(--bg-inset); border-radius: 6px; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
         .stat .value { font-size: 1.7rem; font-weight: 700; color: var(--accent); white-space: nowrap; line-height: 1.2; }
-        .stat .value.is-tag { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+        .stat .value.is-tag { max-width: 100%; }
         .stat .label { margin-top: 0.3rem; font-size: 0.75rem; color: var(--text-muted); }
         .table-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
@@ -59,7 +59,7 @@
         th.sort-active.asc::after { transform: rotate(180deg); }
         th.numeric, td.numeric { text-align: right; font-variant-numeric: tabular-nums; }
         .muted { color: var(--text-muted); }
-        .tag { color: var(--accent); font-weight: 600; display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+        .tag { color: var(--accent); font-weight: 600; display: inline-block; vertical-align: middle; }
         .pill { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; padding: 0.2rem 0.5rem; font-size: 0.72rem; }
         .pill.banned { border-color: color-mix(in srgb, var(--danger) 31%, transparent); color: var(--danger); background: var(--danger-soft-bg); }
         .pill.live { border-color: color-mix(in srgb, var(--success) 38%, transparent); color: var(--success); background: color-mix(in srgb, var(--success) 14%, var(--bg-card)); }
@@ -252,8 +252,7 @@
     }
 
     function truncateHashtag(tag) {
-        const value = String(tag || '');
-        return value.length > 28 ? `${value.slice(0, 26)}…` : value;
+        return String(tag || '');
     }
 
     function formatDate(value) {
@@ -291,12 +290,17 @@
         const el = document.getElementById('summary-top');
         if (!el || !el.parentElement) return;
         const maxPx = 27.2;
-        const minPx = 12;
+        const minPx = 8;
+        el.style.whiteSpace = 'nowrap';
         el.style.fontSize = `${maxPx}px`;
-        const avail = el.parentElement.clientWidth - 24;
+        const avail = el.parentElement.clientWidth - 20;
         if (avail > 0 && el.scrollWidth > avail) {
             const fitted = Math.max(minPx, Math.floor((maxPx * avail / el.scrollWidth) * 10) / 10);
             el.style.fontSize = `${fitted}px`;
+            if (el.scrollWidth > avail) {
+                el.style.whiteSpace = 'normal';
+                el.style.overflowWrap = 'anywhere';
+            }
         }
     }
 
