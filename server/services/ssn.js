@@ -816,11 +816,12 @@ function createSsnService({
         }
     }
 
-    function collectHashtagStats(range = null, originators = null) {
+    function collectHashtagStats(range = null, originators = null, peopleUsage = null) {
         const statsData = getStatsData();
         const chatData = getChatData();
         const bannedHashtags = getBannedHashtags();
         const isSessionOnly = range === 'session' || range?.session;
+        const hasDateRange = Boolean(range && !isSessionOnly && (range.from || range.to));
         const statsTags = Object.keys(statsData?.hashtags || {});
         const sessionTags = Object.keys(chatData?.hashtags || {});
         const allTags = new Set([...statsTags, ...sessionTags, ...bannedHashtags]);
@@ -844,6 +845,90 @@ function createSsnService({
         }).filter(item => isSessionOnly ? item.count > 0 : (item.count > 0 || item.sessionCount > 0 || item.banned))
             .sort((a, b) => b.count - a.count || b.sessionCount - a.sessionCount || a.tag.localeCompare(b.tag));
 
+        // Build per-person rollup: hashtags created (originated) + hashtags used (from community insights or session)
+        const peopleMap = new Map();
+        const ensurePerson = (rawName) => {
+            const clean = String(rawName || '').trim();
+            if (!clean) return null;
+            const key = clean.toLowerCase();
+            let rec = peopleMap.get(key);
+            if (!rec) {
+                rec = {
+                    user: clean,
+                    createdCount: 0,
+                    createdMentions: 0,
+                    createdSessionMentions: 0,
+                    createdTags: [],
+                    uniqueUsed: 0,
+                    usedMentions: 0,
+                    topCreatedTag: null,
+                    topUsedTag: null,
+                    hasUsageData: false
+                };
+                peopleMap.set(key, rec);
+            } else if (rec.user === key && clean !== key) {
+                rec.user = clean;
+            }
+            return rec;
+        };
+
+        for (const item of hashtags) {
+            if (!item.originator || item.banned) continue;
+            const rec = ensurePerson(item.originator);
+            if (!rec) continue;
+            rec.createdCount += 1;
+            rec.createdMentions += item.count || 0;
+            rec.createdSessionMentions += item.sessionCount || 0;
+            rec.createdTags.push({
+                tag: item.tag,
+                count: item.count || 0,
+                sessionCount: item.sessionCount || 0,
+                firstUsed: item.firstUsed || null,
+                lastUsed: item.lastUsed || null
+            });
+        }
+
+        // Merge per-person usage stats (all-time from Community Insights when no date range narrows it;
+        // plus current-session users as fallback when Community Insights isn't enabled/ready)
+        const hasPeopleUsage = !hasDateRange && !isSessionOnly && peopleUsage && typeof peopleUsage === 'object' && Object.keys(peopleUsage).length > 0;
+        if (hasPeopleUsage) {
+            for (const entry of Object.values(peopleUsage)) {
+                const rec = ensurePerson(entry?.user);
+                if (!rec) continue;
+                rec.uniqueUsed = Number(entry.uniqueUsed) || 0;
+                rec.usedMentions = Number(entry.totalUses) || 0;
+                rec.topUsedTag = entry.topTag || null;
+                rec.hasUsageData = true;
+            }
+        } else {
+            // Track current-session hashtag participants as a lightweight fallback
+            const sessionUsedByUser = new Map();
+            for (const [tag, entry] of Object.entries(chatData?.hashtags || {})) {
+                if (bannedHashtags.has(tag)) continue;
+                for (const u of (entry?.users || [])) {
+                    const key = String(u || '').trim().toLowerCase();
+                    if (!key) continue;
+                    let set = sessionUsedByUser.get(key);
+                    if (!set) { set = { user: u, tags: new Set() }; sessionUsedByUser.set(key, set); }
+                    set.tags.add(tag);
+                }
+            }
+            for (const info of sessionUsedByUser.values()) {
+                const rec = ensurePerson(info.user);
+                if (!rec) continue;
+                rec.uniqueUsed = info.tags.size;
+                rec.usedMentions = info.tags.size;
+                rec.topUsedTag = Array.from(info.tags)[0] || null;
+                rec.hasUsageData = isSessionOnly;
+            }
+        }
+
+        const people = Array.from(peopleMap.values()).map(rec => {
+            rec.createdTags.sort((a, b) => b.count - a.count || b.sessionCount - a.sessionCount || a.tag.localeCompare(b.tag));
+            rec.topCreatedTag = rec.createdTags[0]?.tag || null;
+            return rec;
+        }).sort((a, b) => b.createdCount - a.createdCount || b.usedMentions - a.usedMentions || b.createdMentions - a.createdMentions || a.user.localeCompare(b.user));
+
         const top = hashtags.find(item => item.count > 0 || item.sessionCount > 0) || null;
         return {
             summary: {
@@ -851,10 +936,13 @@ function createSsnService({
                 totalMentions: hashtags.reduce((sum, item) => sum + item.count, 0),
                 activeSession: hashtags.filter(item => item.sessionCount > 0).length,
                 banned: hashtags.filter(item => item.banned).length,
+                uniqueCreators: people.filter(p => p.createdCount > 0).length,
                 topTag: top?.tag || null,
                 topCount: top?.count || 0
             },
-            hashtags
+            hashtags,
+            people,
+            usageIndexed: hasPeopleUsage
         };
     }
 

@@ -30,6 +30,7 @@ function createSessionRoutes({
     bannedHashtags = new Set(),
     saveBannedHashtags = () => {},
     getTagOriginators = () => ({}),
+    getPeopleHashtagUsage = () => ({}),
     sessionsDir = '',
     generatePdf = () => Promise.reject(new Error('PDF generation not available'))
 }) {
@@ -150,11 +151,62 @@ function createSessionRoutes({
 
         if (pathname === '/api/hashtags/stats' && req.method === 'GET') {
             const range = buildDateRange(url.searchParams);
-            const stats = ssnService.collectHashtagStats(range, getTagOriginators());
+            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage());
             sendJson(res, {
                 ...stats,
                 range
             });
+            return true;
+        }
+
+        if (pathname === '/api/hashtags/stats.csv' && req.method === 'GET') {
+            const range = buildDateRange(url.searchParams);
+            const stats = ssnService.collectHashtagStats(range, getTagOriginators(), getPeopleHashtagUsage());
+            const view = (url.searchParams.get('view') || 'hashtags').trim().toLowerCase() === 'people' ? 'people' : 'hashtags';
+            const csvCell = (val) => {
+                const s = String(val ?? '');
+                return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            };
+            const lines = [];
+            if (view === 'people') {
+                lines.push(['Person', 'Hashtags Created', 'Created Mentions', 'Unique Hashtags Used', 'Total Hashtag Uses', 'Top Created Tag', 'Top Used Tag', 'Created Hashtags'].map(csvCell).join(','));
+                for (const p of (stats.people || [])) {
+                    lines.push([
+                        p.user,
+                        p.createdCount || 0,
+                        p.createdMentions || 0,
+                        p.uniqueUsed || 0,
+                        p.usedMentions || 0,
+                        p.topCreatedTag || '',
+                        p.topUsedTag || '',
+                        (p.createdTags || []).map(t => `${t.tag} (${t.count})`).join(' | ')
+                    ].map(csvCell).join(','));
+                }
+            } else {
+                lines.push(['Hashtag', 'Originator', 'Count', 'Session Count', 'Unique Days', 'First Seen', 'Last Seen', 'Status'].map(csvCell).join(','));
+                for (const row of (stats.hashtags || [])) {
+                    const statusLabel = row.banned ? 'Banned' : (row.sessionCount > 0 ? 'Live' : 'Tracked');
+                    lines.push([
+                        row.tag,
+                        row.originator || '',
+                        row.count || 0,
+                        row.sessionCount || 0,
+                        row.uniqueDays || 0,
+                        row.firstUsed || '',
+                        row.lastUsed || '',
+                        statusLabel
+                    ].map(csvCell).join(','));
+                }
+            }
+            const dateTag = range ? `${range.from}_to_${range.to}` : 'all-time';
+            const filename = `streampulse-hashtags-${view}-${dateTag}.csv`;
+            const body = lines.join('\r\n') + '\r\n';
+            res.writeHead(200, {
+                'Content-Type': 'text/csv; charset=utf-8',
+                'Content-Disposition': `attachment; filename="${filename}"`,
+                'Cache-Control': 'no-store'
+            });
+            res.end(body);
             return true;
         }
 

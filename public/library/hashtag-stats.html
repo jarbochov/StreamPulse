@@ -68,6 +68,16 @@
         .mini-btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
         .mini-btn.danger:hover { border-color: var(--danger); background: var(--danger-soft-bg); }
         .empty { color: var(--text-muted); text-align: center; padding: 1rem; }
+        .table-header { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+        .table-header h2 { margin-bottom: 0; }
+        .table-tools { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+        .btn-icon { display: inline-flex; align-items: center; gap: 0.4rem; }
+        .tag-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; white-space: normal; max-width: 440px; }
+        .tag-chip { display: inline-flex; align-items: center; gap: 0.3rem; border: 1px solid var(--border); background: var(--bg-inset); border-radius: 999px; padding: 0.18rem 0.5rem; font-size: 0.74rem; color: var(--accent); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+        .tag-chip:hover { border-color: var(--accent); background: var(--accent-bg); }
+        .tag-chip .chip-count { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: 0.7rem; }
+        .tag-chip.more { color: var(--text-muted); border-style: dashed; }
+        .rollup-note { font-size: 0.76rem; color: var(--text-muted); margin-top: 0.65rem; }
         .toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--accent-strong); color: white; padding: 0.75rem 1.25rem; border-radius: 8px; font-size: 0.9rem; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 100; }
         .toast.show { opacity: 1; }
         @media (max-width: 768px) {
@@ -125,6 +135,10 @@
                 <div class="actions">
                     <button class="btn primary" onclick="applyFilters()">Apply filters</button>
                     <button class="btn" onclick="resetFilters()">Reset</button>
+                    <button class="btn btn-icon" type="button" onclick="exportCsv()">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Export CSV
+                    </button>
                     <a class="btn link" href="/manage-hashtags.html">Moderation tools</a>
                 </div>
             </div>
@@ -136,6 +150,7 @@
             <div class="summary-grid">
                 <div class="stat"><div class="value" id="summary-tracked">0</div><div class="label">Tracked</div></div>
                 <div class="stat"><div class="value" id="summary-mentions">0</div><div class="label">Mentions</div></div>
+                <div class="stat"><div class="value" id="summary-creators">0</div><div class="label">Creators</div></div>
                 <div class="stat"><div class="value" id="summary-active">0</div><div class="label">Live This Session</div></div>
                 <div class="stat"><div class="value" id="summary-banned">0</div><div class="label">Banned</div></div>
                 <div class="stat"><div class="value" id="summary-top">—</div><div class="label">Top Hashtag</div></div>
@@ -143,8 +158,16 @@
         </div>
 
         <div class="card">
-            <h2>Hashtag Table</h2>
-            <div class="table-wrap">
+            <div class="table-header">
+                <h2 id="table-heading">Hashtag Table</h2>
+                <div class="table-tools">
+                    <div class="tabs-nav" role="tablist" aria-label="Hashtag stats view">
+                        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-view="hashtags" onclick="setView('hashtags')">By Hashtag</button>
+                        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-view="people" onclick="setView('people')">By Person (Rollup)</button>
+                    </div>
+                </div>
+            </div>
+            <div class="table-wrap" id="view-hashtags">
                 <table>
                     <thead>
                         <tr>
@@ -164,6 +187,25 @@
                     </tbody>
                 </table>
             </div>
+            <div class="table-wrap" id="view-people" hidden>
+                <table>
+                    <thead>
+                        <tr>
+                            <th data-psort="user" onclick="setPeopleSort('user')">Person</th>
+                            <th data-psort="createdCount" class="numeric sort-active" onclick="setPeopleSort('createdCount')">Created</th>
+                            <th data-psort="createdMentions" class="numeric" onclick="setPeopleSort('createdMentions')">Created Mentions</th>
+                            <th data-psort="uniqueUsed" class="numeric" onclick="setPeopleSort('uniqueUsed')">Unique Used</th>
+                            <th data-psort="usedMentions" class="numeric" onclick="setPeopleSort('usedMentions')">Total Uses</th>
+                            <th data-psort="topCreatedTag" onclick="setPeopleSort('topCreatedTag')">Top Created</th>
+                            <th>Created Hashtags</th>
+                        </tr>
+                    </thead>
+                    <tbody id="people-table-body">
+                        <tr><td colspan="7" class="empty">Loading person rollup…</td></tr>
+                    </tbody>
+                </table>
+                <div class="rollup-note" id="people-usage-note" hidden></div>
+            </div>
         </div>
     </div>
 
@@ -172,9 +214,19 @@
     <script src="/poll.js"></script>
     <script>
     let hashtagStats = [];
+    let peopleStats = [];
+    let usageIndexed = false;
+    let currentRange = null;
     let currentSummary = null;
+    let activeView = 'hashtags';
+    try {
+        if (localStorage.getItem('streampulse:hashtag-stats:view') === 'people') activeView = 'people';
+    } catch {}
     let sortKey = 'count';
     let sortDirection = 'desc';
+    let peopleSortKey = 'createdCount';
+    let peopleSortDirection = 'desc';
+    const expandedPeople = new Set();
     let refreshTimer = null;
     const FILTER_IDS = ['search', 'status', 'min-count', 'max-count', 'days', 'from', 'to'];
     let applied = {};
@@ -238,9 +290,183 @@
         currentSummary = summary || {};
         document.getElementById('summary-tracked').textContent = (summary?.tracked || 0).toLocaleString();
         document.getElementById('summary-mentions').textContent = (summary?.totalMentions || 0).toLocaleString();
+        document.getElementById('summary-creators').textContent = (summary?.uniqueCreators || 0).toLocaleString();
         document.getElementById('summary-active').textContent = (summary?.activeSession || 0).toLocaleString();
         document.getElementById('summary-banned').textContent = (summary?.banned || 0).toLocaleString();
         document.getElementById('summary-top').textContent = summary?.topTag || '—';
+    }
+
+    function setView(view) {
+        activeView = view === 'people' ? 'people' : 'hashtags';
+        try { localStorage.setItem('streampulse:hashtag-stats:view', activeView); } catch {}
+        document.querySelectorAll('.tab-btn[data-view]').forEach(btn => {
+            const active = btn.dataset.view === activeView;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-selected', String(active));
+        });
+        document.getElementById('view-hashtags').hidden = activeView !== 'hashtags';
+        document.getElementById('view-people').hidden = activeView !== 'people';
+        document.getElementById('table-heading').textContent = activeView === 'people' ? 'Hashtags by Person (Rollup)' : 'Hashtag Table';
+        if (activeView === 'people') renderPeopleTable();
+        else renderTable();
+    }
+
+    function getFilteredPeopleRows() {
+        const search = (applied.search || '').toLowerCase();
+        const status = applied.status || 'all';
+        const minCount = parseInt(applied['min-count'], 10);
+        const maxCount = parseInt(applied['max-count'], 10);
+        let rows = peopleStats.filter(p => {
+            if (status === 'live' && (p.createdSessionMentions || 0) <= 0 && (p.usedMentions || 0) <= 0) return false;
+            if (!Number.isNaN(minCount) && (p.createdCount || 0) < minCount && (p.usedMentions || 0) < minCount) return false;
+            if (!Number.isNaN(maxCount) && (p.createdCount || 0) > maxCount) return false;
+            if (search) {
+                const matchUser = (p.user || '').toLowerCase().includes(search);
+                const matchTag = (p.createdTags || []).some(t => t.tag.toLowerCase().includes(search))
+                    || (p.topUsedTag || '').toLowerCase().includes(search);
+                if (!matchUser && !matchTag) return false;
+            }
+            return true;
+        });
+
+        const compare = (a, b) => {
+            if (peopleSortKey === 'user') return String(a.user || '').localeCompare(String(b.user || ''));
+            if (peopleSortKey === 'topCreatedTag') return String(a.topCreatedTag || '').localeCompare(String(b.topCreatedTag || ''));
+            return (a[peopleSortKey] || 0) - (b[peopleSortKey] || 0);
+        };
+        rows.sort((a, b) => peopleSortDirection === 'asc' ? compare(a, b) : compare(b, a));
+        return rows;
+    }
+
+    function toggleExpandPerson(encodedUser) {
+        const key = decodeURIComponent(encodedUser).toLowerCase();
+        if (expandedPeople.has(key)) expandedPeople.delete(key);
+        else expandedPeople.add(key);
+        renderPeopleTable();
+    }
+
+    function jumpToTag(encodedTag) {
+        const tag = decodeURIComponent(encodedTag);
+        document.getElementById('filter-search').value = tag;
+        readFilters();
+        setView('hashtags');
+    }
+
+    function renderPeopleTable() {
+        const body = document.getElementById('people-table-body');
+        const note = document.getElementById('people-usage-note');
+        const rows = getFilteredPeopleRows();
+        document.querySelectorAll('th[data-psort]').forEach(th => {
+            const isActive = th.dataset.psort === peopleSortKey;
+            th.classList.toggle('sort-active', isActive);
+            th.classList.toggle('asc', isActive && peopleSortDirection === 'asc');
+        });
+
+        if (note) {
+            if (!usageIndexed && currentRange) {
+                note.textContent = 'Note: Unique Used / Total Uses reflect all-time Community Insights history when no date range is applied (showing current-session usage while filtered by date).';
+                note.hidden = false;
+            } else if (!usageIndexed) {
+                note.textContent = 'Tip: Enable Community Insights in System Config to index lifetime per-person hashtag usage across past sessions (currently showing originators + current session).';
+                note.hidden = false;
+            } else {
+                note.hidden = true;
+            }
+        }
+
+        if (rows.length === 0) {
+            body.innerHTML = '<tr><td colspan="7" class="empty">No people match the current filters.</td></tr>';
+            return;
+        }
+
+        body.innerHTML = rows.map(p => {
+            const key = String(p.user || '').toLowerCase();
+            const allTags = Array.isArray(p.createdTags) ? p.createdTags : [];
+            const isExpanded = expandedPeople.has(key);
+            const shown = isExpanded ? allTags : allTags.slice(0, 5);
+            const extra = allTags.length - shown.length;
+            const chipsHtml = allTags.length
+                ? `<div class="tag-chips">${shown.map(t => `<button type="button" class="tag-chip" onclick="jumpToTag('${encodeURIComponent(t.tag)}')" title="${escapeHtml(t.tag)} (${t.count} mentions)">${escapeHtml(truncateHashtag(t.tag))}<span class="chip-count">${t.count}</span></button>`).join('')}${extra > 0 ? `<button type="button" class="tag-chip more" onclick="toggleExpandPerson('${encodeURIComponent(p.user)}')">+${extra} more</button>` : (isExpanded && allTags.length > 5 ? `<button type="button" class="tag-chip more" onclick="toggleExpandPerson('${encodeURIComponent(p.user)}')">Show less</button>` : '')}</div>`
+                : '<span class="muted">—</span>';
+            return `
+                <tr>
+                    <td><span class="dossier-clickable" data-chatter="${escapeHtml(p.user)}">${escapeHtml(p.user)}</span></td>
+                    <td class="numeric">${(p.createdCount || 0).toLocaleString()}</td>
+                    <td class="numeric">${(p.createdMentions || 0).toLocaleString()}</td>
+                    <td class="numeric">${p.hasUsageData || p.uniqueUsed > 0 ? (p.uniqueUsed || 0).toLocaleString() : '<span class="muted">—</span>'}</td>
+                    <td class="numeric">${p.hasUsageData || p.usedMentions > 0 ? (p.usedMentions || 0).toLocaleString() : '<span class="muted">—</span>'}</td>
+                    <td>${p.topCreatedTag ? `<span class="tag" title="${escapeHtml(p.topCreatedTag)}">${escapeHtml(truncateHashtag(p.topCreatedTag))}</span>` : '<span class="muted">—</span>'}</td>
+                    <td>${chipsHtml}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    function setPeopleSort(key) {
+        if (peopleSortKey === key) peopleSortDirection = peopleSortDirection === 'asc' ? 'desc' : 'asc';
+        else {
+            peopleSortKey = key;
+            peopleSortDirection = key === 'user' || key === 'topCreatedTag' ? 'asc' : 'desc';
+        }
+        renderPeopleTable();
+    }
+
+    function csvCell(val) {
+        const s = String(val ?? '');
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function exportCsv() {
+        const lines = [];
+        const dateTag = currentRange ? `${currentRange.from}_to_${currentRange.to}` : 'all-time';
+        if (activeView === 'people') {
+            const rows = getFilteredPeopleRows();
+            lines.push(['Person', 'Hashtags Created', 'Created Mentions', 'Unique Hashtags Used', 'Total Hashtag Uses', 'Top Created Tag', 'Top Used Tag', 'Created Hashtags'].map(csvCell).join(','));
+            for (const p of rows) {
+                lines.push([
+                    p.user,
+                    p.createdCount || 0,
+                    p.createdMentions || 0,
+                    p.uniqueUsed || 0,
+                    p.usedMentions || 0,
+                    p.topCreatedTag || '',
+                    p.topUsedTag || '',
+                    (p.createdTags || []).map(t => `${t.tag} (${t.count})`).join(' | ')
+                ].map(csvCell).join(','));
+            }
+            downloadCsv(lines.join('\r\n') + '\r\n', `streampulse-hashtags-people-${dateTag}.csv`);
+            showToast(`Exported ${rows.length} people to CSV`);
+        } else {
+            const rows = getFilteredRows();
+            lines.push(['Hashtag', 'Originator', 'Count', 'Session Count', 'Unique Days', 'First Seen', 'Last Seen', 'Status'].map(csvCell).join(','));
+            for (const row of rows) {
+                const statusLabel = row.banned ? 'Banned' : (row.sessionCount > 0 ? 'Live' : 'Tracked');
+                lines.push([
+                    row.tag,
+                    row.originator || '',
+                    row.count || 0,
+                    row.sessionCount || 0,
+                    row.uniqueDays || 0,
+                    row.firstUsed || '',
+                    row.lastUsed || '',
+                    statusLabel
+                ].map(csvCell).join(','));
+            }
+            downloadCsv(lines.join('\r\n') + '\r\n', `streampulse-hashtags-${dateTag}.csv`);
+            showToast(`Exported ${rows.length} hashtags to CSV`);
+        }
+    }
+
+    function downloadCsv(content, filename) {
+        const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function getFilteredRows() {
@@ -329,9 +555,13 @@
             const data = await res.json();
             const raw = data.hashtags;
             hashtagStats = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
-            updateRangeStatus(data.range || null);
+            peopleStats = Array.isArray(data.people) ? data.people : [];
+            usageIndexed = Boolean(data.usageIndexed);
+            currentRange = data.range || null;
+            updateRangeStatus(currentRange);
             updateSummary(data.summary || {});
             renderTable();
+            if (activeView === 'people') renderPeopleTable();
         } catch (err) {
             document.getElementById('stats-table-body').innerHTML = `<tr><td colspan="8" class="empty">${escapeHtml(err.message || 'Unable to load hashtag stats.')}</td></tr>`;
         }
@@ -407,6 +637,7 @@
     });
 
     readFilters();
+    setView(activeView);
     refreshStats();
     refreshTimer = pollVisible(refreshStats, 15000);
     window.addEventListener('beforeunload', () => clearInterval(refreshTimer));

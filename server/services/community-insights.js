@@ -525,11 +525,37 @@ function createCommunityInsights({
         }
         return out;
     }
+    function getPeopleHashtagUsage() {
+        if (!enabled() || phase !== 'ready') return {};
+        const banned = getBannedHashtags();
+        const out = {};
+        for (const [userKey, entry] of Object.entries(index.people)) {
+            if (!userKey || isExcluded(userKey) || !entry?.hashtags) continue;
+            let totalUses = 0;
+            let uniqueUsed = 0;
+            let topTag = null;
+            let topCount = 0;
+            for (const [tag, count] of Object.entries(entry.hashtags)) {
+                const n = Number(count) || 0;
+                if (n <= 0 || banned.has(tag)) continue;
+                totalUses += n;
+                uniqueUsed += 1;
+                if (n > topCount || (n === topCount && (!topTag || tag < topTag))) {
+                    topTag = tag;
+                    topCount = n;
+                }
+            }
+            if (totalUses > 0) {
+                out[userKey] = { user: userKey, totalUses, uniqueUsed, topTag, topCount };
+            }
+        }
+        return out;
+    }
     function invalidate() {
         if (enabled()) void rebuild();
     }
     return {
-        start, stop, pause, record, recordStream, recordSubscription, getPerson, getFollow, getTagOriginators, hasAnnounced, markAnnounced, configChanged, invalidate,
+        start, stop, pause, record, recordStream, recordSubscription, getPerson, getFollow, getTagOriginators, getPeopleHashtagUsage, hasAnnounced, markAnnounced, configChanged, invalidate,
         flush: () => { if (phase === 'ready') save(); else flushJournal(); },
         status: () => ({ enabled: enabled(), phase, error, progress })
     };

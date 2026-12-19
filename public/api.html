@@ -404,8 +404,13 @@
             items: [
                 {
                     method: 'GET', path: '/api/hashtags/stats',
-                    desc: 'Detailed hashtag stats summary',
-                    details: 'Returns { summary, hashtags, range } for the hashtag admin table. Supports optional date filters with ?days=7, ?date=2026-03-14, or ?from=2026-03-01&to=2026-03-14. Each hashtag row includes tag, count, sessionCount, uniqueDays, firstUsed, lastUsed, originator, and banned.'
+                    desc: 'Detailed hashtag stats & per-person rollup',
+                    details: 'Returns { summary, hashtags, people, usageIndexed, range } for the Hashtag Stats studio. Supports optional date filters with ?days=7, ?date=2026-03-14, or ?from=2026-03-01&to=2026-03-14. Each hashtag row includes tag, count, sessionCount, uniqueDays, firstUsed, lastUsed, originator, and banned. Each person rollup row includes user, createdCount, createdMentions, createdTags, uniqueUsed, usedMentions, topCreatedTag, and topUsedTag.'
+                },
+                {
+                    method: 'GET', path: '/api/hashtags/stats.csv',
+                    desc: 'Export hashtag stats or person rollup as CSV',
+                    details: 'Downloads an RFC-4180 CSV attachment of hashtag stats (?view=hashtags, default) or per-person rollup (?view=people). Supports the same ?days=, ?date=, and ?from=&to= date range query parameters.'
                 },
                 {
                     method: 'GET', path: '/api/hashtags/banned',

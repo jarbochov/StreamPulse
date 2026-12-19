@@ -1534,6 +1534,7 @@ const handleSessionRoutes = createSessionRoutes({
     bannedHashtags,
     saveBannedHashtags,
     getTagOriginators: () => communityService.getTagOriginators(),
+    getPeopleHashtagUsage: () => communityService.getPeopleHashtagUsage(),
     sessionsDir: SESSIONS_DIR,
     generatePdf
 });
