@@ -155,10 +155,14 @@ async function renderChecklistCard(el, card) {
     const cfg = display.checklist || {};
     const checked = new Set(dispRes.checklistState?.[displayId]?.checked || []);
     let items = [];
+    let meta = { sourceMode: cfg.sourceMode || 'custom', setId: display.catalogId || '', doneField: cfg.doneField || '', doneFieldType: '' };
     if (cfg.sourceMode === 'set') {
         const set = (varRes.sets || []).find(s => s.id === display.catalogId);
+        const fieldDef = cfg.doneField ? (set?.fields || []).find(f => f.key === cfg.doneField) : null;
+        meta.doneFieldType = fieldDef?.type || '';
         items = (set?.roster || []).map((r, i) => ({
             index: i,
+            entryId: r.id,
             label: cfg.labelField && cfg.labelField !== '$label' ? (r.values?.[cfg.labelField] || r.label || r.id) : (r.label || r.id),
             done: cfg.doneField ? Boolean(r.values?.[cfg.doneField] && !['false', '0', 'off', 'no'].includes(String(r.values[cfg.doneField]).toLowerCase())) : checked.has(i)
         }));
@@ -168,25 +172,26 @@ async function renderChecklistCard(el, card) {
             const v = varsByName.get(String(name).toLowerCase());
             const val = v?.value;
             const done = val === true || val === 1 || ['true', '1', 'on', 'yes'].includes(String(val || '').toLowerCase());
-            return { index: i, label: v?.label || name, done, readOnly: true };
+            return { index: i, varName: v?.name || name, varType: v?.type || 'toggle', label: v?.label || name, done };
         });
     } else {
         items = (cfg.items || []).map((label, i) => ({ index: i, label, done: checked.has(i) }));
     }
+    el._opChecklistState = { meta, items };
     const doneCount = items.filter(i => i.done).length;
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
             <span class="op-pill">${doneCount} / ${items.length} Done</span>
-            ${cfg.sourceMode !== 'variables' ? `<div style="display:flex;gap:6px;">
+            ${items.length ? `<div style="display:flex;gap:6px;">
                 <button type="button" class="op-btn sm primary" data-cl-act="next" data-count="${items.length}">Check Next</button>
                 <button type="button" class="op-btn sm" data-cl-act="reset">Reset</button>
             </div>` : ''}
         </div>
-        <div style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto;">
+        <div style="display:flex;flex-direction:column;gap:5px;max-height:360px;overflow-y:auto;">
             ${items.map(item => `
-                <button type="button" class="op-btn sm" data-cl-item="${item.index}" ${item.readOnly ? 'disabled' : ''} style="justify-content:flex-start;text-align:left;${item.done ? 'opacity:.65;text-decoration:line-through;border-color:var(--success,#22c55e);' : ''}">
+                <button type="button" class="op-btn sm" data-cl-item="${item.index}" style="justify-content:flex-start;text-align:left;white-space:normal;height:auto;line-height:1.3;${item.done ? 'opacity:.65;text-decoration:line-through;border-color:var(--success,#22c55e);' : ''}">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="${item.done ? '#22c55e' : 'currentColor'}" stroke-width="2.4" style="flex:none;"><rect x="3" y="3" width="18" height="18" rx="4"/>${item.done ? '<polyline points="7 12.5 10.5 16 17 9"/>' : ''}</svg>
-                    <span style="overflow:hidden;text-overflow:ellipsis;">${esc(item.label)}</span>
+                    <span>${esc(item.label)}</span>
                 </button>
             `).join('') || '<div style="font-size:.8rem;color:var(--text-muted);">No checklist items configured.</div>'}
         </div>`;
@@ -213,26 +218,74 @@ registerCardType({
     mount(el, card) {
         const displayId = card.config?.displayId || '';
         const refresh = () => renderChecklistCard(el, card).catch(err => { el.textContent = err.message; });
-        const onClick = async e => {
-            if (isEditLocked() || !displayId) return;
-            const itemBtn = e.target.closest('[data-cl-item]');
-            if (itemBtn && !itemBtn.disabled) {
-                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/toggle`, 'POST', { index: Number(itemBtn.dataset.clItem) });
-                await fetchDisplays(true);
-                refresh();
+        const setItemDone = async (item, wantDone, meta) => {
+            if (meta.sourceMode === 'set' && meta.doneField && meta.setId && item.entryId) {
+                const isNum = meta.doneFieldType === 'number' || meta.doneFieldType === 'counter';
+                const val = wantDone ? (isNum ? 1 : 'true') : (isNum ? 0 : 'false');
+                await api(`/api/variables/sets/${encodeURIComponent(meta.setId)}/entry/set`, 'POST', {
+                    entry: item.entryId,
+                    field: meta.doneField,
+                    value: val
+                });
+                await fetchVars(true);
                 return;
             }
-            const actBtn = e.target.closest('[data-cl-act]');
-            if (!actBtn) return;
-            if (actBtn.dataset.clAct === 'next') {
-                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/next`, 'POST', { count: Number(actBtn.dataset.count) || 40 });
-                await fetchDisplays(true);
-                refresh();
-            } else if (actBtn.dataset.clAct === 'reset') {
-                await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/reset`, 'POST', {});
-                await fetchDisplays(true);
-                refresh();
-                toast('Reset checklist', 'info');
+            if (meta.sourceMode === 'variables' && item.varName) {
+                if (item.varType === 'toggle') {
+                    await api(`/api/variables/${encodeURIComponent(item.varName)}/toggle`, 'POST', { value: wantDone ? 'true' : 'false' });
+                } else {
+                    const isNum = item.varType === 'number' || item.varType === 'counter';
+                    await api(`/api/variables/${encodeURIComponent(item.varName)}/set`, 'POST', { value: wantDone ? (isNum ? 1 : 'true') : (isNum ? 0 : 'false') });
+                }
+                await fetchVars(true);
+                return;
+            }
+            await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/toggle`, 'POST', { index: item.index, done: wantDone });
+            await fetchDisplays(true);
+        };
+        const onClick = async e => {
+            if (isEditLocked() || !displayId) return;
+            const st = el._opChecklistState || { meta: {}, items: [] };
+            try {
+                const itemBtn = e.target.closest('[data-cl-item]');
+                if (itemBtn && !itemBtn.disabled) {
+                    const idx = Number(itemBtn.dataset.clItem);
+                    const item = st.items.find(x => x.index === idx);
+                    if (!item) return;
+                    await setItemDone(item, !item.done, st.meta);
+                    refresh();
+                    return;
+                }
+                const actBtn = e.target.closest('[data-cl-act]');
+                if (!actBtn) return;
+                if (actBtn.dataset.clAct === 'next') {
+                    if ((st.meta.sourceMode === 'set' && st.meta.doneField) || st.meta.sourceMode === 'variables') {
+                        const nextItem = st.items.find(x => !x.done);
+                        if (nextItem) await setItemDone(nextItem, true, st.meta);
+                    } else {
+                        await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/next`, 'POST', { count: Number(actBtn.dataset.count) || 40 });
+                        await fetchDisplays(true);
+                    }
+                    refresh();
+                } else if (actBtn.dataset.clAct === 'reset') {
+                    if (st.meta.sourceMode === 'set' && st.meta.doneField && st.meta.setId) {
+                        const isNum = st.meta.doneFieldType === 'number' || st.meta.doneFieldType === 'counter';
+                        await api(`/api/variables/sets/${encodeURIComponent(st.meta.setId)}/column/reset`, 'POST', {
+                            field: st.meta.doneField,
+                            value: isNum ? 0 : 'false'
+                        });
+                        await fetchVars(true);
+                    } else if (st.meta.sourceMode === 'variables') {
+                        await Promise.all(st.items.filter(x => x.done).map(item => setItemDone(item, false, st.meta)));
+                    } else {
+                        await api(`/api/variable-displays/${encodeURIComponent(displayId)}/checklist/reset`, 'POST', {});
+                        await fetchDisplays(true);
+                    }
+                    refresh();
+                    toast('Reset checklist', 'info');
+                }
+            } catch (err) {
+                toast(err?.message || 'Could not update checklist', 'error');
             }
         };
         el.addEventListener('click', onClick);
