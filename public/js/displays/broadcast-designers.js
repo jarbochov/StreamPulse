@@ -475,9 +475,9 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 if (!d || !cfg) return;
                 const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
                 if (!preset) return;
-                if (preset.layout) cfg.layout = preset.layout;
-                if (preset.accentBar) cfg.accentBar = preset.accentBar;
-                if (preset.transition) cfg.transition = preset.transition;
+                for (const prop of ['layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar', 'highlightTop3', 'dividers']) {
+                    if (preset[prop] !== undefined) cfg[prop] = preset[prop];
+                }
                 if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };
             },
             rerender: render,
@@ -511,7 +511,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             if (delBtn) {
                 const key = delBtn.dataset.bcListDel;
                 const idx = Number(delBtn.dataset.bcIdx);
-                if (Array.isArray(cfg[key]) && cfg[key].length > 1) {
+                const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third';
+                if (Array.isArray(cfg[key]) && (allowEmpty || cfg[key].length > 1)) {
                     cfg[key].splice(idx, 1);
                     renderDesign();
                     onChange();

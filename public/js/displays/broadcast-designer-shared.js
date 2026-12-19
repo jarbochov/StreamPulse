@@ -46,7 +46,7 @@ export function buildBorderAnimOptionsHtml(selected) {
     return ['none', 'rotating', 'dual-beam', 'pulsing', 'rainbow'].map(v => `<option value="${v}"${selected === v ? ' selected' : ''}>${v}</option>`).join('');
 }
 
-export function colorFieldHtml(label, key, value, { allowVar = true, attr = 'data-bc-st' } = {}) {
+export function colorFieldHtml(label, key, value, { allowVar = true, allowTransparent = false, attr = 'data-bc-st' } = {}) {
     const clean = String(value || '#000000').trim();
     const hex6 = /^#[a-f0-9]{6}/i.test(clean) ? clean.slice(0, 7) : '#38bdf8';
     return `
@@ -54,7 +54,8 @@ export function colorFieldHtml(label, key, value, { allowVar = true, attr = 'dat
             <span>${esc(label)}</span>
             <div class="color-row">
                 <input type="color" data-bc-color-pick="${esc(key)}" data-bc-target-attr="${esc(attr)}" value="${esc(hex6)}">
-                <input type="text" class="input" ${attr}="${esc(key)}" value="${esc(clean)}" placeholder="#RRGGBBAA">
+                <input type="text" class="input" ${attr}="${esc(key)}" value="${esc(clean)}" placeholder="#RRGGBBAA or transparent">
+                ${allowTransparent ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-clear-color="${esc(key)}" title="Set transparent (no fill)">None</button>` : ''}
                 ${allowVar ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-var-color="${esc(key)}" data-bc-target-attr="${esc(attr)}" title="Bind to a Color Variable">Var</button>` : ''}
             </div>
         </label>`;
@@ -65,6 +66,7 @@ export function renderCommonAppearanceHtml(st = {}, presets = {}, { allowVarColo
     const animType = typeof st.borderAnimation === 'string' ? st.borderAnimation : (st.borderAnimation?.type || 'none');
     const glowOn = typeof st.borderGlow === 'boolean' ? st.borderGlow : Boolean(st.borderGlow?.enabled);
     const isGrad = st.bgMode === 'gradient';
+    const isTrans = st.bgMode === 'transparent';
     return `
         ${presetEntries.length ? `
             <div class="inspector-section">
@@ -91,6 +93,12 @@ export function renderCommonAppearanceHtml(st = {}, presets = {}, { allowVarColo
                     </select>
                 </label>
                 <label class="field-label">
+                    <span>Text Shadow</span>
+                    <select class="input" data-bc-st="textShadow">
+                        ${[['none', 'None'], ['soft', 'Soft'], ['crisp', 'Crisp (Broadcast)'], ['strong', 'Strong Outline']].map(([v, l]) => `<option value="${v}"${(st.textShadow || 'none') === v ? ' selected' : ''}>${l}</option>`).join('')}
+                    </select>
+                </label>
+                <label class="field-label">
                     <span>Padding (px)</span>
                     <input type="number" class="input" data-bc-st-num="padding" min="0" max="48" value="${Number(st.padding) || 0}">
                 </label>
@@ -102,18 +110,21 @@ export function renderCommonAppearanceHtml(st = {}, presets = {}, { allowVarColo
                 <label class="field-label">
                     <span>Background Mode</span>
                     <select class="input" data-bc-st="bgMode">
-                        <option value="solid"${!isGrad ? ' selected' : ''}>Solid Color</option>
+                        <option value="transparent"${isTrans ? ' selected' : ''}>Transparent (No Background)</option>
+                        <option value="solid"${!isGrad && !isTrans ? ' selected' : ''}>Solid Color</option>
                         <option value="gradient"${isGrad ? ' selected' : ''}>Gradient</option>
                     </select>
                 </label>
-                <label class="field-label">
-                    <span>Backdrop Blur (px)</span>
-                    <input type="number" class="input" data-bc-st-num="blur" min="0" max="32" value="${Number(st.blur) || 0}">
-                </label>
-                ${colorFieldHtml(isGrad ? 'Gradient Start' : 'Background', 'background', st.background, { allowVar: allowVarColor })}
-                ${isGrad ? colorFieldHtml('Gradient End', 'bgGradientTo', st.bgGradientTo, { allowVar: allowVarColor }) : colorFieldHtml('Surface / Item Fill', 'surface', st.surface, { allowVar: allowVarColor })}
+                ${!isTrans ? `
+                    <label class="field-label">
+                        <span>Backdrop Blur (px)</span>
+                        <input type="number" class="input" data-bc-st-num="blur" min="0" max="32" value="${Number(st.blur) || 0}">
+                    </label>
+                    ${colorFieldHtml(isGrad ? 'Gradient Start' : 'Background', 'background', st.background, { allowVar: allowVarColor, allowTransparent: true })}
+                ` : ''}
+                ${isGrad ? colorFieldHtml('Gradient End', 'bgGradientTo', st.bgGradientTo, { allowVar: allowVarColor, allowTransparent: true }) : ''}
+                ${colorFieldHtml('Surface / Item Fill', 'surface', st.surface, { allowVar: allowVarColor, allowTransparent: true })}
                 ${isGrad ? `
-                    ${colorFieldHtml('Surface / Item Fill', 'surface', st.surface, { allowVar: allowVarColor })}
                     <label class="field-label">
                         <span>Gradient Type</span>
                         <select class="input" data-bc-st="bgGradientType">
@@ -141,6 +152,14 @@ export function renderCommonAppearanceHtml(st = {}, presets = {}, { allowVarColo
             <div class="micro-head">Border, Animation &amp; Shadow</div>
             <div class="dl-theme-form-grid">
                 <label class="field-label">
+                    <span>Border Width (px, 0 = none)</span>
+                    <input type="number" class="input" data-bc-st-num="borderWidth" min="0" max="12" value="${Number(st.borderWidth) || 0}">
+                </label>
+                <label class="field-label">
+                    <span>Corner Radius (px)</span>
+                    <input type="number" class="input" data-bc-st-num="radius" min="0" max="48" value="${Number(st.radius) || 0}">
+                </label>
+                <label class="field-label">
                     <span>Border Style</span>
                     <select class="input" data-bc-st="borderStyle">${buildBorderStyleOptionsHtml(st.borderStyle)}</select>
                 </label>
@@ -148,15 +167,7 @@ export function renderCommonAppearanceHtml(st = {}, presets = {}, { allowVarColo
                     <span>Border Animation</span>
                     <select class="input" data-bc-st-anim="1">${buildBorderAnimOptionsHtml(animType)}</select>
                 </label>
-                ${colorFieldHtml('Border Color', 'borderColor', st.borderColor, { allowVar: allowVarColor })}
-                <label class="field-label">
-                    <span>Border Width (px)</span>
-                    <input type="number" class="input" data-bc-st-num="borderWidth" min="0" max="12" value="${Number(st.borderWidth) || 0}">
-                </label>
-                <label class="field-label">
-                    <span>Corner Radius (px)</span>
-                    <input type="number" class="input" data-bc-st-num="radius" min="0" max="48" value="${Number(st.radius) || 0}">
-                </label>
+                ${colorFieldHtml('Border Color', 'borderColor', st.borderColor, { allowVar: allowVarColor, allowTransparent: true })}
                 <label class="field-label">
                     <span>Card Shadow</span>
                     <select class="input" data-bc-st="shadow">
@@ -179,6 +190,15 @@ export function bindCommonAppearance(host, { getStyle, applyPreset, rerender, on
         const presetBtn = e.target.closest('[data-bc-preset]');
         if (presetBtn && applyPreset) {
             applyPreset(presetBtn.dataset.bcPreset);
+            rerender();
+            onChange();
+            return;
+        }
+        const clearColorBtn = e.target.closest('[data-bc-clear-color]');
+        if (clearColorBtn) {
+            const st = getStyle();
+            if (!st) return;
+            st[clearColorBtn.dataset.bcClearColor] = 'transparent';
             rerender();
             onChange();
             return;

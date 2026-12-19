@@ -6954,6 +6954,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var col = (v, fb) => {
         const s = String(v || "").trim();
         if (!s) return fb;
+        if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
         if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
@@ -6983,6 +6984,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           radius: 12,
           blur: 10,
           shadow: "soft",
+          textShadow: "none",
           padding: 16,
           ...defaults
         };
@@ -6993,7 +6995,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         return {
           fontFamily: txt(src.fontFamily, d.fontFamily, 120),
           fontWeight: pick(String(src.fontWeight ?? d.fontWeight), ["400", "500", "600", "700", "800", "900"], d.fontWeight),
-          bgMode: pick(src.bgMode, ["solid", "gradient"], d.bgMode),
+          bgMode: pick(src.bgMode, ["transparent", "solid", "gradient"], d.bgMode),
           background: col(src.background, d.background),
           bgGradientTo: col(src.bgGradientTo, d.bgGradientTo),
           bgGradientType: pick(src.bgGradientType, ["linear", "radial", "conic"], d.bgGradientType),
@@ -7026,6 +7028,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           radius: Math.round(clamp(src.radius, d.radius, 0, 48)),
           blur: Math.round(clamp(src.blur, d.blur, 0, 32)),
           shadow: pick(src.shadow, ["none", "soft", "crisp", "glow"], d.shadow),
+          textShadow: pick(src.textShadow, ["none", "soft", "crisp", "strong"], d.textShadow),
           padding: Math.round(clamp(src.padding, d.padding, 0, 48))
         };
       }
@@ -7064,6 +7067,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           accentBar: "top",
           transition: "slide-up",
           style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "800" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "minimal-bar",
+          accentBar: "none",
+          transition: "fade",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeLowerThird2(input = {}) {
@@ -7126,17 +7136,24 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           layout: "spotlight",
           transition: "scale",
           style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "minimal",
+          transition: "fade",
+          showQuoteMark: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
         }
       };
       function normalizeQuoteCard2(input = {}) {
         const src = input && typeof input === "object" ? input : {};
-        const cuesRaw = Array.isArray(src.cues) && src.cues.length ? src.cues : [
+        const cuesRaw = Array.isArray(src.cues) ? src.cues : [
           { id: "q_1", quote: "Great broadcasts feel effortless because every cue is ready before the moment happens.", author: "Studio Desk", role: "Producer Note", category: "FEATURED TAKE", avatar: "" },
           { id: "q_2", quote: "What is the one boss fight that completely changed how you play action games?", author: "@viewer_question", role: "Community Q&A", category: "MAILBAG", avatar: "" }
         ];
         const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
           id: txt(c?.id, `q_${idx + 1}`, 40),
-          quote: txt(c?.quote, "Enter quote or callout text\u2026", 500),
+          quote: txt(c?.quote, "", 500),
           author: txt(c?.author, "", 120),
           role: txt(c?.role, "", 120),
           category: txt(c?.category, "", 48),
@@ -7190,6 +7207,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           showDot: true,
           showClock: false,
           style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          showDot: false,
+          showClock: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeStatusBug2(input = {}) {
@@ -7248,6 +7272,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var col = (v, fb) => {
         const s = String(v || "").trim();
         if (!s) return fb;
+        if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
         if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
@@ -7278,6 +7303,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           layout: "bars",
           highlightTop3: true,
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          highlightTop3: false,
+          showBar: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeLeaderboard2(input = {}) {
@@ -7326,6 +7358,11 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Neon Versus",
           layout: "bar",
           style: { background: "#0c0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeSide(src = {}, fallback = {}) {
@@ -7384,6 +7421,12 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           layout: "horizontal",
           dividers: true,
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "horizontal",
+          dividers: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeKpiStrip2(input = {}) {
@@ -7442,6 +7485,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var col = (v, fb) => {
         const s = String(v || "").trim();
         if (!s) return fb;
+        if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
         if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
@@ -7464,6 +7508,10 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "neon-rush": {
           label: "Neon Rush",
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: "800" }
         }
       };
       function normalizeSplits2(input = {}) {
@@ -7515,6 +7563,11 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Neon Stage",
           layout: "horizontal",
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeTimeline2(input = {}) {
@@ -7567,6 +7620,11 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           label: "Neon Showdown",
           layout: "versus",
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
         }
       };
       function normalizeComparison2(input = {}) {
@@ -7629,7 +7687,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "blur"
       ];
       var SHADOW_MODES = ["none", "soft", "crisp", "glow"];
-      var BG_MODES = ["solid", "gradient"];
+      var BG_MODES = ["transparent", "solid", "gradient"];
       var GRADIENT_TYPES = ["linear", "radial", "conic"];
       var VALID_BORDER_STYLES = new Set(
         (Array.isArray(borderCatalog2.BORDER_STYLES) ? borderCatalog2.BORDER_STYLES : []).map((s) => typeof s === "string" ? s : s?.id).filter(Boolean)
@@ -7669,6 +7727,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var isVarToken = (value) => /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(String(value || "").trim());
       var colorOrToken = (value, fallback) => {
         const clean = String(value || "").trim();
+        if (clean.toLowerCase() === "transparent" || clean.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || isVarToken(clean)) return clean;
         return fallback;
       };
@@ -12701,7 +12760,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     document.head.appendChild(style);
   }
   function resolveBroadcastColor(value, fallback, status) {
+    const raw = String(value || "").trim();
+    if (raw.toLowerCase() === "transparent" || raw.toLowerCase() === "none") return "transparent";
     return resolveColorToken(value, status) || fallback;
+  }
+  function textShadowCss2(mode) {
+    if (mode === "soft") return "0 2px 10px rgba(0,0,0,0.65)";
+    if (mode === "crisp") return "0 2px 0 rgba(0,0,0,0.85), 0 0 12px rgba(0,0,0,0.55)";
+    if (mode === "strong") return "0 2px 4px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85)";
+    return "";
   }
   function applyBroadcastSurface(node, st = {}, status = {}) {
     const bg = resolveBroadcastColor(st.background, "#0f172ae6", status);
@@ -12709,8 +12776,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const color = resolveBroadcastColor(st.color, "#f8fafc", status);
     const accent = resolveBroadcastColor(st.accent, "#38bdf8", status);
     const borderColor = resolveBroadcastColor(st.borderColor, "#38bdf855", status);
+    const isTransparent = st.bgMode === "transparent" || bg === "transparent";
+    const bw = Math.max(0, Number(st.borderWidth) || 0);
+    const hasBorder = bw > 0 && borderColor !== "transparent";
     loadGoogleFont(st.fontFamily);
-    if (st.bgMode === "gradient") {
+    if (isTransparent) {
+      node.style.background = "transparent";
+      node.style.backgroundSize = "";
+      node.style.backdropFilter = "";
+      node.style.webkitBackdropFilter = "";
+    } else if (st.bgMode === "gradient") {
       const gs = gradientStyle({
         enabled: true,
         type: st.bgGradientType || "linear",
@@ -12730,32 +12805,38 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     node.style.fontFamily = st.fontFamily || "'Inter', sans-serif";
     node.style.borderRadius = `${Number(st.radius) || 0}px`;
     node.style.padding = `${Number(st.padding) || 0}px`;
-    const bw = Math.max(0, Number(st.borderWidth) || 0);
-    node.style.border = bw > 0 ? `${bw}px solid ${borderColor}` : "none";
-    if (Number(st.blur) > 0) {
+    node.style.border = hasBorder ? `${bw}px solid ${borderColor}` : "none";
+    const ts = textShadowCss2(st.textShadow);
+    if (ts) node.style.textShadow = ts;
+    if (!isTransparent && Number(st.blur) > 0) {
       node.style.backdropFilter = `blur(${st.blur}px)`;
       node.style.webkitBackdropFilter = `blur(${st.blur}px)`;
     }
-    const sh = st.shadow === "none" ? "" : st.shadow === "crisp" ? "0 6px 0 rgba(0,0,0,0.45)" : st.shadow === "glow" ? `0 0 24px ${accent.slice(0, 7)}66` : "0 10px 28px rgba(0,0,0,0.38)";
+    const sh = isTransparent || st.shadow === "none" ? "" : st.shadow === "crisp" ? "0 6px 0 rgba(0,0,0,0.45)" : st.shadow === "glow" ? `0 0 24px ${accent.slice(0, 7)}66` : "0 10px 28px rgba(0,0,0,0.38)";
     if (sh) node.style.boxShadow = sh;
-    applyDisplayBorderEffects(node, {
-      borderStyle: st.borderStyle || "solid",
-      borderGlow: st.borderGlow,
-      borderAnimation: st.borderAnimation
-    }, {
-      borderWidth: bw,
-      borderColor,
-      borderRadius: Number(st.radius) || 0
-    });
+    if (hasBorder) {
+      applyDisplayBorderEffects(node, {
+        borderStyle: st.borderStyle || "solid",
+        borderGlow: st.borderGlow,
+        borderAnimation: st.borderAnimation
+      }, {
+        borderWidth: bw,
+        borderColor,
+        borderRadius: Number(st.radius) || 0
+      });
+    }
+    const rawSurface = resolveBroadcastColor(st.surface, "#182338cc", status);
     return {
       bg,
       bgTo,
       color,
       muted: resolveBroadcastColor(st.mutedColor, "#94a3b8", status),
-      surface: resolveBroadcastColor(st.surface, "#182338cc", status),
+      surface: isTransparent && rawSurface === "#182338cc" ? "transparent" : rawSurface,
       accent,
       accentSecondary: resolveBroadcastColor(st.accentSecondary, "#818cf8", status),
-      borderColor
+      borderColor,
+      isTransparent,
+      hasBorder
     };
   }
   function getLive(status, id) {
@@ -12894,9 +12975,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
-    const cue = live.override?.quote ? { ...items[idx] || {}, ...live.override } : items[idx] || { quote: "Quote text", author: "Speaker" };
+    const cue = live.override?.quote ? { ...items[idx] || {}, ...live.override } : items[idx] || null;
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-bc-root";
+    if (!cue || !cue.quote && !cue.author) {
+      host.append(root2);
+      return true;
+    }
     const card = document.createElement("div");
     card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : " is-hidden"}`;
     Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "14px" });
@@ -12944,8 +13029,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         display: "flex",
         alignItems: "center",
         gap: "10px",
-        paddingTop: "10px",
-        borderTop: `1px solid ${palette.borderColor}`
+        paddingTop: palette.hasBorder ? "10px" : "2px",
+        borderTop: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
       });
       if (cfg.showAvatar && cue.avatar) {
         const img = document.createElement("img");
@@ -13044,8 +13129,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       clock2.textContent = formatBugClock(cfg.clockFormat);
       Object.assign(clock2.style, {
         marginLeft: "4px",
-        paddingLeft: "10px",
-        borderLeft: `1px solid ${palette.borderColor}`,
+        paddingLeft: palette.hasBorder ? "10px" : "6px",
+        borderLeft: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
         fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
         fontVariantNumeric: "tabular-nums",
         color: palette.muted,
@@ -13108,8 +13193,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        paddingBottom: "8px",
-        borderBottom: `1px solid ${palette.borderColor}`,
+        paddingBottom: palette.hasBorder ? "8px" : "4px",
+        borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none",
         fontSize: `${Math.round(cfg.fontSize * 0.95)}px`,
         fontWeight: "800",
         letterSpacing: "0.07em",
@@ -13247,8 +13332,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         padding: "8px 12px",
         borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
         background: palette.surface,
-        borderLeft: alignRight ? "none" : `4px solid ${sColor}`,
-        borderRight: alignRight ? `4px solid ${sColor}` : "none"
+        borderLeft: alignRight || palette.isTransparent && !palette.hasBorder ? "none" : `4px solid ${sColor}`,
+        borderRight: !alignRight || palette.isTransparent && !palette.hasBorder ? "none" : `4px solid ${sColor}`
       });
       const info = document.createElement("div");
       Object.assign(info.style, { display: "flex", alignItems: "center", flexDirection: alignRight ? "row-reverse" : "row", gap: "8px", minWidth: "0" });
@@ -13420,8 +13505,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         alignItems: "baseline",
         justifyContent: "space-between",
         gap: "8px",
-        paddingBottom: "8px",
-        borderBottom: `1px solid ${palette.borderColor}`
+        paddingBottom: palette.hasBorder ? "8px" : "4px",
+        borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
       });
       const tEl = document.createElement("span");
       tEl.textContent = expandVariables(cfg.title, status);
@@ -13450,8 +13535,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         gap: "10px",
         padding: "7px 10px",
         borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-        background: isCurrent ? `${palette.accent}28` : palette.surface,
-        borderLeft: isCurrent ? `3px solid ${palette.accent}` : "3px solid transparent",
+        background: isCurrent ? palette.isTransparent ? "transparent" : `${palette.accent}28` : palette.surface,
+        borderLeft: isCurrent && (!palette.isTransparent || palette.hasBorder) ? `3px solid ${palette.accent}` : "3px solid transparent",
         fontSize: `${cfg.fontSize}px`
       });
       const nm = document.createElement("span");
@@ -13541,8 +13626,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         gap: "6px",
         padding: cfg.layout === "compact" ? "6px 10px" : "9px 12px",
         borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-        background: isActive ? `${palette.accent}26` : palette.surface,
-        border: `1px solid ${isActive ? palette.accent : palette.borderColor}`,
+        background: isActive ? palette.isTransparent ? "transparent" : `${palette.accent}26` : palette.surface,
+        border: palette.hasBorder ? `1px solid ${isActive ? palette.accent : palette.borderColor}` : "none",
         opacity: isDone ? "0.52" : "1"
       });
       if (cfg.showNumbers) {

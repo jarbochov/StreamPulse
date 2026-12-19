@@ -49,8 +49,8 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingBottom: '8px',
-            borderBottom: `1px solid ${palette.borderColor}`,
+            paddingBottom: palette.hasBorder ? '8px' : '4px',
+            borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none',
             fontSize: `${Math.round(cfg.fontSize * 0.95)}px`,
             fontWeight: '800',
             letterSpacing: '0.07em',
@@ -206,8 +206,8 @@ export function renderDisplayScoreBug(host, element, status, definition) {
             padding: '8px 12px',
             borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
             background: palette.surface,
-            borderLeft: alignRight ? 'none' : `4px solid ${sColor}`,
-            borderRight: alignRight ? `4px solid ${sColor}` : 'none'
+            borderLeft: alignRight || (palette.isTransparent && !palette.hasBorder) ? 'none' : `4px solid ${sColor}`,
+            borderRight: !alignRight || (palette.isTransparent && !palette.hasBorder) ? 'none' : `4px solid ${sColor}`
         });
 
         const info = document.createElement('div');

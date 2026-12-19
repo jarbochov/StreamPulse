@@ -16,6 +16,7 @@ const txt = (v, fb = '', max = 240) => {
 const col = (v, fb) => {
     const s = String(v || '').trim();
     if (!s) return fb;
+    if (s.toLowerCase() === 'transparent' || s.toLowerCase() === 'none') return 'transparent';
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
     if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
     if (/^rgba?\(/i.test(s)) return s;
@@ -46,6 +47,7 @@ function normalizeCommonStyle(src = {}, defaults = {}) {
         radius: 12,
         blur: 10,
         shadow: 'soft',
+        textShadow: 'none',
         padding: 16,
         ...defaults
     };
@@ -56,7 +58,7 @@ function normalizeCommonStyle(src = {}, defaults = {}) {
     return {
         fontFamily: txt(src.fontFamily, d.fontFamily, 120),
         fontWeight: pick(String(src.fontWeight ?? d.fontWeight), ['400', '500', '600', '700', '800', '900'], d.fontWeight),
-        bgMode: pick(src.bgMode, ['solid', 'gradient'], d.bgMode),
+        bgMode: pick(src.bgMode, ['transparent', 'solid', 'gradient'], d.bgMode),
         background: col(src.background, d.background),
         bgGradientTo: col(src.bgGradientTo, d.bgGradientTo),
         bgGradientType: pick(src.bgGradientType, ['linear', 'radial', 'conic'], d.bgGradientType),
@@ -89,6 +91,7 @@ function normalizeCommonStyle(src = {}, defaults = {}) {
         radius: Math.round(clamp(src.radius, d.radius, 0, 48)),
         blur: Math.round(clamp(src.blur, d.blur, 0, 32)),
         shadow: pick(src.shadow, ['none', 'soft', 'crisp', 'glow'], d.shadow),
+        textShadow: pick(src.textShadow, ['none', 'soft', 'crisp', 'strong'], d.textShadow),
         padding: Math.round(clamp(src.padding, d.padding, 0, 48))
     };
 }
@@ -131,6 +134,13 @@ const LOWER_THIRD_PRESETS = {
         accentBar: 'top',
         transition: 'slide-up',
         style: { background: '#111827f5', bgMode: 'solid', accent: '#f59e0b', accentSecondary: '#fbbf24', color: '#f9fafb', mutedColor: '#d1d5db', borderColor: '#f59e0b66', borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: '800' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        layout: 'minimal-bar',
+        accentBar: 'none',
+        transition: 'fade',
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
     }
 };
 
@@ -200,12 +210,19 @@ const QUOTE_CARD_PRESETS = {
         layout: 'spotlight',
         transition: 'scale',
         style: { background: '#09091bf0', bgMode: 'gradient', bgGradientTo: '#1e1038f0', bgGradientAngle: 135, accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        layout: 'minimal',
+        transition: 'fade',
+        showQuoteMark: false,
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: '700' }
     }
 };
 
 function normalizeQuoteCard(input = {}) {
     const src = input && typeof input === 'object' ? input : {};
-    const cuesRaw = Array.isArray(src.cues) && src.cues.length
+    const cuesRaw = Array.isArray(src.cues)
         ? src.cues
         : [
             { id: 'q_1', quote: 'Great broadcasts feel effortless because every cue is ready before the moment happens.', author: 'Studio Desk', role: 'Producer Note', category: 'FEATURED TAKE', avatar: '' },
@@ -213,7 +230,7 @@ function normalizeQuoteCard(input = {}) {
         ];
     const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
         id: txt(c?.id, `q_${idx + 1}`, 40),
-        quote: txt(c?.quote, 'Enter quote or callout text…', 500),
+        quote: txt(c?.quote, '', 500),
         author: txt(c?.author, '', 120),
         role: txt(c?.role, '', 120),
         category: txt(c?.category, '', 48),
@@ -271,6 +288,13 @@ const STATUS_BUG_PRESETS = {
         showDot: true,
         showClock: false,
         style: { background: '#0e0a24f0', bgMode: 'gradient', bgGradientTo: '#240b36f0', accent: '#f43f5e', accentSecondary: '#38bdf8', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        layout: 'compact',
+        showDot: false,
+        showClock: false,
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
     }
 };
 

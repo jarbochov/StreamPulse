@@ -13,6 +13,7 @@ const txt = (v, fb = '', max = 160) => {
 const col = (v, fb) => {
     const s = String(v || '').trim();
     if (!s) return fb;
+    if (s.toLowerCase() === 'transparent' || s.toLowerCase() === 'none') return 'transparent';
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
     if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
     if (/^rgba?\(/i.test(s)) return s;
@@ -39,6 +40,10 @@ const SPLITS_PRESETS = {
     'neon-rush': {
         label: 'Neon Rush',
         style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'JetBrains Mono', monospace", fontWeight: '800' }
     }
 };
 
@@ -97,6 +102,11 @@ const TIMELINE_PRESETS = {
         label: 'Neon Stage',
         layout: 'horizontal',
         style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        layout: 'compact',
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
     }
 };
 
@@ -156,6 +166,11 @@ const COMPARISON_PRESETS = {
         label: 'Neon Showdown',
         layout: 'versus',
         style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#22d3ee', accentSecondary: '#f43f5e', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#22d3eeaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#22d3ee', blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: '700' }
+    },
+    'text-only': {
+        label: 'Pure White Text (Transparent)',
+        layout: 'compact',
+        style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 6, fontFamily: "'Inter', sans-serif", fontWeight: '800' }
     }
 };
 

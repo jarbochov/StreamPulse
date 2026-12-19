@@ -159,7 +159,7 @@ registerSimpleBroadcastCard({
     type: 'quote-card-display',
     kind: 'quote-card',
     label: 'Featured Quote Card',
-    description: 'Show, hide, and cue featured quotes or viewer questions live.',
+    description: 'Show, hide, cue, or fire a custom quote live.',
     renderBody(el, { display, live, readOnly }) {
         const cues = display.quoteCard?.cues || [];
         const visible = live.visible !== false;
@@ -175,10 +175,15 @@ registerSimpleBroadcastCard({
                 <div style="display:grid;gap:.3rem;">
                     ${cues.map((c, i) => `
                         <button type="button" class="op-btn sm ${i === idx && visible ? 'primary' : ''}" data-qc-cue="${i}" ${dis} style="text-align:left;justify-content:flex-start;">
-                            ${esc(c.author ? `${c.author}: ` : '')}${esc(c.quote.slice(0, 80))}
+                            ${esc(c.author ? `${c.author}: ` : '')}${esc((c.quote || '(Empty)').slice(0, 80))}
                         </button>
                     `).join('')}
                 </div>
+                <form data-qc-quick="1" style="display:flex;gap:.3rem;flex-wrap:wrap;">
+                    <input type="text" class="op-input" name="quote" placeholder="Quick quote…" style="flex:2;min-width:130px;" ${dis}>
+                    <input type="text" class="op-input" name="author" placeholder="Author…" style="flex:1;min-width:90px;" ${dis}>
+                    <button type="submit" class="op-btn sm primary" ${dis}>Fire</button>
+                </form>
             </div>`;
     },
     async handleClick(e, { displayId }) {
@@ -187,6 +192,16 @@ registerSimpleBroadcastCard({
         const cue = e.target.closest('[data-qc-cue]');
         if (cue) { await fireLive(displayId, 'cue', { index: Number(cue.dataset.qcCue) }); return true; }
         return false;
+    },
+    async handleSubmit(e, { displayId }) {
+        const form = e.target.closest('[data-qc-quick]');
+        if (!form) return false;
+        e.preventDefault();
+        const fd = new FormData(form);
+        const quote = String(fd.get('quote') || '').trim();
+        if (!quote) return false;
+        await fireLive(displayId, 'cue', { quote, author: String(fd.get('author') || '').trim(), visible: true });
+        return true;
     }
 });
 

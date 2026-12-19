@@ -114,7 +114,11 @@ function renderSwatchPreview(t) {
 function syncThemePreview(previewEl, t) {
     if (!previewEl || !t) return;
     const shared = window.OverlayShared || {};
-    if (t.bgMode === 'gradient') {
+    if (t.bgMode === 'transparent' || t.background === 'transparent') {
+        previewEl.style.background = 'transparent';
+        previewEl.style.backgroundSize = '';
+        previewEl.style.animation = '';
+    } else if (t.bgMode === 'gradient') {
         const gSpec = {
             enabled: true,
             type: t.bgGradientType || 'linear',
@@ -318,7 +322,8 @@ export function createThemeManager({
                         <label class="field-label">
                             <span>Background Mode</span>
                             <select class="input" data-theme-field="bgMode">
-                                <option value="solid"${d.bgMode !== 'gradient' ? ' selected' : ''}>Solid Color</option>
+                                <option value="transparent"${d.bgMode === 'transparent' ? ' selected' : ''}>Transparent (No Background)</option>
+                                <option value="solid"${d.bgMode !== 'gradient' && d.bgMode !== 'transparent' ? ' selected' : ''}>Solid Color</option>
                                 <option value="gradient"${d.bgMode === 'gradient' ? ' selected' : ''}>Gradient</option>
                             </select>
                         </label>

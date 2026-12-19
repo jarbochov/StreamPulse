@@ -46,8 +46,8 @@ export function renderDisplaySplits(host, element, status, definition) {
             alignItems: 'baseline',
             justifyContent: 'space-between',
             gap: '8px',
-            paddingBottom: '8px',
-            borderBottom: `1px solid ${palette.borderColor}`
+            paddingBottom: palette.hasBorder ? '8px' : '4px',
+            borderBottom: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none'
         });
         const tEl = document.createElement('span');
         tEl.textContent = expandVariables(cfg.title, status);
@@ -79,8 +79,8 @@ export function renderDisplaySplits(host, element, status, definition) {
             gap: '10px',
             padding: '7px 10px',
             borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-            background: isCurrent ? `${palette.accent}28` : palette.surface,
-            borderLeft: isCurrent ? `3px solid ${palette.accent}` : '3px solid transparent',
+            background: isCurrent ? (palette.isTransparent ? 'transparent' : `${palette.accent}28`) : palette.surface,
+            borderLeft: isCurrent && (!palette.isTransparent || palette.hasBorder) ? `3px solid ${palette.accent}` : '3px solid transparent',
             fontSize: `${cfg.fontSize}px`
         });
 
@@ -184,8 +184,8 @@ export function renderDisplayTimeline(host, element, status, definition) {
             gap: '6px',
             padding: cfg.layout === 'compact' ? '6px 10px' : '9px 12px',
             borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-            background: isActive ? `${palette.accent}26` : palette.surface,
-            border: `1px solid ${isActive ? palette.accent : palette.borderColor}`,
+            background: isActive ? (palette.isTransparent ? 'transparent' : `${palette.accent}26`) : palette.surface,
+            border: palette.hasBorder ? `1px solid ${isActive ? palette.accent : palette.borderColor}` : 'none',
             opacity: isDone ? '0.52' : '1'
         });
 

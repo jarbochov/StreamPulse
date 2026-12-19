@@ -34,7 +34,16 @@ function ensureBroadcastCss() {
 }
 
 export function resolveBroadcastColor(value, fallback, status) {
+    const raw = String(value || '').trim();
+    if (raw.toLowerCase() === 'transparent' || raw.toLowerCase() === 'none') return 'transparent';
     return resolveColorToken(value, status) || fallback;
+}
+
+function textShadowCss(mode) {
+    if (mode === 'soft') return '0 2px 10px rgba(0,0,0,0.65)';
+    if (mode === 'crisp') return '0 2px 0 rgba(0,0,0,0.85), 0 0 12px rgba(0,0,0,0.55)';
+    if (mode === 'strong') return '0 2px 4px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85)';
+    return '';
 }
 
 export function applyBroadcastSurface(node, st = {}, status = {}) {
@@ -43,8 +52,16 @@ export function applyBroadcastSurface(node, st = {}, status = {}) {
     const color = resolveBroadcastColor(st.color, '#f8fafc', status);
     const accent = resolveBroadcastColor(st.accent, '#38bdf8', status);
     const borderColor = resolveBroadcastColor(st.borderColor, '#38bdf855', status);
+    const isTransparent = st.bgMode === 'transparent' || bg === 'transparent';
+    const bw = Math.max(0, Number(st.borderWidth) || 0);
+    const hasBorder = bw > 0 && borderColor !== 'transparent';
     loadGoogleFont(st.fontFamily);
-    if (st.bgMode === 'gradient') {
+    if (isTransparent) {
+        node.style.background = 'transparent';
+        node.style.backgroundSize = '';
+        node.style.backdropFilter = '';
+        node.style.webkitBackdropFilter = '';
+    } else if (st.bgMode === 'gradient') {
         const gs = gradientStyle({
             enabled: true,
             type: st.bgGradientType || 'linear',
@@ -64,13 +81,14 @@ export function applyBroadcastSurface(node, st = {}, status = {}) {
     node.style.fontFamily = st.fontFamily || "'Inter', sans-serif";
     node.style.borderRadius = `${Number(st.radius) || 0}px`;
     node.style.padding = `${Number(st.padding) || 0}px`;
-    const bw = Math.max(0, Number(st.borderWidth) || 0);
-    node.style.border = bw > 0 ? `${bw}px solid ${borderColor}` : 'none';
-    if (Number(st.blur) > 0) {
+    node.style.border = hasBorder ? `${bw}px solid ${borderColor}` : 'none';
+    const ts = textShadowCss(st.textShadow);
+    if (ts) node.style.textShadow = ts;
+    if (!isTransparent && Number(st.blur) > 0) {
         node.style.backdropFilter = `blur(${st.blur}px)`;
         node.style.webkitBackdropFilter = `blur(${st.blur}px)`;
     }
-    const sh = st.shadow === 'none'
+    const sh = isTransparent || st.shadow === 'none'
         ? ''
         : st.shadow === 'crisp'
             ? '0 6px 0 rgba(0,0,0,0.45)'
@@ -78,24 +96,29 @@ export function applyBroadcastSurface(node, st = {}, status = {}) {
                 ? `0 0 24px ${accent.slice(0, 7)}66`
                 : '0 10px 28px rgba(0,0,0,0.38)';
     if (sh) node.style.boxShadow = sh;
-    applyDisplayBorderEffects(node, {
-        borderStyle: st.borderStyle || 'solid',
-        borderGlow: st.borderGlow,
-        borderAnimation: st.borderAnimation
-    }, {
-        borderWidth: bw,
-        borderColor,
-        borderRadius: Number(st.radius) || 0
-    });
+    if (hasBorder) {
+        applyDisplayBorderEffects(node, {
+            borderStyle: st.borderStyle || 'solid',
+            borderGlow: st.borderGlow,
+            borderAnimation: st.borderAnimation
+        }, {
+            borderWidth: bw,
+            borderColor,
+            borderRadius: Number(st.radius) || 0
+        });
+    }
+    const rawSurface = resolveBroadcastColor(st.surface, '#182338cc', status);
     return {
         bg,
         bgTo,
         color,
         muted: resolveBroadcastColor(st.mutedColor, '#94a3b8', status),
-        surface: resolveBroadcastColor(st.surface, '#182338cc', status),
+        surface: isTransparent && rawSurface === '#182338cc' ? 'transparent' : rawSurface,
         accent,
         accentSecondary: resolveBroadcastColor(st.accentSecondary, '#818cf8', status),
-        borderColor
+        borderColor,
+        isTransparent,
+        hasBorder
     };
 }
 
@@ -254,10 +277,14 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
         }
     }
     const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
-    const cue = live.override?.quote ? { ...(items[idx] || {}), ...live.override } : (items[idx] || { quote: 'Quote text', author: 'Speaker' });
+    const cue = live.override?.quote ? { ...(items[idx] || {}), ...live.override } : (items[idx] || null);
 
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-bc-root';
+    if (!cue || (!cue.quote && !cue.author)) {
+        host.append(root);
+        return true;
+    }
 
     const card = document.createElement('div');
     card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : ' is-hidden'}`;
@@ -309,8 +336,8 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
-            paddingTop: '10px',
-            borderTop: `1px solid ${palette.borderColor}`
+            paddingTop: palette.hasBorder ? '10px' : '2px',
+            borderTop: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none'
         });
         if (cfg.showAvatar && cue.avatar) {
             const img = document.createElement('img');
@@ -422,8 +449,8 @@ export function renderDisplayStatusBug(host, element, status, definition) {
         clock.textContent = formatBugClock(cfg.clockFormat);
         Object.assign(clock.style, {
             marginLeft: '4px',
-            paddingLeft: '10px',
-            borderLeft: `1px solid ${palette.borderColor}`,
+            paddingLeft: palette.hasBorder ? '10px' : '6px',
+            borderLeft: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none',
             fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
             fontVariantNumeric: 'tabular-nums',
             color: palette.muted,

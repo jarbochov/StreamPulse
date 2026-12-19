@@ -27,7 +27,7 @@ const THEME_OVERRIDE_KEYS = [
 ];
 
 const SHADOW_MODES = ['none', 'soft', 'crisp', 'glow'];
-const BG_MODES = ['solid', 'gradient'];
+const BG_MODES = ['transparent', 'solid', 'gradient'];
 const GRADIENT_TYPES = ['linear', 'radial', 'conic'];
 const VALID_BORDER_STYLES = new Set(
     (Array.isArray(borderCatalog.BORDER_STYLES) ? borderCatalog.BORDER_STYLES : []).map(s => (typeof s === 'string' ? s : s?.id)).filter(Boolean)
@@ -71,6 +71,7 @@ const num = (value, fallback, min, max) => (Number.isFinite(Number(value)) && va
 const isVarToken = value => /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(String(value || '').trim());
 const colorOrToken = (value, fallback) => {
     const clean = String(value || '').trim();
+    if (clean.toLowerCase() === 'transparent' || clean.toLowerCase() === 'none') return 'transparent';
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || isVarToken(clean)) return clean;
     return fallback;
 };
