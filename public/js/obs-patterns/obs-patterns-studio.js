@@ -563,6 +563,8 @@
         setHidden('op-tile-pal-customize-btn', pal === 'custom');
         setHidden('op-tile-pal-angle-wrap', (tl.paletteStyle || 'per-tile') !== 'gradient');
         setHidden('op-tile-hue-speed-wrap', isPal || (tl.hueShift || 'none') === 'none');
+        const isTileHueWave = ['wave-x', 'wave-y'].includes(tl.hueShift || 'none');
+        setHidden('op-tile-hue-scale-wrap', isPal || !isTileHueWave);
         const isTileRainbow = ['rainbow', 'wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(tl.colorAnim || 'none');
         const isTileWave = ['wave-x', 'wave-y', 'wave-diag', 'radial-wave'].includes(tl.colorAnim || 'none');
         setHidden('op-tile-cspeed-wrap', !isPal || (tl.colorAnim || 'none') === 'none');
@@ -902,6 +904,11 @@
             document.getElementById('op-tile-wave-amt').value = tl.waveAmount ?? 25;
             document.getElementById('op-tile-hue-mode').value = tl.hueShift || 'none';
             document.getElementById('op-tile-hue-speed').value = tl.hueSpeed ?? 14;
+            const tileHueScale = tl.hueScale ?? 100;
+            const tileHueScaleEl = document.getElementById('op-tile-hue-scale');
+            if (tileHueScaleEl) tileHueScaleEl.value = tileHueScale;
+            const tileHueScaleVal = document.getElementById('op-tile-hue-scale-val');
+            if (tileHueScaleVal) tileHueScaleVal.textContent = `${tileHueScale}%`;
             document.getElementById('op-tile-hue-jitter').value = tl.hueJitter ?? 0;
             tl.colorSource = tl.colorSource === 'palette' ? 'palette' : 'hue';
             document.getElementById('op-tile-palette').value = tl.palette || 'dual';
@@ -1074,6 +1081,9 @@
         p.tiles.waveAmount = Number(document.getElementById('op-tile-wave-amt')?.value) || 25;
         p.tiles.hueShift = document.getElementById('op-tile-hue-mode')?.value || 'none';
         p.tiles.hueSpeed = Number(document.getElementById('op-tile-hue-speed')?.value) || 14;
+        p.tiles.hueScale = Number(document.getElementById('op-tile-hue-scale')?.value ?? 100);
+        const tileHueScaleVal = document.getElementById('op-tile-hue-scale-val');
+        if (tileHueScaleVal) tileHueScaleVal.textContent = `${p.tiles.hueScale}%`;
         p.tiles.hueJitter = Number(document.getElementById('op-tile-hue-jitter')?.value ?? 0);
         p.tiles.colorSource = p.tiles.colorSource === 'palette' ? 'palette' : 'hue';
         p.tiles.palette = document.getElementById('op-tile-palette')?.value || 'dual';
@@ -1303,6 +1313,7 @@
         uniform float tile_wave_amt;
         uniform float tile_hue_mode;
         uniform float tile_hue_speed;
+        uniform float tile_hue_scale;
         uniform float tile_hue_jitter;
         uniform float tile_sat_jitter;
         uniform float tile_bright_jitter;
@@ -1983,8 +1994,8 @@
             } else {
                 float hue_a = (rnd.x - 0.5) * (tile_hue_jitter / 180.0) * 6.2831853;
                 if (tile_hue_mode > 0.5 && tile_hue_mode < 1.5) hue_a += t * tile_hue_speed * 0.08;
-                else if (tile_hue_mode >= 1.5 && tile_hue_mode < 2.5) hue_a += px.x * 0.004 - t * tile_hue_speed * 0.1;
-                else if (tile_hue_mode >= 2.5) hue_a += px.y * 0.004 - t * tile_hue_speed * 0.1;
+                else if (tile_hue_mode >= 1.5 && tile_hue_mode < 2.5) hue_a += px.x * (0.004 / max(0.25, tile_hue_scale / 100.0)) - t * tile_hue_speed * 0.1;
+                else if (tile_hue_mode >= 2.5) hue_a += px.y * (0.004 / max(0.25, tile_hue_scale / 100.0)) - t * tile_hue_speed * 0.1;
                 if (tile_hue_mode > 0.5 || abs(hue_a) > 0.001) {
                     float mx = max(unpm.r, max(unpm.g, unpm.b));
                     float mn = min(unpm.r, min(unpm.g, unpm.b));
@@ -2316,7 +2327,7 @@
             'tile_size', 'tile_gap', 'tile_offset_x', 'tile_offset_y', 'tile_grid_rad', 'tile_angle_rad',
             'tile_alt_flip', 'tile_opacity', 'tile_alt_opacity', 'tile_alt_scale',
             'tile_motion', 'tile_track_mode', 'tile_spin_dir', 'tile_scroll_rad', 'tile_speed', 'tile_spin_rad', 'tile_wave_amt',
-            'tile_hue_mode', 'tile_hue_speed', 'tile_hue_jitter', 'tile_sat_jitter', 'tile_bright_jitter',
+            'tile_hue_mode', 'tile_hue_speed', 'tile_hue_scale', 'tile_hue_jitter', 'tile_sat_jitter', 'tile_bright_jitter',
             'tile_scale_jitter', 'tile_rot_jitter', 'tile_pos_jitter', 'tile_twinkle', 'tile_twinkle_speed',
             'tile_tint', 'tile_color_source', 'tile_pal_cmode', 'tile_pal_canim', 'tile_pal_cspeed', 'tile_pal_cstrength', 'tile_pal_cscale',
             'tile_pal_style', 'tile_pal_blend', 'tile_pal_strength', 'tile_pal_scale', 'tile_pal_angle_rad',
@@ -2487,6 +2498,7 @@
         gl.uniform1f(u.tile_wave_amt, Number(tl.waveAmount ?? 25));
         gl.uniform1f(u.tile_hue_mode, TILE_HUE_CODE_MAP[tl.hueShift] ?? 0);
         gl.uniform1f(u.tile_hue_speed, Number(tl.hueSpeed ?? 14));
+        gl.uniform1f(u.tile_hue_scale, resolveNum(tl.hueScale, 100, 25, 400));
         gl.uniform1f(u.tile_hue_jitter, Number(tl.hueJitter ?? 0));
         gl.uniform1f(u.tile_sat_jitter, Number(tl.saturationJitter ?? 0));
         gl.uniform1f(u.tile_bright_jitter, Number(tl.brightnessJitter ?? 0));
@@ -3437,7 +3449,7 @@
             'op-tile-opacity', 'op-tile-alt-opacity', 'op-tile-alt-scale',
             'op-tile-motion', 'op-tile-track-mode', 'op-tile-speed', 'op-tile-scroll-angle',
             'op-tile-spin', 'op-tile-spin-dir', 'op-tile-wave-amt',
-            'op-tile-hue-mode', 'op-tile-hue-speed', 'op-tile-hue-jitter',
+            'op-tile-hue-mode', 'op-tile-hue-speed', 'op-tile-hue-scale', 'op-tile-hue-jitter',
             'op-tile-cmode', 'op-tile-canim', 'op-tile-cspeed', 'op-tile-cstrength', 'op-tile-cscale', 'op-tile-pal-style', 'op-tile-pal-blend', 'op-tile-pal-strength', 'op-tile-pal-scale', 'op-tile-pal-angle',
             'op-tile-sat-jitter', 'op-tile-bright-jitter', 'op-tile-scale-jitter',
             'op-tile-rot-jitter', 'op-tile-pos-jitter', 'op-tile-twinkle', 'op-tile-twinkle-speed',

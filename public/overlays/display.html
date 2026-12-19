@@ -46,9 +46,26 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     const timerOverride = (params.get('timer') || '').trim();
     const scale = Math.max(0.25, Math.min(4, Number(params.get('scale')) || 1));
     const pad = Math.max(0, Math.min(120, Number(params.get('pad')) || 0));
+    const backdrop = (params.get('backdrop') || '').trim().toLowerCase();
 
     const root = document.getElementById('display-root');
     const host = document.getElementById('display-host');
+    if (backdrop === 'dark') {
+        document.documentElement.style.background = '#0b101b';
+        document.body.style.background = '#0b101b';
+    } else if (backdrop === 'light') {
+        document.documentElement.style.background = '#f8fafc';
+        document.body.style.background = '#f8fafc';
+    } else if (backdrop === 'chroma') {
+        document.documentElement.style.background = '#00b140';
+        document.body.style.background = '#00b140';
+    } else if (backdrop === 'checker') {
+        const bg = 'linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.06) 75%)';
+        document.body.style.backgroundColor = '#111827';
+        document.body.style.backgroundImage = bg;
+        document.body.style.backgroundSize = '24px 24px';
+        document.body.style.backgroundPosition = '0 0, 0 12px, 12px -12px, -12px 0';
+    }
     if (pad > 0) root.style.padding = `${pad}px`;
     if (scale !== 1) {
         host.style.transform = `scale(${scale})`;

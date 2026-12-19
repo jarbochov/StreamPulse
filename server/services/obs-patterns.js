@@ -298,6 +298,7 @@ function normalizeProfile(raw = {}, index = 0) {
             waveAmount: normalizeNumOrToken(tilesIn.waveAmount, 25, 5, 100),
             hueShift,
             hueSpeed: normalizeNumOrToken(tilesIn.hueSpeed, 14, 0.5, 120),
+            hueScale: normalizeNumOrToken(tilesIn.hueScale, 100, 25, 400),
             hueJitter: normalizeNumOrToken(tilesIn.hueJitter, 0, 0, 180),
             saturationJitter: normalizeNumOrToken(tilesIn.saturationJitter, 0, 0, 50),
             brightnessJitter: normalizeNumOrToken(tilesIn.brightnessJitter, 0, 0, 50),
@@ -550,6 +551,7 @@ uniform float tile_spin_rad;
 uniform float tile_wave_amt;
 uniform float tile_hue_mode;
 uniform float tile_hue_speed;
+uniform float tile_hue_scale;
 uniform float tile_hue_jitter;
 uniform float tile_sat_jitter;
 uniform float tile_bright_jitter;
@@ -1403,9 +1405,9 @@ float4 evalPatternTiles(float2 px, float t) {
         if (tile_hue_mode > 0.5 && tile_hue_mode < 1.5) {
             hue_a += t * tile_hue_speed * 0.08;
         } else if (tile_hue_mode >= 1.5 && tile_hue_mode < 2.5) {
-            hue_a += px.x * 0.004 - t * tile_hue_speed * 0.1;
+            hue_a += px.x * (0.004 / max(0.25, tile_hue_scale / 100.0)) - t * tile_hue_speed * 0.1;
         } else if (tile_hue_mode >= 2.5) {
-            hue_a += px.y * 0.004 - t * tile_hue_speed * 0.1;
+            hue_a += px.y * (0.004 / max(0.25, tile_hue_scale / 100.0)) - t * tile_hue_speed * 0.1;
         }
         if (tile_hue_mode > 0.5 || abs(hue_a) > 0.001) {
             float mx = max(unpm.r, max(unpm.g, unpm.b));
@@ -1858,6 +1860,7 @@ local function parse_profile_block(block)
             waveAmount = extract_number(tiles_raw, "waveAmount", 25),
             hueModeCode = extract_number(tiles_raw, "hueModeCode", 0),
             hueSpeed = extract_number(tiles_raw, "hueSpeed", 14),
+            hueScale = extract_number(tiles_raw, "hueScale", 100),
             hueJitter = extract_number(tiles_raw, "hueJitter", 0),
             colorSourceCode = extract_number(tiles_raw, "colorSourceCode", 0),
             colorModeCode = extract_number(tiles_raw, "colorModeCode", 0),
@@ -2003,7 +2006,7 @@ local EFFECT_PARAM_NAMES = {
     "tile_size", "tile_gap", "tile_offset_x", "tile_offset_y", "tile_grid_rad", "tile_angle_rad",
     "tile_alt_flip", "tile_opacity", "tile_alt_opacity", "tile_alt_scale",
     "tile_motion", "tile_track_mode", "tile_spin_dir", "tile_scroll_rad", "tile_speed", "tile_spin_rad", "tile_wave_amt",
-    "tile_hue_mode", "tile_hue_speed", "tile_hue_jitter", "tile_sat_jitter", "tile_bright_jitter",
+    "tile_hue_mode", "tile_hue_speed", "tile_hue_scale", "tile_hue_jitter", "tile_sat_jitter", "tile_bright_jitter",
     "tile_scale_jitter", "tile_rot_jitter", "tile_pos_jitter", "tile_twinkle", "tile_twinkle_speed",
     "tile_tint", "tile_color_source", "tile_pal_cmode", "tile_pal_canim", "tile_pal_cspeed", "tile_pal_cstrength", "tile_pal_cscale",
     "tile_pal_style", "tile_pal_blend", "tile_pal_strength", "tile_pal_scale", "tile_pal_angle_rad", "has_stamp"
@@ -2518,6 +2521,7 @@ local function upload_effect_uniforms(data, prof)
     set_float(p.tile_wave_amt, tl.waveAmount or 25.0)
     set_float(p.tile_hue_mode, tl.hueModeCode or 0.0)
     set_float(p.tile_hue_speed, tl.hueSpeed or 14.0)
+    set_float(p.tile_hue_scale, tl.hueScale or 100.0)
     set_float(p.tile_hue_jitter, tl.hueJitter or 0.0)
     set_float(p.tile_sat_jitter, tl.saturationJitter or 0.0)
     set_float(p.tile_bright_jitter, tl.brightnessJitter or 0.0)
@@ -3165,6 +3169,7 @@ function createObsPatternsService({
                 hueShift: tl.hueShift,
                 hueModeCode: TILE_HUE_CODE_MAP[tl.hueShift] ?? 0,
                 hueSpeed: resolveNumToken(tl.hueSpeed, 14, 0.5, 120, varValues, allowVars),
+                hueScale: resolveNumToken(tl.hueScale, 100, 25, 400, varValues, allowVars),
                 hueJitter: resolveNumToken(tl.hueJitter, 0, 0, 180, varValues, allowVars),
                 saturationJitter: resolveNumToken(tl.saturationJitter, 0, 0, 50, varValues, allowVars),
                 brightnessJitter: resolveNumToken(tl.brightnessJitter, 0, 0, 50, varValues, allowVars),

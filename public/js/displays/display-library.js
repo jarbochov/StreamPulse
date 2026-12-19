@@ -293,11 +293,8 @@ function renderLibrary() {
         }
         return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
     });
-    document.querySelectorAll('[data-filter-kind]').forEach(button => {
-        const active = button.dataset.filterKind === state.libraryFilter;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-selected', String(active));
-    });
+    const kindSelect = $('#display-kind-filter');
+    if (kindSelect) kindSelect.value = state.libraryFilter;
     const usageSelect = $('#display-usage-filter');
     if (usageSelect) usageSelect.value = state.libraryUsage;
     const sortSelect = $('#display-sort');
@@ -486,8 +483,16 @@ function startCountdownPreviewSim(speed = 1) {
     }, 50);
 }
 
-function confirmDiscard() {
-    return !state.draft || !markDirty() || window.confirm('Discard unsaved display changes?');
+async function styledConfirm(title, message, options = {}) {
+    if (window.StreamPulse?.confirm) {
+        return await window.StreamPulse.confirm(title, message, options);
+    }
+    return window.confirm(message);
+}
+
+async function confirmDiscard() {
+    if (!state.draft || !markDirty()) return true;
+    return await styledConfirm('Discard Unsaved Changes', 'Discard unsaved display changes?', { danger: true, confirmText: 'Discard' });
 }
 
 function beginDraft(display = defaults()) {
@@ -1073,7 +1078,7 @@ function addSection() {
     last?.focus();
 }
 
-function removeSection(sectionId) {
+async function removeSection(sectionId) {
     if (state.draft.sections.length <= 1) {
         showAlert('A display must keep at least one section. Add another section before removing this one.', 'info');
         return;
@@ -1083,7 +1088,8 @@ function removeSection(sectionId) {
     const section = state.draft.sections[index];
     if (section.items.length) {
         const target = state.draft.sections[index > 0 ? index - 1 : 1];
-        if (!window.confirm(`“${section.title || 'Untitled section'}” contains ${section.items.length} item(s). Move them into “${target.title || 'Untitled section'}” before removing this section?`)) return;
+        const ok = await styledConfirm('Move Items & Remove Section', `“${section.title || 'Untitled section'}” contains ${section.items.length} item(s). Move them into “${target.title || 'Untitled section'}” before removing this section?`, { confirmText: 'Move & Remove' });
+        if (!ok) return;
         target.items.push(...section.items);
     }
     state.draft.sections.splice(index, 1);
@@ -1123,8 +1129,8 @@ function setCell(input) {
     schedulePreview();
 }
 
-function addNewDisplay(requestedKind) {
-    if (!confirmDiscard()) return;
+async function addNewDisplay(requestedKind) {
+    if (!(await confirmDiscard())) return;
     if (state.displays.length >= 100) {
         showAlert('The display library is full (100 designs). Delete a design before creating another.');
         return;
@@ -1174,8 +1180,8 @@ function addNewDisplay(requestedKind) {
     beginDraft(draft);
 }
 
-function duplicateDisplay(display) {
-    if (!display || state.displays.length >= 100 || !confirmDiscard()) return;
+async function duplicateDisplay(display) {
+    if (!display || state.displays.length >= 100 || !(await confirmDiscard())) return;
     const copy = clone(display);
     copy.id = '';
     copy.name = `${display.name} copy`.slice(0, 80);
@@ -1269,7 +1275,8 @@ async function deleteDisplay(id) {
             showAlert(`“${display.name}” is in use: ${dependencies.map(item => item.label).join('; ')}. Remove or replace these placements before deleting the design.`, 'info');
             return;
         }
-        if (!window.confirm(`Delete “${display.name}”? No saved placements use this design.`)) return;
+        const ok = await styledConfirm('Delete Display', `Delete “${display.name}”? No saved placements use this design.`, { danger: true, confirmText: 'Delete' });
+        if (!ok) return;
         await request(`/api/variable-displays/${encodeURIComponent(id)}`, { method: 'DELETE' });
         state.displays = state.displays.filter(item => item.id !== id);
         renderLibrary();
@@ -1473,9 +1480,11 @@ function onBuilderClick(event) {
     else if (action === 'layout-mode') changeLayoutMode(mode);
     else if (action === 'create') addNewDisplay();
     else if (action === 'edit') {
-        if (!confirmDiscard()) return;
-        const display = state.displays.find(candidate => candidate.id === id);
-        if (display) beginDraft(display);
+        void (async () => {
+            if (!(await confirmDiscard())) return;
+            const display = state.displays.find(candidate => candidate.id === id);
+            if (display) beginDraft(display);
+        })();
     } else if (action === 'duplicate') duplicateDisplay(state.displays.find(candidate => candidate.id === id));
     else if (action === 'delete') deleteDisplay(id);
     else if (action === 'copy-obs-url' && id) copyToClipboard(obsUrlFor(id), 'OBS URL');
@@ -1611,11 +1620,21 @@ function installEvents() {
     document.querySelectorAll('[data-new-kind]').forEach(button => button.addEventListener('click', () => {
         addNewDisplay(button.dataset.newKind);
     }));
-    document.querySelectorAll('[data-filter-kind]').forEach(button => button.addEventListener('click', () => {
-        state.libraryFilter = button.dataset.filterKind;
+    $('#display-kind-filter')?.addEventListener('change', event => {
+        state.libraryFilter = event.target.value;
         try { localStorage.setItem('streampulse:display-library:filter', state.libraryFilter); } catch { /* Optional preference. */ }
         renderLibrary();
-    }));
+    });
+    const createDetails = $('#display-create-details');
+    if (createDetails) {
+        try {
+            const savedOpen = localStorage.getItem('streampulse:display-library:create-open');
+            if (savedOpen === '0') createDetails.open = false;
+        } catch { /* Optional preference. */ }
+        createDetails.addEventListener('toggle', () => {
+            try { localStorage.setItem('streampulse:display-library:create-open', createDetails.open ? '1' : '0'); } catch { /* Optional preference. */ }
+        });
+    }
     $('#display-usage-filter')?.addEventListener('change', event => {
         state.libraryUsage = event.target.value;
         try { localStorage.setItem('streampulse:display-library:usage', state.libraryUsage); } catch { /* Optional preference. */ }
@@ -1722,8 +1741,8 @@ function installEvents() {
     });
     $('#display-search').addEventListener('input', renderCatalogItems);
     $('#display-list').addEventListener('click', onBuilderClick);
-    $('#back-to-library').addEventListener('click', () => {
-        if (confirmDiscard()) { stopCountdownPreviewSim(); openLibrary(); }
+    $('#back-to-library').addEventListener('click', async () => {
+        if (await confirmDiscard()) { stopCountdownPreviewSim(); openLibrary(); }
     });
     $('#save-display').addEventListener('click', saveDisplay);
     $('#revert-display')?.addEventListener('click', revertDisplay);
