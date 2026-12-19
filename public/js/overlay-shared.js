@@ -8198,7 +8198,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     Object.assign(frame.style, {
       position: "relative",
       boxSizing: "border-box",
-      width: px(width),
+      width: "100%",
       padding: px(style.padding),
       background: style.background,
       color: style.color,
