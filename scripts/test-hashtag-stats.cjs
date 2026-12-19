@@ -180,6 +180,13 @@ describe('Hashtag stats per-person rollup & CSV export', () => {
             const aliceRow = rangedStats.people.find(p => p.user.toLowerCase() === 'alice');
             assert.equal(aliceRow.usedMentions, 1);
             assert.equal(aliceRow.topUsedTag, '#gg');
+
+            // Empty historical date range must stay usageIndexed:true and NOT leak live session chatters (e.g. Charlie)
+            const emptyRange = insights.getPeopleHashtagUsage({ from: '2026-01-01', to: '2026-01-02' });
+            assert.deepEqual(emptyRange, {});
+            const emptyStats = ssnService.collectHashtagStats({ from: '2026-01-01', to: '2026-01-02' }, insights.getTagOriginators(), emptyRange);
+            assert.equal(emptyStats.usageIndexed, true);
+            assert.equal(emptyStats.people.find(p => p.user.toLowerCase() === 'charlie'), undefined);
         } finally {
             insights.stop();
             fs.rmSync(tmp, { recursive: true, force: true });

@@ -162,6 +162,7 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
                     <option value="kick">Kick</option>
                     <option value="tiktok">TikTok</option>
                     <option value="discord">Discord</option>
+                    <option value="trovo">Trovo</option>
                 </select>
             </div>
             <div class="op-chatlog-list" role="log" aria-live="polite" aria-relevant="additions"></div>
@@ -229,7 +230,7 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
             listEl.appendChild(empty);
         } else {
             listEl.appendChild(frag);
-            listEl.scrollTop = listEl.scrollHeight;
+            if (!paused) listEl.scrollTop = listEl.scrollHeight;
         }
     }
 
@@ -405,6 +406,10 @@ function createChatLogView(container, { fullHeight = false, config = {} } = {}) 
         }
         const seeded = Array.isArray(res?.messages) ? res.messages.map(normalizeEntry).filter(Boolean) : [];
         entries = seeded.slice(-prefs.limit);
+        if (pending.length) {
+            const seen = new Set(entries.map(m => `${m.ts}|${m.user}|${m.message}`));
+            pending = pending.filter(m => !seen.has(`${m.ts}|${m.user}|${m.message}`));
+        }
         rebuildDom();
         if (pending.length) scheduleFlush();
     }).catch(err => {

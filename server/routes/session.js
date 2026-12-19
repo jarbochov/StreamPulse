@@ -30,7 +30,7 @@ function createSessionRoutes({
     bannedHashtags = new Set(),
     saveBannedHashtags = () => {},
     getTagOriginators = () => ({}),
-    getPeopleHashtagUsage = () => ({}),
+    getPeopleHashtagUsage = () => null,
     sessionsDir = '',
     generatePdf = () => Promise.reject(new Error('PDF generation not available'))
 }) {

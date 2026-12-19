@@ -3808,20 +3808,42 @@ test('standalone scene audio rules mute, unmute, restore on exit, and respect en
     const activePlan = computeAudioMutePlan([], {
         currentScene: 'App Capture',
         sceneAudioRules: [rule],
-        autoMutedExclusive: new Set()
+        autoMutedExclusive: new Set(),
+        autoUnmutedExclusive: new Set()
     });
     assert.deepEqual(activePlan, [
         { inputName: 'Safari Audio', muted: false, sceneRule: rule.id },
         { inputName: 'Music', muted: true, exclusive: true }
     ]);
 
+    // Unmute overrides a muted Slot Follow input
+    const overridePlan = computeAudioMutePlan([{
+        id: 'slot-1',
+        slotScene: 'Slot: Main',
+        selectedSource: 'Other',
+        sources: [{ sourceName: 'Safari', audioMode: 'follow', audioSources: ['Safari Audio'] }]
+    }], {
+        currentScene: 'App Capture',
+        sceneAudioRules: [rule],
+        autoMutedExclusive: new Set(),
+        autoUnmutedExclusive: new Set()
+    });
+    assert.deepEqual(overridePlan.find(e => e.inputName === 'Safari Audio'), {
+        inputName: 'Safari Audio',
+        muted: false,
+        sceneRule: rule.id
+    });
+
+    // Leaving scene restores both muted Music (unmute) and auto-unmuted Safari Audio (mute)
     const exitPlan = computeAudioMutePlan([], {
         currentScene: 'Just Chatting',
         sceneAudioRules: [rule],
-        autoMutedExclusive: new Set(['Music'])
+        autoMutedExclusive: new Set(['Music']),
+        autoUnmutedExclusive: new Set(['Safari Audio'])
     });
     assert.deepEqual(exitPlan, [
-        { inputName: 'Music', muted: false, exclusiveRestore: true }
+        { inputName: 'Music', muted: false, exclusiveRestore: true },
+        { inputName: 'Safari Audio', muted: true, sceneRuleRestore: true }
     ]);
 
     const disabledPlan = computeAudioMutePlan([], {

@@ -230,6 +230,7 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
     const recentSelfMuteWrites = new Map();
     const pipOverrideSlotIds = new Set();
     let pipOverrideScene = '';
+    const autoUnmutedExclusive = new Set();
 
     async function applyAudioMutePlan(slots, { currentScene, activeScenes } = {}) {
         let activeScene = currentScene !== undefined
@@ -261,11 +262,12 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         const plan = computeAudioMutePlan(slots, {
             currentScene: activeScene,
             activeScenes: resolvedActiveScenes,
-            requireSlotInScene: Boolean(hasExclusiveAudio && resolvedActiveScenes && resolvedActiveScenes.size > 0),
+            requireSlotInScene: Boolean((hasExclusiveAudio || hasSceneAudioRules) && resolvedActiveScenes && resolvedActiveScenes.size > 0),
             pipOverrideSlotIds,
             pools,
             sceneAudioRules,
-            autoMutedExclusive
+            autoMutedExclusive,
+            autoUnmutedExclusive
         });
         const changes = await Promise.all(plan.map(async (entry) => {
             try {
@@ -276,6 +278,8 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
                 });
                 if (entry.exclusive && entry.muted) autoMutedExclusive.add(entry.inputName);
                 else if (entry.exclusiveRestore && !entry.muted) autoMutedExclusive.delete(entry.inputName);
+                if (entry.sceneRule && !entry.muted) autoUnmutedExclusive.add(entry.inputName);
+                else if (entry.sceneRuleRestore && entry.muted) autoUnmutedExclusive.delete(entry.inputName);
                 return { ...entry, ok: true };
             } catch (error) {
                 return { ...entry, ok: false, error: error?.message || 'Failed to set mute' };
@@ -294,6 +298,10 @@ module.exports = function createSourceSlotRoutes({ obsLayoutService, obsService,
         const st = obsLayoutService.getState();
         const pools = st.sourcePools || [];
         const slots = st.sourceSlots || [];
+
+        if (eventData.inputMuted === true) {
+            autoUnmutedExclusive.delete(inputName);
+        }
 
         // Case 1: An exclusive audio input (e.g. Music) was UNMUTED externally -> mute pool slots so nothing fights
         if (eventData.inputMuted === false) {

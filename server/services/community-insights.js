@@ -4,7 +4,11 @@ const readline = require('readline');
 
 const nameKey = value => String(value || '').trim().replace(/^@/, '').toLowerCase();
 const dictionary = value => Object.assign(Object.create(null), value || {});
-const emptyIndex = () => ({ version: 2, complete: false, people: dictionary(), tags: dictionary(), streams: dictionary(), emoteImages: dictionary(), announcements: dictionary() });
+const emptyIndex = () => ({ version: 3, complete: false, people: dictionary(), tags: dictionary(), streams: dictionary(), emoteImages: dictionary(), announcements: dictionary() });
+function localDateKey(ts) {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 function emoteImageUrl(value) {
     if (typeof value !== 'string' || value.length > 2048) return '';
     try {
@@ -155,7 +159,7 @@ function createCommunityInsights({
             entry.lastActivity = ts;
         }
         const extracted = extract(record);
-        const day = Number.isFinite(ts) ? new Date(ts).toISOString().slice(0, 10) : '';
+        const day = Number.isFinite(ts) ? localDateKey(ts) : '';
         for (const tag of extracted.hashtags) {
             entry.hashtags[tag] = (entry.hashtags[tag] || 0) + 1;
             if (day) {
@@ -460,7 +464,7 @@ function createCommunityInsights({
     function load() {
         try {
             const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
-            if (stored.version !== 2 || !stored.people || !stored.tags || !stored.streams) return false;
+            if (stored.version !== 3 || !stored.people || !stored.tags || !stored.streams) return false;
             index = { ...stored, people: dictionary(stored.people), tags: dictionary(stored.tags), streams: dictionary(stored.streams), emoteImages: dictionary(stored.emoteImages), announcements: dictionary(stored.announcements) };
             for (const entry of Object.values(index.people)) {
                 entry.hashtags = dictionary(entry.hashtags);
@@ -540,7 +544,7 @@ function createCommunityInsights({
         return out;
     }
     function getPeopleHashtagUsage(range = null) {
-        if (!enabled() || phase !== 'ready') return {};
+        if (!enabled() || phase !== 'ready') return null;
         const banned = getBannedHashtags();
         const hasRange = Boolean(range && (range.from || range.to));
         const from = range?.from || null;
