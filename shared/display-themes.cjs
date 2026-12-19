@@ -347,6 +347,42 @@ function applyDisplayTheme(display, theme) {
         return out;
     }
 
+    const COMMON_STYLE_MAP = {
+        'lower-third': 'lowerThird',
+        'quote-card': 'quoteCard',
+        'status-bug': 'statusBug',
+        leaderboard: 'leaderboard',
+        'score-bug': 'scoreBug',
+        'kpi-strip': 'kpiStrip',
+        splits: 'splits',
+        timeline: 'timeline',
+        comparison: 'comparison'
+    };
+    const commonProp = COMMON_STYLE_MAP[kind];
+    if (commonProp && out[commonProp]) {
+        const st = out[commonProp].style || (out[commonProp].style = {});
+        if (allow('fontFamily')) st.fontFamily = t.fontFamily;
+        if (allow('fontWeight')) st.fontWeight = t.fontWeight;
+        if (allow('bgMode')) st.bgMode = t.bgMode;
+        if (allow('background')) st.background = t.background;
+        if (allow('bgGradientTo')) st.bgGradientTo = t.bgGradientTo;
+        if (allow('bgGradientType')) st.bgGradientType = t.bgGradientType;
+        if (allow('bgGradientAngle')) st.bgGradientAngle = t.bgGradientAngle;
+        if (allow('bgGradientAnimate')) st.bgGradientAnimate = t.bgGradientAnimate;
+        if (allow('surface')) st.surface = t.surface;
+        if (allow('color')) st.color = t.color;
+        if (allow('mutedColor')) st.mutedColor = t.mutedColor;
+        if (allow('accent')) st.accent = t.accent;
+        if (allow('accentSecondary')) st.accentSecondary = t.accentSecondary;
+        if (allow('borderColor')) st.borderColor = t.borderColor;
+        if (allow('borderWidth')) st.borderWidth = t.borderWidth;
+        applyBorderFx(st);
+        if (allow('radius')) st.radius = t.radius;
+        if (allow('blur')) st.blur = t.blur;
+        if (allow('shadow')) st.shadow = t.shadow;
+        return out;
+    }
+
     return out;
 }
 

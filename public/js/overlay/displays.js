@@ -10,17 +10,21 @@ import { renderDisplayBingo } from './display-bingo.js';
 import { renderDisplayChecklist } from './display-checklist.js';
 import { renderDisplayCarousel } from './display-carousel.js';
 import { renderDisplayCountdown } from './display-countdown.js';
+import { renderDisplayLowerThird, renderDisplayQuoteCard, renderDisplayStatusBug } from './display-broadcast.js';
+import { renderDisplayKpiStrip, renderDisplayLeaderboard, renderDisplayScoreBug } from './display-competition.js';
+import { renderDisplayComparison, renderDisplaySplits, renderDisplayTimeline } from './display-timing.js';
 import { renderSpeakerBadge } from './speakers.js';
 import { applyDisplayBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
 
-let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, revision = null, pending = null;
+let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, broadcastStateCache = {}, revision = null, pending = null;
 export function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
     if (Array.isArray(data.themes)) themesCache = data.themes;
     if (data.bingoState && typeof data.bingoState === 'object') bingoStateCache = data.bingoState;
     if (data.checklistState && typeof data.checklistState === 'object') checklistStateCache = data.checklistState;
     if (data.carouselState && typeof data.carouselState === 'object') carouselStateCache = data.carouselState;
+    if (data.broadcastState && typeof data.broadcastState === 'object') broadcastStateCache = data.broadcastState;
     revision = data.revision;
 }
 
@@ -39,6 +43,7 @@ export async function loadDisplayLibrary(status, elements) {
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
+    if (!status.broadcastState) status.broadcastState = broadcastStateCache;
     if (!Array.isArray(status.variableSets)) {
         try {
             const response = await fetch('/api/variables', { cache: 'no-store' });
@@ -227,7 +232,7 @@ export function renderVariableDisplay(host, element, status = {}) {
             ? (status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null)
             : definition?.kind === 'carousel'
                 ? (status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null)
-                : null;
+                : (definition?.id ? (status.broadcastState?.[definition.id] || broadcastStateCache[definition.id] || null) : null);
     const referencedBadge = definition?.kind === 'carousel' && definition.carousel?.cardMode === 'badge' && definition.carousel?.badgeDisplayId
         ? (status.variableDisplays?.find(d => d.id === definition.carousel.badgeDisplayId && d.kind === 'badge') || null)
         : null;
@@ -270,6 +275,16 @@ export function renderVariableDisplay(host, element, status = {}) {
         const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
         return renderDisplayCarousel(host, element, mergedStatus, definition);
     }
+    const mergedBroadcastStatus = status.broadcastState ? status : { ...status, broadcastState: broadcastStateCache };
+    if (definition.kind === 'lower-third') return renderDisplayLowerThird(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'quote-card') return renderDisplayQuoteCard(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'status-bug') return renderDisplayStatusBug(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'leaderboard') return renderDisplayLeaderboard(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'score-bug') return renderDisplayScoreBug(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'kpi-strip') return renderDisplayKpiStrip(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'splits') return renderDisplaySplits(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'timeline') return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'comparison') return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);
     if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition);

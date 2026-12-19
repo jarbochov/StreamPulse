@@ -79,6 +79,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
         bingoState: {},
         checklistState: {},
         carouselState: {},
+        broadcastState: {},
         timers: {},
         variableSets: [],
         customVars: [],
@@ -162,6 +163,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
             if (data.bingoState && typeof data.bingoState === 'object') state.bingoState = data.bingoState;
             if (data.checklistState && typeof data.checklistState === 'object') state.checklistState = data.checklistState;
             if (data.carouselState && typeof data.carouselState === 'object') state.carouselState = data.carouselState;
+            if (data.broadcastState && typeof data.broadcastState === 'object') state.broadcastState = data.broadcastState;
             window.OverlayShared?.setDisplayLibrary?.(data);
             scheduleRender();
         } catch { /* retry on ws */ }
@@ -201,6 +203,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                         if (msg.data.bingoState) state.bingoState = msg.data.bingoState;
                         if (msg.data.checklistState) state.checklistState = msg.data.checklistState;
                         if (msg.data.carouselState) state.carouselState = msg.data.carouselState;
+                        if (msg.data.broadcastState) state.broadcastState = msg.data.broadcastState;
                         window.OverlayShared?.setDisplayLibrary?.(msg.data);
                         scheduleRender();
                     } else if (msg.type === 'obs-audio-meter' && msg.data) {

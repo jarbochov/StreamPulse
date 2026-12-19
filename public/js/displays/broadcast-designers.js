@@ -1,0 +1,608 @@
+'use strict';
+
+import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
+
+const KIND_PROP = {
+    'lower-third': 'lowerThird',
+    'quote-card': 'quoteCard',
+    'status-bug': 'statusBug',
+    leaderboard: 'leaderboard',
+    'score-bug': 'scoreBug',
+    'kpi-strip': 'kpiStrip',
+    splits: 'splits',
+    timeline: 'timeline',
+    comparison: 'comparison'
+};
+
+const KIND_NORMALIZER = {
+    'lower-third': 'normalizeLowerThird',
+    'quote-card': 'normalizeQuoteCard',
+    'status-bug': 'normalizeStatusBug',
+    leaderboard: 'normalizeLeaderboard',
+    'score-bug': 'normalizeScoreBug',
+    'kpi-strip': 'normalizeKpiStrip',
+    splits: 'normalizeSplits',
+    timeline: 'normalizeTimeline',
+    comparison: 'normalizeComparison'
+};
+
+const KIND_PRESETS = {
+    'lower-third': 'LOWER_THIRD_PRESETS',
+    'quote-card': 'QUOTE_CARD_PRESETS',
+    'status-bug': 'STATUS_BUG_PRESETS',
+    leaderboard: 'LEADERBOARD_PRESETS',
+    'score-bug': 'SCORE_BUG_PRESETS',
+    'kpi-strip': 'KPI_STRIP_PRESETS',
+    splits: 'SPLITS_PRESETS',
+    timeline: 'TIMELINE_PRESETS',
+    comparison: 'COMPARISON_PRESETS'
+};
+
+const GRIP_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+
+export function isBroadcastKind(kind) {
+    return Object.prototype.hasOwnProperty.call(KIND_PROP, kind);
+}
+
+export function broadcastPropForKind(kind) {
+    return KIND_PROP[kind] || '';
+}
+
+export function defaultBroadcastConfig(kind) {
+    const fn = window.OverlayShared?.[KIND_NORMALIZER[kind]];
+    return typeof fn === 'function' ? fn({}) : { style: {} };
+}
+
+function msToMmSs(ms) {
+    const s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function mmSsToMs(str) {
+    const parts = String(str || '').trim().split(':').map(Number);
+    if (parts.some(n => !Number.isFinite(n))) return 0;
+    if (parts.length === 3) return ((parts[0] * 3600) + (parts[1] * 60) + parts[2]) * 1000;
+    if (parts.length === 2) return ((parts[0] * 60) + parts[1]) * 1000;
+    return Math.max(0, parts[0] || 0) * 1000;
+}
+
+function setFieldOptions(sets, setId, selected, { includeLabel = false, numericOnly = false } = {}) {
+    const set = (sets || []).find(s => s.id === setId);
+    const fields = (set?.fields || []).filter(f => (!numericOnly || f.type === 'number' || f.type === 'counter'));
+    return [
+        `<option value="">— None —</option>`,
+        includeLabel ? `<option value="label"${selected === 'label' ? ' selected' : ''}>Entry Name (label)</option>` : '',
+        ...fields.map(f => `<option value="${esc(f.key)}"${selected === f.key ? ' selected' : ''}>${esc(f.label || f.key)} (${esc(f.type)})</option>`)
+    ].join('');
+}
+
+function setOptions(sets, selected) {
+    return `<option value="">— Select Variable Set —</option>`
+        + (sets || []).map(s => `<option value="${esc(s.id)}"${selected === s.id ? ' selected' : ''}>${esc(s.name || s.id)}</option>`).join('');
+}
+
+function varOptions(variables, selected) {
+    return `<option value="">— Select Variable —</option>`
+        + (variables || []).map(v => `<option value="${esc(v.name)}"${selected === v.name ? ' selected' : ''}>${esc(v.name)} (${esc(v.type || 'text')})</option>`).join('');
+}
+
+function timerOptions(timers, selected) {
+    const list = Object.values(timers || {});
+    return `<option value="">— Select Timer —</option>`
+        + list.map(t => `<option value="${esc(t.id)}"${selected === t.id ? ' selected' : ''}>${esc(t.label || t.name || t.id)}</option>`).join('');
+}
+
+function renderListCard(listKey, idx, bodyHtml) {
+    return `
+        <div class="bc-list-row" draggable="true" data-bc-list="${esc(listKey)}" data-bc-idx="${idx}" style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-inset);">
+            <span class="bc-drag-handle" title="Drag to reorder" style="cursor:grab;color:var(--text-muted);padding-top:6px;flex:none;">${GRIP_SVG}</span>
+            <div style="flex:1;display:grid;gap:6px;min-width:0;">${bodyHtml}</div>
+            <button type="button" class="btn btn-danger btn-sm" data-bc-list-del="${esc(listKey)}" data-bc-idx="${idx}" title="Remove item" style="flex:none;">×</button>
+        </div>`;
+}
+
+export function createBroadcastDesigner(designHost, appearanceHost, {
+    getDraft,
+    getSets,
+    getVariables,
+    getTimers,
+    onChange,
+    pickColor,
+    pickFont
+}) {
+    let dragSrc = null;
+
+    function getCfg() {
+        const d = getDraft();
+        if (!d || !isBroadcastKind(d.kind)) return null;
+        const prop = KIND_PROP[d.kind];
+        if (!d[prop]) d[prop] = defaultBroadcastConfig(d.kind);
+        return d[prop];
+    }
+
+    function renderDesign() {
+        const d = getDraft();
+        const cfg = getCfg();
+        if (!designHost || !d || !cfg) return;
+        const sets = getSets?.() || [];
+        const vars = getVariables?.() || [];
+        const timers = getTimers?.() || {};
+        const k = d.kind;
+
+        if (k === 'lower-third') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Layout &amp; Motion</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['classic', 'Classic'], ['split', 'Split'], ['stacked', 'Stacked'], ['minimal-bar', 'Minimal Bar'], ['ribbon', 'Ribbon']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Alignment</span><select class="input" data-bc-f="align">${[['left', 'Left'], ['center', 'Center'], ['right', 'Right']].map(([v, l]) => `<option value="${v}"${cfg.align === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Transition</span><select class="input" data-bc-f="transition">${[['slide-left', 'Slide Left'], ['slide-up', 'Slide Up'], ['wipe', 'Broadcast Wipe'], ['fade', 'Fade'], ['scale', 'Scale']].map(([v, l]) => `<option value="${v}"${cfg.transition === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Accent Bar</span><select class="input" data-bc-f="accentBar">${[['left', 'Left'], ['bottom', 'Bottom'], ['top', 'Top'], ['none', 'None']].map(([v, l]) => `<option value="${v}"${cfg.accentBar === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Headline Size (px)</span><input type="number" class="input" data-bc-num="headlineSize" min="14" max="72" value="${cfg.headlineSize}"></label>
+                        <label class="field-label"><span>Auto-Hide (sec, 0 = manual)</span><input type="number" class="input" data-bc-num="autoHideSec" min="0" max="300" value="${cfg.autoHideSec}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showKicker" ${cfg.showKicker ? 'checked' : ''}><span>Kicker</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showTag" ${cfg.showTag ? 'checked' : ''}><span>Tag Pill</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showAvatar" ${cfg.showAvatar ? 'checked' : ''}><span>Avatar</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="uppercaseKicker" ${cfg.uppercaseKicker ? 'checked' : ''}><span>Uppercase Kicker</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Cue Source</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        ${cfg.sourceMode === 'set' ? `
+                            <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Headline Field</span><select class="input" data-bc-f="headlineField">${setFieldOptions(sets, cfg.setId, cfg.headlineField, { includeLabel: true })}</select></label>
+                            <label class="field-label"><span>Kicker Field</span><select class="input" data-bc-f="kickerField">${setFieldOptions(sets, cfg.setId, cfg.kickerField)}</select></label>
+                            <label class="field-label"><span>Tag Field</span><select class="input" data-bc-f="tagField">${setFieldOptions(sets, cfg.setId, cfg.tagField)}</select></label>
+                            <label class="field-label"><span>Avatar Field</span><select class="input" data-bc-f="avatarField">${setFieldOptions(sets, cfg.setId, cfg.avatarField)}</select></label>
+                        ` : ''}
+                    </div>
+                    ${cfg.sourceMode === 'cues' ? `
+                        <div style="display:grid;gap:8px;margin-top:8px;">
+                            ${(cfg.cues || []).map((c, idx) => renderListCard('cues', idx, `
+                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="headline" value="${esc(c.headline)}" placeholder="Headline">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="kicker" value="${esc(c.kicker)}" placeholder="Kicker / Subhead">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="tag" value="${esc(c.tag)}" placeholder="Tag (e.g. LIVE)">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="avatar" value="${esc(c.avatar)}" placeholder="Avatar / Logo URL">
+                                </div>
+                            `)).join('')}
+                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="cues">+ Add Cue</button>
+                        </div>
+                    ` : ''}
+                </div>`;
+        } else if (k === 'quote-card') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Layout &amp; Display</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['editorial', 'Editorial'], ['callout', 'Callout'], ['spotlight', 'Spotlight'], ['minimal', 'Minimal']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Transition</span><select class="input" data-bc-f="transition">${[['fade', 'Fade'], ['slide-up', 'Slide Up'], ['wipe', 'Wipe'], ['scale', 'Scale']].map(([v, l]) => `<option value="${v}"${cfg.transition === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Quote Size (px)</span><input type="number" class="input" data-bc-num="quoteSize" min="14" max="56" value="${cfg.quoteSize}"></label>
+                        <label class="field-label"><span>Author Size (px)</span><input type="number" class="input" data-bc-num="authorSize" min="10" max="32" value="${cfg.authorSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showQuoteMark" ${cfg.showQuoteMark ? 'checked' : ''}><span>Quote Mark</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showCategory" ${cfg.showCategory ? 'checked' : ''}><span>Category Pill</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showAvatar" ${cfg.showAvatar ? 'checked' : ''}><span>Avatar</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showRole" ${cfg.showRole ? 'checked' : ''}><span>Role / Source</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Quote Queue</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        ${cfg.sourceMode === 'set' ? `
+                            <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Quote Field</span><select class="input" data-bc-f="quoteField">${setFieldOptions(sets, cfg.setId, cfg.quoteField, { includeLabel: true })}</select></label>
+                            <label class="field-label"><span>Author Field</span><select class="input" data-bc-f="authorField">${setFieldOptions(sets, cfg.setId, cfg.authorField)}</select></label>
+                            <label class="field-label"><span>Role Field</span><select class="input" data-bc-f="roleField">${setFieldOptions(sets, cfg.setId, cfg.roleField)}</select></label>
+                            <label class="field-label"><span>Category Field</span><select class="input" data-bc-f="categoryField">${setFieldOptions(sets, cfg.setId, cfg.categoryField)}</select></label>
+                        ` : ''}
+                    </div>
+                    ${cfg.sourceMode === 'cues' ? `
+                        <div style="display:grid;gap:8px;margin-top:8px;">
+                            ${(cfg.cues || []).map((c, idx) => renderListCard('cues', idx, `
+                                <textarea class="input" rows="2" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="quote" placeholder="Quote text…">${esc(c.quote)}</textarea>
+                                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="author" value="${esc(c.author)}" placeholder="Author">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="role" value="${esc(c.role)}" placeholder="Role / Context">
+                                    <input type="text" class="input" data-bc-item="cues" data-bc-idx="${idx}" data-bc-k="category" value="${esc(c.category)}" placeholder="Category">
+                                </div>
+                            `)).join('')}
+                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="cues">+ Add Quote</button>
+                        </div>
+                    ` : ''}
+                </div>`;
+        } else if (k === 'status-bug') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Bug Layout &amp; Clock</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['pill', 'Pill'], ['tag', 'Broadcast Tag'], ['split-clock', 'Split Clock'], ['compact', 'Compact']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="36" value="${cfg.fontSize}"></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="states"${cfg.sourceMode === 'states' ? ' selected' : ''}>Preset States</option><option value="variable"${cfg.sourceMode === 'variable' ? ' selected' : ''}>Bound Variable</option></select></label>
+                        ${cfg.sourceMode === 'variable' ? `<label class="field-label"><span>Variable</span><select class="input" data-bc-f="variableName">${varOptions(vars, cfg.variableName)}</select></label>` : `<label class="field-label"><span>Clock Format</span><select class="input" data-bc-f="clockFormat">${[['12h', '12-Hour'], ['24h', '24-Hour'], ['seconds', 'With Seconds']].map(([v, l]) => `<option value="${v}"${cfg.clockFormat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showDot" ${cfg.showDot ? 'checked' : ''}><span>Indicator Dot</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showSublabel" ${cfg.showSublabel ? 'checked' : ''}><span>Sublabel</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showClock" ${cfg.showClock ? 'checked' : ''}><span>Live Clock</span></label>
+                    </div>
+                </div>
+                ${cfg.sourceMode === 'states' ? `
+                    <div class="inspector-section">
+                        <div class="micro-head">Status States</div>
+                        <div style="display:grid;gap:8px;">
+                            ${(cfg.states || []).map((st, idx) => renderListCard('states', idx, `
+                                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;">
+                                    <input type="text" class="input" data-bc-item="states" data-bc-idx="${idx}" data-bc-k="label" value="${esc(st.label)}" placeholder="LIVE">
+                                    <input type="text" class="input" data-bc-item="states" data-bc-idx="${idx}" data-bc-k="sublabel" value="${esc(st.sublabel)}" placeholder="Sublabel">
+                                    <input type="color" data-bc-item="states" data-bc-idx="${idx}" data-bc-k="color" value="${esc(/^#[a-f0-9]{6}/i.test(st.color) ? st.color.slice(0, 7) : '#ef4444')}" style="width:32px;height:30px;padding:0;border:none;background:none;">
+                                </div>
+                            `)).join('')}
+                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="states">+ Add State</button>
+                        </div>
+                    </div>
+                ` : ''}`;
+        } else if (k === 'leaderboard') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Data Source &amp; Ranking</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['bars', 'Proportional Bars'], ['table', 'Clean Table'], ['compact', 'Compact'], ['podium', 'Podium Focus']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                        <label class="field-label"><span>Score Field</span><select class="input" data-bc-f="scoreField">${setFieldOptions(sets, cfg.setId, cfg.scoreField, { numericOnly: true })}</select></label>
+                        <label class="field-label"><span>Subtitle Field</span><select class="input" data-bc-f="subtitleField">${setFieldOptions(sets, cfg.setId, cfg.subtitleField)}</select></label>
+                        <label class="field-label"><span>Avatar Field</span><select class="input" data-bc-f="avatarField">${setFieldOptions(sets, cfg.setId, cfg.avatarField)}</select></label>
+                        <label class="field-label"><span>Sort Direction</span><select class="input" data-bc-f="sortDir"><option value="desc"${cfg.sortDir === 'desc' ? ' selected' : ''}>Highest First</option><option value="asc"${cfg.sortDir === 'asc' ? ' selected' : ''}>Lowest First</option></select></label>
+                        <label class="field-label"><span>Max Rows</span><input type="number" class="input" data-bc-num="maxRows" min="2" max="30" value="${cfg.maxRows}"></label>
+                        <label class="field-label"><span>Score Prefix</span><input type="text" class="input" data-bc-f="scorePrefix" value="${esc(cfg.scorePrefix)}"></label>
+                        <label class="field-label"><span>Score Suffix</span><input type="text" class="input" data-bc-f="scoreSuffix" value="${esc(cfg.scoreSuffix)}"></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="11" max="32" value="${cfg.fontSize}"></label>
+                        <label class="field-label"><span>Row Gap (px)</span><input type="number" class="input" data-bc-num="rowGap" min="2" max="24" value="${cfg.rowGap}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showRank" ${cfg.showRank ? 'checked' : ''}><span>Rank #</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showBar" ${cfg.showBar ? 'checked' : ''}><span>Score Bars</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showAvatar" ${cfg.showAvatar ? 'checked' : ''}><span>Avatars</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="highlightTop3" ${cfg.highlightTop3 ? 'checked' : ''}><span>Top-3 Podium Colors</span></label>
+                    </div>
+                </div>`;
+        } else if (k === 'score-bug') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Match Configuration</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['bar', 'Horizontal Bar'], ['split', 'Split HUD'], ['stacked', 'Stacked'], ['compact', 'Compact Codes']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="manual"${cfg.sourceMode === 'manual' ? ' selected' : ''}>Live Operator / Companion</option><option value="variables"${cfg.sourceMode === 'variables' ? ' selected' : ''}>Bound Variables</option></select></label>
+                        <label class="field-label"><span>Round Label</span><input type="text" class="input" data-bc-f="roundLabel" value="${esc(cfg.roundLabel)}"></label>
+                        <label class="field-label"><span>Best Of (Series Pips)</span><select class="input" data-bc-num="bestOf">${[[0, 'Hidden'], [3, 'Best of 3'], [5, 'Best of 5'], [7, 'Best of 7'], [9, 'Best of 9']].map(([v, l]) => `<option value="${v}"${Number(cfg.bestOf) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="12" max="48" value="${cfg.fontSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showRound" ${cfg.showRound ? 'checked' : ''}><span>Round Label</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showSeries" ${cfg.showSeries ? 'checked' : ''}><span>Series Pips</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showLogos" ${cfg.showLogos ? 'checked' : ''}><span>Team Logos</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Side A &amp; Side B</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Side A Name</span><input type="text" class="input" data-bc-side="sideA" data-bc-k="name" value="${esc(cfg.sideA?.name)}"></label>
+                        <label class="field-label"><span>Side B Name</span><input type="text" class="input" data-bc-side="sideB" data-bc-k="name" value="${esc(cfg.sideB?.name)}"></label>
+                        <label class="field-label"><span>Side A Short</span><input type="text" class="input" data-bc-side="sideA" data-bc-k="shortName" value="${esc(cfg.sideA?.shortName)}"></label>
+                        <label class="field-label"><span>Side B Short</span><input type="text" class="input" data-bc-side="sideB" data-bc-k="shortName" value="${esc(cfg.sideB?.shortName)}"></label>
+                        <label class="field-label"><span>Side A Color</span><input type="color" data-bc-side="sideA" data-bc-k="color" value="${esc(/^#[a-f0-9]{6}/i.test(cfg.sideA?.color) ? cfg.sideA.color.slice(0, 7) : '#38bdf8')}"></label>
+                        <label class="field-label"><span>Side B Color</span><input type="color" data-bc-side="sideB" data-bc-k="color" value="${esc(/^#[a-f0-9]{6}/i.test(cfg.sideB?.color) ? cfg.sideB.color.slice(0, 7) : '#f43f5e')}"></label>
+                        <label class="field-label"><span>Side A Logo URL</span><input type="text" class="input" data-bc-side="sideA" data-bc-k="logo" value="${esc(cfg.sideA?.logo)}" placeholder="Optional logo URL"></label>
+                        <label class="field-label"><span>Side B Logo URL</span><input type="text" class="input" data-bc-side="sideB" data-bc-k="logo" value="${esc(cfg.sideB?.logo)}" placeholder="Optional logo URL"></label>
+                        ${cfg.sourceMode === 'variables' ? `
+                            <label class="field-label"><span>Side A Score Var</span><select class="input" data-bc-f="scoreAVar">${varOptions(vars, cfg.scoreAVar)}</select></label>
+                            <label class="field-label"><span>Side B Score Var</span><select class="input" data-bc-f="scoreBVar">${varOptions(vars, cfg.scoreBVar)}</select></label>
+                        ` : ''}
+                    </div>
+                </div>`;
+        } else if (k === 'kpi-strip') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Strip Layout</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['horizontal', 'Horizontal Strip'], ['vertical', 'Vertical Stack'], ['grid', 'Grid']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Grid Columns</span><input type="number" class="input" data-bc-num="columns" min="1" max="6" value="${cfg.columns}"></label>
+                        <label class="field-label"><span>Value Size (px)</span><input type="number" class="input" data-bc-num="valueSize" min="14" max="56" value="${cfg.valueSize}"></label>
+                        <label class="field-label"><span>Label Size (px)</span><input type="number" class="input" data-bc-num="labelSize" min="9" max="24" value="${cfg.labelSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="dividers" ${cfg.dividers ? 'checked' : ''}><span>Clean Dividers</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="flashOnChange" ${cfg.flashOnChange ? 'checked' : ''}><span>Flash on Update</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Metrics</div>
+                    <div style="display:grid;gap:8px;">
+                        ${(cfg.items || []).map((it, idx) => renderListCard('items', idx, `
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                                <input type="text" class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="label" value="${esc(it.label)}" placeholder="Label">
+                                <select class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="sourceType" data-bc-rerender="1">
+                                    <option value="template"${it.sourceType === 'template' ? ' selected' : ''}>Template / Static</option>
+                                    <option value="variable"${it.sourceType === 'variable' ? ' selected' : ''}>Variable</option>
+                                    <option value="timer"${it.sourceType === 'timer' ? ' selected' : ''}>Timer</option>
+                                </select>
+                                ${it.sourceType === 'variable'
+                                    ? `<select class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="variableName">${varOptions(vars, it.variableName)}</select>`
+                                    : it.sourceType === 'timer'
+                                        ? `<select class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="timerId">${timerOptions(timers, it.timerId)}</select>`
+                                        : `<input type="text" class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="valueTemplate" value="${esc(it.valueTemplate)}" placeholder="Value or {{var.x}}">`}
+                                <div style="display:flex;gap:4px;">
+                                    <input type="text" class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="prefix" value="${esc(it.prefix)}" placeholder="Pre" style="width:56px;">
+                                    <input type="text" class="input" data-bc-item="items" data-bc-idx="${idx}" data-bc-k="suffix" value="${esc(it.suffix)}" placeholder="Suf" style="width:56px;">
+                                </div>
+                            </div>
+                        `)).join('')}
+                        <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="items">+ Add Metric</button>
+                    </div>
+                </div>`;
+        } else if (k === 'splits') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Splits Setup</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Run Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
+                        <label class="field-label"><span>Subtitle</span><input type="text" class="input" data-bc-f="subtitle" value="${esc(cfg.subtitle)}"></label>
+                        <label class="field-label"><span>Linked Timer</span><select class="input" data-bc-f="timerId">${timerOptions(timers, cfg.timerId)}</select></label>
+                        <label class="field-label"><span>Max Visible Splits</span><input type="number" class="input" data-bc-num="maxVisible" min="3" max="25" value="${cfg.maxVisible}"></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showDelta" ${cfg.showDelta ? 'checked' : ''}><span>+/- Deltas</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showPb" ${cfg.showPb ? 'checked' : ''}><span>PB Times</span></label>
+                    </div>
+                </div>
+                <div class="inspector-section">
+                    <div class="micro-head">Segments (PB &amp; Best in mm:ss)</div>
+                    <div style="display:grid;gap:8px;">
+                        ${(cfg.segments || []).map((seg, idx) => renderListCard('segments', idx, `
+                            <div style="display:grid;grid-template-columns:1fr 84px 84px;gap:6px;">
+                                <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="name" value="${esc(seg.name)}" placeholder="Segment name">
+                                <input type="text" class="input" data-bc-split-ms="pbMs" data-bc-idx="${idx}" value="${esc(msToMmSs(seg.pbMs))}" placeholder="PB mm:ss" title="PB Cumulative Time (mm:ss)">
+                                <input type="text" class="input" data-bc-split-ms="bestMs" data-bc-idx="${idx}" value="${esc(msToMmSs(seg.bestMs))}" placeholder="Best" title="Gold Best Time (mm:ss)">
+                            </div>
+                        `)).join('')}
+                        <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="segments">+ Add Split</button>
+                    </div>
+                </div>`;
+        } else if (k === 'timeline') {
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Rundown Layout</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['horizontal', 'Horizontal Bar'], ['vertical', 'Vertical Sidebar'], ['compact', 'Compact']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Segments</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
+                        ${cfg.sourceMode === 'set' ? `
+                            <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Title Field</span><select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select></label>
+                        ` : ''}
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress %</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Durations</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Status Badges</span></label>
+                    </div>
+                </div>
+                ${cfg.sourceMode === 'segments' ? `
+                    <div class="inspector-section">
+                        <div class="micro-head">Show Segments</div>
+                        <div style="display:grid;gap:8px;">
+                            ${(cfg.segments || []).map((seg, idx) => renderListCard('segments', idx, `
+                                <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:6px;">
+                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="title" value="${esc(seg.title)}" placeholder="Title">
+                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="subtitle" value="${esc(seg.subtitle)}" placeholder="Subtitle">
+                                    <input type="number" class="input" data-bc-item-num="segments" data-bc-idx="${idx}" data-bc-k="durationMin" min="0" max="600" value="${seg.durationMin}" title="Duration (min)">
+                                </div>
+                            `)).join('')}
+                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="segments">+ Add Segment</button>
+                        </div>
+                    </div>
+                ` : ''}`;
+        } else if (k === 'comparison') {
+            const set = sets.find(s => s.id === cfg.setId);
+            const roster = set?.roster || [];
+            const numFields = (set?.fields || []).filter(f => f.type === 'number' || f.type === 'counter');
+            const entryOpts = sel => `<option value="">— Auto —</option>` + roster.map(e => `<option value="${esc(e.id)}"${sel === e.id ? ' selected' : ''}>${esc(e.label || e.id)}</option>`).join('');
+            designHost.innerHTML = `
+                <div class="inspector-section">
+                    <div class="micro-head">Comparison Source</div>
+                    <div class="dl-theme-form-grid">
+                        <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['bars', 'Opposing Bars'], ['versus', 'Versus Card'], ['compact', 'Compact']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                        <label class="field-label"><span>Avatar Field</span><select class="input" data-bc-f="avatarField">${setFieldOptions(sets, cfg.setId, cfg.avatarField)}</select></label>
+                        <label class="field-label"><span>Left Entry</span><select class="input" data-bc-f="leftEntryId">${entryOpts(cfg.leftEntryId)}</select></label>
+                        <label class="field-label"><span>Right Entry</span><select class="input" data-bc-f="rightEntryId">${entryOpts(cfg.rightEntryId)}</select></label>
+                        <label class="field-label"><span>Left Color</span><input type="color" data-bc-f="leftColor" value="${esc(/^#[a-f0-9]{6}/i.test(cfg.leftColor) ? cfg.leftColor.slice(0, 7) : '#38bdf8')}"></label>
+                        <label class="field-label"><span>Right Color</span><input type="color" data-bc-f="rightColor" value="${esc(/^#[a-f0-9]{6}/i.test(cfg.rightColor) ? cfg.rightColor.slice(0, 7) : '#f43f5e')}"></label>
+                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
+                    </div>
+                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showAvatars" ${cfg.showAvatars ? 'checked' : ''}><span>Avatars</span></label>
+                        <label class="check-row"><input type="checkbox" data-bc-bool="showWinnerBadge" ${cfg.showWinnerBadge ? 'checked' : ''}><span>Winner Highlight</span></label>
+                    </div>
+                    ${numFields.length ? `
+                        <div style="margin-top:10px;">
+                            <div class="micro-head" style="margin-bottom:6px;">Stat Fields (leave all unchecked for auto)</div>
+                            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                                ${numFields.map(f => `<label class="check-row"><input type="checkbox" data-bc-stat-field="${esc(f.key)}" ${(cfg.statFields || []).includes(f.key) ? 'checked' : ''}><span>${esc(f.label || f.key)}</span></label>`).join('')}
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>`;
+        }
+    }
+
+    function renderAppearance() {
+        const d = getDraft();
+        const cfg = getCfg();
+        if (!appearanceHost || !d || !cfg) return;
+        const presets = window.OverlayShared?.[KIND_PRESETS[d.kind]] || {};
+        appearanceHost.innerHTML = renderCommonAppearanceHtml(cfg.style || {}, presets, {
+            allowVarColor: Boolean(pickColor),
+            allowVarFont: Boolean(pickFont)
+        });
+    }
+
+    function render() {
+        renderDesign();
+        renderAppearance();
+    }
+
+    if (appearanceHost) {
+        bindCommonAppearance(appearanceHost, {
+            getStyle: () => getCfg()?.style,
+            applyPreset: presetId => {
+                const d = getDraft();
+                const cfg = getCfg();
+                if (!d || !cfg) return;
+                const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
+                if (!preset) return;
+                if (preset.layout) cfg.layout = preset.layout;
+                if (preset.accentBar) cfg.accentBar = preset.accentBar;
+                if (preset.transition) cfg.transition = preset.transition;
+                if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };
+            },
+            rerender: render,
+            onChange,
+            pickColor,
+            pickFont
+        });
+    }
+
+    if (designHost && !designHost._bcBound) {
+        designHost._bcBound = true;
+        designHost.addEventListener('click', e => {
+            const cfg = getCfg();
+            const d = getDraft();
+            if (!cfg || !d) return;
+            const addBtn = e.target.closest('[data-bc-list-add]');
+            if (addBtn) {
+                const key = addBtn.dataset.bcListAdd;
+                cfg[key] ||= [];
+                if (d.kind === 'lower-third') cfg[key].push({ id: `cue_${Date.now().toString(36)}`, headline: 'New Headline', kicker: 'LIVE', tag: '', avatar: '', accent: '' });
+                else if (d.kind === 'quote-card') cfg[key].push({ id: `q_${Date.now().toString(36)}`, quote: 'New quote text…', author: 'Speaker', role: '', category: '', avatar: '' });
+                else if (d.kind === 'status-bug') cfg[key].push({ id: `st_${Date.now().toString(36)}`, label: 'STATUS', sublabel: '', color: '#38bdf8', pulse: true });
+                else if (d.kind === 'kpi-strip') cfg[key].push({ id: `kpi_${Date.now().toString(36)}`, label: 'METRIC', sourceType: 'template', valueTemplate: '0', variableName: '', timerId: '', prefix: '', suffix: '', accent: '' });
+                else if (d.kind === 'splits') cfg[key].push({ id: `seg_${Date.now().toString(36)}`, name: `Split ${cfg[key].length + 1}`, pbMs: 60000, bestMs: 55000 });
+                else if (d.kind === 'timeline') cfg[key].push({ id: `tl_${Date.now().toString(36)}`, title: `Segment ${cfg[key].length + 1}`, subtitle: '', durationMin: 10 });
+                renderDesign();
+                onChange();
+                return;
+            }
+            const delBtn = e.target.closest('[data-bc-list-del]');
+            if (delBtn) {
+                const key = delBtn.dataset.bcListDel;
+                const idx = Number(delBtn.dataset.bcIdx);
+                if (Array.isArray(cfg[key]) && cfg[key].length > 1) {
+                    cfg[key].splice(idx, 1);
+                    renderDesign();
+                    onChange();
+                }
+            }
+        });
+
+        const handleUpdate = e => {
+            const cfg = getCfg();
+            if (!cfg) return;
+            const t = e.target;
+            if (t.dataset.bcStatField) {
+                const set = new Set(cfg.statFields || []);
+                if (t.checked) set.add(t.dataset.bcStatField);
+                else set.delete(t.dataset.bcStatField);
+                cfg.statFields = [...set];
+                onChange();
+                return;
+            }
+            if (t.dataset.bcSplitMs) {
+                const idx = Number(t.dataset.bcIdx);
+                if (cfg.segments?.[idx]) cfg.segments[idx][t.dataset.bcSplitMs] = mmSsToMs(t.value);
+                onChange();
+                return;
+            }
+            if (t.dataset.bcSide) {
+                cfg[t.dataset.bcSide] ||= {};
+                cfg[t.dataset.bcSide][t.dataset.bcK] = t.value;
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItem) {
+                const list = cfg[t.dataset.bcItem];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = t.value;
+                if (t.dataset.bcRerender) renderDesign();
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemNum) {
+                const list = cfg[t.dataset.bcItemNum];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = Number(t.value) || 0;
+                onChange();
+                return;
+            }
+            if (t.dataset.bcBool) {
+                cfg[t.dataset.bcBool] = Boolean(t.checked);
+                onChange();
+                return;
+            }
+            if (t.dataset.bcNum) {
+                cfg[t.dataset.bcNum] = Number(t.value) || 0;
+                onChange();
+                return;
+            }
+            if (t.dataset.bcF) {
+                cfg[t.dataset.bcF] = t.value;
+                if (t.dataset.bcRerender) renderDesign();
+                onChange();
+            }
+        };
+        designHost.addEventListener('input', handleUpdate);
+        designHost.addEventListener('change', handleUpdate);
+
+        // Drag-and-drop reordering for cue / state / metric / segment lists
+        designHost.addEventListener('dragstart', e => {
+            const row = e.target.closest('.bc-list-row');
+            if (!row) return;
+            dragSrc = { list: row.dataset.bcList, idx: Number(row.dataset.bcIdx) };
+            e.dataTransfer.effectAllowed = 'move';
+        });
+        designHost.addEventListener('dragover', e => {
+            if (dragSrc && e.target.closest('.bc-list-row')) e.preventDefault();
+        });
+        designHost.addEventListener('drop', e => {
+            const row = e.target.closest('.bc-list-row');
+            if (!row || !dragSrc || row.dataset.bcList !== dragSrc.list) return;
+            e.preventDefault();
+            const cfg = getCfg();
+            const list = cfg?.[dragSrc.list];
+            const toIdx = Number(row.dataset.bcIdx);
+            if (Array.isArray(list) && dragSrc.idx !== toIdx) {
+                const [moved] = list.splice(dragSrc.idx, 1);
+                list.splice(toIdx, 0, moved);
+                renderDesign();
+                onChange();
+            }
+            dragSrc = null;
+        });
+    }
+
+    return { render };
+}

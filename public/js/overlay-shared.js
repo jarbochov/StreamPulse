@@ -6936,6 +6936,670 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     }
   });
 
+  // shared/display-broadcast.cjs
+  var require_display_broadcast = __commonJS({
+    "shared/display-broadcast.cjs"(exports, module) {
+      "use strict";
+      var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
+      var VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES2) ? BORDER_STYLES2 : ["solid"]);
+      var VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES2) ? BORDER_ANIM_TYPES2 : ["none"]);
+      var clamp = (v, fb, min, max) => {
+        const n = Number(v);
+        return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
+      };
+      var txt = (v, fb = "", max = 240) => {
+        const s = String(v ?? "").trim();
+        return s ? s.slice(0, max) : fb;
+      };
+      var col = (v, fb) => {
+        const s = String(v || "").trim();
+        if (!s) return fb;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
+        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (/^rgba?\(/i.test(s)) return s;
+        return fb;
+      };
+      var pick = (v, list, fb) => list.includes(v) ? v : fb;
+      function normalizeCommonStyle(src = {}, defaults = {}) {
+        const d = {
+          fontFamily: "'Inter', sans-serif",
+          fontWeight: "700",
+          bgMode: "solid",
+          background: "#0f172ae6",
+          bgGradientTo: "#1e1b4be6",
+          bgGradientType: "linear",
+          bgGradientAngle: 135,
+          bgGradientAnimate: false,
+          surface: "#182338cc",
+          color: "#f8fafc",
+          mutedColor: "#94a3b8",
+          accent: "#38bdf8",
+          accentSecondary: "#818cf8",
+          borderColor: "#38bdf855",
+          borderWidth: 2,
+          borderStyle: "solid",
+          borderGlow: { enabled: false, color: "#38bdf8", blur: 16, neon: false, inner: false },
+          borderAnimation: { type: "none", speed: 4, size: 35, color2: "#38bdf8", color3: "#818cf8", mode: "spotlight", direction: "cw" },
+          radius: 12,
+          blur: 10,
+          shadow: "soft",
+          padding: 16,
+          ...defaults
+        };
+        const rawStyle = String(src.borderStyle || d.borderStyle).trim();
+        const rawAnimType = String(typeof src.borderAnimation === "string" ? src.borderAnimation : src.borderAnimation?.type || d.borderAnimation.type).trim();
+        const glowIn = typeof src.borderGlow === "boolean" ? { enabled: src.borderGlow } : src.borderGlow || {};
+        const animIn = typeof src.borderAnimation === "object" && src.borderAnimation ? src.borderAnimation : {};
+        return {
+          fontFamily: txt(src.fontFamily, d.fontFamily, 120),
+          fontWeight: pick(String(src.fontWeight ?? d.fontWeight), ["400", "500", "600", "700", "800", "900"], d.fontWeight),
+          bgMode: pick(src.bgMode, ["solid", "gradient"], d.bgMode),
+          background: col(src.background, d.background),
+          bgGradientTo: col(src.bgGradientTo, d.bgGradientTo),
+          bgGradientType: pick(src.bgGradientType, ["linear", "radial", "conic"], d.bgGradientType),
+          bgGradientAngle: Math.round(clamp(src.bgGradientAngle, d.bgGradientAngle, 0, 360)),
+          bgGradientAnimate: src.bgGradientAnimate === true,
+          surface: col(src.surface, d.surface),
+          color: col(src.color, d.color),
+          mutedColor: col(src.mutedColor, d.mutedColor),
+          accent: col(src.accent, d.accent),
+          accentSecondary: col(src.accentSecondary, d.accentSecondary),
+          borderColor: col(src.borderColor, d.borderColor),
+          borderWidth: Math.round(clamp(src.borderWidth, d.borderWidth, 0, 12)),
+          borderStyle: VALID_BORDER_STYLES.has(rawStyle) ? rawStyle : d.borderStyle,
+          borderGlow: {
+            enabled: glowIn.enabled === true,
+            color: col(glowIn.color, col(src.accent, d.accent)),
+            blur: Math.round(clamp(glowIn.blur, 16, 0, 64)),
+            neon: glowIn.neon === true,
+            inner: glowIn.inner === true
+          },
+          borderAnimation: {
+            type: VALID_BORDER_ANIMS.has(rawAnimType) ? rawAnimType : "none",
+            speed: clamp(animIn.speed, 4, 0.5, 20),
+            size: Math.round(clamp(animIn.size, 35, 5, 100)),
+            color2: col(animIn.color2, col(src.accent, d.accent)),
+            color3: col(animIn.color3, col(src.accentSecondary, d.accentSecondary)),
+            mode: pick(animIn.mode, ["spotlight", "fill"], "spotlight"),
+            direction: pick(animIn.direction, ["cw", "ccw"], "cw")
+          },
+          radius: Math.round(clamp(src.radius, d.radius, 0, 48)),
+          blur: Math.round(clamp(src.blur, d.blur, 0, 32)),
+          shadow: pick(src.shadow, ["none", "soft", "crisp", "glow"], d.shadow),
+          padding: Math.round(clamp(src.padding, d.padding, 0, 48))
+        };
+      }
+      var LOWER_THIRD_PRESETS = {
+        "sports-desk": {
+          label: "Sports Desk",
+          layout: "classic",
+          accentBar: "left",
+          transition: "slide-left",
+          style: { background: "#0b1222f0", bgMode: "gradient", bgGradientTo: "#162447f0", bgGradientAngle: 105, accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ef444488", borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+        },
+        "esports-hud": {
+          label: "Esports HUD",
+          layout: "split",
+          accentBar: "left",
+          transition: "wipe",
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "stacked",
+          accentBar: "bottom",
+          transition: "slide-up",
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+        },
+        "neon-cyber": {
+          label: "Neon Cyber",
+          layout: "ribbon",
+          accentBar: "left",
+          transition: "wipe",
+          style: { background: "#0c0820ee", bgMode: "gradient", bgGradientTo: "#240b36ee", bgGradientAngle: 120, accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        },
+        newsroom: {
+          label: "Newsroom",
+          layout: "classic",
+          accentBar: "top",
+          transition: "slide-up",
+          style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "800" }
+        }
+      };
+      function normalizeLowerThird2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const cuesRaw = Array.isArray(src.cues) && src.cues.length ? src.cues : [
+          { id: "cue_1", headline: "Breaking Topic Headline", kicker: "LIVE DISCUSSION", tag: "NOW", avatar: "", accent: "" },
+          { id: "cue_2", headline: "Special Guest Spotlight", kicker: "INTERVIEW \xB7 STUDIO A", tag: "GUEST", avatar: "", accent: "" }
+        ];
+        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
+          id: txt(c?.id, `cue_${idx + 1}`, 40),
+          headline: txt(c?.headline, `Headline ${idx + 1}`, 160),
+          kicker: txt(c?.kicker, "", 140),
+          tag: txt(c?.tag, "", 32),
+          avatar: txt(c?.avatar, "", 400),
+          accent: c?.accent ? col(c.accent, "") : ""
+        }));
+        return {
+          layout: pick(src.layout, ["classic", "split", "stacked", "minimal-bar", "ribbon"], "classic"),
+          align: pick(src.align, ["left", "center", "right"], "left"),
+          transition: pick(src.transition, ["slide-left", "slide-up", "wipe", "fade", "scale"], "slide-left"),
+          accentBar: pick(src.accentBar, ["left", "bottom", "top", "none"], "left"),
+          autoHideSec: Math.round(clamp(src.autoHideSec, 0, 0, 300)),
+          showAvatar: src.showAvatar !== false,
+          showKicker: src.showKicker !== false,
+          showTag: src.showTag !== false,
+          uppercaseKicker: src.uppercaseKicker !== false,
+          headlineSize: Math.round(clamp(src.headlineSize, 28, 14, 72)),
+          kickerSize: Math.round(clamp(src.kickerSize, 14, 10, 36)),
+          sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
+          setId: txt(src.setId, "", 80),
+          headlineField: txt(src.headlineField, "label", 60),
+          kickerField: txt(src.kickerField, "", 60),
+          tagField: txt(src.tagField, "", 60),
+          avatarField: txt(src.avatarField, "", 60),
+          cues,
+          style: normalizeCommonStyle(src.style, { padding: 18, radius: 10 })
+        };
+      }
+      var QUOTE_CARD_PRESETS = {
+        "editorial-dark": {
+          label: "Editorial Dark",
+          layout: "editorial",
+          transition: "fade",
+          style: { background: "#0f172af2", bgMode: "gradient", bgGradientTo: "#1e293bf2", bgGradientAngle: 145, accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: "600" }
+        },
+        "broadcast-callout": {
+          label: "Broadcast Callout",
+          layout: "callout",
+          transition: "slide-up",
+          style: { background: "#111827f2", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#d1d5db", borderColor: "#f59e0b88", borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "minimal",
+          transition: "fade",
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#a855f7", accentSecondary: "#ec4899", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+        },
+        "neon-spotlight": {
+          label: "Neon Spotlight",
+          layout: "spotlight",
+          transition: "scale",
+          style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeQuoteCard2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const cuesRaw = Array.isArray(src.cues) && src.cues.length ? src.cues : [
+          { id: "q_1", quote: "Great broadcasts feel effortless because every cue is ready before the moment happens.", author: "Studio Desk", role: "Producer Note", category: "FEATURED TAKE", avatar: "" },
+          { id: "q_2", quote: "What is the one boss fight that completely changed how you play action games?", author: "@viewer_question", role: "Community Q&A", category: "MAILBAG", avatar: "" }
+        ];
+        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
+          id: txt(c?.id, `q_${idx + 1}`, 40),
+          quote: txt(c?.quote, "Enter quote or callout text\u2026", 500),
+          author: txt(c?.author, "", 120),
+          role: txt(c?.role, "", 120),
+          category: txt(c?.category, "", 48),
+          avatar: txt(c?.avatar, "", 400)
+        }));
+        return {
+          layout: pick(src.layout, ["editorial", "callout", "spotlight", "minimal"], "editorial"),
+          transition: pick(src.transition, ["fade", "slide-up", "wipe", "scale"], "fade"),
+          showQuoteMark: src.showQuoteMark !== false,
+          showAvatar: src.showAvatar !== false,
+          showCategory: src.showCategory !== false,
+          showRole: src.showRole !== false,
+          quoteSize: Math.round(clamp(src.quoteSize, 24, 14, 56)),
+          authorSize: Math.round(clamp(src.authorSize, 15, 10, 32)),
+          sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
+          setId: txt(src.setId, "", 80),
+          quoteField: txt(src.quoteField, "label", 60),
+          authorField: txt(src.authorField, "", 60),
+          roleField: txt(src.roleField, "", 60),
+          categoryField: txt(src.categoryField, "", 60),
+          avatarField: txt(src.avatarField, "", 60),
+          cues,
+          style: normalizeCommonStyle(src.style, { padding: 22, radius: 16 })
+        };
+      }
+      var STATUS_BUG_PRESETS = {
+        "network-live": {
+          label: "Network Live",
+          layout: "pill",
+          showDot: true,
+          showClock: true,
+          style: { background: "#0b1120eb", bgMode: "solid", accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: "800" }
+        },
+        "esports-bug": {
+          label: "Esports Bug",
+          layout: "tag",
+          showDot: true,
+          showClock: false,
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "800" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "split-clock",
+          showDot: true,
+          showClock: true,
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#22c55e", accentSecondary: "#38bdf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+        },
+        "neon-status": {
+          label: "Neon Status",
+          layout: "pill",
+          showDot: true,
+          showClock: false,
+          style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeStatusBug2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const statesRaw = Array.isArray(src.states) && src.states.length ? src.states : [
+          { id: "live", label: "LIVE", sublabel: "BROADCAST", color: "#ef4444", pulse: true },
+          { id: "no-spoilers", label: "NO SPOILERS", sublabel: "BLIND RUN", color: "#f59e0b", pulse: false },
+          { id: "recording", label: "REC", sublabel: "LOCAL TAPE", color: "#22c55e", pulse: true },
+          { id: "brb", label: "INTERMISSION", sublabel: "BACK SOON", color: "#818cf8", pulse: false }
+        ];
+        const states = statesRaw.slice(0, 24).map((st, idx) => ({
+          id: txt(st?.id, `state_${idx + 1}`, 40),
+          label: txt(st?.label, `STATE ${idx + 1}`, 48),
+          sublabel: txt(st?.sublabel, "", 64),
+          color: col(st?.color, "#ef4444"),
+          pulse: st?.pulse !== false
+        }));
+        return {
+          layout: pick(src.layout, ["pill", "tag", "split-clock", "compact"], "pill"),
+          showDot: src.showDot !== false,
+          showSublabel: src.showSublabel !== false,
+          showClock: src.showClock === true,
+          clockFormat: pick(src.clockFormat, ["12h", "24h", "seconds"], "12h"),
+          fontSize: Math.round(clamp(src.fontSize, 15, 10, 36)),
+          sourceMode: pick(src.sourceMode, ["states", "variable"], "states"),
+          variableName: txt(src.variableName, "", 80),
+          states,
+          style: normalizeCommonStyle(src.style, { padding: 10, radius: 999 })
+        };
+      }
+      module.exports = {
+        normalizeCommonStyle,
+        LOWER_THIRD_PRESETS,
+        normalizeLowerThird: normalizeLowerThird2,
+        QUOTE_CARD_PRESETS,
+        normalizeQuoteCard: normalizeQuoteCard2,
+        STATUS_BUG_PRESETS,
+        normalizeStatusBug: normalizeStatusBug2
+      };
+    }
+  });
+
+  // shared/display-competition.cjs
+  var require_display_competition = __commonJS({
+    "shared/display-competition.cjs"(exports, module) {
+      "use strict";
+      var { normalizeCommonStyle } = require_display_broadcast();
+      var clamp = (v, fb, min, max) => {
+        const n = Number(v);
+        return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
+      };
+      var txt = (v, fb = "", max = 160) => {
+        const s = String(v ?? "").trim();
+        return s ? s.slice(0, max) : fb;
+      };
+      var col = (v, fb) => {
+        const s = String(v || "").trim();
+        if (!s) return fb;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
+        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (/^rgba?\(/i.test(s)) return s;
+        return fb;
+      };
+      var pick = (v, list, fb) => list.includes(v) ? v : fb;
+      var LEADERBOARD_PRESETS = {
+        "esports-standings": {
+          label: "Esports Standings",
+          layout: "bars",
+          highlightTop3: true,
+          style: { background: "#090d1af2", bgMode: "gradient", bgGradientTo: "#131d38f2", bgGradientAngle: 145, surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 2, radius: 12, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+        },
+        "sports-table": {
+          label: "Sports Desk",
+          layout: "table",
+          highlightTop3: true,
+          style: { background: "#0f172af5", bgMode: "solid", surface: "#1e293bcc", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "compact",
+          highlightTop3: false,
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+        },
+        "neon-arcade": {
+          label: "Neon Arcade",
+          layout: "bars",
+          highlightTop3: true,
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeLeaderboard2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        return {
+          title: txt(src.title, "LEADERBOARD", 80),
+          showHeader: src.showHeader !== false,
+          layout: pick(src.layout, ["bars", "table", "compact", "podium"], "bars"),
+          setId: txt(src.setId, "", 80),
+          scoreField: txt(src.scoreField, "", 60),
+          subtitleField: txt(src.subtitleField, "", 60),
+          avatarField: txt(src.avatarField, "", 60),
+          sortDir: pick(src.sortDir, ["desc", "asc"], "desc"),
+          maxRows: Math.round(clamp(src.maxRows, 8, 2, 30)),
+          scorePrefix: txt(src.scorePrefix, "", 16),
+          scoreSuffix: txt(src.scoreSuffix, " pts", 16),
+          showRank: src.showRank !== false,
+          showAvatar: src.showAvatar !== false,
+          showBar: src.showBar !== false,
+          highlightTop3: src.highlightTop3 !== false,
+          goldColor: col(src.goldColor, "#fbbf24"),
+          silverColor: col(src.silverColor, "#cbd5e1"),
+          bronzeColor: col(src.bronzeColor, "#f97316"),
+          fontSize: Math.round(clamp(src.fontSize, 15, 11, 32)),
+          rowGap: Math.round(clamp(src.rowGap, 8, 2, 24)),
+          style: normalizeCommonStyle(src.style, { padding: 16, radius: 12 })
+        };
+      }
+      var SCORE_BUG_PRESETS = {
+        "broadcast-sports": {
+          label: "Broadcast Sports",
+          layout: "bar",
+          style: { background: "#0b1222f5", bgMode: "gradient", bgGradientTo: "#162447f5", bgGradientAngle: 90, surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f59e0b", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 8, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+        },
+        "esports-hud": {
+          label: "Esports HUD",
+          layout: "split",
+          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "800" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "bar",
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff14", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2a", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+        },
+        "neon-versus": {
+          label: "Neon Versus",
+          layout: "bar",
+          style: { background: "#0c0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeSide(src = {}, fallback = {}) {
+        const s = src && typeof src === "object" ? src : {};
+        return {
+          name: txt(s.name, fallback.name || "Team", 48),
+          shortName: txt(s.shortName, fallback.shortName || "", 12),
+          score: Math.round(clamp(s.score, fallback.score ?? 0, -9999, 99999)),
+          series: Math.round(clamp(s.series, fallback.series ?? 0, 0, 15)),
+          color: col(s.color, fallback.color || "#38bdf8"),
+          logo: txt(s.logo, "", 400)
+        };
+      }
+      function normalizeScoreBug2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        return {
+          layout: pick(src.layout, ["bar", "split", "stacked", "compact"], "bar"),
+          sourceMode: pick(src.sourceMode, ["manual", "variables"], "manual"),
+          sideA: normalizeSide(src.sideA, { name: "ALPHA", shortName: "ALP", score: 0, series: 0, color: "#38bdf8" }),
+          sideB: normalizeSide(src.sideB, { name: "OMEGA", shortName: "OMG", score: 0, series: 0, color: "#f43f5e" }),
+          scoreAVar: txt(src.scoreAVar, "", 80),
+          scoreBVar: txt(src.scoreBVar, "", 80),
+          nameAVar: txt(src.nameAVar, "", 80),
+          nameBVar: txt(src.nameBVar, "", 80),
+          roundVar: txt(src.roundVar, "", 80),
+          bestOf: pick(Number(src.bestOf) || 0, [0, 3, 5, 7, 9], 3),
+          roundLabel: txt(src.roundLabel, "MATCH 1", 40),
+          showSeries: src.showSeries !== false,
+          showRound: src.showRound !== false,
+          showLogos: src.showLogos !== false,
+          fontSize: Math.round(clamp(src.fontSize, 20, 12, 48)),
+          style: normalizeCommonStyle(src.style, { padding: 10, radius: 10 })
+        };
+      }
+      var KPI_STRIP_PRESETS = {
+        "telemetry-bar": {
+          label: "Telemetry Bar",
+          layout: "horizontal",
+          dividers: true,
+          style: { background: "#0b1120f2", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 12, fontFamily: "'JetBrains Mono', monospace", fontWeight: "700" }
+        },
+        "esports-hud": {
+          label: "Esports HUD",
+          layout: "horizontal",
+          dividers: true,
+          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#162040f5", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "grid",
+          dividers: false,
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+        },
+        "neon-matrix": {
+          label: "Neon Matrix",
+          layout: "horizontal",
+          dividers: true,
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeKpiStrip2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const itemsRaw = Array.isArray(src.items) && src.items.length ? src.items : [
+          { id: "kpi_1", label: "DEATHS", sourceType: "template", valueTemplate: "0", variableName: "", timerId: "", prefix: "", suffix: "", accent: "" },
+          { id: "kpi_2", label: "ATTEMPTS", sourceType: "template", valueTemplate: "12", variableName: "", timerId: "", prefix: "#", suffix: "", accent: "" },
+          { id: "kpi_3", label: "BEST PACE", sourceType: "template", valueTemplate: "-0:14", variableName: "", timerId: "", prefix: "", suffix: "", accent: "#22c55e" }
+        ];
+        const items = itemsRaw.slice(0, 12).map((it, idx) => ({
+          id: txt(it?.id, `kpi_${idx + 1}`, 40),
+          label: txt(it?.label, `METRIC ${idx + 1}`, 48),
+          sourceType: pick(it?.sourceType, ["variable", "timer", "template"], "template"),
+          variableName: txt(it?.variableName, "", 80),
+          timerId: txt(it?.timerId, "", 80),
+          valueTemplate: txt(it?.valueTemplate, "0", 120),
+          prefix: txt(it?.prefix, "", 16),
+          suffix: txt(it?.suffix, "", 16),
+          accent: it?.accent ? col(it.accent, "") : ""
+        }));
+        return {
+          layout: pick(src.layout, ["horizontal", "vertical", "grid"], "horizontal"),
+          columns: Math.round(clamp(src.columns, 3, 1, 6)),
+          dividers: src.dividers !== false,
+          flashOnChange: src.flashOnChange !== false,
+          valueSize: Math.round(clamp(src.valueSize, 26, 14, 56)),
+          labelSize: Math.round(clamp(src.labelSize, 11, 9, 24)),
+          items,
+          style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
+        };
+      }
+      module.exports = {
+        LEADERBOARD_PRESETS,
+        normalizeLeaderboard: normalizeLeaderboard2,
+        SCORE_BUG_PRESETS,
+        normalizeScoreBug: normalizeScoreBug2,
+        KPI_STRIP_PRESETS,
+        normalizeKpiStrip: normalizeKpiStrip2
+      };
+    }
+  });
+
+  // shared/display-timing.cjs
+  var require_display_timing = __commonJS({
+    "shared/display-timing.cjs"(exports, module) {
+      "use strict";
+      var { normalizeCommonStyle } = require_display_broadcast();
+      var clamp = (v, fb, min, max) => {
+        const n = Number(v);
+        return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
+      };
+      var txt = (v, fb = "", max = 160) => {
+        const s = String(v ?? "").trim();
+        return s ? s.slice(0, max) : fb;
+      };
+      var col = (v, fb) => {
+        const s = String(v || "").trim();
+        if (!s) return fb;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
+        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (/^rgba?\(/i.test(s)) return s;
+        return fb;
+      };
+      var pick = (v, list, fb) => list.includes(v) ? v : fb;
+      var SPLITS_PRESETS = {
+        "speedrun-classic": {
+          label: "Speedrun Classic",
+          style: { background: "#0b1120f5", bgMode: "solid", surface: "#182338cc", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 10, fontFamily: "'JetBrains Mono', monospace", fontWeight: "700" }
+        },
+        "esports-telemetry": {
+          label: "Esports Telemetry",
+          style: { background: "#090d1af5", bgMode: "gradient", bgGradientTo: "#131d38f5", surface: "#162040cc", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+        },
+        "neon-rush": {
+          label: "Neon Rush",
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 16, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeSplits2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const segsRaw = Array.isArray(src.segments) && src.segments.length ? src.segments : [
+          { id: "seg_1", name: "Intro Stage", pbMs: 12e4, bestMs: 112e3 },
+          { id: "seg_2", name: "Mid-Boss", pbMs: 3e5, bestMs: 285e3 },
+          { id: "seg_3", name: "Final Escape", pbMs: 48e4, bestMs: 46e4 }
+        ];
+        const segments = segsRaw.slice(0, 40).map((s, idx) => ({
+          id: txt(s?.id, `seg_${idx + 1}`, 40),
+          name: txt(s?.name, `Split ${idx + 1}`, 80),
+          pbMs: Math.max(0, Math.round(Number(s?.pbMs) || 0)),
+          bestMs: Math.max(0, Math.round(Number(s?.bestMs) || 0))
+        }));
+        return {
+          title: txt(src.title, "ANY% RUN", 80),
+          subtitle: txt(src.subtitle, "PB Comparison", 80),
+          timerId: txt(src.timerId, "", 80),
+          showHeader: src.showHeader !== false,
+          showDelta: src.showDelta !== false,
+          showPb: src.showPb !== false,
+          maxVisible: Math.round(clamp(src.maxVisible, 8, 3, 25)),
+          aheadColor: col(src.aheadColor, "#22c55e"),
+          behindColor: col(src.behindColor, "#ef4444"),
+          goldColor: col(src.goldColor, "#fbbf24"),
+          fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),
+          segments,
+          style: normalizeCommonStyle(src.style, { padding: 14, radius: 10 })
+        };
+      }
+      var TIMELINE_PRESETS = {
+        "broadcast-rundown": {
+          label: "Broadcast Rundown",
+          layout: "horizontal",
+          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf855", borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: "700" }
+        },
+        "podcast-deck": {
+          label: "Podcast Deck",
+          layout: "vertical",
+          style: { background: "#111827f2", bgMode: "solid", surface: "#1f2937cc", accent: "#f59e0b", accentSecondary: "#10b981", color: "#f9fafb", mutedColor: "#9ca3af", borderColor: "#f59e0b55", borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "horizontal",
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+        },
+        "neon-stage": {
+          label: "Neon Stage",
+          layout: "horizontal",
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeTimeline2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const segsRaw = Array.isArray(src.segments) && src.segments.length ? src.segments : [
+          { id: "tl_1", title: "Intro & News", subtitle: "Opening Desk", durationMin: 10 },
+          { id: "tl_2", title: "Main Topic", subtitle: "Deep Dive", durationMin: 25 },
+          { id: "tl_3", title: "Live Q&A", subtitle: "Community Mailbag", durationMin: 15 },
+          { id: "tl_4", title: "Wrap-Up", subtitle: "Credits & Raids", durationMin: 5 }
+        ];
+        const segments = segsRaw.slice(0, 30).map((s, idx) => ({
+          id: txt(s?.id, `tl_${idx + 1}`, 40),
+          title: txt(s?.title, `Segment ${idx + 1}`, 80),
+          subtitle: txt(s?.subtitle, "", 80),
+          durationMin: Math.round(clamp(s?.durationMin, 10, 0, 600))
+        }));
+        return {
+          title: txt(src.title, "RUN OF SHOW", 80),
+          layout: pick(src.layout, ["horizontal", "vertical", "compact"], "horizontal"),
+          showHeader: src.showHeader !== false,
+          showProgress: src.showProgress !== false,
+          showDuration: src.showDuration !== false,
+          showNumbers: src.showNumbers !== false,
+          sourceMode: pick(src.sourceMode, ["segments", "set"], "segments"),
+          setId: txt(src.setId, "", 80),
+          titleField: txt(src.titleField, "label", 60),
+          subtitleField: txt(src.subtitleField, "", 60),
+          fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),
+          segments,
+          style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
+        };
+      }
+      var COMPARISON_PRESETS = {
+        "matchup-desk": {
+          label: "Matchup Desk",
+          layout: "bars",
+          style: { background: "#0b1222f2", bgMode: "gradient", bgGradientTo: "#162447f2", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#f43f5e", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 14, fontFamily: "'Oswald', sans-serif", fontWeight: "700" }
+        },
+        "esports-compare": {
+          label: "Esports Compare",
+          layout: "versus",
+          style: { background: "#090d1af5", bgMode: "solid", surface: "#131d38cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee88", borderWidth: 2, borderStyle: "chamfer", radius: 8, fontFamily: "'Rajdhani', sans-serif", fontWeight: "700" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "bars",
+          style: { background: "#0f172acc", bgMode: "solid", surface: "#ffffff12", accent: "#38bdf8", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff26", borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "600" }
+        },
+        "neon-showdown": {
+          label: "Neon Showdown",
+          layout: "versus",
+          style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 16, neon: true }, radius: 14, fontFamily: "'Orbitron', sans-serif", fontWeight: "700" }
+        }
+      };
+      function normalizeComparison2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        return {
+          title: txt(src.title, "HEAD TO HEAD", 80),
+          layout: pick(src.layout, ["bars", "versus", "compact"], "bars"),
+          setId: txt(src.setId, "", 80),
+          leftEntryId: txt(src.leftEntryId, "", 80),
+          rightEntryId: txt(src.rightEntryId, "", 80),
+          avatarField: txt(src.avatarField, "", 60),
+          subtitleField: txt(src.subtitleField, "", 60),
+          statFields: Array.isArray(src.statFields) ? src.statFields.map((f) => txt(f, "", 60)).filter(Boolean).slice(0, 12) : [],
+          leftColor: col(src.leftColor, "#38bdf8"),
+          rightColor: col(src.rightColor, "#f43f5e"),
+          showHeader: src.showHeader !== false,
+          showAvatars: src.showAvatars !== false,
+          showWinnerBadge: src.showWinnerBadge !== false,
+          fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),
+          style: normalizeCommonStyle(src.style, { padding: 18, radius: 14 })
+        };
+      }
+      module.exports = {
+        SPLITS_PRESETS,
+        normalizeSplits: normalizeSplits2,
+        TIMELINE_PRESETS,
+        normalizeTimeline: normalizeTimeline2,
+        COMPARISON_PRESETS,
+        normalizeComparison: normalizeComparison2
+      };
+    }
+  });
+
   // shared/display-themes.cjs
   var require_display_themes = __commonJS({
     "shared/display-themes.cjs"(exports, module) {
@@ -7255,6 +7919,41 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           }
           return out;
         }
+        const COMMON_STYLE_MAP = {
+          "lower-third": "lowerThird",
+          "quote-card": "quoteCard",
+          "status-bug": "statusBug",
+          leaderboard: "leaderboard",
+          "score-bug": "scoreBug",
+          "kpi-strip": "kpiStrip",
+          splits: "splits",
+          timeline: "timeline",
+          comparison: "comparison"
+        };
+        const commonProp = COMMON_STYLE_MAP[kind];
+        if (commonProp && out[commonProp]) {
+          const st = out[commonProp].style || (out[commonProp].style = {});
+          if (allow("fontFamily")) st.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) st.fontWeight = t.fontWeight;
+          if (allow("bgMode")) st.bgMode = t.bgMode;
+          if (allow("background")) st.background = t.background;
+          if (allow("bgGradientTo")) st.bgGradientTo = t.bgGradientTo;
+          if (allow("bgGradientType")) st.bgGradientType = t.bgGradientType;
+          if (allow("bgGradientAngle")) st.bgGradientAngle = t.bgGradientAngle;
+          if (allow("bgGradientAnimate")) st.bgGradientAnimate = t.bgGradientAnimate;
+          if (allow("surface")) st.surface = t.surface;
+          if (allow("color")) st.color = t.color;
+          if (allow("mutedColor")) st.mutedColor = t.mutedColor;
+          if (allow("accent")) st.accent = t.accent;
+          if (allow("accentSecondary")) st.accentSecondary = t.accentSecondary;
+          if (allow("borderColor")) st.borderColor = t.borderColor;
+          if (allow("borderWidth")) st.borderWidth = t.borderWidth;
+          applyBorderFx(st);
+          if (allow("radius")) st.radius = t.radius;
+          if (allow("blur")) st.blur = t.blur;
+          if (allow("shadow")) st.shadow = t.shadow;
+          return out;
+        }
         return out;
       }
       module.exports = {
@@ -7283,12 +7982,36 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var { normalizeDisplayCarousel: normalizeDisplayCarousel2 } = require_display_carousel();
       var { normalizeDisplayCountdown: normalizeDisplayCountdown2 } = require_display_countdown();
       var { normalizeDisplaySpeakerBadge } = require_display_speaker_badge();
+      var { normalizeLowerThird: normalizeLowerThird2, normalizeQuoteCard: normalizeQuoteCard2, normalizeStatusBug: normalizeStatusBug2 } = require_display_broadcast();
+      var { normalizeLeaderboard: normalizeLeaderboard2, normalizeScoreBug: normalizeScoreBug2, normalizeKpiStrip: normalizeKpiStrip2 } = require_display_competition();
+      var { normalizeSplits: normalizeSplits2, normalizeTimeline: normalizeTimeline2, normalizeComparison: normalizeComparison2 } = require_display_timing();
       var { normalizeThemeOverrides } = require_display_themes();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
-      var DISPLAY_KINDS = ["inventory", "table", "badge", "counter", "meter", "ticker", "bingo", "checklist", "carousel", "countdown", "speaker-badge"];
+      var DISPLAY_KINDS = [
+        "inventory",
+        "table",
+        "badge",
+        "counter",
+        "meter",
+        "ticker",
+        "bingo",
+        "checklist",
+        "carousel",
+        "countdown",
+        "speaker-badge",
+        "lower-third",
+        "quote-card",
+        "status-bug",
+        "leaderboard",
+        "score-bug",
+        "kpi-strip",
+        "splits",
+        "timeline",
+        "comparison"
+      ];
       function normalizeDisplay(input = {}, id = input.id) {
         if (input.kind && !DISPLAY_KINDS.includes(input.kind)) throw new Error("Unsupported display kind");
         const seen = /* @__PURE__ */ new Set();
@@ -7326,6 +8049,15 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           ...input.kind === "carousel" ? { carousel: normalizeDisplayCarousel2(input.carousel) } : {},
           ...input.kind === "countdown" ? { countdown: normalizeDisplayCountdown2(input.countdown) } : {},
           ...input.kind === "speaker-badge" ? { speakerBadge: normalizeDisplaySpeakerBadge(input.speakerBadge) } : {},
+          ...input.kind === "lower-third" ? { lowerThird: normalizeLowerThird2(input.lowerThird) } : {},
+          ...input.kind === "quote-card" ? { quoteCard: normalizeQuoteCard2(input.quoteCard) } : {},
+          ...input.kind === "status-bug" ? { statusBug: normalizeStatusBug2(input.statusBug) } : {},
+          ...input.kind === "leaderboard" ? { leaderboard: normalizeLeaderboard2(input.leaderboard) } : {},
+          ...input.kind === "score-bug" ? { scoreBug: normalizeScoreBug2(input.scoreBug) } : {},
+          ...input.kind === "kpi-strip" ? { kpiStrip: normalizeKpiStrip2(input.kpiStrip) } : {},
+          ...input.kind === "splits" ? { splits: normalizeSplits2(input.splits) } : {},
+          ...input.kind === "timeline" ? { timeline: normalizeTimeline2(input.timeline) } : {},
+          ...input.kind === "comparison" ? { comparison: normalizeComparison2(input.comparison) } : {},
           catalogId: key(input.catalogId),
           imageField: key(input.imageField) || "image",
           labelField: key(input.labelField) || "name",
@@ -11942,6 +12674,1032 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
+  // public/js/overlay/display-broadcast.js
+  function ensureBroadcastCss() {
+    if (document.getElementById("sp-broadcast-displays-css")) return;
+    const style = document.createElement("style");
+    style.id = "sp-broadcast-displays-css";
+    style.textContent = `
+@keyframes sp-bc-dot-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.82); } }
+@keyframes sp-bc-in-slide-left { from { opacity: 0; transform: translate3d(-28px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes sp-bc-in-slide-up { from { opacity: 0; transform: translate3d(0, 22px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes sp-bc-in-wipe { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes sp-bc-in-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sp-bc-in-scale { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: scale(1); } }
+@keyframes sp-bc-flash { 0% { filter: brightness(1.45); } 100% { filter: brightness(1); } }
+.sp-bc-root { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; container-type: inline-size; overflow: visible; }
+.sp-bc-card { position: relative; box-sizing: border-box; width: 100%; max-width: 100%; transition: opacity 280ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.sp-bc-card.is-hidden { opacity: 0; pointer-events: none; transform: translate3d(0, 14px, 0); }
+.sp-bc-anim-slide-left { animation: sp-bc-in-slide-left 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sp-bc-anim-slide-up { animation: sp-bc-in-slide-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sp-bc-anim-wipe { animation: sp-bc-in-wipe 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sp-bc-anim-fade { animation: sp-bc-in-fade 300ms ease both; }
+.sp-bc-anim-scale { animation: sp-bc-in-scale 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sp-bc-dot { width: 9px; height: 9px; border-radius: 999px; flex: none; }
+.sp-bc-dot.is-pulse { animation: sp-bc-dot-pulse 1.6s ease-in-out infinite; }
+`;
+    document.head.appendChild(style);
+  }
+  function resolveBroadcastColor(value, fallback, status) {
+    return resolveColorToken(value, status) || fallback;
+  }
+  function applyBroadcastSurface(node, st = {}, status = {}) {
+    const bg = resolveBroadcastColor(st.background, "#0f172ae6", status);
+    const bgTo = resolveBroadcastColor(st.bgGradientTo, "#1e1b4be6", status);
+    const color = resolveBroadcastColor(st.color, "#f8fafc", status);
+    const accent = resolveBroadcastColor(st.accent, "#38bdf8", status);
+    const borderColor = resolveBroadcastColor(st.borderColor, "#38bdf855", status);
+    loadGoogleFont(st.fontFamily);
+    if (st.bgMode === "gradient") {
+      const gs = gradientStyle({
+        enabled: true,
+        type: st.bgGradientType || "linear",
+        angle: Number(st.bgGradientAngle) || 135,
+        from: bg,
+        to: bgTo,
+        animate: Boolean(st.bgGradientAnimate),
+        speed: 6
+      });
+      node.style.background = gs.background || bg;
+      node.style.backgroundSize = gs.backgroundSize || "";
+      if (gs.animation) node.style.animation = gs.animation;
+    } else {
+      node.style.background = bg;
+    }
+    node.style.color = color;
+    node.style.fontFamily = st.fontFamily || "'Inter', sans-serif";
+    node.style.borderRadius = `${Number(st.radius) || 0}px`;
+    node.style.padding = `${Number(st.padding) || 0}px`;
+    const bw = Math.max(0, Number(st.borderWidth) || 0);
+    node.style.border = bw > 0 ? `${bw}px solid ${borderColor}` : "none";
+    if (Number(st.blur) > 0) {
+      node.style.backdropFilter = `blur(${st.blur}px)`;
+      node.style.webkitBackdropFilter = `blur(${st.blur}px)`;
+    }
+    const sh = st.shadow === "none" ? "" : st.shadow === "crisp" ? "0 6px 0 rgba(0,0,0,0.45)" : st.shadow === "glow" ? `0 0 24px ${accent.slice(0, 7)}66` : "0 10px 28px rgba(0,0,0,0.38)";
+    if (sh) node.style.boxShadow = sh;
+    applyDisplayBorderEffects(node, {
+      borderStyle: st.borderStyle || "solid",
+      borderGlow: st.borderGlow,
+      borderAnimation: st.borderAnimation
+    }, {
+      borderWidth: bw,
+      borderColor,
+      borderRadius: Number(st.radius) || 0
+    });
+    return {
+      bg,
+      bgTo,
+      color,
+      muted: resolveBroadcastColor(st.mutedColor, "#94a3b8", status),
+      surface: resolveBroadcastColor(st.surface, "#182338cc", status),
+      accent,
+      accentSecondary: resolveBroadcastColor(st.accentSecondary, "#818cf8", status),
+      borderColor
+    };
+  }
+  function getLive(status, id) {
+    return status?.broadcastState?.[id] || {};
+  }
+  function renderDisplayLowerThird(host, element, status, definition) {
+    ensureBroadcastCss();
+    const cfg = (0, import_display_broadcast.normalizeLowerThird)(definition.lowerThird);
+    const live = getLive(status, definition.id);
+    const visible = live.visible !== false;
+    let items = cfg.cues;
+    if (cfg.sourceMode === "set" && cfg.setId) {
+      const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
+      if (set?.roster?.length) {
+        items = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+          id: e.id,
+          headline: cfg.headlineField === "label" ? e.label || e.id : String(e.values?.[cfg.headlineField] ?? e.label ?? ""),
+          kicker: cfg.kickerField ? String(e.values?.[cfg.kickerField] ?? "") : "",
+          tag: cfg.tagField ? String(e.values?.[cfg.tagField] ?? "") : "",
+          avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : "",
+          accent: ""
+        }));
+      }
+    }
+    const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
+    const cue = live.override?.headline ? { ...items[idx] || {}, ...live.override } : items[idx] || { headline: "Broadcast Headline", kicker: "LIVE", tag: "" };
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    root2.style.justifyContent = cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start";
+    const card = document.createElement("div");
+    card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : " is-hidden"}`;
+    card.style.width = cfg.layout === "minimal-bar" ? "auto" : "100%";
+    card.style.display = "flex";
+    card.style.alignItems = "center";
+    card.style.gap = "14px";
+    card.style.overflow = "hidden";
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    const effAccent = cue.accent ? resolveBroadcastColor(cue.accent, palette.accent, status) : palette.accent;
+    if (cfg.accentBar !== "none") {
+      const bar = document.createElement("div");
+      bar.setAttribute("aria-hidden", "true");
+      if (cfg.accentBar === "left") {
+        Object.assign(bar.style, { position: "absolute", left: "0", top: "0", bottom: "0", width: "6px", background: `linear-gradient(180deg, ${effAccent}, ${palette.accentSecondary})` });
+        card.style.paddingLeft = `${(Number(cfg.style.padding) || 16) + 8}px`;
+      } else if (cfg.accentBar === "bottom") {
+        Object.assign(bar.style, { position: "absolute", left: "0", right: "0", bottom: "0", height: "4px", background: `linear-gradient(90deg, ${effAccent}, ${palette.accentSecondary})` });
+      } else if (cfg.accentBar === "top") {
+        Object.assign(bar.style, { position: "absolute", left: "0", right: "0", top: "0", height: "4px", background: `linear-gradient(90deg, ${effAccent}, ${palette.accentSecondary})` });
+      }
+      card.append(bar);
+    }
+    if (cfg.showAvatar && cue.avatar) {
+      const img = document.createElement("img");
+      img.src = cue.avatar;
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      Object.assign(img.style, { width: `${Math.round(cfg.headlineSize * 1.9)}px`, height: `${Math.round(cfg.headlineSize * 1.9)}px`, borderRadius: "10px", objectFit: "cover", flex: "none", border: `2px solid ${effAccent}66` });
+      card.append(img);
+    }
+    const body = document.createElement("div");
+    Object.assign(body.style, { display: "flex", flexDirection: "column", gap: "4px", minWidth: "0", flex: "1", textAlign: cfg.align });
+    if (cfg.showKicker && cue.kicker || cfg.showTag && cue.tag) {
+      const topRow = document.createElement("div");
+      Object.assign(topRow.style, {
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        flexWrap: "wrap",
+        justifyContent: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start"
+      });
+      if (cfg.showTag && cue.tag) {
+        const tag = document.createElement("span");
+        tag.textContent = expandVariables(cue.tag, status);
+        Object.assign(tag.style, {
+          background: effAccent,
+          color: "#090d16",
+          fontWeight: "800",
+          fontSize: `${Math.max(10, Math.round(cfg.kickerSize * 0.85))}px`,
+          letterSpacing: "0.07em",
+          padding: "2px 8px",
+          borderRadius: "4px",
+          textTransform: "uppercase"
+        });
+        topRow.append(tag);
+      }
+      if (cfg.showKicker && cue.kicker) {
+        const kicker = document.createElement("span");
+        kicker.textContent = expandVariables(cue.kicker, status);
+        Object.assign(kicker.style, {
+          color: palette.muted,
+          fontSize: `${cfg.kickerSize}px`,
+          fontWeight: "700",
+          letterSpacing: cfg.uppercaseKicker ? "0.08em" : "0.01em",
+          textTransform: cfg.uppercaseKicker ? "uppercase" : "none"
+        });
+        topRow.append(kicker);
+      }
+      body.append(topRow);
+    }
+    const headline = document.createElement("div");
+    headline.textContent = expandVariables(cue.headline || "", status);
+    Object.assign(headline.style, {
+      fontSize: `clamp(14px, ${cfg.headlineSize}px, 9cqw)`,
+      fontWeight: String(cfg.style.fontWeight || "700"),
+      lineHeight: "1.15",
+      wordBreak: "break-word"
+    });
+    body.append(headline);
+    card.append(body);
+    root2.append(card);
+    host.append(root2);
+    if (visible && cfg.autoHideSec > 0 && live.shownAt > 0 && !status.preview) {
+      const remaining = Math.max(0, live.shownAt + cfg.autoHideSec * 1e3 - Date.now());
+      const timer = setTimeout(() => card.classList.add("is-hidden"), remaining);
+      root2._cleanup = () => clearTimeout(timer);
+    }
+    return true;
+  }
+  function renderDisplayQuoteCard(host, element, status, definition) {
+    ensureBroadcastCss();
+    const cfg = (0, import_display_broadcast.normalizeQuoteCard)(definition.quoteCard);
+    const live = getLive(status, definition.id);
+    const visible = live.visible !== false;
+    let items = cfg.cues;
+    if (cfg.sourceMode === "set" && cfg.setId) {
+      const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
+      if (set?.roster?.length) {
+        items = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+          id: e.id,
+          quote: cfg.quoteField === "label" ? e.label || e.id : String(e.values?.[cfg.quoteField] ?? e.label ?? ""),
+          author: cfg.authorField ? String(e.values?.[cfg.authorField] ?? "") : "",
+          role: cfg.roleField ? String(e.values?.[cfg.roleField] ?? "") : "",
+          category: cfg.categoryField ? String(e.values?.[cfg.categoryField] ?? "") : "",
+          avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : ""
+        }));
+      }
+    }
+    const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
+    const cue = live.override?.quote ? { ...items[idx] || {}, ...live.override } : items[idx] || { quote: "Quote text", author: "Speaker" };
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = `sp-bc-card${visible ? ` sp-bc-anim-${cfg.transition}` : " is-hidden"}`;
+    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "14px" });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (cfg.showCategory && cue.category) {
+      const cat = document.createElement("span");
+      cat.textContent = expandVariables(cue.category, status);
+      Object.assign(cat.style, {
+        alignSelf: "flex-start",
+        background: `${palette.accent}24`,
+        color: palette.accent,
+        border: `1px solid ${palette.accent}55`,
+        borderRadius: "999px",
+        padding: "3px 10px",
+        fontSize: "11px",
+        fontWeight: "800",
+        letterSpacing: "0.08em",
+        textTransform: "uppercase"
+      });
+      card.append(cat);
+    }
+    const quoteWrap = document.createElement("div");
+    Object.assign(quoteWrap.style, { display: "flex", gap: "12px", alignItems: "flex-start" });
+    if (cfg.showQuoteMark) {
+      const mark = document.createElement("div");
+      mark.setAttribute("aria-hidden", "true");
+      mark.innerHTML = `<svg viewBox="0 0 24 24" width="${Math.round(cfg.quoteSize * 1.2)}" height="${Math.round(cfg.quoteSize * 1.2)}" fill="${palette.accent}" opacity="0.85"><path d="M10 7H6a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2H5v2h1a4 4 0 0 0 4-4V7Zm10 0h-4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h2v2a2 2 0 0 1-2 2h-1v2h1a4 4 0 0 0 4-4V7Z"/></svg>`;
+      mark.style.flex = "none";
+      quoteWrap.append(mark);
+    }
+    const qText = document.createElement("div");
+    qText.textContent = expandVariables(cue.quote || "", status);
+    Object.assign(qText.style, {
+      fontSize: `clamp(14px, ${cfg.quoteSize}px, 7cqw)`,
+      fontWeight: String(cfg.style.fontWeight || "600"),
+      lineHeight: "1.35",
+      wordBreak: "break-word",
+      flex: "1"
+    });
+    quoteWrap.append(qText);
+    card.append(quoteWrap);
+    if (cue.author || cfg.showRole && cue.role) {
+      const foot = document.createElement("div");
+      Object.assign(foot.style, {
+        display: "flex",
+        alignItems: "center",
+        gap: "10px",
+        paddingTop: "10px",
+        borderTop: `1px solid ${palette.borderColor}`
+      });
+      if (cfg.showAvatar && cue.avatar) {
+        const img = document.createElement("img");
+        img.src = cue.avatar;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        Object.assign(img.style, { width: "36px", height: "36px", borderRadius: "999px", objectFit: "cover", flex: "none", border: `2px solid ${palette.accent}66` });
+        foot.append(img);
+      }
+      const meta = document.createElement("div");
+      Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px" });
+      if (cue.author) {
+        const a = document.createElement("span");
+        a.textContent = expandVariables(cue.author, status);
+        Object.assign(a.style, { fontSize: `${cfg.authorSize}px`, fontWeight: "700", color: palette.color });
+        meta.append(a);
+      }
+      if (cfg.showRole && cue.role) {
+        const r = document.createElement("span");
+        r.textContent = expandVariables(cue.role, status);
+        Object.assign(r.style, { fontSize: `${Math.max(11, cfg.authorSize - 2)}px`, color: palette.muted });
+        meta.append(r);
+      }
+      foot.append(meta);
+      card.append(foot);
+    }
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  function formatBugClock(format) {
+    const d = /* @__PURE__ */ new Date();
+    if (format === "24h") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    if (format === "seconds") return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+  function renderDisplayStatusBug(host, element, status, definition) {
+    ensureBroadcastCss();
+    const cfg = (0, import_display_broadcast.normalizeStatusBug)(definition.statusBug);
+    const live = getLive(status, definition.id);
+    const visible = live.visible !== false;
+    let active = cfg.states[Math.max(0, Math.min(cfg.states.length - 1, Number(live.index) || 0))] || cfg.states[0];
+    if (cfg.sourceMode === "variable" && cfg.variableName) {
+      const foundVar = (status.customVars || []).find((v) => v.name === cfg.variableName);
+      if (foundVar) {
+        const opt = (foundVar.options || []).find((o) => String(o.value) === String(foundVar.value) || String(o.label) === String(foundVar.value));
+        active = {
+          id: foundVar.name,
+          label: String(opt?.label || foundVar.value || "STATUS"),
+          sublabel: "",
+          color: opt?.color || cfg.style.accent,
+          pulse: true
+        };
+      }
+    }
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const pill = document.createElement("div");
+    pill.className = `sp-bc-card${visible ? "" : " is-hidden"}`;
+    Object.assign(pill.style, {
+      width: "auto",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "10px",
+      padding: `${cfg.style.padding}px ${Math.round(cfg.style.padding * 1.5)}px`
+    });
+    const palette = applyBroadcastSurface(pill, cfg.style, status);
+    const stateCol = resolveBroadcastColor(active?.color, palette.accent, status);
+    if (cfg.showDot) {
+      const dot = document.createElement("span");
+      dot.className = `sp-bc-dot${active?.pulse ? " is-pulse" : ""}`;
+      dot.style.background = stateCol;
+      dot.style.boxShadow = `0 0 10px ${stateCol}`;
+      pill.append(dot);
+    }
+    const lbl = document.createElement("span");
+    lbl.textContent = expandVariables(active?.label || "LIVE", status);
+    Object.assign(lbl.style, {
+      fontSize: `${cfg.fontSize}px`,
+      fontWeight: String(cfg.style.fontWeight || "800"),
+      letterSpacing: "0.06em",
+      whiteSpace: "nowrap"
+    });
+    pill.append(lbl);
+    if (cfg.showSublabel && active?.sublabel) {
+      const sep = document.createElement("span");
+      sep.textContent = "\xB7";
+      sep.style.color = palette.muted;
+      const sub = document.createElement("span");
+      sub.textContent = expandVariables(active.sublabel, status);
+      Object.assign(sub.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted, fontWeight: "600", whiteSpace: "nowrap" });
+      pill.append(sep, sub);
+    }
+    if (cfg.showClock) {
+      const clock2 = document.createElement("span");
+      clock2.textContent = formatBugClock(cfg.clockFormat);
+      Object.assign(clock2.style, {
+        marginLeft: "4px",
+        paddingLeft: "10px",
+        borderLeft: `1px solid ${palette.borderColor}`,
+        fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+        fontVariantNumeric: "tabular-nums",
+        color: palette.muted,
+        whiteSpace: "nowrap"
+      });
+      pill.append(clock2);
+      const tick = setInterval(() => {
+        if (!document.hidden && clock2.isConnected) clock2.textContent = formatBugClock(cfg.clockFormat);
+      }, 1e3);
+      root2._cleanup = () => clearInterval(tick);
+    }
+    root2.append(pill);
+    host.append(root2);
+    return true;
+  }
+  var import_display_broadcast;
+  var init_display_broadcast = __esm({
+    "public/js/overlay/display-broadcast.js"() {
+      import_display_broadcast = __toESM(require_display_broadcast());
+      init_fonts();
+      init_styles();
+      init_variables();
+    }
+  });
+
+  // public/js/overlay/display-competition.js
+  function renderDisplayLeaderboard(host, element, status, definition) {
+    const cfg = (0, import_display_competition.normalizeLeaderboard)(definition.leaderboard);
+    const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
+    const numField = cfg.scoreField || (set?.fields || []).find((f) => f.type === "number" || f.type === "counter")?.key || "";
+    let rows = [];
+    if (set?.roster?.length) {
+      rows = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+        id: e.id,
+        label: e.label || e.id,
+        score: Number(e.values?.[numField]) || 0,
+        subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? "") : "",
+        avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : ""
+      }));
+    } else {
+      rows = [
+        { id: "s1", label: "Vanguard", score: 2450, subtitle: "Team Alpha", avatar: "" },
+        { id: "s2", label: "Nova", score: 2180, subtitle: "Team Echo", avatar: "" },
+        { id: "s3", label: "Stryker", score: 1890, subtitle: "Team Apex", avatar: "" },
+        { id: "s4", label: "Cipher", score: 1520, subtitle: "Team Zero", avatar: "" }
+      ];
+    }
+    rows.sort((a, b) => cfg.sortDir === "asc" ? a.score - b.score : b.score - a.score);
+    rows = rows.slice(0, cfg.maxRows);
+    const maxScore = Math.max(1, ...rows.map((r) => Math.abs(r.score)));
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: `${cfg.rowGap}px` });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (cfg.showHeader && cfg.title) {
+      const head = document.createElement("div");
+      Object.assign(head.style, {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingBottom: "8px",
+        borderBottom: `1px solid ${palette.borderColor}`,
+        fontSize: `${Math.round(cfg.fontSize * 0.95)}px`,
+        fontWeight: "800",
+        letterSpacing: "0.07em",
+        textTransform: "uppercase",
+        color: palette.accent
+      });
+      head.textContent = expandVariables(cfg.title, status);
+      card.append(head);
+    }
+    const rankColors = [cfg.goldColor, cfg.silverColor, cfg.bronzeColor];
+    rows.forEach((row, idx) => {
+      const rEl = document.createElement("div");
+      const topColor = cfg.highlightTop3 && idx < 3 ? rankColors[idx] : palette.accent;
+      Object.assign(rEl.style, {
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        gap: "10px",
+        padding: cfg.layout === "compact" ? "6px 10px" : "9px 12px",
+        borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+        background: palette.surface,
+        overflow: "hidden"
+      });
+      if (cfg.showBar && cfg.layout !== "table") {
+        const fill = document.createElement("div");
+        fill.setAttribute("aria-hidden", "true");
+        const pct = Math.max(4, Math.min(100, Math.round(Math.abs(row.score) / maxScore * 100)));
+        Object.assign(fill.style, {
+          position: "absolute",
+          inset: "0 auto 0 0",
+          width: `${pct}%`,
+          background: `linear-gradient(90deg, ${topColor}33, ${topColor}14)`,
+          transition: "width 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+          pointerEvents: "none"
+        });
+        rEl.append(fill);
+      }
+      if (cfg.showRank) {
+        const rk = document.createElement("span");
+        rk.textContent = `#${idx + 1}`;
+        Object.assign(rk.style, {
+          position: "relative",
+          minWidth: "28px",
+          textAlign: "center",
+          fontWeight: "800",
+          fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+          color: cfg.highlightTop3 && idx < 3 ? topColor : palette.muted,
+          fontVariantNumeric: "tabular-nums"
+        });
+        rEl.append(rk);
+      }
+      if (cfg.showAvatar && row.avatar) {
+        const img = document.createElement("img");
+        img.src = row.avatar;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        Object.assign(img.style, { position: "relative", width: "28px", height: "28px", borderRadius: "999px", objectFit: "cover", flex: "none" });
+        rEl.append(img);
+      }
+      const nameWrap = document.createElement("div");
+      Object.assign(nameWrap.style, { position: "relative", display: "flex", flexDirection: "column", flex: "1", minWidth: "0" });
+      const nm = document.createElement("span");
+      nm.textContent = row.label;
+      Object.assign(nm.style, { fontSize: `${cfg.fontSize}px`, fontWeight: String(cfg.style.fontWeight || "700"), wordBreak: "break-word" });
+      nameWrap.append(nm);
+      if (row.subtitle) {
+        const sub = document.createElement("span");
+        sub.textContent = row.subtitle;
+        Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted });
+        nameWrap.append(sub);
+      }
+      rEl.append(nameWrap);
+      const sc = document.createElement("span");
+      sc.textContent = `${cfg.scorePrefix}${row.score}${cfg.scoreSuffix}`;
+      Object.assign(sc.style, {
+        position: "relative",
+        fontSize: `${cfg.fontSize}px`,
+        fontWeight: "800",
+        fontVariantNumeric: "tabular-nums",
+        color: cfg.highlightTop3 && idx === 0 ? topColor : palette.color,
+        whiteSpace: "nowrap"
+      });
+      rEl.append(sc);
+      card.append(rEl);
+    });
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  function readVar(status, name, fallback) {
+    if (!name) return fallback;
+    const found = (status.customVars || []).find((v) => v.name === name);
+    return found != null && found.value !== "" ? found.value : fallback;
+  }
+  function renderDisplayScoreBug(host, element, status, definition) {
+    const cfg = (0, import_display_competition.normalizeScoreBug)(definition.scoreBug);
+    const live = status?.broadcastState?.[definition.id] || {};
+    const swapped = Boolean(live.swapped);
+    const rawA = {
+      ...cfg.sideA,
+      name: cfg.sourceMode === "variables" ? String(readVar(status, cfg.nameAVar, cfg.sideA.name)) : cfg.sideA.name,
+      score: cfg.sourceMode === "variables" ? Number(readVar(status, cfg.scoreAVar, cfg.sideA.score)) : live.scoreA != null ? Number(live.scoreA) : cfg.sideA.score,
+      series: live.seriesA != null ? Number(live.seriesA) : cfg.sideA.series
+    };
+    const rawB = {
+      ...cfg.sideB,
+      name: cfg.sourceMode === "variables" ? String(readVar(status, cfg.nameBVar, cfg.sideB.name)) : cfg.sideB.name,
+      score: cfg.sourceMode === "variables" ? Number(readVar(status, cfg.scoreBVar, cfg.sideB.score)) : live.scoreB != null ? Number(live.scoreB) : cfg.sideB.score,
+      series: live.seriesB != null ? Number(live.seriesB) : cfg.sideB.series
+    };
+    const left = swapped ? rawB : rawA;
+    const right = swapped ? rawA : rawB;
+    const roundText = cfg.sourceMode === "variables" ? String(readVar(status, cfg.roundVar, cfg.roundLabel)) : String(live.roundLabel != null ? live.roundLabel : cfg.roundLabel);
+    const winPips = cfg.bestOf > 0 ? Math.ceil(cfg.bestOf / 2) : 0;
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    Object.assign(card.style, {
+      display: "grid",
+      gridTemplateColumns: cfg.layout === "stacked" ? "1fr" : "minmax(0,1fr) auto minmax(0,1fr)",
+      alignItems: "center",
+      gap: "10px"
+    });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    const buildSide = (side, alignRight) => {
+      const sColor = resolveBroadcastColor(side.color, palette.accent, status);
+      const box = document.createElement("div");
+      Object.assign(box.style, {
+        display: "flex",
+        alignItems: "center",
+        flexDirection: alignRight ? "row-reverse" : "row",
+        justifyContent: "space-between",
+        gap: "10px",
+        padding: "8px 12px",
+        borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+        background: palette.surface,
+        borderLeft: alignRight ? "none" : `4px solid ${sColor}`,
+        borderRight: alignRight ? `4px solid ${sColor}` : "none"
+      });
+      const info = document.createElement("div");
+      Object.assign(info.style, { display: "flex", alignItems: "center", flexDirection: alignRight ? "row-reverse" : "row", gap: "8px", minWidth: "0" });
+      if (cfg.showLogos && side.logo) {
+        const img = document.createElement("img");
+        img.src = side.logo;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        Object.assign(img.style, { width: "28px", height: "28px", borderRadius: "6px", objectFit: "contain", flex: "none" });
+        info.append(img);
+      }
+      const meta = document.createElement("div");
+      Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "3px", alignItems: alignRight ? "flex-end" : "flex-start" });
+      const nm = document.createElement("span");
+      nm.textContent = cfg.layout === "compact" && side.shortName ? side.shortName : side.name;
+      Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || "700"), letterSpacing: "0.03em" });
+      meta.append(nm);
+      if (cfg.showSeries && winPips > 0) {
+        const pips = document.createElement("div");
+        Object.assign(pips.style, { display: "flex", gap: "4px" });
+        for (let i = 0; i < winPips; i++) {
+          const p = document.createElement("span");
+          const filled = i < side.series;
+          Object.assign(p.style, { width: "10px", height: "5px", borderRadius: "2px", background: filled ? sColor : `${palette.muted}44` });
+          pips.append(p);
+        }
+        meta.append(pips);
+      }
+      info.append(meta);
+      const sc = document.createElement("span");
+      sc.textContent = String(side.score);
+      Object.assign(sc.style, {
+        fontSize: `${Math.round(cfg.fontSize * 1.25)}px`,
+        fontWeight: "900",
+        fontVariantNumeric: "tabular-nums",
+        color: sColor,
+        minWidth: "28px",
+        textAlign: "center"
+      });
+      box.append(info, sc);
+      return box;
+    };
+    const center = document.createElement("div");
+    Object.assign(center.style, { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "2px", padding: "0 6px" });
+    if (cfg.showRound && roundText) {
+      const rd = document.createElement("span");
+      rd.textContent = expandVariables(roundText, status);
+      Object.assign(rd.style, { fontSize: "11px", fontWeight: "800", letterSpacing: "0.08em", textTransform: "uppercase", color: palette.muted, whiteSpace: "nowrap" });
+      center.append(rd);
+    }
+    const vs = document.createElement("span");
+    vs.textContent = "VS";
+    Object.assign(vs.style, { fontSize: "11px", fontWeight: "800", color: palette.accent, opacity: "0.8" });
+    center.append(vs);
+    card.append(buildSide(left, false), center, buildSide(right, true));
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  function renderDisplayKpiStrip(host, element, status, definition) {
+    const cfg = (0, import_display_competition.normalizeKpiStrip)(definition.kpiStrip);
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    const isGrid = cfg.layout === "grid";
+    const isVert = cfg.layout === "vertical";
+    Object.assign(card.style, {
+      display: "grid",
+      gridTemplateColumns: isVert ? "1fr" : isGrid ? `repeat(${cfg.columns}, minmax(0, 1fr))` : `repeat(${Math.max(1, cfg.items.length)}, minmax(0, 1fr))`,
+      gap: cfg.dividers ? "0px" : "10px",
+      alignItems: "stretch"
+    });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    cfg.items.forEach((item, idx) => {
+      let rawVal = item.valueTemplate || "0";
+      if (item.sourceType === "variable" && item.variableName) {
+        const v = (status.customVars || []).find((x) => x.name === item.variableName);
+        rawVal = v ? String(v.value ?? "0") : "0";
+      } else if (item.sourceType === "timer" && item.timerId) {
+        const t = status.timers?.[item.timerId];
+        if (t) {
+          const ms = t.kind === "countdown" ? t.remainingMs ?? 0 : t.elapsedMs ?? 0;
+          rawVal = formatDuration(Math.max(0, Math.round(ms / 1e3)));
+        } else {
+          rawVal = "00:00";
+        }
+      } else {
+        rawVal = expandVariables(rawVal, status);
+      }
+      const cell = document.createElement("div");
+      const cellAccent = item.accent ? resolveBroadcastColor(item.accent, palette.accent, status) : palette.accent;
+      Object.assign(cell.style, {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "4px",
+        padding: "8px 12px",
+        borderRadius: cfg.dividers ? "0" : `${Math.max(4, cfg.style.radius - 4)}px`,
+        background: cfg.dividers ? "transparent" : palette.surface,
+        borderLeft: cfg.dividers && !isVert && idx > 0 ? `1px solid ${palette.borderColor}` : "none",
+        borderTop: cfg.dividers && isVert && idx > 0 ? `1px solid ${palette.borderColor}` : "none",
+        textAlign: "center"
+      });
+      const valEl = document.createElement("div");
+      valEl.textContent = `${item.prefix}${rawVal}${item.suffix}`;
+      Object.assign(valEl.style, {
+        fontSize: `clamp(14px, ${cfg.valueSize}px, 8cqw)`,
+        fontWeight: String(cfg.style.fontWeight || "800"),
+        fontVariantNumeric: "tabular-nums",
+        color: item.accent ? cellAccent : palette.color,
+        lineHeight: "1.1"
+      });
+      const lblEl = document.createElement("div");
+      lblEl.textContent = expandVariables(item.label, status);
+      Object.assign(lblEl.style, {
+        fontSize: `${cfg.labelSize}px`,
+        fontWeight: "700",
+        letterSpacing: "0.08em",
+        textTransform: "uppercase",
+        color: palette.muted
+      });
+      cell.append(valEl, lblEl);
+      card.append(cell);
+    });
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  var import_display_competition;
+  var init_display_competition = __esm({
+    "public/js/overlay/display-competition.js"() {
+      import_display_competition = __toESM(require_display_competition());
+      init_display_broadcast();
+      init_variables();
+    }
+  });
+
+  // public/js/overlay/display-timing.js
+  function fmtSplitMs(ms, showSign = false) {
+    if (ms == null || !Number.isFinite(Number(ms))) return "\u2014";
+    const n = Math.round(Number(ms));
+    const sign = n < 0 ? "-" : showSign ? "+" : "";
+    const abs = Math.abs(n);
+    const totalSec = Math.floor(abs / 1e3);
+    const tenths = Math.floor(abs % 1e3 / 100);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor(totalSec % 3600 / 60);
+    const secs = totalSec % 60;
+    const base = hrs > 0 ? `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}` : `${mins}:${String(secs).padStart(2, "0")}`;
+    return `${sign}${base}.${tenths}`;
+  }
+  function renderDisplaySplits(host, element, status, definition) {
+    const cfg = (0, import_display_timing.normalizeSplits)(definition.splits);
+    const live = status?.broadcastState?.[definition.id] || {};
+    const activeIdx = Math.max(0, Number(live.activeIndex) || 0);
+    const times = Array.isArray(live.times) ? live.times : [];
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "6px" });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (cfg.showHeader) {
+      const head = document.createElement("div");
+      Object.assign(head.style, {
+        display: "flex",
+        alignItems: "baseline",
+        justifyContent: "space-between",
+        gap: "8px",
+        paddingBottom: "8px",
+        borderBottom: `1px solid ${palette.borderColor}`
+      });
+      const tEl = document.createElement("span");
+      tEl.textContent = expandVariables(cfg.title, status);
+      Object.assign(tEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: "800", letterSpacing: "0.05em", color: palette.accent });
+      const sEl = document.createElement("span");
+      sEl.textContent = expandVariables(cfg.subtitle, status);
+      Object.assign(sEl.style, { fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, color: palette.muted });
+      head.append(tEl, sEl);
+      card.append(head);
+    }
+    const total = cfg.segments.length;
+    const startIdx = Math.max(0, Math.min(Math.max(0, total - cfg.maxVisible), activeIdx - Math.floor(cfg.maxVisible / 2)));
+    const visible = cfg.segments.slice(startIdx, startIdx + cfg.maxVisible);
+    visible.forEach((seg, offset) => {
+      const i = startIdx + offset;
+      const isCurrent = i === activeIdx;
+      const splitTime = times[i];
+      const hasTime = splitTime != null && Number.isFinite(Number(splitTime));
+      const delta = hasTime && seg.pbMs > 0 ? Number(splitTime) - seg.pbMs : null;
+      const isGold = hasTime && seg.bestMs > 0 && Number(splitTime) <= seg.bestMs;
+      const row = document.createElement("div");
+      Object.assign(row.style, {
+        display: "grid",
+        gridTemplateColumns: cfg.showDelta ? "minmax(0,1fr) auto auto" : "minmax(0,1fr) auto",
+        alignItems: "center",
+        gap: "10px",
+        padding: "7px 10px",
+        borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+        background: isCurrent ? `${palette.accent}28` : palette.surface,
+        borderLeft: isCurrent ? `3px solid ${palette.accent}` : "3px solid transparent",
+        fontSize: `${cfg.fontSize}px`
+      });
+      const nm = document.createElement("span");
+      nm.textContent = seg.name;
+      Object.assign(nm.style, { fontWeight: isCurrent ? "800" : "600", color: isCurrent ? palette.color : i < activeIdx ? palette.muted : palette.color });
+      row.append(nm);
+      if (cfg.showDelta) {
+        const dEl = document.createElement("span");
+        if (delta != null) {
+          dEl.textContent = fmtSplitMs(delta, true);
+          dEl.style.color = isGold ? cfg.goldColor : delta <= 0 ? cfg.aheadColor : cfg.behindColor;
+        } else {
+          dEl.textContent = "";
+        }
+        Object.assign(dEl.style, { fontWeight: "700", fontVariantNumeric: "tabular-nums", fontSize: `${Math.max(11, cfg.fontSize - 1)}px` });
+        row.append(dEl);
+      }
+      const timeEl = document.createElement("span");
+      timeEl.textContent = hasTime ? fmtSplitMs(splitTime) : cfg.showPb && seg.pbMs > 0 ? fmtSplitMs(seg.pbMs) : "\u2014";
+      Object.assign(timeEl.style, {
+        fontWeight: hasTime ? "700" : "500",
+        fontVariantNumeric: "tabular-nums",
+        color: hasTime ? palette.color : palette.muted
+      });
+      row.append(timeEl);
+      card.append(row);
+    });
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  function renderDisplayTimeline(host, element, status, definition) {
+    const cfg = (0, import_display_timing.normalizeTimeline)(definition.timeline);
+    const live = status?.broadcastState?.[definition.id] || {};
+    const activeIdx = Math.max(0, Number(live.activeIndex) || 0);
+    const completed = new Set(Array.isArray(live.completed) ? live.completed : []);
+    let segs = cfg.segments;
+    if (cfg.sourceMode === "set" && cfg.setId) {
+      const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
+      if (set?.roster?.length) {
+        segs = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+          id: e.id,
+          title: cfg.titleField === "label" ? e.label || e.id : String(e.values?.[cfg.titleField] ?? e.label ?? ""),
+          subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? "") : "",
+          durationMin: 0
+        }));
+      }
+    }
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "10px" });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    if (cfg.showHeader && cfg.title) {
+      const head = document.createElement("div");
+      Object.assign(head.style, {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+        fontWeight: "800",
+        letterSpacing: "0.08em",
+        textTransform: "uppercase",
+        color: palette.accent
+      });
+      const pct = segs.length ? Math.round(completed.size / segs.length * 100) : 0;
+      head.innerHTML = `<span></span><span style="color:${palette.muted};font-variant-numeric:tabular-nums;">${Math.min(activeIdx + 1, segs.length)} / ${segs.length}${cfg.showProgress ? ` \xB7 ${pct}%` : ""}</span>`;
+      head.firstChild.textContent = expandVariables(cfg.title, status);
+      card.append(head);
+    }
+    const list = document.createElement("div");
+    const isHoriz = cfg.layout === "horizontal";
+    Object.assign(list.style, {
+      display: "grid",
+      gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, segs.length)}, minmax(0, 1fr))` : "1fr",
+      gap: "8px"
+    });
+    segs.forEach((seg, idx) => {
+      const isActive = idx === activeIdx;
+      const isDone = completed.has(idx) && !isActive;
+      const item = document.createElement("div");
+      Object.assign(item.style, {
+        display: "flex",
+        flexDirection: isHoriz ? "column" : "row",
+        alignItems: isHoriz ? "flex-start" : "center",
+        gap: "6px",
+        padding: cfg.layout === "compact" ? "6px 10px" : "9px 12px",
+        borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+        background: isActive ? `${palette.accent}26` : palette.surface,
+        border: `1px solid ${isActive ? palette.accent : palette.borderColor}`,
+        opacity: isDone ? "0.52" : "1"
+      });
+      if (cfg.showNumbers) {
+        const num = document.createElement("span");
+        num.textContent = isDone ? "DONE" : isActive ? "NOW" : String(idx + 1).padStart(2, "0");
+        Object.assign(num.style, {
+          fontSize: "10px",
+          fontWeight: "800",
+          letterSpacing: "0.07em",
+          padding: "2px 6px",
+          borderRadius: "4px",
+          background: isActive ? palette.accent : isDone ? `${palette.accentSecondary}33` : `${palette.muted}22`,
+          color: isActive ? "#090d16" : isDone ? palette.accentSecondary : palette.muted,
+          flex: "none"
+        });
+        item.append(num);
+      }
+      const meta = document.createElement("div");
+      Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px", flex: "1", minWidth: "0" });
+      const ttl = document.createElement("span");
+      ttl.textContent = seg.title;
+      Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: isActive ? "800" : "600", textDecoration: isDone ? "line-through" : "none", wordBreak: "break-word" });
+      meta.append(ttl);
+      if (seg.subtitle && cfg.layout !== "compact") {
+        const sub = document.createElement("span");
+        sub.textContent = seg.subtitle;
+        Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted });
+        meta.append(sub);
+      }
+      item.append(meta);
+      if (cfg.showDuration && seg.durationMin > 0) {
+        const dur = document.createElement("span");
+        dur.textContent = `${seg.durationMin}m`;
+        Object.assign(dur.style, { fontSize: "11px", fontWeight: "700", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
+        item.append(dur);
+      }
+      list.append(item);
+    });
+    card.append(list);
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  function renderDisplayComparison(host, element, status, definition) {
+    const cfg = (0, import_display_timing.normalizeComparison)(definition.comparison);
+    const live = status?.broadcastState?.[definition.id] || {};
+    const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
+    const roster = (set?.roster || []).filter((e) => e.enabled !== false);
+    const leftId = live.leftEntryId || cfg.leftEntryId || roster[0]?.id || "";
+    const rightId = live.rightEntryId || cfg.rightEntryId || roster[1]?.id || roster[0]?.id || "";
+    const leftEntry = roster.find((e) => e.id === leftId) || null;
+    const rightEntry = roster.find((e) => e.id === rightId) || null;
+    let stats = [];
+    if (set && leftEntry && rightEntry) {
+      const chosen = cfg.statFields.length ? (set.fields || []).filter((f) => cfg.statFields.includes(f.key)) : (set.fields || []).filter((f) => f.type === "number" || f.type === "counter").slice(0, 6);
+      stats = chosen.map((f) => ({
+        label: f.label || f.key,
+        a: Number(leftEntry.values?.[f.key]) || 0,
+        b: Number(rightEntry.values?.[f.key]) || 0
+      }));
+    }
+    if (!stats.length) {
+      stats = [
+        { label: "Attack", a: 88, b: 74 },
+        { label: "Defense", a: 62, b: 91 },
+        { label: "Speed", a: 95, b: 80 }
+      ];
+    }
+    const leftName = leftEntry?.label || "Contender A";
+    const rightName = rightEntry?.label || "Contender B";
+    const leftAvatar = cfg.avatarField && leftEntry ? String(leftEntry.values?.[cfg.avatarField] || "") : "";
+    const rightAvatar = cfg.avatarField && rightEntry ? String(rightEntry.values?.[cfg.avatarField] || "") : "";
+    const root2 = document.createElement("div");
+    root2.className = "sp-variable-display sp-bc-root";
+    const card = document.createElement("div");
+    card.className = "sp-bc-card";
+    Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "12px" });
+    const palette = applyBroadcastSurface(card, cfg.style, status);
+    const leftCol = resolveBroadcastColor(cfg.leftColor, palette.accent, status);
+    const rightCol = resolveBroadcastColor(cfg.rightColor, palette.accentSecondary, status);
+    if (cfg.showHeader && cfg.title) {
+      const ttl = document.createElement("div");
+      ttl.textContent = expandVariables(cfg.title, status);
+      Object.assign(ttl.style, { textAlign: "center", fontSize: "12px", fontWeight: "800", letterSpacing: "0.1em", textTransform: "uppercase", color: palette.muted });
+      card.append(ttl);
+    }
+    const header = document.createElement("div");
+    Object.assign(header.style, { display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(0,1fr)", alignItems: "center", gap: "10px" });
+    const makeHead = (name, avatar, color, alignRight) => {
+      const h = document.createElement("div");
+      Object.assign(h.style, { display: "flex", alignItems: "center", flexDirection: alignRight ? "row-reverse" : "row", gap: "10px", minWidth: "0" });
+      if (cfg.showAvatars && avatar) {
+        const img = document.createElement("img");
+        img.src = avatar;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        Object.assign(img.style, { width: "38px", height: "38px", borderRadius: "999px", objectFit: "cover", border: `2px solid ${color}`, flex: "none" });
+        h.append(img);
+      }
+      const n = document.createElement("span");
+      n.textContent = name;
+      Object.assign(n.style, { fontSize: `${cfg.fontSize + 3}px`, fontWeight: "800", color, wordBreak: "break-word", textAlign: alignRight ? "right" : "left" });
+      h.append(n);
+      return h;
+    };
+    const vsBadge = document.createElement("span");
+    vsBadge.textContent = "VS";
+    Object.assign(vsBadge.style, { fontSize: "12px", fontWeight: "900", padding: "4px 8px", borderRadius: "999px", background: palette.surface, color: palette.muted });
+    header.append(makeHead(leftName, leftAvatar, leftCol, false), vsBadge, makeHead(rightName, rightAvatar, rightCol, true));
+    card.append(header);
+    stats.forEach((st) => {
+      const maxVal = Math.max(1, Math.abs(st.a), Math.abs(st.b));
+      const pctA = Math.round(Math.abs(st.a) / maxVal * 100);
+      const pctB = Math.round(Math.abs(st.b) / maxVal * 100);
+      const row = document.createElement("div");
+      Object.assign(row.style, { display: "flex", flexDirection: "column", gap: "4px" });
+      const top = document.createElement("div");
+      Object.assign(top.style, { display: "grid", gridTemplateColumns: "auto minmax(0,1fr) auto", alignItems: "center", gap: "8px", fontSize: `${cfg.fontSize}px` });
+      const va = document.createElement("span");
+      va.textContent = String(st.a);
+      Object.assign(va.style, { fontWeight: st.a >= st.b ? "800" : "600", color: st.a > st.b ? leftCol : palette.color, fontVariantNumeric: "tabular-nums" });
+      const lbl = document.createElement("span");
+      lbl.textContent = st.label;
+      Object.assign(lbl.style, { textAlign: "center", fontSize: `${Math.max(11, cfg.fontSize - 2)}px`, fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.06em", color: palette.muted });
+      const vb = document.createElement("span");
+      vb.textContent = String(st.b);
+      Object.assign(vb.style, { fontWeight: st.b >= st.a ? "800" : "600", color: st.b > st.a ? rightCol : palette.color, fontVariantNumeric: "tabular-nums" });
+      top.append(va, lbl, vb);
+      const bars = document.createElement("div");
+      Object.assign(bars.style, { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4px", height: "8px" });
+      const trackA = document.createElement("div");
+      Object.assign(trackA.style, { background: palette.surface, borderRadius: "999px 0 0 999px", overflow: "hidden", display: "flex", justifyContent: "flex-end" });
+      const fillA = document.createElement("div");
+      Object.assign(fillA.style, { width: `${pctA}%`, height: "100%", background: leftCol, transition: "width 360ms ease" });
+      trackA.append(fillA);
+      const trackB = document.createElement("div");
+      Object.assign(trackB.style, { background: palette.surface, borderRadius: "0 999px 999px 0", overflow: "hidden" });
+      const fillB = document.createElement("div");
+      Object.assign(fillB.style, { width: `${pctB}%`, height: "100%", background: rightCol, transition: "width 360ms ease" });
+      trackB.append(fillB);
+      bars.append(trackA, trackB);
+      row.append(top, bars);
+      card.append(row);
+    });
+    root2.append(card);
+    host.append(root2);
+    return true;
+  }
+  var import_display_timing;
+  var init_display_timing = __esm({
+    "public/js/overlay/display-timing.js"() {
+      import_display_timing = __toESM(require_display_timing());
+      init_display_broadcast();
+      init_variables();
+    }
+  });
+
   // public/js/overlay/speakers.js
   function ensureSpeakerBadgeStyle() {
     if (document.getElementById("sp-speaker-badge-style")) return;
@@ -12506,6 +14264,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (data.bingoState && typeof data.bingoState === "object") bingoStateCache = data.bingoState;
     if (data.checklistState && typeof data.checklistState === "object") checklistStateCache = data.checklistState;
     if (data.carouselState && typeof data.carouselState === "object") carouselStateCache = data.carouselState;
+    if (data.broadcastState && typeof data.broadcastState === "object") broadcastStateCache = data.broadcastState;
     revision = data.revision;
   }
   async function loadDisplayLibrary(status, elements) {
@@ -12528,6 +14287,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
+    if (!status.broadcastState) status.broadcastState = broadcastStateCache;
     if (!Array.isArray(status.variableSets)) {
       try {
         const response = await fetch("/api/variables", { cache: "no-store" });
@@ -12705,7 +14465,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const tracks = Boolean(binding.setId);
     const relevantSets = definition?.kind === "inventory" ? catalog?.roster : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
-    const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : null;
+    const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : definition?.id ? status.broadcastState?.[definition.id] || broadcastStateCache[definition.id] || null : null;
     const referencedBadge = definition?.kind === "carousel" && definition.carousel?.cardMode === "badge" && definition.carousel?.badgeDisplayId ? status.variableDisplays?.find((d) => d.id === definition.carousel.badgeDisplayId && d.kind === "badge") || null : null;
     const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
@@ -12746,6 +14506,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const mergedStatus = status.carouselState ? status : { ...status, carouselState: carouselStateCache };
       return renderDisplayCarousel(host, element, mergedStatus, definition);
     }
+    const mergedBroadcastStatus = status.broadcastState ? status : { ...status, broadcastState: broadcastStateCache };
+    if (definition.kind === "lower-third") return renderDisplayLowerThird(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "quote-card") return renderDisplayQuoteCard(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "status-bug") return renderDisplayStatusBug(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "leaderboard") return renderDisplayLeaderboard(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "score-bug") return renderDisplayScoreBug(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "kpi-strip") return renderDisplayKpiStrip(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "splits") return renderDisplaySplits(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "timeline") return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "comparison") return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
     if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition);
@@ -12829,7 +14599,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_display_themes, import_variable_links, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, revision, pending;
+  var import_variable_displays, import_display_themes, import_variable_links, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
@@ -12844,6 +14614,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_checklist();
       init_display_carousel();
       init_display_countdown();
+      init_display_broadcast();
+      init_display_competition();
+      init_display_timing();
       init_speakers();
       init_styles();
       init_lifecycle();
@@ -12852,6 +14625,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       bingoStateCache = {};
       checklistStateCache = {};
       carouselStateCache = {};
+      broadcastStateCache = {};
       revision = null;
       pending = null;
     }
@@ -18567,6 +20341,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_display_bingo3 = __toESM(require_display_bingo());
       var import_display_themes2 = __toESM(require_display_themes());
       var import_display_speaker_badge = __toESM(require_display_speaker_badge());
+      var import_display_broadcast5 = __toESM(require_display_broadcast());
+      var import_display_competition3 = __toESM(require_display_competition());
+      var import_display_timing3 = __toESM(require_display_timing());
       var import_variable_paths2 = __toESM(require_variable_paths());
       var import_border_catalog2 = __toESM(require_border_catalog());
       init_displays();
@@ -18585,6 +20362,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_display_bingo3.default);
       Object.assign(root.OverlayShared, import_display_themes2.default);
       Object.assign(root.OverlayShared, import_display_speaker_badge.default);
+      Object.assign(root.OverlayShared, import_display_broadcast5.default, import_display_competition3.default, import_display_timing3.default);
       Object.assign(root.OverlayShared, { variableKey: import_variable_paths2.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });

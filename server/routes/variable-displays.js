@@ -158,6 +158,30 @@ module.exports = function createVariableDisplayRoutes(service) {
             }
             return true;
         }
+        const liveMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/live(?:\/([a-z0-9_-]{1,32}))?$/i);
+        if (liveMatch) {
+            const id = liveMatch[1];
+            const action = liveMatch[2];
+            try {
+                if (!action && req.method === 'GET') {
+                    const disp = service.get(id);
+                    if (!disp) sendError(res, 'Display not found', 404);
+                    else sendJson(res, { id, kind: disp.kind, state: service.getLiveState(id) });
+                    return true;
+                }
+                if (action && (req.method === 'GET' || req.method === 'POST')) {
+                    const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 64 * 1024) || '{}') : {};
+                    const payload = { ...body };
+                    for (const [k, v] of url.searchParams.entries()) payload[k] = v;
+                    sendJson(res, { ok: true, id, state: service.applyLiveAction(id, action, payload) });
+                    return true;
+                }
+                sendError(res, 'Method not allowed', 405);
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
         const match = url.pathname.match(/^\/api\/variable-displays(?:\/([a-z0-9_-]{1,60})(\/dependencies)?)?$/i);
         if (!match) return false;
         const id = match[1];

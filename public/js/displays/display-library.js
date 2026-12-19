@@ -9,6 +9,7 @@ import { createChecklistDesigner, defaultChecklist } from './checklist-designer.
 import { createCarouselDesigner, defaultCarousel } from './carousel-designer.js';
 import { createCountdownDesigner, defaultCountdown } from './countdown-designer.js';
 import { createSpeakerBadgeDesigner, defaultSpeakerBadge } from './speaker-badge-designer.js';
+import { broadcastPropForKind, createBroadcastDesigner, defaultBroadcastConfig, isBroadcastKind } from './broadcast-designers.js';
 import { createThemeManager } from './theme-manager.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
@@ -18,6 +19,55 @@ const $ = selector => document.querySelector(selector);
 const libraryView = $('#display-library');
 const builderView = $('#display-builder');
 const alertBox = $('#display-alert');
+const KIND_LABELS = {
+    inventory: 'Inventory',
+    table: 'Table',
+    badge: 'Badge',
+    'speaker-badge': 'Speaker Badge',
+    counter: 'Counter & Pips',
+    meter: 'Meter & Gauge',
+    ticker: 'News Ticker',
+    bingo: 'Bingo Card',
+    checklist: 'Checklist',
+    carousel: 'Showcase Carousel',
+    countdown: 'Escalating Countdown',
+    'lower-third': 'Lower-Third / Chyron',
+    'quote-card': 'Featured Quote Card',
+    'status-bug': 'Broadcast Status Bug',
+    leaderboard: 'Leaderboard',
+    'score-bug': 'Score Bug / Match HUD',
+    'kpi-strip': 'Live Stat / KPI Strip',
+    splits: 'Splits / Segments',
+    timeline: 'Run-of-Show Timeline',
+    comparison: 'Head-to-Head Compare'
+};
+const ALL_KINDS = Object.keys(KIND_LABELS);
+const NO_CATALOG_KINDS = new Set([
+    'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
+    'lower-third', 'quote-card', 'status-bug', 'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison'
+]);
+const BROADCAST_PREVIEW_DIMS = {
+    'lower-third': [680, 140],
+    'quote-card': [580, 260],
+    'status-bug': [360, 76],
+    leaderboard: [480, 380],
+    'score-bug': [620, 110],
+    'kpi-strip': [640, 120],
+    splits: [380, 380],
+    timeline: [760, 160],
+    comparison: [580, 340]
+};
+const BROADCAST_INTROS = {
+    'lower-third': 'Design broadcast-grade animated lower-thirds and chyrons with cue queues, transitions, and 1-click Operator & Companion firing.',
+    'quote-card': 'Showcase viewer Q&A, featured quotes, or editorial callouts with smooth transitions and Variable Set or cue-queue control.',
+    'status-bug': 'Build multi-state corner status pills with live indicators, optional broadcast clocks, or bound select Variables.',
+    leaderboard: 'Auto-sorted live standings driven by any numeric Variable Set field with podium highlights and proportional bars.',
+    'score-bug': 'Compact TV-style match bar with Side A vs B, Best-Of series pips, round labels, and instant Operator / Companion controls.',
+    'kpi-strip': 'Combine multiple live Variables, Timers, and templates into one unified broadcast telemetry strip.',
+    splits: 'Track speedrun or segment splits against PB/best times with color-coded ahead, behind, and gold split deltas.',
+    timeline: 'Display your live Run-of-Show with completed, active, and upcoming segments synced from Operator Mode or Companion.',
+    comparison: 'Compare two Variable Set entries side-by-side with opposing numeric stat bars and automatic winner highlights.'
+};
 const PREVIEW_KEY = 'streampulse:display-library:preview';
 const defaults = () => ({
     id: '', name: 'Inventory display', kind: 'inventory', catalogId: '', imageField: 'image', labelField: 'name',
@@ -185,6 +235,15 @@ const speakerBadgeDesigner = createSpeakerBadgeDesigner($('#speaker-badge-design
     setSimulateSpeaking: next => { state.speakerSimulateSpeaking = Boolean(next); },
     pickAsset: pickBadgeAsset,
     onChange: () => { markDirty(); schedulePreview(); }
+});
+const broadcastDesigner = createBroadcastDesigner($('#broadcast-design-controls'), $('#broadcast-appearance-controls'), {
+    getDraft: () => state.draft,
+    getSets: () => state.sets,
+    getVariables: () => state.variables,
+    getTimers: () => state.timers,
+    onChange: () => { markDirty(); schedulePreview(); },
+    pickColor: openBadgeColorPicker,
+    pickFont: openFontPicker
 });
 const themeManager = createThemeManager({
     getThemes: () => state.themes,
@@ -420,7 +479,7 @@ function renderLibrary() {
             <div class="display-card-illustration" aria-hidden="true">${illustration}</div>
             <div class="display-list-head">
                 <h3>${esc(display.name)}</h3>
-                <span class="display-tag">${esc(display.kind === 'table' ? 'Table' : display.kind === 'badge' ? 'Badge' : display.kind === 'speaker-badge' ? 'Speaker Badge' : display.kind === 'counter' ? 'Counter' : display.kind === 'meter' ? 'Meter' : display.kind === 'ticker' ? 'Ticker' : display.kind === 'bingo' ? 'Bingo' : display.kind === 'checklist' ? 'Checklist' : display.kind === 'carousel' ? 'Carousel' : display.kind === 'countdown' ? 'Countdown' : 'Inventory')}</span>
+                <span class="display-tag">${esc(KIND_LABELS[display.kind] || 'Inventory')}</span>
             </div>
             <div class="display-list-meta">${metaTags.join('')}</div>
             <div class="display-list-actions">
@@ -593,6 +652,10 @@ function beginDraft(display = defaults()) {
     if (state.draft.kind === 'speaker-badge') {
         state.draft.speakerBadge = { ...defaultSpeakerBadge(), ...(state.draft.speakerBadge || {}) };
         state.speakerSimulateSpeaking = false;
+    }
+    if (isBroadcastKind(state.draft.kind)) {
+        const prop = broadcastPropForKind(state.draft.kind);
+        state.draft[prop] = { ...defaultBroadcastConfig(state.draft.kind), ...(state.draft[prop] || {}) };
     }
     if (state.draft.kind === 'badge') {
         const set = state.sets.find(set => set.id === state.draft.catalogId);
@@ -832,8 +895,8 @@ function renderBuilder() {
     const kind = state.draft.kind || 'inventory';
     builderView.dataset.kind = kind;
     document.querySelectorAll('[data-kinds]').forEach(node => { node.hidden = !node.dataset.kinds.split(' ').includes(kind); });
-    $('#builder-kind-label').textContent = `${kind === 'table' ? 'Table' : kind === 'badge' ? 'Badge' : kind === 'speaker-badge' ? 'Speaker Badge' : kind === 'counter' ? 'Counter & Pips' : kind === 'meter' ? 'Meter & Gauge' : kind === 'ticker' ? 'News Ticker' : kind === 'bingo' ? 'Bingo Card' : kind === 'checklist' ? 'Checklist' : kind === 'carousel' ? 'Showcase Carousel' : kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} designer`;
-    $('#builder-intro').textContent = kind === 'inventory'
+    $('#builder-kind-label').textContent = `${KIND_LABELS[kind] || 'Inventory'} designer`;
+    $('#builder-intro').textContent = BROADCAST_INTROS[kind] || (kind === 'inventory'
         ? 'Arrange catalog items into reusable sections. Bind each player’s tracker in the overlay placement.'
         : kind === 'table'
             ? 'Choose columns, linked fields and row ordering. The preview source is local to this device; each placement chooses its own live rows.'
@@ -853,11 +916,11 @@ function renderBuilder() {
                                         ? 'Showcase sponsors, team rosters, featured items, or custom broadcast slides with smooth auto-cycling transitions.'
                                         : kind === 'countdown'
                                             ? 'Bind to any StreamPulse timer and configure multi-stage growth, per-digit roll animations, stage colors, and optional tick sounds as it approaches 00:00.'
-                                            : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.';
+                                            : 'Design member badges and strips using fields, images, icons, fonts, zones and animated frames. Reuse this design with independent sources in any overlay.');
     $('#display-name').value = state.draft.name || '';
     $('#duplicate-display').disabled = !state.draft.id || state.displays.length >= 100;
     renderBuilderThemeBar();
-    if (!['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(kind)) renderCatalogControls();
+    if (!NO_CATALOG_KINDS.has(kind)) renderCatalogControls();
     else {
         $('#preview-binding-help').textContent = kind === 'countdown'
             ? 'Bind a StreamPulse timer in Design, or override with ?timer=<timerId> in your OBS Browser Source URL.'
@@ -881,6 +944,7 @@ function renderBuilder() {
     if (kind === 'carousel') carouselDesigner.render();
     if (kind === 'countdown') { countdownDesigner.render(); syncCountdownScrubberRange(); }
     if (kind === 'speaker-badge') speakerBadgeDesigner.render();
+    if (isBroadcastKind(kind)) broadcastDesigner.render();
     renderLayoutControls();
     renderPreviewControls();
     applyBuilderView();
@@ -940,7 +1004,9 @@ function schedulePreview() {
                                     ? [1280, 720]
                                     : state.draft.kind === 'speaker-badge'
                                         ? (state.draft.speakerBadge?.layout === 'vertical-card' ? [220, 260] : state.draft.speakerBadge?.layout === 'avatar-only' ? [160, 160] : [420, 110])
-                                        : isNumericPreview
+                                        : BROADCAST_PREVIEW_DIMS[state.draft.kind]
+                                            ? BROADCAST_PREVIEW_DIMS[state.draft.kind]
+                                            : isNumericPreview
                                     ? [560, 220]
                                     : [640, 360];
         const [width, height] = state.previewResolution === 'native' ? native : state.previewResolution.split('x').map(Number);
@@ -1226,9 +1292,9 @@ async function addNewDisplay(requestedKind) {
     }
     const draft = defaults();
     const fallbackKind = state.libraryFilter !== 'all' ? state.libraryFilter : 'inventory';
-    draft.kind = ['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind) ? requestedKind : fallbackKind;
-    draft.name = `${draft.kind === 'table' ? 'Table' : draft.kind === 'badge' ? 'Badge' : draft.kind === 'speaker-badge' ? 'Speaker Badge' : draft.kind === 'counter' ? 'Counter' : draft.kind === 'meter' ? 'Meter' : draft.kind === 'ticker' ? 'News Ticker' : draft.kind === 'bingo' ? 'Bingo Card' : draft.kind === 'checklist' ? 'Checklist' : draft.kind === 'carousel' ? 'Showcase Carousel' : draft.kind === 'countdown' ? 'Escalating Countdown' : 'Inventory'} display`;
-    draft.catalogId = ['counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'].includes(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
+    draft.kind = ALL_KINDS.includes(requestedKind) ? requestedKind : fallbackKind;
+    draft.name = `${KIND_LABELS[draft.kind] || 'Inventory'} display`;
+    draft.catalogId = NO_CATALOG_KINDS.has(draft.kind) ? '' : (state.sets.find(set => set.roster?.length)?.id || '');
     if (state.defaultThemeId && state.themes.some(t => t.id === state.defaultThemeId)) {
         draft.themeId = state.defaultThemeId;
         draft.themeOverrides = [];
@@ -1264,6 +1330,9 @@ async function addNewDisplay(requestedKind) {
     }
     if (draft.kind === 'speaker-badge') {
         draft.speakerBadge = defaultSpeakerBadge();
+    }
+    if (isBroadcastKind(draft.kind)) {
+        draft[broadcastPropForKind(draft.kind)] = defaultBroadcastConfig(draft.kind);
     }
     if (draft.kind === 'table') {
         draft.table = defaultTable();
@@ -1320,7 +1389,7 @@ async function importDisplayJson(file) {
             throw new Error('JSON file does not contain a valid display object.');
         }
         const kind = candidate.kind || 'inventory';
-        if (!['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(kind)) {
+        if (!ALL_KINDS.includes(kind)) {
             throw new Error(`Unsupported display type “${kind}”.`);
         }
         const payload = { ...clone(candidate), id: '' };
@@ -1419,7 +1488,7 @@ function validateDraft() {
         if (cfg.sourceMode === 'set' && cfg.cardMode === 'badge' && !cfg.badgeDisplayId) throw new Error('Choose a saved Badge design for this Carousel.');
         return;
     }
-    if (state.draft.kind === 'countdown' || state.draft.kind === 'speaker-badge') return;
+    if (state.draft.kind === 'countdown' || state.draft.kind === 'speaker-badge' || isBroadcastKind(state.draft.kind)) return;
     if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
     if (state.draft.kind === 'badge') return;
     if (state.draft.kind === 'table') {
@@ -2015,7 +2084,7 @@ async function start() {
     installEvents();
     try {
         const filter = localStorage.getItem('streampulse:display-library:filter');
-        if (['all', 'inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(filter)) state.libraryFilter = filter;
+        if (filter === 'all' || ALL_KINDS.includes(filter)) state.libraryFilter = filter;
         const usage = localStorage.getItem('streampulse:display-library:usage');
         if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
         const sort = localStorage.getItem('streampulse:display-library:sort');
@@ -2031,7 +2100,7 @@ async function start() {
             const display = state.displays.find(candidate => candidate.id === requestedId);
             if (!display) showAlert('That saved display could not be found.');
             else beginDraft(display);
-        } else if (['inventory', 'table', 'badge', 'speaker-badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown'].includes(requestedKind)) {
+        } else if (ALL_KINDS.includes(requestedKind)) {
             addNewDisplay(requestedKind);
         }
         startLiveSources();

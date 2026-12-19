@@ -8,13 +8,21 @@ const { normalizeDisplayChecklist } = require('./display-checklist.cjs');
 const { normalizeDisplayCarousel } = require('./display-carousel.cjs');
 const { normalizeDisplayCountdown } = require('./display-countdown.cjs');
 const { normalizeDisplaySpeakerBadge } = require('./display-speaker-badge.cjs');
+const { normalizeLowerThird, normalizeQuoteCard, normalizeStatusBug } = require('./display-broadcast.cjs');
+const { normalizeLeaderboard, normalizeScoreBug, normalizeKpiStrip } = require('./display-competition.cjs');
+const { normalizeSplits, normalizeTimeline, normalizeComparison } = require('./display-timing.cjs');
 const { normalizeThemeOverrides } = require('./display-themes.cjs');
 const key = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== '' && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value : fallback;
 
-const DISPLAY_KINDS = ['inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge'];
+const DISPLAY_KINDS = [
+    'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
+    'lower-third', 'quote-card', 'status-bug',
+    'leaderboard', 'score-bug', 'kpi-strip',
+    'splits', 'timeline', 'comparison'
+];
 
 function normalizeDisplay(input = {}, id = input.id) {
     if (input.kind && !DISPLAY_KINDS.includes(input.kind)) throw new Error('Unsupported display kind');
@@ -51,6 +59,15 @@ function normalizeDisplay(input = {}, id = input.id) {
         ...(input.kind === 'carousel' ? { carousel: normalizeDisplayCarousel(input.carousel) } : {}),
         ...(input.kind === 'countdown' ? { countdown: normalizeDisplayCountdown(input.countdown) } : {}),
         ...(input.kind === 'speaker-badge' ? { speakerBadge: normalizeDisplaySpeakerBadge(input.speakerBadge) } : {}),
+        ...(input.kind === 'lower-third' ? { lowerThird: normalizeLowerThird(input.lowerThird) } : {}),
+        ...(input.kind === 'quote-card' ? { quoteCard: normalizeQuoteCard(input.quoteCard) } : {}),
+        ...(input.kind === 'status-bug' ? { statusBug: normalizeStatusBug(input.statusBug) } : {}),
+        ...(input.kind === 'leaderboard' ? { leaderboard: normalizeLeaderboard(input.leaderboard) } : {}),
+        ...(input.kind === 'score-bug' ? { scoreBug: normalizeScoreBug(input.scoreBug) } : {}),
+        ...(input.kind === 'kpi-strip' ? { kpiStrip: normalizeKpiStrip(input.kpiStrip) } : {}),
+        ...(input.kind === 'splits' ? { splits: normalizeSplits(input.splits) } : {}),
+        ...(input.kind === 'timeline' ? { timeline: normalizeTimeline(input.timeline) } : {}),
+        ...(input.kind === 'comparison' ? { comparison: normalizeComparison(input.comparison) } : {}),
         catalogId: key(input.catalogId), imageField: key(input.imageField) || 'image', labelField: key(input.labelField) || 'name',
         layout: {
             mode: input.layout?.mode === 'fixed' ? 'fixed' : 'flow',

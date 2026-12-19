@@ -33,6 +33,7 @@ import './operator-alerts.js';
 import './operator-music.js';
 import './operator-live-cards.js';
 import './operator-display-cards.js';
+import './operator-broadcast-cards.js';
 import './operator-displays.js';
 import './operator-versus.js';
 import './operator-runbooks.js';

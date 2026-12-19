@@ -28,7 +28,16 @@ const KIND_TO_CARD = {
     table: 'table-display',
     inventory: 'inventory-display',
     badge: 'badge-display',
-    'speaker-badge': 'speaker-badge-display'
+    'speaker-badge': 'speaker-badge-display',
+    'lower-third': 'lower-third-display',
+    'quote-card': 'quote-card-display',
+    'status-bug': 'status-bug-display',
+    leaderboard: 'leaderboard-display',
+    'score-bug': 'score-bug-display',
+    'kpi-strip': 'kpi-strip-display',
+    splits: 'splits-display',
+    timeline: 'timeline-display',
+    comparison: 'comparison-display'
 };
 
 const KIND_LABELS = {
@@ -43,7 +52,16 @@ const KIND_LABELS = {
     inventory: 'Inventory',
     table: 'Tables',
     badge: 'Badges',
-    'speaker-badge': 'Speaker Badges'
+    'speaker-badge': 'Speaker Badges',
+    'lower-third': 'Lower-Thirds',
+    'quote-card': 'Quote Cards',
+    'status-bug': 'Status Bugs',
+    leaderboard: 'Leaderboards',
+    'score-bug': 'Score Bugs',
+    'kpi-strip': 'KPI Strips',
+    splits: 'Splits',
+    timeline: 'Timelines',
+    comparison: 'Comparisons'
 };
 
 const MODE_PREF_PREFIX = 'streampulse_op_disp_mode_';

@@ -1257,6 +1257,10 @@ Reusable **Display Library** designs (**Inventory**, **Table**, **Badge**, **Cou
 | `/api/variable-displays/:id/bingo/toggle` | `GET`, `POST` | Stamp or unstamp a square (`?cell=0`, optional `?stamped=0\|1` or JSON `{ cell, stamped }`) |
 | `/api/variable-displays/:id/bingo/shuffle` | `GET`, `POST` | Shuffle prompt order (`?count=25` or `{ count }`) and clear stamps |
 | `/api/variable-displays/:id/bingo/reset` | `GET`, `POST` | Clear all stamps on the Bingo Card without reshuffling |
+| `/api/variable-displays/:id/live` | `GET` | Read current live broadcast state (`{ id, kind, state }`) for Lower-Third, Quote Card, Status Bug, Score Bug, Splits, Timeline, or Comparison displays |
+| `/api/variable-displays/:id/live/:action` | `GET`, `POST` | Trigger live Companion/Operator actions (`show`, `hide`, `toggle`, `next`, `prev`, `cue`, `state`, `score`, `series`, `swap`, `round`, `start`, `split`, `skip`, `undo`, `jump`, `complete`, `left`, `right`, `reset`) via query params or JSON body |
+| `/api/variable-displays/themes` | `GET`, `POST` | List or create/update Shared Display Library Themes (`fontFamily`, `bgMode`, `background`, `bgGradientTo`, `borderStyle`, `borderGlow`, `borderAnimation`, etc.) |
+| `/api/variable-displays/themes/default` | `POST` | Set or clear the default Shared Theme (`{ themeId }`) inherited by newly created displays |
 
 See [Display Library](variable-displays.md) for layout behavior and Operator Mode integration.
 
