@@ -2403,3 +2403,138 @@ html[data-operator-dense="1"] .op-obs-layout-grid { grid-template-columns: repea
 html[data-op-touch="1"] .op-obs-state-btn { min-height: 44px; padding: .48rem .6rem; }
 html[data-op-touch="1"] .op-obs-layout-btn { min-height: 48px; padding: .58rem .7rem; }
 html[data-op-touch="1"] .op-obs-empty-btn { min-height: 42px; font-size: .8rem; }
+
+/* Scaled Live Chat Log (memory-bounded Operator card & tab) */
+.op-chatlog-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: .45rem;
+    min-height: 0;
+    --op-chatlog-scale: 1;
+}
+.op-chatlog-wrap.is-full {
+    height: calc(100vh - 150px);
+    min-height: 300px;
+}
+.op-chatlog-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .4rem;
+    padding-bottom: .35rem;
+    border-bottom: 1px solid var(--border);
+}
+.op-chatlog-controls,
+.op-chatlog-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem;
+}
+.op-chatlog-scale-label {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .72rem;
+    color: var(--text-muted);
+}
+.op-chatlog-scale-input {
+    width: 84px;
+    accent-color: var(--accent);
+}
+.op-chatlog-scale-val {
+    min-width: 34px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+}
+.op-chatlog-limit {
+    font-size: .72rem;
+    padding: .2rem .4rem;
+    min-height: 26px;
+}
+.op-chatlog-opt.is-active,
+.op-chatlog-pause.is-active {
+    background: var(--accent-soft, rgba(88, 166, 255, 0.16));
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.op-chatlog-list {
+    display: flex;
+    flex-direction: column;
+    gap: .25rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 180px;
+    max-height: 380px;
+    padding: .35rem .45rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: calc(0.8125rem * var(--op-chatlog-scale));
+    line-height: 1.38;
+    contain: content;
+}
+.op-chatlog-wrap.is-full .op-chatlog-list {
+    flex: 1 1 auto;
+    max-height: none;
+}
+.op-chatlog-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .35em;
+    padding: .12em .25em;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+}
+.op-chatlog-row.is-event {
+    background: rgba(88, 166, 255, 0.08);
+}
+.op-chatlog-row.is-donation {
+    background: rgba(250, 204, 21, 0.1);
+}
+.op-chatlog-time {
+    font-size: .78em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    flex: none;
+}
+.op-chatlog-plat {
+    font-size: .68em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 0 .35em;
+    border-radius: 4px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    flex: none;
+}
+.op-chatlog-plat.is-twitch { color: #a78bfa; border-color: rgba(167, 139, 250, 0.35); }
+.op-chatlog-plat.is-youtube { color: #f87171; border-color: rgba(248, 113, 113, 0.35); }
+.op-chatlog-plat.is-kick { color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
+.op-chatlog-user {
+    font-weight: 700;
+    color: var(--accent);
+    flex: none;
+}
+.op-chatlog-msg {
+    color: var(--text);
+}
+.op-chatlog-empty {
+    font-size: .8rem;
+    color: var(--text-muted);
+    padding: .5rem;
+}
+.op-chatlog-status {
+    font-size: .72rem;
+    font-weight: 600;
+    text-align: center;
+    padding: .28rem .5rem;
+    border-radius: 6px;
+    background: var(--accent-soft, rgba(88, 166, 255, 0.16));
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    cursor: pointer;
+}

@@ -1042,6 +1042,17 @@ function createSsnService({
             setPendingChatLog(pending);
             if (messageDeletions?.isDeleted(chatEntry)) return false;
 
+            broadcastToOverlays('chat-log-entry', {
+                ts: chatEntry.ts,
+                user: chatEntry.user,
+                message: chatEntry.message,
+                type: chatEntry.type,
+                event: chatEntry.event,
+                donation: chatEntry.donation,
+                membership: chatEntry.membership,
+                source: chatEntry.source
+            });
+
             // Extract and cache emotes from messageHtml
             if (messageHtml) {
                 const imgRegex = /<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"[^>]*>|<img[^>]+alt="([^"]*)"[^>]*src="([^"]+)"[^>]*>/gi;

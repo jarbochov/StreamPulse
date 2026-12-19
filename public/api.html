@@ -318,7 +318,8 @@
                 {
                     method: 'GET', path: '/api/chat-log',
                     desc: 'Current session chat log',
-                    details: 'Returns individual chat messages and captured events from the current session. Each entry includes: ts (timestamp), user, avatar, message (plain text), messageHtml (raw HTML with emotes), type, event, donation, membership. New entries include source (socialstream or twitch-eventsub); native subscription entries also include sourceEvent (channel.subscribe or channel.subscription.message). Logging must be enabled.'
+                    params: [{ name:'limit', desc:'Return only the last N messages (1–500) to keep payloads bounded', values:'1–500', default:'all' }],
+                    details: 'Returns { session, count, total, messages } with individual chat messages and captured events from the current session. Each entry includes: ts (timestamp), user, avatar, message (plain text), messageHtml (raw HTML with emotes), type, event, donation, membership. New entries include source (socialstream or twitch-eventsub); native subscription entries also include sourceEvent (channel.subscribe or channel.subscription.message). Logging must be enabled. Live arrivals also broadcast a compact chat-log-entry WebSocket event for the scaled Operator Mode Chat Log card and tab.'
                 },
                 {
                     method: 'GET', path: '/api/sessions/:file/chat-log',

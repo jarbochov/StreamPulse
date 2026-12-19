@@ -36,6 +36,7 @@ import './operator-displays.js';
 import './operator-versus.js';
 import './operator-runbooks.js';
 import './operator-obs-layout.js';
+import './operator-chatlog.js';
 
 const TOUCH_KEY = 'streampulse_op_touch_mode';
 const activityLog = [];

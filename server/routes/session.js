@@ -653,8 +653,12 @@ function createSessionRoutes({
         }
 
         if (pathname === '/api/chat-log') {
-            const messages = ssnService.getCurrentChatLogEntries();
-            sendJson(res, { session: 'current', count: messages.length, messages });
+            const rawLimit = Number(url.searchParams.get('limit'));
+            const allMessages = ssnService.getCurrentChatLogEntries();
+            const messages = Number.isFinite(rawLimit) && rawLimit > 0
+                ? allMessages.slice(-Math.min(500, Math.floor(rawLimit)))
+                : allMessages;
+            sendJson(res, { session: 'current', count: messages.length, total: allMessages.length, messages });
             return true;
         }
 
