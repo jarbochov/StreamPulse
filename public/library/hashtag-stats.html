@@ -35,8 +35,9 @@
         .btn.danger:hover { border-color: var(--danger); background: var(--danger-soft-bg); }
         .status-line { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.75rem; }
         .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.75rem; }
-        .stat { text-align: center; padding: 0.85rem; background: var(--bg-inset); border-radius: 6px; }
-        .stat .value { font-size: 1.7rem; font-weight: 700; color: var(--accent); }
+        .stat { text-align: center; padding: 0.85rem; background: var(--bg-inset); border-radius: 6px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
+        .stat .value { font-size: 1.7rem; font-weight: 700; color: var(--accent); white-space: nowrap; line-height: 1.2; }
+        .stat .value.is-tag { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
         .stat .label { margin-top: 0.3rem; font-size: 0.75rem; color: var(--text-muted); }
         .table-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
@@ -153,7 +154,7 @@
                 <div class="stat"><div class="value" id="summary-creators">0</div><div class="label">Creators</div></div>
                 <div class="stat"><div class="value" id="summary-active">0</div><div class="label">Live This Session</div></div>
                 <div class="stat"><div class="value" id="summary-banned">0</div><div class="label">Banned</div></div>
-                <div class="stat"><div class="value" id="summary-top">—</div><div class="label">Top Hashtag</div></div>
+                <div class="stat"><div class="value is-tag" id="summary-top">—</div><div class="label">Top Hashtag</div></div>
             </div>
         </div>
 
@@ -286,6 +287,19 @@
         label.textContent = `Showing stats from ${range.from} to ${range.to}.`;
     }
 
+    function fitTopHashtag() {
+        const el = document.getElementById('summary-top');
+        if (!el || !el.parentElement) return;
+        const maxPx = 27.2;
+        const minPx = 12;
+        el.style.fontSize = `${maxPx}px`;
+        const avail = el.parentElement.clientWidth - 24;
+        if (avail > 0 && el.scrollWidth > avail) {
+            const fitted = Math.max(minPx, Math.floor((maxPx * avail / el.scrollWidth) * 10) / 10);
+            el.style.fontSize = `${fitted}px`;
+        }
+    }
+
     function updateSummary(summary) {
         currentSummary = summary || {};
         document.getElementById('summary-tracked').textContent = (summary?.tracked || 0).toLocaleString();
@@ -293,7 +307,10 @@
         document.getElementById('summary-creators').textContent = (summary?.uniqueCreators || 0).toLocaleString();
         document.getElementById('summary-active').textContent = (summary?.activeSession || 0).toLocaleString();
         document.getElementById('summary-banned').textContent = (summary?.banned || 0).toLocaleString();
-        document.getElementById('summary-top').textContent = summary?.topTag || '—';
+        const topEl = document.getElementById('summary-top');
+        topEl.textContent = summary?.topTag || '—';
+        topEl.title = summary?.topTag || '';
+        requestAnimationFrame(fitTopHashtag);
     }
 
     function setView(view) {
@@ -640,6 +657,7 @@
     setView(activeView);
     refreshStats();
     refreshTimer = pollVisible(refreshStats, 15000);
+    window.addEventListener('resize', fitTopHashtag);
     window.addEventListener('beforeunload', () => clearInterval(refreshTimer));
     </script>
 </body>
