@@ -818,7 +818,11 @@
                 return existing.node;
             }
         }
-        const embedSig = element.type === 'embed' || element.type === 'video' ? `${mediaContentSig(element)}|${expandVariables(element.src || '')}` : '';
+        const embedSig = element.type === 'embed'
+            ? `${mediaContentSig(element)}|${shared.embedUrl(expandVariables(element.src || ''), { serverPort: liveStatus?.serverPort })}`
+            : element.type === 'video'
+                ? `${mediaContentSig(element)}|${expandVariables(element.src || '')}`
+                : '';
         if (embedSig) {
             const existing = embeds.get(element.id);
             if (existing && existing.sig === embedSig) {
@@ -1009,6 +1013,10 @@
                 const auto = v.autoplay !== false;
                 const hasSound = Boolean(v.sound === true || (v.sound !== false && v.muted === false));
                 frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+                const resolvedUrl = shared.embedUrl(rawUrl, {
+                    ...(isYt ? { autoplay: auto, loop: v.loop !== false, sound: hasSound } : {}),
+                    serverPort: liveStatus?.serverPort
+                }) || 'about:blank';
                 if (isYt) {
                     frame.referrerPolicy = 'strict-origin-when-cross-origin';
                     frame._ytPlaying = auto;
@@ -1033,13 +1041,16 @@
                         } catch {}
                     });
                 } else {
-                    let sameOrigin = false;
-                    try { sameOrigin = new URL(rawUrl, location.href).origin === location.origin; } catch { /* invalid URL stays sandboxed */ }
-                    frame.sandbox = 'allow-forms allow-popups allow-scripts allow-presentation' + (sameOrigin ? ' allow-same-origin' : '');
+                    let sameHost = false;
+                    try {
+                        const resolvedParsed = new URL(resolvedUrl, location.href);
+                        sameHost = resolvedParsed.origin === location.origin || resolvedParsed.hostname === location.hostname;
+                    } catch { /* invalid URL stays sandboxed */ }
+                    frame.sandbox = 'allow-forms allow-popups allow-scripts allow-presentation' + (sameHost ? ' allow-same-origin' : '');
                     frame.referrerPolicy = 'no-referrer';
                 }
                 frame.style.cssText = 'width:100%;height:100%;border:0;';
-                frame.src = shared.embedUrl(rawUrl, isYt ? { autoplay: auto, loop: v.loop !== false, sound: hasSound } : {}) || 'about:blank';
+                frame.src = resolvedUrl;
                 node.appendChild(frame);
             } else if (element.type === 'markdown') {
                 node.innerHTML = renderMarkdown(shared.elementContent(element), element);

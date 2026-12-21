@@ -16621,10 +16621,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return null;
   }
+  function isStreamPulseOverlayPath(pathname = "") {
+    const clean = String(pathname || "").toLowerCase();
+    return clean.startsWith("/overlays/") || STREAMPULSE_EMBED_PATHS.has(clean);
+  }
   function embedUrl(url, options = {}) {
     if (!url) return "";
+    const trimmed = String(url).trim();
+    if (!trimmed) return "";
     try {
-      const yt = parseYouTubeUrl(url);
+      const yt = parseYouTubeUrl(trimmed);
       if (yt) {
         const params = new URLSearchParams();
         if (options.autoplay !== false) params.set("autoplay", "1");
@@ -16647,15 +16653,28 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         return yt.type === "playlist" ? `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(yt.list)}&${params.toString()}` : `https://www.youtube-nocookie.com/embed/${yt.id}?${params.toString()}`;
       }
-      const parsed = new URL(url, location.href);
-      if (["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) && parsed.host !== location.host) {
-        parsed.protocol = location.protocol;
-        parsed.host = location.host;
+      const baseHref = options.baseHref || (typeof location !== "undefined" ? location.href : "http://localhost:3000/");
+      const loc = new URL(baseHref);
+      if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+        return new URL(trimmed, loc.origin).toString();
+      }
+      const parsed = new URL(trimmed, loc.href);
+      if (LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase()) && parsed.host !== loc.host) {
+        const serverPort = options.serverPort != null ? String(options.serverPort) : "";
+        const isSamePort = (parsed.port || "") === (loc.port || "");
+        const isServerPort = Boolean(serverPort && parsed.port && parsed.port === serverPort);
+        if (isSamePort || isServerPort || isStreamPulseOverlayPath(parsed.pathname)) {
+          parsed.protocol = loc.protocol;
+          parsed.host = loc.host;
+        } else {
+          if (loc.protocol === "https:") parsed.protocol = "https:";
+          parsed.hostname = loc.hostname;
+        }
         return parsed.toString();
       }
     } catch {
     }
-    return url;
+    return trimmed;
   }
   function cleanupGroupStrip(container) {
     if (!container) return;
@@ -17786,7 +17805,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_numeric_bindings3, import_variable_links3, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
+  var import_numeric_bindings3, import_variable_links3, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
   var init_media = __esm({
     "public/js/overlay/media.js"() {
       init_fonts();
@@ -17795,6 +17814,32 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_variables();
       import_numeric_bindings3 = __toESM(require_numeric_bindings());
       import_variable_links3 = __toESM(require_variable_links());
+      LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+      STREAMPULSE_EMBED_PATHS = /* @__PURE__ */ new Set([
+        "/music.html",
+        "/countdown.html",
+        "/stopwatch.html",
+        "/credits.html",
+        "/goal.html",
+        "/stats.html",
+        "/hashtags.html",
+        "/viewers.html",
+        "/trivia.html",
+        "/trivia-leaderboard.html",
+        "/tier-list.html",
+        "/poll.html",
+        "/versus.html",
+        "/tournament.html",
+        "/poll-tournament.html",
+        "/randomizer.html",
+        "/game-plan.html",
+        "/alerts.html",
+        "/custom-overlay.html",
+        "/subathon-rules.html",
+        "/bingo.html",
+        "/bingo-play.html",
+        "/announcements.html"
+      ]);
       GROUP_POLY_CLIPS = {
         hexagon: "polygon(50% 0%, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%)",
         diamond: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",

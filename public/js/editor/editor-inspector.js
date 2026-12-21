@@ -752,7 +752,25 @@ export function contentSection(el) {
         body += '<span class="hint">Keep strong contrast and a quiet zone so phones can scan it. Dark code on a light background scans best.</span>';
     }
     if (el.type === 'embed') {
-        body += F.text('src', 'Webpage or YouTube URL', el.src, 'placeholder="https://youtube.com/watch?v=... or https://example.com"');
+        body += F.text('src', 'Webpage, Relative Path, or YouTube URL', el.src, 'placeholder="/music.html, https://youtube.com/watch?v=..., or https://example.com"');
+        const rawEmbed = String(el.src || '').trim();
+        const serverPort = effectiveLiveStatus()?.serverPort;
+        if (rawEmbed && /^https?:\/\//i.test(rawEmbed) && !shared.parseYouTubeUrl?.(rawEmbed)) {
+            try {
+                const parsedRaw = new URL(rawEmbed);
+                const resolved = shared.embedUrl ? shared.embedUrl(rawEmbed, { serverPort }) : rawEmbed;
+                const parsedResolved = new URL(resolved, location.href);
+                const isLoopback = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsedRaw.hostname.toLowerCase());
+                const isSameOriginNow = parsedResolved.origin === location.origin;
+                if (isLoopback || isSameOriginNow) {
+                    const portablePath = parsedRaw.pathname + parsedRaw.search + parsedRaw.hash;
+                    body += `<div class="hint" style="background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);border-radius:6px;padding:7px 9px;margin:6px 0;line-height:1.45;">
+                        ${resolved !== rawEmbed ? `<div><strong>Remote preview URL:</strong> <code style="word-break:break-all;">${esc(resolved)}</code></div>` : ''}
+                        ${isSameOriginNow ? `<div style="margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><span>Use a portable relative path so this works on any LAN/remote host.</span><button type="button" id="embed-make-portable" data-portable-path="${esc(portablePath)}" style="padding:3px 8px;font-size:11px;">Convert to portable path</button></div>` : ''}
+                    </div>`;
+                }
+            } catch { /* ignore partial URL while typing */ }
+        }
         const isTwitchPopout = /twitch\.tv\/popout\//i.test(el.src || '');
         if (isTwitchPopout) {
             body += `<div class="hint" style="color:#eab308;background:rgba(234,179,8,0.1);border:1px solid rgba(234,179,8,0.25);border-radius:6px;padding:8px 10px;margin:8px 0;line-height:1.45;">
@@ -2784,6 +2802,17 @@ export function initInspectorEvents() {
                 return;
             }
             if (target.closest('#open-variables')) openVariableDialog();
+            const portableBtn = target.closest('#embed-make-portable');
+            if (portableBtn) {
+                const nextPath = portableBtn.dataset.portablePath || '';
+                const srcInput = propEl.querySelector('input[data-path="src"]');
+                if (srcInput && nextPath) {
+                    srcInput.value = nextPath;
+                    srcInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    srcInput.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                return;
+            }
             if (target.closest('#insert-inline-icon')) {
                 const field = $('prop-content');
                 window.IconPicker?.open({

@@ -65,12 +65,31 @@ function parseYouTubeUrl(urlStr) {
     return null;
 }
 
-// Embeds saved as http://localhost:PORT/... break when the overlay is opened from another device; point them at the current origin.
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const STREAMPULSE_EMBED_PATHS = new Set([
+    '/music.html', '/countdown.html', '/stopwatch.html', '/credits.html', '/goal.html',
+    '/stats.html', '/hashtags.html', '/viewers.html', '/trivia.html', '/trivia-leaderboard.html',
+    '/tier-list.html', '/poll.html', '/versus.html', '/tournament.html', '/poll-tournament.html',
+    '/randomizer.html', '/game-plan.html', '/alerts.html', '/custom-overlay.html',
+    '/subathon-rules.html', '/bingo.html', '/bingo-play.html', '/announcements.html'
+]);
+
+function isStreamPulseOverlayPath(pathname = '') {
+    const clean = String(pathname || '').toLowerCase();
+    return clean.startsWith('/overlays/') || STREAMPULSE_EMBED_PATHS.has(clean);
+}
+
+// Embeds saved as http://localhost:PORT/... or relative /path break when the overlay is opened from another device.
+// - Relative paths (/music.html) resolve against the current origin.
+// - Loopback StreamPulse URLs (same port, serverPort, or known StreamPulse overlay path) rewrite to the current origin (works behind reverse proxies like host:9092 -> :3000).
+// - Loopback URLs on a different port (e.g. NodeCG on :9090) rewrite only the hostname (and protocol on HTTPS to avoid Mixed Content) while preserving their port.
 // YouTube links (watch, shorts, live, share) are converted to privacy-enhanced embed URLs.
 function embedUrl(url, options = {}) {
     if (!url) return '';
+    const trimmed = String(url).trim();
+    if (!trimmed) return '';
     try {
-        const yt = parseYouTubeUrl(url);
+        const yt = parseYouTubeUrl(trimmed);
         if (yt) {
             const params = new URLSearchParams();
             if (options.autoplay !== false) params.set('autoplay', '1');
@@ -95,14 +114,27 @@ function embedUrl(url, options = {}) {
                 : `https://www.youtube-nocookie.com/embed/${yt.id}?${params.toString()}`;
         }
 
-        const parsed = new URL(url, location.href);
-        if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) && parsed.host !== location.host) {
-            parsed.protocol = location.protocol;
-            parsed.host = location.host;
+        const baseHref = options.baseHref || (typeof location !== 'undefined' ? location.href : 'http://localhost:3000/');
+        const loc = new URL(baseHref);
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+            return new URL(trimmed, loc.origin).toString();
+        }
+        const parsed = new URL(trimmed, loc.href);
+        if (LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase()) && parsed.host !== loc.host) {
+            const serverPort = options.serverPort != null ? String(options.serverPort) : '';
+            const isSamePort = (parsed.port || '') === (loc.port || '');
+            const isServerPort = Boolean(serverPort && parsed.port && parsed.port === serverPort);
+            if (isSamePort || isServerPort || isStreamPulseOverlayPath(parsed.pathname)) {
+                parsed.protocol = loc.protocol;
+                parsed.host = loc.host;
+            } else {
+                if (loc.protocol === 'https:') parsed.protocol = 'https:';
+                parsed.hostname = loc.hostname;
+            }
             return parsed.toString();
         }
     } catch { /* leave invalid URLs untouched */ }
-    return url;
+    return trimmed;
 }
 
 function cleanupGroupStrip(container) {

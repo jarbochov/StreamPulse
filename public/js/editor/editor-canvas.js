@@ -829,8 +829,9 @@ export function buildContent(node, el, playback) {
         const rawUrl = expand(el.src);
         const isYt = Boolean(shared.parseYouTubeUrl && shared.parseYouTubeUrl(rawUrl));
         const v = el.video || {};
-        const url = shared.embedUrl ? shared.embedUrl(rawUrl, isYt ? { autoplay: v.autoplay !== false, loop: v.loop !== false, sound: false } : { sound: false }) : rawUrl;
-        if (!/^https?:\/\//i.test(url)) { node.appendChild(placeholder('Enter an http(s) webpage URL or YouTube link')); return; }
+        const serverPort = effectiveLiveStatus()?.serverPort;
+        const url = shared.embedUrl ? shared.embedUrl(rawUrl, { ...(isYt ? { autoplay: v.autoplay !== false, loop: v.loop !== false, sound: false } : { sound: false }), serverPort }) : rawUrl;
+        if (!/^https?:\/\//i.test(url)) { node.appendChild(placeholder('Enter an http(s) URL, relative /overlay path, or YouTube link')); return; }
         if (/twitch\.tv\/popout\//i.test(url)) {
             node.appendChild(placeholder('Twitch popouts cannot be embedded in web iframes (blocked by Twitch X-Frame-Options: SAMEORIGIN). Use the Poll element or poll variables ({{poll.*}}) for native/Twitch voting, or add this URL directly as an OBS Browser Source.'));
             return;
@@ -840,9 +841,12 @@ export function buildContent(node, el, playback) {
         if (isYt) {
             frame.referrerPolicy = 'strict-origin-when-cross-origin';
         } else {
-            let sameOrigin = false;
-            try { sameOrigin = new URL(url, location.href).origin === location.origin; } catch { /* invalid URL stays sandboxed */ }
-            frame.sandbox = 'allow-forms allow-popups allow-scripts allow-presentation' + (sameOrigin ? ' allow-same-origin' : '');
+            let sameHost = false;
+            try {
+                const parsed = new URL(url, location.href);
+                sameHost = parsed.origin === location.origin || parsed.hostname === location.hostname;
+            } catch { /* invalid URL stays sandboxed */ }
+            frame.sandbox = 'allow-forms allow-popups allow-scripts allow-presentation' + (sameHost ? ' allow-same-origin' : '');
             frame.referrerPolicy = 'no-referrer';
         }
         frame.style.cssText = 'width:100%;height:100%;border:0;';

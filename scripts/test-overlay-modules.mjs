@@ -53,7 +53,24 @@ try {
     for (const path of ['/', '/?legacy=1']) {
         await page.goto(`${origin}${path}`);
         assert.equal(await page.evaluate(() => window.fixtureImmediate), 'Hello Fictional show', 'blocking classic consumers receive the API immediately');
-        assert.deepEqual(await page.evaluate(() => Object.keys(window.OverlayShared).sort()), [...publicKeys, 'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary', 'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows', 'COUNTER_STYLES', 'COUNTER_THEMES', 'COUNTER_THEME_PRESETS', 'SOURCE_MODES', 'CAP_MODES', 'OVERFLOW_MODES', 'READOUT_MODES', 'LABEL_POSITIONS', 'READOUT_POSITIONS', 'ROW_SCOPES', 'defaultDisplayCounter', 'normalizeDisplayCounter', 'resolveCounterCap', 'formatCounterReadout', 'resolveCounterRows', 'renderMiniCounterHtml', 'METER_STYLES', 'METER_THEMES', 'METER_READOUTS', 'METER_THEME_PRESETS', 'defaultDisplayMeter', 'normalizeDisplayMeter', 'resolveMeterRows', 'formatMeterReadout', 'TICKER_THEMES', 'TICKER_SEPARATORS', 'TICKER_THEME_PRESETS', 'defaultDisplayTicker', 'normalizeDisplayTicker', 'resolveTickerItems', 'BINGO_SIZES', 'BINGO_STAMP_STYLES', 'BINGO_THEMES', 'BINGO_THEME_PRESETS', 'defaultDisplayBingo', 'normalizeDisplayBingo', 'detectBingoLines', 'resolveBingoBoard', 'ANIM_CODE_MAP', 'BACKGROUND_FILL_MODES', 'BACKGROUND_MODE_MAP', 'BORDER_ANIMATION_GROUPS', 'BORDER_PALETTES', 'BORDER_STYLE_GROUPS', 'SHADOW_MODES', 'SHADOW_MODE_MAP', 'STYLE_CODE_MAP', 'computeAutoBorderPad', 'blurFillShadowCss', 'normalizeBlurFill', 'syncBlurFillMedia'].sort(), 'facade preserves the complete public contract through both aliases');
+        assert.deepEqual(await page.evaluate(() => Object.keys(window.OverlayShared).sort()), [
+            ...publicKeys,
+            'applyDisplayBorderEffects', 'playCountdownTone',
+            'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields',
+            'DISPLAY_KINDS', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
+            'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows',
+            'COUNTER_STYLES', 'COUNTER_THEMES', 'COUNTER_THEME_PRESETS', 'SOURCE_MODES', 'CAP_MODES', 'OVERFLOW_MODES', 'READOUT_MODES', 'LABEL_POSITIONS', 'READOUT_POSITIONS', 'ROW_SCOPES', 'defaultDisplayCounter', 'normalizeDisplayCounter', 'resolveCounterCap', 'formatCounterReadout', 'resolveCounterRows', 'renderMiniCounterHtml',
+            'METER_STYLES', 'METER_THEMES', 'METER_READOUTS', 'METER_THEME_PRESETS', 'defaultDisplayMeter', 'normalizeDisplayMeter', 'resolveMeterRows', 'formatMeterReadout',
+            'TICKER_THEMES', 'TICKER_SEPARATORS', 'TICKER_THEME_PRESETS', 'defaultDisplayTicker', 'normalizeDisplayTicker', 'resolveTickerItems',
+            'BINGO_SIZES', 'BINGO_STAMP_STYLES', 'BINGO_THEMES', 'BINGO_THEME_PRESETS', 'defaultDisplayBingo', 'normalizeDisplayBingo', 'detectBingoLines', 'resolveBingoBoard',
+            'DEFAULT_DISPLAY_THEME', 'THEME_OVERRIDE_KEYS', 'BG_MODES', 'GRADIENT_TYPES', 'normalizeDisplayTheme', 'normalizeThemeOverrides', 'applyDisplayTheme',
+            'SPEAKER_LAYOUTS', 'AVATAR_SHAPES', 'defaultSpeakerBadge', 'normalizeDisplaySpeakerBadge',
+            'LOWER_THIRD_PRESETS', 'QUOTE_CARD_PRESETS', 'STATUS_BUG_PRESETS', 'normalizeCommonStyle', 'normalizeLowerThird', 'normalizeQuoteCard', 'normalizeStatusBug',
+            'LEADERBOARD_PRESETS', 'SCORE_BUG_PRESETS', 'KPI_STRIP_PRESETS', 'normalizeLeaderboard', 'normalizeScoreBug', 'normalizeKpiStrip',
+            'SPLITS_PRESETS', 'TIMELINE_PRESETS', 'COMPARISON_PRESETS', 'CLOCK_PRESETS', 'normalizeSplits', 'normalizeTimeline', 'normalizeComparison', 'normalizeClock',
+            'ANIM_CODE_MAP', 'BACKGROUND_FILL_MODES', 'BACKGROUND_MODE_MAP', 'BORDER_ANIMATION_GROUPS', 'BORDER_PALETTES', 'BORDER_STYLE_GROUPS', 'SHADOW_MODES', 'SHADOW_MODE_MAP', 'STYLE_CODE_MAP',
+            'computeAutoBorderPad', 'blurFillShadowCss', 'normalizeBlurFill', 'syncBlurFillMedia'
+        ].sort(), 'facade preserves the complete public contract through both aliases');
     }
     await page.addScriptTag({ url: `${origin}/js/overlay-retro.js` });
     await page.addScriptTag({ url: `${origin}/js/overlay-filters.js` });
@@ -62,8 +79,12 @@ try {
         same: window.fixtureShared === window.OverlayShared,
         filters: typeof window.OverlayShared.defaultMediaFilter === 'function',
         patterns: window.OverlayShared.Patterns === window.StreamPulsePatterns,
-        youtube: window.OverlayShared.embedUrl('https://youtu.be/abcdefghijk', { autoplay: false }).includes('autoplay=0')
-    })), { same: true, filters: true, patterns: true, youtube: true });
+        youtube: window.OverlayShared.embedUrl('https://youtu.be/abcdefghijk', { autoplay: false }).includes('autoplay=0'),
+        relativeEmbed: window.OverlayShared.embedUrl('/music.html?mode=mini', { baseHref: 'https://studio.example.local:9092/custom-overlay-editor.html' }) === 'https://studio.example.local:9092/music.html?mode=mini',
+        proxiedStreamPulseEmbed: window.OverlayShared.embedUrl('http://localhost:3000/music.html?mode=full', { baseHref: 'https://studio.example.local:9092/custom-overlay.html', serverPort: 3000 }) === 'https://studio.example.local:9092/music.html?mode=full',
+        siblingPortEmbed: window.OverlayShared.embedUrl('http://localhost:9090/bundles/event/graphics/clock.html', { baseHref: 'https://studio.example.local:9092/custom-overlay.html', serverPort: 3000 }) === 'https://studio.example.local:9090/bundles/event/graphics/clock.html',
+        siblingPortHttpEmbed: window.OverlayShared.embedUrl('http://localhost:9090/bundles/event/graphics/clock.html', { baseHref: 'http://studio.example.local:9092/custom-overlay.html', serverPort: 3000 }) === 'http://studio.example.local:9090/bundles/event/graphics/clock.html'
+    })), { same: true, filters: true, patterns: true, youtube: true, relativeEmbed: true, proxiedStreamPulseEmbed: true, siblingPortEmbed: true, siblingPortHttpEmbed: true });
     await page.evaluate(() => {
         window.fixturePause = window.OverlayShared.setEffectsPaused;
         window.fixtureFilter = window.OverlayShared.applyMediaFilter;
