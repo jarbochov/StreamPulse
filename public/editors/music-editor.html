@@ -93,9 +93,10 @@
             </div>
             <div class="cfg-row">
                 <label>Source</label>
-                <select id="music-source" onchange="toggleVlcSettings()">
+                <select id="music-source" onchange="toggleSourceSettings()">
                     <option value="apple_music">Apple Music (macOS)</option>
                     <option value="vlc">VLC Media Player</option>
+                    <option value="push">Remote Bridge / Push API (Embedded &amp; Remote)</option>
                 </select>
             </div>
             <div id="vlc-settings" style="display:none;">
@@ -115,13 +116,53 @@
                 </div>
                 <p style="font-size:0.72rem;color:var(--text-muted);padding:0 0.5rem;">Enable VLC's HTTP interface: Tools → Preferences → Show All → Interface → Main interfaces → check <b>Web</b>, then set a password under Lua. Restart VLC.</p>
             </div>
-            <div id="now-playing-status" style="margin:0.75rem 0;padding:0.6rem 0.8rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;gap:0.75rem;">
-                <span id="np-indicator" style="width:8px;height:8px;border-radius:50%;background:var(--border-strong);flex-shrink:0;"></span>
-                <span id="np-text" style="font-size:0.82rem;color:var(--text-muted);">Checking…</span>
+            <div id="push-settings" style="display:none;margin:0.5rem 0;padding:0.85rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:8px;">
+                <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);margin-bottom:0.5rem;">Lightweight Local Music Bridge</div>
+                <p style="font-size:0.78rem;color:var(--text-muted);margin:0 0 0.75rem;line-height:1.45;">
+                    Run the zero-dependency Node.js bridge on the computer playing <b>Apple Music (macOS)</b> or <b>VLC</b>. It polls locally and pushes track changes &amp; album art to <code>POST /api/music/update</code> on this StreamPulse instance.
+                </p>
+                <div class="cfg-row">
+                    <label>Push Token</label>
+                    <input type="password" id="push-token" placeholder="Optional shared secret (Bearer token)" style="width:240px;">
+                    <button type="button" onclick="generatePushToken()" style="margin-left:0.4rem;padding:0.3rem 0.65rem;border-radius:6px;background:var(--bg-raised);color:var(--text);border:1px solid var(--border);cursor:pointer;font-size:0.76rem;">Generate</button>
+                    <button type="button" onclick="togglePushTokenVisibility(this)" style="margin-left:0.3rem;padding:0.3rem 0.55rem;border-radius:6px;background:var(--bg-raised);color:var(--text-muted);border:1px solid var(--border);cursor:pointer;font-size:0.76rem;">Show</button>
+                </div>
+                <div class="cfg-row">
+                    <label>Stale Timeout</label>
+                    <input type="number" id="push-stale" value="30" min="0" max="3600" style="width:90px;">
+                    <span style="font-size:0.76rem;color:var(--text-muted);">seconds before marking stopped if bridge disconnects (<code>0</code> = never)</span>
+                </div>
+                <div class="cfg-row">
+                    <label>Bridge Player</label>
+                    <select id="bridge-player" onchange="updateBridgeLinks()">
+                        <option value="apple_music">Apple Music (macOS)</option>
+                        <option value="vlc">VLC Media Player</option>
+                    </select>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;margin-top:0.65rem;">
+                    <a id="bridge-download-link" href="/api/music/bridge.mjs?source=apple_music" download="streampulse-music-bridge.mjs" style="display:inline-flex;align-items:center;gap:0.4rem;padding:0.42rem 0.8rem;border-radius:6px;background:var(--accent);color:#fff;text-decoration:none;font-size:0.8rem;font-weight:600;">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        Download streampulse-music-bridge.mjs
+                    </a>
+                    <button type="button" id="bridge-copy-cmd" onclick="copyBridgeCommand()" style="display:inline-flex;align-items:center;gap:0.35rem;padding:0.42rem 0.75rem;border-radius:6px;background:var(--bg-raised);color:var(--text);border:1px solid var(--border);cursor:pointer;font-size:0.78rem;">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        Copy Run Command
+                    </button>
+                    <span id="bridge-copy-feedback" style="font-size:0.76rem;color:var(--success-strong);"></span>
+                </div>
+                <pre id="bridge-run-preview" style="margin:0.6rem 0 0;padding:0.55rem 0.7rem;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;font-size:0.75rem;color:var(--text-muted);overflow-x:auto;white-space:pre-wrap;word-break:break-all;">node streampulse-music-bridge.mjs</pre>
+                <p style="font-size:0.72rem;color:var(--text-muted);margin:0.45rem 0 0;">Save Settings first if you changed the Push Token so the downloaded script includes it. Requires Node.js 18+ on the local machine (no <code>npm install</code> needed).</p>
+            </div>
+            <div id="now-playing-status" style="margin:0.75rem 0;padding:0.6rem 0.8rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:6px;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:0.75rem;">
+                    <span id="np-indicator" style="width:8px;height:8px;border-radius:50%;background:var(--border-strong);flex-shrink:0;"></span>
+                    <span id="np-text" style="font-size:0.82rem;color:var(--text-muted);">Checking…</span>
+                </div>
+                <span id="np-bridge-meta" style="font-size:0.74rem;color:var(--text-muted);"></span>
             </div>
             <div class="cfg-row">
-                <label>Poll Interval</label>
-                <input type="range" id="music-poll" min="1" max="15" step="1" value="5">
+                <label id="music-poll-label">Poll Interval</label>
+                <input type="range" id="music-poll" min="1" max="15" step="1" value="5" oninput="updateBridgeLinks()">
                 <span id="music-poll-val" style="font-size:0.82rem;min-width:35px;">5s</span>
             </div>
         </div>
@@ -436,9 +477,63 @@
         return str;
     }
 
-    function toggleVlcSettings() {
+    function toggleSourceSettings() {
         const source = document.getElementById('music-source').value;
         document.getElementById('vlc-settings').style.display = source === 'vlc' ? '' : 'none';
+        document.getElementById('push-settings').style.display = source === 'push' ? '' : 'none';
+        const pollLbl = document.getElementById('music-poll-label');
+        if (pollLbl) pollLbl.textContent = source === 'push' ? 'Bridge Poll Interval' : 'Poll Interval';
+        updateBridgeLinks();
+    }
+
+    function updateBridgeLinks() {
+        const player = document.getElementById('bridge-player')?.value || 'apple_music';
+        const poll = document.getElementById('music-poll')?.value || '3';
+        const link = document.getElementById('bridge-download-link');
+        const preview = document.getElementById('bridge-run-preview');
+        const isHttps = location.protocol === 'https:';
+        if (link) {
+            const params = new URLSearchParams({ source: player, poll });
+            if (isHttps) params.set('insecure', '1');
+            link.href = `/api/music/bridge.mjs?${params.toString()}`;
+        }
+        if (preview) {
+            const extra = player === 'vlc' ? ' --vlc-password YOUR_VLC_PASSWORD' : '';
+            preview.textContent = `node streampulse-music-bridge.mjs${extra}`;
+        }
+    }
+
+    function generatePushToken() {
+        const bytes = new Uint8Array(18);
+        crypto.getRandomValues(bytes);
+        const token = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        const input = document.getElementById('push-token');
+        if (input) {
+            input.value = token;
+            input.type = 'text';
+        }
+    }
+
+    function togglePushTokenVisibility(btn) {
+        const input = document.getElementById('push-token');
+        if (!input) return;
+        const showing = input.type === 'text';
+        input.type = showing ? 'password' : 'text';
+        if (btn) btn.textContent = showing ? 'Show' : 'Hide';
+    }
+
+    async function copyBridgeCommand() {
+        const cmd = document.getElementById('bridge-run-preview')?.textContent || 'node streampulse-music-bridge.mjs';
+        const fb = document.getElementById('bridge-copy-feedback');
+        try {
+            await navigator.clipboard.writeText(cmd);
+            if (fb) {
+                fb.textContent = 'Copied!';
+                setTimeout(() => { fb.textContent = ''; }, 2000);
+            }
+        } catch {
+            if (fb) fb.textContent = 'Copy failed';
+        }
     }
 
     async function testVlcConnection() {
@@ -482,7 +577,12 @@
             document.getElementById('vlc-host').value = vlc.host || 'localhost';
             document.getElementById('vlc-port').value = vlc.port || 8080;
             document.getElementById('vlc-password').value = vlc.password || '';
-            toggleVlcSettings();
+
+            // Remote Bridge / Push settings
+            const push = music.push || {};
+            document.getElementById('push-token').value = push.token || '';
+            document.getElementById('push-stale').value = push.stale_seconds != null ? push.stale_seconds : 30;
+            toggleSourceSettings();
 
             // Theme
             if (theme.font_family) {
@@ -576,6 +676,10 @@
                 host: document.getElementById('vlc-host').value || 'localhost',
                 port: parseInt(document.getElementById('vlc-port').value) || 8080,
                 password: document.getElementById('vlc-password').value || ''
+            },
+            push: {
+                token: (document.getElementById('push-token')?.value || '').trim(),
+                stale_seconds: Math.max(0, Math.min(3600, parseInt(document.getElementById('push-stale')?.value, 10) || 0))
             },
             theme: {
                 font_family: fontFamily,
@@ -814,7 +918,25 @@
             } else {
                 ind.style.background = '#484f58';
                 txt.style.color = 'var(--text-muted)';
-                txt.textContent = 'No music playing';
+                txt.textContent = document.getElementById('music-source')?.value === 'push'
+                    ? 'Waiting for music bridge push (/api/music/update)'
+                    : 'No music playing';
+            }
+            const meta = document.getElementById('np-bridge-meta');
+            if (meta) {
+                const isPush = document.getElementById('music-source')?.value === 'push';
+                const b = data.bridge;
+                if (isPush && b && b.lastPushAt) {
+                    const agoSec = Math.max(0, Math.round((b.ageMs || 0) / 1000));
+                    const srcLabel = b.source === 'vlc' ? 'VLC' : b.source === 'apple_music' ? 'Apple Music' : (b.source || 'Push');
+                    const hostPart = b.host ? `${b.host} · ` : '';
+                    meta.textContent = b.connected
+                        ? `Bridge live: ${hostPart}${srcLabel} (${agoSec}s ago)`
+                        : `Bridge offline (last seen ${agoSec}s ago)`;
+                    meta.style.color = b.connected ? '#3fb950' : '#d29922';
+                } else {
+                    meta.textContent = '';
+                }
             }
         } catch {
             ind.style.background = '#f85149';

@@ -27,7 +27,7 @@ test('embedded StreamPulse exposes a stable host contract', async t => {
 
     const sp = require('../server.js');
     try {
-        for (const key of ['server', 'startServer', 'stopServer', 'restartServer', 'onBroadcast', 'setExternalData', 'registerHostSource', 'getHostSources', 'ingestEvent', 'getSnapshots', 'port']) {
+        for (const key of ['server', 'startServer', 'stopServer', 'restartServer', 'onBroadcast', 'setExternalData', 'registerHostSource', 'getHostSources', 'ingestEvent', 'updateMusic', 'getSnapshots', 'port']) {
             assert.ok(key in sp, `missing export ${key}`);
         }
         assert.equal(sp.server.listening, false, 'embedded mode must not auto-start');
@@ -74,6 +74,13 @@ test('embedded StreamPulse exposes a stable host contract', async t => {
         new Function('window', require('fs').readFileSync(require('path').join(__dirname, '../public/js/overlay-shared.js'), 'utf8'))(shared);
         const table = shared.OverlayShared.variableTable({ external: status.external });
         assert.equal(table['rep.nodecg-tiltify.total.amount'], 1234.5);
+
+        const musicSeen = [];
+        const offMusic = sp.onBroadcast((type, data) => { if (type === 'music') musicSeen.push(data); });
+        sp.updateMusic({ state: 'playing', track: 'Embedded Song', artist: 'Host Artist', duration: 180, position: 10, bridgeSource: 'apple_music' });
+        offMusic();
+        assert.equal(sp.getSnapshots().music.track, 'Embedded Song');
+        assert.equal(musicSeen.length, 1);
 
         await fetch(`http://127.0.0.1:${sp.port}/api/alerts`, {
             method: 'PUT',

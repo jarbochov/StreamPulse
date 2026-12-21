@@ -156,6 +156,7 @@ function createStatusService({
                 enabled: Boolean(musicConfig.enabled),
                 source: musicConfig.source || 'apple_music',
                 ...(musicService?.getState ? musicService.getState() : {}),
+                bridge: musicService?.getBridgeInfo ? musicService.getBridgeInfo() : undefined,
                 positionAgeMs: musicService?.getPolledAt?.() ? Date.now() - musicService.getPolledAt() : 0
             },
             stream: {

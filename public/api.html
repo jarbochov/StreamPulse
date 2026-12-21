@@ -540,8 +540,23 @@
             items: [
                 {
                     method: 'GET', path: '/api/music/now-playing',
-                    desc: 'Current track info and player state (JSON)',
-                    details: 'Returns the current music state: { state, track, artist, album, year, duration, position, artworkUrl }. State is "playing", "paused", or "stopped". Supports Apple Music (macOS) and VLC (cross-platform).'
+                    desc: 'Current track info, player state & bridge status (JSON)',
+                    details: 'Returns { state, track, artist, album, year, duration, position, artworkUrl, bridge }. State is "playing", "paused", or "stopped". Supports local Apple Music (macOS), VLC (cross-platform), and Remote Bridge / Push API ("push") for remote or embedded StreamPulse instances.'
+                },
+                {
+                    method: 'POST', path: '/api/music/update',
+                    desc: 'Push now-playing metadata & album artwork from a remote bridge or embedded host',
+                    details: 'Accepts JSON { state: "playing"|"paused"|"stopped", track, artist, album, year, duration, position, artworkBase64?, artworkUrl?, clearArtwork?, bridgeSource?, bridgeHost? } (alias: POST /api/music/push). If config.music.push.token is configured, supply Authorization: Bearer <token>, X-StreamPulse-Token, or ?token=. Artwork up to 2MB is cached to data/music-artwork.png and served at /api/music/artwork. Steady-state heartbeats update position without rebroadcasting unchanged tracks.'
+                },
+                {
+                    method: 'GET', path: '/api/music/bridge.mjs',
+                    desc: 'Download a pre-configured zero-dependency local Music Bridge script',
+                    details: 'Generates a standalone Node.js 18+ script (streampulse-music-bridge.mjs) prefilled with this server URL, configured push token, and local player settings (?source=apple_music|vlc&poll=3&vlcHost=localhost&vlcPort=8080&insecure=1). Run locally with: node streampulse-music-bridge.mjs'
+                },
+                {
+                    method: 'GET / POST', path: '/api/music/artwork',
+                    desc: 'Get or upload album artwork image (PNG)',
+                    details: 'GET serves the album art of the currently playing track as a PNG image (404 if none). POST accepts raw image bytes (max 2MB, same push token auth if configured) to update current track artwork directly.'
                 },
                 {
                     method: 'GET', path: '/api/music/field/{field}',
@@ -562,11 +577,6 @@
                     method: 'POST', path: '/api/overlay-visibility/{key}',
                     desc: 'Show/hide an entire overlay',
                     details: 'Send JSON { "action": "on"|"off"|"toggle" } or ?action=off. Fades the whole overlay page out or in (about half a second) in OBS via WebSocket, including newly opened pages. Resets to visible on server restart. Returns 404 for an unknown key.'
-                },
-                {
-                    method: 'GET', path: '/api/music/artwork',
-                    desc: 'Album artwork image (PNG)',
-                    details: 'Serves the album art of the currently playing track as a PNG image. Returns 404 if no artwork is available. Cache-busted automatically by the overlay.'
                 },
                 {
                     method: 'GET', path: '/api/music/vlc-test',

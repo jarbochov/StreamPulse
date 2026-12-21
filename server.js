@@ -1128,6 +1128,7 @@ function setOverlayVisibility(key, action) {
 
 const handleMusicRoutes = createMusicRoutes({
     musicService,
+    getConfig: () => config,
     getOverlayVisible: () => overlayVisible,
     setOverlayVisibility
 });
@@ -1160,8 +1161,6 @@ function getRestartRequiredConfigChanges(previousConfig, nextConfig) {
 
 function applyRuntimeConfig(nextConfig) {
     const previousCommunityEnabled = config.community_insights_enabled === true;
-    const prevMusicEnabled = MUSIC_CONFIG.enabled;
-    const prevSource = MUSIC_CONFIG.source;
     const prevViewerTracking = normalizeViewerTrackingConfig(config.viewer_tracking);
     const prevSsnId = config.ssn?.session_id;
     const prevSsnServer = config.ssn?.server;
@@ -1190,6 +1189,7 @@ function applyRuntimeConfig(nextConfig) {
     obsBordersService?.syncResolvedManifest();
     obsPatternsService?.syncResolvedManifest();
 
+    const prevMusicConfig = { ...MUSIC_CONFIG, push: { ...(MUSIC_CONFIG.push || {}) } };
     const nextMusicConfig = config.music || { enabled: false, source: 'apple_music', poll_seconds: 5 };
     for (const key of Object.keys(MUSIC_CONFIG)) delete MUSIC_CONFIG[key];
     Object.assign(MUSIC_CONFIG, nextMusicConfig);
@@ -1204,7 +1204,7 @@ function applyRuntimeConfig(nextConfig) {
     for (const key of Object.keys(CLIP_CANDIDATE_CONFIG)) delete CLIP_CANDIDATE_CONFIG[key];
     Object.assign(CLIP_CANDIDATE_CONFIG, nextClipCandidates);
 
-    musicService.handleConfigChange({ enabled: prevMusicEnabled, source: prevSource }, nextMusicConfig);
+    musicService.handleConfigChange(prevMusicConfig, nextMusicConfig);
 
     const viewerChanged = prevViewerTracking.enabled !== nextViewerTracking.enabled
         || prevViewerTracking.source !== nextViewerTracking.source
@@ -2279,6 +2279,7 @@ module.exports = {
     registerHostSource,
     getHostSources,
     ingestEvent,
+    updateMusic: (payload, opts) => musicService.updateState(payload, opts),
     getSnapshots: () => ({
         timers: buildTimersSnapshot(),
         goals: buildGoalsSnapshot(),

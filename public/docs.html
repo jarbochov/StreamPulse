@@ -1945,7 +1945,9 @@
             <table>
                 <tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr>
                 <tr><td><code>music.enabled</code> <span class="badge hot">Hot-reload</span></td><td>boolean</td><td><code>false</code></td><td>Enable or disable music polling. Starts/stops without server restart.</td></tr>
-                <tr><td><code>music.source</code> <span class="badge hot">Hot-reload</span></td><td>string</td><td><code>"apple_music"</code></td><td>Music source: <code>"apple_music"</code> (macOS) or <code>"vlc"</code> (cross-platform). Changing restarts polling automatically.</td></tr>
+                <tr><td><code>music.source</code> <span class="badge hot">Hot-reload</span></td><td>string</td><td><code>"apple_music"</code></td><td>Music source: <code>"apple_music"</code> (local macOS), <code>"vlc"</code> (local/LAN VLC HTTP), or <code>"push"</code> (Remote Bridge / Push API for remote or embedded StreamPulse instances). Changing restarts polling automatically.</td></tr>
+                <tr><td><code>music.push.token</code> <span class="badge hot">Hot-reload</span></td><td>string</td><td><code>""</code></td><td>Optional Bearer / header secret required by <code>POST /api/music/update</code> and embedded into the downloaded <code>streampulse-music-bridge.mjs</code> script.</td></tr>
+                <tr><td><code>music.push.stale_seconds</code> <span class="badge hot">Hot-reload</span></td><td>number</td><td><code>30</code></td><td>Seconds without a bridge heartbeat before automatically marking music stopped (<code>0</code> disables timeout).</td></tr>
                 <tr><td><code>music.poll_seconds</code> <span class="badge hot">Hot-reload</span></td><td>number</td><td><code>5</code></td><td>How often to poll the music player (seconds).</td></tr>
                 <tr><td><code>music.vlc.host</code></td><td>string</td><td><code>"localhost"</code></td><td>VLC HTTP interface hostname.</td></tr>
                 <tr><td><code>music.vlc.port</code></td><td>number</td><td><code>8080</code></td><td>VLC HTTP interface port.</td></tr>
