@@ -225,6 +225,8 @@ function buildBackupFileSpecs({
         { src: path.join(dataDir, 'variables.json'), dest: 'data/variables.json' },
         { src: path.join(dataDir, 'variable-groups.json'), dest: 'data/variable-groups.json' },
         { src: path.join(dataDir, 'variable-displays.json'), dest: 'data/variable-displays.json' },
+        { src: path.join(dataDir, 'display-themes.json'), dest: 'data/display-themes.json' },
+        { src: path.join(dataDir, 'display-broadcast-state.json'), dest: 'data/display-broadcast-state.json' },
         { src: path.join(dataDir, 'bingo-state.json'), dest: 'data/bingo-state.json' },
         { src: path.join(dataDir, 'checklist-state.json'), dest: 'data/checklist-state.json' },
         { src: path.join(dataDir, 'palettes.json'), dest: 'data/palettes.json' },

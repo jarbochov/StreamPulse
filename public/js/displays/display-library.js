@@ -369,12 +369,88 @@ function displaySummary(display) {
         const sb = display.speakerBadge || {};
         return [sb.profile?.name || 'Host', `OBS: ${sb.audio?.inputName || 'Mic/Aux'}`, 'Speaker Badge'];
     }
+    if (display.kind === 'lower-third') {
+        const cfg = display.lowerThird || {};
+        const setName = cfg.sourceMode === 'set' ? (state.sets.find(s => s.id === cfg.setId)?.name || 'No Variable Set') : `${(cfg.cues || []).length} ${(cfg.cues || []).length === 1 ? 'cue' : 'cues'}`;
+        return [setName, cfg.layout || 'classic', cfg.transition || 'slide-left'];
+    }
+    if (display.kind === 'quote-card') {
+        const cfg = display.quoteCard || {};
+        const src = cfg.sourceMode === 'set' ? (state.sets.find(s => s.id === cfg.setId)?.name || 'No Variable Set') : `${(cfg.cues || []).length} ${(cfg.cues || []).length === 1 ? 'quote' : 'quotes'}`;
+        return [src, cfg.layout || 'editorial'];
+    }
+    if (display.kind === 'status-bug') {
+        const cfg = display.statusBug || {};
+        const src = cfg.sourceMode === 'variable' ? (cfg.variableName || 'No variable') : `${(cfg.states || []).length} ${(cfg.states || []).length === 1 ? 'state' : 'states'}`;
+        return [src, cfg.layout || 'pill', ...(cfg.showClock ? ['Clock'] : [])];
+    }
+    if (display.kind === 'leaderboard') {
+        const cfg = display.leaderboard || {};
+        const setName = state.sets.find(s => s.id === cfg.setId)?.name || 'Sample standings';
+        return [setName, cfg.layout || 'list', `Top ${cfg.maxRows || 8}`];
+    }
+    if (display.kind === 'score-bug') {
+        const cfg = display.scoreBug || {};
+        return [`${cfg.sideA?.name || 'Side A'} vs ${cfg.sideB?.name || 'Side B'}`, cfg.layout || 'bar'];
+    }
+    if (display.kind === 'kpi-strip') {
+        const cfg = display.kpiStrip || {};
+        const count = (cfg.metrics || []).length;
+        return [`${count} ${count === 1 ? 'metric' : 'metrics'}`, cfg.layout || 'row'];
+    }
+    if (display.kind === 'splits') {
+        const cfg = display.splits || {};
+        const count = (cfg.segments || []).length;
+        return [cfg.title || 'Splits', `${count} ${count === 1 ? 'split' : 'splits'}`];
+    }
+    if (display.kind === 'timeline') {
+        const cfg = display.timeline || {};
+        const src = cfg.sourceMode === 'set' ? (state.sets.find(s => s.id === cfg.setId)?.name || 'No Variable Set') : `${(cfg.segments || []).length} ${(cfg.segments || []).length === 1 ? 'segment' : 'segments'}`;
+        return [src, cfg.layout || 'horizontal'];
+    }
+    if (display.kind === 'comparison') {
+        const cfg = display.comparison || {};
+        const setName = state.sets.find(s => s.id === cfg.setId)?.name || 'Sample comparison';
+        return [setName, cfg.layout || 'bars'];
+    }
+    if (display.kind === 'clock') {
+        const cfg = display.clock || {};
+        const modeLabel = cfg.mode === 'analog' ? 'Analog' : cfg.mode === 'analog-digital' ? 'Hybrid' : 'Digital';
+        const tzLabel = cfg.timeZone && cfg.timeZone !== 'local' ? cfg.timeZone : 'Local time';
+        return [modeLabel, tzLabel, cfg.hour12 === false ? '24h' : '12h'];
+    }
     return [
         set?.name || 'Catalog unavailable',
         `${items} ${items === 1 ? 'item' : 'items'}`,
         `${display.sections?.length || 0} ${display.sections?.length === 1 ? 'section' : 'sections'}`,
         display.layout?.mode === 'fixed' ? 'Fixed slots' : 'Auto grid'
     ];
+}
+
+function cardIllustration(kind) {
+    switch (kind) {
+        case 'table': return '<div class="mini-table"><i></i><i></i><i></i><i></i></div>';
+        case 'badge': return '<div class="mini-badge"><i></i><span><b></b><b></b></span></div>';
+        case 'speaker-badge': return '<div class="mini-speaker"><i></i><span><b></b><b></b></span></div>';
+        case 'counter': return '<div class="mini-counter"><i></i><i></i><i></i><i class="is-empty"></i><i class="is-empty"></i></div>';
+        case 'meter': return '<div class="mini-meter"><i></i><i></i></div>';
+        case 'ticker': return '<div class="mini-ticker"><b></b><i></i></div>';
+        case 'bingo': return '<div class="mini-bingo"><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i></div>';
+        case 'checklist': return '<div class="mini-checklist"><i class="is-done"></i><i class="is-done"></i><i></i></div>';
+        case 'carousel': return '<div class="mini-carousel"><div class="mini-carousel-card"></div><div class="mini-carousel-dots"><i class="is-active"></i><i></i><i></i></div></div>';
+        case 'countdown': return '<div class="mini-carousel"><div class="mini-carousel-card" style="display:flex;align-items:center;justify-content:center;font-size:13px;letter-spacing:0.04em;color:var(--accent);">0:10</div></div>';
+        case 'lower-third': return '<div class="mini-lower-third"><b></b><span><i></i><i></i></span></div>';
+        case 'quote-card': return '<div class="mini-quote"><i></i><i></i><i></i></div>';
+        case 'status-bug': return '<div class="mini-status-bug"><b></b><i></i></div>';
+        case 'leaderboard': return '<div class="mini-leaderboard"><i></i><i></i><i></i></div>';
+        case 'score-bug': return '<div class="mini-score-bug"><i></i><b></b><i></i></div>';
+        case 'kpi-strip': return '<div class="mini-kpi"><i></i><i></i><i></i></div>';
+        case 'splits': return '<div class="mini-splits"><i></i><i class="is-active"></i><i></i></div>';
+        case 'timeline': return '<div class="mini-timeline"><i class="is-done"></i><i class="is-active"></i><i></i></div>';
+        case 'comparison': return '<div class="mini-compare"><span><i></i><i></i></span><span><i></i><i></i></span><span><i></i><i></i></span></div>';
+        case 'clock': return '<div class="mini-clock"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>12:00</span></div>';
+        default: return '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+    }
 }
 
 function obsUrlFor(id) {
@@ -454,26 +530,12 @@ function renderLibrary() {
     }
     $('#display-list').innerHTML = filtered.map(display => {
         const usage = state.usageCounts[display.id] || 0;
-        const illustration = display.kind === 'table'
-            ? '<div class="mini-table"><i></i><i></i><i></i><i></i></div>'
-            : display.kind === 'badge'
-                ? '<div class="mini-badge"><i></i><span><b></b><b></b></span></div>'
-                : display.kind === 'counter'
-                    ? '<div class="mini-counter"><i></i><i></i><i></i><i class="is-empty"></i><i class="is-empty"></i></div>'
-                    : display.kind === 'meter'
-                        ? '<div class="mini-meter"><i></i><i></i></div>'
-                        : display.kind === 'ticker'
-                            ? '<div class="mini-ticker"><b></b><i></i></div>'
-                            : display.kind === 'bingo'
-                                ? '<div class="mini-bingo"><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i><i></i><i></i><i></i><i class="is-stamped"></i></div>'
-                                : display.kind === 'checklist'
-                                    ? '<div class="mini-checklist"><i class="is-done"></i><i class="is-done"></i><i></i></div>'
-                                    : display.kind === 'carousel'
-                                        ? '<div class="mini-carousel"><div class="mini-carousel-card"></div><div class="mini-carousel-dots"><i class="is-active"></i><i></i><i></i></div></div>'
-                                        : display.kind === 'countdown'
-                                            ? '<div class="mini-carousel"><div class="mini-carousel-card" style="display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;letter-spacing:0.04em;color:var(--accent);">0:10</div></div>'
-                                : '<div class="mini-inventory"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+        const illustration = cardIllustration(display.kind);
+        const linkedTheme = display.themeId ? state.themes.find(t => t.id === display.themeId) : null;
         const metaTags = displaySummary(display).map(value => `<span class="display-tag">${esc(value)}</span>`);
+        if (linkedTheme) {
+            metaTags.push(`<span class="display-tag">Theme: ${esc(linkedTheme.name)}</span>`);
+        }
         if (usage) {
             metaTags.push(`<button type="button" class="display-tag display-usage-btn" data-action="show-dependencies" data-id="${esc(display.id)}" title="View overlay placements">Used in ${usage} ${usage === 1 ? 'overlay' : 'overlays'}</button>`);
         }

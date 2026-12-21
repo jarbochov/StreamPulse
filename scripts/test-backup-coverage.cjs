@@ -60,6 +60,8 @@ test('Backup coverage includes all feature data files and reloads in-memory serv
         'variables.json',
         'variable-groups.json',
         'variable-displays.json',
+        'display-themes.json',
+        'display-broadcast-state.json',
         'operator-profiles.json',
         'randomizer-presets.json',
         'randomizer-button-presets.json',
