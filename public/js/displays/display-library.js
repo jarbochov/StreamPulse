@@ -105,7 +105,7 @@ const state = {
     displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
-    carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false,
+    carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
     countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
     bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
@@ -642,6 +642,7 @@ function beginDraft(display = defaults()) {
     if (pauseBtn) pauseBtn.textContent = 'Pause';
     state.bingoPreviewStamped = new Set();
     state.checklistPreviewChecked = new Set([0]);
+    state.broadcastPreviewState = {};
     if (state.draft.kind === 'table') state.draft.table = { ...defaultTable(), ...state.draft.table };
     if (state.draft.kind === 'counter') state.draft.counter = { ...defaultCounter(), ...state.draft.counter };
     if (state.draft.kind === 'meter') state.draft.meter = { ...defaultMeter(), ...state.draft.meter };
@@ -885,6 +886,122 @@ function renderLayoutControls() {
     `;
 }
 
+function broadcastItemCount(draft) {
+    if (!draft) return 0;
+    if (draft.kind === 'lower-third') {
+        const cfg = draft.lowerThird || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            return (state.sets.find(s => s.id === cfg.setId)?.roster || []).filter(e => e.enabled !== false).length;
+        }
+        return (cfg.cues || []).length;
+    }
+    if (draft.kind === 'quote-card') {
+        const cfg = draft.quoteCard || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            return (state.sets.find(s => s.id === cfg.setId)?.roster || []).filter(e => e.enabled !== false).length;
+        }
+        return (cfg.cues || []).length;
+    }
+    if (draft.kind === 'status-bug') return (draft.statusBug?.states || []).length;
+    if (draft.kind === 'splits') return (draft.splits?.segments || []).length;
+    if (draft.kind === 'timeline') {
+        const cfg = draft.timeline || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            return (state.sets.find(s => s.id === cfg.setId)?.roster || []).filter(e => e.enabled !== false).length;
+        }
+        return (cfg.segments || []).length;
+    }
+    return 0;
+}
+
+function renderBroadcastPreviewTestBar() {
+    const bar = $('#broadcast-preview-test');
+    if (!bar || !state.draft) return;
+    const kind = state.draft.kind;
+    const live = state.broadcastPreviewState || {};
+    const visible = live.visible !== false;
+    const setBar = html => { if (bar.dataset.lastHtml !== html) { bar.dataset.lastHtml = html; bar.innerHTML = html; } };
+    if (kind === 'lower-third' || kind === 'quote-card' || kind === 'status-bug') {
+        const count = Math.max(1, broadcastItemCount(state.draft));
+        const idx = Math.max(0, Math.min(count - 1, Number(live.index) || 0));
+        const noun = kind === 'status-bug' ? 'State' : kind === 'quote-card' ? 'Quote' : 'Cue';
+        setBar(`
+            <span class="display-muted">Test live: ${visible ? `${noun} ${idx + 1} / ${count}` : 'Hidden'}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="prev">Prev</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="next">Next</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="toggle-visible">${visible ? 'Hide' : 'Show'}</button>
+            </div>`);
+        return;
+    }
+    if (kind === 'score-bug') {
+        const cfg = state.draft.scoreBug || {};
+        const a = live.scoreA != null ? live.scoreA : (cfg.sideA?.score ?? 0);
+        const b = live.scoreB != null ? live.scoreB : (cfg.sideB?.score ?? 0);
+        setBar(`
+            <span class="display-muted">Test score: ${a} – ${b}${live.swapped ? ' (Swapped)' : ''}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="score-a">A +1</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="score-b">B +1</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="swap">Swap</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
+    if (kind === 'splits') {
+        const count = Math.max(1, broadcastItemCount(state.draft));
+        const active = Math.min(count, Number(live.activeIndex) || 0);
+        setBar(`
+            <span class="display-muted">Test split: ${Math.min(active + 1, count)} / ${count}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="split-ahead">Split Ahead</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="split-behind">Split Behind</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="undo">Undo</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
+    if (kind === 'timeline') {
+        const count = Math.max(1, broadcastItemCount(state.draft));
+        const active = Math.min(count - 1, Number(live.activeIndex) || 0);
+        setBar(`
+            <span class="display-muted">Test segment: ${active + 1} / ${count}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="prev">Prev</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="next">Next</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="complete">Complete</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
+    if (kind === 'comparison') {
+        setBar(`
+            <span class="display-muted">Test comparison${live.swapped ? ' (Swapped)' : ''}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="swap">Swap Sides</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
+    if (kind === 'clock') {
+        const cfg = state.draft.clock || {};
+        const effMode = live.mode || cfg.mode || 'digital';
+        const eff12 = live.hour12 !== undefined ? live.hour12 : (cfg.hour12 !== false);
+        const effSec = live.showSeconds !== undefined ? live.showSeconds : (cfg.showSeconds !== false);
+        const modeLabel = effMode === 'analog' ? 'Analog' : effMode === 'analog-digital' ? 'Hybrid' : 'Digital';
+        setBar(`
+            <span class="display-muted">Test clock: ${modeLabel} · ${eff12 ? '12h' : '24h'}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="clock-mode">Mode</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="clock-12h">${eff12 ? '24h' : '12h'}</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="clock-sec">${effSec ? 'Hide Sec' : 'Show Sec'}</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
+    setBar('');
+}
+
 function renderPreviewControls() {
     const fields = displaySourceFields(state.previewBinding, state.sets, state.draft.catalogId, state.draft.kind, state.variables, state.draft);
     const source = displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables);
@@ -895,6 +1012,7 @@ function renderPreviewControls() {
     `;
     $('#preview-source-summary').dataset.displaySourceState = source.ok ? 'ready' : 'empty';
     $('#preview-source-summary').innerHTML = `<strong>${esc(source.chain)}</strong><p>${esc(source.message)}</p>`;
+    renderBroadcastPreviewTestBar();
     applyPreviewBackdrop();
 }
 
@@ -978,6 +1096,7 @@ function schedulePreview() {
             summary.dataset.displaySourceState = source.ok ? 'ready' : 'empty';
             summary.innerHTML = `<strong>${esc(source.chain)}</strong><p>${esc(source.message)}</p>`;
         }
+        if (isBroadcastKind(state.draft.kind)) renderBroadcastPreviewTestBar();
         const stage = $('#display-preview');
         const isNumericPreview = state.draft.kind === 'counter' || state.draft.kind === 'meter';
         const isCountdownPreview = state.draft.kind === 'countdown';
@@ -1066,7 +1185,8 @@ function schedulePreview() {
                 : undefined,
             bingoState: state.draft.kind === 'bingo' ? { [display.id]: { stamped: [...state.bingoPreviewStamped], order: [] } } : undefined,
             checklistState: state.draft.kind === 'checklist' ? { [display.id]: { checked: [...state.checklistPreviewChecked] } } : undefined,
-            carouselState: state.draft.kind === 'carousel' ? { [display.id]: { index: state.carouselPreviewIndex, paused: state.carouselPreviewPaused } } : undefined
+            carouselState: state.draft.kind === 'carousel' ? { [display.id]: { index: state.carouselPreviewIndex, paused: state.carouselPreviewPaused } } : undefined,
+            broadcastState: isBroadcastKind(state.draft.kind) ? { [display.id]: state.broadcastPreviewState } : undefined
         });
         if (!rendered) {
             stage.innerHTML = `<div class="preview-empty">${esc(displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables).message)}</div>`;
@@ -1937,6 +2057,73 @@ function installEvents() {
         }
         schedulePreview();
     }));
+    $('#broadcast-preview-test')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-broadcast-preview]');
+        if (!button || !state.draft) return;
+        const act = button.dataset.broadcastPreview;
+        const kind = state.draft.kind;
+        const live = { ...(state.broadcastPreviewState || {}) };
+        if (act === 'reset') {
+            state.broadcastPreviewState = {};
+            renderBroadcastPreviewTestBar();
+            schedulePreview();
+            return;
+        }
+        if (kind === 'lower-third' || kind === 'quote-card' || kind === 'status-bug') {
+            const count = Math.max(1, broadcastItemCount(state.draft));
+            const cur = Number(live.index) || 0;
+            if (act === 'next') { live.index = (cur + 1) % count; live.visible = true; }
+            else if (act === 'prev') { live.index = ((cur - 1) % count + count) % count; live.visible = true; }
+            else if (act === 'toggle-visible') { live.visible = live.visible === false; }
+        } else if (kind === 'score-bug') {
+            const cfg = state.draft.scoreBug || {};
+            if (act === 'score-a') live.scoreA = (live.scoreA != null ? live.scoreA : (cfg.sideA?.score ?? 0)) + 1;
+            else if (act === 'score-b') live.scoreB = (live.scoreB != null ? live.scoreB : (cfg.sideB?.score ?? 0)) + 1;
+            else if (act === 'swap') live.swapped = !live.swapped;
+        } else if (kind === 'splits') {
+            const segs = state.draft.splits?.segments || [];
+            const idx = Math.max(0, Number(live.activeIndex) || 0);
+            const times = Array.isArray(live.times) ? [...live.times] : [];
+            if (act === 'split-ahead' || act === 'split-behind') {
+                if (idx < segs.length) {
+                    const base = Number(segs[idx]?.pbMs) || (idx + 1) * 90000;
+                    times[idx] = Math.max(1000, base + (act === 'split-ahead' ? -4200 : 6500));
+                    live.times = times;
+                    live.activeIndex = Math.min(segs.length, idx + 1);
+                }
+            } else if (act === 'undo') {
+                const prev = Math.max(0, idx - 1);
+                times[prev] = null;
+                live.times = times;
+                live.activeIndex = prev;
+            }
+        } else if (kind === 'timeline') {
+            const count = Math.max(1, broadcastItemCount(state.draft));
+            const cur = Math.max(0, Number(live.activeIndex) || 0);
+            const done = new Set(Array.isArray(live.completed) ? live.completed : []);
+            if (act === 'next') { done.add(cur); live.completed = [...done]; live.activeIndex = Math.min(count - 1, cur + 1); }
+            else if (act === 'prev') { live.activeIndex = Math.max(0, cur - 1); }
+            else if (act === 'complete') { done.add(cur); live.completed = [...done]; live.activeIndex = Math.min(count - 1, cur + 1); }
+        } else if (kind === 'comparison') {
+            if (act === 'swap') live.swapped = !live.swapped;
+        } else if (kind === 'clock') {
+            const cfg = state.draft.clock || {};
+            const modes = ['digital', 'analog', 'analog-digital'];
+            if (act === 'clock-mode') {
+                const cur = live.mode || cfg.mode || 'digital';
+                live.mode = modes[(modes.indexOf(cur) + 1) % modes.length];
+            } else if (act === 'clock-12h') {
+                const cur = live.hour12 !== undefined ? live.hour12 : (cfg.hour12 !== false);
+                live.hour12 = !cur;
+            } else if (act === 'clock-sec') {
+                const cur = live.showSeconds !== undefined ? live.showSeconds : (cfg.showSeconds !== false);
+                live.showSeconds = !cur;
+            }
+        }
+        state.broadcastPreviewState = live;
+        renderBroadcastPreviewTestBar();
+        schedulePreview();
+    });
     $('#countdown-preview-scrubber')?.addEventListener('input', e => {
         stopCountdownPreviewSim();
         state.countdownPreviewMode = 'simulate';

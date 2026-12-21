@@ -19,8 +19,13 @@ function selectedField(set, fieldKey) {
     return set?.fields?.find(field => field.key === fieldKey && field.type === 'ref');
 }
 
+const SELF_CONTAINED_KINDS = new Set([
+    'countdown', 'speaker-badge', 'lower-third', 'quote-card', 'status-bug',
+    'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison', 'clock'
+]);
+
 export function displaySourceFields(binding = {}, sets = [], catalogId = '', kind = 'inventory', variables = [], definition = null) {
-    if (kind === 'countdown') return [];
+    if (SELF_CONTAINED_KINDS.has(kind)) return [];
     if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo' || kind === 'checklist' || kind === 'carousel') {
         const cfg = definition?.[kind] || {};
         if ((kind === 'checklist' || kind === 'carousel') && cfg.sourceMode === 'custom') return [];
@@ -158,6 +163,151 @@ export function displaySourceSummary(binding = {}, sets = [], definition, enable
             ok: true,
             chain: `${definition.name} · ${stagesCount} ${stagesCount === 1 ? 'stage' : 'stages'}`,
             message: `${timerLabel}. Use the scrubber or Play buttons above to test escalation and digit roll.`
+        };
+    }
+    if (definition.kind === 'speaker-badge') {
+        const sb = definition.speakerBadge || {};
+        const input = sb.audio?.inputName || 'OBS audio input';
+        const speaker = sb.profile?.name || definition.name;
+        return {
+            ok: true,
+            chain: `${speaker} · ${input}`,
+            message: 'Audio-reactive OBS speaker badge. Triggers automatically from OBS input volume meters.'
+        };
+    }
+    if (definition.kind === 'lower-third') {
+        const cfg = definition.lowerThird || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            const setObj = sets.find(s => s.id === cfg.setId);
+            const rows = (setObj?.roster || []).filter(r => r.enabled !== false).length;
+            return {
+                ok: Boolean(setObj),
+                chain: `${definition.name} → ${setObj?.name || 'Missing Variable Set'}`,
+                message: setObj ? `Reading ${rows} enabled ${rows === 1 ? 'entry' : 'entries'} from ${setObj.name}. Fire cues from Operator Mode or Companion.` : 'Choose a Variable Set in Design.'
+            };
+        }
+        const cues = Array.isArray(cfg.cues) ? cfg.cues.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${cues} ${cues === 1 ? 'cue' : 'cues'}`,
+            message: 'Broadcast lower-third / chyron. Show, hide, or cycle cues live via Operator Mode or Companion.'
+        };
+    }
+    if (definition.kind === 'quote-card') {
+        const cfg = definition.quoteCard || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            const setObj = sets.find(s => s.id === cfg.setId);
+            const rows = (setObj?.roster || []).filter(r => r.enabled !== false).length;
+            return {
+                ok: Boolean(setObj),
+                chain: `${definition.name} → ${setObj?.name || 'Missing Variable Set'}`,
+                message: setObj ? `Reading ${rows} enabled ${rows === 1 ? 'entry' : 'entries'} from ${setObj.name}. Fire quotes from Operator Mode or Companion.` : 'Choose a Variable Set in Design.'
+            };
+        }
+        const cues = Array.isArray(cfg.cues) ? cfg.cues.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${cues} ${cues === 1 ? 'quote' : 'quotes'}`,
+            message: cues ? 'Featured quote card. Show, hide, cycle, or push Quick Quotes from Operator Mode or Companion.' : 'No saved quotes yet — push live Quick Quotes from Operator Mode or add cues in Design.'
+        };
+    }
+    if (definition.kind === 'status-bug') {
+        const cfg = definition.statusBug || {};
+        if (cfg.sourceMode === 'variable' && cfg.variableName) {
+            const found = (variables || []).find(v => v.name === cfg.variableName);
+            return found
+                ? { ok: true, chain: `${definition.name} → ${found.name}`, message: `Bound to live variable "${found.name}".` }
+                : { ok: false, chain: `${definition.name} → ${cfg.variableName}`, message: `Variable "${cfg.variableName}" was not found.` };
+        }
+        const count = Array.isArray(cfg.states) ? cfg.states.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${count} ${count === 1 ? 'state' : 'states'}`,
+            message: 'Broadcast status bug. Switch states or toggle visibility from Operator Mode or Companion.'
+        };
+    }
+    if (definition.kind === 'leaderboard') {
+        const cfg = definition.leaderboard || {};
+        const setObj = sets.find(s => s.id === cfg.setId);
+        if (setObj) {
+            const rows = (setObj.roster || []).filter(r => r.enabled !== false).length;
+            return {
+                ok: true,
+                chain: `${definition.name} → ${setObj.name}${cfg.scoreField ? ` (${cfg.scoreField})` : ''}`,
+                message: `Auto-sorting ${rows} enabled ${rows === 1 ? 'entry' : 'entries'} (${cfg.sortDir === 'asc' ? 'ascending' : 'descending'}).`
+            };
+        }
+        return {
+            ok: true,
+            chain: `${definition.name} · Sample standings`,
+            message: 'Showing sample standings until bound to a Variable Set in Design.'
+        };
+    }
+    if (definition.kind === 'score-bug') {
+        const cfg = definition.scoreBug || {};
+        const sideA = cfg.sideA?.name || 'Side A';
+        const sideB = cfg.sideB?.name || 'Side B';
+        return {
+            ok: true,
+            chain: `${definition.name} · ${sideA} vs ${sideB}`,
+            message: cfg.sourceMode === 'variables'
+                ? 'Bound to live Variables for match names, scores, and round label.'
+                : 'Live match score bug. Score, swap sides, and update series pips from Operator Mode or Companion.'
+        };
+    }
+    if (definition.kind === 'kpi-strip') {
+        const cfg = definition.kpiStrip || {};
+        const metrics = Array.isArray(cfg.metrics) ? cfg.metrics.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${metrics} ${metrics === 1 ? 'metric' : 'metrics'}`,
+            message: 'Live telemetry KPI strip combining Variables, Timers, and templates.'
+        };
+    }
+    if (definition.kind === 'splits') {
+        const cfg = definition.splits || {};
+        const segs = Array.isArray(cfg.segments) ? cfg.segments.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${segs} ${segs === 1 ? 'split' : 'splits'}`,
+            message: 'Segment splits tracker. Split, skip, undo, or reset live from Operator Mode or Companion.'
+        };
+    }
+    if (definition.kind === 'timeline') {
+        const cfg = definition.timeline || {};
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            const setObj = sets.find(s => s.id === cfg.setId);
+            const rows = (setObj?.roster || []).filter(r => r.enabled !== false).length;
+            return {
+                ok: Boolean(setObj),
+                chain: `${definition.name} → ${setObj?.name || 'Missing Variable Set'}`,
+                message: setObj ? `Run-of-Show driven by ${rows} enabled entries from ${setObj.name}.` : 'Choose a Variable Set in Design.'
+            };
+        }
+        const segs = Array.isArray(cfg.segments) ? cfg.segments.length : 0;
+        return {
+            ok: true,
+            chain: `${definition.name} · ${segs} ${segs === 1 ? 'segment' : 'segments'}`,
+            message: 'Run-of-Show timeline. Advance, jump, complete, or reset segments from Operator Mode or Companion.'
+        };
+    }
+    if (definition.kind === 'comparison') {
+        const cfg = definition.comparison || {};
+        const setObj = sets.find(s => s.id === cfg.setId);
+        return {
+            ok: true,
+            chain: `${definition.name}${setObj ? ` → ${setObj.name}` : ' · Sample comparison'}`,
+            message: setObj ? `Comparing two entries from ${setObj.name}. Pick or swap contenders from Operator Mode or Companion.` : 'Showing sample stats until bound to a Variable Set in Design.'
+        };
+    }
+    if (definition.kind === 'clock') {
+        const cfg = definition.clock || {};
+        const modeLabel = cfg.mode === 'analog' ? 'Analog' : cfg.mode === 'analog-digital' ? 'Hybrid' : 'Digital';
+        const tzLabel = cfg.timeZone && cfg.timeZone !== 'local' ? cfg.timeZone : 'Local time';
+        return {
+            ok: true,
+            chain: `${definition.name} · ${modeLabel} · ${tzLabel}`,
+            message: 'Live broadcast clock. Override timezone, mode, or format per OBS source via ?tz=, ?mode=, ?hour12=, ?seconds=, or ?date=.'
         };
     }
     if (definition.kind === 'counter' || definition.kind === 'meter' || definition.kind === 'ticker' || definition.kind === 'bingo' || definition.kind === 'checklist' || definition.kind === 'carousel') {

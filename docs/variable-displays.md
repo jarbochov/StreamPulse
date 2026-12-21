@@ -2,7 +2,20 @@
 
 Design reusable data-driven OBS widgets once in **Overlays → Display Library**—then drop them into any **Custom Overlay** or paste their standalone OBS URL (`/overlays/display.html?id=<id>`) straight into a Browser Source.
 
-Supported display types: **Inventory**, **Table**, **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, **Bingo Card**, **Checklist / Objectives**, **Showcase Carousel**, and **Escalating Countdown**.
+Display Library is organized into **Saved Designs** and **Create New Display** tabs with search filtering, and supports **21 broadcast widget types**:
+
+- **Data & Progress:** **Inventory**, **Table** (responsive width + live Operator editing), **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **Checklist / Objectives**
+- **Broadcast & Live Graphics:** **Lower-Third / Chyron**, **Featured Quote Card**, **Broadcast Status Bug**, **Speaker Badge** (OBS audio-reactive), **News Ticker**, **Showcase Carousel**
+- **Competition & Timing:** **Leaderboard**, **Score Bug / Match HUD**, **Live Stat / KPI Strip**, **Splits / Segments**, **Run-of-Show Timeline**, **Head-to-Head Comparison**, **Clock & Date**, **Escalating Countdown**, **Bingo Card**
+
+## Shared Display Themes
+
+Keep your entire show visually cohesive without re-styling every widget by hand. Click **Themes** in the Display Library header to create reusable **Shared Display Themes** (`data/display-themes.json`, up to 50 themes):
+
+- **What Themes Control:** Typography (`fontFamily` from uploaded/Google/system fonts or `Var` bindings, configurable `fontWeight` starting at normal `400`), background mode (`solid`, `gradient`, or `transparent`), primary/secondary/muted text colors, surface & accent colors, border width (`0` for borderless), all 31 border styles, border glow, all 17 border animations, corner radius, blur, and drop shadow.
+- **Live-Linked vs Detached:** Link any display to a theme via the builder's theme bar—editing the theme updates every linked display live in OBS. Tweaking an individual display setting records a local override (with a one-click **Reset overrides** button), or click **Apply & Detach** to bake the theme's values into the display as a standalone starting point.
+- **Default Theme:** Mark any theme as your **Default Theme** so newly created displays inherit your show's look automatically.
+- **Transparent & Pure Text-Only Mode:** Every broadcast and display kind supports `bgMode: "transparent"`, `borderWidth: 0` (cleanly removing outer borders, inner dividers, blur, and card shadows), configurable text shadows for legibility over gameplay, and a 1-click **Pure White Text (Transparent)** preset.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
@@ -174,6 +187,35 @@ Use **Escalating Countdown** (`kind: "countdown"`) to bind to any existing Strea
 - **9-Point Position Glide, Digit Roll & Digital Colon**: Choose a **Start position** and optional **Move to (end position)** across all 9 canvas points (e.g. `Top Right → Center`), smooth per-digit **Slide Down (Odometer)**, **Slide Up**, **3D Flip**, **Pop/Punch**, **Fade**, or **Instant** transitions, auto-trimmed single-number seconds under 1:00, and **Colon (`:`) style** (`Static`, `Digital Blink`, or `Smooth Pulse`).
 - **Full Appearance & Operator Controls**: Includes a 1-click **Clean White** transparent text preset, single-color or per-stage color shifting, 60+ Google & uploaded fonts, opt-in borders (31 border styles, border glow, 17 border animations), Shared Color Palettes & gradients, background images, custom completion text/audio at `00:00`, a live preview timeline scrubber (**Play 1× / 15×**), and a live **Escalating Countdown** controller card in **Operator Mode** (Start/Pause, Reset, ±1m/±10s, and Stage Jump).
 
+## Speaker Badge displays (OBS audio-reactive)
+
+Use **Speaker Badge** (`kind: "speaker-badge"`) to build OBS audio-reactive speaker nameplates and avatars directly in Display Library—complete with Shared Theme support, full font/border/gradient controls, and three layouts (`horizontal-card`, `vertical-card`, `avatar-only`):
+
+- **OBS Audio Gate:** Select any discovered OBS audio input (e.g. `Mic/Aux` or a guest audio source), configure threshold dB, hold time, and speaking ring/glow/bounce effects, and test the active speaking state right inside the designer preview.
+- **Live Control & Companion:** Update speaker name, role, avatar, OBS audio input, or visibility from **Operator Mode** or via `GET`/`POST /api/variable-displays/:id/speaker`.
+
+## Broadcast, Competition & Timing displays
+
+All 10 broadcast & timing kinds share full transparent/solid/gradient surface styling, 31 border styles + 17 border animations, Shared Display Themes, normal `400` default font weights with configurable weight pickers, **in-designer live preview test controls** (so you can test cues, scores, splits, swaps, and clock modes before saving), dedicated **Operator Mode** live control cards (with `#display=<id>` dock deep links), and Companion triggers via `/api/variable-displays/:id/live/:action`:
+
+- **Lower-Third / Chyron (`lower-third`):** Multi-cue animated lower-thirds (`classic`, `split`, `stacked`, `ribbon`, `minimal-bar`) with slide/wipe/fade/scale transitions, optional Variable Set roster binding, accent bar, avatar, kicker/tag pills, and auto-hide timers. Companion: `/live/show`, `/hide`, `/toggle`, `/next`, `/prev`, `/cue?index=0` or `?headline=...&kicker=...`.
+- **Featured Quote Card (`quote-card`):** Highlight viewer Q&A, chat quotes, or editorial callouts across 4 distinct layouts (`editorial`, `callout`, `spotlight`, `minimal`) with optional quote marks (toggleable), quote deletion down to an empty queue, and on-the-fly **Quick Quote** firing from Operator Mode. Companion: `/live/show`, `/hide`, `/toggle`, `/next`, `/prev`, `/cue?quote=...&author=...`.
+- **Broadcast Status Bug (`status-bug`):** Multi-state corner pills (`pill`, `tag`, `split-clock`, `compact`) with pulsing indicator dots, optional live clock, or live binding to any `select` Variable. Companion: `/live/show`, `/hide`, `/toggle`, `/next`, `/prev`, `/state?index=0` or `?id=...`.
+- **Leaderboard (`leaderboard`):** Auto-sorted live standings driven by any numeric Variable Set field with ascending/descending order, Top-3 gold/silver/bronze highlights, proportional progress bars, and `list`, `podium`, `compact`, or `table` layouts.
+- **Score Bug / Match HUD (`score-bug`):** Compact TV-style match bar (`bar`, `split`, `stacked`, `compact`) with Side A vs B logos, colors, Best-Of series pips, round label, optional Variable binding, and 1-click Operator scoring & side swapping. Companion: `/live/score?side=a&delta=1`, `/series?side=a&delta=1`, `/swap`, `/round?label=...`, `/reset`.
+- **Live Stat / KPI Strip (`kpi-strip`):** Combine multiple live Variables, Timers, and `{{...}}` templates into a single responsive broadcast telemetry strip with custom prefixes, suffixes, and accent colors.
+- **Splits / Segments (`splits`):** Track speedrun or show segments against PB and Gold Best times with automatic ahead/behind/gold delta coloring. Companion: `/live/start`, `/split`, `/skip`, `/undo`, `/reset`.
+- **Run-of-Show Timeline (`timeline`):** Live segment tracker (`horizontal`, `vertical`, `compact`) showing completed, active (`NOW`), and upcoming segments with optional duration badges and completion progress, from custom segments or a Variable Set. Companion: `/live/next`, `/prev`, `/jump?index=0`, `/complete`, `/reset`.
+- **Head-to-Head Comparison (`comparison`):** Compare two Variable Set entries side-by-side (`bars`, `versus`, `compact`) with opposing numeric stat bars and automatic winner highlighting. Companion: `/live/left?entry=...`, `/right?entry=...`, `/swap`.
+- **Clock & Date (`clock`):** Fully customizable **Digital**, **Analog SVG** (ticks, numbers, Roman numerals, minimal dots; stepping or smooth sweeping second hand), or **Hybrid (Analog + Digital)** broadcast clock with IANA timezone & locale support, 8 date verbosity presets + custom format tokens (`YYYY`, `MMMM`, `ddd`, `DD`), colon animations (`static`, `blink`, `pulse`), independent AM/PM and Timezone font scaling, and `split`, `stacked`, `inline`, or `minimal` layouts. Reuse one saved Clock across multiple scenes/timezones via URL overrides: `&mode=digital|analog|analog-digital`, `&tz=America/New_York`, `&hour12=0|1`, `&seconds=0|1`, and `&date=none|short|medium|long|full|iso|weekday-short`.
+
+## Operator Mode 21/21 Parity & Live Table Editing
+
+Every Display Library type has a dedicated live control card in **Operator Mode** and supports direct dock deep links via **Open in Operator** or **Copy Operator Dock Link** (`/operator.html?dock=1&bare=1&preset=default#display=<id>`):
+
+- **Live Table Editing:** Edit Variable Set table cells directly inline from the Operator **Table** card, add new rows, reorder, or toggle visibility without leaving your control deck.
+- **Inventory & Badge Controls:** Adjust per-owner tracker progress, switch active slots, and toggle membership directly from Operator Mode.
+
 ## Standalone OBS Browser Source URL
 
-Every saved display can be used either inside a **Custom Overlay** or directly as a standalone OBS Browser Source via **`/overlays/display.html?id=<display-id>`** (available via **Copy OBS URL** on every library card and in the builder header). Optional query parameters include `&timer=<timerId>`, `&set=<setId>`, `&slot=<slot>`, `&scale=<factor>`, and `&pad=<px>`.
+Every saved display can be used either inside a **Custom Overlay** or directly as a standalone OBS Browser Source via **`/overlays/display.html?id=<display-id>`** (available via **Copy OBS URL** on every library card and in the builder header). Optional query parameters include `&timer=<timerId>`, `&set=<setId>`, `&slot=<slot>`, `&entry=<entryId>`, `&tracker=<field>`, `&var=<varName>`, `&mode=`, `&tz=`, `&hour12=`, `&seconds=`, `&date=`, `&scale=<factor>`, `&pad=<px>`, and `&backdrop=<color>`.

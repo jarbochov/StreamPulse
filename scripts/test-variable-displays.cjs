@@ -1295,3 +1295,23 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('display-source handles speaker-badge and all broadcast kinds without catalog fallthrough', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'public/js/displays/display-source.js'), 'utf8');
+    const { displaySourceFields, displaySourceSummary } = await import(
+        `data:text/javascript;base64,${Buffer.from(src).toString('base64')}`
+    );
+    const { normalizeDisplay } = require('../shared/variable-displays.cjs');
+    const selfContained = [
+        'countdown', 'speaker-badge', 'lower-third', 'quote-card', 'status-bug',
+        'leaderboard', 'score-bug', 'kpi-strip', 'splits', 'timeline', 'comparison', 'clock'
+    ];
+    for (const kind of selfContained) {
+        const def = normalizeDisplay({ id: `src-check-${kind}`, name: `Check ${kind}`, kind });
+        const fields = displaySourceFields({}, [], '', kind, [], def);
+        assert.deepEqual(fields, [], `${kind} should not fall through to Inventory/Table catalog source fields`);
+        const summary = displaySourceSummary({}, [], def, true, []);
+        assert.equal(summary.ok, true, `${kind} summary should be ready without a Variable Set catalog`);
+        assert.ok(summary.chain && !summary.message.includes('design catalog is missing'), `${kind} should provide a valid source summary`);
+    }
+});

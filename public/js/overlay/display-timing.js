@@ -268,10 +268,17 @@ export function renderDisplayComparison(host, element, status, definition) {
         ];
     }
 
-    const leftName = leftEntry?.label || 'Contender A';
-    const rightName = rightEntry?.label || 'Contender B';
-    const leftAvatar = cfg.avatarField && leftEntry ? String(leftEntry.values?.[cfg.avatarField] || '') : '';
-    const rightAvatar = cfg.avatarField && rightEntry ? String(rightEntry.values?.[cfg.avatarField] || '') : '';
+    const swapped = Boolean(live.swapped);
+    if (swapped) stats = stats.map(s => ({ label: s.label, a: s.b, b: s.a }));
+
+    const rawLeftName = leftEntry?.label || 'Contender A';
+    const rawRightName = rightEntry?.label || 'Contender B';
+    const rawLeftAvatar = cfg.avatarField && leftEntry ? String(leftEntry.values?.[cfg.avatarField] || '') : '';
+    const rawRightAvatar = cfg.avatarField && rightEntry ? String(rightEntry.values?.[cfg.avatarField] || '') : '';
+    const leftName = swapped ? rawRightName : rawLeftName;
+    const rightName = swapped ? rawLeftName : rawRightName;
+    const leftAvatar = swapped ? rawRightAvatar : rawLeftAvatar;
+    const rightAvatar = swapped ? rawLeftAvatar : rawRightAvatar;
 
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-bc-root';
