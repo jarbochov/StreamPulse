@@ -37,7 +37,7 @@ function ensureChecklistStyles() {
 }
 .sp-display-checklist[data-checklist-theme="esports"] .sp-checklist-title {
     letter-spacing: 0.1em;
-    font-weight: 850;
+    font-weight: inherit;
 }
 .sp-display-checklist[data-checklist-theme="sports"] .sp-checklist-card {
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.22) 100%);
@@ -310,7 +310,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
                 padding: '2px 9px',
                 borderRadius: '999px',
                 fontSize: `${Math.max(10, Math.round(cfg.fontSize * 0.82))}px`,
-                fontWeight: '750',
+                fontWeight: 'inherit',
                 fontVariantNumeric: 'tabular-nums',
                 lineHeight: '1.35',
                 color: pillAccent,
@@ -378,7 +378,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
             background: resolved.totalCount > 0 ? doneBg : itemBg,
             color: resolved.totalCount > 0 ? doneColor : doneTextColor,
             fontSize: `${cfg.fontSize}px`,
-            fontWeight: '650'
+            fontWeight: 'inherit'
         });
         if (resolved.totalCount > 0) {
             empty.appendChild(createCheckIcon('circle', true, false, { accentColor, doneColor, mutedStroke: doneTextColor }, iconSize, false));
@@ -438,7 +438,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
                 minWidth: '0',
                 color: item.done ? doneTextColor : textColor,
                 fontSize: `${cfg.fontSize}px`,
-                fontWeight: isActive ? '700' : '550',
+                fontWeight: 'inherit',
                 lineHeight: '1.25',
                 textDecoration: item.done && cfg.strikeDone ? 'line-through' : 'none',
                 opacity: item.done ? '0.82' : '1',

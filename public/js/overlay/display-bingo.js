@@ -198,7 +198,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
                     borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
                     background: headerBg,
                     color: headerText,
-                    fontWeight: '850',
+                    fontWeight: 'inherit',
                     fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.25))}px`,
                     letterSpacing: '0.08em'
                 });
@@ -258,7 +258,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
             boxSizing: 'border-box',
             fontSize: `${cfg.fontSize}px`,
             lineHeight: '1.2',
-            fontWeight: cell.isFree ? '800' : '600'
+            fontWeight: 'inherit'
         });
 
         if (cell.image) {

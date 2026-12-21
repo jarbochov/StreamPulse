@@ -6099,8 +6099,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           subtitleSize: 14,
           badgeSize: 11,
           badgeRadius: 999,
-          titleWeight: 750,
-          subtitleWeight: 500,
+          titleWeight: 400,
+          subtitleWeight: 400,
           titleTransform: "none",
           titleLetterSpacing: 0,
           titleLines: 0,
@@ -7989,7 +7989,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         if (kind === "carousel" && out.carousel) {
           const cr = out.carousel;
           if (allow("fontFamily")) cr.fontFamily = t.fontFamily;
-          if (allow("fontWeight")) cr.titleWeight = Number(t.fontWeight) || 700;
+          if (allow("fontWeight")) cr.titleWeight = Number(t.fontWeight) || 400;
           if (allow("background")) cr.background = t.background;
           if (allow("bgMode") || allow("bgGradientTo") || allow("bgGradientAngle") || allow("bgGradientType") || allow("bgGradientAnimate")) {
             cr.backgroundEnd = isGrad ? t.bgGradientTo : "";
@@ -8496,13 +8496,13 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
 .sp-counter-display[data-counter-theme="esports"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.09em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-counter-display[data-counter-theme="esports"] .sp-counter-readout {
     border-radius: 3px;
     background: rgba(0, 0, 0, 0.45);
     border-color: color-mix(in srgb, var(--ctr-accent, #38bdf8) 45%, transparent);
-    font-weight: 800;
+    font-weight: inherit;
 }
 /* Theme: Broadcast Sports Ticker */
 .sp-counter-display[data-counter-theme="sports"] .sp-counter-row {
@@ -8512,7 +8512,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
 .sp-counter-display[data-counter-theme="sports"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-weight: 800;
+    font-weight: inherit;
     padding-right: 12px;
     border-right: 1px solid rgba(255, 255, 255, 0.18);
 }
@@ -8528,7 +8528,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
 .sp-counter-display[data-counter-theme="arcade"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.11em;
-    font-weight: 800;
+    font-weight: inherit;
     text-shadow: 0 0 8px color-mix(in srgb, var(--ctr-accent, #e879f9) 55%, transparent);
 }
 .sp-counter-display[data-counter-theme="arcade"] .sp-counter-readout {
@@ -8785,7 +8785,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
       num.textContent = (0, import_display_counter.formatCounterReadout)(value, cap, readoutMode);
       Object.assign(num.style, {
         fontSize: `${Math.max(14, Math.round(cfg.markerSize * 1.15))}px`,
-        fontWeight: "750",
+        fontWeight: "inherit",
         fontVariantNumeric: "tabular-nums",
         lineHeight: "1.1",
         color: isCapReached && cfg.capReachedColor ? cfg.capReachedColor : cfg.filledColor
@@ -8985,7 +8985,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
         labelEl.textContent = row.label;
         Object.assign(labelEl.style, {
           color: cfg.labelColor,
-          fontWeight: "650",
+          fontWeight: "inherit",
           fontSize: `${cfg.fontSize}px`,
           lineHeight: "1.2",
           whiteSpace: "normal",
@@ -9098,7 +9098,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
 .sp-meter-display[data-meter-theme="esports"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="sports"] .sp-meter-row {
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.22) 100%);
@@ -9107,7 +9107,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
 .sp-meter-display[data-meter-theme="sports"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="arcade"] .sp-meter-row {
     box-shadow: 0 0 12px color-mix(in srgb, var(--mtr-accent, #e879f9) 32%, transparent), inset 0 0 12px color-mix(in srgb, var(--mtr-accent, #e879f9) 14%, transparent);
@@ -9115,7 +9115,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
 .sp-meter-display[data-meter-theme="arcade"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="minimal"] .sp-meter-row {
     background: transparent !important;
@@ -9609,7 +9609,7 @@ html.sp-fx-paused .sp-ticker-track {
         background: badgeBg,
         color: badgeText,
         fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.82))}px`,
-        fontWeight: "850",
+        fontWeight: "inherit",
         letterSpacing: "0.09em",
         textTransform: "uppercase",
         whiteSpace: "nowrap",
@@ -9641,7 +9641,7 @@ html.sp-fx-paused .sp-ticker-track {
           gap: "8px",
           color: textColor,
           fontSize: `${cfg.fontSize}px`,
-          fontWeight: "650",
+          fontWeight: "inherit",
           whiteSpace: "nowrap"
         });
         if (item.image) {
@@ -9897,7 +9897,7 @@ html.sp-fx-paused .sp-bingo-banner {
             borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
             background: headerBg,
             color: headerText,
-            fontWeight: "850",
+            fontWeight: "inherit",
             fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.25))}px`,
             letterSpacing: "0.08em"
           });
@@ -9955,7 +9955,7 @@ html.sp-fx-paused .sp-bingo-banner {
         boxSizing: "border-box",
         fontSize: `${cfg.fontSize}px`,
         lineHeight: "1.2",
-        fontWeight: cell.isFree ? "800" : "600"
+        fontWeight: "inherit"
       });
       if (cell.image) {
         const img = document.createElement("img");
@@ -10091,7 +10091,7 @@ html.sp-fx-paused .sp-bingo-banner {
 }
 .sp-display-checklist[data-checklist-theme="esports"] .sp-checklist-title {
     letter-spacing: 0.1em;
-    font-weight: 850;
+    font-weight: inherit;
 }
 .sp-display-checklist[data-checklist-theme="sports"] .sp-checklist-card {
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.22) 100%);
@@ -10344,7 +10344,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           padding: "2px 9px",
           borderRadius: "999px",
           fontSize: `${Math.max(10, Math.round(cfg.fontSize * 0.82))}px`,
-          fontWeight: "750",
+          fontWeight: "inherit",
           fontVariantNumeric: "tabular-nums",
           lineHeight: "1.35",
           color: pillAccent,
@@ -10403,7 +10403,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         background: resolved.totalCount > 0 ? doneBg : itemBg,
         color: resolved.totalCount > 0 ? doneColor : doneTextColor,
         fontSize: `${cfg.fontSize}px`,
-        fontWeight: "650"
+        fontWeight: "inherit"
       });
       if (resolved.totalCount > 0) {
         empty.appendChild(createCheckIcon("circle", true, false, { accentColor, doneColor, mutedStroke: doneTextColor }, iconSize, false));
@@ -10456,7 +10456,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           minWidth: "0",
           color: item.done ? doneTextColor : textColor,
           fontSize: `${cfg.fontSize}px`,
-          fontWeight: isActive ? "700" : "550",
+          fontWeight: "inherit",
           lineHeight: "1.25",
           textDecoration: item.done && cfg.strikeDone ? "line-through" : "none",
           opacity: item.done ? "0.82" : "1",
@@ -11090,7 +11090,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     font-weight: inherit;
 }
 .sp-carousel-bp-stat-val {
-    font-weight: 750;
+    font-weight: inherit;
 }
 .sp-carousel-bp-swatch {
     display: inline-flex;
@@ -14398,7 +14398,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-sb-meta { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(3px * var(--sb-fit-scale, 1)); }
 .sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
 .sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
-.sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 700); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
+.sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 400); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
 .sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
 .sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
@@ -14442,13 +14442,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
 .sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
 .sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }
-.sp-sb-card.layout-cspan-banner .sp-sb-name { font-size: var(--sb-font-size, 18px); font-weight: var(--sb-font-weight, 800); }
+.sp-sb-card.layout-cspan-banner .sp-sb-name { font-size: var(--sb-font-size, 18px); font-weight: var(--sb-font-weight, 400); }
 
 /* Layout 3: Compact Pill */
 .sp-sb-card.layout-compact-pill { flex-direction: row; align-items: var(--sb-valign, center); gap: calc(9px * var(--sb-fit-scale, 1)); padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 14px); border-radius: 999px !important; }
 .sp-sb-card.layout-compact-pill .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 32px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
 .sp-sb-card.layout-compact-pill.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(32px, min(80cqh, 24cqw)); }
-.sp-sb-card.layout-compact-pill .sp-sb-name { font-size: var(--sb-font-size, 14px); font-weight: var(--sb-font-weight, 700); }
+.sp-sb-card.layout-compact-pill .sp-sb-name { font-size: var(--sb-font-size, 14px); font-weight: var(--sb-font-weight, 400); }
 .sp-sb-card.layout-compact-pill .sp-sb-eq-bars { height: calc(16px * var(--sb-fit-scale, 1)); }
 
 /* Layout 4: Vertical Sidebar Card */
@@ -15223,7 +15223,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (style.showOwner) {
       const heading = document.createElement("div");
       heading.textContent = owner?.label || definition.name;
-      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "700" });
+      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
       board.append(heading);
     }
     for (const [index, section] of sections.entries()) {
@@ -15233,7 +15233,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (section.title && style.showSectionTitles) {
         const heading = document.createElement("div");
         heading.textContent = section.title;
-        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "700" });
+        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
         group.append(heading);
       }
       const grid = document.createElement("div");

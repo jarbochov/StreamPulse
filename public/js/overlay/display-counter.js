@@ -68,13 +68,13 @@ function ensureCounterStyles() {
 .sp-counter-display[data-counter-theme="esports"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.09em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-counter-display[data-counter-theme="esports"] .sp-counter-readout {
     border-radius: 3px;
     background: rgba(0, 0, 0, 0.45);
     border-color: color-mix(in srgb, var(--ctr-accent, #38bdf8) 45%, transparent);
-    font-weight: 800;
+    font-weight: inherit;
 }
 /* Theme: Broadcast Sports Ticker */
 .sp-counter-display[data-counter-theme="sports"] .sp-counter-row {
@@ -84,7 +84,7 @@ function ensureCounterStyles() {
 .sp-counter-display[data-counter-theme="sports"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-weight: 800;
+    font-weight: inherit;
     padding-right: 12px;
     border-right: 1px solid rgba(255, 255, 255, 0.18);
 }
@@ -100,7 +100,7 @@ function ensureCounterStyles() {
 .sp-counter-display[data-counter-theme="arcade"] .sp-counter-label {
     text-transform: uppercase;
     letter-spacing: 0.11em;
-    font-weight: 800;
+    font-weight: inherit;
     text-shadow: 0 0 8px color-mix(in srgb, var(--ctr-accent, #e879f9) 55%, transparent);
 }
 .sp-counter-display[data-counter-theme="arcade"] .sp-counter-readout {
@@ -389,7 +389,7 @@ function buildMarkersNode(value, cap, cfg, prevValue) {
         num.textContent = formatCounterReadout(value, cap, readoutMode);
         Object.assign(num.style, {
             fontSize: `${Math.max(14, Math.round(cfg.markerSize * 1.15))}px`,
-            fontWeight: '750',
+            fontWeight: 'inherit',
             fontVariantNumeric: 'tabular-nums',
             lineHeight: '1.1',
             color: isCapReached && cfg.capReachedColor ? cfg.capReachedColor : cfg.filledColor
@@ -632,7 +632,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
             labelEl.textContent = row.label;
             Object.assign(labelEl.style, {
                 color: cfg.labelColor,
-                fontWeight: '650',
+                fontWeight: 'inherit',
                 fontSize: `${cfg.fontSize}px`,
                 lineHeight: '1.2',
                 whiteSpace: 'normal',

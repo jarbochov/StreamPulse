@@ -144,7 +144,7 @@ function defaultAppearance() {
         borderColor: MP_BINGO_THEME_PRESETS.modern.borderColor,
         bingoColor: MP_BINGO_THEME_PRESETS.modern.bingoColor,
         fontFamily: 'system-ui',
-        fontWeight: 700,
+        fontWeight: 400,
         fontSize: 13,
         uppercaseHeaders: false,
         radius: 10,

@@ -615,7 +615,7 @@ function ensureCarouselStyles() {
     font-weight: inherit;
 }
 .sp-carousel-bp-stat-val {
-    font-weight: 750;
+    font-weight: inherit;
 }
 .sp-carousel-bp-swatch {
     display: inline-flex;

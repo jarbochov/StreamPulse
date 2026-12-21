@@ -179,7 +179,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
             background: badgeBg,
             color: badgeText,
             fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.82))}px`,
-            fontWeight: '850',
+            fontWeight: 'inherit',
             letterSpacing: '0.09em',
             textTransform: 'uppercase',
             whiteSpace: 'nowrap',
@@ -213,7 +213,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
                 gap: '8px',
                 color: textColor,
                 fontSize: `${cfg.fontSize}px`,
-                fontWeight: '650',
+                fontWeight: 'inherit',
                 whiteSpace: 'nowrap'
             });
             if (item.image) {

@@ -34,7 +34,7 @@ function ensureMeterStyles() {
 .sp-meter-display[data-meter-theme="esports"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="sports"] .sp-meter-row {
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.22) 100%);
@@ -43,7 +43,7 @@ function ensureMeterStyles() {
 .sp-meter-display[data-meter-theme="sports"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="arcade"] .sp-meter-row {
     box-shadow: 0 0 12px color-mix(in srgb, var(--mtr-accent, #e879f9) 32%, transparent), inset 0 0 12px color-mix(in srgb, var(--mtr-accent, #e879f9) 14%, transparent);
@@ -51,7 +51,7 @@ function ensureMeterStyles() {
 .sp-meter-display[data-meter-theme="arcade"] .sp-meter-label {
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    font-weight: 800;
+    font-weight: inherit;
 }
 .sp-meter-display[data-meter-theme="minimal"] .sp-meter-row {
     background: transparent !important;

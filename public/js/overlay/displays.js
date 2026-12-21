@@ -323,7 +323,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (style.showOwner) {
         const heading = document.createElement('div');
         heading.textContent = owner?.label || definition.name;
-        Object.assign(heading.style, { height: px(titleHeight), fontWeight: '700' });
+        Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit' });
         board.append(heading);
     }
     for (const [index, section] of sections.entries()) {
@@ -333,7 +333,7 @@ export function renderVariableDisplay(host, element, status = {}) {
         if (section.title && style.showSectionTitles) {
             const heading = document.createElement('div');
             heading.textContent = section.title;
-            Object.assign(heading.style, { height: px(titleHeight), fontWeight: '700' });
+            Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit' });
             group.append(heading);
         }
         const grid = document.createElement('div');

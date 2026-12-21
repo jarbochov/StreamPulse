@@ -272,7 +272,7 @@ function applyDisplayTheme(display, theme) {
     if (kind === 'carousel' && out.carousel) {
         const cr = out.carousel;
         if (allow('fontFamily')) cr.fontFamily = t.fontFamily;
-        if (allow('fontWeight')) cr.titleWeight = Number(t.fontWeight) || 700;
+        if (allow('fontWeight')) cr.titleWeight = Number(t.fontWeight) || 400;
         if (allow('background')) cr.background = t.background;
         if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
             cr.backgroundEnd = isGrad ? t.bgGradientTo : '';
