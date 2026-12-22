@@ -1395,3 +1395,61 @@ test('Trivia Leaderboard: Scoring, double-reveal guard, speed bonus, persistence
     assert.ok(roundTripCsv.includes('"Science, Nature"'));
     assert.ok(roundTripCsv.includes('""Red Planet""'));
 });
+
+test('Trivia Service & Routes: Indefinite (untimed) duration in Manual mode keeps chat voting open', async (t) => {
+    const dir = path.join(__dirname, '..', 'data', `.test-trivia-untimed-${Date.now()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const service = createTriviaService({
+        dataDir: dir,
+        triviaPath: path.join(dir, 'trivia.json'),
+        leaderboardPath: path.join(dir, 'trivia-leaderboard.json'),
+        broadcastToOverlays: () => {}
+    });
+    t.after(() => {
+        service.destroy();
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    });
+
+    // Setting defaultDuration: 0 switches to manual untimed mode
+    const updated = service.updateSettings({ defaultDuration: 0, autoReveal: true, manualTransition: false });
+    assert.equal(updated.defaultDuration, 0);
+    assert.equal(updated.manualTransition, true);
+    assert.equal(updated.autoReveal, false);
+
+    // Starting a question with defaultDuration=0 produces endsAt=null, duration=0, untimed=true
+    const started = service.startQuestion(0);
+    assert.equal(started.status, 'question');
+    assert.equal(started.activeQuestion.duration, 0);
+    assert.equal(started.activeQuestion.endsAt, null);
+    assert.equal(started.activeQuestion.untimed, true);
+    assert.equal(started.activeQuestion.remainingSeconds, 0);
+
+    // Chat voting remains open when endsAt is null
+    assert.equal(service.handleChatMessage({ user: 'Alice', comment: '!b' }), true);
+    assert.equal(service.getPublicState().activeQuestion.totalVotes, 1);
+
+    // Manual reveal closes voting and scores votes properly
+    const revealed = service.revealAnswer();
+    assert.equal(revealed.status, 'reveal');
+    assert.equal(service.handleChatMessage({ user: 'Bob', comment: '!b' }), false);
+
+    // Explicit ?duration=0 via HTTP GET/POST route overrides a non-zero defaultDuration
+    service.updateSettings({ defaultDuration: 25, autoReveal: true, manualTransition: false });
+    const routes = createTriviaRoutes({ triviaService: service });
+
+    const reqGet = createMockReqRes({ method: 'GET', url: '/api/trivia/question/start?index=1&duration=0' });
+    await routes(reqGet.req, reqGet.res, '/api/trivia/question/start', new URL('http://localhost/api/trivia/question/start?index=1&duration=0'));
+    const resGet = await reqGet.done;
+    assert.equal(resGet.status, 200);
+    assert.equal(resGet.json.activeQuestion.duration, 0);
+    assert.equal(resGet.json.activeQuestion.endsAt, null);
+    assert.equal(resGet.json.activeQuestion.untimed, true);
+
+    const reqPost = createMockReqRes({ method: 'POST', url: '/api/trivia/question/start', body: { index: 0, duration: 0 } });
+    await routes(reqPost.req, reqPost.res, '/api/trivia/question/start', new URL('http://localhost/api/trivia/question/start'));
+    const resPost = await reqPost.done;
+    assert.equal(resPost.status, 200);
+    assert.equal(resPost.json.activeQuestion.duration, 0);
+    assert.equal(resPost.json.activeQuestion.endsAt, null);
+    assert.equal(resPost.json.activeQuestion.untimed, true);
+});

@@ -46,7 +46,11 @@ export function renderState(currentState) {
     if (active) {
         if (liveCategory) liveCategory.textContent = active.category || 'General';
         if (liveQuestion) liveQuestion.textContent = active.question || '';
-        if (liveTimerText) liveTimerText.textContent = `${active.remainingSeconds || 0}s remaining${votingEnabled ? ` · ${active.totalVotes || 0} votes` : ''}`;
+        const isUntimedActive = Boolean(active.untimed || (active.duration === 0 && !active.endsAt));
+        if (liveTimerText) {
+            const timerLabel = isUntimedActive ? 'Untimed (Manual)' : `${active.remainingSeconds || 0}s remaining`;
+            liveTimerText.textContent = `${timerLabel}${votingEnabled ? ` · ${active.totalVotes || 0} votes` : ''}`;
+        }
 
         const choices = active.choices || [];
         const correctIdx = active.correctIndex;
@@ -156,17 +160,25 @@ export function renderState(currentState) {
 
     // ── Settings Form Inputs ─────────────────────────────────────────────────
     const settings = currentState.settings || {};
+    const isUntimedSetting = settings.defaultDuration === 0;
     const durEl = document.getElementById('cfg-duration');
-    if (durEl) durEl.value = settings.defaultDuration || 20;
+    if (durEl) {
+        durEl.value = isUntimedSetting ? 0 : (settings.defaultDuration || 20);
+        durEl.disabled = isUntimedSetting;
+    }
+    const untimedEl = document.getElementById('cfg-untimed');
+    if (untimedEl) untimedEl.checked = isUntimedSetting;
     const revEl = document.getElementById('cfg-reveal-delay');
     if (revEl) revEl.value = settings.revealDelay ?? 6;
     const advanceDelayEl = document.getElementById('cfg-advance-delay');
     if (advanceDelayEl) advanceDelayEl.value = settings.advanceDelay ?? 6;
     const advanceDelayRow = document.getElementById('advance-delay-row');
     if (advanceDelayRow) advanceDelayRow.hidden = !settings.autoAdvance;
-    const isManual = Boolean(settings.manualTransition || settings.autoReveal === false);
+    const isManual = Boolean(isUntimedSetting || settings.manualTransition || settings.autoReveal === false);
     const modeEl = document.getElementById('cfg-transition-mode');
     if (modeEl) modeEl.value = isManual ? 'manual' : 'auto';
+    const revealDelayRow = document.getElementById('reveal-delay-row');
+    if (revealDelayRow) revealDelayRow.hidden = isManual;
     const voteEl = document.getElementById('cfg-chat-voting');
     if (voteEl) voteEl.checked = settings.chatVoting !== false;
     const advEl = document.getElementById('cfg-auto-advance');

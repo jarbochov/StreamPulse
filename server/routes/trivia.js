@@ -118,7 +118,7 @@ function createTriviaRoutes({ triviaService, isTriviaEnabled = () => true }) {
             // POST or GET /api/trivia/question/start (Companion friendly)
             if ((pathname === '/api/trivia/question/start' || pathname === '/api/trivia/start') && (req.method === 'POST' || req.method === 'GET')) {
                 let targetIdOrIndex = null;
-                let duration = null;
+                let duration = undefined;
 
                 const startOptions = {};
                 if (req.method === 'POST') {
@@ -128,7 +128,9 @@ function createTriviaRoutes({ triviaService, isTriviaEnabled = () => true }) {
                             const body = JSON.parse(raw);
                             if (body.id !== undefined) targetIdOrIndex = body.id;
                             else if (body.index !== undefined) targetIdOrIndex = Number(body.index);
-                            if (body.duration) duration = Number(body.duration);
+                            if (body.duration !== undefined && body.duration !== null && body.duration !== '') {
+                                duration = Number(body.duration);
+                            }
                             if (body.autoReveal !== undefined) startOptions.autoReveal = Boolean(body.autoReveal);
                             if (body.manualTransition !== undefined) startOptions.manualTransition = Boolean(body.manualTransition);
                         } catch {}
@@ -140,10 +142,11 @@ function createTriviaRoutes({ triviaService, isTriviaEnabled = () => true }) {
                     if (url.searchParams.has('id')) targetIdOrIndex = url.searchParams.get('id');
                     else if (url.searchParams.has('index')) targetIdOrIndex = parseInt(url.searchParams.get('index'), 10);
                 }
-                if (!duration && url.searchParams.has('duration')) {
-                    duration = parseInt(url.searchParams.get('duration'), 10);
+                if (duration === undefined && url.searchParams.has('duration')) {
+                    const rawDur = url.searchParams.get('duration');
+                    if (rawDur !== null && rawDur !== '') duration = parseInt(rawDur, 10);
                 }
-                if (duration !== undefined) startOptions.duration = duration;
+                if (duration !== undefined && Number.isFinite(duration)) startOptions.duration = duration;
                 if (url.searchParams.has('manualTransition')) {
                     startOptions.manualTransition = url.searchParams.get('manualTransition') === '1' || url.searchParams.get('manualTransition') === 'true';
                 }

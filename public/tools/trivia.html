@@ -186,11 +186,16 @@
                 </div>
 
                 <div class="form-row">
-                    <label>Default Question Duration (seconds)</label>
-                    <input type="number" id="cfg-duration" min="5" max="300" value="20">
+                    <label for="cfg-duration">Default Question Duration (seconds)</label>
+                    <input type="number" id="cfg-duration" min="0" max="300" value="20" placeholder="0 for indefinite">
                 </div>
 
-                <div class="form-row">
+                <label class="checkbox-row" id="cfg-untimed-row" title="Keeps the question and chat voting open indefinitely until you reveal the answer manually.">
+                    <input type="checkbox" id="cfg-untimed">
+                    <span>Indefinite duration (no timer — Manual mode)</span>
+                </label>
+
+                <div class="form-row" id="reveal-delay-row">
                     <label for="cfg-reveal-delay" title="Wait after the countdown reaches zero before revealing the answer.">Reveal Delay (seconds)</label>
                     <input type="number" id="cfg-reveal-delay" min="0" max="60" value="6">
                 </div>
@@ -347,6 +352,11 @@
                         </select>
                     </div>
                 </div>
+
+                <label class="checkbox-row" id="obs-trigger-reveal-row" hidden style="margin-top: 0.45rem;" title="Automatically triggers /api/trivia/question/reveal when this Answer Only Browser Source becomes visible/active in OBS while a question is live.">
+                    <input type="checkbox" id="obs-trigger-reveal">
+                    <span>Auto-trigger Reveal when this Answer Only overlay becomes active in OBS (<code>triggerReveal=1</code>)</span>
+                </label>
 
                 <div class="url-box" style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.25rem;">
                     <a id="obs-url-link" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-family: monospace; font-size: 11px; word-break: break-all; text-decoration: underline; flex: 1;">http://localhost:3000/overlays/trivia.html</a>

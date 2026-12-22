@@ -401,15 +401,52 @@ export function initEditorListeners() {
         }
     });
 
+    const syncUntimedControls = () => {
+        const untimedEl = document.getElementById('cfg-untimed');
+        const durEl = document.getElementById('cfg-duration');
+        const modeEl = document.getElementById('cfg-transition-mode');
+        const revealRow = document.getElementById('reveal-delay-row');
+        if (!untimedEl || !durEl || !modeEl) return;
+        const isUntimed = Boolean(untimedEl.checked);
+        durEl.disabled = isUntimed;
+        if (isUntimed) {
+            modeEl.value = 'manual';
+            durEl.value = '0';
+        } else if (parseInt(durEl.value, 10) <= 0 || isNaN(parseInt(durEl.value, 10))) {
+            durEl.value = '20';
+        }
+        if (revealRow) revealRow.hidden = isUntimed || modeEl.value === 'manual';
+    };
+
+    document.getElementById('cfg-untimed')?.addEventListener('change', syncUntimedControls);
+    document.getElementById('cfg-transition-mode')?.addEventListener('change', (e) => {
+        const untimedEl = document.getElementById('cfg-untimed');
+        if (e.target.value === 'auto' && untimedEl?.checked) {
+            untimedEl.checked = false;
+        }
+        syncUntimedControls();
+    });
+    document.getElementById('cfg-duration')?.addEventListener('change', (e) => {
+        const untimedEl = document.getElementById('cfg-untimed');
+        const val = parseInt(e.target.value, 10);
+        if (untimedEl && !isNaN(val) && val <= 0) {
+            untimedEl.checked = true;
+            syncUntimedControls();
+        }
+    });
+
     // Save Settings
     document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
-        const transitionMode = document.getElementById('cfg-transition-mode')?.value;
+        const untimed = Boolean(document.getElementById('cfg-untimed')?.checked);
+        const rawDur = parseInt(document.getElementById('cfg-duration')?.value, 10);
+        const isUntimed = untimed || (!isNaN(rawDur) && rawDur <= 0);
+        const transitionMode = isUntimed ? 'manual' : document.getElementById('cfg-transition-mode')?.value;
         const payload = {
-            defaultDuration: parseInt(document.getElementById('cfg-duration')?.value, 10) || 20,
+            defaultDuration: isUntimed ? 0 : (rawDur || 20),
             revealDelay: Number(document.getElementById('cfg-reveal-delay')?.value ?? 6),
             advanceDelay: Number(document.getElementById('cfg-advance-delay')?.value ?? 6),
-            autoReveal: transitionMode === 'auto',
-            manualTransition: transitionMode === 'manual',
+            autoReveal: !isUntimed && transitionMode === 'auto',
+            manualTransition: isUntimed || transitionMode === 'manual',
             chatVoting: document.getElementById('cfg-chat-voting')?.checked,
             autoAdvance: document.getElementById('cfg-auto-advance')?.checked,
             randomOrder: document.getElementById('cfg-random-order')?.checked,

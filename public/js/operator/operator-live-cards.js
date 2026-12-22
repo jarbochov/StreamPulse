@@ -1052,7 +1052,7 @@ registerCardType({
             const totalQ = Number(data?.totalQuestions ?? questions.length) || 0;
             const curIdx = Number(data?.currentIndex);
             const activeQ = data?.activeQuestion || null;
-            const defaultDur = Number(data?.settings?.defaultDuration) || 20;
+            const defaultDur = data?.settings?.defaultDuration === 0 ? 0 : (Number(data?.settings?.defaultDuration) || 20);
 
             // Choose preview/upcoming question when idle so user immediately sees Q1 + timer
             let upcomingIdx = 0;
@@ -1075,14 +1075,19 @@ registerCardType({
             const votes = Number(activeQ?.totalVotes ?? data?.totalVotes) || 0;
 
             // Compute live timer readout
-            const endsAtMs = activeQ?.endsAt ? Number(activeQ.endsAt) : 0;
-            const rawRem = Number(activeQ?.remainingSeconds ?? data?.remainingSeconds) || 0;
-            activeEndsAt = stateLabel === 'question'
+            const isUntimed = stateLabel === 'idle'
+                ? (defaultDur === 0)
+                : Boolean(activeQ?.untimed || (activeQ?.duration === 0 && !activeQ?.endsAt));
+            const endsAtMs = !isUntimed && activeQ?.endsAt ? Number(activeQ.endsAt) : 0;
+            const rawRem = !isUntimed ? (Number(activeQ?.remainingSeconds ?? data?.remainingSeconds) || 0) : 0;
+            activeEndsAt = stateLabel === 'question' && !isUntimed
                 ? (endsAtMs || (rawRem > 0 ? Date.now() + rawRem * 1000 : 0))
                 : 0;
-            const timerSeconds = stateLabel === 'question'
-                ? (activeEndsAt ? Math.max(0, Math.ceil((activeEndsAt - Date.now()) / 1000)) : rawRem)
-                : (Number(activeQ?.duration || upcomingQ?.duration || defaultDur) || 0);
+            const timerSeconds = isUntimed
+                ? 0
+                : (stateLabel === 'question'
+                    ? (activeEndsAt ? Math.max(0, Math.ceil((activeEndsAt - Date.now()) / 1000)) : rawRem)
+                    : (Number(activeQ?.duration || upcomingQ?.duration || defaultDur) || 0));
 
             const choices = Array.isArray(activeQ?.choices)
                 ? activeQ.choices.map((c, idx) => ({
@@ -1117,7 +1122,7 @@ registerCardType({
                             ${category ? `<span class="op-pill">${esc(category)}</span>` : ''}
                         </div>
                         <div style="display:flex;gap:.3rem;align-items:center;">
-                            ${timerSeconds > 0 ? `<span class="op-pill ${stateLabel === 'question' ? 'is-live' : ''}" data-triv-timer="1" style="font-family:monospace;font-weight:700;font-variant-numeric:tabular-nums;">${timerSeconds}s</span>` : ''}
+                            ${isUntimed ? `<span class="op-pill ${stateLabel === 'question' ? 'is-live' : ''}">Untimed</span>` : (timerSeconds > 0 ? `<span class="op-pill ${stateLabel === 'question' ? 'is-live' : ''}" data-triv-timer="1" style="font-family:monospace;font-weight:700;font-variant-numeric:tabular-nums;">${timerSeconds}s</span>` : '')}
                             ${stateLabel !== 'idle' ? `<span class="op-pill">${votes} vote${votes === 1 ? '' : 's'}</span>` : ''}
                         </div>
                     </div>

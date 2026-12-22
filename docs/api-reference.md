@@ -822,12 +822,14 @@ Lightweight summary for Companion buttons and dashboard widgets (`status`, `curr
 ### `PUT /api/trivia`
 Update `settings` and/or `theme`. `settings.revealDelay` (0–60 seconds) waits after the countdown before automatic reveal; `settings.advanceDelay` (0–300 seconds) holds the revealed answer before optional auto-advance. Zero is supported for both. During the pre-reveal delay, `status` remains `question`, `remainingSeconds` is zero, answers stay hidden, and votes are rejected.
 
-`settings.defaultDuration` (5–300 seconds) applies to every bank question unless the start request explicitly supplies a positive duration. `settings.randomizeChoices` shuffles choices per start and remaps the correct answer without modifying saved questions. Runtime choice indexes and letter votes refer to the displayed order.
+`settings.defaultDuration` (`0` for indefinite/untimed manual mode, or `5–300` seconds) applies to every bank question unless the start request explicitly supplies a `duration` (including `duration=0`). Setting `defaultDuration: 0` automatically enables manual transition, sets `endsAt: null` and `untimed: true`, hides the overlay timer bar, and keeps audience chat voting open until Reveal/Clear/Next. `settings.randomizeChoices` shuffles choices per start and remaps the correct answer without modifying saved questions. Runtime choice indexes and letter votes refer to the displayed order.
 
 Theme fields `timerColor`, `timerWarningColor`, and `timerCriticalColor` accept CSS colors, including `#RRGGBBAA`. `cardMaxWidth` accepts CSS maximum widths such as `1600px`, `85vw`, or `100%` for Cards & Boxes.
 
+On `/overlays/trivia.html`, passing `?view=answer` keeps the card hidden while a question is still in the `question` phase so unrevealed choices are never dimmed as wrong; adding `&triggerReveal=1` automatically fires `POST /api/trivia/question/reveal` when that Browser Source becomes visible/active in OBS (via OBS `onActiveChange`/`onVisibilityChange`, `visibilitychange`, or page load when active; disabled in `preview=1`).
+
 ### `POST /api/trivia/question/start` (or `GET`)
-Starts the current or target question timer and opens audience chat voting. Supports query params `?id=<id>` or `?index=<index>` and `?duration=<seconds>`.
+Starts the current or target question timer (or an indefinite manual round when `duration=0`) and opens audience chat voting. Supports query params `?id=<id>` or `?index=<index>` and `?duration=<seconds>`.
 
 ### `POST /api/trivia/question/reveal` (or `GET`)
 Immediately concludes question voting, cancels a pending reveal delay, displays the correct answer, broadcasts reveal fanfare, and reveals optional background fun facts.

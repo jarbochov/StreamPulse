@@ -599,7 +599,11 @@ function createTriviaService({
         }));
 
         const now = Date.now();
+        const isUntimed = Boolean(q.untimed || (q.duration === 0 && !q.endsAt));
         const remainingSeconds = q.endsAt ? Math.max(0, Math.ceil((q.endsAt - now) / 1000)) : 0;
+        const resolvedDuration = Number.isFinite(Number(q.duration))
+            ? Number(q.duration)
+            : (state.settings.defaultDuration === 0 ? 0 : (state.settings.defaultDuration || 20));
 
         // Check if question is True/False format
         const isTrueFalse = choices.length === 2 &&
@@ -616,7 +620,8 @@ function createTriviaService({
             correctIndex: (includeAnswer || state.status === 'reveal') ? q.correctIndex : null,
             funfact: (includeAnswer || state.status === 'reveal') ? (q.funfact || '') : '',
             points: q.points || 100,
-            duration: q.duration || state.settings.defaultDuration || 20,
+            duration: resolvedDuration,
+            untimed: isUntimed,
             totalVotes,
             phase: state.status,
             startedAt: q.startedAt || null,
@@ -710,8 +715,20 @@ function createTriviaService({
         playedQuestionIds.add(rawQuestion.id);
         rawQuestion.done = true;
 
-        const overrideDuration = Number(opts.duration);
-        const durationSec = overrideDuration > 0 ? overrideDuration : (state.settings.defaultDuration || 20);
+        // Schedule auto-reveal when question timer expires (unless manual transition or untimed mode is active)
+        const shouldAutoReveal = opts.autoReveal !== undefined
+            ? Boolean(opts.autoReveal)
+            : (opts.manualTransition !== undefined
+                ? !opts.manualTransition
+                : (state.settings.autoReveal !== false && !state.settings.manualTransition));
+
+        const hasExplicitDuration = opts.duration !== undefined && opts.duration !== null && opts.duration !== '';
+        const parsedOverride = hasExplicitDuration ? Number(opts.duration) : NaN;
+        const rawDuration = Number.isFinite(parsedOverride)
+            ? parsedOverride
+            : (state.settings.defaultDuration === 0 ? 0 : (state.settings.defaultDuration || 20));
+        const isUntimed = rawDuration <= 0;
+        const durationSec = isUntimed ? 0 : Math.min(300, Math.max(1, Math.round(rawDuration)));
         activeChoiceOrder = rawQuestion.choices.map((_, index) => index);
         if (state.settings.randomizeChoices) {
             for (let i = activeChoiceOrder.length - 1; i > 0; i--) {
@@ -727,17 +744,11 @@ function createTriviaService({
             choices: activeChoiceOrder.map(index => rawQuestion.choices[index]),
             correctIndex: activeChoiceOrder.indexOf(rawQuestion.correctIndex),
             startedAt: now,
-            endsAt: now + (durationSec * 1000),
+            endsAt: isUntimed ? null : (now + (durationSec * 1000)),
             duration: durationSec,
+            untimed: isUntimed,
             _scored: false
         };
-
-        // Schedule auto-reveal when question timer expires (unless manual transition is enabled)
-        const shouldAutoReveal = opts.autoReveal !== undefined
-            ? Boolean(opts.autoReveal)
-            : (opts.manualTransition !== undefined
-                ? !opts.manualTransition
-                : (state.settings.autoReveal !== false && !state.settings.manualTransition));
 
         if (durationSec > 0 && shouldAutoReveal) {
             questionTimer = setTimeout(() => {
@@ -1619,7 +1630,16 @@ function createTriviaService({
         }
         if (Object.hasOwn(newSettings, 'defaultDuration')) {
             const value = Number(newSettings.defaultDuration);
-            state.settings.defaultDuration = Number.isFinite(value) ? Math.min(300, Math.max(5, value)) : DEFAULT_SETTINGS.defaultDuration;
+            if (Number.isFinite(value)) {
+                state.settings.defaultDuration = value <= 0 ? 0 : Math.min(300, Math.max(5, Math.round(value)));
+            } else {
+                state.settings.defaultDuration = DEFAULT_SETTINGS.defaultDuration;
+            }
+        }
+        // Indefinite duration (0) implies manual reveal so auto-reveal never stalls without a timer.
+        if (state.settings.defaultDuration === 0) {
+            state.settings.manualTransition = true;
+            state.settings.autoReveal = false;
         }
         save();
         broadcastLeaderboard();

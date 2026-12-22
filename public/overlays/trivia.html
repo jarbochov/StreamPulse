@@ -439,7 +439,8 @@
         }
 
         body.hide-timer #timer-track,
-        body[data-hide-timer="true"] #timer-track {
+        body[data-hide-timer="true"] #timer-track,
+        body.is-untimed #timer-track {
             display: none !important;
         }
 
@@ -1113,6 +1114,7 @@
         let showTimerParam = true;
         let showFunFactParam = true;
         let previewParam = false;
+        let triggerRevealParam = false;
         let scaleParam = 0;
 
         function refreshRuntimeParams() {
@@ -1135,6 +1137,10 @@
             showTimerParam = (params.get('showTimer') !== '0') && (params.get('timer') !== '0');
             showFunFactParam = (params.get('showFunFact') !== '0') && (params.get('funfact') !== '0');
             previewParam = params.get('preview') === 'true' || params.get('preview') === '1';
+            const rawTrigger = (params.get('triggerReveal') || params.get('triggerreveal') || params.get('autoreveal') || '').toLowerCase();
+            triggerRevealParam = !previewParam && displayMode === 'answer' && (
+                rawTrigger === '1' || rawTrigger === 'true' || (params.get('trigger') || '').toLowerCase() === 'reveal'
+            );
             scaleParam = parseFloat(params.get('scale') || params.get('fontscale') || '0');
             if (scaleParam > 0) {
                 document.documentElement.style.setProperty('--font-scale', scaleParam);
@@ -1309,6 +1315,65 @@
         let currentState = null;
         let timerRaf = null;
         let activeTimerWindow = null;
+        let obsActive = true;
+        let obsVisible = true;
+        let revealTriggerInFlight = false;
+        let lastTriggeredQuestionId = null;
+
+        function isOverlayActiveOnAir() {
+            if (previewParam) return false;
+            const hidden = window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden;
+            return !hidden && obsActive && obsVisible;
+        }
+
+        async function maybeTriggerRevealFromOverlay() {
+            if (!triggerRevealParam || !isOverlayActiveOnAir()) return;
+            if (!currentState || currentState.status !== 'question' || !currentState.activeQuestion) return;
+            const qId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
+            if (revealTriggerInFlight || lastTriggeredQuestionId === qId) return;
+            revealTriggerInFlight = true;
+            lastTriggeredQuestionId = qId;
+            try {
+                const res = await fetch('/api/trivia/question/reveal', { method: 'POST' });
+                if (res.ok) {
+                    const next = await res.json();
+                    if (next && next.status) render(next);
+                } else {
+                    lastTriggeredQuestionId = null;
+                }
+            } catch {
+                lastTriggeredQuestionId = null;
+            } finally {
+                revealTriggerInFlight = false;
+            }
+        }
+
+        if (window.obsstudio) {
+            const prevActive = window.obsstudio.onActiveChange;
+            window.obsstudio.onActiveChange = (active) => {
+                obsActive = Boolean(active);
+                if (typeof prevActive === 'function') {
+                    try { prevActive(active); } catch {}
+                }
+                if (obsActive) void maybeTriggerRevealFromOverlay();
+            };
+            const prevVis = window.obsstudio.onVisibilityChange;
+            window.obsstudio.onVisibilityChange = (visible) => {
+                obsVisible = Boolean(visible);
+                if (typeof prevVis === 'function') {
+                    try { prevVis(visible); } catch {}
+                }
+                if (obsVisible) void maybeTriggerRevealFromOverlay();
+            };
+        }
+        window.addEventListener('obsSourceActiveChanged', (event) => {
+            obsActive = Boolean(event?.detail?.active);
+            if (obsActive) void maybeTriggerRevealFromOverlay();
+        });
+        window.addEventListener('obsSourceVisibleChanged', (event) => {
+            obsVisible = Boolean(event?.detail?.visible);
+            if (obsVisible) void maybeTriggerRevealFromOverlay();
+        });
 
         function esc(str) {
             return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1363,8 +1428,11 @@
             const hidden = window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden;
             if (hidden) {
                 if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
-            } else if (activeTimerWindow && currentState?.status === 'question') {
-                updateTimerBar(activeTimerWindow.startedAt, activeTimerWindow.endsAt);
+            } else {
+                if (activeTimerWindow && currentState?.status === 'question') {
+                    updateTimerBar(activeTimerWindow.startedAt, activeTimerWindow.endsAt);
+                }
+                void maybeTriggerRevealFromOverlay();
             }
         };
         if (window.StreamPulseIdle) window.StreamPulseIdle.onChange(onTriviaVisibility);
@@ -1668,11 +1736,28 @@
             const q = isSample ? (data?.activeQuestion || SAMPLE_QUESTION) : data?.activeQuestion;
 
             if (!q || (!isSample && data.status === 'idle')) {
+                lastTriggeredQuestionId = null;
+                document.body.classList.remove('is-untimed');
                 if (!previewParam) {
                     rootEl.classList.remove('active');
                     if (timerRaf) cancelAnimationFrame(timerRaf);
                     return;
                 }
+            }
+
+            if (q && q.id && lastTriggeredQuestionId && lastTriggeredQuestionId !== q.id) {
+                lastTriggeredQuestionId = null;
+            }
+
+            // Answer-only overlay during live question phase: either auto-trigger reveal (when opt-in) or stay hidden until revealed
+            if (!isSample && displayMode === 'answer' && data.status !== 'reveal') {
+                rootEl.classList.remove('active');
+                if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
+                activeTimerWindow = null;
+                if (triggerRevealParam && data.status === 'question') {
+                    void maybeTriggerRevealFromOverlay();
+                }
+                return;
             }
 
             rootEl.classList.add('active');
@@ -1739,11 +1824,14 @@
             questionTextEl.textContent = q?.question || 'Question title';
 
             // Timer
-            if (timerRaf) cancelAnimationFrame(timerRaf);
-            if (!isReveal && q?.startedAt && q?.endsAt) {
+            const isUntimed = !isSample && Boolean(q?.untimed || (q?.duration === 0 && !q?.endsAt));
+            document.body.classList.toggle('is-untimed', isUntimed);
+            if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
+            if (!isReveal && !isUntimed && q?.startedAt && q?.endsAt) {
                 updateTimerBar(q.startedAt, q.endsAt);
             } else {
-                timerBarEl.style.width = isReveal ? '0%' : '100%';
+                activeTimerWindow = null;
+                setTimerBarStyle(isReveal ? '0%' : '100%', 'timer-bar');
             }
 
             // Choices Grid (2-6 dynamic count)

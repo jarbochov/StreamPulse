@@ -3441,8 +3441,8 @@
                 {
                     method: 'PUT', path: '/api/trivia',
                     desc: 'Update Trivia settings, question overlay theme, or leaderboard theme',
-                    body: '{ "settings": { "defaultDuration": 30, "autoReveal": true }, "theme": { "style": "modern" }, "leaderboardTheme": { "style": "modern" } }',
-                    details: 'Persists updated settings, question overlay theme, and/or leaderboardTheme and broadcasts live updates to /overlays/trivia.html and /overlays/trivia-leaderboard.html.'
+                    body: '{ "settings": { "defaultDuration": 0, "manualTransition": true, "autoReveal": false }, "theme": { "style": "modern" }, "leaderboardTheme": { "style": "modern" } }',
+                    details: 'Persists updated settings, question overlay theme, and/or leaderboardTheme and broadcasts live updates to /overlays/trivia.html and /overlays/trivia-leaderboard.html. Set settings.defaultDuration to 0 for indefinite/untimed manual rounds (automatically switches to manualTransition: true and keeps chat voting open until Reveal).'
                 },
                 {
                     method: 'GET / POST', path: '/api/trivia/question/start',
@@ -3451,12 +3451,12 @@
                     params: [
                         { name: 'id', desc: 'Specific question ID to start', values: 'string', default: 'current' },
                         { name: 'index', desc: '0-based question index to start', values: 'number', default: 'current' },
-                        { name: 'duration', desc: 'Override countdown duration in seconds', values: 'number', default: 'setting' },
+                        { name: 'duration', desc: 'Override countdown duration in seconds (0 = indefinite / untimed manual round)', values: 'number (0 or 1–300)', default: 'setting' },
                         { name: 'autoReveal', desc: 'Automatically reveal answer when timer expires', values: '0 | 1 | true | false', default: 'setting' },
-                        { name: 'manualTransition', desc: 'Wait for manual host advance after reveal', values: '0 | 1 | true | false', default: 'setting' }
+                        { name: 'manualTransition', desc: 'Wait for manual host reveal instead of auto-revealing', values: '0 | 1 | true | false', default: 'setting' }
                     ],
-                    body: '{ "index": 0, "duration": 30, "autoReveal": true }',
-                    details: 'Launches live chat voting (!a–!d / !1–!4 / true/false) on the target or current question and pushes it live to /overlays/trivia.html.'
+                    body: '{ "index": 0, "duration": 0, "manualTransition": true }',
+                    details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS automatically triggers POST /api/trivia/question/reveal.'
                 },
                 {
                     method: 'GET / POST', path: '/api/trivia/question/reveal',
