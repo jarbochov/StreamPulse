@@ -1382,9 +1382,9 @@ Manual Studio moves, nudges, Quick Align, resize edges and numeric X/Y/Width/Hei
 | `/api/obs-layout/aspect` | `GET`, `POST` | Set or cycle a source's aspect ratio, e.g. `?source=Webcam&ratio=custom&customW=320&customH=240&durationMs=350`; uses GPU filter when attached or falls back to native OBS crop. A Source Slot inside Frame wrappers is redirected to the wrappers (`redirectedFrom`, `targets`) |
 | `/api/obs-layout/transition-kinds` | `GET` | List installed OBS transition kinds (`fade_transition`, `slide_transition`, `swipe_transition`, `wipe_transition`, `fade_to_color_transition`, `cut_transition`, etc.) |
 | `/api/obs-layout/item-transition` | `GET`, `POST` | Configure native OBS Show/Hide transitions for a scene layer (`scene`, `source`, `scope`, `showKind`, `showDurationMs`, `showDir`, `hideKind`, `hideDurationMs`, `hideDir`) |
-| `/api/obs-layout/layouts` | `POST` | Save a multi-element Scene Layout Preset (`{ id?, name, sceneName, durationMs, transitionType, pathType, pathCurve, easing, items }`; each item may include optional `browserSize: { width, height }` for Browser Sources) |
+| `/api/obs-layout/layouts` | `POST` | Save a multi-element Scene Layout Preset (`{ id?, name, sceneName, durationMs, transitionType, pathType, pathCurve, easing, recallSlots?, slotSelections?, items }`; set `recallSlots: false` to leave Source Slots untouched when applied; each item may include optional `browserSize: { width, height }` for Browser Sources) |
 | `/api/obs-layout/layouts/:id` | `DELETE` | Delete a saved Scene Layout Preset |
-| `/api/obs-layout/layouts/apply` | `GET`, `POST` | Companion trigger to smoothly morph all items in a saved layout (`?id=<layoutId>`, optional overrides `durationMs`, `transitionType`, `pathType`, `pathCurve`, `easing`, `reverseReturn=0\|1`) |
+| `/api/obs-layout/layouts/apply` | `GET`, `POST` | Companion trigger to smoothly morph all items in a saved layout (`?id=<layoutId>`, optional overrides `durationMs`, `transitionType`, `pathType`, `pathCurve`, `easing`, `reverseReturn=0\|1`, `skipSlots=1` / `recallSlots=0` to leave Source Slots unchanged) |
 
 ### Canvas-edge layout Show/Hide animations
 

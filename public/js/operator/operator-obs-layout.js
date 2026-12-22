@@ -963,9 +963,11 @@ registerCardType({
                     const isActive = activeId === layout.id;
                     const isApplying = applyingId === layout.id;
                     const itemCount = Array.isArray(layout.items) ? layout.items.length : 0;
-                    const slotCount = Array.isArray(layout.slotSelections)
-                        ? layout.slotSelections.length
-                        : (layout.slotSelections && typeof layout.slotSelections === 'object' ? Object.keys(layout.slotSelections).length : 0);
+                    const slotCount = layout.recallSlots === false
+                        ? 0
+                        : (Array.isArray(layout.slotSelections)
+                            ? layout.slotSelections.length
+                            : (layout.slotSelections && typeof layout.slotSelections === 'object' ? Object.keys(layout.slotSelections).length : 0));
                     const cls = [
                         'op-obs-layout-btn',
                         isActive ? 'is-active' : '',

@@ -762,6 +762,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             id: id || `layout-${idx + 1}`,
             name: String(src.name || `Layout ${idx + 1}`).trim().slice(0, 80) || `Layout ${idx + 1}`,
             sceneName: String(src.sceneName || '').trim().slice(0, 120),
+            recallSlots: src.recallSlots !== false,
             slotSelections: Array.isArray(src.slotSelections) ? src.slotSelections.slice(0, 100)
                 .filter(selection => selection && String(selection.slotId || '').trim() && typeof selection.sourceName === 'string')
                 .map(selection => ({

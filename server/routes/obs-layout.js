@@ -1438,7 +1438,12 @@ module.exports = function createObsLayoutRoutes({
                     ? (obsLayoutService.getState().layouts || []).find(l => l.id === prevLayoutId && l.sceneName === layout.sceneName)
                     : null;
                 const reverseReturn = url.searchParams.get('reverseReturn') !== '0' && body.reverseReturn !== false;
-                if ((layout.slotSelections || []).length) {
+                const skipSlotsParam = url.searchParams.get('skipSlots') === '1'
+                    || url.searchParams.get('recallSlots') === '0'
+                    || body.skipSlots === true
+                    || body.recallSlots === false;
+                const shouldRecallSlots = !skipSlotsParam && layout.recallSlots !== false && (layout.slotSelections || []).length > 0;
+                if (shouldRecallSlots) {
                     for (const selection of layout.slotSelections) {
                         const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId);
                         if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);

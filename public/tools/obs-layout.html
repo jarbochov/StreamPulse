@@ -142,6 +142,10 @@
                         <input type="text" id="ol-layout-name" class="input" placeholder="Save current scene as…" maxlength="80" style="flex:1;min-width:0;">
                         <button type="button" class="btn btn-primary btn-sm" id="ol-btn-save-layout">Save</button>
                     </div>
+                    <label class="ol-check" style="font-size:11px;color:var(--text-muted);" title="When unchecked, saved layouts only move/resize layers and leave all Source Slots on whatever input they currently show.">
+                        <input type="checkbox" id="ol-layout-recall-slots" checked>
+                        <span>Save &amp; recall Source Slot inputs</span>
+                    </label>
                     <div class="ol-side-layouts" id="ol-layout-list"></div>
                 </div>
                 <div id="ol-left-history" data-left-pane="history" hidden style="display:flex;flex-direction:column;gap:6px;min-height:0;">

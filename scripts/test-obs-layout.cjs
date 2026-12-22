@@ -4049,6 +4049,15 @@ test('hiding a bordered source slot fades border and source in lockstep before d
         async callRequest(type, params = {}) {
             events.push({ type, params, t: Date.now() });
             if (type === 'GetSceneItemList') return { sceneItems: scenes.get(params.sceneName) || [] };
+            if (type === 'GetSceneItemTransform') {
+                const it = (scenes.get(params.sceneName) || []).find(i => i.sceneItemId === params.sceneItemId);
+                return { sceneItemTransform: { ...(it?.sceneItemTransform || {}) } };
+            }
+            if (type === 'SetSceneItemTransform') {
+                const it = (scenes.get(params.sceneName) || []).find(i => i.sceneItemId === params.sceneItemId);
+                if (it) it.sceneItemTransform = { ...(it.sceneItemTransform || {}), ...(params.sceneItemTransform || {}) };
+                return {};
+            }
             if (type === 'SetSceneItemEnabled') {
                 const it = (scenes.get(params.sceneName) || []).find(i => i.sceneItemId === params.sceneItemId);
                 if (it) it.sceneItemEnabled = Boolean(params.sceneItemEnabled);
@@ -4094,6 +4103,51 @@ test('hiding a bordered source slot fades border and source in lockstep before d
         await hidePromise;
         assert.equal(reshowRes.ok, true);
         assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, true, 'cancelled hide must never disable re-selected source');
+
+        // 4. Layout with recallSlots: false (or ?skipSlots=1) moves items without changing Source Slots or audio
+        const layoutNoSlots = obsLayoutService.saveLayout({
+            id: 'layout-move-only',
+            name: 'Move Only',
+            sceneName: 'Gameplay',
+            recallSlots: false,
+            slotSelections: [{ slotId: 'slot-cam', sourceName: '' }],
+            items: [{
+                sourceName: 'Frame: Main Cam [neon]',
+                sceneItemId: 10,
+                containerName: 'Gameplay',
+                visible: true,
+                transform: { positionX: 250, positionY: 120, scaleX: 1, scaleY: 1 }
+            }],
+            durationMs: 0,
+            transitionType: 'cut'
+        });
+        assert.equal(layoutNoSlots.layout.recallSlots, false);
+        scenes.set('Gameplay', [{
+            sceneItemId: 10,
+            sourceName: 'Frame: Main Cam [neon]',
+            sceneItemEnabled: true,
+            sceneItemTransform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, boundsType: 'OBS_BOUNDS_NONE' }
+        }]);
+        events.length = 0;
+        const applyMoveOnly = await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'layout-move-only' })
+        }).then(r => r.json());
+        assert.equal(applyMoveOnly.ok, true);
+        assert.equal(obsLayoutService.getState().sourceSlots.find(s => s.id === 'slot-cam').selectedSource, 'Cam A', 'recallSlots:false must leave Source Slot selection untouched');
+        assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, true);
+        assert.equal(events.some(e => e.type === 'SetInputMute'), false, 'recallSlots:false must not rewrite slot audio mutes');
+
+        // Also verify ?skipSlots=1 overrides a layout with recallSlots: true
+        obsLayoutService.saveLayout({
+            ...layoutNoSlots.layout,
+            id: 'layout-with-slots',
+            recallSlots: true,
+            slotSelections: [{ slotId: 'slot-cam', sourceName: '' }]
+        });
+        const applySkipped = await fetch(`${base}/api/obs-layout/layouts/apply?id=layout-with-slots&skipSlots=1`).then(r => r.json());
+        assert.equal(applySkipped.ok, true);
+        assert.equal(obsLayoutService.getState().sourceSlots.find(s => s.id === 'slot-cam').selectedSource, 'Cam A', 'skipSlots=1 leaves Source Slots untouched');
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });

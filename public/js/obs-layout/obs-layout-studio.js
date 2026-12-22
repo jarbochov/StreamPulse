@@ -36,6 +36,7 @@ const LIVESYNC_STORAGE_KEY = 'sp_obs_layout_live_sync';
 const IGNORE_LOCKS_STORAGE_KEY = 'sp_obs_layout_ignore_locks';
 const LOCK_ASPECT_STORAGE_KEY = 'sp_obs_layout_lock_aspect';
 const BROWSER_REFLOW_STORAGE_KEY = 'sp_obs_layout_browser_reflow';
+const RECALL_SLOTS_STORAGE_KEY = 'sp_obs_layout_recall_slots';
 const MAX_HISTORY = 40;
 
 let lockAspectRatio = true;
@@ -1092,7 +1093,8 @@ function renderLayoutsList() {
         const isActive = activeLayoutId === l.id;
         const hasPerLayoutSH = (l.items || []).some(it => it.itemTransition && it.itemTransition.scope === "layout");
         const hasBrowserRes = (l.items || []).some(it => Boolean(it.browserSize));
-        const slotCount = Array.isArray(l.slotSelections) ? l.slotSelections.length : 0;
+        const recallsSlots = l.recallSlots !== false;
+        const slotCount = recallsSlots && Array.isArray(l.slotSelections) ? l.slotSelections.length : 0;
         const meta = `${l.transitionType || "move"} · ${l.pathType || "direct"} · ${l.durationMs ?? 450}ms`;
         return `
         <div class="ol-layout-item${isPrev ? " is-previewing" : ""}${isActive ? " is-active-layout" : ""}">
@@ -1113,6 +1115,7 @@ function renderLayoutsList() {
                 <details class="ol-layout-more">
                     <summary class="ol-icon-btn" title="More layout actions" aria-label="More actions for ${esc(l.name)}">${moreSvg}</summary>
                     <div class="ol-layout-more-menu">
+                        <button type="button" data-toggle-layout-slots="${esc(l.id)}">${slotCount ? 'Leave Slots Unchanged' : 'Recall Source Slots'}</button>
                         <button type="button" data-clone-layout="${esc(l.id)}">Duplicate</button>
                         <button type="button" data-copy-layout="${esc(l.id)}">Copy Companion URL</button>
                         <button type="button" class="is-danger" data-del-layout="${esc(l.id)}">Delete Layout</button>
@@ -3024,9 +3027,28 @@ function bindEvents() {
         $(id)?.addEventListener('input', stopPreviewPlayback);
     }
 
+    function captureCurrentSlotSelections() {
+        const placedSlotIds = new Set();
+        for (const it of items) {
+            if (it.slotId) placedSlotIds.add(it.slotId);
+            if (it.wrappedSlotId) placedSlotIds.add(it.wrappedSlotId);
+        }
+        return (studioState?.sourceSlots || [])
+            .filter(slot => placedSlotIds.has(slot.id) || items.some(it => it.sourceName === slot.slotScene))
+            .map(slot => ({
+                slotId: slot.id,
+                sourceName: slot.selectedSource,
+                ...(slot.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
+                audioMuted: Boolean(slot.audioMuted)
+            }));
+    }
+
     async function saveCurrentLayoutSnapshot(name, existingId = null) {
         if (!name || !currentScene) return;
         const prevLayout = (studioState?.layouts || []).find(layout => layout.id === existingId);
+        const recallSlots = prevLayout
+            ? prevLayout.recallSlots !== false
+            : ($('ol-layout-recall-slots')?.checked !== false);
         const layoutItems = items.map(it => {
             const prevItem = prevLayout?.items?.find(saved => matchesLayoutItem(saved, it, currentScene));
             const shouldSaveBrowserSize = isBrowserSource(it) && (isBrowserReflowEnabled(it.sourceName) || Boolean(it._pendingBrowserSize) || Boolean(prevItem?.browserSize));
@@ -3067,21 +3089,8 @@ function bindEvents() {
                 pathControlPoint: $('ol-path-type')?.value === 'custom' ? customControlPoint : null,
                 easing: $('ol-easing')?.value || 'ease-in-out',
                 items: layoutItems,
-                slotSelections: (() => {
-                    const placedSlotIds = new Set();
-                    for (const it of items) {
-                        if (it.slotId) placedSlotIds.add(it.slotId);
-                        if (it.wrappedSlotId) placedSlotIds.add(it.wrappedSlotId);
-                    }
-                    return (studioState?.sourceSlots || [])
-                        .filter(slot => placedSlotIds.has(slot.id) || items.some(it => it.sourceName === slot.slotScene))
-                        .map(slot => ({
-                            slotId: slot.id,
-                            sourceName: slot.selectedSource,
-                            ...(slot.emptyMode === 'standby' ? { emptyMode: 'standby' } : {}),
-                            audioMuted: Boolean(slot.audioMuted)
-                        }));
-                })()
+                recallSlots,
+                slotSelections: recallSlots ? captureCurrentSlotSelections() : []
             })
         });
         studioState = { ...studioState, ...res.state };
@@ -3103,6 +3112,9 @@ function bindEvents() {
         }
     };
     $('ol-btn-save-layout').addEventListener('click', saveLayoutFromInput);
+    $('ol-layout-recall-slots')?.addEventListener('change', () => {
+        try { localStorage.setItem(RECALL_SLOTS_STORAGE_KEY, $('ol-layout-recall-slots').checked ? '1' : '0'); } catch { /* ignore */ }
+    });
     $('ol-layout-name')?.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -3187,6 +3199,35 @@ function bindEvents() {
                 try {
                     await saveCurrentLayoutSnapshot(layout.name, layout.id);
                     showNotice(`Updated layout "${layout.name}" with current scene state`);
+                } catch (err) {
+                    showNotice(err.message);
+                }
+            }
+            return;
+        }
+        const toggleSlotsBtn = e.target.closest('[data-toggle-layout-slots]');
+        if (toggleSlotsBtn) {
+            const layout = (studioState?.layouts || []).find(l => l.id === toggleSlotsBtn.dataset.toggleLayoutSlots);
+            if (layout) {
+                const currentlyRecalling = layout.recallSlots !== false && Array.isArray(layout.slotSelections) && layout.slotSelections.length > 0;
+                const nextRecall = !currentlyRecalling;
+                const nextSelections = nextRecall
+                    ? (layout.slotSelections?.length ? layout.slotSelections : captureCurrentSlotSelections())
+                    : [];
+                try {
+                    const res = await api('/api/obs-layout/layouts', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            ...layout,
+                            recallSlots: nextRecall,
+                            slotSelections: nextSelections
+                        })
+                    });
+                    studioState = { ...studioState, ...res.state };
+                    renderLayoutsList();
+                    showNotice(nextRecall
+                        ? `"${layout.name}" will now recall ${nextSelections.length} Source Slot selection${nextSelections.length === 1 ? '' : 's'} when applied.`
+                        : `"${layout.name}" will leave Source Slots unchanged when applied.`);
                 } catch (err) {
                     showNotice(err.message);
                 }
@@ -3299,6 +3340,8 @@ function bindEvents() {
         if (savedLive !== null && $('ol-live-sync')) $('ol-live-sync').checked = savedLive === '1';
         const savedIgnoreLocks = localStorage.getItem(IGNORE_LOCKS_STORAGE_KEY);
         if (savedIgnoreLocks !== null && $('ol-ignore-locks')) $('ol-ignore-locks').checked = savedIgnoreLocks === '1';
+        const savedRecallSlots = localStorage.getItem(RECALL_SLOTS_STORAGE_KEY);
+        if (savedRecallSlots !== null && $('ol-layout-recall-slots')) $('ol-layout-recall-slots').checked = savedRecallSlots === '1';
         const savedLockAspect = localStorage.getItem(LOCK_ASPECT_STORAGE_KEY);
         lockAspectRatio = savedLockAspect === null ? true : savedLockAspect === '1';
         const lockBtn = $('ol-lock-aspect');
