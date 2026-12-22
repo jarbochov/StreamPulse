@@ -3,9 +3,35 @@ import { F, setPath, esc } from './display-form.js';
 export function badgeVisualControls(element, { fontOptions, inheritFontOptions }, sets, catalogId) {
     const ig = element.imageGroup, style = element.style || {};
     const fields = sets.find(set => set.id === catalogId)?.fields || [];
+    const showAvatar = ig.showAvatar !== false;
+    const fallbackMode = ['skip', 'hide-image', 'initials', 'placeholder', 'blank'].includes(ig.fallbackMode)
+        ? ig.fallbackMode
+        : 'initials';
+    let fallbackControls = '';
+    if (showAvatar && fallbackMode === 'initials') {
+        fallbackControls = F.text('imageGroup.fallbackInitials', 'Custom initials / text (blank = auto, or @field)', ig.fallbackInitials || '', { placeholder: 'Auto, TBD, or @code' })
+            + `<div class="grid2">${F.select('imageGroup.initialsMaxChars', 'Auto initials length', String(ig.initialsMaxChars ?? 2), [['1', '1 char'], ['2', '2 chars'], ['3', '3 chars'], ['4', '4 chars']])}${F.select('imageGroup.initialsTextTransform', 'Initials casing', ig.initialsTextTransform || 'uppercase', [['uppercase', 'UPPERCASE'], ['none', 'As typed'], ['capitalize', 'Capitalize'], ['lowercase', 'lowercase']])}</div>`
+            + `<div class="grid2">${F.number('imageGroup.initialsSize', 'Initials size (%)', ig.initialsSize ?? 38, { min: 15, max: 90, step: 2 })}${F.number('imageGroup.initialsLetterSpacing', 'Initials spacing (px)', ig.initialsLetterSpacing ?? 0, { min: -4, max: 16, step: 0.5 })}</div>`
+            + `<div class="grid2"><label class="field"><span>Initials font</span><select data-path="imageGroup.initialsFontFamily" data-font-picker>${inheritFontOptions(ig.initialsFontFamily)}</select></label>${F.select('imageGroup.initialsFontWeight', 'Initials weight', String(ig.initialsFontWeight || '400'), [['400', 'Normal'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']])}</div>`
+            + `<div class="grid2">${F.color('imageGroup.initialsColor', 'Initials text color', ig.initialsColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' })}${F.color('imageGroup.avatarBg', 'Initials / frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' })}</div>`;
+    } else if (showAvatar && fallbackMode === 'placeholder') {
+        fallbackControls = `<div class="field"><span>Fallback image URL</span><span class="color-field"><input data-path="imageGroup.fallbackImage" value="${esc(ig.fallbackImage || '')}" placeholder="/assets/... or https://..." aria-label="Fallback image URL"><button type="button" data-badge-pick-fallback="1">Pick / Upload</button><button type="button" data-clear="imageGroup.fallbackImage" data-clear-value="">Clear</button></span></div>`;
+    } else if (showAvatar && fallbackMode === 'blank') {
+        fallbackControls = F.color('imageGroup.avatarBg', 'Empty frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' });
+    }
     return F.section('badgePrimary', 'Badge image & text defaults',
-        F.select('imageGroup.imageField', 'Primary image field', ig.imageField || 'image', fields.map(field => [field.key, field.label || field.key]))
-        + F.select('imageGroup.fallbackMode', 'Missing images', ig.fallbackMode || 'initials', [['skip', 'Skip entries without an image'], ['initials', 'Show initials']])
+        F.check('imageGroup.showAvatar', 'Show primary image / avatar', showAvatar)
+        + (showAvatar
+            ? F.select('imageGroup.imageField', 'Primary image field', ig.imageField || 'image', fields.map(field => [field.key, field.label || field.key]))
+                + F.select('imageGroup.fallbackMode', 'Missing images', fallbackMode, [
+                    ['skip', 'Skip entries without an image'],
+                    ['hide-image', 'No image (show text only)'],
+                    ['initials', 'Show initials'],
+                    ['placeholder', 'Show fallback image'],
+                    ['blank', 'Keep empty frame']
+                ])
+                + fallbackControls
+            : '')
         + F.check('imageGroup.showLabels', 'Show member text fields', ig.showLabels !== false)
         + `<label class="field"><span>Base font</span><select data-path="style.fontFamily" data-font-picker>${fontOptions(style.fontFamily || 'sans-serif')}</select></label>`
         + `<label class="field"><span>Subtitle font</span><select data-path="imageGroup.subFontFamily" data-font-picker>${inheritFontOptions(ig.subFontFamily)}</select></label>`
@@ -13,7 +39,7 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
         + F.text('style.fontFamily', 'Custom / variable font', style.fontFamily || 'sans-serif')
         + '<label class="field"><span>Upload font</span><input id="badge-font-upload" type="file" accept=".ttf,.otf,.woff,.woff2"></label>'
         + F.number('style.fontSize', 'Default field font size', style.fontSize || 20, { min: 8, max: 400 })
-        + F.select('style.fontWeight', 'Font weight', style.fontWeight || '600', [['400', 'Normal'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']])
+        + F.select('style.fontWeight', 'Font weight', style.fontWeight || '400', [['400', 'Normal'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']])
         + F.color('style.color', 'Default field text color', style.color || '#ffffff')
         + F.number('style.lineHeight', 'Line height', style.lineHeight || 1.2, { min: .5, max: 3, step: .1 })
         + F.number('style.letterSpacing', 'Letter spacing', style.letterSpacing || 0, { min: -10, max: 50, step: .5 })
@@ -46,6 +72,15 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         }
     });
     root.addEventListener('click', event => {
+        const pickFallback = event.target.closest('[data-badge-pick-fallback]');
+        if (pickFallback) {
+            pickBadgeAsset(url => {
+                setPath(primary(), 'imageGroup.fallbackImage', url);
+                changed();
+                render();
+            });
+            return;
+        }
         const color = event.target.closest('[data-badge-color-pick]');
         if (color) pickColor({
             allowMember: color.dataset.badgeColorPick.startsWith('imageGroup.'),

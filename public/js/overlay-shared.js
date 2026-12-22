@@ -16757,11 +16757,27 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return members;
   }
-  function computeInitials(name = "") {
+  function computeInitials(name = "", maxChars = 2) {
+    const limit = Math.max(1, Math.min(4, Math.round(Number(maxChars) || 2)));
     const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
     if (!parts.length) return "?";
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-    return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
+    if (limit === 1) return parts[0].slice(0, 1);
+    if (parts.length === 1) return parts[0].slice(0, limit);
+    if (limit === 2) return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`;
+    return parts.slice(0, limit).map((p) => p[0] || "").join("").slice(0, limit);
+  }
+  function resolveFallbackInitials(item, cfg = {}) {
+    const custom = String(cfg.fallbackInitials || "").trim();
+    if (custom) {
+      if (custom.startsWith("@")) {
+        const key = custom.slice(1).trim();
+        const val = key ? readMemberFieldValue(item?.raw, key, "") : "";
+        if (val) return val.slice(0, 12);
+      } else {
+        return custom.slice(0, 12);
+      }
+    }
+    return computeInitials(item?.labelText || "", cfg.initialsMaxChars ?? 2);
   }
   function groupAvatarDimensions(size, aspectRatio = "1:1") {
     if (aspectRatio === "4:3") return { w: Math.round(size * 4 / 3), h: size };
@@ -17071,7 +17087,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     return pos;
   }
   function mountGroupAvatarMedia(avBox, item, dims, ctx) {
-    const { avBg, avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, fallbackMode, preview, card, itemSize } = ctx;
+    const { avBg, avPad = 0, avFit = "cover", avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, fallbackMode, fallbackImage = "", preview, card, itemSize } = ctx;
     avBox.className = "sp-image-group-avatar";
     avBox.style.width = `${dims.w}px`;
     avBox.style.height = `${dims.h}px`;
@@ -17084,6 +17100,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     avMedia.className = "sp-image-group-media";
     avMedia.style.cssText = "position:relative;width:100%;height:100%;overflow:hidden;box-sizing:border-box;";
     avMedia.style.background = avBg;
+    if (avPad > 0) avMedia.style.padding = `${avPad}px`;
     applyGroupAvatarShape(avMedia, shape, avatarRadius);
     avBox.appendChild(avMedia);
     if (GROUP_POLY_CLIPS[shape]) {
@@ -17106,26 +17123,43 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const renderInitials = () => {
       const mono = document.createElement("span");
       mono.className = "sp-image-group-initials";
-      mono.textContent = computeInitials(item.labelText);
-      mono.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${Math.max(11, Math.round(itemSize * 0.38))}px;color:${cfg.labelColor || st.color || "#f8fafc"};user-select:none;`;
+      mono.textContent = resolveFallbackInitials(item, cfg);
+      const sizePct = Math.max(15, Math.min(90, Number(cfg.initialsSize ?? 38) || 38)) / 100;
+      const innerSpan = Math.max(12, itemSize - avPad * 2);
+      const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
+      const initFont = String(cfg.initialsFontFamily || "").trim();
+      if (initFont && typeof loadGoogleFont === "function") loadGoogleFont(initFont);
+      const initWeight = String(cfg.initialsFontWeight || "400");
+      const initTransform = ["uppercase", "lowercase", "capitalize", "none"].includes(cfg.initialsTextTransform) ? cfg.initialsTextTransform : "uppercase";
+      const initSpacing = Number(cfg.initialsLetterSpacing) || 0;
+      const initColor = cfg.initialsColor || cfg.labelColor || st.color || "#f8fafc";
+      mono.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;font-weight:${initWeight};font-size:${fontPx}px;color:${initColor};text-transform:${initTransform};letter-spacing:${initSpacing}px;user-select:none;box-sizing:border-box;`;
+      if (initFont) mono.style.fontFamily = initFont;
       avMedia.appendChild(mono);
     };
-    if (item.imgUrl) {
+    const mountImg = (src, isFallback = false) => {
       const img = document.createElement("img");
       img.className = "sp-image-group-img";
       img.draggable = false;
       img.decoding = "async";
-      if (!item.imgUrl.startsWith("data:")) img.crossOrigin = "anonymous";
-      img.src = item.imgUrl;
+      if (!src.startsWith("data:")) img.crossOrigin = "anonymous";
+      img.src = src;
       img.style.width = "100%";
       img.style.height = "100%";
       img.style.display = "block";
-      img.style.objectFit = st.objectFit || "cover";
+      img.style.objectFit = avFit === "contain" ? "contain" : "cover";
       img.style.objectPosition = `${st.focusX ?? 50}% ${st.focusY ?? 50}%`;
       img.addEventListener("error", () => {
-        if (fallbackMode === "initials" && item.labelText) {
+        if (!isFallback && fallbackMode === "placeholder" && fallbackImage && fallbackImage !== src) {
+          img.remove();
+          mountImg(fallbackImage, true);
+        } else if (fallbackMode === "initials") {
           img.remove();
           renderInitials();
+        } else if (fallbackMode === "hide-image") {
+          avBox.remove();
+        } else if (fallbackMode === "blank") {
+          img.remove();
         } else if (!preview) {
           card.style.display = "none";
         } else {
@@ -17133,6 +17167,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
       });
       avMedia.appendChild(img);
+    };
+    if (item.imgUrl) {
+      mountImg(item.imgUrl, false);
+    } else if (fallbackMode === "placeholder" && fallbackImage) {
+      mountImg(fallbackImage, true);
+    } else if (fallbackMode === "initials") {
+      renderInitials();
+    } else if (fallbackMode === "blank") {
     } else {
       renderInitials();
     }
@@ -17150,7 +17192,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     cleanupGroupStrip(container);
     const cfg = element?.imageGroup || {};
     const imgField = cfg.imageField || "image";
-    const fallbackMode = cfg.fallbackMode === "initials" ? "initials" : "skip";
+    const fallbackMode = ["skip", "hide-image", "initials", "placeholder", "blank"].includes(cfg.fallbackMode) ? cfg.fallbackMode : "skip";
+    const fallbackImage = String(cfg.fallbackImage || "").trim();
     const sortOrder = ["roster", "reverse", "alpha"].includes(cfg.sortOrder) ? cfg.sortOrder : "roster";
     const layout = IMAGE_GROUP_LAYOUTS.has(cfg.layout) ? cfg.layout : "row";
     const shape = IMAGE_GROUP_SHAPES.has(cfg.shape) ? cfg.shape : layout === "overlap" || layout === "chips" ? "circle" : "rounded";
@@ -17210,7 +17253,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       return { id: m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: (0, import_variable_links3.trackerMax)(trackerField, m), isInactive: filterMode === "checklist" && level <= 0 };
     }).filter((item) => {
       if (filterMode === "checklist" && showMode !== "dim" && item.level <= 0) return false;
-      return !showAvatar ? item.hasAnyText || item.imgUrl !== "" : fallbackMode === "initials" ? item.imgUrl !== "" || item.labelText !== "" : item.imgUrl !== "";
+      if (!showAvatar || fallbackMode === "hide-image") return item.hasAnyText || item.imgUrl !== "";
+      if (fallbackMode === "initials") return item.imgUrl !== "" || item.labelText !== "" || Boolean(cfg.fallbackInitials) || item.hasAnyText;
+      if (fallbackMode === "placeholder") return item.imgUrl !== "" || Boolean(fallbackImage) || item.hasAnyText;
+      if (fallbackMode === "blank") return item.imgUrl !== "" || item.hasAnyText;
+      return item.imgUrl !== "";
     });
     if (sortOrder === "reverse") items = items.slice().reverse();
     else if (sortOrder === "alpha") items = items.slice().sort((a, b) => (a.labelText || a.id || "").localeCompare(b.labelText || b.id || ""));
@@ -17247,7 +17294,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const avBorderW = Math.max(0, Math.min(12, Math.round(rawAvBorderW !== void 0 && rawAvBorderW !== "" ? Number(rawAvBorderW) || 0 : layout === "overlap" ? 2 : 0)));
     const rawAvBorderC = String(cfg.avatarBorderColor || (layout === "overlap" && !avBorderW ? "#0f172a" : "rgba(255,255,255,0.28)")).trim();
     const avBorderStyle = String(cfg.avatarBorderStyle || "solid");
-    const rawAvBg = String(cfg.avatarBg || "#1e293b").trim();
+    const rawAvBg = cfg.avatarBg === "transparent" ? "transparent" : String(cfg.avatarBg || "#1e293b").trim();
+    const avPad = Math.max(0, Math.min(48, Math.round(Number(cfg.avatarPadding) || 0)));
+    const avFit = cfg.avatarFit === "contain" ? "contain" : cfg.avatarFit === "cover" ? "cover" : st.objectFit || "cover";
     const avShadow = Math.max(0, Math.min(40, Math.round(Number(cfg.avatarShadow) || 0)));
     const isChip = layout === "chips";
     const isBanner = layout === "banners";
@@ -17309,10 +17358,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const isSpotlightLead = layout === "spotlight" && idx === 0;
       const itemSize = isSpotlightLead ? Math.min(400, Math.round(baseSize * spotlightScale)) : baseSize;
       const dims = groupAvatarDimensions(itemSize, aspectRatio);
-      const inside = showAvatar && showLabels && (labelPosition === "inside-bottom" || labelPosition === "inside-top") && !isChip;
-      const splitMode = showAvatar && showLabels && labelPosition === "split" && !isChip;
+      const showMemberAvatar = showAvatar && !(fallbackMode === "hide-image" && !item.imgUrl);
+      const inside = showMemberAvatar && showLabels && (labelPosition === "inside-bottom" || labelPosition === "inside-top") && !isChip;
+      const splitMode = showMemberAvatar && showLabels && labelPosition === "split" && !isChip;
       const memberCfg = {
         ...cfg,
+        initialsColor: cfg.initialsColor ? resolveMemberColor(cfg.initialsColor, item.raw, "") : "",
         labelColor: resolveMemberColor(cfg.labelColor, item.raw, ""),
         subColor: resolveMemberColor(cfg.subColor, item.raw, ""),
         badgeBg: resolveMemberColor(cfg.badgeBg || "rgba(56,189,248,0.16)", item.raw, "rgba(56,189,248,0.16)"),
@@ -17325,12 +17376,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           color3: resolveMemberColor(cfg.avatarBorderAnimation.color3, item.raw, "")
         } : cfg.avatarBorderAnimation
       };
-      const avBg = resolveMemberColor(rawAvBg, item.raw, "#1e293b");
+      const avBg = rawAvBg === "transparent" ? "transparent" : resolveMemberColor(rawAvBg, item.raw, "#1e293b");
       const avBorderC = resolveMemberColor(rawAvBorderC, item.raw, "rgba(255,255,255,0.28)");
       const cardBg = resolveMemberColor(rawCardBg, item.raw, "rgba(15,23,42,0.78)");
       const cardBorderC = resolveMemberColor(rawCardBorderC, item.raw, "rgba(255,255,255,0.16)");
       const labelBg = resolveMemberColor(cfg.labelBg || "", item.raw, "");
-      const horizontalItem = showLabels && !inside && !splitMode && (!showAvatar || labelPosition === "right" || labelPosition === "left" || (isChip || isBanner) && labelPosition === "below");
+      const horizontalItem = showLabels && !inside && !splitMode && (!showMemberAvatar || labelPosition === "right" || labelPosition === "left" || (isChip || isBanner) && labelPosition === "below");
       const card = document.createElement("div");
       card.dataset.groupEntryId = item.id;
       if (filterMode === "checklist") card.dataset.checklistLevel = String(item.level);
@@ -17392,10 +17443,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       let avBox = null;
       let avMedia = null;
-      if (showAvatar) {
+      if (showMemberAvatar) {
         avBox = document.createElement("div");
         avMedia = mountGroupAvatarMedia(avBox, item, dims, {
           avBg,
+          avPad,
+          avFit,
           avBorderW,
           avBorderC,
           avBorderStyle,
@@ -17405,6 +17458,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           st,
           cfg: memberCfg,
           fallbackMode,
+          fallbackImage,
           preview: options.preview,
           card,
           itemSize,
@@ -17467,9 +17521,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           subIdx: resolvedSpec.role === "subtitle" ? subCount++ : -1
         });
         let slot = resolvedSpec.slot || "main";
-        if (!showAvatar && slot === "avatar-top") slot = "header";
-        else if (!showAvatar && slot === "avatar-bottom") slot = "footer";
-        else if (!showAvatar && slot.startsWith("avatar-")) slot = slot.replace("avatar-", "corner-");
+        if (!showMemberAvatar && slot === "avatar-top") slot = "header";
+        else if (!showMemberAvatar && slot === "avatar-bottom") slot = "footer";
+        else if (!showMemberAvatar && slot.startsWith("avatar-")) slot = slot.replace("avatar-", "corner-");
         (slotBuckets[slot] || slotBuckets.main).push({ spec: resolvedSpec, node });
       });
       const stretchMain = widthMode === "full" || widthMode === "fixed";

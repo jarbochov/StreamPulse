@@ -328,6 +328,7 @@ function imageGroupStyleSections(el) {
         ['diamond', 'Diamond'],
         ['square', 'Square']
     ])}${shape === 'rounded' ? F.number('imageGroup.avatarRadius', 'Corner radius (px)', ig.avatarRadius ?? 10, { min: 0, max: 100 }) : '<span></span>'}</div>`;
+    avBody += `<div class="grid2">${F.number('imageGroup.avatarPadding', 'Inner padding (px)', ig.avatarPadding ?? 0, { min: 0, max: 48 })}${F.select('imageGroup.avatarFit', 'Image fit', ig.avatarFit || 'cover', [['cover', 'Fill (Cover)'], ['contain', 'Fit (Contain)']])}</div>`;
     avBody += `<div class="grid2">${F.number('imageGroup.avatarBorderWidth', 'Avatar border (px)', avBorderW, { min: 0, max: 12 })}${F.number('imageGroup.avatarShadow', 'Avatar shadow (px)', ig.avatarShadow ?? 0, { min: 0, max: 40 })}</div>`;
     if (avBorderW > 0 || layout === 'overlap') {
         avBody += F.select('imageGroup.avatarBorderStyle', 'Avatar border style', ig.avatarBorderStyle || 'solid', BORDER_STYLE_OPTIONS);
@@ -339,9 +340,7 @@ function imageGroupStyleSections(el) {
             avBody += borderFxControls(ig, { glowKey: 'avatarBorderGlow', animKey: 'avatarBorderAnimation', prefix: 'imageGroup', fallbackColor: ig.avatarBorderColor || '#38bdf8' });
         }
     }
-    if (ig.fallbackMode === 'initials') {
-        avBody += F.color('imageGroup.avatarBg', 'Initials badge color', ig.avatarBg || '#1e293b');
-    }
+    avBody += F.color('imageGroup.avatarBg', 'Frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' });
 
     const layoutAutoFrames = layout === 'cards' || layout === 'chips' || layout === 'banners';
     const isFramed = ig.cardFrame === true || layoutAutoFrames;
