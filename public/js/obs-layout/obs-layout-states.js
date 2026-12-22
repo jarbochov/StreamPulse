@@ -49,6 +49,7 @@ export function createSourceStatesStudio(hooks) {
         const pending = applying.get(stateIdentity(state))?.id === state.id;
         const unavailable = !status?.enabled || !status?.obsConnected || badge === 'Unavailable';
         const extraTags = [];
+        if (state.applyMask?.browserSize && state.browserSize) extraTags.push(`<span class="ol-mini-tag">${state.browserSize.width}×${state.browserSize.height}</span>`);
         if (state.applyMask?.aspect) extraTags.push(`<span class="ol-mini-tag aspect">${esc(state.aspect?.ratio || 'native')}</span>`);
         if (state.applyMask?.border) extraTags.push(`<span class="ol-mini-tag border">${state.border?.standby === true ? 'Standby' : 'Border'}</span>`);
         return `<div class="ol-state-row${editor.id === state.id ? ' is-selected' : ''}" data-state-row="${esc(state.id)}">
@@ -232,7 +233,8 @@ export function createSourceStatesStudio(hooks) {
                             ...state,
                             transform: Object.fromEntries(Object.entries(state.transform).filter(([key]) =>
                                 state.applyMask?.[['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].includes(key) ? 'crop' : 'transform'] !== false)),
-                            visible: state.applyMask?.visible !== false ? state.visible : undefined
+                            visible: state.applyMask?.visible !== false ? state.visible : undefined,
+                            ...(state.applyMask?.browserSize && state.browserSize ? { browserSize: state.browserSize } : {})
                         });
                         if (revision === applySequence && !result.cancelled) editor.stopPreview(state);
                         const entrance = result.animation?.mode === 'transition'
@@ -281,12 +283,19 @@ export function createSourceStatesStudio(hooks) {
         const { item, sceneName } = hooks.getContext();
         if (!template && !item) return;
         createContext = identity(sceneName, item);
+        const isBrowser = item?.inputKind === 'browser_source';
+        const capturedBrowserSize = isBrowser ? {
+            width: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceWidth) || item.rect?.width || 1920))),
+            height: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceHeight) || item.rect?.height || 1080)))
+        } : null;
+        const reflowOn = isBrowser && Boolean(hooks.isBrowserReflowEnabled?.(item.sourceName));
         createDraft = template ? { ...template, id: undefined, name: `${template.name} (Copy)` } : {
             sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
             transform: hooks.captureTransform(item), visible: item.visible,
             aspect: hooks.getSourceAspect?.(item.sourceName) || { ratio: 'native', zoom: 1, panX: 0, panY: 0 },
             border: { profileId: '', standby: null, mode: '' },
-            applyMask: { transform: true, crop: true, visible: true, aspect: false, border: false },
+            browserSize: capturedBrowserSize,
+            applyMask: { transform: true, crop: true, visible: true, aspect: false, border: false, browserSize: reflowOn },
             transitionType: 'move', durationMs: 450, easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
         };
         $('ol-state-create-name').value = createDraft.name || '';

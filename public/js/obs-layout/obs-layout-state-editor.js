@@ -192,9 +192,16 @@ export function createStateMotionEditor(hooks) {
         }
         const maskAspect = Boolean(editing?.applyMask?.aspect);
         const maskBorder = Boolean(editing?.applyMask?.border);
+        const maskBrowserSize = Boolean(editing?.applyMask?.browserSize);
         if ($('ol-state-mask-aspect')) $('ol-state-mask-aspect').checked = maskAspect;
         if ($('ol-state-mask-border')) $('ol-state-mask-border').checked = maskBorder;
+        if ($('ol-state-mask-browserSize')) $('ol-state-mask-browserSize').checked = maskBrowserSize;
+        const { item: liveItem } = hooks.getContext();
+        const showBrowserGroup = Boolean(liveItem?.inputKind === 'browser_source' || maskBrowserSize || editing?.browserSize);
+        if ($('ol-state-browser-group')) $('ol-state-browser-group').hidden = !showBrowserGroup;
         const abParts = [];
+        if (maskBrowserSize && editing?.browserSize) abParts.push(`Browser ${editing.browserSize.width}×${editing.browserSize.height}`);
+        else if (maskBrowserSize) abParts.push('Browser');
         if (maskAspect) abParts.push(`Aspect ${editing?.aspect?.ratio || 'native'}`);
         if (maskBorder) {
             const bBits = [];
@@ -204,6 +211,9 @@ export function createStateMotionEditor(hooks) {
             abParts.push(bBits.length ? bBits.join(' · ') : 'Border');
         }
         if ($('ol-state-ab-pill')) $('ol-state-ab-pill').textContent = abParts.length ? abParts.join(' · ') : 'Off';
+        for (const id of ['ol-state-browser-w', 'ol-state-browser-h']) {
+            if ($(id)) $(id).disabled = !maskBrowserSize;
+        }
         for (const id of ['ol-state-aspect-ratio', 'ol-state-custom-w', 'ol-state-custom-h', 'ol-state-aspect-zoom', 'ol-state-aspect-panx', 'ol-state-aspect-pany']) {
             if ($(id)) $(id).disabled = !maskAspect || (id.startsWith('ol-state-custom-') && editing?.aspect?.ratio !== 'custom');
         }
@@ -211,6 +221,12 @@ export function createStateMotionEditor(hooks) {
             if ($(id)) $(id).disabled = !maskBorder;
         }
         if (editing) {
+            const bSize = editing.browserSize || {
+                width: Math.max(16, Math.round(Number(liveItem?.transform?.sourceWidth) || liveItem?.rect?.width || 1920)),
+                height: Math.max(16, Math.round(Number(liveItem?.transform?.sourceHeight) || liveItem?.rect?.height || 1080))
+            };
+            if ($('ol-state-browser-w') && document.activeElement !== $('ol-state-browser-w')) $('ol-state-browser-w').value = String(bSize.width);
+            if ($('ol-state-browser-h') && document.activeElement !== $('ol-state-browser-h')) $('ol-state-browser-h').value = String(bSize.height);
             const asp = editing.aspect || { ratio: 'native', zoom: 1, panX: 0, panY: 0 };
             for (const [id, value] of [['ol-state-custom-w', asp.customW ?? 16], ['ol-state-custom-h', asp.customH ?? 9]]) {
                 $(`${id}-wrap`).hidden = asp.ratio !== 'custom';
@@ -321,16 +337,22 @@ export function createStateMotionEditor(hooks) {
         pose.reset();
         session = {};
         origin = item ? { transform: hooks.captureTransform(item), visible: item.visible } : null;
+        const defaultBrowserSize = item?.inputKind === 'browser_source' ? {
+            width: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceWidth) || item.rect?.width || 1920))),
+            height: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceHeight) || item.rect?.height || 1080)))
+        } : null;
         editing = state ? copy(state) : {
             name: '', sceneName, containerName: item.containerName || sceneName, sceneItemId: item.sceneItemId, sourceName: item.sourceName,
             transform: hooks.captureTransform(item), visible: item.visible,
             aspect: hooks.getSourceAspect?.(item.sourceName) || { ratio: 'native', zoom: 1, panX: 0, panY: 0 },
             border: { profileId: '', standby: null, mode: '' },
+            browserSize: defaultBrowserSize,
             durationMs: 450, transitionType: 'move', easing: 'ease-in-out', pathType: 'direct', pathCurve: 0.28, waypoints: []
         };
-        editing.applyMask = { transform: true, crop: true, visible: true, aspect: false, border: false, ...editing.applyMask };
+        editing.applyMask = { transform: true, crop: true, visible: true, aspect: false, border: false, browserSize: false, ...editing.applyMask };
         editing.aspect = { ratio: 'native', zoom: 1, panX: 0, panY: 0, ...editing.aspect };
         editing.border = { profileId: '', standby: null, mode: '', ...editing.border };
+        if (!editing.browserSize && defaultBrowserSize) editing.browserSize = defaultBrowserSize;
         editing.waypoints ||= [];
         animation.reset();
         baseline = JSON.stringify(editing);
@@ -339,11 +361,11 @@ export function createStateMotionEditor(hooks) {
         try { const saved = JSON.parse(localStorage.getItem('sp_obs_layout_state_from') || '{}'); if (saved.id === editing.id) previewFromId = saved.from || ''; } catch { /* Optional storage. */ }
         $('ol-state-name').value = editing.name;
         for (const key of ['durationMs', 'transitionType', 'easing', 'pathType', 'pathCurve']) $('ol-state-' + key).value = String(editing[key]);
-        for (const key of ['transform', 'crop', 'visible', 'aspect', 'border']) {
+        for (const key of ['transform', 'crop', 'visible', 'aspect', 'border', 'browserSize']) {
             const cb = $('ol-state-mask-' + key);
             if (cb) cb.checked = Boolean(editing.applyMask[key]);
         }
-        if ($('ol-state-aspect-section')) $('ol-state-aspect-section').open = Boolean(editing.applyMask.aspect || editing.applyMask.border);
+        if ($('ol-state-aspect-section')) $('ol-state-aspect-section').open = Boolean(editing.applyMask.aspect || editing.applyMask.border || editing.applyMask.browserSize);
         $('ol-state-dialog-target').textContent = `${editing.sceneName} / ${editing.sourceName} · #${editing.sceneItemId}`;
         $('ol-state-form-error').textContent = '';
         $('ol-state-details').open = !editing.id;
@@ -463,7 +485,27 @@ export function createStateMotionEditor(hooks) {
             const point = animation.motion.waypoints[Number(input.closest('[data-point]').dataset.point)];
             if (point && Number.isFinite(input.valueAsNumber)) { point[coordinate] = input.valueAsNumber; model = buildModel(); if (pathView && model) pathView.updatePath(model.item.sceneItemId, pathDescriptor()); drawFrame(playback.percent / 100); }
         } else if (input.id === 'ol-state-name') editing.name = input.value.trim();
-        else if (input.id.startsWith('ol-state-mask-')) editing.applyMask[input.id.slice(14)] = input.checked;
+        else if (input.id.startsWith('ol-state-mask-')) {
+            const maskKey = input.id.slice(14);
+            editing.applyMask[maskKey] = input.checked;
+            if (maskKey === 'browserSize' && input.checked && !editing.browserSize) {
+                const { item: liveItem } = hooks.getContext();
+                editing.browserSize = {
+                    width: Math.max(16, Math.min(8192, Math.round(Number(liveItem?.transform?.sourceWidth) || liveItem?.rect?.width || 1920))),
+                    height: Math.max(16, Math.min(8192, Math.round(Number(liveItem?.transform?.sourceHeight) || liveItem?.rect?.height || 1080)))
+                };
+            }
+        }
+        else if (input.id === 'ol-state-browser-w' || input.id === 'ol-state-browser-h') {
+            if (Number.isFinite(input.valueAsNumber)) {
+                const { item: liveItem } = hooks.getContext();
+                editing.browserSize ||= {
+                    width: Math.max(16, Math.min(8192, Math.round(Number(liveItem?.transform?.sourceWidth) || liveItem?.rect?.width || 1920))),
+                    height: Math.max(16, Math.min(8192, Math.round(Number(liveItem?.transform?.sourceHeight) || liveItem?.rect?.height || 1080)))
+                };
+                editing.browserSize[input.id === 'ol-state-browser-w' ? 'width' : 'height'] = Math.max(16, Math.min(8192, Math.round(input.valueAsNumber)));
+            }
+        }
         else if (input.id === 'ol-state-visible') editing.visible = input.checked;
         else if (input.id === 'ol-state-aspect-ratio') { editing.aspect ||= {}; editing.aspect.ratio = input.value || 'native'; }
         else if (input.id === 'ol-state-custom-w' || input.id === 'ol-state-custom-h') {
@@ -490,6 +532,14 @@ export function createStateMotionEditor(hooks) {
         if (!editing || saving || !dirty()) return;
         $('ol-state-form-error').textContent = '';
         if (!editing.name || !Object.values(editing.applyMask).some(Boolean)) { $('ol-state-form-error').textContent = 'Enter a name and select at least one captured property.'; $('ol-state-details').open = true; return; }
+        if (editing.applyMask.browserSize && (!editing.browserSize
+            || !Number.isFinite(editing.browserSize.width) || !Number.isFinite(editing.browserSize.height)
+            || editing.browserSize.width < 16 || editing.browserSize.height < 16
+            || editing.browserSize.width > 8192 || editing.browserSize.height > 8192)) {
+            $('ol-state-form-error').textContent = 'Browser resolution width and height must be between 16 and 8192 px.';
+            $('ol-state-aspect-section').open = true;
+            return;
+        }
         if (editing.applyMask.aspect && editing.aspect?.ratio === 'custom'
             && (Number(editing.aspect.customW ?? 16) / Number(editing.aspect.customH ?? 9) < 0.1
                 || !['ol-state-custom-w', 'ol-state-custom-h'].every(id => $(id).validity.valid))) {
@@ -517,6 +567,12 @@ export function createStateMotionEditor(hooks) {
         editing.visible = item.visible;
         const liveAsp = hooks.getSourceAspect?.(item.sourceName);
         if (liveAsp) editing.aspect = { ...liveAsp };
+        if (item.inputKind === 'browser_source') {
+            editing.browserSize = {
+                width: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceWidth) || item.rect?.width || 1920))),
+                height: Math.max(16, Math.min(8192, Math.round(Number(item.transform?.sourceHeight) || item.rect?.height || 1080)))
+            };
+        }
         model = buildModel();
         refreshControls();
         refreshGeometry();
@@ -615,7 +671,7 @@ export function createStateMotionEditor(hooks) {
                 if (changed) {
                     editing = copy(saved); baseline = JSON.stringify(editing);
                     $('ol-state-name').value = editing.name;
-                    for (const key of ['transform', 'crop', 'visible', 'aspect', 'border']) {
+                    for (const key of ['transform', 'crop', 'visible', 'aspect', 'border', 'browserSize']) {
                         const cb = $('ol-state-mask-' + key);
                         if (cb) cb.checked = Boolean(editing.applyMask[key]);
                     }

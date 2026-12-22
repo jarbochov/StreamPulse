@@ -1998,6 +1998,35 @@ html:has(> body.ol-page) { scrollbar-gutter: stable; }
     display: none;
 }
 
+/* Browser Source Resolution Reflow panel in Transform Inspector */
+.ol-browser-reflow-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+}
+
+.ol-browser-reflow-box[hidden] {
+    display: none;
+}
+
+.ol-browser-reflow-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ol-browser-reflow-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
 /* Upstream GPU Edge Crop & Per-Source Framing Presets */
 .ol-crop4-grid {
     display: grid;

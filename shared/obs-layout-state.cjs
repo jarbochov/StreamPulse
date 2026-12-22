@@ -29,6 +29,17 @@ function writableTransform(raw = {}) {
     return result;
 }
 
+function normalizeBrowserSize(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const width = Math.round(Number(raw.width));
+    const height = Math.round(Number(raw.height));
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 16 || height < 16) return null;
+    return {
+        width: Math.max(16, Math.min(8192, width)),
+        height: Math.max(16, Math.min(8192, height))
+    };
+}
+
 function statePatch(state) {
     const tx = writableTransform(state.transform);
     return Object.fromEntries(Object.entries(tx).filter(([key]) =>
@@ -43,6 +54,15 @@ function matchesState(state, transform, visible, extras = null) {
         return Number.isFinite(actual) && Math.abs(actual - value) <= (key.startsWith('scale') ? 0.0001 : 0.5);
     });
     if (!txMatch) return false;
+    if (state.applyMask?.browserSize && state.browserSize) {
+        const liveSize = extras?.browserSize || normalizeBrowserSize({
+            width: transform?.sourceWidth,
+            height: transform?.sourceHeight
+        });
+        if (!liveSize) return false;
+        if (Math.abs(liveSize.width - state.browserSize.width) > 1) return false;
+        if (Math.abs(liveSize.height - state.browserSize.height) > 1) return false;
+    }
     if (extras && state.applyMask?.aspect && state.aspect && extras.aspect) {
         const want = state.aspect;
         const live = extras.aspect;
@@ -60,4 +80,4 @@ function matchesState(state, transform, visible, extras = null) {
     return true;
 }
 
-module.exports = { TRANSFORM_KEYS, CROP_KEYS, targetKey, writableTransform, statePatch, matchesState };
+module.exports = { TRANSFORM_KEYS, CROP_KEYS, targetKey, writableTransform, normalizeBrowserSize, statePatch, matchesState };

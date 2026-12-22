@@ -3853,3 +3853,162 @@ test('standalone scene audio rules mute, unmute, restore on exit, and respect en
     });
     assert.deepEqual(disabledPlan, []);
 });
+
+test('browser source resolution reflow: normalizeBrowserSize, transform, saved layouts, and source states', async () => {
+    const http = require('http');
+    const { normalizeBrowserSize, matchesState } = require('../shared/obs-layout-state.cjs');
+    assert.deepEqual(normalizeBrowserSize({ width: 640.4, height: 360.6 }), { width: 640, height: 361 });
+    assert.deepEqual(normalizeBrowserSize({ width: 9999, height: 1080 }), { width: 8192, height: 1080 });
+    assert.equal(normalizeBrowserSize({ width: 12, height: 1080 }), null);
+    assert.equal(normalizeBrowserSize(null), null);
+
+    const sampleState = {
+        applyMask: { transform: false, crop: false, visible: false, aspect: false, border: false, browserSize: true },
+        transform: {},
+        visible: true,
+        browserSize: { width: 800, height: 120 }
+    };
+    assert.equal(matchesState(sampleState, {}, true, { browserSize: { width: 800, height: 120 } }), true);
+    assert.equal(matchesState(sampleState, {}, true, { browserSize: { width: 801, height: 119 } }), true);
+    assert.equal(matchesState(sampleState, {}, true, { browserSize: { width: 1920, height: 1080 } }), false);
+    assert.equal(matchesState(sampleState, { sourceWidth: 800, sourceHeight: 120 }, true, null), true);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-browser-reflow-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const calls = [];
+    const inputSettings = { 'Ticker Browser': { width: 1920, height: 1080, url: 'http://localhost:3000/overlays/display.html?id=1' } };
+    const sceneItems = [{
+        sceneItemId: 42,
+        sourceName: 'Ticker Browser',
+        inputKind: 'browser_source',
+        sourceUuid: 'uuid-browser-42',
+        sceneItemEnabled: true,
+        sceneItemTransform: {
+            positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, rotation: 0, alignment: 5,
+            boundsType: 'OBS_BOUNDS_NONE', boundsAlignment: 0, boundsWidth: 0, boundsHeight: 0,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0,
+            sourceWidth: 1920, sourceHeight: 1080, width: 1920, height: 1080
+        }
+    }];
+    const obsService = {
+        getStatus: () => ({ connected: true }),
+        async callRequest(type, params = {}) {
+            calls.push({ type, params });
+            if (type === 'GetCurrentProgramScene') return { currentProgramSceneName: 'Main' };
+            if (type === 'GetSceneItemList') return { sceneItems };
+            if (type === 'GetSceneItemTransform') {
+                const it = sceneItems.find(i => i.sceneItemId === params.sceneItemId);
+                return { sceneItemTransform: { ...it.sceneItemTransform } };
+            }
+            if (type === 'GetSceneItemEnabled') {
+                const it = sceneItems.find(i => i.sceneItemId === params.sceneItemId);
+                return { sceneItemEnabled: it.sceneItemEnabled };
+            }
+            if (type === 'GetInputSettings') {
+                return { inputSettings: { ...(inputSettings[params.inputName] || {}) } };
+            }
+            if (type === 'SetInputSettings') {
+                const cur = inputSettings[params.inputName] || {};
+                inputSettings[params.inputName] = params.overlay ? { ...cur, ...params.inputSettings } : { ...params.inputSettings };
+                const it = sceneItems.find(i => i.sourceName === params.inputName);
+                if (it && params.inputSettings?.width) it.sceneItemTransform.sourceWidth = params.inputSettings.width;
+                if (it && params.inputSettings?.height) it.sceneItemTransform.sourceHeight = params.inputSettings.height;
+                return {};
+            }
+            if (type === 'SetSceneItemTransform') {
+                const it = sceneItems.find(i => i.sceneItemId === params.sceneItemId);
+                if (it) Object.assign(it.sceneItemTransform, params.sceneItemTransform);
+                return {};
+            }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 1. Live transform with browserSize updates SetInputSettings before SetSceneItemTransform
+        const txRes = await fetch(`${base}/api/obs-layout/transform`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sceneName: 'Main', sceneItemId: 42, sourceName: 'Ticker Browser',
+                browserSize: { width: 800, height: 120 },
+                transform: { positionX: 100, positionY: 900, scaleX: 1, scaleY: 1, boundsType: 'OBS_BOUNDS_NONE' }
+            })
+        }).then(r => r.json());
+        assert.equal(txRes.ok, true);
+        const setIdx = calls.findIndex(c => c.type === 'SetInputSettings' && c.params.inputName === 'Ticker Browser');
+        const txIdx = calls.findIndex(c => c.type === 'SetSceneItemTransform' && c.params.sceneItemId === 42);
+        assert.ok(setIdx >= 0 && txIdx > setIdx, 'SetInputSettings must run before SetSceneItemTransform');
+        assert.deepEqual(calls[setIdx].params, {
+            inputName: 'Ticker Browser',
+            inputSettings: { width: 800, height: 120 },
+            overlay: true
+        });
+        assert.equal(inputSettings['Ticker Browser'].url, 'http://localhost:3000/overlays/display.html?id=1', 'overlay:true preserves existing URL');
+
+        // 2. Saved Layout persists browserSize and applies it via layouts/apply
+        const savedLayout = await fetch(`${base}/api/obs-layout/layouts`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'layout-sidebar', name: 'Sidebar Mode', sceneName: 'Main', durationMs: 0, transitionType: 'cut',
+                items: [{
+                    sourceName: 'Ticker Browser', sceneItemId: 42, containerName: 'Main', visible: true,
+                    browserSize: { width: 420, height: 960 },
+                    transform: { positionX: 1480, positionY: 60, scaleX: 1, scaleY: 1, boundsType: 'OBS_BOUNDS_NONE' }
+                }]
+            })
+        }).then(r => r.json());
+        assert.equal(savedLayout.ok, true);
+        assert.deepEqual(savedLayout.layout.items[0].browserSize, { width: 420, height: 960 });
+        svc.reload();
+        assert.deepEqual(svc.getState().layouts[0].items[0].browserSize, { width: 420, height: 960 });
+
+        calls.length = 0;
+        const applyLayout = await fetch(`${base}/api/obs-layout/layouts/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'layout-sidebar' })
+        }).then(r => r.json());
+        assert.equal(applyLayout.ok, true);
+        assert.equal(inputSettings['Ticker Browser'].width, 420);
+        assert.equal(inputSettings['Ticker Browser'].height, 960);
+        assert.equal(sceneItems[0].sceneItemTransform.positionX, 1480);
+
+        // 3. Source State persists applyMask.browserSize + browserSize, observes via status, and applies cleanly
+        const stSave = await fetch(`${base}/api/obs-layout/source-states`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: 'Wide Banner', sceneName: 'Main', containerName: 'Main', sceneItemId: 42, sourceName: 'Ticker Browser',
+                applyMask: { transform: true, crop: false, visible: false, aspect: false, border: false, browserSize: true },
+                browserSize: { width: 1600, height: 140 },
+                transform: { positionX: 160, positionY: 920, scaleX: 1, scaleY: 1, boundsType: 'OBS_BOUNDS_NONE' },
+                durationMs: 0, transitionType: 'cut'
+            })
+        }).then(r => r.json());
+        assert.equal(stSave.ok, true);
+        assert.equal(stSave.sourceState.applyMask.browserSize, true);
+        assert.deepEqual(stSave.sourceState.browserSize, { width: 1600, height: 140 });
+
+        const statusBefore = await fetch(`${base}/api/obs-layout/source-states/status`).then(r => r.json());
+        assert.equal(statusBefore.items[0].status, 'modified', 'different browserSize must not match as active');
+
+        const stApply = await fetch(`${base}/api/obs-layout/source-states/apply`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: stSave.sourceState.id })
+        }).then(r => r.json());
+        assert.equal(stApply.ok, true);
+        assert.equal(inputSettings['Ticker Browser'].width, 1600);
+        assert.equal(inputSettings['Ticker Browser'].height, 140);
+
+        const statusAfter = await fetch(`${base}/api/obs-layout/source-states/status`).then(r => r.json());
+        assert.equal(statusAfter.items[0].status, 'active', 'matching browserSize + transform reports active');
+        assert.deepEqual(statusAfter.items[0].activeStateIds, [stSave.sourceState.id]);
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

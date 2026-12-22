@@ -1,5 +1,5 @@
 const { readRequestBody, sendJson } = require('./helpers');
-const { targetKey, statePatch, matchesState } = require('../../shared/obs-layout-state.cjs');
+const { targetKey, normalizeBrowserSize, statePatch, matchesState } = require('../../shared/obs-layout-state.cjs');
 const { resolveTarget, findSourceInScene } = require('../services/obs-layout-targets');
 const { normalizeSourceState, sameSourceTarget, validateSourceTransitions } = require('../services/obs-source-states');
 
@@ -101,7 +101,22 @@ module.exports = function createSourceStateRoutes({
             obsBordersService.syncResolvedManifest();
         }
     }
-    async function observe(target, cache) {
+    async function observeBrowserSize(sourceName, cache) {
+        const name = String(sourceName || '').trim();
+        if (!name || !isObsReady()) return null;
+        const cacheKey = `inputSettings:${name}`;
+        if (cache?.has(cacheKey)) return cache.get(cacheKey);
+        try {
+            const res = await obsService.callRequest('GetInputSettings', { inputName: name });
+            const size = normalizeBrowserSize(res?.inputSettings);
+            if (cache) cache.set(cacheKey, size);
+            return size;
+        } catch {
+            if (cache) cache.set(cacheKey, null);
+            return null;
+        }
+    }
+    async function observe(target, cache, { includeBrowserSize = false } = {}) {
         if (!isObsReady()) throw new Error('OBS WebSocket is not connected');
         const item = await resolveTarget(obsService, target, cache);
         const data = item.sceneItemTransform ? { sceneItemTransform: item.sceneItemTransform }
@@ -109,7 +124,11 @@ module.exports = function createSourceStateRoutes({
                 sceneName: target.containerName || target.sceneName, sceneItemId: item.sceneItemId
             });
         if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
-        return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false, extras: observeExtras(target) };
+        const extras = observeExtras(target);
+        if (includeBrowserSize) {
+            extras.browserSize = await observeBrowserSize(target.sourceName, cache);
+        }
+        return { transform: data.sceneItemTransform, visible: item.sceneItemEnabled !== false, extras };
     }
     async function status({ checkHelper = false } = {}) {
         const states = allStates();
@@ -133,7 +152,8 @@ module.exports = function createSourceStateRoutes({
                 activeStateIds: [], lastStateId: lastStates.get(key) || null, error: errors.get(key) || null
             };
             try {
-                const live = await observe(target, cache);
+                const includeBrowserSize = choices.some(s => s.applyMask?.browserSize);
+                const live = await observe(target, cache, { includeBrowserSize });
                 result.activeStateIds = choices.filter(s => matchesState(s, live.transform, live.visible, live.extras)).map(s => s.id);
                 result.status = motionEngine.isActive(target) ? 'transitioning' : result.activeStateIds.length ? 'active' : 'modified';
             } catch (error) {
@@ -271,8 +291,11 @@ module.exports = function createSourceStateRoutes({
                 if (!data?.sceneItemTransform) throw new Error('OBS did not return this item transform');
                 const visible = typeof visibility?.sceneItemEnabled === 'boolean' ? visibility.sceneItemEnabled : item.sceneItemEnabled !== false;
                 const liveExtras = observeExtras(state);
-                const matches = allStates().filter(candidate => sameSourceTarget(candidate, state)
-                    && matchesState(candidate, data.sceneItemTransform, visible, liveExtras));
+                const targetCandidates = allStates().filter(candidate => sameSourceTarget(candidate, state));
+                if (targetCandidates.some(candidate => candidate.applyMask?.browserSize)) {
+                    liveExtras.browserSize = await observeBrowserSize(state.sourceName, null);
+                }
+                const matches = targetCandidates.filter(candidate => matchesState(candidate, data.sceneItemTransform, visible, liveExtras));
                 if (matches.length === 1) selected = state.transitions.find(rule => rule.fromStateId === matches[0].id) || null;
             }
             const motion = selected || state;
@@ -285,6 +308,13 @@ module.exports = function createSourceStateRoutes({
             }
             if (state.applyMask.border && state.border) {
                 await applyBorderForState(state);
+            }
+            if (state.applyMask.browserSize && state.browserSize) {
+                await obsService.callRequest('SetInputSettings', {
+                    inputName: state.sourceName,
+                    inputSettings: { width: state.browserSize.width, height: state.browserSize.height },
+                    overlay: true
+                });
             }
             let result = { cancelled: false };
             if (hasSceneMotion) {

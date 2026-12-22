@@ -276,6 +276,16 @@
                         </button>
                         <div class="ol-field"><label for="ol-h">Height (px)</label><input type="number" id="ol-h" class="input" step="1"></div>
                     </div>
+                    <div id="ol-browser-reflow-wrap" class="ol-browser-reflow-box" hidden>
+                        <label class="ol-check" title="Updates the OBS Browser Source width and height at 1:1 scale on release so responsive pages reflow instead of scaling. Note: Browser Source resolution is shared across scenes that reuse the same source.">
+                            <input type="checkbox" id="ol-browser-reflow">
+                            <span>Reflow browser resolution on resize</span>
+                        </label>
+                        <div class="ol-browser-reflow-row">
+                            <span id="ol-browser-res-readout" class="ol-browser-reflow-meta"></span>
+                            <button type="button" id="ol-btn-bake-browser-res" class="btn btn-secondary btn-sm" title="Set this Browser Source's native width and height to match its current canvas box and reset scale to 100%">Match Box</button>
+                        </div>
+                    </div>
                     <div class="ol-grid2">
                         <div class="ol-field"><label for="ol-rot">Rotation (deg)</label><input type="number" id="ol-rot" class="input" step="1"></div>
                         <div class="ol-field">
@@ -1044,7 +1054,14 @@
         </details>
         <label class="ol-state-toggle"><span>Visible in OBS</span><input type="checkbox" id="ol-state-visible" checked></label>
         <details class="ol-state-about" id="ol-state-aspect-section">
-            <summary>Aspect ratio &amp; border <span class="ol-pill" id="ol-state-ab-pill">Off</span></summary>
+            <summary>Aspect, border &amp; browser <span class="ol-pill" id="ol-state-ab-pill">Off</span></summary>
+            <div class="ol-state-ab-group" id="ol-state-browser-group" hidden>
+                <label class="ol-check"><input type="checkbox" id="ol-state-mask-browserSize"><span>Resize Browser Resolution</span></label>
+                <div class="ol-grid2" id="ol-state-browser-fields">
+                    <label class="ol-field" for="ol-state-browser-w">Browser width (px)<input id="ol-state-browser-w" class="input" type="number" min="16" max="8192" step="1" value="1920"></label>
+                    <label class="ol-field" for="ol-state-browser-h">Browser height (px)<input id="ol-state-browser-h" class="input" type="number" min="16" max="8192" step="1" value="1080"></label>
+                </div>
+            </div>
             <div class="ol-state-ab-group">
                 <label class="ol-check"><input type="checkbox" id="ol-state-mask-aspect"><span>Morph Aspect Ratio</span></label>
                 <div class="ol-grid2" id="ol-state-aspect-fields">

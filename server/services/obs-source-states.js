@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { writableTransform, statePatch, targetKey } = require('../../shared/obs-layout-state.cjs');
+const { writableTransform, normalizeBrowserSize, statePatch, targetKey } = require('../../shared/obs-layout-state.cjs');
 const { PATH_TYPES, EASINGS, normalizeAspectConfig } = require('../../shared/obs-layout.cjs');
 
 const BORDER_BG_MODES = ['', 'inherit', 'none', 'solid', 'gradient', 'pattern'];
@@ -33,17 +33,20 @@ function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) 
         crop: raw.applyMask?.crop !== false,
         visible: raw.applyMask?.visible !== false,
         aspect: raw.applyMask?.aspect === true,
-        border: raw.applyMask?.border === true
+        border: raw.applyMask?.border === true,
+        browserSize: raw.applyMask?.browserSize === true
     };
     if (!Object.values(applyMask).some(Boolean)) throw new Error('Select at least one property group');
     const aspect = raw.aspect ? normalizeAspectConfig(raw.aspect) : normalizeAspectConfig();
     const border = normalizeStateBorder(raw.border);
+    const browserSize = normalizeBrowserSize(raw.browserSize);
     const state = {
         id, name, sceneName, containerName, sourceName, sceneItemId, applyMask,
         transform: writableTransform(raw.transform),
         visible: raw.visible !== false,
         aspect,
         border,
+        browserSize,
         durationMs: Math.max(0, Math.min(3000, Number(raw.durationMs ?? 450) || 0)),
         transitionType: ['cut', 'fade'].includes(raw.transitionType) ? raw.transitionType : 'move',
         easing: EASINGS.includes(raw.easing) ? raw.easing : 'ease-in-out',
@@ -77,7 +80,7 @@ function normalizeSourceState(raw, { tolerateInvalidTransitions = false } = {}) 
                 .filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map(p => ({ x: p.x, y: p.y })) : []
         });
     }
-    if (!applyMask.visible && !applyMask.aspect && !applyMask.border && !Object.keys(statePatch(state)).length) {
+    if (!applyMask.visible && !applyMask.aspect && !applyMask.border && !(applyMask.browserSize && state.browserSize) && !Object.keys(statePatch(state)).length) {
         throw new Error('State has no controlled properties');
     }
     return state;

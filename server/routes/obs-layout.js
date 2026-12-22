@@ -10,7 +10,7 @@ const createLayoutMotion = require('../services/obs-layout-motion');
 const createSourceStateRoutes = require('./obs-layout-states');
 const createSourceSlotRoutes = require('./obs-layout-slots');
 const createCropResetRoutes = require('./obs-layout-crop-reset');
-const { writableTransform } = require('../../shared/obs-layout-state.cjs');
+const { writableTransform, normalizeBrowserSize } = require('../../shared/obs-layout-state.cjs');
 const { computeSceneItemScale } = require('../../shared/obs-border-transform.cjs');
 const { resolveTarget } = require('../services/obs-layout-targets');
 const { isSceneScanFailure } = require('../services/obs-scene-scan');
@@ -56,6 +56,18 @@ module.exports = function createObsLayoutRoutes({
     }
 
     const cropResetRoutes = createCropResetRoutes({ obsLayoutService, obsService, isObsReady, lockFraming });
+
+    async function applyBrowserSize(sourceName, rawSize) {
+        const name = String(sourceName || '').trim();
+        const size = normalizeBrowserSize(rawSize);
+        if (!name || !size) return false;
+        await obsService.callRequest('SetInputSettings', {
+            inputName: name,
+            inputSettings: { width: size.width, height: size.height },
+            overlay: true
+        });
+        return true;
+    }
 
     function resolveNativeSourceDims(sourceName, curBaseW, curBaseH, prevCfg = null, hadAspectFilter = false) {
         const bw = Math.max(2, Math.round(Number(curBaseW) || 1920));
@@ -490,6 +502,17 @@ module.exports = function createObsLayoutRoutes({
                 const containerName = String(body.containerName || sceneName).trim();
                 const sceneItemId = Number(body.sceneItemId);
                 if (!sceneName || !Number.isFinite(sceneItemId)) throw new Error('Missing sceneName or sceneItemId');
+
+                const browserSize = normalizeBrowserSize(body.browserSize);
+                if (browserSize) {
+                    let targetSourceName = String(body.sourceName || '').trim();
+                    if (!targetSourceName) {
+                        const resolvedTarget = await resolveTarget(obsService, { sceneName, containerName, sceneItemId });
+                        targetSourceName = String(resolvedTarget?.sourceName || '').trim();
+                    }
+                    if (!targetSourceName) throw new Error('Missing sourceName for browser resolution update');
+                    await applyBrowserSize(targetSourceName, browserSize);
+                }
 
                 if (body.transform || typeof body.visible === 'boolean') {
                     let visibilityTransition = null, sourceUuid;
@@ -1472,6 +1495,9 @@ module.exports = function createObsLayoutRoutes({
                     if (savedItem.aspect) {
                         obsLayoutService.setSourceAspect(savedItem.sourceName, { ...savedItem.aspect, durationMs });
                         await ensureAndPokeAspectFilter(savedItem.sourceName);
+                    }
+                    if (savedItem.browserSize) {
+                        await applyBrowserSize(savedItem.sourceName, savedItem.browserSize);
                     }
                     if (savedItem.transform || typeof savedItem.visible === 'boolean') {
                         animEntries.push({

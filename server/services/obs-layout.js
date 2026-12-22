@@ -6,7 +6,7 @@ const { normalizeSourceSlot, normalizeSourcePool, normalizeSceneAudioRule, norma
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const createDimensionProbe = require('./obs-layout-dimensions');
-const { writableTransform } = require('../../shared/obs-layout-state.cjs');
+const { writableTransform, normalizeBrowserSize } = require('../../shared/obs-layout-state.cjs');
 const {
     ASPECT_PRESETS,
     RESIZE_MODES,
@@ -746,6 +746,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                     sceneItemId: Number.isInteger(it?.sceneItemId) ? it.sceneItemId : null,
                     containerName: String(it?.containerName || src.sceneName || '').trim(),
                     transform: it?.transform && typeof it.transform === 'object' ? writableTransform(it.transform) : null,
+                    browserSize: normalizeBrowserSize(it?.browserSize),
                     visible: it?.visible !== false,
                     aspect: it?.aspect ? normalizeAspectConfig(it.aspect) : null,
                     motion,

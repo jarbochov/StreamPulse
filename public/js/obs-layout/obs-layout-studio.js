@@ -35,9 +35,63 @@ const CONFIRM_STORAGE_KEY = 'sp_obs_layout_confirm_apply';
 const LIVESYNC_STORAGE_KEY = 'sp_obs_layout_live_sync';
 const IGNORE_LOCKS_STORAGE_KEY = 'sp_obs_layout_ignore_locks';
 const LOCK_ASPECT_STORAGE_KEY = 'sp_obs_layout_lock_aspect';
+const BROWSER_REFLOW_STORAGE_KEY = 'sp_obs_layout_browser_reflow';
 const MAX_HISTORY = 40;
 
 let lockAspectRatio = true;
+const browserReflowSources = new Set();
+try {
+    const savedReflow = JSON.parse(localStorage.getItem(BROWSER_REFLOW_STORAGE_KEY) || '[]');
+    if (Array.isArray(savedReflow)) savedReflow.forEach(name => { if (typeof name === 'string' && name) browserReflowSources.add(name); });
+} catch { /* ignore */ }
+
+function isBrowserSource(item) {
+    return Boolean(item && item.inputKind === 'browser_source');
+}
+
+function isBrowserReflowEnabled(sourceName) {
+    return Boolean(sourceName && browserReflowSources.has(sourceName));
+}
+
+function setBrowserReflowEnabled(sourceName, enabled) {
+    if (!sourceName) return;
+    if (enabled) browserReflowSources.add(sourceName);
+    else browserReflowSources.delete(sourceName);
+    try { localStorage.setItem(BROWSER_REFLOW_STORAGE_KEY, JSON.stringify([...browserReflowSources])); } catch { /* ignore */ }
+}
+
+function applyBrowserReflowToItem(item, targetW, targetH) {
+    const w = Math.max(16, Math.min(8192, Math.round(Number(targetW) || item.rect.width || 1920)));
+    const h = Math.max(16, Math.min(8192, Math.round(Number(targetH) || item.rect.height || 1080)));
+    const tx = item.transform || {};
+    const cropX = (Number(tx.cropLeft) || 0) + (Number(tx.cropRight) || 0);
+    const cropY = (Number(tx.cropTop) || 0) + (Number(tx.cropBottom) || 0);
+    const browserW = Math.max(16, Math.min(8192, w + cropX));
+    const browserH = Math.max(16, Math.min(8192, h + cropY));
+    item.rect.width = w;
+    item.rect.height = h;
+    item.transform.sourceWidth = browserW;
+    item.transform.sourceHeight = browserH;
+    item.transform.boundsType = 'OBS_BOUNDS_NONE';
+    delete item.transform.boundsWidth;
+    delete item.transform.boundsHeight;
+    const signX = (Number(tx.scaleX) || 1) < 0 ? -1 : 1;
+    const signY = (Number(tx.scaleY) || 1) < 0 ? -1 : 1;
+    item.transform.scaleX = signX;
+    item.transform.scaleY = signY;
+    const posPatch = rectToObsPatch(item, item.rect);
+    const patch = {
+        ...posPatch,
+        boundsType: 'OBS_BOUNDS_NONE',
+        scaleX: signX,
+        scaleY: signY
+    };
+    item.transform.positionX = patch.positionX;
+    item.transform.positionY = patch.positionY;
+    const browserSize = { width: browserW, height: browserH };
+    item._pendingBrowserSize = browserSize;
+    return { browserSize, patch };
+}
 
 let studioState = null;
 let currentScene = '';
@@ -223,6 +277,7 @@ const syncTransform = createLiveTransformSync({
                 sceneItemId: item.sceneItemId,
                 sourceName: item.sourceName,
                 transform: snapshot.patch,
+                ...(snapshot.browserSize ? { browserSize: snapshot.browserSize } : {}),
                 ...(typeof snapshot.visible === 'boolean' ? { visible: snapshot.visible } : {}),
                 ...(typeof snapshot.locked === 'boolean' ? { locked: snapshot.locked } : {})
             })
@@ -236,11 +291,21 @@ const syncTransform = createLiveTransformSync({
             if (item.transform[key] === snapshot.transform[key] || (item._syncRevision === snapshot.revision && item.transform[key] === previous?.[key])) item.transform[key] = value;
         }
         item._origTransform = { ...snapshot.transform, ...snapshot.patch };
+        if (snapshot.browserSize) {
+            item._origTransform.sourceWidth = snapshot.browserSize.width;
+            item._origTransform.sourceHeight = snapshot.browserSize.height;
+            if (item._pendingBrowserSize
+                && item._pendingBrowserSize.width === snapshot.browserSize.width
+                && item._pendingBrowserSize.height === snapshot.browserSize.height) {
+                delete item._pendingBrowserSize;
+            }
+        }
         if (typeof snapshot.visible === 'boolean') item._origVisible = snapshot.visible;
         if (typeof snapshot.locked === 'boolean') item._origLocked = snapshot.locked;
         if (snapshot.sceneName !== currentScene || !items.includes(item)) return;
         const unchanged = Object.keys(snapshot.rect).every(key => item.rect[key] === snapshot.rect[key]) &&
             WRITABLE_TRANSFORM_FIELDS.every(key => item.transform[key] === item._origTransform[key]) &&
+            !item._pendingBrowserSize &&
             item.visible === item._origVisible && item.locked === item._origLocked;
         const hadError = pendingErrors.delete(item.sceneItemId);
         if (unchanged) pendingItemIds.delete(item.sceneItemId);
@@ -257,7 +322,7 @@ const syncTransform = createLiveTransformSync({
     }
 });
 
-async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false, includeItemState = false } = {}) {
+async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false, force = false, includeItemState = false, browserSize = null } = {}) {
     if (!item || !currentScene) return;
     sourceStatesStudio?.stopPreview();
     item.transform = { ...item.transform, ...extraPatch };
@@ -268,10 +333,12 @@ async function pushTransformNow(item, extraPatch = {}, { refreshBackdrop = false
         showNotice(`Staged edit for ${item.sourceName} — click "Apply to OBS" when ready.`);
         return { staged: true };
     }
+    const effectiveBrowserSize = browserSize || item._pendingBrowserSize || null;
     return syncTransform(item, {
         sceneName: currentScene, containerName: item.containerName || currentScene,
         patch: { ...getStagedWritableTransform(item), ...extraPatch },
         rect: { ...item.rect }, transform: { ...item.transform }, revision, refreshBackdrop, force,
+        ...(effectiveBrowserSize ? { browserSize: { ...effectiveBrowserSize } } : {}),
         ...(includeItemState && item.visible !== item._origVisible ? { visible: item.visible } : {}),
         ...(includeItemState && item.locked !== item._origLocked ? { locked: item.locked } : {})
     });
@@ -789,6 +856,7 @@ function renderInspector() {
             if ($(id)) $(id).disabled = true;
         }
         if ($('ol-border-readout')) $('ol-border-readout').hidden = true;
+        if ($('ol-browser-reflow-wrap')) $('ol-browser-reflow-wrap').hidden = true;
         if ($('ol-gpu-crop-aspect')) $('ol-gpu-crop-aspect').hidden = true;
         if ($('ol-locked-banner')) $('ol-locked-banner').hidden = true;
         const fpList = $('ol-fp-list');
@@ -813,6 +881,42 @@ function renderInspector() {
     $('ol-rot').value = Math.round(item.transform?.rotation || 0);
     if ($('ol-bounds-type')) {
         $('ol-bounds-type').value = item.transform?.boundsType || 'OBS_BOUNDS_NONE';
+    }
+
+    const browserWrap = $('ol-browser-reflow-wrap');
+    if (browserWrap) {
+        const isBrowser = isBrowserSource(item);
+        browserWrap.hidden = !isBrowser;
+        if (isBrowser) {
+            const cb = $('ol-browser-reflow');
+            if (cb) cb.checked = isBrowserReflowEnabled(item.sourceName);
+            const sw = Math.round(Number(item.transform?.sourceWidth) || item.rect.width || 0);
+            const sh = Math.round(Number(item.transform?.sourceHeight) || item.rect.height || 0);
+            const bw = Math.round(item.rect.width);
+            const bh = Math.round(item.rect.height);
+            const cropX = (Number(item.transform?.cropLeft) || 0) + (Number(item.transform?.cropRight) || 0);
+            const cropY = (Number(item.transform?.cropTop) || 0) + (Number(item.transform?.cropBottom) || 0);
+            const effW = Math.max(1, sw - cropX);
+            const effH = Math.max(1, sh - cropY);
+            const pctX = Math.round((bw / effW) * 100);
+            const pctY = Math.round((bh / effH) * 100);
+            const scaleText = pctX === pctY ? `${pctX}%` : `${pctX}%×${pctY}%`;
+            const hasBounds = (item.transform?.boundsType || 'OBS_BOUNDS_NONE') !== 'OBS_BOUNDS_NONE';
+            const alreadyMatched = !hasBounds && Math.abs(effW - bw) <= 1 && Math.abs(effH - bh) <= 1;
+            const readout = $('ol-browser-res-readout');
+            if (readout) {
+                readout.textContent = alreadyMatched
+                    ? `Native ${sw}×${sh} (1:1)`
+                    : `Native ${sw}×${sh} (${scaleText})`;
+            }
+            const bakeBtn = $('ol-btn-bake-browser-res');
+            if (bakeBtn) {
+                bakeBtn.disabled = locked || alreadyMatched;
+                bakeBtn.title = alreadyMatched
+                    ? 'Browser resolution already matches the current canvas box at 1:1 scale'
+                    : `Set Browser Source resolution to ${bw + cropX}×${bh + cropY} and reset scale to 100%`;
+            }
+        }
     }
 
     const br = $('ol-border-readout');
@@ -987,6 +1091,7 @@ function renderLayoutsList() {
         const isPrev = previewLayoutId === l.id;
         const isActive = activeLayoutId === l.id;
         const hasPerLayoutSH = (l.items || []).some(it => it.itemTransition && it.itemTransition.scope === "layout");
+        const hasBrowserRes = (l.items || []).some(it => Boolean(it.browserSize));
         const slotCount = Array.isArray(l.slotSelections) ? l.slotSelections.length : 0;
         const meta = `${l.transitionType || "move"} · ${l.pathType || "direct"} · ${l.durationMs ?? 450}ms`;
         return `
@@ -996,6 +1101,7 @@ function renderLayoutsList() {
                 <span class="ol-layout-badges">
                     ${isActive ? '<span class="ol-pill live">Active</span>' : ""}
                     ${slotCount ? `<span class="ol-pill beta" title="Also recalls ${slotCount} source slot selection${slotCount === 1 ? "" : "s"}">${slotCount} slot${slotCount === 1 ? "" : "s"}</span>` : ""}
+                    ${hasBrowserRes ? '<span class="ol-pill" title="Updates Browser Source resolution when applied">Res</span>' : ""}
                     ${hasPerLayoutSH ? '<span class="ol-pill warn" title="Has independent Show/Hide transitions">S/H</span>' : ""}
                 </span>
             </div>
@@ -2102,7 +2208,8 @@ function bindEvents() {
             }
         }
         renderInspector();
-        scheduleLiveSync(item);
+        const deferBrowserReflow = mode !== 'move' && !dragState.cropMode && isBrowserSource(item) && isBrowserReflowEnabled(item.sourceName);
+        if (!deferBrowserReflow) scheduleLiveSync(item);
     }
 
     async function onPointerUp() {
@@ -2158,6 +2265,14 @@ function bindEvents() {
             showNotice(`Cropped ${item.sourceName} placement (L:${nextCrop.cropLeft} R:${nextCrop.cropRight} T:${nextCrop.cropTop} B:${nextCrop.cropBottom})`);
             return;
         }
+        if (moved && mode !== 'move' && isBrowserSource(item) && isBrowserReflowEnabled(item.sourceName)) {
+            const { browserSize, patch } = applyBrowserReflowToItem(item, item.rect.width, item.rect.height);
+            renderCanvas();
+            renderInspector();
+            recordHistory(`Reflow ${item.sourceName} (${browserSize.width}×${browserSize.height})`);
+            await pushTransformNow(item, patch, { refreshBackdrop: true, browserSize });
+            return;
+        }
         recordHistory(`${mode === 'move' ? 'Move' : 'Resize'} ${item.sourceName}`);
         await pushTransformNow(item, {}, { refreshBackdrop: true });
     }
@@ -2206,11 +2321,40 @@ function bindEvents() {
                 }
             }
             if (key === 'rotation') sel.transform.rotation = value;
+            if ((key === 'width' || key === 'height') && isBrowserSource(sel) && isBrowserReflowEnabled(sel.sourceName)) {
+                const { browserSize, patch } = applyBrowserReflowToItem(sel, sel.rect.width, sel.rect.height);
+                renderCanvas();
+                renderInspector();
+                recordHistory(`Reflow ${sel.sourceName} (${browserSize.width}×${browserSize.height})`);
+                await pushTransformNow(sel, patch, { refreshBackdrop: true, browserSize });
+                return;
+            }
             renderCanvas();
             renderInspector();
             recordHistory(`Edit ${sel.sourceName}`);
             await pushTransformNow(sel, {}, { refreshBackdrop: true });
         });
+    });
+
+    $('ol-browser-reflow')?.addEventListener('change', () => {
+        const sel = getSelectedItem();
+        if (!sel || !isBrowserSource(sel)) return;
+        const on = Boolean($('ol-browser-reflow').checked);
+        setBrowserReflowEnabled(sel.sourceName, on);
+        showNotice(on
+            ? `Browser reflow enabled for "${sel.sourceName}" — resizing updates its OBS width & height on release and captures resolution in layouts and new states.`
+            : `Browser reflow disabled for "${sel.sourceName}" — resizing scales the OBS transform normally.`);
+    });
+
+    $('ol-btn-bake-browser-res')?.addEventListener('click', async () => {
+        const sel = getSelectedItem();
+        if (!sel || !isBrowserSource(sel) || isCanvasLocked(sel)) return;
+        const { browserSize, patch } = applyBrowserReflowToItem(sel, sel.rect.width, sel.rect.height);
+        renderCanvas();
+        renderInspector();
+        recordHistory(`Match Browser Res ${sel.sourceName} (${browserSize.width}×${browserSize.height})`);
+        await pushTransformNow(sel, patch, { refreshBackdrop: true, browserSize });
+        showNotice(`Set "${sel.sourceName}" browser resolution to ${browserSize.width}×${browserSize.height} at 100% scale.`);
     });
 
     // Full 6-way Canvas Align (border-aware!) + Fit + Reset Crop
@@ -2231,6 +2375,14 @@ function bindEvents() {
         }
         if (['left', 'ch', 'right', 'fit'].includes(kind)) sel.rect.left = Math.round(sel.rect.left);
         if (['top', 'cv', 'bottom', 'fit'].includes(kind)) sel.rect.top = Math.round(sel.rect.top);
+        if (kind === 'fit' && isBrowserSource(sel) && isBrowserReflowEnabled(sel.sourceName)) {
+            const { browserSize, patch } = applyBrowserReflowToItem(sel, sel.rect.width, sel.rect.height);
+            renderCanvas();
+            renderInspector();
+            recordHistory(`Fit & Reflow ${sel.sourceName} (${browserSize.width}×${browserSize.height})`);
+            await pushTransformNow(sel, patch, { refreshBackdrop: true, browserSize });
+            return;
+        }
         renderCanvas();
         renderInspector();
         recordHistory(`Align ${kind.toUpperCase()} ${sel.sourceName}`);
@@ -2874,20 +3026,34 @@ function bindEvents() {
 
     async function saveCurrentLayoutSnapshot(name, existingId = null) {
         if (!name || !currentScene) return;
-        const layoutItems = items.map(it => ({
-            sourceName: it.sourceName,
-            sceneItemId: it.sceneItemId,
-            containerName: it.containerName || currentScene,
-            visible: it.visible,
-            transform: getStagedWritableTransform(it),
-            aspect: it.aspect || studioState?.sources?.[it.sourceName] || null,
-            itemTransition: (() => {
-                const previous = (studioState?.layouts || []).find(layout => layout.id === existingId)?.items.find(saved => matchesLayoutItem(saved, it, currentScene))?.itemTransition;
-                if (previous?.scope === 'layout') return previous;
-                const tr = it.itemTransition || studioState?.itemTransitions?.[`${currentScene}::${it.sourceName}`];
-                return tr && tr.scope === 'layout' ? tr : null;
-            })()
-        }));
+        const prevLayout = (studioState?.layouts || []).find(layout => layout.id === existingId);
+        const layoutItems = items.map(it => {
+            const prevItem = prevLayout?.items?.find(saved => matchesLayoutItem(saved, it, currentScene));
+            const shouldSaveBrowserSize = isBrowserSource(it) && (isBrowserReflowEnabled(it.sourceName) || Boolean(it._pendingBrowserSize) || Boolean(prevItem?.browserSize));
+            const browserSize = shouldSaveBrowserSize
+                ? (it._pendingBrowserSize
+                    ? { ...it._pendingBrowserSize }
+                    : {
+                        width: Math.max(16, Math.min(8192, Math.round(Number(it.transform?.sourceWidth) || it.rect.width || 1920))),
+                        height: Math.max(16, Math.min(8192, Math.round(Number(it.transform?.sourceHeight) || it.rect.height || 1080)))
+                    })
+                : null;
+            return {
+                sourceName: it.sourceName,
+                sceneItemId: it.sceneItemId,
+                containerName: it.containerName || currentScene,
+                visible: it.visible,
+                transform: getStagedWritableTransform(it),
+                ...(browserSize ? { browserSize } : {}),
+                aspect: it.aspect || studioState?.sources?.[it.sourceName] || null,
+                itemTransition: (() => {
+                    const previous = prevItem?.itemTransition;
+                    if (previous?.scope === 'layout') return previous;
+                    const tr = it.itemTransition || studioState?.itemTransitions?.[`${currentScene}::${it.sourceName}`];
+                    return tr && tr.scope === 'layout' ? tr : null;
+                })()
+            };
+        });
         const res = await api('/api/obs-layout/layouts', {
             method: 'POST',
             body: JSON.stringify({
@@ -3069,12 +3235,13 @@ function bindEvents() {
                 sceneName: currentScene, containerName: item.containerName || currentScene,
                 patch: getStagedWritableTransform(item), rect: { ...item.rect }, transform: { ...item.transform },
                 revision: item._syncRevision || 0, force: true, refreshBackdrop: true,
+                ...(item._pendingBrowserSize ? { browserSize: { ...item._pendingBrowserSize } } : {}),
                 ...(item.visible !== item._origVisible ? { visible: item.visible } : {}),
                 ...(item.locked !== item._origLocked ? { locked: item.locked } : {})
             }
         }));
         if (!changes.length) return;
-        const names = changes.map(({ item, snapshot }) => `${item.sourceName} (${Math.round(snapshot.rect.left)}, ${Math.round(snapshot.rect.top)} · ${Math.round(snapshot.rect.width)}×${Math.round(snapshot.rect.height)})`);
+        const names = changes.map(({ item, snapshot }) => `${item.sourceName} (${Math.round(snapshot.rect.left)}, ${Math.round(snapshot.rect.top)} · ${Math.round(snapshot.rect.width)}×${Math.round(snapshot.rect.height)}${snapshot.browserSize ? ` · Browser ${snapshot.browserSize.width}×${snapshot.browserSize.height}` : ''})`);
         openConfirmModal({
             title: `Apply ${names.length} Staged Change${names.length === 1 ? "" : "s"} to OBS?`,
             desc: `Push these staged transforms to live OBS scene "${currentScene}".`,
@@ -3091,6 +3258,7 @@ function bindEvents() {
             if (it._origTransform) it.transform = { ...it._origTransform };
             if (it._origVisible !== undefined) it.visible = it._origVisible;
             if (it._origLocked !== undefined) it.locked = it._origLocked;
+            delete it._pendingBrowserSize;
         }
         pendingItemIds.clear();
         pendingErrors.clear();
@@ -3181,7 +3349,11 @@ sourceStatesStudio = createSourceStatesStudio({
         if (body.sceneName !== currentScene) return;
         const item = items.find(candidate => candidate.sceneItemId === body.sceneItemId && candidate.sourceName === body.sourceName && (candidate.containerName || currentScene) === (body.containerName || body.sceneName));
         if (!item) return;
-        const transform = { ...item._origTransform, ...body.transform };
+        const transform = {
+            ...item._origTransform,
+            ...body.transform,
+            ...(body.browserSize ? { sourceWidth: body.browserSize.width, sourceHeight: body.browserSize.height } : {})
+        };
         const rect = getSavedItemTargetRect(item, { transform });
         item._origTransform = transform;
         item._origRect = rect;
@@ -3195,6 +3367,7 @@ sourceStatesStudio = createSourceStatesStudio({
     },
     getContext: () => ({ sceneName: currentScene, item: getSelectedItem() }),
     getSourceAspect: sourceName => studioState?.sources?.[sourceName] || null,
+    isBrowserReflowEnabled,
     getCanvas: () => ({ element: $('ol-canvas'), width: baseWidth, height: baseHeight, scale: canvasScale }),
     refreshCanvas: renderCanvas,
     onEditorOpen: () => {
