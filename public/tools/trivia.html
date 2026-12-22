@@ -208,6 +208,11 @@
                     </select>
                 </div>
 
+                <div class="form-row" id="answer-trigger-delay-row">
+                    <label for="cfg-answer-trigger-delay" title="Wait X seconds after an OBS Answer Only Browser Source (view=answer&triggerReveal=1) becomes active before triggering Reveal. Set 0 for immediate reveal.">Answer-Only Trigger Delay (seconds)</label>
+                    <input type="number" id="cfg-answer-trigger-delay" min="0" max="60" step="0.5" value="0">
+                </div>
+
                 <label class="checkbox-row">
                     <input type="checkbox" id="cfg-chat-voting" checked title="Save Settings applies chat voting and automatic trivia announcements.">
                     <span>Enable Chat Voting (!a, !b, !c, !d)</span>
@@ -353,10 +358,17 @@
                     </div>
                 </div>
 
-                <label class="checkbox-row" id="obs-trigger-reveal-row" hidden style="margin-top: 0.45rem;" title="Automatically triggers /api/trivia/question/reveal when this Answer Only Browser Source becomes visible/active in OBS while a question is live.">
-                    <input type="checkbox" id="obs-trigger-reveal">
-                    <span>Auto-trigger Reveal when this Answer Only overlay becomes active in OBS (<code>triggerReveal=1</code>)</span>
-                </label>
+                <div id="obs-trigger-reveal-row" hidden style="margin-top: 0.45rem; display: flex; flex-direction: column; gap: 0.35rem;">
+                    <label class="checkbox-row" style="margin: 0;" title="Automatically triggers /api/trivia/question/reveal when this Answer Only Browser Source becomes visible/active in OBS while a question is live.">
+                        <input type="checkbox" id="obs-trigger-reveal">
+                        <span>Auto-trigger Reveal when this Answer Only overlay becomes active in OBS (<code>triggerReveal=1</code>)</span>
+                    </label>
+                    <div id="obs-trigger-delay-wrap" hidden style="display: flex; align-items: center; gap: 0.5rem; margin-left: 1.6rem;">
+                        <label for="obs-trigger-delay" style="font-size: 11px; color: var(--text-muted); margin: 0;">Delay override (sec):</label>
+                        <input type="number" id="obs-trigger-delay" min="0" max="60" step="0.5" placeholder="Saved default (0s)" style="width: 140px; font-size: 12px; padding: 0.25rem 0.45rem;">
+                        <span style="font-size: 11px; color: var(--text-muted);">Blank uses saved Trivia setting</span>
+                    </div>
+                </div>
 
                 <div class="url-box" style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.25rem;">
                     <a id="obs-url-link" href="#" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-family: monospace; font-size: 11px; word-break: break-all; text-decoration: underline; flex: 1;">http://localhost:3000/overlays/trivia.html</a>

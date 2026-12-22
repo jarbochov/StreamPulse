@@ -826,7 +826,7 @@ Update `settings` and/or `theme`. `settings.revealDelay` (0–60 seconds) waits 
 
 Theme fields `timerColor`, `timerWarningColor`, and `timerCriticalColor` accept CSS colors, including `#RRGGBBAA`. `cardMaxWidth` accepts CSS maximum widths such as `1600px`, `85vw`, or `100%` for Cards & Boxes.
 
-On `/overlays/trivia.html`, passing `?view=answer` keeps the card hidden while a question is still in the `question` phase so unrevealed choices are never dimmed as wrong; adding `&triggerReveal=1` automatically fires `POST /api/trivia/question/reveal` when that Browser Source becomes visible/active in OBS (via OBS `onActiveChange`/`onVisibilityChange`, `visibilitychange`, or page load when active; disabled in `preview=1`).
+On `/overlays/trivia.html`, passing `?view=answer` keeps the card hidden while a question is still in the `question` phase so unrevealed choices are never dimmed as wrong; adding `&triggerReveal=1` automatically fires `POST /api/trivia/question/reveal` when that Browser Source becomes visible/active in OBS (via OBS `onActiveChange`/`onVisibilityChange`, `visibilitychange`, or page load when active; disabled in `preview=1`). Save a default wait time in Trivia Settings (`settings.answerTriggerDelay`, `0–60` seconds) or override it per Browser Source with `&triggerDelay=<seconds>` (cancelled automatically if the scene is hidden before the delay finishes).
 
 ### `POST /api/trivia/question/start` (or `GET`)
 Starts the current or target question timer (or an indefinite manual round when `duration=0`) and opens audience chat voting. Supports query params `?id=<id>` or `?index=<index>` and `?duration=<seconds>`.

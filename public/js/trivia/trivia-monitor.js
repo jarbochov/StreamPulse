@@ -170,6 +170,10 @@ export function renderState(currentState) {
     if (untimedEl) untimedEl.checked = isUntimedSetting;
     const revEl = document.getElementById('cfg-reveal-delay');
     if (revEl) revEl.value = settings.revealDelay ?? 6;
+    const answerTriggerDelayEl = document.getElementById('cfg-answer-trigger-delay');
+    if (answerTriggerDelayEl) answerTriggerDelayEl.value = settings.answerTriggerDelay ?? 0;
+    const obsDelayOverrideEl = document.getElementById('obs-trigger-delay');
+    if (obsDelayOverrideEl) obsDelayOverrideEl.placeholder = `Saved default (${settings.answerTriggerDelay ?? 0}s)`;
     const advanceDelayEl = document.getElementById('cfg-advance-delay');
     if (advanceDelayEl) advanceDelayEl.value = settings.advanceDelay ?? 6;
     const advanceDelayRow = document.getElementById('advance-delay-row');

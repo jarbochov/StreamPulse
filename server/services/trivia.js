@@ -93,6 +93,7 @@ const DEFAULT_THEME = {
 const DEFAULT_SETTINGS = {
     defaultDuration: 20,
     revealDelay: 6,
+    answerTriggerDelay: 0,
     advanceDelay: 6,
     autoAdvance: false,
     randomOrder: false,
@@ -536,6 +537,9 @@ function createTriviaService({
                         state.settings = {
                             ...DEFAULT_SETTINGS,
                             ...parsed.settings,
+                            answerTriggerDelay: Number.isFinite(Number(parsed.settings.answerTriggerDelay))
+                                ? Math.min(60, Math.max(0, Number(parsed.settings.answerTriggerDelay)))
+                                : DEFAULT_SETTINGS.answerTriggerDelay,
                             advanceDelay: parsed.settings.advanceDelay ?? parsed.settings.revealDelay ?? DEFAULT_SETTINGS.advanceDelay,
                             leaderboard: normalizeLeaderboardSettings(parsed.settings.leaderboard)
                         };
@@ -1622,7 +1626,7 @@ function createTriviaService({
                 ? normalizeLeaderboardSettings({ ...prevLeaderboard, ...newSettings.leaderboard })
                 : normalizeLeaderboardSettings(prevLeaderboard)
         };
-        for (const [key, max] of [['revealDelay', 60], ['advanceDelay', 300]]) {
+        for (const [key, max] of [['revealDelay', 60], ['answerTriggerDelay', 60], ['advanceDelay', 300]]) {
             if (Object.hasOwn(newSettings, key)) {
                 const value = Number(newSettings[key]);
                 state.settings[key] = Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : DEFAULT_SETTINGS[key];

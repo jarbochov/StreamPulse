@@ -3457,7 +3457,7 @@
                         { name: 'manualTransition', desc: 'Wait for manual host reveal instead of auto-revealing', values: '0 | 1 | true | false', default: 'setting' }
                     ],
                     body: '{ "index": 0, "duration": 0, "manualTransition": true }',
-                    details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS automatically triggers POST /api/trivia/question/reveal.'
+                    details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS automatically triggers POST /api/trivia/question/reveal after settings.answerTriggerDelay seconds (default 0, overridable via &triggerDelay=<seconds>).'
                 },
                 {
                     method: 'GET / POST', path: '/api/trivia/question/reveal',

@@ -78,7 +78,7 @@ export const PRESET_DEFAULTS = {
 };
 
 export const themeInputIds = [
-    'obs-mode', 'obs-view', 'obs-trigger-reveal', 'obs-theme', 'cfg-theme-preset', 'cfg-theme-card-style',
+    'obs-mode', 'obs-view', 'obs-trigger-reveal', 'obs-trigger-delay', 'obs-theme', 'cfg-theme-preset', 'cfg-theme-card-style',
     'cfg-theme-question-label', 'cfg-theme-answer-label', 'cfg-theme-counter-format', 'cfg-theme-phase-transform',
     'cfg-theme-header-size', 'cfg-theme-header-size-custom', 'cfg-theme-phase-font',
     'cfg-theme-question-font', 'cfg-theme-question-weight',
@@ -394,8 +394,17 @@ export function updateObsUrl() {
     const widthRow = document.getElementById('card-width-row');
     if (widthRow) widthRow.hidden = cardStyle !== 'cards';
     const triggerRevealRow = document.getElementById('obs-trigger-reveal-row');
-    if (triggerRevealRow) triggerRevealRow.hidden = view !== 'answer';
+    if (triggerRevealRow) {
+        triggerRevealRow.hidden = view !== 'answer';
+        triggerRevealRow.style.display = view === 'answer' ? 'flex' : 'none';
+    }
     const triggerReveal = view === 'answer' && Boolean(document.getElementById('obs-trigger-reveal')?.checked);
+    const triggerDelayWrap = document.getElementById('obs-trigger-delay-wrap');
+    if (triggerDelayWrap) {
+        triggerDelayWrap.hidden = !triggerReveal;
+        triggerDelayWrap.style.display = triggerReveal ? 'flex' : 'none';
+    }
+    const rawTriggerDelay = document.getElementById('obs-trigger-delay')?.value?.trim() ?? '';
 
     let url = `${window.location.origin}/overlays/trivia.html?layout=${mode}&theme=${theme}&style=${cardStyle}`;
     if (view && view !== 'auto') {
@@ -403,6 +412,9 @@ export function updateObsUrl() {
     }
     if (triggerReveal) {
         url += '&triggerReveal=1';
+        if (rawTriggerDelay !== '' && Number.isFinite(Number(rawTriggerDelay)) && Number(rawTriggerDelay) >= 0) {
+            url += `&triggerDelay=${encodeURIComponent(Math.min(60, Number(rawTriggerDelay)))}`;
+        }
     }
     if (scale && (vb?.hasToken(scale) || scale !== '1')) {
         url += `&scale=${encodeURIComponent(scale)}`;

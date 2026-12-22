@@ -1115,6 +1115,7 @@
         let showFunFactParam = true;
         let previewParam = false;
         let triggerRevealParam = false;
+        let triggerDelayParam = null;
         let scaleParam = 0;
 
         function refreshRuntimeParams() {
@@ -1141,6 +1142,13 @@
             triggerRevealParam = !previewParam && displayMode === 'answer' && (
                 rawTrigger === '1' || rawTrigger === 'true' || (params.get('trigger') || '').toLowerCase() === 'reveal'
             );
+            const rawTriggerDelay = params.get('triggerDelay') ?? params.get('triggerdelay') ?? params.get('answerRevealDelay') ?? params.get('revealDelay');
+            if (rawTriggerDelay !== null && rawTriggerDelay !== '') {
+                const parsedDelay = Number(rawTriggerDelay);
+                triggerDelayParam = Number.isFinite(parsedDelay) ? Math.min(60, Math.max(0, parsedDelay)) : null;
+            } else {
+                triggerDelayParam = null;
+            }
             scaleParam = parseFloat(params.get('scale') || params.get('fontscale') || '0');
             if (scaleParam > 0) {
                 document.documentElement.style.setProperty('--font-scale', scaleParam);
@@ -1318,7 +1326,23 @@
         let obsActive = true;
         let obsVisible = true;
         let revealTriggerInFlight = false;
+        let revealTriggerTimer = null;
+        let pendingTriggerQuestionId = null;
         let lastTriggeredQuestionId = null;
+
+        function cancelPendingRevealTrigger() {
+            if (revealTriggerTimer) {
+                clearTimeout(revealTriggerTimer);
+                revealTriggerTimer = null;
+            }
+            pendingTriggerQuestionId = null;
+        }
+
+        function resolveAnswerTriggerDelaySec() {
+            if (triggerDelayParam !== null) return triggerDelayParam;
+            const saved = Number(currentState?.settings?.answerTriggerDelay);
+            return Number.isFinite(saved) ? Math.min(60, Math.max(0, saved)) : 0;
+        }
 
         function isOverlayActiveOnAir() {
             if (previewParam) return false;
@@ -1326,11 +1350,11 @@
             return !hidden && obsActive && obsVisible;
         }
 
-        async function maybeTriggerRevealFromOverlay() {
+        async function executeRevealFromOverlay(qId) {
             if (!triggerRevealParam || !isOverlayActiveOnAir()) return;
             if (!currentState || currentState.status !== 'question' || !currentState.activeQuestion) return;
-            const qId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
-            if (revealTriggerInFlight || lastTriggeredQuestionId === qId) return;
+            const liveQId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
+            if (liveQId !== qId || revealTriggerInFlight || lastTriggeredQuestionId === qId) return;
             revealTriggerInFlight = true;
             lastTriggeredQuestionId = qId;
             try {
@@ -1348,6 +1372,32 @@
             }
         }
 
+        async function maybeTriggerRevealFromOverlay() {
+            if (!triggerRevealParam || !isOverlayActiveOnAir()) {
+                cancelPendingRevealTrigger();
+                return;
+            }
+            if (!currentState || currentState.status !== 'question' || !currentState.activeQuestion) {
+                cancelPendingRevealTrigger();
+                return;
+            }
+            const qId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
+            if (revealTriggerInFlight || lastTriggeredQuestionId === qId || pendingTriggerQuestionId === qId) return;
+            const delaySec = resolveAnswerTriggerDelaySec();
+            if (delaySec <= 0) {
+                cancelPendingRevealTrigger();
+                await executeRevealFromOverlay(qId);
+                return;
+            }
+            cancelPendingRevealTrigger();
+            pendingTriggerQuestionId = qId;
+            revealTriggerTimer = setTimeout(() => {
+                revealTriggerTimer = null;
+                pendingTriggerQuestionId = null;
+                void executeRevealFromOverlay(qId);
+            }, Math.round(delaySec * 1000));
+        }
+
         if (window.obsstudio) {
             const prevActive = window.obsstudio.onActiveChange;
             window.obsstudio.onActiveChange = (active) => {
@@ -1356,6 +1406,7 @@
                     try { prevActive(active); } catch {}
                 }
                 if (obsActive) void maybeTriggerRevealFromOverlay();
+                else cancelPendingRevealTrigger();
             };
             const prevVis = window.obsstudio.onVisibilityChange;
             window.obsstudio.onVisibilityChange = (visible) => {
@@ -1364,15 +1415,18 @@
                     try { prevVis(visible); } catch {}
                 }
                 if (obsVisible) void maybeTriggerRevealFromOverlay();
+                else cancelPendingRevealTrigger();
             };
         }
         window.addEventListener('obsSourceActiveChanged', (event) => {
             obsActive = Boolean(event?.detail?.active);
             if (obsActive) void maybeTriggerRevealFromOverlay();
+            else cancelPendingRevealTrigger();
         });
         window.addEventListener('obsSourceVisibleChanged', (event) => {
             obsVisible = Boolean(event?.detail?.visible);
             if (obsVisible) void maybeTriggerRevealFromOverlay();
+            else cancelPendingRevealTrigger();
         });
 
         function esc(str) {
@@ -1428,6 +1482,7 @@
             const hidden = window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden;
             if (hidden) {
                 if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
+                cancelPendingRevealTrigger();
             } else {
                 if (activeTimerWindow && currentState?.status === 'question') {
                     updateTimerBar(activeTimerWindow.startedAt, activeTimerWindow.endsAt);
@@ -1439,6 +1494,7 @@
         else document.addEventListener('visibilitychange', onTriviaVisibility);
         window.addEventListener('pagehide', () => {
             if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
+            cancelPendingRevealTrigger();
         });
 
         function render(data) {
@@ -1747,6 +1803,11 @@
 
             if (q && q.id && lastTriggeredQuestionId && lastTriggeredQuestionId !== q.id) {
                 lastTriggeredQuestionId = null;
+            }
+            if (data.status !== 'question') {
+                cancelPendingRevealTrigger();
+            } else if (q && q.id && pendingTriggerQuestionId && pendingTriggerQuestionId !== q.id) {
+                cancelPendingRevealTrigger();
             }
 
             // Answer-only overlay during live question phase: either auto-trigger reveal (when opt-in) or stay hidden until revealed

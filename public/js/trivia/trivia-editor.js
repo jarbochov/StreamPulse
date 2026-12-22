@@ -444,6 +444,7 @@ export function initEditorListeners() {
         const payload = {
             defaultDuration: isUntimed ? 0 : (rawDur || 20),
             revealDelay: Number(document.getElementById('cfg-reveal-delay')?.value ?? 6),
+            answerTriggerDelay: Number(document.getElementById('cfg-answer-trigger-delay')?.value ?? 0),
             advanceDelay: Number(document.getElementById('cfg-advance-delay')?.value ?? 6),
             autoReveal: !isUntimed && transitionMode === 'auto',
             manualTransition: isUntimed || transitionMode === 'manual',

@@ -1453,3 +1453,41 @@ test('Trivia Service & Routes: Indefinite (untimed) duration in Manual mode keep
     assert.equal(resPost.json.activeQuestion.endsAt, null);
     assert.equal(resPost.json.activeQuestion.untimed, true);
 });
+
+test('Trivia Service: answerTriggerDelay saves, clamps, persists across reload, and exposes in public settings', async (t) => {
+    const dir = path.join(__dirname, '..', 'data', `.test-trivia-trigger-delay-${Date.now()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const triviaPath = path.join(dir, 'trivia.json');
+    const leaderboardPath = path.join(dir, 'trivia-leaderboard.json');
+    let service = createTriviaService({
+        dataDir: dir,
+        triviaPath,
+        leaderboardPath,
+        broadcastToOverlays: () => {}
+    });
+    t.after(() => {
+        service.destroy();
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    });
+
+    assert.equal(service.getPublicState().settings.answerTriggerDelay, 0);
+
+    const saved = service.updateSettings({ answerTriggerDelay: 3.5 });
+    assert.equal(saved.answerTriggerDelay, 3.5);
+    assert.equal(service.getPublicState().settings.answerTriggerDelay, 3.5);
+
+    // Clamps to 0..60
+    assert.equal(service.updateSettings({ answerTriggerDelay: 120 }).answerTriggerDelay, 60);
+    assert.equal(service.updateSettings({ answerTriggerDelay: -5 }).answerTriggerDelay, 0);
+    assert.equal(service.updateSettings({ answerTriggerDelay: 2.5 }).answerTriggerDelay, 2.5);
+
+    // Reload from disk and verify persistence
+    service.destroy();
+    service = createTriviaService({
+        dataDir: dir,
+        triviaPath,
+        leaderboardPath,
+        broadcastToOverlays: () => {}
+    });
+    assert.equal(service.getPublicState().settings.answerTriggerDelay, 2.5);
+});
