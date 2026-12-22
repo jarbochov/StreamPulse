@@ -82,6 +82,8 @@ const { normalizeSsnSessionId } = require('./server/ssn-config');
 const { createUpdateService } = require('./server/services/updates');
 const { createObsService, normalizeObsConfig } = require('./server/services/obs');
 const { createObsRoutes } = require('./server/routes/obs');
+const { createAdminAuthRoutes } = require('./server/routes/auth-admin');
+const { isAuthorizedAdminRequest, isAuthorizedObsControlRequest } = require('./server/services/admin-auth');
 const { createObsBordersService } = require('./server/services/obs-borders');
 const { createObsBordersRoutes } = require('./server/routes/obs-borders');
 const { createObsPatternsService } = require('./server/services/obs-patterns');
@@ -181,7 +183,8 @@ const userModeration = createUserModerationService({
         broadcastToOverlays('update', chatData);
     }
 });
-const isLoopbackRequest = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+const isLoopbackRequest = req => isAuthorizedAdminRequest(req, config);
+const isObsControlAuthorized = req => isAuthorizedObsControlRequest(req, config);
 const backgroundIntervals = new Set();
 function repeatBackground(fn, delay) {
     const timer = setInterval(fn, delay);
@@ -1379,7 +1382,7 @@ obsBordersService = createObsBordersService({
 const handleObsBordersRoutes = createObsBordersRoutes({
     obsBordersService,
     obsService,
-    isLoopbackRequest
+    isLoopbackRequest: isObsControlAuthorized
 });
 
 obsPatternsService = createObsPatternsService({
@@ -1393,7 +1396,7 @@ obsPatternsService = createObsPatternsService({
 const handleObsPatternsRoutes = createObsPatternsRoutes({
     obsPatternsService,
     obsService,
-    isLoopbackRequest
+    isLoopbackRequest: isObsControlAuthorized
 });
 const palettesService = createPalettesService({
     dataDir: DATA_DIR,
@@ -1405,7 +1408,7 @@ handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsService,
     obsBordersService,
     isObsLayoutEnabled: () => config.obs_layout_enabled === true,
-    isLoopbackRequest
+    isLoopbackRequest: isObsControlAuthorized
 });
 
 
@@ -1706,6 +1709,7 @@ const handleSystemRoutes = createSystemRoutes({
     refreshMinutes: REFRESH_MINUTES,
     streamInfoPollSeconds: STREAM_INFO_POLL_SECONDS,
     isLoopbackRequest,
+    isObsControlAuthorized,
     getStatus: buildStatusSnapshot,
     getExternalData: () => externalData,
     onShutdown: handleShutdown,
@@ -1847,7 +1851,11 @@ const handleObsRoutes = createObsRoutes({
     saveConfig: updates => saveRuntimeConfigSection(c => Object.assign(c, updates)),
     getCustomOverlays: () => customOverlays,
     pageSnapshot: (overlay, pageId) => overlayService.pageSnapshot(overlay, pageId),
-    isLoopbackRequest
+    isLoopbackRequest: isObsControlAuthorized
+});
+
+const handleAdminAuthRoutes = createAdminAuthRoutes({
+    getConfig: () => config
 });
 
 // Donation sources an embedded host adds (e.g. host bundle registers Tiltify); listed in /api/status for the source pickers.
@@ -1956,6 +1964,8 @@ const server = createHttpServer(async (req, res) => {
 
     // Rate limiting
     if (checkRateLimit(req, res)) return;
+
+    if (await handleAdminAuthRoutes(req, res, pathname)) return;
 
     if (await handleTwitchRoutes(req, res, url, pathname)) return;
 

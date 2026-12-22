@@ -64,6 +64,10 @@
     "requests_per_minute": 120,
     "mutation_per_minute": 30
   },
+  "security": {
+    "admin_token": "",
+    "allow_private_lan_obs_control": false
+  },
   "music": {
     "enabled": false,
     "source": "apple_music",

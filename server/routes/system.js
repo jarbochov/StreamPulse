@@ -4,6 +4,7 @@ const { execFile } = require('child_process');
 const { readRequestBody, sendJson, sendText, sendError } = require('./helpers');
 const { normalizeSsnSessionId } = require('../ssn-config');
 const { normalizeObsConfig } = require('../services/obs');
+const { normalizeSecurityConfig } = require('../services/admin-auth');
 const { variableKey } = require('../../shared/variable-paths.cjs');
 
 const EXT_LIMITS = { array: 50, string: 500, keys: 100, depth: 8 };
@@ -47,6 +48,7 @@ function createSystemRoutes({
     refreshMinutes = 10,
     streamInfoPollSeconds = 30,
     isLoopbackRequest = () => false,
+    isObsControlAuthorized = null,
     getStatus = () => ({}),
     onShutdown = async () => ({}),
     onRestart = () => ({}),
@@ -54,6 +56,7 @@ function createSystemRoutes({
     getUpdateStatus = async () => ({}),
     applyUpdate = async () => ({})
 } = {}) {
+    const checkObsAuth = typeof isObsControlAuthorized === 'function' ? isObsControlAuthorized : isLoopbackRequest;
     return async function handleSystemRoutes(req, res, url, pathname) {
         if (pathname === '/api/system/choose-file' && req.method === 'POST') {
             if (!isLoopbackRequest(req)) {
@@ -115,7 +118,7 @@ function createSystemRoutes({
                     setInterval_('twitch_refresh_minutes', 1, 1440, 10);
                     setInterval_('twitch_stream_info_seconds', 10, 3600, 30);
 
-                    const safeFields = ['days_filter', 'active_subs_only', 'exclude_users', 'banned_users', 'twitch_ban_sync', 'message_deletion_sync', 'hashtags_enabled', 'hashtag_max_length', 'chat_log_enabled', 'community_insights_enabled', 'chatbot_enabled', 'subathon_enabled', 'speaker_badges_enabled', 'obs_scene_sync_enabled', 'obs_borders_enabled', 'obs_patterns_enabled', 'obs_layout_enabled', 'polls_enabled', 'versus_enabled', 'trivia_enabled', 'variable_sets_enabled', 'variable_settings_enabled', 'multiplayer_bingo_enabled', 'promo_creator_enabled', 'credits', 'auto_backup_on_session_end', 'rate_limit', 'theme', 'music', 'viewer_tracking', 'weather', 'goals', 'clip_candidates', 'session_lifecycle', 'obs'];
+                    const safeFields = ['days_filter', 'active_subs_only', 'exclude_users', 'banned_users', 'twitch_ban_sync', 'message_deletion_sync', 'hashtags_enabled', 'hashtag_max_length', 'chat_log_enabled', 'community_insights_enabled', 'chatbot_enabled', 'subathon_enabled', 'speaker_badges_enabled', 'obs_scene_sync_enabled', 'obs_borders_enabled', 'obs_patterns_enabled', 'obs_layout_enabled', 'polls_enabled', 'versus_enabled', 'trivia_enabled', 'variable_sets_enabled', 'variable_settings_enabled', 'multiplayer_bingo_enabled', 'promo_creator_enabled', 'credits', 'auto_backup_on_session_end', 'rate_limit', 'theme', 'music', 'viewer_tracking', 'weather', 'goals', 'clip_candidates', 'session_lifecycle', 'obs', 'security'];
                     for (const key of safeFields) {
                         if (updates[key] !== undefined) {
                             if (key === 'twitch_ban_sync' || key === 'message_deletion_sync') {
@@ -135,11 +138,36 @@ function createSystemRoutes({
                                     ? updates[key]
                                     : {};
                                 const nextObs = normalizeObsConfig({ ...(current.obs || {}), ...obsUpdates });
-                                if (JSON.stringify(nextObs) !== JSON.stringify(normalizeObsConfig(current.obs)) && !isLoopbackRequest(req)) {
-                                    sendError(res, 'OBS WebSocket configuration requires a local loopback connection.', 403);
+                                if (JSON.stringify(nextObs) !== JSON.stringify(normalizeObsConfig(current.obs)) && !checkObsAuth(req)) {
+                                    sendJson(res, { error: 'OBS WebSocket configuration requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                                     return true;
                                 }
                                 current[key] = nextObs;
+                            } else if (key === 'security') {
+                                const secUpdates = updates[key] && typeof updates[key] === 'object' && !Array.isArray(updates[key])
+                                    ? updates[key]
+                                    : {};
+                                const curSec = current.security && typeof current.security === 'object' ? current.security : {};
+                                const nextSec = {
+                                    admin_token: curSec.admin_token || current.admin_token || '',
+                                    allow_private_lan_obs_control: Boolean(curSec.allow_private_lan_obs_control ?? current.allow_private_lan_obs_control)
+                                };
+                                if (secUpdates.clearAdminToken === true) nextSec.admin_token = '';
+                                else if (typeof secUpdates.admin_token === 'string') nextSec.admin_token = secUpdates.admin_token.trim();
+                                if (secUpdates.allow_private_lan_obs_control !== undefined) {
+                                    nextSec.allow_private_lan_obs_control = secUpdates.allow_private_lan_obs_control === true;
+                                }
+                                const prevNorm = {
+                                    admin_token: curSec.admin_token || current.admin_token || '',
+                                    allow_private_lan_obs_control: Boolean(curSec.allow_private_lan_obs_control ?? current.allow_private_lan_obs_control)
+                                };
+                                if (JSON.stringify(nextSec) !== JSON.stringify(prevNorm) && !isLoopbackRequest(req)) {
+                                    sendJson(res, { error: 'Security settings require a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
+                                    return true;
+                                }
+                                current.security = nextSec;
+                                delete current.admin_token;
+                                delete current.allow_private_lan_obs_control;
                             } else {
                                 current[key] = updates[key];
                             }
@@ -164,6 +192,7 @@ function createSystemRoutes({
                 const clientId = typeof getTwitchClientId === 'function' ? getTwitchClientId() : getTwitchClientId;
                 const clientSecret = typeof getTwitchClientSecret === 'function' ? getTwitchClientSecret() : getTwitchClientSecret;
                 const { password: obsPassword, ...publicObs } = normalizeObsConfig(config.obs);
+                const publicSec = normalizeSecurityConfig(config);
 
                 sendJson(res, {
                     active_subs_only: config.active_subs_only || false,
@@ -216,7 +245,12 @@ function createSystemRoutes({
                     goals: normalizeGoalsConfig(config.goals || defaultGoalsConfig),
                     clip_candidates: normalizeClipCandidateConfig(config.clip_candidates),
                     session_lifecycle: config.session_lifecycle || {},
-                    obs: { ...publicObs, hasPassword: Boolean(obsPassword) }
+                    obs: { ...publicObs, hasPassword: Boolean(obsPassword) },
+                    security: {
+                        hasAdminToken: Boolean(publicSec.admin_token),
+                        allow_private_lan_obs_control: publicSec.allow_private_lan_obs_control,
+                        envManaged: publicSec.envManaged
+                    }
                 });
                 return true;
             }

@@ -72,6 +72,22 @@ The source-installation updater does not require this shell script. It is cross-
 
 Use the **Restart StreamPulse** button on the dashboard when restarting after an outage or configuration issue. It saves the active session, waits for a new process instance, and confirms that the restarted process resumes it; use **End Session** when you intentionally want to archive and start a new session. The **Update** page uses the same verification before reporting that an update completed.
 
+## Remote, Docker & Reverse-Proxy Admin Auth
+
+By default, OBS WebSocket controls (`/api/obs-layout/transform`, `/api/obs-layout/aspect/attach`, `/api/obs-borders/obs-apply`, `/api/obs-patterns/obs-create`, `/api/obs/*`) and sensitive system config edits only accept unforwarded local loopback connections (`127.0.0.1` / `::1`).
+
+When running StreamPulse in Docker, on a NAS, or behind an HTTPS reverse proxy, configure the `security` block in `config.json` (or under **System → Config → Connection & Security → Remote & Docker Access**):
+
+```json
+"security": {
+  "admin_token": "your-long-random-secret",
+  "allow_private_lan_obs_control": false
+}
+```
+
+- **Admin Token (`security.admin_token` or `STREAMPULSE_ADMIN_TOKEN` env var):** Works over both LAN and HTTPS reverse proxies. Send `Authorization: Bearer <token>` from scripts, or sign in once in the browser (**Config → Connection & Security** or automatically when prompted by any OBS studio) via `POST /api/auth/admin` to store a derived `HttpOnly; SameSite=Strict` session cookie (with `Secure` on HTTPS).
+- **Direct Private LAN OBS Control (`security.allow_private_lan_obs_control: true`):** Opt-in convenience for direct LAN / Docker bridge access (RFC1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) **only when no proxy forwarding headers** (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) are present. Requests arriving through a reverse proxy always require the Admin Token.
+
 ## Banned Accounts & Twitch Sync
 
 Manage Twitch authorization, connected scopes, Disconnect, and OAuth / Device Code auth links under **System → Config → Connection & Security → Twitch Connection**.

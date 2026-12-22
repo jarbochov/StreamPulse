@@ -48,7 +48,7 @@ function createObsRoutes({
 
         if (pathname === '/api/obs/config' && (req.method === 'POST' || req.method === 'PUT')) {
             if (!isLoopbackRequest(req)) {
-                sendError(res, 403, 'OBS WebSocket configuration requires a local loopback connection.');
+                sendJson(res, { error: 'OBS WebSocket configuration requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                 return true;
             }
             try {
@@ -76,7 +76,7 @@ function createObsRoutes({
 
         if (pathname === '/api/obs/connect' && req.method === 'POST') {
             if (!isLoopbackRequest(req)) {
-                sendError(res, 403, 'Local loopback required.');
+                sendJson(res, { error: 'Local loopback or admin token required.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                 return true;
             }
             const current = getConfig()?.obs || {};
@@ -91,7 +91,7 @@ function createObsRoutes({
 
         if (pathname === '/api/obs/disconnect' && req.method === 'POST') {
             if (!isLoopbackRequest(req)) {
-                sendError(res, 403, 'Local loopback required.');
+                sendJson(res, { error: 'Local loopback or admin token required.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                 return true;
             }
             obsService.disconnect();
@@ -101,7 +101,7 @@ function createObsRoutes({
 
         if (pathname === '/api/obs/cleanup-filters' && req.method === 'POST') {
             if (!isLoopbackRequest(req)) {
-                sendError(res, 403, 'Local loopback required.');
+                sendJson(res, { error: 'Local loopback or admin token required.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                 return true;
             }
             try {
@@ -116,7 +116,7 @@ function createObsRoutes({
 
         if (pathname === '/api/obs/sync' && req.method === 'POST') {
             if (!isLoopbackRequest(req)) {
-                sendError(res, 403, 'Local loopback required.');
+                sendJson(res, { error: 'Local loopback or admin token required.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                 return true;
             }
             try {

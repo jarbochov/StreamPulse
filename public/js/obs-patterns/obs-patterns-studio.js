@@ -3695,7 +3695,7 @@
         document.getElementById('op-btn-obs-sync')?.addEventListener('click', () => syncFromObsWebSocket({ quiet: false }));
         document.getElementById('op-btn-obs-create')?.addEventListener('click', async () => {
             const [w, h] = (document.getElementById('op-create-size')?.value || '1920x1080').split('x').map(Number);
-            const res = await fetch('/api/obs-patterns/obs-create', {
+            const reqOpts = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -3705,7 +3705,10 @@
                     width: w || 1920,
                     height: h || 1080
                 })
-            });
+            };
+            const res = window.StreamPulseAdminAuth?.fetchWithAuthRetry
+                ? await window.StreamPulseAdminAuth.fetchWithAuthRetry('/api/obs-patterns/obs-create', reqOpts)
+                : await fetch('/api/obs-patterns/obs-create', reqOpts);
             const data = await res.json();
             if (!res.ok) { showToast(data.error || 'OBS source creation failed'); return; }
             studioState = data.state;

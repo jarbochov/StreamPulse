@@ -478,7 +478,7 @@ module.exports = function createObsLayoutRoutes({
             // POST /api/obs-layout/transform — live-sync transform / visibility / lock to OBS
             if (pathname === '/api/obs-layout/transform' && req.method === 'POST') {
                 if (!isLoopbackRequest(req)) {
-                    sendError(res, 'Modifying OBS transforms requires a local loopback connection', 403);
+                    sendJson(res, { error: 'Modifying OBS transforms requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                     return true;
                 }
                 if (!isObsReady()) {
@@ -546,7 +546,7 @@ module.exports = function createObsLayoutRoutes({
             // POST /api/obs-layout/aspect/attach — attach StreamPulse Aspect filter upstream of Border
             if (pathname === '/api/obs-layout/aspect/attach' && req.method === 'POST') {
                 if (!isLoopbackRequest(req)) {
-                    sendError(res, 'Attaching OBS filters requires a local loopback connection', 403);
+                    sendJson(res, { error: 'Attaching OBS filters requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                     return true;
                 }
                 if (!isObsReady()) {

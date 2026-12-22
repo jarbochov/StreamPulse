@@ -1302,6 +1302,11 @@
     });
 
     function initializeNav() {
+        if (!window.StreamPulseAdminAuth && !document.querySelector('script[src="/js/admin-auth.js"]')) {
+            const s = document.createElement('script');
+            s.src = '/js/admin-auth.js';
+            document.head.appendChild(s);
+        }
         buildNav();
         initCommandPalette();
         document.getElementById('nav-palette-trigger')?.addEventListener('click', () => {

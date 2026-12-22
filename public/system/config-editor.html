@@ -934,6 +934,42 @@
 
             <div class="card">
                 <h2>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <span>Remote &amp; Docker Access (Admin Auth)</span>
+                </h2>
+                <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:0.85rem;line-height:1.5;">
+                    By default, OBS WebSocket controls and server security settings only accept local loopback connections (<code>127.0.0.1</code>). For Docker, Synology NAS, or reverse-proxy HTTPS setups, configure an <strong>Admin Token</strong> below and unlock this browser via an <code>HttpOnly</code> session cookie.
+                </p>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.65rem;padding:0.65rem 0.8rem;border-radius:8px;background:var(--bg-inset);border:1px solid var(--border);margin-bottom:0.85rem;">
+                    <span id="cfg-admin-auth-status" style="font-size:0.82rem;color:var(--text-muted);">Checking session authorization…</span>
+                    <div style="display:flex;gap:0.45rem;">
+                        <button type="button" class="btn btn-primary" id="cfg-admin-unlock-btn" style="padding:0.32rem 0.7rem;font-size:0.78rem;">Sign In with Token</button>
+                        <button type="button" class="btn" id="cfg-admin-logout-btn" style="padding:0.32rem 0.7rem;font-size:0.78rem;" hidden>Sign Out</button>
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:0.75rem;">
+                    <div class="cfg-row">
+                        <label style="min-width:170px;">Admin Token</label>
+                        <input type="password" id="cfg-sec-admin-token" placeholder="Leave blank for loopback-only" autocomplete="new-password" style="flex:1;min-width:200px;">
+                        <button type="button" class="btn" id="cfg-sec-gen-token" style="padding:0.32rem 0.65rem;font-size:0.76rem;">Generate</button>
+                        <button type="button" class="btn" id="cfg-sec-toggle-token" style="padding:0.32rem 0.55rem;font-size:0.76rem;">Show</button>
+                    </div>
+                    <div class="cfg-toggle" id="cfg-sec-clear-wrap" hidden>
+                        <input type="checkbox" id="cfg-sec-clear-token">
+                        <label for="cfg-sec-clear-token">Clear saved Admin Token (reverts to loopback-only)</label>
+                    </div>
+                    <div class="cfg-toggle">
+                        <input type="checkbox" id="cfg-sec-allow-lan">
+                        <label for="cfg-sec-allow-lan">Allow direct unforwarded private LAN (RFC1918 / Docker bridge) OBS controls without a token</label>
+                    </div>
+                    <p style="font-size:0.76rem;color:var(--text-muted);margin:0;line-height:1.45;">
+                        Reverse-proxied HTTPS requests (with <code>X-Forwarded-For</code> / <code>Forwarded</code> headers) <strong>always</strong> require the Admin Token even when direct LAN OBS control is enabled.
+                    </p>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><shield></shield><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                     <span>API Rate Limiting</span>
                 </h2>
@@ -1500,6 +1536,23 @@
             document.getElementById('cfg-obs-engine').value = obs.motionEngine === 'websocket' ? 'stream' : (obs.motionEngine || 'auto');
             document.getElementById('cfg-obs-sync-save').checked = obs.syncOnSave !== false;
 
+            const sec = cfg.security || {};
+            const tokenInp = document.getElementById('cfg-sec-admin-token');
+            if (tokenInp) {
+                tokenInp.value = '';
+                tokenInp.placeholder = sec.envManaged
+                    ? 'Managed via STREAMPULSE_ADMIN_TOKEN env var'
+                    : (sec.hasAdminToken ? 'Saved — leave blank to keep' : 'Leave blank for loopback-only');
+                tokenInp.disabled = Boolean(sec.envManaged);
+            }
+            const clearWrap = document.getElementById('cfg-sec-clear-wrap');
+            if (clearWrap) clearWrap.hidden = !sec.hasAdminToken || Boolean(sec.envManaged);
+            const clearChk = document.getElementById('cfg-sec-clear-token');
+            if (clearChk) clearChk.checked = false;
+            const allowLanChk = document.getElementById('cfg-sec-allow-lan');
+            if (allowLanChk) allowLanChk.checked = Boolean(sec.allow_private_lan_obs_control);
+            if (typeof refreshAdminAuthCard === 'function') refreshAdminAuthCard();
+
             updateModuleBadges();
 
             // Connection & Security
@@ -1601,28 +1654,45 @@
                 enabled: document.getElementById('cfg-rl-enabled').checked,
                 requests_per_minute: parseInt(document.getElementById('cfg-rl-reads').value, 10) || 120,
                 mutation_per_minute: parseInt(document.getElementById('cfg-rl-mutations').value, 10) || 30
+            },
+            security: {
+                allow_private_lan_obs_control: document.getElementById('cfg-sec-allow-lan').checked
             }
         };
+        const adminTokenVal = document.getElementById('cfg-sec-admin-token').value.trim();
+        if (document.getElementById('cfg-sec-clear-token').checked) cfg.security.clearAdminToken = true;
+        else if (adminTokenVal) cfg.security.admin_token = adminTokenVal;
         const obsPassword = document.getElementById('cfg-obs-password').value;
         if (document.getElementById('cfg-obs-clear-password').checked) cfg.obs.password = '';
         else if (obsPassword) cfg.obs.password = obsPassword;
 
         try {
-            const res = await fetch('/api/config', {
+            const reqOpts = {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(cfg)
-            });
+            };
+            const res = window.StreamPulseAdminAuth?.fetchWithAuthRetry
+                ? await window.StreamPulseAdminAuth.fetchWithAuthRetry('/api/config', reqOpts)
+                : await fetch('/api/config', reqOpts);
             const data = await res.json();
             if (data.status === 'saved') {
                 cfg.obs.hasPassword = cfg.obs.password !== undefined ? Boolean(cfg.obs.password) : Boolean(loadedConfig?.obs?.hasPassword);
                 delete cfg.obs.password;
+                cfg.security.hasAdminToken = cfg.security.clearAdminToken ? false : (cfg.security.admin_token ? true : Boolean(loadedConfig?.security?.hasAdminToken));
+                delete cfg.security.admin_token;
+                delete cfg.security.clearAdminToken;
+                document.getElementById('cfg-sec-admin-token').value = '';
+                document.getElementById('cfg-sec-admin-token').placeholder = cfg.security.hasAdminToken ? 'Saved — leave blank to keep' : 'Leave blank for loopback-only';
+                document.getElementById('cfg-sec-clear-token').checked = false;
+                document.getElementById('cfg-sec-clear-wrap').hidden = !cfg.security.hasAdminToken || Boolean(loadedConfig?.security?.envManaged);
                 document.getElementById('cfg-obs-password').value = '';
                 document.getElementById('cfg-obs-password').placeholder = cfg.obs.hasPassword ? 'Saved — leave blank to keep' : 'Optional OBS WS password';
                 document.getElementById('cfg-obs-clear-password').checked = false;
                 clearDirty();
                 loadedConfig = { ...loadedConfig, ...cfg };
                 updateModuleBadges();
+                if (typeof refreshAdminAuthCard === 'function') refreshAdminAuthCard();
                 if (data.restartRequired) {
                     showRestartNotice();
                 } else {
@@ -1656,8 +1726,67 @@
         if (tabId === 'connection') {
             showTwitchAuthStatus();
             showObsStatus();
+            refreshAdminAuthCard();
         }
     }
+
+    async function refreshAdminAuthCard() {
+        const label = document.getElementById('cfg-admin-auth-status');
+        const unlockBtn = document.getElementById('cfg-admin-unlock-btn');
+        const logoutBtn = document.getElementById('cfg-admin-logout-btn');
+        if (!label) return;
+        try {
+            const res = await fetch('/api/auth/admin/status', { cache: 'no-store' });
+            const st = await res.json();
+            const methodLabels = {
+                loopback: 'Authorized (Local loopback)',
+                cookie: 'Authorized (Admin session cookie)',
+                token: 'Authorized (Bearer token)',
+                'private-lan': 'OBS controls authorized (Direct Private LAN)',
+                none: st.configured ? 'Locked — sign in with Admin Token to unlock remote OBS & system controls' : 'Locked — remote connection (set security.admin_token in config.json to enable remote login)'
+            };
+            label.textContent = methodLabels[st.method] || 'Status unknown';
+            label.style.color = st.obsAuthorized ? '#3fb950' : '#d29922';
+            if (unlockBtn) unlockBtn.hidden = st.method === 'cookie' || st.method === 'loopback';
+            if (logoutBtn) logoutBtn.hidden = st.method !== 'cookie';
+        } catch {
+            label.textContent = 'Could not check admin authorization status';
+        }
+    }
+
+    document.getElementById('cfg-admin-unlock-btn')?.addEventListener('click', async () => {
+        if (!window.StreamPulseAdminAuth?.promptUnlock) return;
+        const ok = await window.StreamPulseAdminAuth.promptUnlock();
+        if (ok) {
+            showToast('Admin controls unlocked in this browser.');
+            refreshAdminAuthCard();
+        }
+    });
+    document.getElementById('cfg-admin-logout-btn')?.addEventListener('click', async () => {
+        if (!window.StreamPulseAdminAuth?.logout) return;
+        await window.StreamPulseAdminAuth.logout();
+        showToast('Signed out of admin session.');
+        refreshAdminAuthCard();
+    });
+    document.getElementById('cfg-sec-gen-token')?.addEventListener('click', () => {
+        const inp = document.getElementById('cfg-sec-admin-token');
+        if (!inp || inp.disabled) return;
+        const bytes = new Uint8Array(24);
+        crypto.getRandomValues(bytes);
+        inp.value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        inp.type = 'text';
+        const clr = document.getElementById('cfg-sec-clear-token');
+        if (clr) clr.checked = false;
+        markDirty();
+    });
+    document.getElementById('cfg-sec-toggle-token')?.addEventListener('click', e => {
+        const inp = document.getElementById('cfg-sec-admin-token');
+        if (!inp) return;
+        const showing = inp.type === 'text';
+        inp.type = showing ? 'password' : 'text';
+        e.currentTarget.textContent = showing ? 'Show' : 'Hide';
+    });
+    window.addEventListener('streampulse:admin-auth-changed', refreshAdminAuthCard);
 
     document.querySelectorAll('.tabs-nav .tab-btn').forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));

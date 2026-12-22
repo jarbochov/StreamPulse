@@ -178,12 +178,15 @@ async function applyPendingChangesToObs(changes) {
 }
 
 async function api(url, opts = {}) {
-    const res = await fetch(url, {
+    const fetchOpts = {
         headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
         ...opts
-    });
+    };
+    const res = window.StreamPulseAdminAuth?.fetchWithAuthRetry
+        ? await window.StreamPulseAdminAuth.fetchWithAuthRetry(url, fetchOpts)
+        : await fetch(url, fetchOpts);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
+    if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status, code: data.code });
     return data;
 }
 

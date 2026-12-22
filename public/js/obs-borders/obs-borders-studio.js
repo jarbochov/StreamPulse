@@ -3385,11 +3385,14 @@
         const out = document.getElementById('ob-import-result');
         const disableLegacyShaders = Boolean(document.getElementById('ob-disable-legacy-shaders')?.checked);
         try {
-            const res = await fetch('/api/obs-borders/obs-apply', {
+            const reqOpts = {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ targets, action, disableLegacyShaders })
-            });
+            };
+            const res = window.StreamPulseAdminAuth?.fetchWithAuthRetry
+                ? await window.StreamPulseAdminAuth.fetchWithAuthRetry('/api/obs-borders/obs-apply', reqOpts)
+                : await fetch('/api/obs-borders/obs-apply', reqOpts);
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Operation failed');
             const firstErr = (data.results || []).find(r => !r.ok)?.error;

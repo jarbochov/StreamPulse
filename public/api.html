@@ -253,8 +253,24 @@
                 {
                     method: 'PUT', path: '/api/config',
                     desc: 'Update config (hot-reload, no restart needed)',
-                    details: 'Accepts JSON body with editable fields: days_filter, subs_source, active_subs_only, exclude_users, and credits (sections, header, closing, social_links). Saves to config.json and hot-reloads immediately.',
-                    body: '{\n  "credits": {\n    "header": { "title": "My Stream" },\n    "sections": { "chatters": { "enabled": true, "title": "Chatters" } }\n  }\n}'
+                    details: 'Accepts JSON body with editable fields including security ({ admin_token, clearAdminToken, allow_private_lan_obs_control }), obs, music, credits, etc. Changing security requires local loopback or a valid admin token/cookie; changing obs also allows direct unforwarded private LAN when allow_private_lan_obs_control is enabled. Saves to config.json and hot-reloads immediately.',
+                    body: '{\n  "security": {\n    "admin_token": "your-secret-token",\n    "allow_private_lan_obs_control": false\n  }\n}'
+                },
+                {
+                    method: 'GET', path: '/api/auth/admin/status',
+                    desc: 'Check remote admin & OBS control authorization status',
+                    details: 'Returns { configured, envManaged, allowPrivateLanObsControl, authorized, obsAuthorized, method } where method is "loopback", "cookie", "token", "private-lan", or "none". Never exposes the configured admin token.'
+                },
+                {
+                    method: 'POST', path: '/api/auth/admin',
+                    desc: 'Sign in with Admin Token (sets HttpOnly session cookie)',
+                    details: 'Accepts JSON { "token": "..." }. Verifies against security.admin_token (or STREAMPULSE_ADMIN_TOKEN env var) using timing-safe comparison and sets an HttpOnly; SameSite=Strict (plus Secure on HTTPS) session cookie so remote/Docker/reverse-proxy browsers can operate OBS Layout, Borders, Patterns, and System controls seamlessly. Rate-limited to 10 failed attempts/min per IP.',
+                    body: '{ "token": "your-secret-token" }'
+                },
+                {
+                    method: 'POST / DELETE', path: '/api/auth/admin/logout',
+                    desc: 'Clear the admin session cookie (DELETE /api/auth/admin also supported)',
+                    details: 'Clears the HttpOnly sp_admin_session cookie immediately.'
                 }
             ]
         },

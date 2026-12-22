@@ -524,7 +524,7 @@ function createObsBordersRoutes({
             try {
                 const body = JSON.parse(await readRequestBody(req) || '{}');
                 if (body.filePath && !isLoopbackRequest(req)) {
-                    sendError(res, 'Reading a local OBS JSON path requires a local loopback connection', 403);
+                    sendJson(res, { error: 'Reading a local OBS JSON path requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                     return true;
                 }
                 const result = obsBordersService.importObsSceneCollection({
@@ -653,7 +653,7 @@ function createObsBordersRoutes({
         if (pathname === '/api/obs-borders/obs-apply' && req.method === 'POST') {
             try {
                 if (!isLoopbackRequest(req)) {
-                    sendError(res, 'Modifying OBS filters requires a local loopback connection', 403);
+                    sendJson(res, { error: 'Modifying OBS filters requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                     return true;
                 }
                 if (!obsService || typeof obsService.callRequest !== 'function') {

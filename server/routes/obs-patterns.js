@@ -292,7 +292,7 @@ function createObsPatternsRoutes({ obsPatternsService, obsService, isLoopbackReq
         if (pathname === '/api/obs-patterns/obs-create' && req.method === 'POST') {
             try {
                 if (!isLoopbackRequest(req)) {
-                    sendError(res, 'Modifying OBS sources requires a local loopback connection', 403);
+                    sendJson(res, { error: 'Modifying OBS sources requires a local loopback connection or admin token.', code: 'ADMIN_AUTH_REQUIRED' }, 403);
                     return true;
                 }
                 if (!obsService || typeof obsService.callRequest !== 'function') {
