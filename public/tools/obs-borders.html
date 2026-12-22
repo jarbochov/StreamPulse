@@ -407,7 +407,10 @@
                                     <div class="grid2">
                                         <div class="field">
                                             <label for="ob-inner-spread">Spread / Repeat (<span id="ob-inner-spread-val">1.0</span>x)</label>
-                                            <input type="range" id="ob-inner-spread" min="0.25" max="8" step="0.25" value="1">
+                                            <div class="ob-input-row" style="align-items:center;gap:6px;">
+                                                <input type="range" id="ob-inner-spread" min="0.25" max="64" step="0.25" value="1" style="flex:1;min-width:0;">
+                                                <input type="number" id="ob-inner-spread-num" min="0.25" max="64" step="0.25" value="1" aria-label="Primary spread repeat" style="width:66px;flex:none;">
+                                            </div>
                                         </div>
                                         <div class="field" id="ob-inner-angle-field">
                                             <label for="ob-inner-angle">Angle (deg)</label>
@@ -526,7 +529,10 @@
                                     <div class="grid2">
                                         <div class="field">
                                             <label for="ob-outer-spread">Spread / Repeat (<span id="ob-outer-spread-val">1.0</span>x)</label>
-                                            <input type="range" id="ob-outer-spread" min="0.25" max="8" step="0.25" value="1">
+                                            <div class="ob-input-row" style="align-items:center;gap:6px;">
+                                                <input type="range" id="ob-outer-spread" min="0.25" max="64" step="0.25" value="1" style="flex:1;min-width:0;">
+                                                <input type="number" id="ob-outer-spread-num" min="0.25" max="64" step="0.25" value="1" aria-label="Outer spread repeat" style="width:66px;flex:none;">
+                                            </div>
                                         </div>
                                         <div class="field" id="ob-outer-angle-field">
                                             <label for="ob-outer-angle">Angle (deg)</label>
@@ -677,7 +683,10 @@
                                         </div>
                                         <div class="field" id="ob-icons-spread-field">
                                             <label for="ob-icons-spread">Spread / Repeat (<span id="ob-icons-spread-val">1.0</span>x)</label>
-                                            <input type="range" id="ob-icons-spread" min="0.25" max="8" step="0.25" value="1">
+                                            <div class="ob-input-row" style="align-items:center;gap:6px;">
+                                                <input type="range" id="ob-icons-spread" min="0.25" max="64" step="0.25" value="1" style="flex:1;min-width:0;">
+                                                <input type="number" id="ob-icons-spread-num" min="0.25" max="64" step="0.25" value="1" aria-label="Icons spread repeat" style="width:66px;flex:none;">
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -768,7 +777,10 @@
                                     </div>
                                     <div class="field">
                                         <label for="ob-glow-spread">Spread (<span id="ob-glow-spread-val">1.0</span>x)</label>
-                                        <input type="range" id="ob-glow-spread" min="0.25" max="8" step="0.25" value="1">
+                                        <div class="ob-input-row" style="align-items:center;gap:6px;">
+                                            <input type="range" id="ob-glow-spread" min="0.25" max="64" step="0.25" value="1" style="flex:1;min-width:0;">
+                                            <input type="number" id="ob-glow-spread-num" min="0.25" max="64" step="0.25" value="1" aria-label="Glow spread repeat" style="width:66px;flex:none;">
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="ob-dirty-pill is-dirty" id="ob-glow-inside-note" hidden style="border-radius:6px;white-space:normal;padding:0.42rem 0.6rem;line-height:1.4;">
@@ -857,7 +869,7 @@
                                     <div class="field" id="ob-anim-speed-wrap">
                                         <label for="ob-anim-speed">Speed (seconds)</label>
                                         <div class="ob-input-row">
-                                            <input type="number" id="ob-anim-speed" min="0.25" max="60" step="0.5" data-var-kind="number" data-var-label="Animation Speed">
+                                            <input type="number" id="ob-anim-speed" min="0.25" max="600" step="0.5" data-var-kind="number" data-var-label="Animation Speed">
                                         </div>
                                     </div>
                                 </div>
@@ -916,7 +928,7 @@
                                 <div id="ob-icons-motion-params" class="grid2" hidden>
                                     <div class="field">
                                         <label for="ob-icons-motion-speed">Motion Speed (<span id="ob-icons-motion-speed-val">2.5</span>s)</label>
-                                        <input type="range" id="ob-icons-motion-speed" min="0.25" max="12" step="0.25" value="2.5">
+                                        <input type="range" id="ob-icons-motion-speed" min="0.25" max="120" step="0.25" value="2.5">
                                     </div>
                                     <div class="field" id="ob-icons-motion-amt-field">
                                         <label for="ob-icons-motion-amount">Motion Amount (<span id="ob-icons-motion-amount-val">40</span>%)</label>

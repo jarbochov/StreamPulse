@@ -525,7 +525,7 @@ function normalizeIcons(raw = {}) {
         palette: (srcIcons.palette === 'custom' || BORDER_PALETTES[srcIcons.palette]) ? srcIcons.palette : 'neon',
         paletteColors: normalizePaletteColors(srcIcons.paletteColors, srcIcons.palette === 'custom' ? 'custom' : srcIcons.palette, BORDER_PALETTES.neon, 8),
         gradientMode: ICON_GRAD_MODES.includes(srcIcons.gradientMode) ? srcIcons.gradientMode : 'smooth',
-        gradientSpread: sanitizeNumberOrVar(srcIcons.gradientSpread, 1.0, 0.25, 8.0),
+        gradientSpread: sanitizeNumberOrVar(srcIcons.gradientSpread, 1.0, 0.25, 64.0),
         blendMode: ICON_BLEND_MODES.includes(srcIcons.blendMode) ? srcIcons.blendMode : 'normal',
         layout: ICON_LAYOUT_MODES.includes(srcIcons.layout) ? srcIcons.layout : 'perimeter',
         cornerScale: sanitizeNumberOrVar(srcIcons.cornerScale, 1.0, 0.5, 2.0),
@@ -535,7 +535,7 @@ function normalizeIcons(raw = {}) {
         cornerTuck: srcIcons.cornerTuck !== undefined ? Boolean(srcIcons.cornerTuck) : true,
         desaturate: Boolean(srcIcons.desaturate),
         motion: ICON_MOTION_MODES.includes(srcIcons.motion) ? srcIcons.motion : 'none',
-        motionSpeed: sanitizeNumberOrVar(srcIcons.motionSpeed, 2.5, 0.25, 12),
+        motionSpeed: sanitizeNumberOrVar(srcIcons.motionSpeed, 2.5, 0.25, 120),
         motionAmount: sanitizeNumberOrVar(srcIcons.motionAmount, 40, 5, 100),
         applyBorderAnim: srcIcons.applyBorderAnim !== undefined ? Boolean(srcIcons.applyBorderAnim) : true,
         opacity: sanitizeNumberOrVar(srcIcons.opacity, 1, 0, 1),
@@ -559,7 +559,7 @@ function normalizeLayer(raw = {}, defaults = {}) {
         palette: (raw.palette === 'custom' || BORDER_PALETTES[raw.palette]) ? raw.palette : 'neon',
         paletteColors: normalizePaletteColors(raw.paletteColors, raw.palette === 'custom' ? 'custom' : raw.palette, defaults.paletteColors || BORDER_PALETTES.neon),
         gradientMode: raw.gradientMode === 'stepped' ? 'stepped' : 'smooth',
-        gradientSpread: sanitizeNumberOrVar(raw.gradientSpread, 1.0, 0.25, 8.0),
+        gradientSpread: sanitizeNumberOrVar(raw.gradientSpread, 1.0, 0.25, 64.0),
         gradientMapping: raw.gradientMapping === 'perimeter' ? 'perimeter' : 'linear'
     };
 }
@@ -620,7 +620,7 @@ function normalizeProfile(raw = {}, fallbackIndex = 0) {
             palette: (raw.glow?.palette === 'custom' || BORDER_PALETTES[raw.glow?.palette]) ? raw.glow.palette : 'neon',
             paletteColors: normalizePaletteColors(raw.glow?.paletteColors, raw.glow?.palette === 'custom' ? 'custom' : raw.glow?.palette, BORDER_PALETTES.neon, 4),
             gradientMode: raw.glow?.gradientMode === 'stepped' ? 'stepped' : 'smooth',
-            gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 8.0),
+            gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 64.0),
             gradientMapping: raw.glow?.gradientMapping === 'linear' ? 'linear' : 'perimeter',
             angle: sanitizeNumberOrVar(raw.glow?.angle, 180, -360, 360)
         },
@@ -637,7 +637,7 @@ function normalizeProfile(raw = {}, fallbackIndex = 0) {
         },
         animation: {
             type: normalizeAnimAlias(raw.animation?.type || defaults.animation.type),
-            speed: sanitizeNumberOrVar(raw.animation?.speed, defaults.animation.speed, 0.25, 60),
+            speed: sanitizeNumberOrVar(raw.animation?.speed, defaults.animation.speed, 0.25, 600),
             size: sanitizeNumberOrVar(raw.animation?.size, 35, 5, 100),
             color2: sanitizeColorOrVar(raw.animation?.color2, '#FFFFFFFF'),
             direction: ['cw', 'ccw', 'alternate'].includes(raw.animation?.direction) ? raw.animation.direction : 'cw'
@@ -695,7 +695,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
             ? (normalizePaletteColors(profile.inner?.paletteColors, profile.inner?.palette, BORDER_PALETTES.neon, 8)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1]))
             : [hexToRgbaFloats(innerColor1, [1, 1, 1, 1]), hexToRgbaFloats(profile.inner?.gradient ? innerColor2 : innerColor1, [1, 1, 1, 1])],
         gradStepped: profile.inner?.gradientMode === 'stepped' ? 1 : 0,
-        gradSpread: num(profile.inner?.gradientSpread, 1.0, 0.25, 8.0),
+        gradSpread: num(profile.inner?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.inner?.gradientMapping === 'perimeter' ? 1 : 0
     };
     const outerResolved = {
@@ -714,7 +714,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         palModeCode: profile.outer?.paletteMode === 'inherit' ? 1 : (profile.outer?.paletteMode === 'palette' ? 2 : 0),
         paletteRgba: (normalizePaletteColors(profile.outer?.paletteColors, profile.outer?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.outer?.gradientMode === 'stepped' ? 1 : 0,
-        gradSpread: num(profile.outer?.gradientSpread, 1.0, 0.25, 8.0),
+        gradSpread: num(profile.outer?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.outer?.gradientMapping === 'perimeter' ? 1 : 0
     };
     const glowResolved = {
@@ -728,7 +728,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         palModeCode: profile.glow?.paletteMode === 'inherit' ? 1 : (profile.glow?.paletteMode === 'palette' ? 2 : 0),
         paletteRgba: (normalizePaletteColors(profile.glow?.paletteColors, profile.glow?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.glow?.gradientMode === 'stepped' ? 1 : 0,
-        gradSpread: num(profile.glow?.gradientSpread, 1.0, 0.25, 8.0),
+        gradSpread: num(profile.glow?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.glow?.gradientMapping === 'linear' ? 0 : 1,
         angle: num(profile.glow?.angle, 180, -360, 360)
     };
@@ -752,7 +752,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         colorModeCode: icColorModeCode,
         palCount: Math.max(2, icPaletteRgba.length),
         gradStepped: ICON_GRAD_MODE_MAP[ic.gradientMode] ?? 0,
-        gradSpread: num(ic.gradientSpread, 1.0, 0.25, 8.0),
+        gradSpread: num(ic.gradientSpread, 1.0, 0.25, 64.0),
         blendMode: ic.blendMode || 'normal',
         blendCode: ICON_BLEND_MAP[ic.blendMode] ?? 0,
         layout: ic.layout || 'perimeter',
@@ -767,7 +767,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         desaturate: ic.desaturate ? 1 : 0,
         motion: ic.motion || 'none',
         motionCode: ICON_MOTION_MAP[ic.motion] ?? 0,
-        motionSpeed: num(ic.motionSpeed, 2.5, 0.25, 12),
+        motionSpeed: num(ic.motionSpeed, 2.5, 0.25, 120),
         motionAmount: num(ic.motionAmount, 40, 5, 100),
         applyBorderAnim: ic.applyBorderAnim !== false ? 1 : 0,
         opacity: num(ic.opacity, 1, 0, 1),
@@ -834,7 +834,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         animation: {
             type: animType,
             typeCode: ANIM_CODE_MAP[animType] ?? 0,
-            speed: num(profile.animation?.speed, 4, 0.25, 60),
+            speed: num(profile.animation?.speed, 4, 0.25, 600),
             size: num(profile.animation?.size, 35, 5, 100),
             color2: animColor2,
             color2Rgba: hexToRgbaFloats(animColor2, [1, 1, 1, 1]),

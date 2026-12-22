@@ -736,6 +736,7 @@
         setSel('ob-inner-grad-mode', p.inner?.gradientMode || 'smooth');
         setSel('ob-inner-grad-map', p.inner?.gradientMapping || 'linear');
         setSel('ob-inner-spread', p.inner?.gradientSpread ?? 1);
+        setSel('ob-inner-spread-num', p.inner?.gradientSpread ?? 1);
         if (document.getElementById('ob-inner-spread-val')) document.getElementById('ob-inner-spread-val').textContent = Number(p.inner?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-outer-pal-mode', p.outer?.paletteMode || 'two-color');
@@ -743,12 +744,14 @@
         setSel('ob-outer-grad-mode', p.outer?.gradientMode || 'smooth');
         setSel('ob-outer-grad-map', p.outer?.gradientMapping || 'linear');
         setSel('ob-outer-spread', p.outer?.gradientSpread ?? 1);
+        setSel('ob-outer-spread-num', p.outer?.gradientSpread ?? 1);
         if (document.getElementById('ob-outer-spread-val')) document.getElementById('ob-outer-spread-val').textContent = Number(p.outer?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-glow-pal-mode', p.glow?.paletteMode || 'solid');
         setSel('ob-glow-pal-preset', p.glow?.palette || 'neon');
         setSel('ob-glow-grad-mode', p.glow?.gradientMode || 'smooth');
         setSel('ob-glow-spread', p.glow?.gradientSpread ?? 1);
+        setSel('ob-glow-spread-num', p.glow?.gradientSpread ?? 1);
         if (document.getElementById('ob-glow-spread-val')) document.getElementById('ob-glow-spread-val').textContent = Number(p.glow?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         renderPaletteStops('inner', 8);
@@ -773,6 +776,7 @@
         setSel('ob-icons-pal-preset', ic.palette || 'neon');
         setSel('ob-icons-grad-mode', ic.gradientMode || 'smooth');
         setSel('ob-icons-spread', ic.gradientSpread ?? 1);
+        setSel('ob-icons-spread-num', ic.gradientSpread ?? 1);
         if (document.getElementById('ob-icons-spread-val')) document.getElementById('ob-icons-spread-val').textContent = Number(ic.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
         setSel('ob-icons-blend', ic.blendMode || 'normal');
         setSel('ob-icons-layout', ic.layout || 'perimeter');
@@ -3101,7 +3105,7 @@
         gl.uniform1f(u.anim_type, ANIM_CODE_MAP[animType] ?? 0);
         const elapsedMs = previewPaused ? pausedElapsedMs : Math.max(0, nowMs - animOriginMs);
         gl.uniform1f(u.anim_time, elapsedMs / 1000);
-        gl.uniform1f(u.anim_speed, resolveNum(p.animation?.speed, 4, 0.25, 60));
+        gl.uniform1f(u.anim_speed, resolveNum(p.animation?.speed, 4, 0.25, 600));
         gl.uniform1f(u.anim_size, resolveNum(p.animation?.size, 35, 5, 100));
         gl.uniform1f(u.anim_dir, animDir);
         gl.uniform4f(u.anim_color2, animC2[0], animC2[1], animC2[2], animC2[3]);
@@ -3138,7 +3142,7 @@
         gl.uniform1f(u.inner_pal_mode, p.inner?.paletteMode === 'palette' ? 1 : 0);
         gl.uniform1f(u.inner_pal_count, Math.max(2, inPal.length));
         gl.uniform1f(u.inner_grad_stepped, p.inner?.gradientMode === 'stepped' ? 1 : 0);
-        gl.uniform1f(u.inner_grad_spread, Math.max(0.25, Math.min(8, Number(p.inner?.gradientSpread ?? 1) || 1)));
+        gl.uniform1f(u.inner_grad_spread, Math.max(0.25, Math.min(64, Number(p.inner?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.inner_grad_perim, p.inner?.gradientMapping === 'perimeter' ? 1 : 0);
         for (let i = 0; i < 8; i++) {
             const c = inPal[i] || inPal[inPal.length - 1] || inC1;
@@ -3150,7 +3154,7 @@
         gl.uniform1f(u.outer_pal_mode, outPalMode);
         gl.uniform1f(u.outer_pal_count, Math.max(2, outPal.length));
         gl.uniform1f(u.outer_grad_stepped, p.outer?.gradientMode === 'stepped' ? 1 : 0);
-        gl.uniform1f(u.outer_grad_spread, Math.max(0.25, Math.min(8, Number(p.outer?.gradientSpread ?? 1) || 1)));
+        gl.uniform1f(u.outer_grad_spread, Math.max(0.25, Math.min(64, Number(p.outer?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.outer_grad_perim, p.outer?.gradientMapping === 'perimeter' ? 1 : 0);
         for (let i = 0; i < 4; i++) {
             const c = outPal[i] || outPal[outPal.length - 1] || outC1;
@@ -3162,7 +3166,7 @@
         gl.uniform1f(u.glow_pal_mode, glPalMode);
         gl.uniform1f(u.glow_pal_count, Math.max(2, glPal.length));
         gl.uniform1f(u.glow_grad_stepped, p.glow?.gradientMode === 'stepped' ? 1 : 0);
-        gl.uniform1f(u.glow_grad_spread, Math.max(0.25, Math.min(8, Number(p.glow?.gradientSpread ?? 1) || 1)));
+        gl.uniform1f(u.glow_grad_spread, Math.max(0.25, Math.min(64, Number(p.glow?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.glow_grad_perim, p.glow?.gradientMapping === 'linear' ? 0 : 1);
         gl.uniform1f(u.glow_angle_rad, (Number(p.glow?.angle ?? 180) || 180) * Math.PI / 180);
         for (let i = 0; i < 4; i++) {
@@ -3195,7 +3199,7 @@
         gl.uniform1f(u.icons_color_mode, icColorModeCode);
         gl.uniform1f(u.icons_pal_count, Math.max(2, icPal.length));
         gl.uniform1f(u.icons_grad_stepped, icGradModeMap[ic.gradientMode] ?? 0);
-        gl.uniform1f(u.icons_grad_spread, Math.max(0.25, Math.min(8, Number(ic.gradientSpread ?? 1) || 1)));
+        gl.uniform1f(u.icons_grad_spread, Math.max(0.25, Math.min(64, Number(ic.gradientSpread ?? 1) || 1)));
         const iconMotionMap = { none: 0, wobble: 1, bounce: 2, spin: 3, bob: 4, twinkle: 5 };
         const iconLayoutMap = { perimeter: 0, corners: 1, 'corners-edges': 2 };
         const iconCornerOrientMap = { upright: 0, outward: 1, inward: 2 };
@@ -4272,8 +4276,21 @@
             });
             document.getElementById(`ob-${layerKey}-grad-map`)?.addEventListener('change', triggerChange);
             document.getElementById(`ob-${layerKey}-spread`)?.addEventListener('input', e => {
+                const v = Number(e.target.value);
+                const numEl = document.getElementById(`ob-${layerKey}-spread-num`);
+                if (numEl) numEl.value = String(v);
                 const vEl = document.getElementById(`ob-${layerKey}-spread-val`);
-                if (vEl) vEl.textContent = Number(e.target.value).toFixed(2).replace(/\.00$/, '.0');
+                if (vEl) vEl.textContent = v.toFixed(2).replace(/\.00$/, '.0');
+                triggerChange();
+            });
+            document.getElementById(`ob-${layerKey}-spread-num`)?.addEventListener('input', e => {
+                const raw = Number(e.target.value);
+                if (!Number.isFinite(raw)) return;
+                const clamped = Math.max(0.25, Math.min(64, raw));
+                const rngEl = document.getElementById(`ob-${layerKey}-spread`);
+                if (rngEl) rngEl.value = String(clamped);
+                const vEl = document.getElementById(`ob-${layerKey}-spread-val`);
+                if (vEl) vEl.textContent = clamped.toFixed(2).replace(/\.00$/, '.0');
                 triggerChange();
             });
             document.getElementById(`ob-${layerKey}-add-stop`)?.addEventListener('click', () => {

@@ -1066,6 +1066,41 @@ describe('OBS Border Studio (Beta / Advanced)', () => {
         }
     });
 
+    it('allows slow border animations up to 600s and spread repeats up to 64x', () => {
+        const saved = service.upsertProfile({
+            id: 'slow-wide-repeat',
+            name: 'Slow Ambient High Repeat',
+            inner: { enabled: true, paletteMode: 'palette', gradientSpread: 24 },
+            outer: { enabled: true, paletteMode: 'palette', gradientSpread: 64 },
+            glow: { enabled: true, paletteMode: 'palette', gradientSpread: 16 },
+            icons: { enabled: true, gradientSpread: 32, motion: 'bob', motionSpeed: 90 },
+            animation: { type: 'palette-flow', speed: 240 }
+        });
+        assert.equal(saved.animation.speed, 240);
+        assert.equal(saved.inner.gradientSpread, 24);
+        assert.equal(saved.outer.gradientSpread, 64);
+        assert.equal(saved.glow.gradientSpread, 16);
+        assert.equal(saved.icons.gradientSpread, 32);
+        assert.equal(saved.icons.motionSpeed, 90);
+
+        const clamped = service.upsertProfile({
+            id: 'slow-wide-clamp',
+            name: 'Clamp Check',
+            inner: { enabled: true, gradientSpread: 200 },
+            animation: { type: 'rotating', speed: 999 }
+        });
+        assert.equal(clamped.animation.speed, 600);
+        assert.equal(clamped.inner.gradientSpread, 64);
+
+        const resolved = resolveProfileForManifest(saved, {});
+        assert.equal(resolved.animation.speed, 240);
+        assert.equal(resolved.inner.gradSpread, 24);
+        assert.equal(resolved.outer.gradSpread, 64);
+        assert.equal(resolved.glow.gradSpread, 16);
+        assert.equal(resolved.icons.gradSpread, 32);
+        assert.equal(resolved.icons.motionSpeed, 90);
+    });
+
     it('supports batch multi-source and multi-scene assignment via POST /api/obs-borders/activate', async () => {
         const res = await requestJson(port, 'POST', '/api/obs-borders/activate', {
             profileId: 'neon-rotator',
