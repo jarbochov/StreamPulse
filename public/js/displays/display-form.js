@@ -18,6 +18,19 @@ const field = (label, body) => `<label class="field"><span>${label}</span>${body
 const options = (values, current) => values.map(item => item.group
     ? `<optgroup label="${esc(item.group)}">${options(item.options, current)}</optgroup>`
     : `<option value="${esc(item[0])}"${String(item[0]) === String(current) ? ' selected' : ''}>${esc(item[1])}</option>`).join('');
+function previewSwatchHex(value) {
+    const raw = String(value || '').trim();
+    if (/^#[a-f\d]{6}/i.test(raw)) return raw.slice(0, 7);
+    const context = formContext();
+    const shared = window.OverlayShared;
+    if (context && shared?.resolveColorToken && (raw.includes('{') || raw.startsWith('@') || /^var:/i.test(raw))) {
+        const setObj = Array.isArray(context.sets) ? context.sets.find(s => s && s.id === context.catalogId) : null;
+        const sampleMember = setObj?.roster?.find(m => m && m.enabled !== false) || setObj?.roster?.[0] || null;
+        const resolved = shared.resolveColorToken(raw, { customVars: context.variables || [], variableSets: context.sets || [] }, {}, sampleMember, setObj);
+        if (/^#[a-f\d]{6}/i.test(resolved || '')) return resolved.slice(0, 7);
+    }
+    return '#000000';
+}
 export const F = {
     text: (path, label, value, extra = '') => field(label, `<input data-path="${path}" value="${esc(value)}" ${extra}>`),
     number: (path, label, value, { min, max, step = 1, scale = 1 } = {}) => {
@@ -30,7 +43,7 @@ export const F = {
     range: (path, label, value, config) => F.number(path, label, value, config),
     check: (path, label, value) => `<label class="check"><input type="checkbox" data-path="${path}" data-kind="check"${value ? ' checked' : ''}> ${label}</label>`,
     select: (path, label, value, values) => field(label, `<select data-path="${path}">${options(values, value)}</select>`),
-    color: (path, label, value, { clear = false, clearValue = 'transparent', clearLabel = 'None' } = {}) => `<div class="field"><span>${label}</span><span class="color-field"><input type="color" data-path="${path}" value="${/^#[a-f\d]{6}/i.test(value || '') ? value.slice(0, 7) : '#000000'}" aria-label="${esc(label)} picker"><input data-path="${path}" class="color-text" value="${esc(value)}" placeholder="#RRGGBBAA, rgba(), @field or {{var.color}}" aria-label="${esc(label)} value">${formContext() ? `<button type="button" data-badge-color-pick="${path}" title="Bind Color variable" aria-label="Bind ${esc(label)} to Color variable">${variableIcon}</button>` : ''}${clear ? `<button type="button" data-clear="${path}" data-clear-value="${esc(clearValue)}">${clearLabel}</button>` : ''}</span></div>`,
+    color: (path, label, value, { clear = false, clearValue = 'transparent', clearLabel = 'None' } = {}) => `<div class="field"><span>${label}</span><span class="color-field"><input type="color" data-path="${path}" value="${previewSwatchHex(value)}" aria-label="${esc(label)} picker"><input data-path="${path}" class="color-text" value="${esc(value)}" placeholder="#RRGGBBAA, rgba(), @field or {{var.color}}" aria-label="${esc(label)} value">${formContext() ? `<button type="button" data-badge-color-pick="${path}" title="Bind Color variable" aria-label="Bind ${esc(label)} to Color variable">${variableIcon}</button>` : ''}${clear ? `<button type="button" data-clear="${path}" data-clear-value="${esc(clearValue)}">${clearLabel}</button>` : ''}</span></div>`,
     seg: (path, label, value, values) => `<div class="field"><span>${label}</span><span class="seg tabs-nav" role="group" aria-label="${esc(label)}" data-seg-path="${path}">${values.map(([key, title, icon]) => `<button type="button" class="tab-btn${String(value) === String(key) ? ' active' : ''}" data-seg-value="${key}" aria-label="${esc(title)}" aria-pressed="${String(value) === String(key)}">${icon || esc(title)}</button>`).join('')}</span></div>`,
     section: (id, title, body, open = true) => `<details class="sect" data-sect="${id}"${open ? ' open' : ''}><summary>${title}</summary><div class="sect-body">${body}</div></details>`
 };

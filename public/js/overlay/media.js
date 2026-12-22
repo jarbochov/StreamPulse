@@ -237,6 +237,18 @@ function resolveFallbackInitials(item, cfg = {}) {
     return computeInitials(item?.labelText || '', cfg.initialsMaxChars ?? 2);
 }
 
+function resolveFallbackIconClass(item, cfg = {}, status = {}) {
+    let raw = String(cfg.fallbackIcon || '').trim();
+    if (raw.startsWith('@')) {
+        const key = raw.slice(1).trim();
+        raw = key ? readMemberFieldValue(item?.raw, key, '') : '';
+    }
+    if (raw && (raw.includes('{{') || raw.includes('{var.') || /^var:/i.test(raw))) {
+        raw = resolveColorToken(raw, status, {}, item?.raw);
+    }
+    return sanitizeIconClass(raw) || 'fa-solid fa-user';
+}
+
 function groupAvatarDimensions(size, aspectRatio = '1:1') {
     if (aspectRatio === '4:3') return { w: Math.round((size * 4) / 3), h: size };
     if (aspectRatio === '16:9') return { w: Math.round((size * 16) / 9), h: size };
@@ -598,7 +610,7 @@ function buildCornerGroupContainer(cornerKey, items, fieldGap, cornerInset = 6) 
 }
 
 function mountGroupAvatarMedia(avBox, item, dims, ctx) {
-    const { avBg, avPad = 0, avFit = 'cover', avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, fallbackMode, fallbackImage = '', preview, card, itemSize } = ctx;
+    const { avBg, avPad = 0, avFit = 'cover', avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, status, fallbackMode, fallbackImage = '', preview, card, itemSize } = ctx;
     avBox.className = 'sp-image-group-avatar';
     avBox.style.width = `${dims.w}px`;
     avBox.style.height = `${dims.h}px`;
@@ -652,6 +664,23 @@ function mountGroupAvatarMedia(avBox, item, dims, ctx) {
         avMedia.appendChild(mono);
     };
 
+    const renderFallbackIcon = () => {
+        ensureFontAwesome();
+        const wrap = document.createElement('span');
+        wrap.className = 'sp-image-group-fallback-icon';
+        const sizePct = Math.max(15, Math.min(95, Number(cfg.fallbackIconSize ?? 48) || 48)) / 100;
+        const innerSpan = Math.max(12, itemSize - (avPad * 2));
+        const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
+        const iconColor = cfg.fallbackIconColor || cfg.labelColor || st.color || '#f8fafc';
+        wrap.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-size:${fontPx}px;color:${iconColor};user-select:none;box-sizing:border-box;`;
+        const i = document.createElement('i');
+        i.className = resolveFallbackIconClass(item, cfg, status);
+        i.setAttribute('aria-hidden', 'true');
+        i.style.lineHeight = '1';
+        wrap.appendChild(i);
+        avMedia.appendChild(wrap);
+    };
+
     const mountImg = (src, isFallback = false) => {
         const img = document.createElement('img');
         img.className = 'sp-image-group-img';
@@ -668,6 +697,9 @@ function mountGroupAvatarMedia(avBox, item, dims, ctx) {
             if (!isFallback && fallbackMode === 'placeholder' && fallbackImage && fallbackImage !== src) {
                 img.remove();
                 mountImg(fallbackImage, true);
+            } else if (fallbackMode === 'icon') {
+                img.remove();
+                renderFallbackIcon();
             } else if (fallbackMode === 'initials') {
                 img.remove();
                 renderInitials();
@@ -688,6 +720,8 @@ function mountGroupAvatarMedia(avBox, item, dims, ctx) {
         mountImg(item.imgUrl, false);
     } else if (fallbackMode === 'placeholder' && fallbackImage) {
         mountImg(fallbackImage, true);
+    } else if (fallbackMode === 'icon') {
+        renderFallbackIcon();
     } else if (fallbackMode === 'initials') {
         renderInitials();
     } else if (fallbackMode === 'blank') {
@@ -711,7 +745,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     cleanupGroupStrip(container);
     const cfg = element?.imageGroup || {};
     const imgField = cfg.imageField || 'image';
-    const fallbackMode = ['skip', 'hide-image', 'initials', 'placeholder', 'blank'].includes(cfg.fallbackMode) ? cfg.fallbackMode : 'skip';
+    const fallbackMode = ['skip', 'hide-image', 'initials', 'icon', 'placeholder', 'blank'].includes(cfg.fallbackMode) ? cfg.fallbackMode : 'skip';
     const fallbackImage = String(cfg.fallbackImage || '').trim();
     const sortOrder = ['roster', 'reverse', 'alpha'].includes(cfg.sortOrder) ? cfg.sortOrder : 'roster';
     const layout = IMAGE_GROUP_LAYOUTS.has(cfg.layout) ? cfg.layout : 'row';
@@ -776,6 +810,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         if (filterMode === 'checklist' && showMode !== 'dim' && item.level <= 0) return false;
         if (!showAvatar || fallbackMode === 'hide-image') return item.hasAnyText || item.imgUrl !== '';
         if (fallbackMode === 'initials') return item.imgUrl !== '' || item.labelText !== '' || Boolean(cfg.fallbackInitials) || item.hasAnyText;
+        if (fallbackMode === 'icon') return true;
         if (fallbackMode === 'placeholder') return item.imgUrl !== '' || Boolean(fallbackImage) || item.hasAnyText;
         if (fallbackMode === 'blank') return item.imgUrl !== '' || item.hasAnyText;
         return item.imgUrl !== '';
@@ -796,14 +831,18 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     const setObj = (status?.variableSets || []).find(s => s && s.id === targetId) || null;
     const setFieldTypes = new Map((setObj?.fields || []).map(f => [f.key, f.type]));
     const setFieldIcons = new Map((setObj?.fields || []).filter(f => f.icon).map(f => [f.key, f.icon]));
-    const resolveMemberColor = (val, member, fallback = '') => resolveColorToken(val, status, {}, member) || fallback;
+    const resolveMemberColor = (val, member, fallback = '') => resolveColorToken(val, status, {}, member, setObj) || fallback;
     const resolveMemberGradient = (grad, member) => {
         if (!grad || typeof grad !== 'object') return grad;
+        const nextColors = Array.isArray(grad.colors)
+            ? grad.colors.map(c => resolveMemberColor(c, member, '#38bdf8'))
+            : undefined;
         return {
             ...grad,
             from: resolveMemberColor(grad.from, member, '#1f6feb'),
             mid: grad.mid ? resolveMemberColor(grad.mid, member, '') : grad.mid,
-            to: resolveMemberColor(grad.to, member, '#8957e5')
+            to: resolveMemberColor(grad.to, member, '#8957e5'),
+            ...(nextColors ? { colors: nextColors } : {})
         };
     };
     const showLabels = cfg.showLabels === true;
@@ -900,6 +939,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         const memberCfg = {
             ...cfg,
             initialsColor: cfg.initialsColor ? resolveMemberColor(cfg.initialsColor, item.raw, '') : '',
+            fallbackIconColor: cfg.fallbackIconColor ? resolveMemberColor(cfg.fallbackIconColor, item.raw, '') : '',
             labelColor: resolveMemberColor(cfg.labelColor, item.raw, ''),
             subColor: resolveMemberColor(cfg.subColor, item.raw, ''),
             badgeBg: resolveMemberColor(cfg.badgeBg || 'rgba(56,189,248,0.16)', item.raw, 'rgba(56,189,248,0.16)'),
@@ -994,7 +1034,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         if (showMemberAvatar) {
             avBox = document.createElement('div');
             avMedia = mountGroupAvatarMedia(avBox, item, dims, {
-                avBg, avPad, avFit, avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg: memberCfg, fallbackMode, fallbackImage, preview: options.preview, card, itemSize, showStatusDot
+                avBg, avPad, avFit, avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg: memberCfg, status, fallbackMode, fallbackImage, preview: options.preview, card, itemSize, showStatusDot
             });
             avBox._baseW = dims.w;
             avBox._baseH = dims.h;

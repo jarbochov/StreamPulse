@@ -1315,3 +1315,204 @@ test('display-source handles speaker-badge and all broadcast kinds without catal
         assert.ok(summary.chain && !summary.message.includes('design catalog is missing'), `${kind} should provide a valid source summary`);
     }
 });
+
+test('badge display preserves fallbackImage, fallbackIcon, initials options, padding, and variable backgrounds on save', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-badge-fallbacks-'));
+    try {
+        const svc = createDisplays({ dataDir: dir });
+        const savedPlaceholder = svc.save({
+            name: 'Placeholder Badge',
+            kind: 'badge',
+            catalogId: 'hosts',
+            badge: {
+                width: 640,
+                height: 240,
+                imageGroup: {
+                    enabled: true,
+                    imageField: 'avatar',
+                    fallbackMode: 'placeholder',
+                    fallbackImage: '/assets/default-avatar.png',
+                    avatarBg: '{{var.brand.avatar_bg}}',
+                    cardBg: '{{var.brand.card_bg}}',
+                    avatarPadding: 10,
+                    avatarFit: 'contain',
+                    cardFrame: true
+                },
+                style: { background: 'var:outer_bg|transparent' }
+            }
+        });
+        assert.equal(savedPlaceholder.badge.imageGroup.fallbackMode, 'placeholder');
+        assert.equal(savedPlaceholder.badge.imageGroup.fallbackImage, '/assets/default-avatar.png');
+        assert.equal(savedPlaceholder.badge.imageGroup.avatarBg, '{{var.brand.avatar_bg}}');
+        assert.equal(savedPlaceholder.badge.imageGroup.cardBg, '{{var.brand.card_bg}}');
+        assert.equal(savedPlaceholder.badge.imageGroup.avatarPadding, 10);
+        assert.equal(savedPlaceholder.badge.imageGroup.avatarFit, 'contain');
+
+        const savedIcon = svc.save({
+            name: 'Icon Badge',
+            kind: 'badge',
+            catalogId: 'hosts',
+            badge: {
+                width: 640,
+                height: 240,
+                imageGroup: {
+                    enabled: true,
+                    fallbackMode: 'icon',
+                    fallbackIcon: 'fa-solid fa-crown',
+                    fallbackIconSize: 60,
+                    fallbackIconColor: '{{var.brand.icon_color}}',
+                    avatarBg: '@team.color',
+                    cardBg: '{var.card_color}',
+                    cardFrame: true
+                }
+            }
+        });
+        assert.equal(savedIcon.badge.imageGroup.fallbackMode, 'icon');
+        assert.equal(savedIcon.badge.imageGroup.fallbackIcon, 'fa-solid fa-crown');
+        assert.equal(savedIcon.badge.imageGroup.fallbackIconSize, 60);
+        assert.equal(savedIcon.badge.imageGroup.fallbackIconColor, '{{var.brand.icon_color}}');
+        assert.equal(savedIcon.badge.imageGroup.avatarBg, '@team.color');
+        assert.equal(savedIcon.badge.imageGroup.cardBg, '{var.card_color}');
+
+        const savedInitials = svc.save({
+            name: 'Initials Badge',
+            kind: 'badge',
+            catalogId: 'hosts',
+            badge: {
+                width: 640,
+                height: 240,
+                imageGroup: {
+                    enabled: true,
+                    fallbackMode: 'initials',
+                    fallbackInitials: '@code',
+                    initialsMaxChars: 3,
+                    initialsSize: 44,
+                    initialsFontFamily: "'Orbitron', sans-serif",
+                    initialsFontWeight: '700',
+                    initialsColor: '#fde047',
+                    initialsLetterSpacing: 2,
+                    initialsTextTransform: 'none',
+                    avatarPadding: 6
+                }
+            }
+        });
+        // Reload from disk to verify persistence
+        svc.reload();
+        const reloadedPlaceholder = svc.get(savedPlaceholder.id);
+        const reloadedIcon = svc.get(savedIcon.id);
+        const reloadedInitials = svc.get(savedInitials.id);
+        assert.equal(reloadedPlaceholder.badge.imageGroup.fallbackMode, 'placeholder');
+        assert.equal(reloadedPlaceholder.badge.imageGroup.fallbackImage, '/assets/default-avatar.png');
+        assert.equal(reloadedIcon.badge.imageGroup.fallbackMode, 'icon');
+        assert.equal(reloadedIcon.badge.imageGroup.fallbackIcon, 'fa-solid fa-crown');
+        assert.equal(reloadedInitials.badge.imageGroup.fallbackInitials, '@code');
+        assert.equal(reloadedInitials.badge.imageGroup.initialsMaxChars, 3);
+        assert.equal(reloadedInitials.badge.imageGroup.initialsFontWeight, '700');
+        assert.equal(reloadedInitials.badge.imageGroup.initialsLetterSpacing, 2);
+        assert.equal(reloadedInitials.badge.imageGroup.initialsTextTransform, 'none');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('badge display renders variable-driven backgrounds (grouped, single-brace, var:, @field, @select.color) and fallback icons', async t => {
+    const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    try {
+        await page.setContent('<!doctype html><div id="host" style="width:640px;height:240px;"></div>');
+        await page.addScriptTag({ path: path.join(__dirname, '..', 'public/js/overlay-shared.js') });
+        const result = await page.evaluate(() => {
+            const host = document.getElementById('host');
+            const sets = [{
+                id: 'hosts',
+                name: 'Hosts',
+                fields: [
+                    { key: 'name', label: 'Name', type: 'text' },
+                    { key: 'avatar', label: 'Avatar', type: 'image' },
+                    { key: 'color', label: 'Color', type: 'color' },
+                    { key: 'team', label: 'Team', type: 'select', options: [{ value: 'red', label: 'Red Team', color: '#ef4444' }] }
+                ],
+                roster: [{ id: 'h1', label: 'Alex', enabled: true, values: { name: 'Alex', avatar: '', color: '#10b981', team: 'red' } }]
+            }];
+            const customVars = [
+                { name: 'card_bg', group: 'Brand', type: 'color', value: '#224466' },
+                { name: 'icon_fg', group: 'Brand', type: 'color', value: '#facc15' },
+                { name: 'outer_bg', group: '', type: 'color', value: '#112233' }
+            ];
+            const def = {
+                id: 'b_var_test',
+                name: 'Var Badge',
+                kind: 'badge',
+                catalogId: 'hosts',
+                badge: {
+                    width: 640,
+                    height: 240,
+                    imageGroup: {
+                        enabled: true,
+                        showAvatar: true,
+                        showLabels: true,
+                        imageField: 'avatar',
+                        fields: [{ key: 'name', role: 'title', slot: 'main' }],
+                        fallbackMode: 'icon',
+                        fallbackIcon: 'fa-solid fa-crown',
+                        fallbackIconSize: 54,
+                        fallbackIconColor: '{{var.brand.icon_fg}}',
+                        avatarBg: '@team.color',
+                        cardFrame: true,
+                        cardBg: '{{var.brand.card_bg}}',
+                        avatarPadding: 8
+                    },
+                    style: { background: 'var:outer_bg|transparent', fontSize: 20, color: '#ffffff' }
+                }
+            };
+            const el = { id: 'el1', type: 'data-display', width: 640, height: 240, display: { displayId: 'b_var_test' } };
+            window.OverlayShared.renderVariableDisplay(host, el, { variableDisplays: [def], variableSets: sets, customVars });
+            const read = () => {
+                const outer = host.querySelector('.sp-saved-badge');
+                const card = host.querySelector('.sp-image-group-card');
+                const media = host.querySelector('.sp-image-group-media');
+                const iconWrap = host.querySelector('.sp-image-group-fallback-icon');
+                const iconEl = iconWrap?.querySelector('i');
+                return {
+                    outerBg: outer ? getComputedStyle(outer).backgroundColor : '',
+                    cardBg: card ? getComputedStyle(card).backgroundColor : '',
+                    avatarBg: media ? getComputedStyle(media).backgroundColor : '',
+                    avatarPad: media ? getComputedStyle(media).paddingTop : '',
+                    iconColor: iconWrap ? getComputedStyle(iconWrap).color : '',
+                    iconClass: iconEl ? iconEl.className : ''
+                };
+            };
+            const before = read();
+            // Now mutate the grouped variable live and re-render to ensure signature cache invalidates!
+            const nextVars = [
+                { name: 'card_bg', group: 'Brand', type: 'color', value: '#9933cc' },
+                { name: 'icon_fg', group: 'Brand', type: 'color', value: '#38bdf8' },
+                { name: 'outer_bg', group: '', type: 'color', value: '#112233' }
+            ];
+            window.OverlayShared.renderVariableDisplay(host, el, { variableDisplays: [def], variableSets: sets, customVars: nextVars });
+            const after = read();
+            // Also verify single-brace {var.outer_bg} & var:outer_bg token resolution directly
+            const singleBrace = window.OverlayShared.resolveColorToken('{var.outer_bg}', { customVars: nextVars }, {});
+            const colonToken = window.OverlayShared.resolveColorToken('var:brand.card_bg|#000', { customVars: nextVars }, {});
+            const memberColor = window.OverlayShared.resolveColorToken('@color', { customVars: nextVars }, {}, sets[0].roster[0], sets[0]);
+            return { before, after, singleBrace, colonToken, memberColor };
+        });
+        assert.equal(result.before.outerBg, 'rgb(17, 34, 51)');
+        assert.equal(result.before.cardBg, 'rgb(34, 68, 102)');
+        assert.equal(result.before.avatarBg, 'rgb(239, 68, 68)');
+        assert.equal(result.before.avatarPad, '8px');
+        assert.equal(result.before.iconColor, 'rgb(250, 204, 21)');
+        assert.equal(result.before.iconClass, 'fa-solid fa-crown');
+        assert.equal(result.after.cardBg, 'rgb(153, 51, 204)', 'grouped variable update busts signature cache and re-renders cardBg');
+        assert.equal(result.after.iconColor, 'rgb(56, 189, 248)', 'grouped variable update busts signature cache and re-renders icon color');
+        assert.equal(result.singleBrace, '#112233');
+        assert.equal(result.colonToken, '#9933cc');
+        assert.equal(result.memberColor, '#10b981');
+        assert.deepEqual(errors, []);
+    } finally {
+        await page.close();
+    }
+});

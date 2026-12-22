@@ -3755,12 +3755,12 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       function variableGroupKey(group) {
         return String(group || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
       }
-      function variableKey2(variable) {
+      function variableKey3(variable) {
         const group = !variable.setId && !variable.hidden && variableGroupKey(variable.group);
         return group ? `${group}.${variable.name}` : variable.name;
       }
       var isVariableKey = (key) => typeof key === "string" && /^(?:[a-z0-9_]{1,60}\.)?[a-z0-9_]{1,40}$/.test(key);
-      module.exports = { variableGroupKey, variableKey: variableKey2, isVariableKey };
+      module.exports = { variableGroupKey, variableKey: variableKey3, isVariableKey };
     }
   });
 
@@ -4252,7 +4252,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   // shared/numeric-bindings.cjs
   var require_numeric_bindings = __commonJS({
     "shared/numeric-bindings.cjs"(exports, module) {
-      var { variableKey: variableKey2, isVariableKey } = require_variable_paths();
+      var { variableKey: variableKey3, isVariableKey } = require_variable_paths();
       var { resolveSetItemToken: resolveSetItemToken2 } = require_variable_set_items();
       var SET_ITEM_NUMERIC_RE = /^[a-z0-9_]{1,24}\.(?:count|total|(?:all\.)?[a-z0-9_-]{1,40}(?:\.[a-z0-9_]{1,40}){1,2})$/i;
       var isNumericBindingKey = (name) => isVariableKey(name) || typeof name === "string" && SET_ITEM_NUMERIC_RE.test(name);
@@ -4331,7 +4331,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         if (!vars.length && !hasSets) return config;
         let lookup = variableMaps.get(vars);
         if (!lookup) {
-          lookup = new Map(vars.map((variable) => [variableKey2(variable), variable]));
+          lookup = new Map(vars.map((variable) => [variableKey3(variable), variable]));
           variableMaps.set(vars, lookup);
         }
         let out = config;
@@ -7804,7 +7804,10 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var num = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
-      var isVarToken = (value) => /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(String(value || "").trim());
+      var isVarToken = (value) => {
+        const clean = String(value || "").trim();
+        return /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(clean) || /^var:[a-z0-9_.-]+(?:\|[^\s]*)?$/i.test(clean);
+      };
       var colorOrToken = (value, fallback) => {
         const clean = String(value || "").trim();
         if (clean.toLowerCase() === "transparent" || clean.toLowerCase() === "none") return "transparent";
@@ -8414,7 +8417,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       style: badge.style || {},
       mediaFilter: badge.mediaFilter || {}
     }, resolvedStatus);
-    const style = window.OverlayShared?.resolveStyleVariables?.(visual.style, resolvedStatus, {}) || visual.style;
+    const style = resolveStyleVariables(visual.style, resolvedStatus, {}) || visual.style;
     Object.assign(node.style, {
       background: style.background || "transparent",
       borderRadius: `${style.borderRadius || 0}px`,
@@ -8429,7 +8432,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     });
     const decoration = decorationStyle(style, "image");
     if (decoration && typeof decoration === "object") Object.assign(node.style, decoration);
-    window.OverlayShared?.applyBorderEffects?.(node, style, visual);
+    applyBorderEffects(node, style, visual);
     const rendered = renderImageGroupStrip(node, visual, resolvedStatus);
     applyMediaFilter(node, visual);
     return rendered;
@@ -8443,6 +8446,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       init_media();
       init_styles();
       init_filters();
+      init_variables();
     }
   });
 
@@ -14963,12 +14967,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!status.broadcastState) status.broadcastState = broadcastStateCache;
-    if (!Array.isArray(status.variableSets)) {
+    if (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars)) {
       try {
         const response = await fetch("/api/variables", { cache: "no-store" });
         if (response.ok) {
           const data = await response.json();
-          status.variableSets = data.sets || [];
+          if (!Array.isArray(status.variableSets)) status.variableSets = data.sets || [];
+          if (!Array.isArray(status.customVars) && Array.isArray(data.variables)) status.customVars = data.variables;
         }
       } catch {
       }
@@ -14980,7 +14985,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       for (const m of value.matchAll(/\{\{?\s*(?:var\.)?([a-zA-Z0-9_.:-]+)(?:\|[^}]*)?\}?\}/g)) {
         if (m[1]) out.add(m[1].toLowerCase());
       }
-      for (const m of value.matchAll(/(?:^|[\s(])@([a-zA-Z0-9_-]{1,60})/g)) {
+      for (const m of value.matchAll(/(?:^|\s)var:([a-zA-Z0-9_.-]+)(?:\|[^\s]*)?/gi)) {
+        if (m[1]) out.add(m[1].toLowerCase());
+      }
+      for (const m of value.matchAll(/(?:^|[\s(])@([a-zA-Z0-9_.-]{1,60})/g)) {
         if (m[1]) out.add(m[1].toLowerCase());
       }
       return;
@@ -15020,8 +15028,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       for (const v of customVars) {
         const key = String(v?.key || "").toLowerCase();
         const name = String(v?.name || "").toLowerCase();
-        if (refs.has(key) || refs.has(name) || refs.has(`var.${key}`) || refs.has(`var.${name}`)) {
-          filtered.push([v.key, v.name, v.value, v.min, v.max, v.step, v.options]);
+        const vKey = v?.name ? String(variableKey(v) || "").toLowerCase() : "";
+        if (key && (refs.has(key) || refs.has(`var.${key}`)) || name && (refs.has(name) || refs.has(`var.${name}`)) || vKey && (refs.has(vKey) || refs.has(`var.${vKey}`))) {
+          filtered.push([v.key, v.group, v.name, v.value, v.min, v.max, v.step, v.options]);
         }
       }
       return filtered;
@@ -15045,6 +15054,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (definition?.catalogId) setIds.add(definition.catalogId);
     if (binding?.setId) setIds.add(binding.setId);
     if (definition?.table?.setId) setIds.add(definition.table.setId);
+    const refs = /* @__PURE__ */ new Set();
+    collectReferencedVarNames(definition, refs);
+    collectReferencedVarNames(binding, refs);
+    if (refs.size) {
+      for (const s of variableSets) {
+        const sid = String(s?.id || "").toLowerCase();
+        if (!sid) continue;
+        for (const ref of refs) {
+          if (ref === sid || ref.startsWith(`${sid}.`) || ref.startsWith(`${sid}_`)) {
+            setIds.add(s.id);
+            break;
+          }
+        }
+      }
+    }
     if (!setIds.size) return null;
     for (const s of variableSets) {
       if (!setIds.has(s.id)) continue;
@@ -15224,8 +15248,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const unit = "var(--display-unit)";
     root2.style.setProperty("--display-unit", `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = (value) => `calc(${unit} * ${value})`;
-    Object.assign(board.style, { boxSizing: "border-box", width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
-    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
+    const boardBg = resolveColorToken(style.background, status, {}) || "transparent";
+    const boardColor = resolveColorToken(style.color, status, {}) || "#eef4ff";
+    const boardBorderColor = resolveColorToken(style.borderColor, status, {}) || "transparent";
+    const boardCellBg = resolveColorToken(style.cellBackground, status, {}) || "transparent";
+    const boardFont = resolveColorToken(style.fontFamily, status, {}) || "sans-serif";
+    Object.assign(board.style, { boxSizing: "border-box", width: px(width), minHeight: px(height), padding: px(style.padding), background: boardBg, color: boardColor, fontFamily: boardFont, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: boardBorderColor, borderRadius: style.radius });
     if (style.showOwner) {
       const heading = document.createElement("div");
       heading.textContent = owner?.label || definition.name;
@@ -15250,7 +15279,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         cell.dataset.displayItem = item.id;
         cell.dataset.level = level;
         const slot = layout.mode === "fixed" ? placement.cell : position;
-        Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: "relative", overflow: "hidden", boxSizing: "border-box", border: `${px(style.borderWidth)} solid ${style.borderColor}`, borderRadius: px(style.radius), background: style.cellBackground, opacity: inactive ? String(style.inactiveOpacity) : "1", visibility: inactive && binding.showMode === "active" ? "hidden" : "", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: px(4) });
+        Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: "relative", overflow: "hidden", boxSizing: "border-box", border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : "1", visibility: inactive && binding.showMode === "active" ? "hidden" : "", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: px(4) });
         const image = tier?.image || item.values?.[definition.imageField];
         if (image) {
           const img = document.createElement("img");
@@ -15275,12 +15304,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_display_themes, import_variable_links, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending;
+  var import_variable_displays, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
       import_display_themes = __toESM(require_display_themes());
       import_variable_links = __toESM(require_variable_links());
+      import_variable_paths = __toESM(require_variable_paths());
       init_display_table();
       init_display_badges();
       init_display_counter();
@@ -15296,6 +15326,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_speakers();
       init_styles();
       init_lifecycle();
+      init_variables();
+      ({ variableKey } = import_variable_paths.default);
       library = null;
       themesCache = [];
       bingoStateCache = {};
@@ -15656,7 +15688,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     for (const v of customVars) {
       const label = v.group && !v.setId ? `Variables: ${v.group}` : "Variables and counters";
       if (!customGroups.has(label)) customGroups.set(label, []);
-      const key = variableKey(v);
+      const key = variableKey2(v);
       customGroups.get(label).push([`var.${key}`, `${v.group ? `${v.group} / ` : ""}${v.name} (${v.type})`, { type: v.type, preview: v.value, search: v.group || "" }]);
       if (v.type === "list") customGroups.get(label).push([`var.${key}.random`, `${v.name}, random item each time`]);
       if (v.icon) customGroups.get(label).push([`var.${key}.icon`, `${v.name} icon (${v.icon})`]);
@@ -15989,7 +16021,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     for (const list of status.gamePlan?.lists || []) lists[`plan.list.${list.id}`] = planItems.filter((item) => inPlanList(item, list.id)).map((item) => item.name);
     Object.assign(lists, linked.lists);
     Object.defineProperty(table, "__lists", { value: lists, enumerable: false });
-    const types = Object.fromEntries((status.customVars || []).filter((v) => !v.setId).map((v) => [`var.${variableKey(v)}`, v.type]));
+    const types = Object.fromEntries((status.customVars || []).filter((v) => !v.setId).map((v) => [`var.${variableKey2(v)}`, v.type]));
     Object.defineProperty(table, "__types", { value: { ...types, ...linked.types }, enumerable: false });
     return table;
   }
@@ -16024,6 +16056,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function parseDateValue(value) {
     const text = String(value ?? "").trim();
     if (!text) return null;
+    if (text.startsWith("#") || /^(?:rgba?|hsla?)\(/i.test(text)) return null;
     const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     const date = dateOnly ? new Date(+dateOnly[1], +dateOnly[2] - 1, +dateOnly[3]) : new Date(text);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -16044,6 +16077,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
+    if (table.__types?.[name] === "color" || table.__types?.[name] === "font") return value;
     const money = format.match(/^money(?::([a-z]{3}))?$/i);
     if (money) {
       const n = Number(String(value ?? "").replace(/[^0-9.-]/g, ""));
@@ -16079,14 +16113,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const field = match && (sets.get(v.setId)?.fields || []).find((f) => f.key === match[1]);
       return Boolean(field && !["ref", "ref_list", "checklist"].includes(field.type));
     };
-    const entries = { ...Object.fromEntries(vars.filter(safeMaterialized).map((v) => [`var.${variableKey(v)}`, v.value])), ...linked.values };
+    const entries = { ...Object.fromEntries(vars.filter(safeMaterialized).map((v) => [`var.${variableKey2(v)}`, v.value])), ...linked.values };
     for (const v of vars) {
       if (v.type === "list" && v.items?.length) {
-        entries[`var.${variableKey(v)}.random`] = v.items[Math.floor(Math.random() * v.items.length)];
+        entries[`var.${variableKey2(v)}.random`] = v.items[Math.floor(Math.random() * v.items.length)];
       }
-      if (v.icon) entries[`var.${variableKey(v)}.icon`] = v.icon;
+      if (v.icon) entries[`var.${variableKey2(v)}.icon`] = v.icon;
     }
-    const templates = new Map(vars.filter((v) => v.type === "template" && !v.setId).map((v) => [`var.${variableKey(v)}`, String(v.value ?? "")]));
+    const templates = new Map(vars.filter((v) => v.type === "template" && !v.setId).map((v) => [`var.${variableKey2(v)}`, String(v.value ?? "")]));
     for (const [key, type] of Object.entries(linked.types)) if (type === "template") templates.set(key, String(linked.values[key] ?? ""));
     const done = /* @__PURE__ */ new Map();
     const resolving = /* @__PURE__ */ new Set();
@@ -16124,7 +16158,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           const setVar = (status.customVars || []).some((v) => v.setId && (ref === v.name || ref.startsWith(`${v.name}.`)));
           return setVar && !linked.types[refKey] && isListFormat(format) ? "" : format;
         }
-        const type = linked.types[refKey] || setItem?.type || vars.find((v) => `var.${variableKey(v)}` === refKey)?.type;
+        const type = linked.types[refKey] || setItem?.type || vars.find((v) => `var.${variableKey2(v)}` === refKey)?.type;
         if (["number", "counter"].includes(type)) return formatNumberVariable(val, format) ?? str;
         return String(applyFormat(refKey, val, format, now));
       });
@@ -16162,9 +16196,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const now = Date.now();
     const table = variableTable(status, context, now);
     const enabledVars = (status.customVars || []).filter((v) => status.modules?.variableSets !== false || !v.setId);
-    const tplMap = new Map(enabledVars.filter((v) => v.type === "template" && !v.setId).map((v) => [`var.${variableKey(v)}`, v.value]));
+    const tplMap = new Map(enabledVars.filter((v) => v.type === "template" && !v.setId).map((v) => [`var.${variableKey2(v)}`, v.value]));
     for (const [key, type] of Object.entries(table.__types)) if (type === "template" && !tplMap.has(key)) tplMap.set(key, table[key]);
-    const numberNames = new Set(enabledVars.filter((v) => v.type === "number" || v.type === "counter").map((v) => `var.${variableKey(v)}`));
+    const numberNames = new Set(enabledVars.filter((v) => v.type === "number" || v.type === "counter").map((v) => `var.${variableKey2(v)}`));
     return String(value ?? "").replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}]*?))?\s*\}\}/g, (match, name, format) => {
       if (name.startsWith("var.") && name.endsWith(".icon") && !table.__types[name]) {
         let iconCls = String(table[name] || "").trim();
@@ -16316,22 +16350,68 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return status;
   }
-  function resolveColorToken(raw, status, context, member = null) {
+  function normalizeColorVarExpression(str) {
+    const colon = COLON_VAR_RE.exec(str);
+    if (colon) {
+      const key = colon[1].startsWith("var.") ? colon[1] : `var.${colon[1]}`;
+      return colon[2] !== void 0 ? `{{${key}|${colon[2]}}}` : `{{${key}}}`;
+    }
+    if (str.includes("{") && !str.includes("{{")) {
+      return str.replace(SINGLE_BRACE_VAR_RE, (_, inner) => `{{${inner}}}`);
+    }
+    return str;
+  }
+  function hasColorVarToken(raw, allowMember = false) {
+    if (typeof raw !== "string") return false;
+    const str = raw.trim();
+    if (!str) return false;
+    if (allowMember && str.startsWith("@")) return true;
+    return str.includes("{{") || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str);
+  }
+  function resolveMemberSelectColor(val, fieldKey, setObj, wantColorOnly = false) {
+    if (!setObj?.fields?.length) return wantColorOnly ? "" : val;
+    const field = setObj.fields.find((f) => f && f.key === fieldKey);
+    if (!field || field.type !== "select" || !Array.isArray(field.options)) return wantColorOnly ? "" : val;
+    const target = String(val ?? "").trim();
+    if (!target) return "";
+    const match = field.options.find((opt) => {
+      if (!opt || typeof opt !== "object") return false;
+      return String(opt.value ?? "").trim() === target || String(opt.label ?? "").trim() === target;
+    });
+    const optColor = String(match?.color || "").trim();
+    if (optColor) return optColor;
+    return wantColorOnly ? "" : val;
+  }
+  function resolveColorToken(raw, status, context, member = null, setObj = null) {
     const str = String(raw ?? "").trim();
     if (!str) return "";
-    if (str.startsWith("@") && member) {
-      const fk = str.slice(1).trim();
-      return String(member.values?.[fk] ?? member[fk] ?? "").trim();
+    let candidate = str;
+    if (candidate.startsWith("@")) {
+      if (!member) return "";
+      let fk = candidate.slice(1).trim();
+      let wantSelectColor = false;
+      if (fk.endsWith(".color") && !Object.prototype.hasOwnProperty.call(member.values || {}, fk)) {
+        fk = fk.slice(0, -6);
+        wantSelectColor = true;
+      }
+      let val = String(member.values?.[fk] ?? member[fk] ?? "").trim();
+      if (!val) return "";
+      val = resolveMemberSelectColor(val, fk, setObj, wantSelectColor);
+      if (!val) return "";
+      candidate = val;
     }
-    if (!str.includes("{{")) return str;
-    return expandVariables(str, status, context, false).trim();
+    const normalized = normalizeColorVarExpression(candidate);
+    if (!normalized.includes("{{")) return normalized;
+    const expanded = expandVariables(normalized, status, context, false).trim();
+    if (!expanded || expanded.includes("{{") || COLON_VAR_RE.test(expanded)) return "";
+    return expanded;
   }
-  function resolveStyleVariables(style, status, context, member = null) {
+  function resolveStyleVariables(style, status, context, member = null, setObj = null) {
     if (status?.modules?.variableSettings === false) return style;
     style = import_numeric_bindings2.default.resolveNumericConfig(style, "style", status);
     if (!style || typeof style !== "object") return style;
-    const expandFn = (v) => resolveColorToken(v, status, context, member);
-    const hasToken = (v) => typeof v === "string" && (v.includes("{{") || Boolean(member) && v.trim().startsWith("@"));
+    const expandFn = (v) => resolveColorToken(v, status, context, member, setObj);
+    const hasToken = (v) => hasColorVarToken(v, Boolean(member));
     const gradKeys = ["gradient", "textGradient", "borderGradient"];
     const gradHasToken = (g) => Boolean(g && (hasToken(g.from) || hasToken(g.mid) || hasToken(g.to) || Array.isArray(g.colors) && g.colors.some(hasToken)));
     const needsClone = ["color", "background", "fill", "borderColor", "fontFamily"].some((k) => hasToken(style[k])) || gradKeys.some((k) => gradHasToken(style[k])) || style.borderGlow && hasToken(style.borderGlow.color) || style.borderAnimation && (hasToken(style.borderAnimation.color2) || hasToken(style.borderAnimation.color3)) || style.shadow && hasToken(style.shadow.color) || style.innerShadow && hasToken(style.innerShadow.color) || style.textStroke && hasToken(style.textStroke.color) || style.textShadow && hasToken(style.textShadow.color);
@@ -16377,15 +16457,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  var import_numeric_bindings2, import_variable_paths, import_variable_set_items, variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt;
+  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items, variableKey2, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
   var init_variables = __esm({
     "public/js/overlay/variables.js"() {
       import_numeric_bindings2 = __toESM(require_numeric_bindings());
-      import_variable_paths = __toESM(require_variable_paths());
+      import_variable_paths2 = __toESM(require_variable_paths());
       import_variable_set_items = __toESM(require_variable_set_items());
       init_displays();
       init_linked_placeholders();
-      ({ variableKey } = import_variable_paths.default);
+      ({ variableKey: variableKey2 } = import_variable_paths2.default);
       ({ resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = import_variable_set_items.default);
       VARIABLE_GROUPS = [
         { label: "Viewers", items: [["viewers.current", "Current viewers"], ["viewers.peak", "Peak viewers"], ["viewers.average", "Average viewers"]] },
@@ -16559,6 +16639,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       numberFormatters = /* @__PURE__ */ new Map();
       pendingSets = null;
       retrySetsAt = 0;
+      SINGLE_BRACE_VAR_RE = /(?<!\{)\{\s*(var\.[a-zA-Z0-9_.-]+(?:\|[^{}]*?)?)\s*\}(?!\})/g;
+      COLON_VAR_RE = /^var:([a-zA-Z0-9_.-]+)(?:\|(.*))?$/i;
     }
   });
 
@@ -16778,6 +16860,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     return computeInitials(item?.labelText || "", cfg.initialsMaxChars ?? 2);
+  }
+  function resolveFallbackIconClass(item, cfg = {}, status = {}) {
+    let raw = String(cfg.fallbackIcon || "").trim();
+    if (raw.startsWith("@")) {
+      const key = raw.slice(1).trim();
+      raw = key ? readMemberFieldValue(item?.raw, key, "") : "";
+    }
+    if (raw && (raw.includes("{{") || raw.includes("{var.") || /^var:/i.test(raw))) {
+      raw = resolveColorToken(raw, status, {}, item?.raw);
+    }
+    return sanitizeIconClass(raw) || "fa-solid fa-user";
   }
   function groupAvatarDimensions(size, aspectRatio = "1:1") {
     if (aspectRatio === "4:3") return { w: Math.round(size * 4 / 3), h: size };
@@ -17087,7 +17180,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     return pos;
   }
   function mountGroupAvatarMedia(avBox, item, dims, ctx) {
-    const { avBg, avPad = 0, avFit = "cover", avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, fallbackMode, fallbackImage = "", preview, card, itemSize } = ctx;
+    const { avBg, avPad = 0, avFit = "cover", avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg, status, fallbackMode, fallbackImage = "", preview, card, itemSize } = ctx;
     avBox.className = "sp-image-group-avatar";
     avBox.style.width = `${dims.w}px`;
     avBox.style.height = `${dims.h}px`;
@@ -17137,6 +17230,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (initFont) mono.style.fontFamily = initFont;
       avMedia.appendChild(mono);
     };
+    const renderFallbackIcon = () => {
+      ensureFontAwesome();
+      const wrap = document.createElement("span");
+      wrap.className = "sp-image-group-fallback-icon";
+      const sizePct = Math.max(15, Math.min(95, Number(cfg.fallbackIconSize ?? 48) || 48)) / 100;
+      const innerSpan = Math.max(12, itemSize - avPad * 2);
+      const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
+      const iconColor = cfg.fallbackIconColor || cfg.labelColor || st.color || "#f8fafc";
+      wrap.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-size:${fontPx}px;color:${iconColor};user-select:none;box-sizing:border-box;`;
+      const i = document.createElement("i");
+      i.className = resolveFallbackIconClass(item, cfg, status);
+      i.setAttribute("aria-hidden", "true");
+      i.style.lineHeight = "1";
+      wrap.appendChild(i);
+      avMedia.appendChild(wrap);
+    };
     const mountImg = (src, isFallback = false) => {
       const img = document.createElement("img");
       img.className = "sp-image-group-img";
@@ -17153,6 +17262,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (!isFallback && fallbackMode === "placeholder" && fallbackImage && fallbackImage !== src) {
           img.remove();
           mountImg(fallbackImage, true);
+        } else if (fallbackMode === "icon") {
+          img.remove();
+          renderFallbackIcon();
         } else if (fallbackMode === "initials") {
           img.remove();
           renderInitials();
@@ -17172,6 +17284,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       mountImg(item.imgUrl, false);
     } else if (fallbackMode === "placeholder" && fallbackImage) {
       mountImg(fallbackImage, true);
+    } else if (fallbackMode === "icon") {
+      renderFallbackIcon();
     } else if (fallbackMode === "initials") {
       renderInitials();
     } else if (fallbackMode === "blank") {
@@ -17192,7 +17306,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     cleanupGroupStrip(container);
     const cfg = element?.imageGroup || {};
     const imgField = cfg.imageField || "image";
-    const fallbackMode = ["skip", "hide-image", "initials", "placeholder", "blank"].includes(cfg.fallbackMode) ? cfg.fallbackMode : "skip";
+    const fallbackMode = ["skip", "hide-image", "initials", "icon", "placeholder", "blank"].includes(cfg.fallbackMode) ? cfg.fallbackMode : "skip";
     const fallbackImage = String(cfg.fallbackImage || "").trim();
     const sortOrder = ["roster", "reverse", "alpha"].includes(cfg.sortOrder) ? cfg.sortOrder : "roster";
     const layout = IMAGE_GROUP_LAYOUTS.has(cfg.layout) ? cfg.layout : "row";
@@ -17255,6 +17369,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (filterMode === "checklist" && showMode !== "dim" && item.level <= 0) return false;
       if (!showAvatar || fallbackMode === "hide-image") return item.hasAnyText || item.imgUrl !== "";
       if (fallbackMode === "initials") return item.imgUrl !== "" || item.labelText !== "" || Boolean(cfg.fallbackInitials) || item.hasAnyText;
+      if (fallbackMode === "icon") return true;
       if (fallbackMode === "placeholder") return item.imgUrl !== "" || Boolean(fallbackImage) || item.hasAnyText;
       if (fallbackMode === "blank") return item.imgUrl !== "" || item.hasAnyText;
       return item.imgUrl !== "";
@@ -17271,14 +17386,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const setObj = (status?.variableSets || []).find((s) => s && s.id === targetId) || null;
     const setFieldTypes = new Map((setObj?.fields || []).map((f) => [f.key, f.type]));
     const setFieldIcons = new Map((setObj?.fields || []).filter((f) => f.icon).map((f) => [f.key, f.icon]));
-    const resolveMemberColor = (val, member, fallback = "") => resolveColorToken(val, status, {}, member) || fallback;
+    const resolveMemberColor = (val, member, fallback = "") => resolveColorToken(val, status, {}, member, setObj) || fallback;
     const resolveMemberGradient = (grad, member) => {
       if (!grad || typeof grad !== "object") return grad;
+      const nextColors = Array.isArray(grad.colors) ? grad.colors.map((c) => resolveMemberColor(c, member, "#38bdf8")) : void 0;
       return {
         ...grad,
         from: resolveMemberColor(grad.from, member, "#1f6feb"),
         mid: grad.mid ? resolveMemberColor(grad.mid, member, "") : grad.mid,
-        to: resolveMemberColor(grad.to, member, "#8957e5")
+        to: resolveMemberColor(grad.to, member, "#8957e5"),
+        ...nextColors ? { colors: nextColors } : {}
       };
     };
     const showLabels = cfg.showLabels === true;
@@ -17364,6 +17481,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const memberCfg = {
         ...cfg,
         initialsColor: cfg.initialsColor ? resolveMemberColor(cfg.initialsColor, item.raw, "") : "",
+        fallbackIconColor: cfg.fallbackIconColor ? resolveMemberColor(cfg.fallbackIconColor, item.raw, "") : "",
         labelColor: resolveMemberColor(cfg.labelColor, item.raw, ""),
         subColor: resolveMemberColor(cfg.subColor, item.raw, ""),
         badgeBg: resolveMemberColor(cfg.badgeBg || "rgba(56,189,248,0.16)", item.raw, "rgba(56,189,248,0.16)"),
@@ -17457,6 +17575,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           avatarRadius,
           st,
           cfg: memberCfg,
+          status,
           fallbackMode,
           fallbackImage,
           preview: options.preview,
@@ -21119,7 +21238,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_display_broadcast5 = __toESM(require_display_broadcast());
       var import_display_competition3 = __toESM(require_display_competition());
       var import_display_timing3 = __toESM(require_display_timing());
-      var import_variable_paths2 = __toESM(require_variable_paths());
+      var import_variable_paths3 = __toESM(require_variable_paths());
       var import_border_catalog2 = __toESM(require_border_catalog());
       init_displays();
       init_display_counter();
@@ -21138,7 +21257,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_display_themes2.default);
       Object.assign(root.OverlayShared, import_display_speaker_badge.default);
       Object.assign(root.OverlayShared, import_display_broadcast5.default, import_display_competition3.default, import_display_timing3.default);
-      Object.assign(root.OverlayShared, { variableKey: import_variable_paths2.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
+      Object.assign(root.OverlayShared, { variableKey: import_variable_paths3.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });
     }

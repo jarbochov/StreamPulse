@@ -99,7 +99,11 @@ const BROADCAST_FONTS = [
     ['Impact, sans-serif', 'Impact'],
     ['monospace', 'Monospace']
 ];
-const isColorVarToken = value => /^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(String(value || '').trim());
+const isColorVarToken = value => {
+    const clean = String(value || '').trim();
+    return /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(clean)
+        || /^var:[a-z0-9_.-]+(?:\|[^\s]*)?$/i.test(clean);
+};
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
     displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
@@ -119,7 +123,7 @@ const itemName = item => String(item?.values?.[state.draft?.labelField] ?? item?
 const itemImage = item => String(item?.values?.[state.draft?.imageField] ?? '');
 const totalItems = () => state.draft?.sections.reduce((sum, section) => sum + section.items.length, 0) || 0;
 const displayPreviewId = () => state.draft.id || 'display-preview-draft';
-setDisplayFormContext(() => state.draft?.kind === 'badge' ? { badge: state.draft.badge, variables: state.variables } : null);
+setDisplayFormContext(() => state.draft?.kind === 'badge' ? { badge: state.draft.badge, variables: state.variables, sets: state.sets, catalogId: state.draft.catalogId } : null);
 const tableDesigner = createTableDesigner($('#table-design-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, onChange: () => { markDirty(); schedulePreview(); }
 });
@@ -200,9 +204,21 @@ const badgeDesigner = createBadgeDesigner($('#badge-designer'), {
     pickColor: openBadgeColorPicker
 });
 function openBadgeColorPicker({ onSelect, allowMember = true }) {
-    const colors = allowMember ? catalogSet()?.fields?.filter(field => field.type === 'color') || [] : [];
+    const setObj = catalogSet();
+    const roster = setObj?.roster || [];
+    const fields = allowMember ? (setObj?.fields || []) : [];
+    const memberColorFields = [];
+    for (const field of fields) {
+        if (field.type === 'color') {
+            const sample = roster.map(r => String(r?.values?.[field.key] || '').trim()).find(Boolean) || '';
+            memberColorFields.push({ key: field.key, label: field.label || field.key, sample });
+        } else if (field.type === 'select' && Array.isArray(field.options) && field.options.some(o => o?.color)) {
+            const sampleOpt = field.options.find(o => o?.color);
+            memberColorFields.push({ key: `${field.key}.color`, label: `${field.label || field.key} (option color)`, sample: sampleOpt?.color || '' });
+        }
+    }
     window.PlaceholderPicker?.open({
-        filter: 'color', memberColorFields: colors.map(field => ({ key: field.key, label: field.label || field.key })),
+        filter: 'color', memberColorFields,
         getStatus: () => ({ customVars: state.variables, variableSets: state.sets }),
         onPick: (token, meta) => onSelect(meta?.raw ? token : `{{${token}}}`)
     });

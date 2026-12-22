@@ -4,7 +4,7 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
     const ig = element.imageGroup, style = element.style || {};
     const fields = sets.find(set => set.id === catalogId)?.fields || [];
     const showAvatar = ig.showAvatar !== false;
-    const fallbackMode = ['skip', 'hide-image', 'initials', 'placeholder', 'blank'].includes(ig.fallbackMode)
+    const fallbackMode = ['skip', 'hide-image', 'initials', 'icon', 'placeholder', 'blank'].includes(ig.fallbackMode)
         ? ig.fallbackMode
         : 'initials';
     let fallbackControls = '';
@@ -14,8 +14,15 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
             + `<div class="grid2">${F.number('imageGroup.initialsSize', 'Initials size (%)', ig.initialsSize ?? 38, { min: 15, max: 90, step: 2 })}${F.number('imageGroup.initialsLetterSpacing', 'Initials spacing (px)', ig.initialsLetterSpacing ?? 0, { min: -4, max: 16, step: 0.5 })}</div>`
             + `<div class="grid2"><label class="field"><span>Initials font</span><select data-path="imageGroup.initialsFontFamily" data-font-picker>${inheritFontOptions(ig.initialsFontFamily)}</select></label>${F.select('imageGroup.initialsFontWeight', 'Initials weight', String(ig.initialsFontWeight || '400'), [['400', 'Normal'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']])}</div>`
             + `<div class="grid2">${F.color('imageGroup.initialsColor', 'Initials text color', ig.initialsColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' })}${F.color('imageGroup.avatarBg', 'Initials / frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' })}</div>`;
+    } else if (showAvatar && fallbackMode === 'icon') {
+        const iconVal = String(ig.fallbackIcon || 'fa-solid fa-user').trim();
+        const previewCls = window.OverlayShared?.sanitizeIconClass?.(iconVal) || 'fa-solid fa-user';
+        window.IconPicker?.ensureFont?.();
+        fallbackControls = `<div class="field"><span>Fallback icon (Font Awesome class, @field, or {{var.x}})</span><span class="badge-inline-field"><button type="button" class="badge-icon-btn" data-badge-pick-icon="1" title="Choose fallback icon"><i class="${esc(previewCls)}" aria-hidden="true"></i><span>Pick icon</span></button><input data-path="imageGroup.fallbackIcon" value="${esc(iconVal)}" placeholder="fa-solid fa-user or @icon" aria-label="Fallback icon class" spellcheck="false"><button type="button" data-clear="imageGroup.fallbackIcon" data-clear-value="fa-solid fa-user">Reset</button></span></div>`
+            + `<div class="grid2">${F.number('imageGroup.fallbackIconSize', 'Icon size (%)', ig.fallbackIconSize ?? 48, { min: 15, max: 95, step: 2 })}${F.color('imageGroup.fallbackIconColor', 'Icon color', ig.fallbackIconColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' })}</div>`
+            + F.color('imageGroup.avatarBg', 'Icon / frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' });
     } else if (showAvatar && fallbackMode === 'placeholder') {
-        fallbackControls = `<div class="field"><span>Fallback image URL</span><span class="color-field"><input data-path="imageGroup.fallbackImage" value="${esc(ig.fallbackImage || '')}" placeholder="/assets/... or https://..." aria-label="Fallback image URL"><button type="button" data-badge-pick-fallback="1">Pick / Upload</button><button type="button" data-clear="imageGroup.fallbackImage" data-clear-value="">Clear</button></span></div>`;
+        fallbackControls = `<div class="field"><span>Fallback image URL</span><span class="badge-inline-field"><input data-path="imageGroup.fallbackImage" value="${esc(ig.fallbackImage || '')}" placeholder="/assets/... or https://..." aria-label="Fallback image URL"><button type="button" data-badge-pick-fallback="1">Pick / Upload</button><button type="button" data-clear="imageGroup.fallbackImage" data-clear-value="">Clear</button></span></div>`;
     } else if (showAvatar && fallbackMode === 'blank') {
         fallbackControls = F.color('imageGroup.avatarBg', 'Empty frame background', ig.avatarBg ?? '#1e293b', { clear: true, clearValue: 'transparent', clearLabel: 'None' });
     }
@@ -27,6 +34,7 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
                     ['skip', 'Skip entries without an image'],
                     ['hide-image', 'No image (show text only)'],
                     ['initials', 'Show initials'],
+                    ['icon', 'Show fallback icon'],
                     ['placeholder', 'Show fallback image'],
                     ['blank', 'Keep empty frame']
                 ])
@@ -47,6 +55,33 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
 }
 
 export function bindBadgeControls(root, primary, render, changed, uploadFont, getStatus, pickColor) {
+    const resolveSwatchHex = raw => {
+        const str = String(raw || '').trim();
+        if (/^#[a-f\d]{6}/i.test(str)) return str.slice(0, 7);
+        const shared = window.OverlayShared;
+        if (shared?.resolveColorToken && (str.includes('{') || str.startsWith('@') || /^var:/i.test(str))) {
+            const st = getStatus?.() || {};
+            const sets = Array.isArray(st.variableSets) ? st.variableSets : [];
+            const setObj = sets.find(s => s && s.id === primary()?.imageGroup?.setId) || sets[0] || null;
+            const sample = setObj?.roster?.find(m => m && m.enabled !== false) || setObj?.roster?.[0] || null;
+            const resolved = shared.resolveColorToken(str, st, {}, sample, setObj);
+            if (/^#[a-f\d]{6}/i.test(resolved || '')) return resolved.slice(0, 7);
+        }
+        return '';
+    };
+    const syncDuplicateInputs = (path, value, sourceInput) => {
+        const swatchHex = resolveSwatchHex(value);
+        for (const el of root.querySelectorAll(`[data-path="${CSS.escape(path)}"]`)) {
+            if (el === sourceInput) continue;
+            if (el.type === 'color') {
+                if (swatchHex) el.value = swatchHex;
+            } else if (el.type === 'checkbox') {
+                el.checked = Boolean(value);
+            } else {
+                el.value = value ?? '';
+            }
+        }
+    };
     const edit = event => {
         const input = event.target.closest('[data-path]');
         if (!input || input.type === 'file') return;
@@ -56,8 +91,19 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         setPath(primary(), input.dataset.path, value);
         const pair = input.closest('.color-field');
         if (pair) {
-            if (input.type === 'color') pair.querySelector('.color-text').value = value;
-            else if (/^#[a-f\d]{6}/i.test(value)) pair.querySelector('[type=color]').value = value.slice(0, 7);
+            const textEl = pair.querySelector('.color-text');
+            const swatchEl = pair.querySelector('[type=color]');
+            if (input.type === 'color' && textEl) textEl.value = value;
+            else if (swatchEl) {
+                const hex = resolveSwatchHex(value);
+                if (hex) swatchEl.value = hex;
+            }
+        }
+        syncDuplicateInputs(input.dataset.path, value, input);
+        if (input.dataset.path === 'imageGroup.fallbackIcon') {
+            const previewIcon = root.querySelector('[data-badge-pick-icon] i');
+            const cls = window.OverlayShared?.sanitizeIconClass?.(String(value || '').trim());
+            if (previewIcon && cls) previewIcon.className = cls;
         }
         if (/fontFamily$/.test(input.dataset.path)) window.OverlayShared?.loadGoogleFont?.(String(value));
         changed();
@@ -72,6 +118,19 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         }
     });
     root.addEventListener('click', event => {
+        const pickIcon = event.target.closest('[data-badge-pick-icon]');
+        if (pickIcon) {
+            const curVal = String(primary()?.imageGroup?.fallbackIcon || 'fa-solid fa-user').trim();
+            window.IconPicker?.open({
+                value: window.OverlayShared?.sanitizeIconClass?.(curVal) || 'fa-solid fa-user',
+                onPick: cls => {
+                    setPath(primary(), 'imageGroup.fallbackIcon', cls || 'fa-solid fa-user');
+                    changed();
+                    render();
+                }
+            });
+            return;
+        }
         const pickFallback = event.target.closest('[data-badge-pick-fallback]');
         if (pickFallback) {
             pickBadgeAsset(url => {

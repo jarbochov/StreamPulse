@@ -223,7 +223,9 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 #badge-designer button:disabled { opacity: .4; cursor: default; }
 #badge-designer button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #badge-designer .seg { display: flex; flex-wrap: wrap; gap: 5px; }
-#badge-designer .color-field, #table-design-controls .color-field { display: flex; gap: 6px; min-width: 0; }
+#badge-designer .color-field, #table-design-controls .color-field, #badge-designer .badge-inline-field { display: flex; gap: 6px; min-width: 0; align-items: stretch; }
+#badge-designer .badge-inline-field > input { flex: 1; min-width: 0; }
+#badge-designer .badge-icon-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; white-space: nowrap; }
 #badge-designer .color-field input[type=color], #table-design-controls .color-field input[type=color] { flex: 0 0 36px; width: 36px; height: 32px; padding: 2px; }
 #badge-designer .ig-field-head-grow { min-width: 0; }
 .badge-assets-dialog { width: min(720px, 94vw); max-height: 85vh; background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }

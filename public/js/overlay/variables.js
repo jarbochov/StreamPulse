@@ -723,6 +723,7 @@ function formatDate(date, format) {
 function parseDateValue(value) {
     const text = String(value ?? '').trim();
     if (!text) return null;
+    if (text.startsWith('#') || /^(?:rgba?|hsla?)\(/i.test(text)) return null;
     const dateOnly = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     const date = dateOnly ? new Date(+dateOnly[1], +dateOnly[2] - 1, +dateOnly[3]) : new Date(text);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -749,6 +750,7 @@ const isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name)
 
 function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
+    if (table.__types?.[name] === 'color' || table.__types?.[name] === 'font') return value;
     const money = format.match(/^money(?::([a-z]{3}))?$/i);
     if (money) {
         const n = Number(String(value ?? '').replace(/[^0-9.-]/g, ''));
@@ -1017,23 +1019,75 @@ async function loadLiveExtras(status, elements = null) {
     return status;
 }
 
-function resolveColorToken(raw, status, context, member = null) {
-    const str = String(raw ?? '').trim();
-    if (!str) return '';
-    if (str.startsWith('@') && member) {
-        const fk = str.slice(1).trim();
-        return String(member.values?.[fk] ?? member[fk] ?? '').trim();
+const SINGLE_BRACE_VAR_RE = /(?<!\{)\{\s*(var\.[a-zA-Z0-9_.-]+(?:\|[^{}]*?)?)\s*\}(?!\})/g;
+const COLON_VAR_RE = /^var:([a-zA-Z0-9_.-]+)(?:\|(.*))?$/i;
+
+function normalizeColorVarExpression(str) {
+    const colon = COLON_VAR_RE.exec(str);
+    if (colon) {
+        const key = colon[1].startsWith('var.') ? colon[1] : `var.${colon[1]}`;
+        return colon[2] !== undefined ? `{{${key}|${colon[2]}}}` : `{{${key}}}`;
     }
-    if (!str.includes('{{')) return str;
-    return expandVariables(str, status, context, false).trim();
+    if (str.includes('{') && !str.includes('{{')) {
+        return str.replace(SINGLE_BRACE_VAR_RE, (_, inner) => `{{${inner}}}`);
+    }
+    return str;
 }
 
-function resolveStyleVariables(style, status, context, member = null) {
+function hasColorVarToken(raw, allowMember = false) {
+    if (typeof raw !== 'string') return false;
+    const str = raw.trim();
+    if (!str) return false;
+    if (allowMember && str.startsWith('@')) return true;
+    return str.includes('{{') || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str);
+}
+
+function resolveMemberSelectColor(val, fieldKey, setObj, wantColorOnly = false) {
+    if (!setObj?.fields?.length) return wantColorOnly ? '' : val;
+    const field = setObj.fields.find(f => f && f.key === fieldKey);
+    if (!field || field.type !== 'select' || !Array.isArray(field.options)) return wantColorOnly ? '' : val;
+    const target = String(val ?? '').trim();
+    if (!target) return '';
+    const match = field.options.find(opt => {
+        if (!opt || typeof opt !== 'object') return false;
+        return String(opt.value ?? '').trim() === target || String(opt.label ?? '').trim() === target;
+    });
+    const optColor = String(match?.color || '').trim();
+    if (optColor) return optColor;
+    return wantColorOnly ? '' : val;
+}
+
+function resolveColorToken(raw, status, context, member = null, setObj = null) {
+    const str = String(raw ?? '').trim();
+    if (!str) return '';
+    let candidate = str;
+    if (candidate.startsWith('@')) {
+        if (!member) return '';
+        let fk = candidate.slice(1).trim();
+        let wantSelectColor = false;
+        if (fk.endsWith('.color') && !Object.prototype.hasOwnProperty.call(member.values || {}, fk)) {
+            fk = fk.slice(0, -6);
+            wantSelectColor = true;
+        }
+        let val = String(member.values?.[fk] ?? member[fk] ?? '').trim();
+        if (!val) return '';
+        val = resolveMemberSelectColor(val, fk, setObj, wantSelectColor);
+        if (!val) return '';
+        candidate = val;
+    }
+    const normalized = normalizeColorVarExpression(candidate);
+    if (!normalized.includes('{{')) return normalized;
+    const expanded = expandVariables(normalized, status, context, false).trim();
+    if (!expanded || expanded.includes('{{') || COLON_VAR_RE.test(expanded)) return '';
+    return expanded;
+}
+
+function resolveStyleVariables(style, status, context, member = null, setObj = null) {
     if (status?.modules?.variableSettings === false) return style;
     style = numericBindings.resolveNumericConfig(style, 'style', status);
     if (!style || typeof style !== 'object') return style;
-    const expandFn = v => resolveColorToken(v, status, context, member);
-    const hasToken = v => typeof v === 'string' && (v.includes('{{') || (Boolean(member) && v.trim().startsWith('@')));
+    const expandFn = v => resolveColorToken(v, status, context, member, setObj);
+    const hasToken = v => hasColorVarToken(v, Boolean(member));
     const gradKeys = ['gradient', 'textGradient', 'borderGradient'];
     const gradHasToken = g => Boolean(g && (hasToken(g.from) || hasToken(g.mid) || hasToken(g.to) || (Array.isArray(g.colors) && g.colors.some(hasToken))));
     const needsClone = ['color', 'background', 'fill', 'borderColor', 'fontFamily'].some(k => hasToken(style[k]))

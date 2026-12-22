@@ -1,6 +1,7 @@
 import { resolveDisplayOwner } from '../../../shared/variable-displays.cjs';
 import { applyDisplayTheme } from '../../../shared/display-themes.cjs';
 import { trackerMax } from '../../../shared/variable-links.cjs';
+import variablePaths from '../../../shared/variable-paths.cjs';
 import { renderDisplayTable } from './display-table.js';
 import { renderSavedBadge } from './display-badges.js';
 import { renderDisplayCounter } from './display-counter.js';
@@ -16,6 +17,9 @@ import { renderDisplayClock, renderDisplayComparison, renderDisplaySplits, rende
 import { renderSpeakerBadge } from './speakers.js';
 import { applyDisplayBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
+import { resolveColorToken } from './variables.js';
+
+const { variableKey } = variablePaths;
 
 let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, broadcastStateCache = {}, revision = null, pending = null;
 export function setDisplayLibrary(data) {
@@ -44,12 +48,13 @@ export async function loadDisplayLibrary(status, elements) {
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!status.broadcastState) status.broadcastState = broadcastStateCache;
-    if (!Array.isArray(status.variableSets)) {
+    if (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars)) {
         try {
             const response = await fetch('/api/variables', { cache: 'no-store' });
             if (response.ok) {
                 const data = await response.json();
-                status.variableSets = data.sets || [];
+                if (!Array.isArray(status.variableSets)) status.variableSets = data.sets || [];
+                if (!Array.isArray(status.customVars) && Array.isArray(data.variables)) status.customVars = data.variables;
             }
         } catch { /* Missing sources remain hidden until data is available. */ }
     }
@@ -61,7 +66,10 @@ function collectReferencedVarNames(value, out) {
         for (const m of value.matchAll(/\{\{?\s*(?:var\.)?([a-zA-Z0-9_.:-]+)(?:\|[^}]*)?\}?\}/g)) {
             if (m[1]) out.add(m[1].toLowerCase());
         }
-        for (const m of value.matchAll(/(?:^|[\s(])@([a-zA-Z0-9_-]{1,60})/g)) {
+        for (const m of value.matchAll(/(?:^|\s)var:([a-zA-Z0-9_.-]+)(?:\|[^\s]*)?/gi)) {
+            if (m[1]) out.add(m[1].toLowerCase());
+        }
+        for (const m of value.matchAll(/(?:^|[\s(])@([a-zA-Z0-9_.-]{1,60})/g)) {
             if (m[1]) out.add(m[1].toLowerCase());
         }
         return;
@@ -102,8 +110,13 @@ function scopedCustomVars(definition, binding, customVars) {
         for (const v of customVars) {
             const key = String(v?.key || '').toLowerCase();
             const name = String(v?.name || '').toLowerCase();
-            if (refs.has(key) || refs.has(name) || refs.has(`var.${key}`) || refs.has(`var.${name}`)) {
-                filtered.push([v.key, v.name, v.value, v.min, v.max, v.step, v.options]);
+            const vKey = v?.name ? String(variableKey(v) || '').toLowerCase() : '';
+            if (
+                (key && (refs.has(key) || refs.has(`var.${key}`)))
+                || (name && (refs.has(name) || refs.has(`var.${name}`)))
+                || (vKey && (refs.has(vKey) || refs.has(`var.${vKey}`)))
+            ) {
+                filtered.push([v.key, v.group, v.name, v.value, v.min, v.max, v.step, v.options]);
             }
         }
         return filtered;
@@ -128,6 +141,21 @@ function scopedVariableSets(definition, binding, variableSets) {
     if (definition?.catalogId) setIds.add(definition.catalogId);
     if (binding?.setId) setIds.add(binding.setId);
     if (definition?.table?.setId) setIds.add(definition.table.setId);
+    const refs = new Set();
+    collectReferencedVarNames(definition, refs);
+    collectReferencedVarNames(binding, refs);
+    if (refs.size) {
+        for (const s of variableSets) {
+            const sid = String(s?.id || '').toLowerCase();
+            if (!sid) continue;
+            for (const ref of refs) {
+                if (ref === sid || ref.startsWith(`${sid}.`) || ref.startsWith(`${sid}_`)) {
+                    setIds.add(s.id);
+                    break;
+                }
+            }
+        }
+    }
     if (!setIds.size) return null;
     for (const s of variableSets) {
         if (!setIds.has(s.id)) continue;
@@ -318,8 +346,13 @@ export function renderVariableDisplay(host, element, status = {}) {
     const unit = 'var(--display-unit)';
     root.style.setProperty('--display-unit', `min(calc(100cqw / ${width}), calc(100cqh / ${height}))`);
     const px = value => `calc(${unit} * ${value})`;
-    Object.assign(board.style, { boxSizing: 'border-box', width: px(width), minHeight: px(height), padding: px(style.padding), background: style.background, color: style.color, fontFamily: style.fontFamily, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
-    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
+    const boardBg = resolveColorToken(style.background, status, {}) || 'transparent';
+    const boardColor = resolveColorToken(style.color, status, {}) || '#eef4ff';
+    const boardBorderColor = resolveColorToken(style.borderColor, status, {}) || 'transparent';
+    const boardCellBg = resolveColorToken(style.cellBackground, status, {}) || 'transparent';
+    const boardFont = resolveColorToken(style.fontFamily, status, {}) || 'sans-serif';
+    Object.assign(board.style, { boxSizing: 'border-box', width: px(width), minHeight: px(height), padding: px(style.padding), background: boardBg, color: boardColor, fontFamily: boardFont, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: boardBorderColor, borderRadius: style.radius });
     if (style.showOwner) {
         const heading = document.createElement('div');
         heading.textContent = owner?.label || definition.name;
@@ -344,7 +377,7 @@ export function renderVariableDisplay(host, element, status = {}) {
             cell.dataset.displayItem = item.id;
             cell.dataset.level = level;
             const slot = layout.mode === 'fixed' ? placement.cell : position;
-            Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: 'relative', overflow: 'hidden', boxSizing: 'border-box', border: `${px(style.borderWidth)} solid ${style.borderColor}`, borderRadius: px(style.radius), background: style.cellBackground, opacity: inactive ? String(style.inactiveOpacity) : '1', visibility: inactive && binding.showMode === 'active' ? 'hidden' : '', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: px(4) });
+            Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: 'relative', overflow: 'hidden', boxSizing: 'border-box', border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : '1', visibility: inactive && binding.showMode === 'active' ? 'hidden' : '', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: px(4) });
             const image = tier?.image || item.values?.[definition.imageField];
             if (image) {
                 const img = document.createElement('img');

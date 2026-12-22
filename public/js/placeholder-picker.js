@@ -200,6 +200,17 @@
                 }))
             });
         }
+        const textColorVars = (status?.customVars || []).filter(v => v && !v.hidden && !v.setId && v.type !== 'color' && v.name && looksLikeCssColor(v.value || table[`var.${variableKey(v)}`]));
+        if (textColorVars.length) {
+            groups.push({
+                label: 'Other Variables (Color Values)',
+                items: textColorVars.map(v => ({
+                    key: `var.${variableKey(v)}`,
+                    label: v.group ? `${v.group} / ${v.name}` : v.label || v.name,
+                    preview: v.value || table[`var.${variableKey(v)}`] || ''
+                }))
+            });
+        }
         const setItems = root.OverlayShared.variableGroups(status).flatMap(group =>
             group.items.filter(([, , meta]) => meta?.type === 'color' && !meta.list)
                 .map(([key, label, meta]) => ({ key, label, preview: meta.preview, state: meta.state })));

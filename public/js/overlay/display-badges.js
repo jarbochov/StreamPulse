@@ -2,8 +2,9 @@ import { getDisplayRows } from '../../../shared/display-table.cjs';
 import { resolveDisplayOwner } from '../../../shared/display-source.cjs';
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import { renderImageGroupStrip } from './media.js';
-import { decorationStyle } from './styles.js';
+import { applyBorderEffects, decorationStyle } from './styles.js';
 import { applyMediaFilter } from './filters.js';
+import { resolveStyleVariables } from './variables.js';
 
 export function renderSavedBadge(host, element, status, definition) {
     const binding = element.display || {};
@@ -36,7 +37,7 @@ export function renderSavedBadge(host, element, status, definition) {
         style: badge.style || {},
         mediaFilter: badge.mediaFilter || {}
     }, resolvedStatus);
-    const style = window.OverlayShared?.resolveStyleVariables?.(visual.style, resolvedStatus, {}) || visual.style;
+    const style = resolveStyleVariables(visual.style, resolvedStatus, {}) || visual.style;
     Object.assign(node.style, {
         background: style.background || 'transparent', borderRadius: `${style.borderRadius || 0}px`,
         padding: `${style.padding || 0}px`, fontFamily: style.fontFamily || 'sans-serif',
@@ -46,7 +47,7 @@ export function renderSavedBadge(host, element, status, definition) {
     });
     const decoration = decorationStyle(style, 'image');
     if (decoration && typeof decoration === 'object') Object.assign(node.style, decoration);
-    window.OverlayShared?.applyBorderEffects?.(node, style, visual);
+    applyBorderEffects(node, style, visual);
     const rendered = renderImageGroupStrip(node, visual, resolvedStatus);
     applyMediaFilter(node, visual);
     return rendered;
