@@ -41,6 +41,8 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     const setId = (params.get('set') || '').trim();
     const slot = (params.get('slot') || '').trim();
     const entryId = (params.get('entry') || '').trim();
+    const selectorOverride = (params.get('selector') || '').trim();
+    const rowsOverride = (params.get('rows') || params.get('scope') || '').trim();
     const tracker = (params.get('tracker') || '').trim();
     const variableName = (params.get('var') || '').trim();
     const timerOverride = (params.get('timer') || '').trim();
@@ -104,6 +106,8 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                 ...(setId ? { setId } : {}),
                 ...(slot ? { slot } : {}),
                 ...(entryId ? { entryId } : {}),
+                ...(selectorOverride ? { selector: selectorOverride } : (slot ? { selector: `slot:${slot}` } : entryId ? { selector: `entry:${entryId}` } : {})),
+                ...(rowsOverride ? { rows: rowsOverride } : {}),
                 ...(tracker ? { tracker } : {}),
                 ...(variableName ? { variableName } : {}),
                 ...(timerOverride ? { timerId: timerOverride } : {})

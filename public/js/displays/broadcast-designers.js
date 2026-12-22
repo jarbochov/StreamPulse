@@ -1,6 +1,7 @@
 'use strict';
 
 import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
+import { rowScopeOptionsHtml } from './display-form.js';
 
 const KIND_PROP = {
     'lower-third': 'lowerThird',
@@ -157,6 +158,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
                             <label class="field-label"><span>Headline Field</span><select class="input" data-bc-f="headlineField">${setFieldOptions(sets, cfg.setId, cfg.headlineField, { includeLabel: true })}</select></label>
                             <label class="field-label"><span>Kicker Field</span><select class="input" data-bc-f="kickerField">${setFieldOptions(sets, cfg.setId, cfg.kickerField)}</select></label>
                             <label class="field-label"><span>Tag Field</span><select class="input" data-bc-f="tagField">${setFieldOptions(sets, cfg.setId, cfg.tagField)}</select></label>
@@ -200,6 +202,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
                             <label class="field-label"><span>Quote Field</span><select class="input" data-bc-f="quoteField">${setFieldOptions(sets, cfg.setId, cfg.quoteField, { includeLabel: true })}</select></label>
                             <label class="field-label"><span>Author Field</span><select class="input" data-bc-f="authorField">${setFieldOptions(sets, cfg.setId, cfg.authorField)}</select></label>
                             <label class="field-label"><span>Role Field</span><select class="input" data-bc-f="roleField">${setFieldOptions(sets, cfg.setId, cfg.roleField)}</select></label>
@@ -259,6 +262,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
                         <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['bars', 'Proportional Bars'], ['table', 'Clean Table'], ['compact', 'Compact'], ['podium', 'Podium Focus']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
                         <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                        <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
                         <label class="field-label"><span>Score Field</span><select class="input" data-bc-f="scoreField">${setFieldOptions(sets, cfg.setId, cfg.scoreField, { numericOnly: true })}</select></label>
                         <label class="field-label"><span>Subtitle Field</span><select class="input" data-bc-f="subtitleField">${setFieldOptions(sets, cfg.setId, cfg.subtitleField)}</select></label>
                         <label class="field-label"><span>Avatar Field</span><select class="input" data-bc-f="avatarField">${setFieldOptions(sets, cfg.setId, cfg.avatarField)}</select></label>
@@ -392,6 +396,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                            <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
                             <label class="field-label"><span>Title Field</span><select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select></label>
                         ` : ''}
                     </div>

@@ -1,5 +1,7 @@
 'use strict';
 
+import { rowScopeOptionsHtml } from './display-form.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 export function defaultCounter() {
@@ -156,11 +158,7 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                     <div class="control-field">
                         <label for="counter-row-scope">Default rows</label>
                         <select id="counter-row-scope" class="select input" data-counter-field="rowScope">
-                            <option value="all"${cfg.rowScope === 'all' ? ' selected' : ''}>All enabled entries</option>
-                            <option value="active"${cfg.rowScope === 'active' ? ' selected' : ''}>Active entry only</option>
-                            <option value="slots"${cfg.rowScope === 'slots' ? ' selected' : ''}>Live slots</option>
-                            <option value="group"${cfg.rowScope === 'group' ? ' selected' : ''}>In Group entries</option>
-                            <option value="group-slots"${cfg.rowScope === 'group-slots' ? ' selected' : ''}>In Group live slots</option>
+                            ${rowScopeOptionsHtml(cfg.rowScope || 'all')}
                         </select>
                     </div>
                     <div class="control-field">

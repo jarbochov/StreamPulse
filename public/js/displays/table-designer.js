@@ -3,7 +3,7 @@ import { F, esc, setPath } from './display-form.js';
 export const defaultTable = () => ({
     columns: [{ key: '$label', label: 'Name', width: 2, type: 'text', align: 'left' }],
     showHeader: true, rowHeight: 44, headerHeight: 40, alternateColor: '#ffffff0a',
-    sortKey: '', sortDirection: 'asc', rowOrder: [], maxRows: 60
+    sortKey: '', sortDirection: 'asc', rowOrder: [], rowScope: 'all', maxRows: 60
 });
 
 export function tableFieldOptions(sets, set, prefix = '', depth = 0, labelPrefix = '') {

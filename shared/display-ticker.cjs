@@ -1,10 +1,9 @@
 'use strict';
 
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 
 const TICKER_THEMES = ['esports', 'sports', 'modern', 'arcade', 'minimal'];
 const TICKER_SEPARATORS = ['dot', 'diamond', 'slash', 'bar', 'none'];
-const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 
 const VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
 const cleanKey = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
@@ -119,7 +118,7 @@ function normalizeDisplayTicker(input = {}) {
         labelField,
         subField: cleanKey(input.subField),
         imageField: cleanKey(input.imageField),
-        rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         theme: TICKER_THEMES.includes(input.theme) ? input.theme : def.theme,
         badgeText: cleanText(input.badgeText ?? def.badgeText, 32),
         separator: TICKER_SEPARATORS.includes(input.separator) ? input.separator : def.separator,
@@ -172,18 +171,7 @@ function resolveTickerItems(definition, binding = {}, status = {}) {
     const setObj = sets.find(s => s.id === targetSetId);
     if (!setObj) return [];
     const scope = binding?.rows || cfg.rowScope || 'all';
-    let entries = [];
-    if (scope === 'active') {
-        const owner = resolveDisplayOwner(sets, { ...binding, setId: setObj.id }).entry;
-        entries = owner ? [owner] : [];
-    } else if (scope === 'slots' || scope === 'group-slots') {
-        const ids = setObj.slotsCount > 0 ? (setObj.slots || []) : [setObj.activeEntry];
-        entries = [...new Set(ids)]
-            .map(id => (setObj.roster || []).find(entry => entry.id === id))
-            .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
-    } else {
-        entries = (setObj.roster || []).filter(entry => entry.enabled !== false && (scope !== 'group' || entry.inGroup !== false));
-    }
+    const entries = filterSetEntriesByScope(setObj, scope, binding, sets);
     const imgKey = cfg.imageField || (setObj.fields || []).find(f => f.type === 'image')?.key || '';
     return entries.slice(0, cfg.maxItems).map(entry => ({
         key: `set:${setObj.id}:${entry.id}`,

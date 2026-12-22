@@ -1,4 +1,15 @@
+import { ROW_SCOPE_OPTIONS } from './display-source.js';
+
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+export { ROW_SCOPE_OPTIONS };
+export function rowScopeOptionsHtml(selected = 'all', { includeInherit = false, includeOrdered = false } = {}) {
+    const list = [
+        ...(includeInherit ? [['', 'Use design default']] : []),
+        ...ROW_SCOPE_OPTIONS,
+        ...(includeOrdered ? [['ordered', 'Saved row order only']] : [])
+    ];
+    return list.map(([value, label]) => `<option value="${esc(value)}"${String(selected ?? '') === value ? ' selected' : ''}>${esc(label)}</option>`).join('');
+}
 let formContext = () => null;
 export const setDisplayFormContext = provider => { formContext = provider; };
 const variableIcon = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3H6v7l-3 2 3 2v7h2M16 3h2v7l3 2-3 2v7h-2"/></svg>';

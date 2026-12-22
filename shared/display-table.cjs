@@ -1,4 +1,4 @@
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { resolveDisplayOwner, normalizeRowScope, filterSetEntriesByScope } = require('./display-source.cjs');
 const id = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const fieldPath = value => String(value || '').split('.').slice(0, 5).map(part => part === '$label' ? part : id(part)).filter(Boolean).join('.');
 const bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== '' ? Math.min(max, Math.max(min, Number(value))) : fallback;
@@ -25,6 +25,7 @@ function normalizeDisplayTable(input = {}) {
         sortKey: fieldPath(input.sortKey),
         sortDirection: input.sortDirection === 'desc' ? 'desc' : 'asc',
         rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
+        rowScope: normalizeRowScope(input.rowScope, 'all', ['ordered']),
         maxRows: Math.round(bound(input.maxRows, 60, 1, 200))
     };
 }
@@ -59,6 +60,11 @@ function getDisplayRows(sets = [], definition, binding = {}) {
     const source = binding.setId ? resolveDisplayOwner(sets, binding) : { set: catalog };
     let entries;
     const linkedKeys = binding.fields || [];
+    const defaultScope = definition.kind === 'badge'
+        ? (definition.badge?.imageGroup?.rowScope || 'all')
+        : (definition.table?.rowScope || 'all');
+    const effectiveScope = normalizeRowScope(binding.rows || defaultScope, 'all', ['ordered']);
+    const includeDisabled = effectiveScope === 'disabled' || effectiveScope === 'all-including-disabled';
     if (binding.tracker) {
         const field = source.set?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === catalog.id);
         if (!field || !source.entry) return { set: catalog, entries: [] };
@@ -72,18 +78,19 @@ function getDisplayRows(sets = [], definition, binding = {}) {
         });
         entries = [...new Set(ids)].map(id => catalog.roster?.find(entry => entry.id === id)).filter(Boolean);
     } else if (source.set?.id !== catalog.id) entries = [];
-    else if (binding.path?.length || binding.rows === 'active') {
+    else if (binding.path?.length || effectiveScope === 'active') {
         const owner = binding.setId ? source.entry : resolveDisplayOwner(sets, { ...binding, setId: catalog.id }).entry;
         entries = owner ? [owner] : [];
-    } else if (['slots', 'group-slots'].includes(binding.rows)) {
-        const ids = catalog.slotsCount > 0 ? catalog.slots || [] : [catalog.activeEntry];
-        entries = [...new Set(ids)].map(id => catalog.roster?.find(entry => entry.id === id)).filter(entry => entry && (binding.rows !== 'group-slots' || entry.inGroup !== false));
-    } else if (binding.rows === 'group') entries = catalog.roster?.filter(entry => entry.inGroup) || [];
-    else if (binding.rows === 'ordered') entries = (definition.table?.rowOrder || []).map(id => catalog.roster?.find(entry => entry.id === id)).filter(Boolean);
-    else entries = [...(catalog.roster || [])];
-    entries = entries.filter(entry => entry.enabled !== false);
+    } else if (effectiveScope === 'ordered') {
+        entries = (definition.table?.rowOrder || []).map(id => catalog.roster?.find(entry => entry.id === id)).filter(Boolean);
+    } else {
+        entries = filterSetEntriesByScope(catalog, effectiveScope, binding, sets);
+    }
+    if (!includeDisabled) entries = entries.filter(entry => entry.enabled !== false);
     const order = new Map((definition.table?.rowOrder || []).map((id, index) => [id, index]));
-    if (order.size && !['slots', 'group-slots', 'ordered'].includes(binding.rows) && !linkedKeys.length) entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    if (order.size && !['slots', 'group-slots', 'out-group-slots', 'ordered'].includes(effectiveScope) && !linkedKeys.length) {
+        entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+    }
     if (definition.table?.sortKey) {
         const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
         entries.sort((a, b) => {

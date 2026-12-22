@@ -1,3 +1,16 @@
+export const ROW_SCOPE_OPTIONS = [
+    ['all', 'All enabled entries'],
+    ['group', 'In Group only'],
+    ['out-group', 'Out of Group only'],
+    ['active', 'Active entry only'],
+    ['slots', 'Live slots only'],
+    ['out-slots', 'Not in live slots'],
+    ['group-slots', 'In Group live slots'],
+    ['out-group-slots', 'Out of Group live slots'],
+    ['disabled', 'Disabled entries only'],
+    ['all-including-disabled', 'All entries (including disabled)']
+];
+
 const setLabel = set => set?.name || 'Unnamed set';
 
 function selectorOptions(set, binding) {
@@ -37,18 +50,15 @@ export function displaySourceFields(binding = {}, sets = [], catalogId = '', kin
                     value: binding.setId || '',
                     options: [['', 'Design Variable Set'], ...sets.map(set => [set.id, set.name || 'Unnamed set'])]
                 },
-                ...(kind !== 'bingo' ? [{
+                {
                     path: 'rows',
-                    label: 'Rows',
-                    value: binding.rows || cfg.rowScope || 'all',
+                    label: 'Entries',
+                    value: binding.rows || '',
                     options: [
-                        ['all', 'All enabled entries'],
-                        ['active', 'Active entry'],
-                        ['slots', 'Live slots'],
-                        ['group', 'In Group entries'],
-                        ['group-slots', 'In Group live slots']
+                        ['', 'Use design default'],
+                        ...ROW_SCOPE_OPTIONS
                     ]
-                }] : [])
+                }
             ];
         }
         if (kind === 'bingo' && cfg.sourceMode === 'custom') return [];
@@ -121,8 +131,8 @@ export function displaySourceFields(binding = {}, sets = [], catalogId = '', kin
         options: [['dim', 'Dim inactive items'], ['active', 'Show active items only']]
     });
     else if (!(binding.fields || []).length && !(binding.path || []).length) fields.push({
-        path: 'rows', label: kind === 'table' ? 'Rows' : 'Members', value: binding.rows || 'all',
-        options: [['all', 'All enabled entries'], ['active', 'Active entry'], ['slots', 'Live slots'], ['group', 'In Group entries'], ['group-slots', 'In Group live slots'], ...(kind === 'table' ? [['ordered', 'Saved row order only']] : [])]
+        path: 'rows', label: kind === 'table' ? 'Rows' : 'Members', value: binding.rows || '',
+        options: [['', 'Use design default'], ...ROW_SCOPE_OPTIONS, ...(kind === 'table' ? [['ordered', 'Saved row order only']] : [])]
     });
     return fields;
 }
@@ -333,8 +343,11 @@ export function displaySourceSummary(binding = {}, sets = [], definition, enable
             if (!enabled) return { ok: false, chain: 'Variable Sets disabled', message: 'Enable Variable Sets in System Config to track Variable Set displays.' };
             const setObj = sets.find(s => s.id === (binding.setId || definition.catalogId));
             if (!setObj) return { ok: false, chain: definition.name, message: 'Choose a Variable Set in Step 1.' };
-            const rows = (setObj.roster || []).filter(r => r.enabled !== false).length;
-            return { ok: rows > 0, chain: `${setObj.name || setObj.id}`, message: rows ? `Showing ${rows} enabled ${rows === 1 ? 'entry' : 'entries'} from ${setObj.name || setObj.id}.` : 'This Variable Set has no enabled entries yet.' };
+            const scope = binding.rows || cfg.rowScope || 'all';
+            const rows = window.OverlayShared?.filterSetEntriesByScope
+                ? window.OverlayShared.filterSetEntriesByScope(setObj, scope, binding, sets).length
+                : (setObj.roster || []).filter(r => r.enabled !== false).length;
+            return { ok: rows > 0, chain: `${setObj.name || setObj.id}`, message: rows ? `Showing ${rows} matching ${rows === 1 ? 'entry' : 'entries'} from ${setObj.name || setObj.id}.` : 'No entries match the current group/slot filter yet.' };
         }
         if (kind === 'ticker') {
             if (!cfg.listVariable) return { ok: false, chain: definition.name, message: 'Choose a List variable in Step 1.' };

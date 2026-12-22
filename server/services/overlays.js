@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { normalizeNumericBindings } = require('../../shared/numeric-bindings.cjs');
 const { normalizeDisplayBinding } = require('../../shared/variable-displays.cjs');
+const { normalizeRowScope } = require('../../shared/display-source.cjs');
 const { sanitizeOverlayId } = require('./game-plan');
 const { safeWriteFileSync: defaultSafeWrite } = require('../routes/helpers');
 const { settings: normalizePollSettings } = require('../../public/js/poll-widget');
@@ -1197,6 +1198,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 subField: fields[1]?.key || normKey(ig.subField),
                 fields,
                 onlySelected: ig.onlySelected === true,
+                rowScope: normalizeRowScope(ig.rowScope, 'all'),
                 fallbackMode: ['skip', 'hide-image', 'initials', 'placeholder', 'blank', 'icon'].includes(ig.fallbackMode) ? ig.fallbackMode : 'skip',
                 fallbackImage: String(ig.fallbackImage || '').trim().slice(0, 1000),
                 fallbackInitials: String(ig.fallbackInitials || '').trim().slice(0, 40),

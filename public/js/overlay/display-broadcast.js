@@ -3,6 +3,7 @@ import {
     normalizeQuoteCard,
     normalizeStatusBug
 } from '../../../shared/display-broadcast.cjs';
+import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
 import { loadGoogleFont } from './fonts.js';
 import { applyDisplayBorderEffects, gradientStyle } from './styles.js';
 import { expandVariables, resolveColorToken } from './variables.js';
@@ -140,7 +141,8 @@ export function renderDisplayLowerThird(host, element, status, definition) {
     if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
-            items = set.roster.filter(e => e.enabled !== false).map(e => ({
+            const binding = element?.display || {};
+            items = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
                 headline: cfg.headlineField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.headlineField] ?? e.label ?? ''),
                 kicker: cfg.kickerField ? String(e.values?.[cfg.kickerField] ?? '') : '',
@@ -334,7 +336,8 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
     if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
-            items = set.roster.filter(e => e.enabled !== false).map(e => ({
+            const binding = element?.display || {};
+            items = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
                 quote: cfg.quoteField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.quoteField] ?? e.label ?? ''),
                 author: cfg.authorField ? String(e.values?.[cfg.authorField] ?? '') : '',

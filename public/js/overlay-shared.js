@@ -4371,6 +4371,52 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   // shared/display-source.cjs
   var require_display_source = __commonJS({
     "shared/display-source.cjs"(exports, module) {
+      var DISPLAY_ROW_SCOPES = [
+        "all",
+        "group",
+        "out-group",
+        "active",
+        "slots",
+        "out-slots",
+        "group-slots",
+        "out-group-slots",
+        "disabled",
+        "all-including-disabled"
+      ];
+      var DISPLAY_ROW_SCOPE_OPTIONS = [
+        ["all", "All enabled entries"],
+        ["group", "In Group only"],
+        ["out-group", "Out of Group only"],
+        ["active", "Active entry only"],
+        ["slots", "Live slots only"],
+        ["out-slots", "Not in live slots"],
+        ["group-slots", "In Group live slots"],
+        ["out-group-slots", "Out of Group live slots"],
+        ["disabled", "Disabled entries only"],
+        ["all-including-disabled", "All entries (including disabled)"]
+      ];
+      var ROW_SCOPE_ALIASES = {
+        "in-group": "group",
+        ingroup: "group",
+        "not-group": "out-group",
+        outgroup: "out-group",
+        notingroup: "out-group",
+        "not-in-group": "out-group",
+        "not-slots": "out-slots",
+        outslots: "out-slots",
+        "not-in-slots": "out-slots",
+        "not-group-slots": "out-group-slots",
+        outgroupslots: "out-group-slots",
+        "all-disabled": "all-including-disabled",
+        any: "all-including-disabled"
+      };
+      function normalizeRowScope(raw, fallback = "all", extraAllowed = []) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (!clean) return fallback;
+        const mapped = ROW_SCOPE_ALIASES[clean] || clean;
+        if (DISPLAY_ROW_SCOPES.includes(mapped) || extraAllowed.includes(mapped)) return mapped;
+        return fallback;
+      }
       function resolveDisplayOwner3(sets = [], binding = {}) {
         let set = sets.find((candidate) => candidate.id === binding.setId);
         const selector = binding.selector || "active";
@@ -4384,14 +4430,61 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         }
         return { set, entry };
       }
-      module.exports = { resolveDisplayOwner: resolveDisplayOwner3 };
+      function liveSlotIds(set) {
+        if (!set) return [];
+        const raw = set.slotsCount > 0 ? Array.isArray(set.slots) ? set.slots : [] : [set.activeEntry];
+        return [...new Set(raw.filter(Boolean))];
+      }
+      function filterSetEntriesByScope4(set, rawScope = "all", binding = {}, sets = null) {
+        if (!set) return [];
+        const roster = Array.isArray(set.roster) ? set.roster : [];
+        const scope = normalizeRowScope(rawScope, "all");
+        if (scope === "disabled") {
+          return roster.filter((entry) => entry && entry.enabled === false);
+        }
+        if (scope === "all-including-disabled") {
+          return roster.filter(Boolean);
+        }
+        if (scope === "active") {
+          const list = Array.isArray(sets) && sets.length ? sets : [set];
+          const owner = resolveDisplayOwner3(list, { ...binding, setId: set.id }).entry;
+          return owner ? [owner] : [];
+        }
+        if (scope === "slots" || scope === "group-slots" || scope === "out-group-slots") {
+          const byId = new Map(roster.map((entry) => [entry.id, entry]));
+          return liveSlotIds(set).map((id) => byId.get(id)).filter((entry) => {
+            if (!entry || entry.enabled === false) return false;
+            if (scope === "group-slots") return entry.inGroup !== false;
+            if (scope === "out-group-slots") return entry.inGroup === false;
+            return true;
+          });
+        }
+        if (scope === "out-slots") {
+          const slotSet = new Set(liveSlotIds(set));
+          return roster.filter((entry) => entry && entry.enabled !== false && !slotSet.has(entry.id));
+        }
+        if (scope === "group") {
+          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup !== false);
+        }
+        if (scope === "out-group") {
+          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup === false);
+        }
+        return roster.filter((entry) => entry && entry.enabled !== false);
+      }
+      module.exports = {
+        DISPLAY_ROW_SCOPES,
+        DISPLAY_ROW_SCOPE_OPTIONS,
+        normalizeRowScope,
+        resolveDisplayOwner: resolveDisplayOwner3,
+        filterSetEntriesByScope: filterSetEntriesByScope4
+      };
     }
   });
 
   // shared/display-table.cjs
   var require_display_table = __commonJS({
     "shared/display-table.cjs"(exports, module) {
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope, filterSetEntriesByScope: filterSetEntriesByScope4 } = require_display_source();
       var id = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => part === "$label" ? part : id(part)).filter(Boolean).join(".");
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== "" ? Math.min(max, Math.max(min, Number(value))) : fallback;
@@ -4418,6 +4511,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           sortKey: fieldPath(input.sortKey),
           sortDirection: input.sortDirection === "desc" ? "desc" : "asc",
           rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
+          rowScope: normalizeRowScope(input.rowScope, "all", ["ordered"]),
           maxRows: Math.round(bound(input.maxRows, 60, 1, 200))
         };
       }
@@ -4450,6 +4544,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const source = binding.setId ? resolveDisplayOwner3(sets, binding) : { set: catalog };
         let entries;
         const linkedKeys = binding.fields || [];
+        const defaultScope = definition.kind === "badge" ? definition.badge?.imageGroup?.rowScope || "all" : definition.table?.rowScope || "all";
+        const effectiveScope = normalizeRowScope(binding.rows || defaultScope, "all", ["ordered"]);
+        const includeDisabled = effectiveScope === "disabled" || effectiveScope === "all-including-disabled";
         if (binding.tracker) {
           const field = source.set?.fields?.find((field2) => field2.key === binding.tracker && field2.type === "checklist" && field2.targetSet === catalog.id);
           if (!field || !source.entry) return { set: catalog, entries: [] };
@@ -4463,18 +4560,19 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           });
           entries = [...new Set(ids)].map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter(Boolean);
         } else if (source.set?.id !== catalog.id) entries = [];
-        else if (binding.path?.length || binding.rows === "active") {
+        else if (binding.path?.length || effectiveScope === "active") {
           const owner = binding.setId ? source.entry : resolveDisplayOwner3(sets, { ...binding, setId: catalog.id }).entry;
           entries = owner ? [owner] : [];
-        } else if (["slots", "group-slots"].includes(binding.rows)) {
-          const ids = catalog.slotsCount > 0 ? catalog.slots || [] : [catalog.activeEntry];
-          entries = [...new Set(ids)].map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter((entry) => entry && (binding.rows !== "group-slots" || entry.inGroup !== false));
-        } else if (binding.rows === "group") entries = catalog.roster?.filter((entry) => entry.inGroup) || [];
-        else if (binding.rows === "ordered") entries = (definition.table?.rowOrder || []).map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter(Boolean);
-        else entries = [...catalog.roster || []];
-        entries = entries.filter((entry) => entry.enabled !== false);
+        } else if (effectiveScope === "ordered") {
+          entries = (definition.table?.rowOrder || []).map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter(Boolean);
+        } else {
+          entries = filterSetEntriesByScope4(catalog, effectiveScope, binding, sets);
+        }
+        if (!includeDisabled) entries = entries.filter((entry) => entry.enabled !== false);
         const order = new Map((definition.table?.rowOrder || []).map((id2, index) => [id2, index]));
-        if (order.size && !["slots", "group-slots", "ordered"].includes(binding.rows) && !linkedKeys.length) entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+        if (order.size && !["slots", "group-slots", "out-group-slots", "ordered"].includes(effectiveScope) && !linkedKeys.length) {
+          entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+        }
         if (definition.table?.sortKey) {
           const compare = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
           entries.sort((a, b) => {
@@ -4493,7 +4591,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_display_counter = __commonJS({
     "shared/display-counter.cjs"(exports, module) {
       "use strict";
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { DISPLAY_ROW_SCOPES, filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var COUNTER_STYLES = ["pips", "hearts", "stars", "diamonds", "squares", "bars", "icon", "tally", "tally-chalk", "number"];
       var COUNTER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy", "chalkboard"];
       var SOURCE_MODES = ["variables", "set"];
@@ -4609,7 +4707,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       var READOUT_MODES = ["none", "fraction", "value", "of"];
       var LABEL_POSITIONS = ["left", "top", "bottom", "none"];
       var READOUT_POSITIONS = ["right", "left", "top", "bottom"];
-      var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
+      var ROW_SCOPES = DISPLAY_ROW_SCOPES;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
@@ -4687,7 +4785,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           variables,
           valueField: cleanKey(input.valueField),
           labelField,
-          rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           theme: COUNTER_THEMES.includes(input.theme) ? input.theme : def.theme,
           style: COUNTER_STYLES.includes(input.style) ? input.style : def.style,
           iconClass: /^[a-z0-9 -]+$/i.test(String(input.iconClass || "").trim()) && /\bfa-[a-z0-9-]+/i.test(String(input.iconClass || "").trim()) ? String(input.iconClass).trim().slice(0, 80) : def.iconClass,
@@ -4774,16 +4872,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           const setObj = sets.find((s) => s.id === targetSetId);
           if (!setObj) return [];
           const scope = binding?.rows || cfg.rowScope || "all";
-          let entries = [];
-          if (scope === "active") {
-            const owner = resolveDisplayOwner3(sets, { ...binding, setId: setObj.id }).entry;
-            entries = owner ? [owner] : [];
-          } else if (scope === "slots" || scope === "group-slots") {
-            const ids = setObj.slotsCount > 0 ? setObj.slots || [] : [setObj.activeEntry];
-            entries = [...new Set(ids)].map((id) => (setObj.roster || []).find((entry) => entry.id === id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
-          } else {
-            entries = (setObj.roster || []).filter((entry) => entry.enabled !== false && (scope !== "group" || entry.inGroup !== false));
-          }
+          const entries = filterSetEntriesByScope4(setObj, scope, binding, sets);
           const valueFieldKey = cfg.valueField || (setObj.fields || []).find((f) => f.type === "number" || f.type === "counter")?.key || "";
           const fieldDef = (setObj.fields || []).find((f) => f.key === valueFieldKey);
           return entries.slice(0, cfg.maxRows).map((entry) => {
@@ -4855,10 +4944,10 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-meter.cjs"(exports, module) {
       "use strict";
       var { COUNTER_THEME_PRESETS, resolveCounterRows: resolveCounterRows2 } = require_display_counter();
+      var { normalizeRowScope } = require_display_source();
       var METER_STYLES = ["bar", "segmented", "ring", "vertical"];
       var METER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var METER_READOUTS = ["fraction", "percent", "both", "value", "none"];
-      var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
@@ -4927,7 +5016,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           variables,
           valueField: cleanKey(input.valueField),
           labelField,
-          rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           theme: METER_THEMES.includes(input.theme) ? input.theme : def.theme,
           style: METER_STYLES.includes(input.style) ? input.style : def.style,
           capMode: ["auto", "custom"].includes(input.capMode) ? input.capMode : def.capMode,
@@ -5009,10 +5098,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_display_ticker = __commonJS({
     "shared/display-ticker.cjs"(exports, module) {
       "use strict";
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var TICKER_THEMES = ["esports", "sports", "modern", "arcade", "minimal"];
       var TICKER_SEPARATORS = ["dot", "diamond", "slash", "bar", "none"];
-      var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
@@ -5119,7 +5207,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           labelField,
           subField: cleanKey(input.subField),
           imageField: cleanKey(input.imageField),
-          rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           theme: TICKER_THEMES.includes(input.theme) ? input.theme : def.theme,
           badgeText: cleanText(input.badgeText ?? def.badgeText, 32),
           separator: TICKER_SEPARATORS.includes(input.separator) ? input.separator : def.separator,
@@ -5163,16 +5251,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const setObj = sets.find((s) => s.id === targetSetId);
         if (!setObj) return [];
         const scope = binding?.rows || cfg.rowScope || "all";
-        let entries = [];
-        if (scope === "active") {
-          const owner = resolveDisplayOwner3(sets, { ...binding, setId: setObj.id }).entry;
-          entries = owner ? [owner] : [];
-        } else if (scope === "slots" || scope === "group-slots") {
-          const ids = setObj.slotsCount > 0 ? setObj.slots || [] : [setObj.activeEntry];
-          entries = [...new Set(ids)].map((id) => (setObj.roster || []).find((entry) => entry.id === id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
-        } else {
-          entries = (setObj.roster || []).filter((entry) => entry.enabled !== false && (scope !== "group" || entry.inGroup !== false));
-        }
+        const entries = filterSetEntriesByScope4(setObj, scope, binding, sets);
         const imgKey = cfg.imageField || (setObj.fields || []).find((f) => f.type === "image")?.key || "";
         return entries.slice(0, cfg.maxItems).map((entry) => ({
           key: `set:${setObj.id}:${entry.id}`,
@@ -5198,6 +5277,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-bingo.cjs"(exports, module) {
       "use strict";
       var { COUNTER_THEME_PRESETS } = require_display_counter();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var BINGO_SIZES = [3, 4, 5];
       var BINGO_STAMP_STYLES = ["check", "x", "dauber", "fill", "star"];
       var BINGO_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy", "chalkboard"];
@@ -5241,6 +5321,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       function defaultDisplayBingo() {
         return {
           sourceMode: "custom",
+          rowScope: "all",
           items: [...DEFAULT_BINGO_ITEMS],
           listVariable: "",
           labelField: "$label",
@@ -5282,6 +5363,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
           sourceMode: ["custom", "list", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           items: items.length ? items : [...DEFAULT_BINGO_ITEMS],
           listVariable: cleanVarName(input.listVariable),
           labelField,
@@ -5366,7 +5448,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           const setObj = sets.find((s) => s.id === setId);
           if (setObj) {
             const imgKey = cfg.imageField || (setObj.fields || []).find((f) => f.type === "image")?.key || "";
-            pool = (setObj.roster || []).filter((e) => e.enabled !== false).map((entry) => ({
+            const scope = binding?.rows || cfg.rowScope || "all";
+            pool = filterSetEntriesByScope4(setObj, scope, binding, sets).map((entry) => ({
               id: entry.id,
               label: cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),
               image: cfg.showImages && imgKey ? String(entry.values?.[imgKey] ?? "").trim() : "",
@@ -5435,11 +5518,10 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_display_checklist = __commonJS({
     "shared/display-checklist.cjs"(exports, module) {
       "use strict";
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var CHECKLIST_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CHECKLIST_CHECK_STYLES = ["check", "box", "circle", "dot"];
       var CHECKLIST_SOURCE_MODES = ["custom", "set", "variables"];
-      var CHECKLIST_ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var CHECKLIST_THEME_PRESETS = {
         modern: {
           label: "Modern Glass",
@@ -5616,7 +5698,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           variables,
           labelField,
           doneField: cleanKey(input.doneField),
-          rowScope: CHECKLIST_ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           title: cleanText(input.title ?? def.title, 48),
           showHeader: input.showHeader !== false,
           showProgressBar: input.showProgressBar !== false,
@@ -5669,16 +5751,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           const setObj = sets.find((s) => s.id === targetSetId);
           if (setObj) {
             const scope = binding?.rows || cfg.rowScope || "all";
-            let entries = [];
-            if (scope === "active") {
-              const owner = resolveDisplayOwner3(sets, { ...binding, setId: setObj.id }).entry;
-              entries = owner ? [owner] : [];
-            } else if (scope === "slots" || scope === "group-slots") {
-              const ids = setObj.slotsCount > 0 ? setObj.slots || [] : [setObj.activeEntry];
-              entries = [...new Set(ids)].map((id) => (setObj.roster || []).find((entry) => entry.id === id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
-            } else {
-              entries = (setObj.roster || []).filter((entry) => entry.enabled !== false && (scope !== "group" || entry.inGroup !== false));
-            }
+            const entries = filterSetEntriesByScope4(setObj, scope, binding, sets);
             entries.slice(0, 40).forEach((entry, index) => {
               const label = cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id);
               const done = cfg.doneField ? isTruthyValue(entry.values?.[cfg.doneField]) : checkedSet.has(index);
@@ -5740,7 +5813,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_display_carousel = __commonJS({
     "shared/display-carousel.cjs"(exports, module) {
       "use strict";
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var CAROUSEL_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CAROUSEL_LAYOUTS = [
         "auto",
@@ -5811,7 +5884,6 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         "bottom-right"
       ];
       var CAROUSEL_FIELD_STYLES = ["title", "subtitle", "badge", "stat", "image", "color"];
-      var ROW_SCOPES = ["all", "active", "slots", "group", "group-slots"];
       var MAX_SLIDES = 30;
       var MAX_BLUEPRINT_FIELDS = 24;
       var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
@@ -6165,7 +6237,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         return {
           sourceMode: ["custom", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           slides: rawSlides ? rawSlides : def.slides,
-          rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+          rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
           badgeDisplayId: cleanKey(input.badgeDisplayId),
           fieldLayout: rawFieldLayout,
@@ -6271,21 +6343,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         }
         return str;
       }
-      function resolveSetEntries(set, scope, binding) {
-        const roster = Array.isArray(set?.roster) ? set.roster : [];
-        const byId = new Map(roster.map((entry) => [entry.id, entry]));
-        if (scope === "active") {
-          const owner = resolveDisplayOwner3([set], binding).entry || byId.get(set.activeEntry) || roster[0];
-          return owner ? [owner] : [];
-        }
-        if (scope === "slots" || scope === "group-slots") {
-          const slotIds = (Array.isArray(set?.slots) ? set.slots : []).filter(Boolean);
-          return slotIds.map((id) => byId.get(id)).filter((entry) => entry && (scope !== "group-slots" || entry.inGroup !== false));
-        }
-        if (scope === "group") {
-          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup !== false);
-        }
-        return roster.filter((entry) => entry && entry.enabled !== false);
+      function resolveSetEntries(set, scope, binding, sets = null) {
+        return filterSetEntriesByScope4(set, binding?.rows || scope || "all", binding, sets);
       }
       function resolveCarouselSlides2(definition, binding = {}, status = {}) {
         const cfg = normalizeDisplayCarousel2(definition?.carousel || {});
@@ -6295,7 +6354,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           const targetSetId = binding.setId || definition?.catalogId || "";
           const set = sets.find((s) => s.id === targetSetId) || sets[0];
           if (set) {
-            const entries = resolveSetEntries(set, cfg.rowScope, binding);
+            const entries = resolveSetEntries(set, cfg.rowScope, binding, sets);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
               const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
               const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);
@@ -6941,6 +7000,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-broadcast.cjs"(exports, module) {
       "use strict";
       var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
+      var { normalizeRowScope } = require_display_source();
       var VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES2) ? BORDER_STYLES2 : ["solid"]);
       var VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES2) ? BORDER_ANIM_TYPES2 : ["none"]);
       var clamp = (v, fb, min, max) => {
@@ -7104,6 +7164,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           kickerSize: Math.round(clamp(src.kickerSize, 14, 10, 36)),
           sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
           setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
           headlineField: txt(src.headlineField, "label", 60),
           kickerField: txt(src.kickerField, "", 60),
           tagField: txt(src.tagField, "", 60),
@@ -7170,6 +7231,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           authorSize: Math.round(clamp(src.authorSize, 15, 10, 32)),
           sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
           setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
           quoteField: txt(src.quoteField, "label", 60),
           authorField: txt(src.authorField, "", 60),
           roleField: txt(src.roleField, "", 60),
@@ -7261,6 +7323,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-competition.cjs"(exports, module) {
       "use strict";
       var { normalizeCommonStyle } = require_display_broadcast();
+      var { normalizeRowScope } = require_display_source();
       var clamp = (v, fb, min, max) => {
         const n = Number(v);
         return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
@@ -7319,6 +7382,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           showHeader: src.showHeader !== false,
           layout: pick(src.layout, ["bars", "table", "compact", "podium"], "bars"),
           setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
           scoreField: txt(src.scoreField, "", 60),
           subtitleField: txt(src.subtitleField, "", 60),
           avatarField: txt(src.avatarField, "", 60),
@@ -7474,6 +7538,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-timing.cjs"(exports, module) {
       "use strict";
       var { normalizeCommonStyle } = require_display_broadcast();
+      var { normalizeRowScope } = require_display_source();
       var clamp = (v, fb, min, max) => {
         const n = Number(v);
         return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
@@ -7593,6 +7658,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           showNumbers: src.showNumbers !== false,
           sourceMode: pick(src.sourceMode, ["segments", "set"], "segments"),
           setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
           titleField: txt(src.titleField, "label", 60),
           subtitleField: txt(src.subtitleField, "", 60),
           fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),
@@ -8115,7 +8181,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   // shared/variable-displays.cjs
   var require_variable_displays = __commonJS({
     "shared/variable-displays.cjs"(exports, module) {
-      var { resolveDisplayOwner: resolveDisplayOwner3 } = require_display_source();
+      var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope } = require_display_source();
       var { normalizeDisplayTable } = require_display_table();
       var { normalizeDisplayCounter: normalizeDisplayCounter2 } = require_display_counter();
       var { normalizeDisplayMeter: normalizeDisplayMeter2 } = require_display_meter();
@@ -8255,7 +8321,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           path: (Array.isArray(input.path) ? input.path : []).slice(0, 4).map(key).filter(Boolean),
           tracker: key(input.tracker),
           showMode: input.showMode === "active" ? "active" : "dim",
-          rows: ["all", "active", "slots", "group", "group-slots", "ordered"].includes(input.rows) ? input.rows : "all",
+          rows: input.rows ? normalizeRowScope(input.rows, "", ["ordered"]) : "",
           fields: [...new Set((input.listField ? [input.listField] : Array.isArray(input.fields) ? input.fields : []).slice(0, 10).map(key).filter(Boolean))],
           ...input.variableName ? { variableName: String(input.variableName).replace(/[^a-z0-9_.-]/gi, "").slice(0, 80) } : {}
         };
@@ -8406,7 +8472,8 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     } else {
       const { set, entries } = (0, import_display_table2.getDisplayRows)(status.variableSets || [], definition, binding);
       if (!set) return false;
-      const previewSet = { ...set, id: "__saved_badge", roster: entries };
+      const previewRoster = entries.map((entry) => entry && entry.enabled === false ? { ...entry, enabled: true } : entry);
+      const previewSet = { ...set, id: "__saved_badge", roster: previewRoster };
       imageGroup = { ...imageGroup, setId: previewSet.id, filterMode: "all", onlySelected: false };
       resolvedStatus = { ...status, variableSets: [...status.variableSets || [], previewSet] };
     }
@@ -12957,7 +13024,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
-        items = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+        const binding = element?.display || {};
+        items = (0, import_display_source2.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
           headline: cfg.headlineField === "label" ? e.label || e.id : String(e.values?.[cfg.headlineField] ?? e.label ?? ""),
           kicker: cfg.kickerField ? String(e.values?.[cfg.kickerField] ?? "") : "",
@@ -13135,7 +13203,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
-        items = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+        const binding = element?.display || {};
+        items = (0, import_display_source2.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
           quote: cfg.quoteField === "label" ? e.label || e.id : String(e.values?.[cfg.quoteField] ?? e.label ?? ""),
           author: cfg.authorField ? String(e.values?.[cfg.authorField] ?? "") : "",
@@ -13389,10 +13458,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_display_broadcast;
+  var import_display_broadcast, import_display_source2;
   var init_display_broadcast = __esm({
     "public/js/overlay/display-broadcast.js"() {
       import_display_broadcast = __toESM(require_display_broadcast());
+      import_display_source2 = __toESM(require_display_source());
       init_fonts();
       init_styles();
       init_variables();
@@ -13406,7 +13476,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const numField = cfg.scoreField || (set?.fields || []).find((f) => f.type === "number" || f.type === "counter")?.key || "";
     let rows = [];
     if (set?.roster?.length) {
-      rows = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+      const binding = element?.display || {};
+      rows = (0, import_display_source3.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
         id: e.id,
         label: e.label || e.id,
         score: Number(e.values?.[numField]) || 0,
@@ -13747,10 +13818,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_display_competition;
+  var import_display_competition, import_display_source3;
   var init_display_competition = __esm({
     "public/js/overlay/display-competition.js"() {
       import_display_competition = __toESM(require_display_competition());
+      import_display_source3 = __toESM(require_display_source());
       init_display_broadcast();
       init_variables();
     }
@@ -13860,7 +13932,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
-        segs = set.roster.filter((e) => e.enabled !== false).map((e) => ({
+        const binding = element?.display || {};
+        segs = (0, import_display_source4.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
           title: cfg.titleField === "label" ? e.label || e.id : String(e.values?.[cfg.titleField] ?? e.label ?? ""),
           subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? "") : "",
@@ -14369,10 +14442,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_display_timing, ROMAN_HOURS;
+  var import_display_timing, import_display_source4, ROMAN_HOURS;
   var init_display_timing = __esm({
     "public/js/overlay/display-timing.js"() {
       import_display_timing = __toESM(require_display_timing());
+      import_display_source4 = __toESM(require_display_source());
       init_display_broadcast();
       init_variables();
       ROMAN_HOURS = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
@@ -21228,6 +21302,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_numeric_bindings4 = __toESM(require_numeric_bindings());
       var import_variable_links4 = __toESM(require_variable_links());
       var import_variable_displays2 = __toESM(require_variable_displays());
+      var import_display_source5 = __toESM(require_display_source());
       var import_display_table4 = __toESM(require_display_table());
       var import_display_counter3 = __toESM(require_display_counter());
       var import_display_meter3 = __toESM(require_display_meter());
@@ -21248,7 +21323,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
       Object.assign(root.OverlayShared, import_numeric_bindings4.default);
       Object.assign(root.OverlayShared, import_variable_links4.default);
-      Object.assign(root.OverlayShared, import_variable_displays2.default, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
+      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source5.default, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
       Object.assign(root.OverlayShared, import_display_table4.default);
       Object.assign(root.OverlayShared, import_display_counter3.default, { renderMiniCounterHtml });
       Object.assign(root.OverlayShared, import_display_meter3.default);

@@ -1,11 +1,11 @@
 'use strict';
 
 const { COUNTER_THEME_PRESETS, resolveCounterRows } = require('./display-counter.cjs');
+const { normalizeRowScope } = require('./display-source.cjs');
 
 const METER_STYLES = ['bar', 'segmented', 'ring', 'vertical'];
 const METER_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const METER_READOUTS = ['fraction', 'percent', 'both', 'value', 'none'];
-const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 
 const VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
 const cleanKey = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
@@ -85,7 +85,7 @@ function normalizeDisplayMeter(input = {}) {
         variables,
         valueField: cleanKey(input.valueField),
         labelField,
-        rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         theme: METER_THEMES.includes(input.theme) ? input.theme : def.theme,
         style: METER_STYLES.includes(input.style) ? input.style : def.style,
         capMode: ['auto', 'custom'].includes(input.capMode) ? input.capMode : def.capMode,

@@ -1,12 +1,14 @@
 'use strict';
 
+import { rowScopeOptionsHtml } from './display-form.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 export function defaultBingo() {
     return window.OverlayShared?.defaultDisplayBingo
         ? window.OverlayShared.defaultDisplayBingo()
         : {
-            sourceMode: 'custom', items: [], listVariable: '', labelField: '$label', imageField: '',
+            sourceMode: 'custom', rowScope: 'all', items: [], listVariable: '', labelField: '$label', imageField: '',
             size: 5, freeSpace: true, freeSpaceLabel: 'FREE', showHeader: true, headerText: 'BINGO',
             showBingoBanner: true, bingoBannerText: 'BINGO!', stampStyle: 'dauber', theme: 'modern', showImages: true,
             boardBackground: '#0f172ad9', cellBackground: '#1e293bcc', stampedBackground: '#f43f5e33',
@@ -82,6 +84,11 @@ export function createBingoDesigner(designRoot, appearanceRoot, { getDraft, getS
                         <select id="bingo-set-select" class="select input" data-bingo-set="catalogId">
                             <option value="">Choose a Variable Set</option>
                             ${sets.map(s => `<option value="${esc(s.id)}"${draft.catalogId === s.id ? ' selected' : ''}>${esc(s.name || s.id)} · ${(s.roster || []).length} entries</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="control-field"><label for="bingo-row-scope">Entries to include</label>
+                        <select id="bingo-row-scope" class="select input" data-bingo-field="rowScope"${!selectedSet ? ' disabled' : ''}>
+                            ${rowScopeOptionsHtml(cfg.rowScope || 'all')}
                         </select>
                     </div>
                     <div class="control-field"><label for="bingo-label-field">Square label field</label>

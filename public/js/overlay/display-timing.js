@@ -4,6 +4,7 @@ import {
     normalizeSplits,
     normalizeTimeline
 } from '../../../shared/display-timing.cjs';
+import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
 import { expandVariables } from './variables.js';
 
@@ -131,7 +132,8 @@ export function renderDisplayTimeline(host, element, status, definition) {
     if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
-            segs = set.roster.filter(e => e.enabled !== false).map(e => ({
+            const binding = element?.display || {};
+            segs = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
                 title: cfg.titleField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.titleField] ?? e.label ?? ''),
                 subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? '') : '',

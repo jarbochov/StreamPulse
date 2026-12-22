@@ -13,7 +13,7 @@ import { broadcastPropForKind, createBroadcastDesigner, defaultBroadcastConfig, 
 import { createThemeManager } from './theme-manager.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
-import { setDisplayFormContext, refreshBoundDisplayNumbers } from './display-form.js';
+import { setDisplayFormContext, refreshBoundDisplayNumbers, rowScopeOptionsHtml } from './display-form.js';
 
 const $ = selector => document.querySelector(selector);
 const libraryView = $('#display-library');
@@ -578,7 +578,7 @@ function loadPreviewPreferences() {
     state.previewBackdrop = perId.backdrop || 'checker';
     state.previewResolution = perId.resolution || 'native';
     state.previewBinding = {
-        displayId: displayPreviewId(), setId: '', selector: 'active', path: [], tracker: '', showMode: 'dim', rows: 'all', fields: [],
+        displayId: displayPreviewId(), setId: '', selector: 'active', path: [], tracker: '', showMode: 'dim', rows: '', fields: [],
         ...(perId.binding || {})
     };
     state.previewBinding.displayId = displayPreviewId();
@@ -813,6 +813,14 @@ function renderCatalogControls() {
                 <option value="">Choose a catalog</option>${catalogs.map(set => { const count = (set.roster || []).length; return `<option value="${esc(set.id)}"${state.draft.catalogId === set.id ? ' selected' : ''}>${esc(set.name || 'Unnamed set')} · ${count} ${count === 1 ? (inventory ? 'item' : 'entry') : (inventory ? 'items' : 'entries')}</option>`; }).join('')}
             </select>
         </div>
+        ${state.draft.catalogId && state.draft.kind === 'badge' ? `
+        <div class="control-field"><label for="badge-row-scope">Default members</label>
+            <select id="badge-row-scope" class="select input" data-bind="badge.imageGroup.rowScope">${rowScopeOptionsHtml(state.draft.badge?.imageGroup?.rowScope || 'all')}</select>
+        </div>` : ''}
+        ${state.draft.catalogId && state.draft.kind === 'table' ? `
+        <div class="control-field"><label for="table-row-scope">Default rows</label>
+            <select id="table-row-scope" class="select input" data-bind="table.rowScope">${rowScopeOptionsHtml(state.draft.table?.rowScope || 'all', { includeOrdered: true })}</select>
+        </div>` : ''}
         ${state.draft.catalogId && state.draft.kind === 'inventory' ? `
         <div class="control-field"><label for="image-field">Item image field</label>
             <select id="image-field" class="select input" data-bind="imageField">${availableFields('image').map(([key, label]) => `<option value="${esc(key)}"${state.draft.imageField === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
@@ -1323,6 +1331,8 @@ function updateBoundInput(input) {
                 sel.value = match ? value : '__custom__';
             }
         }
+    } else if (path.includes('.')) {
+        setNested(state.draft, path, value);
     } else {
         state.draft[path] = value;
         if (path === 'imageField' || path === 'labelField') {

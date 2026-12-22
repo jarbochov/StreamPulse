@@ -1,6 +1,7 @@
 'use strict';
 
 const { COUNTER_THEME_PRESETS } = require('./display-counter.cjs');
+const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 
 const BINGO_SIZES = [3, 4, 5];
 const BINGO_STAMP_STYLES = ['check', 'x', 'dauber', 'fill', 'star'];
@@ -32,6 +33,7 @@ const DEFAULT_BINGO_ITEMS = [
 function defaultDisplayBingo() {
     return {
         sourceMode: 'custom',
+        rowScope: 'all',
         items: [...DEFAULT_BINGO_ITEMS],
         listVariable: '',
         labelField: '$label',
@@ -77,6 +79,7 @@ function normalizeDisplayBingo(input = {}) {
 
     return {
         sourceMode: ['custom', 'list', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         items: items.length ? items : [...DEFAULT_BINGO_ITEMS],
         listVariable: cleanVarName(input.listVariable),
         labelField,
@@ -169,8 +172,8 @@ function resolveBingoBoard(definition, binding = {}, status = {}, runtimeState =
         const setObj = sets.find(s => s.id === setId);
         if (setObj) {
             const imgKey = cfg.imageField || (setObj.fields || []).find(f => f.type === 'image')?.key || '';
-            pool = (setObj.roster || [])
-                .filter(e => e.enabled !== false)
+            const scope = binding?.rows || cfg.rowScope || 'all';
+            pool = filterSetEntriesByScope(setObj, scope, binding, sets)
                 .map(entry => ({
                     id: entry.id,
                     label: cfg.labelField === '$label' ? (entry.label || entry.id) : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),

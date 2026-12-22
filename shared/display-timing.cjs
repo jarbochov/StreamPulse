@@ -1,6 +1,7 @@
 'use strict';
 
 const { normalizeCommonStyle } = require('./display-broadcast.cjs');
+const { normalizeRowScope } = require('./display-source.cjs');
 
 const clamp = (v, fb, min, max) => {
     const n = Number(v);
@@ -135,6 +136,7 @@ function normalizeTimeline(input = {}) {
         showNumbers: src.showNumbers !== false,
         sourceMode: pick(src.sourceMode, ['segments', 'set'], 'segments'),
         setId: txt(src.setId, '', 80),
+        rowScope: normalizeRowScope(src.rowScope, 'all'),
         titleField: txt(src.titleField, 'label', 60),
         subtitleField: txt(src.subtitleField, '', 60),
         fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),

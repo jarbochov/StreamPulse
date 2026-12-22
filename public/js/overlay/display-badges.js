@@ -28,7 +28,8 @@ export function renderSavedBadge(host, element, status, definition) {
     } else {
         const { set, entries } = getDisplayRows(status.variableSets || [], definition, binding);
         if (!set) return false;
-        const previewSet = { ...set, id: '__saved_badge', roster: entries };
+        const previewRoster = entries.map(entry => (entry && entry.enabled === false ? { ...entry, enabled: true } : entry));
+        const previewSet = { ...set, id: '__saved_badge', roster: previewRoster };
         imageGroup = { ...imageGroup, setId: previewSet.id, filterMode: 'all', onlySelected: false };
         resolvedStatus = { ...status, variableSets: [...(status.variableSets || []), previewSet] };
     }

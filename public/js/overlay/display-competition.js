@@ -3,6 +3,7 @@ import {
     normalizeLeaderboard,
     normalizeScoreBug
 } from '../../../shared/display-competition.cjs';
+import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
 import { expandVariables, formatDuration } from './variables.js';
 
@@ -16,7 +17,8 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
 
     let rows = [];
     if (set?.roster?.length) {
-        rows = set.roster.filter(e => e.enabled !== false).map(e => ({
+        const binding = element?.display || {};
+        rows = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
             id: e.id,
             label: e.label || e.id,
             score: Number(e.values?.[numField]) || 0,

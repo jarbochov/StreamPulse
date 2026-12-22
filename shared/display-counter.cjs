@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { DISPLAY_ROW_SCOPES, filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 
 const COUNTER_STYLES = ['pips', 'hearts', 'stars', 'diamonds', 'squares', 'bars', 'icon', 'tally', 'tally-chalk', 'number'];
 const COUNTER_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy', 'chalkboard'];
@@ -118,7 +118,7 @@ const OVERFLOW_MODES = ['clamp', 'overflow', 'plus'];
 const READOUT_MODES = ['none', 'fraction', 'value', 'of'];
 const LABEL_POSITIONS = ['left', 'top', 'bottom', 'none'];
 const READOUT_POSITIONS = ['right', 'left', 'top', 'bottom'];
-const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
+const ROW_SCOPES = DISPLAY_ROW_SCOPES;
 
 const cleanKey = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const cleanVarName = value => String(value || '').replace(/[^a-z0-9_.-]/gi, '').slice(0, 80);
@@ -209,7 +209,7 @@ function normalizeDisplayCounter(input = {}) {
         variables,
         valueField: cleanKey(input.valueField),
         labelField,
-        rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         theme: COUNTER_THEMES.includes(input.theme) ? input.theme : def.theme,
         style: COUNTER_STYLES.includes(input.style) ? input.style : def.style,
         iconClass: /^[a-z0-9 -]+$/i.test(String(input.iconClass || '').trim()) && /\bfa-[a-z0-9-]+/i.test(String(input.iconClass || '').trim())
@@ -310,18 +310,7 @@ function resolveCounterRows(definition, binding = {}, status = {}) {
         const setObj = sets.find(s => s.id === targetSetId);
         if (!setObj) return [];
         const scope = binding?.rows || cfg.rowScope || 'all';
-        let entries = [];
-        if (scope === 'active') {
-            const owner = resolveDisplayOwner(sets, { ...binding, setId: setObj.id }).entry;
-            entries = owner ? [owner] : [];
-        } else if (scope === 'slots' || scope === 'group-slots') {
-            const ids = setObj.slotsCount > 0 ? (setObj.slots || []) : [setObj.activeEntry];
-            entries = [...new Set(ids)]
-                .map(id => (setObj.roster || []).find(entry => entry.id === id))
-                .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
-        } else {
-            entries = (setObj.roster || []).filter(entry => entry.enabled !== false && (scope !== 'group' || entry.inGroup !== false));
-        }
+        const entries = filterSetEntriesByScope(setObj, scope, binding, sets);
         const valueFieldKey = cfg.valueField || (setObj.fields || []).find(f => f.type === 'number' || f.type === 'counter')?.key || '';
         const fieldDef = (setObj.fields || []).find(f => f.key === valueFieldKey);
         return entries.slice(0, cfg.maxRows).map(entry => {

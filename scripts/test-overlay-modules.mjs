@@ -57,7 +57,7 @@ try {
             ...publicKeys,
             'applyDisplayBorderEffects', 'playCountdownTone',
             'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields',
-            'DISPLAY_KINDS', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
+            'DISPLAY_KINDS', 'DISPLAY_ROW_SCOPES', 'DISPLAY_ROW_SCOPE_OPTIONS', 'normalizeRowScope', 'filterSetEntriesByScope', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
             'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows',
             'COUNTER_STYLES', 'COUNTER_THEMES', 'COUNTER_THEME_PRESETS', 'SOURCE_MODES', 'CAP_MODES', 'OVERFLOW_MODES', 'READOUT_MODES', 'LABEL_POSITIONS', 'READOUT_POSITIONS', 'ROW_SCOPES', 'defaultDisplayCounter', 'normalizeDisplayCounter', 'resolveCounterCap', 'formatCounterReadout', 'resolveCounterRows', 'renderMiniCounterHtml',
             'METER_STYLES', 'METER_THEMES', 'METER_READOUTS', 'METER_THEME_PRESETS', 'defaultDisplayMeter', 'normalizeDisplayMeter', 'resolveMeterRows', 'formatMeterReadout',

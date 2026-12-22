@@ -319,15 +319,10 @@ async function renderCarouselCard(el, card) {
     let slides = [];
     if (cfg.sourceMode === 'set') {
         const set = (varRes.sets || []).find(s => s.id === display.catalogId);
-        const roster = (set?.roster || []).filter(r => r && r.enabled !== false);
         const scope = cfg.rowScope || 'all';
-        const filtered = scope === 'group'
-            ? roster.filter(r => r.inGroup !== false)
-            : scope === 'slots' || scope === 'group-slots'
-                ? (set?.slots || []).map(id => roster.find(r => r.id === id)).filter(r => r && (scope !== 'group-slots' || r.inGroup !== false))
-                : scope === 'active'
-                    ? roster.filter(r => r.id === set?.activeEntry).slice(0, 1)
-                    : roster;
+        const filtered = window.OverlayShared?.filterSetEntriesByScope
+            ? window.OverlayShared.filterSetEntriesByScope(set, scope, {}, varRes.sets || [])
+            : (set?.roster || []).filter(r => r && r.enabled !== false);
         slides = filtered.map(r => ({
             title: cfg.titleField && cfg.titleField !== '$label' ? (r.values?.[cfg.titleField] || r.label || r.id) : (r.label || r.id),
             subtitle: cfg.subtitleField ? (r.values?.[cfg.subtitleField] || '') : ''

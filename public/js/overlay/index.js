@@ -21,6 +21,7 @@ import { matchesPeriodFilter, matchesPeriodToken, renderGameList, renderProgress
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import variableLinks from '../../../shared/variable-links.cjs';
 import variableDisplays from '../../../shared/variable-displays.cjs';
+import displaySource from '../../../shared/display-source.cjs';
 import displayTable from '../../../shared/display-table.cjs';
 import displayCounter from '../../../shared/display-counter.cjs';
 import displayMeter from '../../../shared/display-meter.cjs';
@@ -43,7 +44,7 @@ root.OverlayShared.borderPlacement = borderPlacement;
 Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
 Object.assign(root.OverlayShared, numericBindings);
 Object.assign(root.OverlayShared, variableLinks);
-Object.assign(root.OverlayShared, variableDisplays, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
+Object.assign(root.OverlayShared, variableDisplays, displaySource, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
 Object.assign(root.OverlayShared, displayTable);
 Object.assign(root.OverlayShared, displayCounter, { renderMiniCounterHtml });
 Object.assign(root.OverlayShared, displayMeter);

@@ -1,6 +1,6 @@
 'use strict';
 
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 
 const CAROUSEL_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const CAROUSEL_LAYOUTS = [
@@ -72,7 +72,6 @@ const CAROUSEL_ZONES = [
     'bottom-right'
 ];
 const CAROUSEL_FIELD_STYLES = ['title', 'subtitle', 'badge', 'stat', 'image', 'color'];
-const ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 const MAX_SLIDES = 30;
 const MAX_BLUEPRINT_FIELDS = 24;
 
@@ -446,7 +445,7 @@ function normalizeDisplayCarousel(input = {}) {
     return {
         sourceMode: ['custom', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
         slides: rawSlides ? rawSlides : def.slides,
-        rowScope: ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
         badgeDisplayId: cleanKey(input.badgeDisplayId),
         fieldLayout: rawFieldLayout,
@@ -556,23 +555,8 @@ function fieldValue(entry, fieldKey, sets = [], set = null) {
     return str;
 }
 
-function resolveSetEntries(set, scope, binding) {
-    const roster = Array.isArray(set?.roster) ? set.roster : [];
-    const byId = new Map(roster.map(entry => [entry.id, entry]));
-    if (scope === 'active') {
-        const owner = resolveDisplayOwner([set], binding).entry || byId.get(set.activeEntry) || roster[0];
-        return owner ? [owner] : [];
-    }
-    if (scope === 'slots' || scope === 'group-slots') {
-        const slotIds = (Array.isArray(set?.slots) ? set.slots : []).filter(Boolean);
-        return slotIds
-            .map(id => byId.get(id))
-            .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
-    }
-    if (scope === 'group') {
-        return roster.filter(entry => entry && entry.enabled !== false && entry.inGroup !== false);
-    }
-    return roster.filter(entry => entry && entry.enabled !== false);
+function resolveSetEntries(set, scope, binding, sets = null) {
+    return filterSetEntriesByScope(set, binding?.rows || scope || 'all', binding, sets);
 }
 
 function resolveCarouselSlides(definition, binding = {}, status = {}) {
@@ -584,7 +568,7 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
         const targetSetId = binding.setId || definition?.catalogId || '';
         const set = sets.find(s => s.id === targetSetId) || sets[0];
         if (set) {
-            const entries = resolveSetEntries(set, cfg.rowScope, binding);
+            const entries = resolveSetEntries(set, cfg.rowScope, binding, sets);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
                 const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
                 const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);

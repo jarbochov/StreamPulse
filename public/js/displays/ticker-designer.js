@@ -1,5 +1,7 @@
 'use strict';
 
+import { rowScopeOptionsHtml } from './display-form.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 export function defaultTicker() {
@@ -71,9 +73,7 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
                 </div>
                 <div class="control-field"><label for="ticker-row-scope">Default rows</label>
                     <select id="ticker-row-scope" class="select input" data-ticker-field="rowScope">
-                        <option value="all"${cfg.rowScope === 'all' ? ' selected' : ''}>All enabled entries</option>
-                        <option value="group"${cfg.rowScope === 'group' ? ' selected' : ''}>In Group entries</option>
-                        <option value="slots"${cfg.rowScope === 'slots' ? ' selected' : ''}>Live slots</option>
+                        ${rowScopeOptionsHtml(cfg.rowScope || 'all')}
                     </select>
                 </div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="ticker-show-img" type="checkbox" data-ticker-check="showImages"${cfg.showImages ? ' checked' : ''}><label for="ticker-show-img">Show thumbnails</label></div>

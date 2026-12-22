@@ -1,6 +1,7 @@
 'use strict';
 
 const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('./border-catalog.cjs');
+const { normalizeRowScope } = require('./display-source.cjs');
 
 const VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES) ? BORDER_STYLES : ['solid']);
 const VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES) ? BORDER_ANIM_TYPES : ['none']);
@@ -174,6 +175,7 @@ function normalizeLowerThird(input = {}) {
         kickerSize: Math.round(clamp(src.kickerSize, 14, 10, 36)),
         sourceMode: pick(src.sourceMode, ['cues', 'set'], 'cues'),
         setId: txt(src.setId, '', 80),
+        rowScope: normalizeRowScope(src.rowScope, 'all'),
         headlineField: txt(src.headlineField, 'label', 60),
         kickerField: txt(src.kickerField, '', 60),
         tagField: txt(src.tagField, '', 60),
@@ -247,6 +249,7 @@ function normalizeQuoteCard(input = {}) {
         authorSize: Math.round(clamp(src.authorSize, 15, 10, 32)),
         sourceMode: pick(src.sourceMode, ['cues', 'set'], 'cues'),
         setId: txt(src.setId, '', 80),
+        rowScope: normalizeRowScope(src.rowScope, 'all'),
         quoteField: txt(src.quoteField, 'label', 60),
         authorField: txt(src.authorField, '', 60),
         roleField: txt(src.roleField, '', 60),

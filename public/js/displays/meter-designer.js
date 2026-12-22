@@ -1,5 +1,7 @@
 'use strict';
 
+import { rowScopeOptionsHtml } from './display-form.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
 export function defaultMeter() {
@@ -81,11 +83,7 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
                 </div>
                 <div class="control-field"><label for="meter-row-scope">Default rows</label>
                     <select id="meter-row-scope" class="select input" data-meter-field="rowScope">
-                        <option value="all"${cfg.rowScope === 'all' ? ' selected' : ''}>All enabled entries</option>
-                        <option value="active"${cfg.rowScope === 'active' ? ' selected' : ''}>Active entry only</option>
-                        <option value="slots"${cfg.rowScope === 'slots' ? ' selected' : ''}>Live slots</option>
-                        <option value="group"${cfg.rowScope === 'group' ? ' selected' : ''}>In Group entries</option>
-                        <option value="group-slots"${cfg.rowScope === 'group-slots' ? ' selected' : ''}>In Group live slots</option>
+                        ${rowScopeOptionsHtml(cfg.rowScope || 'all')}
                     </select>
                 </div>
             </div>`

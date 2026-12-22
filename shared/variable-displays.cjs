@@ -1,4 +1,4 @@
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { resolveDisplayOwner, normalizeRowScope } = require('./display-source.cjs');
 const { normalizeDisplayTable } = require('./display-table.cjs');
 const { normalizeDisplayCounter } = require('./display-counter.cjs');
 const { normalizeDisplayMeter } = require('./display-meter.cjs');
@@ -108,7 +108,7 @@ function normalizeDisplayBinding(input = {}) {
         selector: /^(active|slot:\d{1,2}|entry:[a-z0-9_-]{1,60})$/.test(input.selector || '') ? input.selector : 'active',
         path: (Array.isArray(input.path) ? input.path : []).slice(0, 4).map(key).filter(Boolean),
         tracker: key(input.tracker), showMode: input.showMode === 'active' ? 'active' : 'dim',
-        rows: ['all', 'active', 'slots', 'group', 'group-slots', 'ordered'].includes(input.rows) ? input.rows : 'all',
+        rows: input.rows ? normalizeRowScope(input.rows, '', ['ordered']) : '',
         fields: [...new Set((input.listField ? [input.listField] : Array.isArray(input.fields) ? input.fields : []).slice(0, 10).map(key).filter(Boolean))],
         ...(input.variableName ? { variableName: String(input.variableName).replace(/[^a-z0-9_.-]/gi, '').slice(0, 80) } : {})
     };

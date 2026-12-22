@@ -1,3 +1,5 @@
+import { ROW_SCOPE_OPTIONS } from './display-form.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 const BROADCAST_FONTS = [
@@ -82,13 +84,7 @@ const ORDER_OPTIONS = [
     ['weighted', 'Weighted Random (By slide weight)']
 ];
 
-const SCOPE_OPTIONS = [
-    ['all', 'All enabled entries'],
-    ['active', 'Active / selected entry'],
-    ['slots', 'Live slot entries'],
-    ['group', 'In-group entries'],
-    ['group-slots', 'In-group live slots']
-];
+const SCOPE_OPTIONS = ROW_SCOPE_OPTIONS;
 
 const COLOR_FIELDS = [
     ['accentColor', 'Accent / progress fill', '#818cf8', false],

@@ -1,6 +1,7 @@
 'use strict';
 
 const { normalizeCommonStyle } = require('./display-broadcast.cjs');
+const { normalizeRowScope } = require('./display-source.cjs');
 
 const clamp = (v, fb, min, max) => {
     const n = Number(v);
@@ -65,6 +66,7 @@ function normalizeLeaderboard(input = {}) {
         showHeader: src.showHeader !== false,
         layout: pick(src.layout, ['bars', 'table', 'compact', 'podium'], 'bars'),
         setId: txt(src.setId, '', 80),
+        rowScope: normalizeRowScope(src.rowScope, 'all'),
         scoreField: txt(src.scoreField, '', 60),
         subtitleField: txt(src.subtitleField, '', 60),
         avatarField: txt(src.avatarField, '', 60),

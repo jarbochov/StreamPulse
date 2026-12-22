@@ -1516,3 +1516,92 @@ test('badge display renders variable-driven backgrounds (grouped, single-brace, 
         await page.close();
     }
 });
+
+test('unified Variable Set rowScope filtering supports group, out-group, slots, out-slots, disabled, and saved defaults across displays', () => {
+    const { filterSetEntriesByScope, normalizeRowScope } = require('../shared/display-source.cjs');
+    const { resolveBingoBoard } = require('../shared/display-bingo.cjs');
+    const { resolveCarouselSlides } = require('../shared/display-carousel.cjs');
+    const { resolveTickerItems } = require('../shared/display-ticker.cjs');
+    const { resolveChecklistItems } = require('../shared/display-checklist.cjs');
+
+    const sets = [{
+        id: 'cast',
+        name: 'Cast',
+        slotsCount: 2,
+        slots: ['a', 'c'],
+        activeEntry: 'a',
+        fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'pts', label: 'Pts', type: 'number' }],
+        roster: [
+            { id: 'a', label: 'Alpha', enabled: true, inGroup: true, values: { name: 'Alpha', pts: 10 } },
+            { id: 'b', label: 'Bravo', enabled: true, inGroup: true, values: { name: 'Bravo', pts: 20 } },
+            { id: 'c', label: 'Charlie', enabled: true, inGroup: false, values: { name: 'Charlie', pts: 30 } },
+            { id: 'd', label: 'Delta', enabled: true, inGroup: false, values: { name: 'Delta', pts: 40 } },
+            { id: 'e', label: 'Echo', enabled: false, inGroup: true, values: { name: 'Echo', pts: 50 } }
+        ]
+    }];
+
+    const idsOf = scope => filterSetEntriesByScope(sets[0], scope, {}, sets).map(e => e.id);
+    assert.deepEqual(idsOf('all'), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(idsOf('group'), ['a', 'b']);
+    assert.deepEqual(idsOf('out-group'), ['c', 'd']);
+    assert.deepEqual(idsOf('not-group'), ['c', 'd']);
+    assert.deepEqual(idsOf('slots'), ['a', 'c']);
+    assert.deepEqual(idsOf('out-slots'), ['b', 'd']);
+    assert.deepEqual(idsOf('group-slots'), ['a']);
+    assert.deepEqual(idsOf('out-group-slots'), ['c']);
+    assert.deepEqual(idsOf('active'), ['a']);
+    assert.deepEqual(idsOf('disabled'), ['e']);
+    assert.deepEqual(idsOf('all-including-disabled'), ['a', 'b', 'c', 'd', 'e']);
+    assert.equal(normalizeRowScope('notInGroup'), 'out-group');
+    assert.equal(normalizeRowScope('inGroup'), 'group');
+
+    // Badge saved default rowScope persists & is respected when binding.rows is empty, and overridden when binding.rows is set
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-scope-'));
+    try {
+        const svc = createDisplays({ dataDir: dir });
+        const savedBadge = svc.save({
+            name: 'In-Group Cast',
+            kind: 'badge',
+            catalogId: 'cast',
+            badge: { width: 640, height: 220, imageGroup: { enabled: true, rowScope: 'group' } }
+        });
+        assert.equal(savedBadge.badge.imageGroup.rowScope, 'group');
+        assert.deepEqual(getDisplayRows(sets, savedBadge, normalizeDisplayBinding({ displayId: savedBadge.id })).entries.map(e => e.id), ['a', 'b']);
+        assert.deepEqual(getDisplayRows(sets, savedBadge, normalizeDisplayBinding({ displayId: savedBadge.id, rows: 'out-group' })).entries.map(e => e.id), ['c', 'd']);
+        assert.deepEqual(getDisplayRows(sets, savedBadge, normalizeDisplayBinding({ displayId: savedBadge.id, rows: 'out-slots' })).entries.map(e => e.id), ['b', 'd']);
+
+        // Table saved default rowScope persists & respects out-group
+        const savedTable = svc.save({
+            name: 'Bench Table',
+            kind: 'table',
+            catalogId: 'cast',
+            table: { rowScope: 'out-group', columns: [{ key: '$label', label: 'Name', width: 1 }] }
+        });
+        assert.equal(savedTable.table.rowScope, 'out-group');
+        assert.deepEqual(getDisplayRows(sets, savedTable, {}).entries.map(e => e.id), ['c', 'd']);
+
+        // Counter, Ticker, Checklist, Carousel, Bingo all honor out-group & out-slots
+        const counterDef = normalizeDisplay({ id: 'c1', name: 'C', kind: 'counter', catalogId: 'cast', counter: { sourceMode: 'set', valueField: 'pts', rowScope: 'out-group' } });
+        assert.deepEqual(resolveCounterRows(counterDef, {}, { variableSets: sets }).map(r => r.label), ['Charlie', 'Delta']);
+
+        const tickerDef = normalizeDisplay({ id: 't1', name: 'T', kind: 'ticker', catalogId: 'cast', ticker: { sourceMode: 'set', rowScope: 'out-slots' } });
+        assert.deepEqual(resolveTickerItems(tickerDef, {}, { variableSets: sets }).map(i => i.text), ['Bravo', 'Delta']);
+
+        const checkDef = normalizeDisplay({ id: 'k1', name: 'K', kind: 'checklist', catalogId: 'cast', checklist: { sourceMode: 'set', rowScope: 'out-group-slots' } });
+        assert.deepEqual(resolveChecklistItems(checkDef, {}, { variableSets: sets }).items.map(i => i.label), ['Charlie']);
+
+        const carDef = normalizeDisplay({ id: 'r1', name: 'R', kind: 'carousel', catalogId: 'cast', carousel: { sourceMode: 'set', rowScope: 'group-slots' } });
+        assert.deepEqual(resolveCarouselSlides(carDef, {}, { variableSets: sets }).slides.map(s => s.title), ['Alpha']);
+
+        const bingoDef = normalizeDisplay({ id: 'b1', name: 'B', kind: 'bingo', catalogId: 'cast', bingo: { sourceMode: 'set', rowScope: 'out-group', size: 3, freeSpace: false } });
+        assert.equal(resolveBingoBoard(bingoDef, {}, { variableSets: sets }).poolLength, 2);
+
+        // Broadcast kinds persist rowScope
+        const lb = svc.save({ name: 'Group LB', kind: 'leaderboard', leaderboard: { setId: 'cast', rowScope: 'group', scoreField: 'pts' } });
+        assert.equal(lb.leaderboard.rowScope, 'group');
+        const lt = svc.save({ name: 'Out LT', kind: 'lower-third', lowerThird: { sourceMode: 'set', setId: 'cast', rowScope: 'out-group' } });
+        assert.equal(lt.lowerThird.rowScope, 'out-group');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

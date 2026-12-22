@@ -72,6 +72,7 @@ export function defaultImageGroupConfig(setObj = null, existing = {}, enabled = 
         subField: secondaryKey,
         fields: initialFields,
         onlySelected: false,
+        rowScope: 'all',
         maxItems: 0,
         showOverflowBadge: true,
         showAvatar: true,

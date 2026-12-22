@@ -1,11 +1,10 @@
 'use strict';
 
-const { resolveDisplayOwner } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 
 const CHECKLIST_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const CHECKLIST_CHECK_STYLES = ['check', 'box', 'circle', 'dot'];
 const CHECKLIST_SOURCE_MODES = ['custom', 'set', 'variables'];
-const CHECKLIST_ROW_SCOPES = ['all', 'active', 'slots', 'group', 'group-slots'];
 
 const CHECKLIST_THEME_PRESETS = {
     modern: {
@@ -202,7 +201,7 @@ function normalizeDisplayChecklist(input = {}) {
         variables,
         labelField,
         doneField: cleanKey(input.doneField),
-        rowScope: CHECKLIST_ROW_SCOPES.includes(input.rowScope) ? input.rowScope : def.rowScope,
+        rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         title: cleanText(input.title ?? def.title, 48),
         showHeader: input.showHeader !== false,
         showProgressBar: input.showProgressBar !== false,
@@ -265,18 +264,7 @@ function resolveChecklistItems(definition, binding = {}, status = {}, savedState
         const setObj = sets.find(s => s.id === targetSetId);
         if (setObj) {
             const scope = binding?.rows || cfg.rowScope || 'all';
-            let entries = [];
-            if (scope === 'active') {
-                const owner = resolveDisplayOwner(sets, { ...binding, setId: setObj.id }).entry;
-                entries = owner ? [owner] : [];
-            } else if (scope === 'slots' || scope === 'group-slots') {
-                const ids = setObj.slotsCount > 0 ? (setObj.slots || []) : [setObj.activeEntry];
-                entries = [...new Set(ids)]
-                    .map(id => (setObj.roster || []).find(entry => entry.id === id))
-                    .filter(entry => entry && (scope !== 'group-slots' || entry.inGroup !== false));
-            } else {
-                entries = (setObj.roster || []).filter(entry => entry.enabled !== false && (scope !== 'group' || entry.inGroup !== false));
-            }
+            const entries = filterSetEntriesByScope(setObj, scope, binding, sets);
             entries.slice(0, 40).forEach((entry, index) => {
                 const label = cfg.labelField === '$label'
                     ? (entry.label || entry.id)
