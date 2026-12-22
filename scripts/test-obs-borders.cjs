@@ -67,6 +67,10 @@ it('executes slot Hidden/Standby rendering, cache invalidation and cleanup in is
         });
         const wrappedManifest = JSON.parse(fs.readFileSync(state.manifestPath, 'utf8'));
         assert.equal(wrappedManifest.slotPresentationRules[frameWrapperName], 1, 'Node must propagate slotPresentationRules to single-child Frame wrapper');
+        assert.equal(wrappedManifest.sourceBgModeRules[hiddenName], 0, 'Hidden slot must suppress standby background mode in manifest');
+        assert.equal(wrappedManifest.sourceStandbyRules[hiddenName], 0, 'Hidden slot must suppress standby flag in manifest');
+        assert.equal(wrappedManifest.sourceBgModeRules[frameWrapperName], 0, 'Hidden frame wrapper must suppress standby background mode in manifest');
+        assert.equal(wrappedManifest.sourceStandbyRules[frameWrapperName], 0, 'Hidden frame wrapper must suppress standby flag in manifest');
         assert.equal(wrappedManifest.slotPresentationRules[multiSceneName], undefined, 'Node must never hide multi-child scenes');
         assert.ok(Math.abs(wrappedManifest.sceneScales['Scale Scene::Scale Frame'] - (372 / 1202)) < 1e-3, 'Node must publish direct scene scale');
         assert.ok(Math.abs(wrappedManifest.sceneScales['Scale Scene::Scale Camera'] - (372 / 1202) * 0.5) < 1e-3, 'Node must compose nested scene scales');
@@ -197,6 +201,17 @@ assert(counts.lists==enumerated, "unchanged wrappers must not enumerate scene it
 local function mode(value)
     obs.obs_data_set_int(slot_presentation_rules,hidden_name,value)
     obs.obs_data_set_int(slot_presentation_rules,frame_wrapper_name,value)
+    if value == 1 then
+        source_bg_mode_rules[hidden_name] = 0
+        source_standby_rules[hidden_name] = 0
+        source_bg_mode_rules[frame_wrapper_name] = 0
+        source_standby_rules[frame_wrapper_name] = 0
+    else
+        source_bg_mode_rules[hidden_name] = nil
+        source_standby_rules[hidden_name] = nil
+        source_bg_mode_rules[frame_wrapper_name] = nil
+        source_standby_rules[frame_wrapper_name] = nil
+    end
     manifest_revision=manifest_revision+1
 end
 mode(2)
@@ -238,10 +253,14 @@ assert(math.abs(direct.master_alpha-0.5)<1e-6, "leaving Hidden fades in over the
 filter_def.video_render(direct)
 assert(math.abs(uniforms.master_alpha-0.5)<1e-6)
 mode(1)
+profile.background.standby=1
+profile.background.modeCode=2
 filter_def.video_tick(direct, 0.06)
 local before_fade=counts.rendered
 filter_def.video_render(direct)
 assert(counts.rendered==before_fade+1 and math.abs(uniforms.master_alpha-0.3)<1e-6, "entering Hidden keeps drawing while fading out")
+assert(uniforms.bg_mode==0 and uniforms.bg_standby==0, "Hidden fade-out must never flash Standby background fill")
+profile.background.standby=0
 filter_def.video_tick(direct, 1.0)
 filter_def.video_render(direct)
 assert(direct.master_alpha==0 and counts.rendered==before_fade+1, "Hidden stops drawing once the fade completes")

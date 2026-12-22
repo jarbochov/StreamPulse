@@ -3266,7 +3266,10 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
         end
     end
     local slot_mode = data.slot_mode or 0
-    if slot_mode == 2 then
+    if slot_mode == 1 then
+        eff_bg_mode = 0.0
+        eff_bg_standby = 0.0
+    elseif slot_mode == 2 then
         eff_bg_standby = 1.0
         if eff_bg_mode < 0.5 then eff_bg_mode = 4.0 end
     elseif slot_mode == 3 then
@@ -3713,6 +3716,19 @@ function createObsBordersService({
                         break;
                     }
                     cur = wrappers[cur];
+                }
+            }
+            // Suppress profile/source standby background fills while a slot is Hidden (mode 1)
+            // so fading out or disabling its child video can never flash Standby graphics.
+            for (const [targetName, mode] of Object.entries(effectiveSlotPresentationRules)) {
+                if (mode !== 1) continue;
+                sourceBgModeRules[targetName] = 0;
+                sourceStandbyRules[targetName] = 0;
+                for (const key of Object.keys(sourceBgModeRules)) {
+                    if (key.endsWith(`::${targetName}`)) sourceBgModeRules[key] = 0;
+                }
+                for (const key of Object.keys(sourceStandbyRules)) {
+                    if (key.endsWith(`::${targetName}`)) sourceStandbyRules[key] = 0;
                 }
             }
             const body = {

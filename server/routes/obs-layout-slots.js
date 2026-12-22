@@ -22,7 +22,7 @@ module.exports = function createSourceSlotRoutes({
     obsService,
     obsBordersService = null,
     isObsReady,
-    slotHideFadeMs = 330
+    slotHideFadeMs = 450
 }) {
     const slotTransitionSeq = new Map();
     const pendingHideCancels = new Map();
