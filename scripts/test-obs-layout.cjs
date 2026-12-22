@@ -4012,3 +4012,90 @@ test('browser source resolution reflow: normalizeBrowserSize, transform, saved l
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('hiding a bordered source slot fades border and source in lockstep before disabling child, and cancels cleanly on rapid re-show', async () => {
+    const http = require('http');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-slot-hide-sync-'));
+    const obsLayoutService = createObsLayoutService({ dataDir: dir });
+    const { createObsBordersService } = require('../server/services/obs-borders');
+    const obsBordersService = createObsBordersService({ dataDir: dir });
+
+    obsLayoutService.saveSourceSlot({
+        id: 'slot-cam',
+        name: 'Main Cam',
+        slotScene: 'Slot: Main Cam',
+        selectedSource: 'Cam A',
+        sources: [{ sourceName: 'Cam A', fit: 'fill', audioSources: ['Cam Mic'], audioMode: 'follow' }]
+    });
+    obsBordersService.setSourceAssignment({ sourceName: 'Frame: Main Cam [neon]', profileId: 'dual-gradient' });
+    obsBordersService.registerFrameSlotWrapper('Frame: Main Cam [neon]', 'Slot: Main Cam');
+
+    // Verify frameSlotWrappers survives reload
+    const reloadedBorders = createObsBordersService({ dataDir: dir });
+    assert.equal(reloadedBorders.getState().frameSlotWrappers['Frame: Main Cam [neon]'], 'Slot: Main Cam');
+
+    const scenes = new Map([
+        ['Slot: Main Cam', [
+            { sceneItemId: 1, sourceName: 'Cam A', sceneItemEnabled: true, sceneItemTransform: { boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, positionX: 0, positionY: 0 } },
+            { sceneItemId: 2, sourceName: 'Cam Mic', sceneItemEnabled: true, sceneItemTransform: {} }
+        ]],
+        ['Frame: Main Cam [neon]', [
+            { sceneItemId: 10, sourceName: 'Slot: Main Cam', sceneItemEnabled: true, sceneItemTransform: {} }
+        ]]
+    ]);
+    const events = [];
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: 'Gameplay' }),
+        async callRequest(type, params = {}) {
+            events.push({ type, params, t: Date.now() });
+            if (type === 'GetSceneItemList') return { sceneItems: scenes.get(params.sceneName) || [] };
+            if (type === 'SetSceneItemEnabled') {
+                const it = (scenes.get(params.sceneName) || []).find(i => i.sceneItemId === params.sceneItemId);
+                if (it) it.sceneItemEnabled = Boolean(params.sceneItemEnabled);
+                return {};
+            }
+            if (type === 'SetSourceFilterSettings' || type === 'SetInputMute') return {};
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService, obsService, obsBordersService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        // 1. Hide bordered slot: border nudge + audio mute MUST happen BEFORE Cam A is disabled (~330ms later)
+        const hideRes = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=`).then(r => r.json());
+        assert.equal(hideRes.ok, true);
+        const nudgeIdx = events.findIndex(e => e.type === 'SetSourceFilterSettings' && e.params.sourceName === 'Frame: Main Cam [neon]');
+        const muteIdx = events.findIndex(e => e.type === 'SetInputMute' && e.params.inputName === 'Cam Mic' && e.params.inputMuted === true);
+        const disableCamIdx = events.findIndex(e => e.type === 'SetSceneItemEnabled' && e.params.sceneItemId === 1 && e.params.sceneItemEnabled === false);
+        assert.ok(nudgeIdx >= 0, 'StreamPulse Border must be nudged on Frame wrapper');
+        assert.ok(muteIdx >= 0, 'linked follow audio must mute');
+        assert.ok(disableCamIdx > nudgeIdx, 'video child must stay enabled until after StreamPulse Border starts fading');
+        assert.ok(events[disableCamIdx].t - events[nudgeIdx].t >= 250, 'video child disable waits for the 300ms border fade');
+        assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, false);
+
+        // 2. Re-show Cam A: Cam A is enabled BEFORE border is nudged to fade back in
+        events.length = 0;
+        const showRes = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=${encodeURIComponent('Cam A')}`).then(r => r.json());
+        assert.equal(showRes.ok, true);
+        const enableCamIdx = events.findIndex(e => e.type === 'SetSceneItemEnabled' && e.params.sceneItemId === 1 && e.params.sceneItemEnabled === true);
+        const showNudgeIdx = events.findIndex(e => e.type === 'SetSourceFilterSettings' && e.params.sourceName === 'Frame: Main Cam [neon]');
+        assert.ok(enableCamIdx >= 0 && showNudgeIdx > enableCamIdx, 're-show enables video child before nudging border fade-in');
+
+        // 3. Rapid toggle: start hiding, then re-select Cam A 60ms later -> Cam A stays enabled!
+        events.length = 0;
+        const hidePromise = fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=`).then(r => r.json());
+        await new Promise(r => setTimeout(r, 60));
+        const reshowRes = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=${encodeURIComponent('Cam A')}`).then(r => r.json());
+        await hidePromise;
+        assert.equal(reshowRes.ok, true);
+        assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, true, 'cancelled hide must never disable re-selected source');
+    } finally {
+        server.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

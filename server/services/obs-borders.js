@@ -3769,6 +3769,7 @@ function createObsBordersService({
             sourceSceneMap: state.sourceSceneMap,
             sourceKinds: state.sourceKinds || {},
             sceneScales: state.sceneScales || {},
+            frameSlotWrappers: state.frameSlotWrappers || {},
             transformLock: normalizeTransformLock(state.transformLock),
             manifestPath,
             luaScriptPath,
@@ -4293,6 +4294,9 @@ function createObsBordersService({
             const next = buildSlotPresentationRules(slots);
             if (!wrappersChanged && JSON.stringify(next) === JSON.stringify(slotPresentationRules)) return;
             slotPresentationRules = next;
+            if (wrappersChanged) {
+                try { writeTextFileAtomic(stateFile, JSON.stringify(state, null, 2)); } catch { /* Best-effort wrapper cache persistence. */ }
+            }
             syncResolvedManifest();
         },
         registerFrameSlotWrapper(wrapperScene, childScene) {
@@ -4302,6 +4306,7 @@ function createObsBordersService({
             if (!state.frameSlotWrappers) state.frameSlotWrappers = {};
             if (state.frameSlotWrappers[w] === c) return;
             state.frameSlotWrappers[w] = c;
+            try { writeTextFileAtomic(stateFile, JSON.stringify(state, null, 2)); } catch { /* Best-effort wrapper cache persistence. */ }
             syncResolvedManifest();
         },
         regenerateLuaScript,
