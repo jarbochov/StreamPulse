@@ -28,7 +28,7 @@ Operator Mode brings two complementary views together:
    - **OBS Scene Layouts** (`obs-scene-layouts`): Recall saved OBS Scene Layouts grouped by scene with smooth transform transitions and optional slot recall directly from the Live Board.
    - **OBS Source States** (`obs-source-states`): Trigger saved independent OBS scene-item states (including transform, crop, visibility, Aspect Ratio morphs, and Border/Standby updates) with live active-state indicators directly from the Live Board.
 2. **Domain Tabs** (toggleable per preset via **Tabs**): Dedicated tabs for live show control:
-   - **Variables**: Inline table editing, Trackers, Single Variable cards, and Variable Groups.
+   - **Variables**: Switch between **Table**, **Cards**, and **Tracker** views for Variable Sets (with live inline field editing, 1-click slot/active switching, Group/Enabled flags, column filtering, and saved layouts), plus Single Variable cards and Variable Groups.
    - **Displays**: Add just the saved Display Library items your preset needs (Bingo Stamp Cards, Counters & Pips, Meters & Gauges, News Tickers, Inventories, Tables, Badges), choose `1–4` grid columns, drag-and-drop to reorder cards, toggle between interactive Controls and live Mini-Monitor per card, and copy dedicated direct or OBS Dock links (`/operator.html?preset=<preset>#display=<id>` or `?profile=<preset>&dock=1&bare=1#display=<id>`).
    - **Overlays**: Add just the Custom Overlays used in your broadcast to switch pages, control Videos/YouTube & Slideshows, toggle Cutouts, or update Speaker Badges.
    - **Timers**: Start, pause, reset, and adjust (`-1m`, `+1m`, `+5m`) live timers and toggle overlay visibility (including Subathon controls when enabled).

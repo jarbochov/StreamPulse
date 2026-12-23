@@ -61,9 +61,10 @@
                     <button type="button" class="op-filter-btn" data-op-filter="group">In Group</button>
                     <button type="button" class="op-filter-btn" data-op-filter="slotted">On Air</button>
                 </div>
-                <div class="op-filter-seg" id="op-view-seg" role="group" aria-label="View mode" hidden>
-                    <button type="button" class="op-filter-btn active" data-op-view="table">Table</button>
-                    <button type="button" class="op-filter-btn" data-op-view="matrix">Tracker</button>
+                <div class="op-filter-seg" id="op-view-seg" role="group" aria-label="View mode">
+                    <button type="button" class="op-filter-btn active" data-op-view="table" aria-pressed="true" title="Table view"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg> Table</button>
+                    <button type="button" class="op-filter-btn" data-op-view="cards" aria-pressed="false" title="Card grid view"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> Cards</button>
+                    <button type="button" class="op-filter-btn" data-op-view="matrix" aria-pressed="false" title="Tracker matrix view" hidden><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Tracker</button>
                 </div>
                 <div class="op-layout-bar" aria-label="Column layouts">
                     <select id="op-layout-select" class="op-layout-select" aria-label="Saved column layouts"></select>

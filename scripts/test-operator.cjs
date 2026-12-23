@@ -340,7 +340,18 @@ test('Operator Mode Variables tab & Live Board card: single event binding and bo
         await page.waitForFunction(() => document.querySelectorAll('#op-table-host tbody tr').length === 2, { timeout: 5000 });
         await new Promise(r => setTimeout(r, 200));
         const rowCount = await page.$$eval('#op-table-host tbody tr', rows => rows.length);
-    assert.equal(rowCount, 2, 'Clicking Add Entry once must add exactly 1 row');
+        assert.equal(rowCount, 2, 'Clicking Add Entry once must add exactly 1 row');
+
+        // Switch Variable Set view to Cards and verify inline controls + slot toggle work cleanly
+        await page.click('#op-view-seg [data-op-view="cards"]');
+        await page.waitForSelector('#op-table-host .op-set-cards-grid .op-entry-card', { timeout: 5000 });
+        const cardCount = await page.$$eval('#op-table-host .op-entry-card', cards => cards.length);
+        assert.equal(cardCount, 2, 'Card view should render 1 card per visible entry');
+        await page.click('#op-table-host .op-entry-card[data-op-row="host_1"] [data-op-assign-slot="1"]');
+        await page.waitForFunction(
+            () => document.querySelector('#op-table-host .op-entry-card[data-op-row="host_1"]')?.classList.contains('is-slotted'),
+            { timeout: 5000 }
+        );
     } finally {
         await browser.close();
         await new Promise(r => server.close(r));

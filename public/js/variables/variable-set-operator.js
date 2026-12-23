@@ -83,12 +83,16 @@ function getHashPartsFromRaw(raw) {
 }
 
 function getViewMode(setObj) {
-    if (!(setObj?.fields || []).some(f => f.type === 'checklist')) return 'table';
-    return localStorage.getItem(`${VIEW_MODE_PREFIX}${setObj.id}`) === 'matrix' ? 'matrix' : 'table';
+    const hasChecklist = (setObj?.fields || []).some(f => f.type === 'checklist');
+    const saved = localStorage.getItem(`${VIEW_MODE_PREFIX}${setObj.id}`);
+    if (saved === 'matrix') return hasChecklist ? 'matrix' : 'table';
+    if (saved === 'cards') return 'cards';
+    return 'table';
 }
 
 function setViewMode(setObj, mode) {
-    localStorage.setItem(`${VIEW_MODE_PREFIX}${setObj.id}`, mode === 'matrix' ? 'matrix' : 'table');
+    const clean = mode === 'matrix' ? 'matrix' : mode === 'cards' ? 'cards' : 'table';
+    localStorage.setItem(`${VIEW_MODE_PREFIX}${setObj.id}`, clean);
 }
 
 function getMatrixField(setObj) {
@@ -446,6 +450,71 @@ function renderMatrixView(setObj, host) {
     </table>`;
 }
 
+function renderCardsView(setObj, visibleEntries, activeCols, host) {
+    const showSlots = activeCols.some(c => c.key === '__slot');
+    const showFlags = activeCols.some(c => c.key === '__flags');
+    const fieldCols = activeCols.filter(c => Boolean(c.field));
+
+    const cardsHtml = visibleEntries.map(entry => {
+        const slots = slotAssignmentsForEntry(setObj, entry.id);
+        const isSlotted = slots.length > 0;
+        const isDisabled = entry.enabled === false;
+        const thumb = getEntryThumbUrl(setObj, entry);
+        const slotLabels = slots.map(sNum => (sNum === 0 ? 'Active' : (setObj.slotNames?.[sNum - 1] || `Slot ${sNum}`)));
+
+        const badgesHtml = [
+            isSlotted ? `<span class="op-pill is-live">${esc(slotLabels.join(', '))}</span>` : '',
+            isDisabled ? '<span class="op-pill">Disabled</span>' : '',
+            entry.inGroup !== false ? '<span class="op-pill is-ok">Group</span>' : ''
+        ].filter(Boolean).join('');
+
+        const slotsBlock = showSlots
+            ? `<div class="op-entry-card-slots">
+                <div class="op-entry-card-micro"><span>On Air</span></div>
+                ${renderSlotsCell(setObj, entry)}
+            </div>`
+            : '';
+
+        const fieldsBlock = fieldCols.length
+            ? `<div class="op-entry-card-fields">${fieldCols.map(col => `
+                <div class="op-entry-card-field">
+                    <div class="op-entry-card-micro">
+                        <span>${esc(col.label)}</span>
+                        <span style="opacity:.65;font-weight:500;">${esc(col.type)}</span>
+                    </div>
+                    ${renderFieldCell(entry, col.field)}
+                </div>`).join('')}</div>`
+            : '';
+
+        const flagsBlock = showFlags
+            ? `<div class="op-entry-card-foot">
+                <div class="op-switch-col">
+                    <label class="op-check" title="Include in rotation"><input type="checkbox" data-op-flag="enabled" data-op-entry="${esc(entry.id)}" ${entry.enabled !== false ? 'checked' : ''}><span>Enabled</span></label>
+                    <label class="op-check" title="Include in Group roster"><input type="checkbox" data-op-flag="inGroup" data-op-entry="${esc(entry.id)}" ${entry.inGroup !== false ? 'checked' : ''}><span>Group</span></label>
+                </div>
+            </div>`
+            : '';
+
+        return `<article class="op-entry-card${isSlotted ? ' is-slotted' : ''}${isDisabled ? ' is-disabled' : ''}" data-op-row="${esc(entry.id)}">
+            <div class="op-entry-card-head">
+                <div class="op-entry-card-ident">
+                    ${thumb ? `<img src="${esc(thumb)}" alt="" class="op-entry-card-thumb">` : ''}
+                    <div class="op-entry-card-title-wrap">
+                        <div class="op-entry-card-title" data-op-card-title="${esc(entry.id)}">${esc(entry.label || entry.id)}</div>
+                        ${badgesHtml ? `<div class="op-entry-card-badges">${badgesHtml}</div>` : ''}
+                    </div>
+                </div>
+                <button type="button" class="op-btn sm danger" data-op-delete="${esc(entry.id)}" title="Remove item" aria-label="Remove ${esc(entry.label || entry.id)}">${SVG_TRASH}</button>
+            </div>
+            ${slotsBlock}
+            ${fieldsBlock}
+            ${flagsBlock}
+        </article>`;
+    }).join('');
+
+    host.innerHTML = `<div class="op-set-cards-grid">${cardsHtml}</div>`;
+}
+
 function renderOperator() {
     const select = document.getElementById('op-set-select');
     const stats = document.getElementById('op-stats');
@@ -476,8 +545,14 @@ function renderOperator() {
     const viewMode = getViewMode(setObj);
     const viewSeg = document.getElementById('op-view-seg');
     if (viewSeg) {
-        viewSeg.hidden = !hasChecklist;
-        viewSeg.querySelectorAll('[data-op-view]').forEach(b => b.classList.toggle('active', b.dataset.opView === viewMode));
+        viewSeg.hidden = false;
+        const matrixBtn = viewSeg.querySelector('[data-op-view="matrix"]');
+        if (matrixBtn) matrixBtn.hidden = !hasChecklist;
+        viewSeg.querySelectorAll('[data-op-view]').forEach(b => {
+            const active = b.dataset.opView === viewMode;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-pressed', String(active));
+        });
     }
     const viewCfg = getViewConfig(setObj);
     renderColumnToolbar(setObj, viewCfg);
@@ -504,6 +579,11 @@ function renderOperator() {
 
     const defsMap = new Map(getAllColumnDefs(setObj).map(d => [d.key, d]));
     const activeCols = viewCfg.order.filter(k => viewCfg.visible.includes(k)).map(k => defsMap.get(k)).filter(Boolean);
+
+    if (viewMode === 'cards') {
+        renderCardsView(setObj, visibleEntries, activeCols, host);
+        return;
+    }
 
     const thHtml = activeCols.map(col => {
         const isSorted = viewCfg.sort?.key === col.key;
@@ -788,7 +868,7 @@ function bindEvents() {
         if (!btn) return;
         filterMode = btn.dataset.opFilter;
         localStorage.setItem('streampulse_operator_filter', filterMode);
-        document.querySelectorAll('.op-filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('[data-op-filter]').forEach(b => b.classList.toggle('active', b === btn));
         renderOperator();
     });
 
@@ -990,6 +1070,8 @@ function bindEvents() {
             entry.values = { ...(entry.values || {}), [t.dataset.opKey]: t.dataset.opType === 'ref_list' ? JSON.parse(t.value) : t.value };
             if (t.dataset.opKey === (setObj.fields?.[0]?.key || 'name')) {
                 entry.label = String(t.value || entry.label).trim() || entry.label;
+                const cardTitle = host.querySelector(`[data-op-card-title="${CSS.escape(entry.id)}"]`);
+                if (cardTitle) cardTitle.textContent = entry.label;
             }
             scheduleSave(setObj, false);
         }
