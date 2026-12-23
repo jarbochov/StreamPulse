@@ -95,6 +95,9 @@
 .sp-image-group-item.is-wrap .sp-image-group-field,
 .sp-image-group-item.is-wrap .sp-image-group-label,
 .sp-image-group-item.is-wrap .sp-image-group-sub { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.sp-image-group-item.is-fit .sp-image-group-field,
+.sp-image-group-item.is-fit .sp-image-group-label,
+.sp-image-group-item.is-fit .sp-image-group-sub { white-space: nowrap; overflow: visible; text-overflow: clip; }
 .sp-image-group-avatar-slot { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
 @media (max-width: 880px) {
     #badge-designer { height: min(92vh, 920px); }

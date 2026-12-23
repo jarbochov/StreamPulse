@@ -705,6 +705,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; background: var
 .sp-image-group-meta { min-width: 0; max-width: 100%; }
 .sp-image-group-img { border: 0; pointer-events: none; display: block; }
 .sp-image-group-field, .sp-image-group-label, .sp-image-group-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; max-width: 100%; }
+.sp-image-group-item.is-fit .sp-image-group-field, .sp-image-group-item.is-fit .sp-image-group-label, .sp-image-group-item.is-fit .sp-image-group-sub { white-space: nowrap; overflow: visible; text-overflow: clip; }
 .sp-image-group-delim { flex: 0 0 auto; opacity: 0.7; user-select: none; }
 .sp-image-group-overflow { flex: 0 0 auto; user-select: none; }
 .canvas-element.is-line, .canvas-element.type-icon { overflow: visible; }

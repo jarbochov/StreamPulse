@@ -397,6 +397,83 @@ test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item 
         assert.equal(prodFitContrast.cyanBgTextColor, 'rgb(15, 23, 42)', 'Expected dark auto-contrast text on bright #00c7fc card');
         assert.equal(prodFitContrast.lightInitialsColor, 'rgb(15, 23, 42)', 'Expected dark auto-contrast initials on transparent avatar over light #b0d388 card');
         assert.equal(prodFitContrast.lightBgContrastOff, 'rgb(255, 255, 255)', 'Expected explicit opt-out autoTextContrast:false to keep white text');
+
+        // 8. Per-field textWrap: 'fit' (shrink 1 line) and 'fit-fill' (grow + shrink 1 line), standalone with autoScaleMode: 'off'
+        const textFitRes = await page.evaluate(async () => {
+            const shared = window.OverlayShared;
+            const runCase = async (textWrap, baseFontSize) => {
+                const host = document.createElement('div');
+                host.style.cssText = 'position:relative;width:640px;height:360px;';
+                document.body.appendChild(host);
+                const status = {
+                    variableDisplays: [{
+                        id: `b-tfit-${textWrap}`,
+                        kind: 'badge',
+                        name: 'Text Fit Test',
+                        catalogId: 'people',
+                        badge: {
+                            imageGroup: {
+                                enabled: true,
+                                layout: 'cards',
+                                wrap: true,
+                                autoScale: false,
+                                autoScaleMode: 'off',
+                                showAvatar: true,
+                                fallbackMode: 'initials',
+                                size: 72,
+                                showLabels: true,
+                                labelPosition: 'right',
+                                textWrap,
+                                cardWidthMode: 'fixed',
+                                cardWidth: 260,
+                                cardBg: '#1e293b',
+                                fields: [
+                                    { key: 'handle', role: 'title', fontSize: baseFontSize },
+                                    { key: 'pronoun', role: 'subtitle' }
+                                ]
+                            },
+                            style: { fontSize: 16, color: '#ffffff' }
+                        }
+                    }],
+                    variableSets: [{
+                        id: 'people',
+                        name: 'People',
+                        fields: [{ key: 'handle', type: 'text' }, { key: 'pronoun', type: 'text' }],
+                        roster: [
+                            { id: 'short', label: 'McBoat', enabled: true, inGroup: true, values: { handle: 'McBoat', pronoun: 'he/him' } },
+                            { id: 'long', label: 'springheeledstitches', enabled: true, inGroup: true, values: { handle: 'springheeledstitches', pronoun: 'she/her' } }
+                        ]
+                    }]
+                };
+                shared.renderVariableDisplay(host, { type: 'data-display', display: { displayId: `b-tfit-${textWrap}` }, width: 640, height: 360 }, status);
+                await new Promise(r => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+                const cards = [...host.querySelectorAll('.sp-image-group-item')];
+                const shortLbl = cards[0].querySelector('.sp-image-group-label');
+                const longLbl = cards[1].querySelector('.sp-image-group-label');
+                const longMeta = cards[1].querySelector('.sp-image-group-meta');
+                const out = {
+                    shortFontPx: parseFloat(getComputedStyle(shortLbl).fontSize) || 0,
+                    longFontPx: parseFloat(getComputedStyle(longLbl).fontSize) || 0,
+                    longScrollW: longLbl.scrollWidth,
+                    longBoxW: longMeta.clientWidth,
+                    textOverflow: getComputedStyle(longLbl).textOverflow,
+                    whiteSpace: getComputedStyle(longLbl).whiteSpace
+                };
+                shared.cleanupNode(host);
+                host.remove();
+                return out;
+            };
+            const shrinkFit = await runCase('fit', 40);
+            const growFill = await runCase('fit-fill', 16);
+            return { shrinkFit, growFill };
+        });
+        assert.ok(textFitRes.shrinkFit.shortFontPx >= 36, `Expected short handle to stay near 40px in fit mode, got ${textFitRes.shrinkFit.shortFontPx}`);
+        assert.ok(textFitRes.shrinkFit.longFontPx < 28, `Expected long handle to shrink cleanly in fit mode, got ${textFitRes.shrinkFit.longFontPx}`);
+        assert.ok(textFitRes.shrinkFit.longScrollW <= textFitRes.shrinkFit.longBoxW + 2, `Expected fitted long handle (${textFitRes.shrinkFit.longScrollW}px) to fit inside meta (${textFitRes.shrinkFit.longBoxW}px)`);
+        assert.notEqual(textFitRes.shrinkFit.textOverflow, 'ellipsis', 'Expected fit mode to never use ellipsis');
+        assert.equal(textFitRes.shrinkFit.whiteSpace, 'nowrap', 'Expected fit mode to stay single-line');
+        assert.ok(textFitRes.growFill.shortFontPx > 22, `Expected short handle to grow above 16px in fit-fill mode, got ${textFitRes.growFill.shortFontPx}`);
+        assert.ok(textFitRes.growFill.longScrollW <= textFitRes.growFill.longBoxW + 2, `Expected fit-fill long handle (${textFitRes.growFill.longScrollW}px) to fit inside meta (${textFitRes.growFill.longBoxW}px)`);
     } finally {
         await browser.close();
     }

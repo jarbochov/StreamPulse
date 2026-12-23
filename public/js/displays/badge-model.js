@@ -120,7 +120,7 @@ export function defaultImageGroupConfig(setObj = null, existing = {}, enabled = 
         showLabels: Boolean(primaryKey),
         labelPosition: 'below',
         textAlign: 'auto',
-        textWrap: 'truncate',
+        textWrap: 'fit',
         labelSize: 0,
         subFontFamily: '',
         badgeFontFamily: '',

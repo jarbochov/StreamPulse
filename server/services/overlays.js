@@ -1261,7 +1261,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 showLabels: ig.showLabels === true,
                 labelPosition: IMAGE_GROUP_LABEL_POSITIONS.includes(ig.labelPosition) ? ig.labelPosition : 'below',
                 textAlign: IMAGE_GROUP_FIELD_ALIGNS.includes(ig.textAlign) ? ig.textAlign : 'auto',
-                textWrap: ig.textWrap === 'wrap' ? 'wrap' : 'truncate',
+                textWrap: ['fit', 'fit-fill', 'wrap', 'truncate'].includes(ig.textWrap) ? ig.textWrap : 'fit',
                 labelSize: Math.max(0, Math.min(72, Math.round(Number(ig.labelSize) || 0))),
                 subFontFamily: String(ig.subFontFamily || '').slice(0, 120),
                 badgeFontFamily: String(ig.badgeFontFamily || '').slice(0, 120),

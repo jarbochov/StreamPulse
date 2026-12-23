@@ -532,6 +532,10 @@ function createStyledFieldNode(spec, text, ctx) {
         span.style.overflow = 'visible';
         span.style.textOverflow = 'clip';
         span.style.wordBreak = 'break-word';
+    } else if (cfg.textWrap === 'fit' || cfg.textWrap === 'fit-fill') {
+        span.style.whiteSpace = 'nowrap';
+        span.style.overflow = 'visible';
+        span.style.textOverflow = 'clip';
     }
 
     const labelColor = String(cfg.labelColor || '').trim();
@@ -1113,10 +1117,11 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             || ((isChip || isBanner) && labelPosition === 'below')
         );
 
+        const isFitText = cfg.textWrap === 'fit' || cfg.textWrap === 'fit-fill';
         const card = document.createElement('div');
         card.dataset.groupEntryId = item.id;
         if (filterMode === 'checklist') card.dataset.checklistLevel = String(item.level);
-        card.className = `sp-image-group-item${isFramed && !isChip ? ' sp-image-group-card' : ''}${isChip ? ' sp-image-group-chip' : ''}${isBanner ? ' sp-image-group-banner' : ''}${isSpotlightLead ? ' sp-image-group-lead' : ''}${cfg.textWrap === 'wrap' ? ' is-wrap' : ''}${item.isInactive ? ' sp-image-group-inactive' : ''}`;
+        card.className = `sp-image-group-item${isFramed && !isChip ? ' sp-image-group-card' : ''}${isChip ? ' sp-image-group-chip' : ''}${isBanner ? ' sp-image-group-banner' : ''}${isSpotlightLead ? ' sp-image-group-lead' : ''}${cfg.textWrap === 'wrap' ? ' is-wrap' : ''}${isFitText ? ' is-fit' : ''}${item.isInactive ? ' sp-image-group-inactive' : ''}`;
         card.style.position = 'relative';
         card.style.boxSizing = 'border-box';
         if (item.isInactive) {
@@ -1420,9 +1425,135 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     }
 
     container.appendChild(wrap);
+    const textWrapMode = ['fit', 'fit-fill', 'wrap', 'truncate'].includes(cfg.textWrap) ? cfg.textWrap : 'truncate';
+    const isFitTextMode = textWrapMode === 'fit' || textWrapMode === 'fit-fill';
     const baseGridTemplate = wrap.style.gridTemplateColumns;
+
+    const applyFieldTextFit = () => {
+        if (!wrap.isConnected) return;
+        const growMode = textWrapMode === 'fit-fill';
+        const fitMode = isFitTextMode;
+        if (!fitMode && !autoScale) return;
+
+        if (fitMode) {
+            wrap.querySelectorAll('.sp-image-group-item').forEach(card => {
+                const mainMeta = card.querySelector(':scope > .sp-image-group-meta, :scope > .sp-image-group-core > .sp-image-group-meta');
+                if (!mainMeta) return;
+                const cardWSet = card.style.width && card.style.width !== 'max-content' && card.style.width !== 'auto';
+                if (cardWSet) {
+                    const isRowCard = getComputedStyle(mainMeta.parentElement || card).flexDirection === 'row';
+                    if (isRowCard) {
+                        mainMeta.style.flex = '1 1 0';
+                        mainMeta.style.minWidth = '0';
+                    } else {
+                        mainMeta.style.width = '100%';
+                    }
+                }
+            });
+        }
+
+        const lineH = Math.max(0.8, Number(st.lineHeight) || 1.2);
+        wrap.querySelectorAll('.sp-image-group-field:not(.sp-image-group-img-field)').forEach(fieldEl => {
+            if (!fieldEl._baseFontSize) {
+                fieldEl._baseFontSize = parseFloat(getComputedStyle(fieldEl).fontSize) || 16;
+            }
+            const base = fieldEl._scaledFontSize || fieldEl._baseFontSize || 16;
+            const box = fieldEl.closest('.sp-image-group-meta') || fieldEl.parentElement;
+            if (!box || box.clientWidth <= 0) return;
+            const boxCs = getComputedStyle(box);
+            const boxPadX = (parseFloat(boxCs.paddingLeft) || 0) + (parseFloat(boxCs.paddingRight) || 0);
+            const availW = Math.max(16, box.clientWidth - boxPadX - 1);
+
+            if (!fitMode) {
+                if (fieldEl.scrollWidth <= availW + 1 || base <= 9) return;
+                let lo = 9, hi = base, best = 9;
+                while (hi - lo > 0.5) {
+                    const mid = (lo + hi) / 2;
+                    fieldEl.style.fontSize = `${mid}px`;
+                    if (fieldEl.scrollWidth <= availW + 1) { best = mid; lo = mid; }
+                    else { hi = mid; }
+                }
+                fieldEl.style.fontSize = `${Math.floor(best * 10) / 10}px`;
+                return;
+            }
+
+            // Reset to post-autoScale base before fitting so resizes never ratchet down.
+            fieldEl.style.fontSize = `${base}px`;
+            const curW = fieldEl.scrollWidth;
+            if (curW <= 0) return;
+
+            const isInlineOrCorner = Boolean(fieldEl.closest('.sp-image-group-corner, .sp-image-group-inline'));
+            const canGrow = growMode && !isInlineOrCorner;
+            if (!canGrow && curW <= availW + 0.5) return;
+
+            const minPx = 8;
+            let maxPx = base;
+            if (canGrow) {
+                const isTitle = fieldEl.classList.contains('sp-image-group-label');
+                const roleCap = isTitle ? 3.0 : 1.5;
+                maxPx = Math.min(180, base * roleCap);
+                const card = fieldEl.closest('.sp-image-group-item');
+                if (card && card.clientHeight > 0) {
+                    const cCs = getComputedStyle(card);
+                    const cPadY = (parseFloat(cCs.paddingTop) || 0) + (parseFloat(cCs.paddingBottom) || 0);
+                    const innerH = Math.max(16, card.clientHeight - cPadY);
+                    const siblingCount = Math.max(1, box.querySelectorAll('.sp-image-group-field:not(.sp-image-group-img-field)').length);
+                    const maxByH = Math.max(base, (innerH / (siblingCount * lineH)) * 0.92);
+                    maxPx = Math.min(maxPx, maxByH);
+                }
+                maxPx = Math.max(base, maxPx);
+            }
+
+            let lo = minPx;
+            let hi = maxPx;
+            let best = minPx;
+            // Fast proportional probe first to converge in minimal layout reads
+            const probe = Math.max(minPx, Math.min(maxPx, base * (availW / curW)));
+            fieldEl.style.fontSize = `${probe}px`;
+            if (fieldEl.scrollWidth <= availW + 0.5) {
+                best = probe;
+                lo = probe;
+            } else {
+                hi = probe;
+            }
+            for (let iter = 0; iter < 6 && (hi - lo) > 0.35; iter++) {
+                const mid = (lo + hi) / 2;
+                fieldEl.style.fontSize = `${mid}px`;
+                if (fieldEl.scrollWidth <= availW + 0.5) { best = mid; lo = mid; }
+                else { hi = mid; }
+            }
+            fieldEl.style.fontSize = `${Math.floor(best * 10) / 10}px`;
+        });
+
+        // In fit-fill mode, if a stacked meta column grew taller than its fixed/stretched card height, trim softly.
+        if (growMode) {
+            wrap.querySelectorAll('.sp-image-group-item').forEach(card => {
+                if (!card.clientHeight) return;
+                const meta = card.querySelector(':scope > .sp-image-group-meta, :scope > .sp-image-group-core > .sp-image-group-meta');
+                if (!meta) return;
+                const cCs = getComputedStyle(card);
+                const cPadY = (parseFloat(cCs.paddingTop) || 0) + (parseFloat(cCs.paddingBottom) || 0);
+                const availH = card.clientHeight - cPadY;
+                if (availH > 12 && meta.scrollHeight > availH + 1) {
+                    const ratio = Math.max(0.35, availH / meta.scrollHeight);
+                    meta.querySelectorAll('.sp-image-group-field:not(.sp-image-group-img-field)').forEach(f => {
+                        const cur = parseFloat(f.style.fontSize) || f._baseFontSize || 16;
+                        f.style.fontSize = `${Math.max(8, Math.floor(cur * ratio * 10) / 10)}px`;
+                    });
+                }
+            });
+        }
+    };
+
     const applyGroupAutoScale = () => {
-        if (!autoScale || !wrap.isConnected || !container.isConnected || container._igApplyingScale) return;
+        if (!wrap.isConnected || !container.isConnected || container._igApplyingScale) return;
+        if (!autoScale) {
+            if (isFitTextMode) {
+                container._igApplyingScale = true;
+                try { applyFieldTextFit(); } finally { container._igApplyingScale = false; }
+            }
+            return;
+        }
         const cs = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
         const padL = cs ? (parseFloat(cs.paddingLeft) || 0) : 0;
         const padR = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
@@ -1504,6 +1635,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                 if (!fieldEl._baseFontSize) {
                     fieldEl._baseFontSize = parseFloat(getComputedStyle(fieldEl).fontSize) || 16;
                 }
+                fieldEl._scaledFontSize = fieldEl._baseFontSize;
                 fieldEl.style.fontSize = `${fieldEl._baseFontSize}px`;
             });
 
@@ -1522,8 +1654,14 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     c.style.maxWidth = 'none';
                     const corners = [...c.querySelectorAll('.sp-image-group-corner')];
                     corners.forEach(cn => { cn.style.display = 'none'; });
-                    maxCardW = Math.max(maxCardW, c.scrollWidth, c.offsetWidth);
-                    maxCardH = Math.max(maxCardH, c.scrollHeight, c.offsetHeight);
+                    if (widthMode === 'fixed' && isFitTextMode) {
+                        // Text will scale to fit inside the fixed card width, so don't let un-fitted nowrap scrollWidth inflate card width.
+                        maxCardW = Math.max(maxCardW, cardWidthPx, c.offsetWidth);
+                        maxCardH = Math.max(maxCardH, c.offsetHeight);
+                    } else {
+                        maxCardW = Math.max(maxCardW, c.scrollWidth, c.offsetWidth);
+                        maxCardH = Math.max(maxCardH, c.scrollHeight, c.offsetHeight);
+                    }
                     corners.forEach(cn => { cn.style.display = ''; });
                     c.style.width = prevW;
                     c.style.maxWidth = '';
@@ -1566,8 +1704,13 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     c.style.maxWidth = 'none';
                     const corners = [...c.querySelectorAll('.sp-image-group-corner')];
                     corners.forEach(cn => { cn.style.display = 'none'; });
-                    maxW = Math.max(maxW, c.scrollWidth, c.offsetWidth);
-                    sumH += Math.max(c.scrollHeight, c.offsetHeight);
+                    if (widthMode === 'fixed' && isFitTextMode) {
+                        maxW = Math.max(maxW, cardWidthPx, c.offsetWidth);
+                        sumH += Math.max(c.offsetHeight, 1);
+                    } else {
+                        maxW = Math.max(maxW, c.scrollWidth, c.offsetWidth);
+                        sumH += Math.max(c.scrollHeight, c.offsetHeight);
+                    }
                     corners.forEach(cn => { cn.style.display = ''; });
                     c.style.width = prevW;
                     c.style.maxWidth = '';
@@ -1620,7 +1763,9 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     });
                 });
                 wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
-                    fieldEl.style.fontSize = `${Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10)}px`;
+                    const nextPx = Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10);
+                    fieldEl._scaledFontSize = nextPx;
+                    fieldEl.style.fontSize = `${nextPx}px`;
                 });
             }
 
@@ -1678,20 +1823,8 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                 }
             }
 
-            // 4. Per-field text fit safety net for extra-long individual labels or corner badges.
-            wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
-                if (!fieldEl.clientWidth) return;
-                const base = parseFloat(fieldEl.style.fontSize) || fieldEl._baseFontSize || 16;
-                if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1 || base <= 9) return;
-                let lo = 9, hi = base, best = 9;
-                while (hi - lo > 0.5) {
-                    const mid = (lo + hi) / 2;
-                    fieldEl.style.fontSize = `${mid}px`;
-                    if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1) { best = mid; lo = mid; }
-                    else { hi = mid; }
-                }
-                fieldEl.style.fontSize = `${Math.floor(best * 10) / 10}px`;
-            });
+            // 4. Per-field single-line auto-fit (or shrink safety net).
+            applyFieldTextFit();
 
             // 5. Whole-strip transform fallback ONLY when content still exceeds container bounds.
             const naturalW = wrap.scrollWidth;
@@ -1713,10 +1846,11 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             container._igApplyingScale = false;
         }
     };
-    if (autoScale && container.clientWidth > 0 && container.clientHeight > 0) {
+    const needsResizePass = autoScale || isFitTextMode;
+    if (needsResizePass && container.clientWidth > 0 && container.clientHeight > 0) {
         applyGroupAutoScale();
     }
-    if ((deferredRingCards.length || autoScale) && typeof requestAnimationFrame === 'function') {
+    if ((deferredRingCards.length || needsResizePass) && typeof requestAnimationFrame === 'function') {
         container._igResizeFrame = requestAnimationFrame(() => {
             container._igResizeFrame = 0;
             for (const [card, styleObj] of deferredRingCards) {
@@ -1727,7 +1861,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             applyGroupAutoScale();
         });
     }
-    if (autoScale && typeof ResizeObserver !== 'undefined') {
+    if (needsResizePass && typeof ResizeObserver !== 'undefined') {
         container._igResizeObserver = new ResizeObserver(() => applyGroupAutoScale());
         container._igResizeObserver.observe(container);
     }

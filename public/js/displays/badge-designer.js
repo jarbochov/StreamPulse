@@ -664,7 +664,7 @@ function renderImageGroupFieldsModal() {
             <label>Card pad Y (px)<input type="number" id="ig-modal-pad-y" value="${esc(padYVal)}" min="0" max="64" step="1"></label>
             <label>Field gap (px)<input type="number" id="ig-modal-field-gap" value="${esc(ig.fieldGap ?? 2)}" min="0" max="40" step="1"></label>
             ${ig.showAvatar !== false ? F.number('imageGroup.innerGap', 'Image to text gap (px)', ig.innerGap ?? 8, { min: 0, max: 60 }) : ''}
-            ${F.select('imageGroup.textWrap', 'Text wrapping', ig.textWrap || 'truncate', [['truncate', 'Truncate (...)'], ['wrap', 'Wrap multi-line']])}
+            ${F.select('imageGroup.textWrap', 'Text fitting / wrapping', ig.textWrap || 'fit', [['fit', 'Scale to fit (1 line, shrink)'], ['fit-fill', 'Fit & Fill width (1 line, grow + shrink)'], ['wrap', 'Wrap multi-line'], ['truncate', 'Clip / Truncate']])}
             ${ig.showAvatar !== false ? F.number('imageGroup.size', 'Primary image size (px)', ig.size ?? 56, { min: 16, max: 400, step: 2 }) + F.select('imageGroup.aspectRatio', 'Primary image ratio', ig.aspectRatio || '1:1', [['1:1', 'Square'], ['4:3', 'Wide'], ['16:9', 'Cinema'], ['3:4', 'Portrait'], ['21:9', 'Banner']]) : ''}
             <div class="ig-inline-checks">
                 <label><input type="checkbox" id="ig-modal-show-avatar"${ig.showAvatar !== false ? ' checked' : ''}> Show primary avatar</label>
