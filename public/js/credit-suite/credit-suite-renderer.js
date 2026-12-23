@@ -385,7 +385,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     let playing = false;
     let pausedByHidden = false;
     let speedRate = 1;
-    let lastRafMs = 0;
+    let playAnchorWallMs = 0;
+    let playAnchorTimeSec = 0;
     let rafId = 0;
     let bgOverride = options.bgOverride || '';
     let chromaOverride = options.chromaOverride || '';
@@ -434,11 +435,77 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     const cardDomMap = new Map();
     const clipDomMap = new Map();
     const audioDomMap = new Map();
+    // Bounded in-memory Blob URL cache so audio plays 100% from RAM (zero network/reverse-proxy range stalls!)
+    const audioBlobCache = new Map(); // url -> { blobUrl, promise, ready, failed }
+    const onAudioLoadStatus = typeof options.onAudioLoadStatus === 'function' ? options.onAudioLoadStatus : () => {};
+
+    function emitAudioLoadStatus() {
+        if (deterministic) return;
+        const entries = [...audioDomMap.values()];
+        if (!entries.length) {
+            onAudioLoadStatus({ total: 0, loaded: 0, ready: true });
+            return;
+        }
+        let loaded = 0;
+        for (const e of entries) {
+            if (e.blobReady && e.el.readyState >= 3) loaded++;
+        }
+        onAudioLoadStatus({ total: entries.length, loaded, ready: loaded >= entries.length });
+    }
+
+    function fetchAudioBlob(url) {
+        if (!url) return Promise.resolve('');
+        const existing = audioBlobCache.get(url);
+        if (existing) return existing.promise;
+        if (typeof fetch !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+            return Promise.resolve(url);
+        }
+        const record = { blobUrl: '', ready: false, failed: false, promise: null };
+        record.promise = fetch(url, { cache: 'force-cache' })
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.blob();
+            })
+            .then(blob => {
+                if (destroyed) return '';
+                const blobUrl = URL.createObjectURL(blob);
+                record.blobUrl = blobUrl;
+                record.ready = true;
+                return blobUrl;
+            })
+            .catch(() => {
+                record.failed = true;
+                return url;
+            });
+        // Keep cache bounded to 16 audio tracks
+        if (audioBlobCache.size >= 16) {
+            const oldestKey = audioBlobCache.keys().next().value;
+            const oldest = audioBlobCache.get(oldestKey);
+            if (oldest?.blobUrl) {
+                try { URL.revokeObjectURL(oldest.blobUrl); } catch {}
+            }
+            audioBlobCache.delete(oldestKey);
+        }
+        audioBlobCache.set(url, record);
+        return record.promise;
+    }
+
+    function releaseAudioBlobCache() {
+        for (const rec of audioBlobCache.values()) {
+            if (rec?.blobUrl) {
+                try { URL.revokeObjectURL(rec.blobUrl); } catch {}
+            }
+        }
+        audioBlobCache.clear();
+    }
 
     function disposeAudioEntry(entry) {
         if (!entry) return;
         try {
-            if (entry.onCanPlay) entry.el.removeEventListener('canplay', entry.onCanPlay);
+            if (entry.onCanPlay) {
+                entry.el.removeEventListener('canplay', entry.onCanPlay);
+                entry.el.removeEventListener('canplaythrough', entry.onCanPlay);
+            }
             entry.el.pause();
             entry.el.removeAttribute('src');
             entry.el.load();
@@ -450,6 +517,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             disposeAudioEntry(entry);
         }
         audioDomMap.clear();
+        emitAudioLoadStatus();
     }
 
     function createOrReuseAudioEntry(clip, prevMap) {
@@ -468,27 +536,52 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         a.loop = Boolean(clip.audioLoop);
         a.muted = Boolean(clip.audioMuted);
         a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
-        a.src = clip.mediaUrl;
         try { a.playbackRate = Math.max(0.25, (clip.audioRate || 1) * speedRate); } catch {}
-        // Kick off pre-buffering immediately so audio is ready before Play or SFX trigger
-        try { a.load(); } catch {}
 
+        const cached = audioBlobCache.get(clip.mediaUrl);
         const entry = {
             el: a,
             url: clip.mediaUrl,
             clip,
             active: false,
+            blobReady: Boolean(cached?.ready),
             playPending: false,
             autoplayBlocked: false,
             lastSeekAt: 0,
             lastActiveSpec: null,
-            onCanPlay: null
+            onCanPlay: null,
+            readyPromise: null
         };
         entry.onCanPlay = () => {
+            emitAudioLoadStatus();
             if (destroyed || deterministic || !playing || !entry.active || !entry.lastActiveSpec) return;
             syncAudioEntry(entry, entry.lastActiveSpec);
         };
         a.addEventListener('canplay', entry.onCanPlay);
+        a.addEventListener('canplaythrough', entry.onCanPlay);
+
+        const attachSrc = resolvedUrl => {
+            if (destroyed || !resolvedUrl) return;
+            entry.blobReady = true;
+            if (a.getAttribute('src') !== resolvedUrl) {
+                a.src = resolvedUrl;
+                try { a.load(); } catch {}
+            }
+            emitAudioLoadStatus();
+            if (playing && entry.active && entry.lastActiveSpec) {
+                syncAudioEntry(entry, entry.lastActiveSpec);
+            }
+        };
+
+        if (cached?.ready && cached.blobUrl) {
+            attachSrc(cached.blobUrl);
+            entry.readyPromise = Promise.resolve();
+        } else {
+            entry.readyPromise = fetchAudioBlob(clip.mediaUrl).then(blobOrRawUrl => {
+                if (destroyed) return;
+                attachSrc(blobOrRawUrl || clip.mediaUrl);
+            });
+        }
         return entry;
     }
 
@@ -536,7 +629,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             return;
         }
 
-        if (entry.autoplayBlocked || entry.playPending) return;
+        if (entry.autoplayBlocked || entry.playPending || !entry.blobReady) return;
 
         const now = performance.now();
         if (a.paused) {
@@ -554,7 +647,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                         entry.playPending = false;
                         entry.autoplayBlocked = false;
                         entry.lastSeekAt = performance.now();
-                        // If initial buffering delayed start, snap once to the live timeline position
+                        // If initial decode delayed start, snap once to the live timeline position
                         if (!destroyed && playing && entry.active && entry.lastActiveSpec && a.readyState >= 2 && !a.seeking) {
                             const liveMediaT = Math.max(0, Number(entry.lastActiveSpec.mediaTime) || 0);
                             const d = a.duration;
@@ -565,7 +658,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                             const curPos = Number.isFinite(a.currentTime) ? a.currentTime : 0;
                             const postDiff = Math.abs(curPos - liveTarget);
                             const postDrift = (loop && hasD) ? Math.min(postDiff, Math.max(0, d - postDiff)) : postDiff;
-                            if (postDrift > 0.25) {
+                            if (postDrift > 0.3) {
                                 try {
                                     a.currentTime = liveTarget;
                                     entry.lastSeekAt = performance.now();
@@ -589,8 +682,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             return;
         }
 
-        // Already playing smoothly: only re-sync on significant drift with cooldown so playback never clicks/stutters
-        if (a.readyState >= 3 && !a.seeking && (now - entry.lastSeekAt) > 1500 && drift > 0.85) {
+        // Already playing smoothly from RAM: only re-sync on large drift with generous cooldown so audio never clicks/stutters
+        if (a.readyState >= 3 && !a.seeking && (now - entry.lastSeekAt) > 2500 && drift > 1.2) {
             try {
                 a.currentTime = targetT;
                 entry.lastSeekAt = now;
@@ -1727,6 +1820,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         for (const staleEntry of prevAudioMap.values()) {
             disposeAudioEntry(staleEntry);
         }
+        emitAudioLoadStatus();
 
         syncZonesAndMeasure();
         onSolved(solved);
@@ -2069,12 +2163,17 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             rafId = 0;
             return;
         }
-        const dt = lastRafMs ? Math.min(0.1, (nowMs - lastRafMs) / 1000) : 0;
-        lastRafMs = nowMs;
-        const frame = renderAtTime(currentTime + dt * speedRate);
+        const elapsedSec = Math.max(0, (nowMs - playAnchorWallMs) / 1000);
+        const nextT = playAnchorTimeSec + elapsedSec * speedRate;
+        const frame = renderAtTime(nextT);
         if (frame?.ended && !project?.timing?.loop && project?.timing?.endBehavior !== 'loop') {
             pause();
             return;
+        }
+        // Re-anchor cleanly on loop wrap so elapsedSec stays small
+        if (frame && Math.abs(frame.timeSec - nextT) > 0.5) {
+            playAnchorWallMs = nowMs;
+            playAnchorTimeSec = frame.timeSec;
         }
         rafId = requestAnimationFrame(tick);
     }
@@ -2085,7 +2184,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         if (solved && currentTime >= solved.totalDurationSec) currentTime = 0;
         const wasPlaying = playing;
         playing = true;
-        lastRafMs = 0;
+        playAnchorWallMs = performance.now();
+        playAnchorTimeSec = currentTime;
         for (const entry of audioDomMap.values()) {
             entry.autoplayBlocked = false;
             entry.lastSeekAt = 0;
@@ -2139,9 +2239,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             }
         } else if (pausedByHidden && playing) {
             pausedByHidden = false;
-            lastRafMs = 0;
+            playAnchorWallMs = performance.now();
+            playAnchorTimeSec = currentTime;
+            renderAtTime(currentTime);
             if (!rafId) rafId = requestAnimationFrame(tick);
-            syncAmbientVideos(currentTime);
         }
     }
 
@@ -2150,41 +2251,94 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function seek(tSec) {
+        const next = Math.max(0, Number(tSec) || 0);
+        playAnchorWallMs = performance.now();
+        playAnchorTimeSec = next;
         for (const entry of audioDomMap.values()) {
             entry.lastSeekAt = 0;
         }
-        return renderAtTime(Number(tSec) || 0);
+        return renderAtTime(next);
     }
 
-    async function preloadAudioReady({ timeoutMs = 2500 } = {}) {
+    async function preloadAudioReady({ timeoutMs = 15000 } = {}) {
         if (deterministic || !audioDomMap.size) return;
         const pending = [];
         for (const entry of audioDomMap.values()) {
-            const a = entry.el;
-            if (!a || entry.clip?.audioMuted || a.readyState >= 3) continue;
-            pending.push(new Promise(resolve => {
+            if (!entry || entry.clip?.audioMuted) continue;
+            pending.push((async () => {
+                try {
+                    if (entry.readyPromise) {
+                        await Promise.race([
+                            entry.readyPromise,
+                            new Promise(r => setTimeout(r, timeoutMs))
+                        ]);
+                    }
+                } catch {}
+                const a = entry.el;
+                if (!a || a.readyState >= 4) return;
+                await new Promise(resolve => {
+                    let done = false;
+                    const finish = () => {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(timer);
+                        a.removeEventListener('canplaythrough', finish);
+                        a.removeEventListener('canplay', finish);
+                        a.removeEventListener('error', finish);
+                        resolve();
+                    };
+                    const timer = setTimeout(finish, Math.max(1500, timeoutMs));
+                    a.addEventListener('canplaythrough', finish, { once: true });
+                    a.addEventListener('canplay', finish, { once: true });
+                    a.addEventListener('error', finish, { once: true });
+                    try { if (a.networkState === 0 && a.getAttribute('src')) a.load(); } catch {}
+                });
+            })());
+        }
+        if (pending.length) await Promise.all(pending);
+        emitAudioLoadStatus();
+    }
+
+    async function preloadAllMedia({ timeoutMs = 15000 } = {}) {
+        if (deterministic) return;
+        const tasks = [preloadAudioReady({ timeoutMs })];
+        // Decode all images ahead of frame 0 so scrolling never hitches on image decode
+        const imgs = [...viewport.querySelectorAll('img')];
+        for (const img of imgs) {
+            if (img.complete) continue;
+            tasks.push(Promise.race([
+                img.decode?.().catch(() => {}) || new Promise(r => { img.onload = img.onerror = r; }),
+                new Promise(r => setTimeout(r, Math.min(8000, timeoutMs)))
+            ]));
+        }
+        // Buffer visible video elements up to HAVE_FUTURE_DATA (readyState >= 3)
+        const videos = [...viewport.querySelectorAll('video')];
+        for (const v of videos) {
+            if (v.readyState >= 3) continue;
+            tasks.push(new Promise(resolve => {
                 let done = false;
                 const finish = () => {
                     if (done) return;
                     done = true;
                     clearTimeout(timer);
-                    a.removeEventListener('canplay', finish);
-                    a.removeEventListener('canplaythrough', finish);
-                    a.removeEventListener('error', finish);
+                    v.removeEventListener('canplay', finish);
+                    v.removeEventListener('error', finish);
                     resolve();
                 };
-                const timer = setTimeout(finish, timeoutMs);
-                a.addEventListener('canplay', finish, { once: true });
-                a.addEventListener('canplaythrough', finish, { once: true });
-                a.addEventListener('error', finish, { once: true });
-                try { if (a.networkState === 0) a.load(); } catch {}
+                const timer = setTimeout(finish, Math.min(8000, timeoutMs));
+                v.addEventListener('canplay', finish, { once: true });
+                v.addEventListener('error', finish, { once: true });
             }));
         }
-        if (pending.length) await Promise.all(pending);
+        await Promise.all(tasks);
     }
 
     function setSpeedRate(rate) {
         speedRate = Math.max(0.25, Math.min(4, Number(rate) || 1));
+        if (playing) {
+            playAnchorWallMs = performance.now();
+            playAnchorTimeSec = currentTime;
+        }
         for (const entry of bgVideos) {
             const r = (entry.cfg?.mediaRate || 1) * speedRate;
             try { entry.el.playbackRate = r; } catch {}
@@ -2311,6 +2465,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         pause();
         disposePatterns();
         releaseAudioElements();
+        releaseAudioBlobCache();
         releaseVideosIn(viewport);
         bgVideos = [];
         inlineVideos = [];
@@ -2337,6 +2492,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         remeasureAndResolve,
         ensureFontsReady,
         preloadAudioReady,
+        preloadAllMedia,
         prepareStaticSheet,
         listStaticBlocks,
         prepareStaticBlock,

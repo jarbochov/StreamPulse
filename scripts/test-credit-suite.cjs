@@ -1423,7 +1423,9 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             livePage.on('pageerror', err => liveErrors.push(err.message));
             await livePage.setViewport({ width: 640, height: 360 });
             await livePage.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=audio-sfx-qa`, { waitUntil: 'networkidle0' });
-            await livePage.waitForFunction(() => Boolean(window.__creditSuiteReady), { timeout: 10000 });
+            await livePage.waitForFunction(() => Boolean(window.__creditSuiteReady && window.__creditSuiteAudioReady), { timeout: 10000 });
+            const liveVis = await livePage.evaluate(() => getComputedStyle(document.getElementById('cs-overlay-root')).visibility);
+            assert.equal(liveVis, 'visible', 'Overlay root must become visible once full media preload finishes');
             await new Promise(r => setTimeout(r, 350));
             assert.equal(liveErrors.length, 0, `Live overlay with audio should have zero pageerrors: ${liveErrors.join('; ')}`);
             await livePage.close();

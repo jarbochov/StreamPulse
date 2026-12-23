@@ -13,6 +13,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     const scalerEl = document.getElementById('cs-stage-scaler');
     const overlayEl = document.getElementById('cs-stage-overlay');
     const reflowPill = document.getElementById('cs-reflow-pill');
+    const audioPill = document.getElementById('cs-audio-pill');
     const timecodeEl = document.getElementById('cs-timecode');
     const playBtn = document.getElementById('cs-btn-play');
     const restartBtn = document.getElementById('cs-btn-restart');
@@ -30,6 +31,8 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     let pendingDragRect = null;
     let needsStageSync = false;
 
+    let audioReadyState = { total: 0, loaded: 0, ready: true };
+
     const renderer = createCreditSuiteRenderer(scalerEl, {
         interactive: true,
         deterministic: false,
@@ -40,6 +43,22 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         },
         onStateChange: () => {
             updatePlayButton();
+        },
+        onAudioLoadStatus: status => {
+            audioReadyState = status || { total: 0, loaded: 0, ready: true };
+            if (!audioPill) return;
+            if (!audioReadyState.total) {
+                audioPill.style.display = 'none';
+                return;
+            }
+            audioPill.style.display = '';
+            if (audioReadyState.ready) {
+                audioPill.textContent = audioReadyState.total === 1 ? 'Audio Ready' : `Audio Ready (${audioReadyState.total})`;
+                audioPill.className = 'cs-pill saved';
+            } else {
+                audioPill.textContent = `Buffering Audio ${audioReadyState.loaded}/${audioReadyState.total}…`;
+                audioPill.className = 'cs-pill dirty';
+            }
         },
         onTimeUpdate: frame => {
             window.__csStudioTime = frame.timeSec;
@@ -245,16 +264,28 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     window.addEventListener('pointerup', finishDrag);
     window.addEventListener('pointercancel', finishDrag);
 
+    async function startPlaybackBuffered() {
+        if (!audioReadyState.ready && audioReadyState.total > 0) {
+            if (playBtn) playBtn.disabled = true;
+            try { await renderer.preloadAudioReady({ timeoutMs: 10000 }); } catch {}
+            if (playBtn) playBtn.disabled = false;
+        }
+        renderer.play();
+        updatePlayButton();
+    }
+
     // Transport bindings
     playBtn?.addEventListener('click', () => {
-        if (renderer.isPlaying()) renderer.pause();
-        else renderer.play();
-        updatePlayButton();
+        if (renderer.isPlaying()) {
+            renderer.pause();
+            updatePlayButton();
+        } else {
+            startPlaybackBuffered();
+        }
     });
     restartBtn?.addEventListener('click', () => {
         renderer.seek(0);
-        renderer.play();
-        updatePlayButton();
+        startPlaybackBuffered();
     });
     stepBackBtn?.addEventListener('click', () => {
         renderer.pause();
@@ -310,12 +341,15 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     return {
         renderer,
         seek: t => renderer.seek(t),
-        play: () => { renderer.play(); updatePlayButton(); },
+        play: () => startPlaybackBuffered(),
         pause: () => { renderer.pause(); updatePlayButton(); },
         togglePlay: () => {
-            if (renderer.isPlaying()) renderer.pause();
-            else renderer.play();
-            updatePlayButton();
+            if (renderer.isPlaying()) {
+                renderer.pause();
+                updatePlayButton();
+            } else {
+                startPlaybackBuffered();
+            }
         },
         flushIfStale: () => {
             if (needsStageSync) syncProjectToRenderer(false);

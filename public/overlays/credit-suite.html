@@ -66,15 +66,22 @@
         const overrideAutoplay = params.has('autoplay') ? params.get('autoplay') !== '0' : null;
         const overrideLoop = params.has('loop') ? params.get('loop') === '1' : null;
         const overrideEnd = params.get('end') || '';
+        const shouldPreload = params.get('preload') !== '0';
+        const preloadTimeoutMs = Math.max(1500, Math.min(60000, Number(params.get('preloadTimeout')) || 15000));
 
         if (isStatic) document.body.classList.add('cs-export-static');
 
+        const overlayRoot = document.getElementById('cs-overlay-root');
         const scaler = document.getElementById('cs-stage-scaler');
+        if (!isExport && !isStatic && shouldPreload && overlayRoot) {
+            overlayRoot.style.visibility = 'hidden';
+        }
         let renderer = null;
         let currentProject = null;
         let variablesMap = {};
         let ws = null;
         let wsRetry = null;
+        let preloadPromise = Promise.resolve();
 
         function flattenVariables(data) {
             const out = {};
@@ -253,13 +260,17 @@
             window.obsstudio.onVisibilityChange = visible => {
                 if (!renderer || !currentProject) return;
                 if (visible) {
-                    if (currentProject.timing?.resetOnVisible !== false) {
-                        renderer.seek(0);
-                        if (currentProject.timing?.autoplay !== false) renderer.play();
-                    } else if (wasPlayingBeforeObsHide) {
-                        renderer.play();
-                    }
-                    wasPlayingBeforeObsHide = false;
+                    const startAfterPreload = () => {
+                        if (!renderer || !currentProject) return;
+                        if (currentProject.timing?.resetOnVisible !== false) {
+                            renderer.seek(0);
+                            if (currentProject.timing?.autoplay !== false) renderer.play();
+                        } else if (wasPlayingBeforeObsHide) {
+                            renderer.play();
+                        }
+                        wasPlayingBeforeObsHide = false;
+                    };
+                    preloadPromise.then(startAfterPreload, startAfterPreload);
                 } else {
                     wasPlayingBeforeObsHide = renderer.isPlaying();
                     renderer.pause();
@@ -330,9 +341,12 @@
                     try { await document.fonts.ready; } catch {}
                 }
                 renderer?.remeasureAndResolve();
-                if (!isExport && !isStatic && renderer?.preloadAudioReady) {
-                    try { await renderer.preloadAudioReady({ timeoutMs: 2500 }); } catch {}
+                if (!isExport && !isStatic && shouldPreload && renderer?.preloadAllMedia) {
+                    preloadPromise = renderer.preloadAllMedia({ timeoutMs: preloadTimeoutMs }).catch(() => {});
+                    await preloadPromise;
                 }
+                window.__creditSuiteAudioReady = true;
+                if (overlayRoot) overlayRoot.style.visibility = '';
                 if (isExport) {
                     await renderer?.seekAsync(0);
                 } else if (!isStatic && currentProject?.timing?.autoplay !== false) {
@@ -346,6 +360,7 @@
             })
             .catch(err => {
                 console.error('[Credit Suite Overlay]', err);
+                if (overlayRoot) overlayRoot.style.visibility = '';
                 window.__creditSuiteReady = true;
             });
     </script>

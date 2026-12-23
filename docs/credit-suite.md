@@ -43,6 +43,8 @@ http://localhost:3000/overlays/credit-suite.html?project=cinematic-feature
 | `bg` | `transparent` \| `solid` \| `chroma` | Override background fill |
 | `chroma` | `#00FF00FF` | Chroma key background color when `bg=chroma` |
 | `speed` | `0.25`–`4.0` | Playback speed multiplier |
+| `preload` | `1` \| `0` | Preload audio into RAM Blobs and decode images/videos before starting frame 0 (default `1`) |
+| `preloadTimeout` | `1500`–`60000` | Max milliseconds to wait for media preload before starting (default `15000`) |
 
 ---
 
