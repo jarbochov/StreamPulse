@@ -309,6 +309,113 @@ const IMAGE_GROUP_PLACEMENTS = new Set(['below', 'above', 'left', 'right', 'insi
 const IMAGE_GROUP_SLOTS = new Set(['main', 'header', 'footer', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br']);
 const FIELD_ROLE_SCALE = { title: 1, accent: 0.88, subtitle: 0.82, caption: 0.75, badge: 0.72 };
 
+const NAMED_CSS_RGB = {
+    white: [255, 255, 255], black: [0, 0, 0], red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255],
+    yellow: [255, 255, 0], cyan: [0, 255, 255], aqua: [0, 255, 255], magenta: [255, 0, 255], fuchsia: [255, 0, 255],
+    lime: [0, 255, 0], orange: [255, 165, 0], gold: [255, 215, 0], pink: [255, 192, 203], hotpink: [255, 105, 180],
+    coral: [255, 127, 80], salmon: [250, 128, 114], silver: [192, 192, 192], gray: [128, 128, 128], grey: [128, 128, 128],
+    lightgray: [211, 211, 211], lightgrey: [211, 211, 211], darkgray: [169, 169, 169], darkgrey: [169, 169, 169],
+    ivory: [255, 255, 240], beige: [245, 245, 220], wheat: [245, 222, 179], khaki: [240, 230, 140],
+    lavender: [230, 230, 250], snow: [255, 250, 250], mintcream: [245, 255, 250], skyblue: [135, 206, 235],
+    navy: [0, 0, 128], purple: [128, 0, 128], teal: [0, 128, 128], maroon: [128, 0, 0], olive: [128, 128, 0],
+    indigo: [75, 0, 130], violet: [238, 130, 238], plum: [221, 160, 221], turquoise: [64, 224, 208]
+};
+
+function parseCssColorRgba(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s || s === 'transparent' || s === 'none' || s === 'inherit' || s === 'auto') return null;
+    if (NAMED_CSS_RGB[s]) {
+        const [r, g, b] = NAMED_CSS_RGB[s];
+        return { r, g, b, a: 1 };
+    }
+    if (s.startsWith('#')) {
+        const hex = s.slice(1);
+        if (hex.length === 3 || hex.length === 4) {
+            const r = parseInt(hex[0] + hex[0], 16);
+            const g = parseInt(hex[1] + hex[1], 16);
+            const b = parseInt(hex[2] + hex[2], 16);
+            const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+        }
+        if (hex.length === 6 || hex.length === 8) {
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+        }
+        return null;
+    }
+    const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+    if (rgbMatch) {
+        const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
+        const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
+        const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
+        let a = 1;
+        if (rgbMatch[4] !== undefined) {
+            a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+        }
+        return { r, g, b, a };
+    }
+    const hslMatch = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+    if (hslMatch) {
+        const h = ((Number(hslMatch[1]) % 360) + 360) % 360;
+        const sat = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
+        const lit = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
+        let a = 1;
+        if (hslMatch[4] !== undefined) {
+            a = hslMatch[4].endsWith('%') ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
+            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+        }
+        const c = (1 - Math.abs(2 * lit - 1)) * sat;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m = lit - c / 2;
+        const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+        return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
+    }
+    return null;
+}
+
+function resolveSurfaceRgba(surface) {
+    if (!surface) return null;
+    if (typeof surface === 'object' && surface.enabled) {
+        const stops = Array.isArray(surface.colors) && surface.colors.length
+            ? surface.colors
+            : [surface.from, surface.mid, surface.to].filter(Boolean);
+        const parsed = stops.map(parseCssColorRgba).filter(Boolean);
+        if (!parsed.length) return null;
+        const n = parsed.length;
+        return {
+            r: parsed.reduce((sum, c) => sum + c.r, 0) / n,
+            g: parsed.reduce((sum, c) => sum + c.g, 0) / n,
+            b: parsed.reduce((sum, c) => sum + c.b, 0) / n,
+            a: parsed.reduce((sum, c) => sum + c.a, 0) / n
+        };
+    }
+    return typeof surface === 'string' ? parseCssColorRgba(surface) : null;
+}
+
+function pickAutoContrastTextColor(surface, preferredColor = '', fallbackLight = '#f8fafc', fallbackDark = '#0f172a') {
+    const bg = resolveSurfaceRgba(surface);
+    if (!bg || bg.a < 0.35) return null;
+    const effR = bg.r * bg.a + 15 * (1 - bg.a);
+    const effG = bg.g * bg.a + 23 * (1 - bg.a);
+    const effB = bg.b * bg.a + 42 * (1 - bg.a);
+    const bgYiq = (effR * 299 + effG * 587 + effB * 114) / 1000;
+    const bgIsLight = bgYiq >= 145;
+    const prefStr = String(preferredColor || '').trim();
+    if (!prefStr || prefStr === 'transparent' || prefStr === 'auto') {
+        return bgIsLight ? fallbackDark : fallbackLight;
+    }
+    const pref = parseCssColorRgba(prefStr);
+    if (!pref) return bgIsLight ? fallbackDark : fallbackLight;
+    const prefYiq = (pref.r * 299 + pref.g * 587 + pref.b * 114) / 1000;
+    if (bgIsLight && prefYiq >= 145) return fallbackDark;
+    if (!bgIsLight && prefYiq < 115) return fallbackLight;
+    return prefStr;
+}
+
 function looksLikeImageSource(val) {
     const s = String(val || '').trim();
     if (!s) return false;
@@ -429,7 +536,9 @@ function createStyledFieldNode(spec, text, ctx) {
 
     const labelColor = String(cfg.labelColor || '').trim();
     const subColor = String(cfg.subColor || '').trim();
-    const defaultTextColor = st.color && st.color !== 'transparent' ? st.color : '#f8fafc';
+    const autoContrast = cfg.autoTextContrast !== false;
+    const prefTextColor = st.color && st.color !== 'transparent' ? st.color : '';
+    const defaultTextColor = prefTextColor || '#f8fafc';
     if (spec.role === 'badge') {
         span.style.display = 'inline-block';
         span.style.padding = `${spec.padY ?? 2}px ${spec.padX ?? 7}px`;
@@ -438,8 +547,15 @@ function createStyledFieldNode(spec, text, ctx) {
             span.style.paddingRight = `calc(${spec.padX ?? 7}px + 0.14em)`;
         }
         span.style.borderRadius = '999px';
-        span.style.background = spec.bgColor || cfg.badgeBg || 'rgba(56,189,248,0.16)';
-        span.style.color = spec.color || cfg.badgeColor || '#38bdf8';
+        const pillBg = spec.bgColor || cfg.badgeBg || 'rgba(56,189,248,0.16)';
+        span.style.background = pillBg;
+        const explicitBadgeColor = spec.color || cfg.badgeColor;
+        if (explicitBadgeColor) {
+            span.style.color = explicitBadgeColor;
+        } else {
+            const autoBadgeColor = autoContrast ? pickAutoContrastTextColor(pillBg, '') : null;
+            span.style.color = autoBadgeColor || '#38bdf8';
+        }
     } else {
         const hasPad = spec.padX !== null || spec.padY !== null;
         if ((spec.bgColor && spec.bgColor !== 'transparent') || hasPad) {
@@ -450,11 +566,22 @@ function createStyledFieldNode(spec, text, ctx) {
                 span.style.background = spec.bgColor;
             }
         }
-        const resolvedColor = spec.color || (
+        const explicitColor = spec.color || (
             (spec.role === 'subtitle' || spec.role === 'caption')
-                ? (subColor || labelColor || defaultTextColor)
-                : (labelColor || defaultTextColor)
+                ? (subColor || labelColor)
+                : labelColor
         );
+        let resolvedColor = explicitColor;
+        if (!resolvedColor) {
+            const fieldSurface = (spec.bgColor && spec.bgColor !== 'transparent')
+                ? spec.bgColor
+                : ctx.inside
+                    ? 'rgba(15,23,42,0.78)'
+                    : (ctx.labelBg && ctx.labelBg !== 'transparent')
+                        ? ctx.labelBg
+                        : ctx.surfaceBg;
+            resolvedColor = (autoContrast ? pickAutoContrastTextColor(fieldSurface, prefTextColor) : null) || defaultTextColor;
+        }
         span.style.color = resolvedColor;
         if ((spec.role === 'subtitle' || spec.role === 'caption') && !spec.color && !subColor) {
             span.style.opacity = '0.78';
@@ -671,7 +798,10 @@ function mountGroupAvatarMedia(avBox, item, dims, ctx) {
         const initWeight = String(cfg.initialsFontWeight || '400');
         const initTransform = ['uppercase', 'lowercase', 'capitalize', 'none'].includes(cfg.initialsTextTransform) ? cfg.initialsTextTransform : 'uppercase';
         const initSpacing = Number(cfg.initialsLetterSpacing) || 0;
-        const initColor = cfg.initialsColor || cfg.labelColor || st.color || '#f8fafc';
+        const avSurface = (avBg && avBg !== 'transparent') ? avBg : ctx.surfaceBg;
+        const prefInit = st.color && st.color !== 'transparent' ? st.color : '';
+        const autoInit = cfg.autoTextContrast !== false ? pickAutoContrastTextColor(avSurface, prefInit) : null;
+        const initColor = cfg.initialsColor || cfg.labelColor || autoInit || prefInit || '#f8fafc';
         mono.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;font-weight:${initWeight};font-size:${fontPx}px;color:${initColor};text-transform:${initTransform};letter-spacing:${initSpacing}px;user-select:none;box-sizing:border-box;`;
         if (initFont) mono.style.fontFamily = initFont;
         avMedia.appendChild(mono);
@@ -684,7 +814,10 @@ function mountGroupAvatarMedia(avBox, item, dims, ctx) {
         const sizePct = Math.max(15, Math.min(95, Number(cfg.fallbackIconSize ?? 48) || 48)) / 100;
         const innerSpan = Math.max(12, itemSize - (avPad * 2));
         const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
-        const iconColor = cfg.fallbackIconColor || cfg.labelColor || st.color || '#f8fafc';
+        const avSurface = (avBg && avBg !== 'transparent') ? avBg : ctx.surfaceBg;
+        const prefIcon = st.color && st.color !== 'transparent' ? st.color : '';
+        const autoIcon = cfg.autoTextContrast !== false ? pickAutoContrastTextColor(avSurface, prefIcon) : null;
+        const iconColor = cfg.fallbackIconColor || cfg.labelColor || autoIcon || prefIcon || '#f8fafc';
         wrap.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-size:${fontPx}px;color:${iconColor};user-select:none;box-sizing:border-box;`;
         const i = document.createElement('i');
         i.className = resolveFallbackIconClass(item, cfg, status);
@@ -959,7 +1092,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             labelColor: resolveMemberColor(cfg.labelColor, item.raw, ''),
             subColor: resolveMemberColor(cfg.subColor, item.raw, ''),
             badgeBg: resolveMemberColor(cfg.badgeBg || 'rgba(56,189,248,0.16)', item.raw, 'rgba(56,189,248,0.16)'),
-            badgeColor: resolveMemberColor(cfg.badgeColor || '#38bdf8', item.raw, '#38bdf8'),
+            badgeColor: cfg.badgeColor === '' ? '' : resolveMemberColor(cfg.badgeColor || '#38bdf8', item.raw, '#38bdf8'),
             avatarBorderGradient: resolveMemberGradient(cfg.avatarBorderGradient, item.raw),
             avatarBorderGlow: cfg.avatarBorderGlow ? { ...cfg.avatarBorderGlow, color: resolveMemberColor(cfg.avatarBorderGlow.color, item.raw, '#38bdf8') } : cfg.avatarBorderGlow,
             avatarBorderAnimation: cfg.avatarBorderAnimation ? {
@@ -1000,9 +1133,16 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         }
         if (cardMinHeight > 0) card.style.minHeight = `${cardMinHeight}px`;
 
+        const resolvedCardGradient = (isFramed && cfg.cardGradient?.enabled)
+            ? resolveMemberGradient(cfg.cardGradient, item.raw)
+            : null;
+        const memberSurfaceBg = isFramed
+            ? (resolvedCardGradient || cardBg)
+            : (st.gradient?.enabled ? st.gradient : st.background);
+
         if (isFramed) {
-            if (cfg.cardGradient?.enabled) {
-                const grad = gradientStyle(resolveMemberGradient(cfg.cardGradient, item.raw));
+            if (resolvedCardGradient) {
+                const grad = gradientStyle(resolvedCardGradient);
                 card.style.background = grad.background;
                 card.style.backgroundSize = grad.backgroundSize;
                 card.style.animation = grad.animation;
@@ -1050,7 +1190,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         if (showMemberAvatar) {
             avBox = document.createElement('div');
             avMedia = mountGroupAvatarMedia(avBox, item, dims, {
-                avBg, avPad, avFit, avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg: memberCfg, status, fallbackMode, fallbackImage, preview: options.preview, card, itemSize, showStatusDot
+                avBg, avPad, avFit, avBorderW, avBorderC, avBorderStyle, avShadow, shape, avatarRadius, st, cfg: memberCfg, status, fallbackMode, fallbackImage, preview: options.preview, card, itemSize, showStatusDot, surfaceBg: memberSurfaceBg
             });
             avBox._baseW = dims.w;
             avBox._baseH = dims.h;
@@ -1092,7 +1232,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                 ? createStyledImageFieldNode(resolvedSpec, resolvedVal, { isSpotlightLead })
                 : createStyledFieldNode(resolvedSpec, resolvedVal, {
                     st, baseSize: baseSizePx, isSpotlightLead, cfg: memberCfg, status,
-                    itemId: item.id, playedOnce,
+                    itemId: item.id, playedOnce, inside, labelBg, surfaceBg: memberSurfaceBg,
                     labelIdx: resolvedSpec.role === 'title' ? labelCount++ : -1,
                     subIdx: resolvedSpec.role === 'subtitle' ? subCount++ : -1
                 });
@@ -1265,8 +1405,13 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             const c = resolveColorToken(raw, status, {});
             return (c && !c.startsWith('@')) ? c : fb;
         };
-        badge.style.background = resolveStripColor(rawCardBg, 'rgba(15,23,42,0.78)');
-        badge.style.color = resolveStripColor(cfg.labelColor, st.color || '#f8fafc');
+        const overflowBg = resolveStripColor(rawCardBg, 'rgba(15,23,42,0.78)');
+        badge.style.background = overflowBg;
+        const explicitOverflowColor = resolveStripColor(cfg.labelColor, '');
+        const prefOverflow = st.color && st.color !== 'transparent' ? st.color : '';
+        badge.style.color = explicitOverflowColor
+            || (cfg.autoTextContrast !== false ? pickAutoContrastTextColor(overflowBg, prefOverflow) : null)
+            || prefOverflow || '#f8fafc';
         badge.style.border = `${Math.max(1, avBorderW)}px solid ${resolveStripColor(rawAvBorderC, 'rgba(255,255,255,0.28)')}`;
         badge.style.boxSizing = 'border-box';
         if (layout === 'overlap') badge.style.marginLeft = `-${overlap}px`;
@@ -1275,8 +1420,9 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     }
 
     container.appendChild(wrap);
+    const baseGridTemplate = wrap.style.gridTemplateColumns;
     const applyGroupAutoScale = () => {
-        if (!autoScale || !wrap.isConnected || !container.isConnected) return;
+        if (!autoScale || !wrap.isConnected || !container.isConnected || container._igApplyingScale) return;
         const cs = typeof getComputedStyle === 'function' ? getComputedStyle(container) : null;
         const padL = cs ? (parseFloat(cs.paddingLeft) || 0) : 0;
         const padR = cs ? (parseFloat(cs.paddingRight) || 0) : 0;
@@ -1288,222 +1434,288 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         const availH = container.clientHeight - padY;
         if (availW <= 0 || availH <= 0) return;
 
-        const isVerticalStack = layout === 'column' || isBanner;
-        const isHorizontalStrip = !useCssGrid && !isVerticalStack && !wrapItems;
-        const MAX_GROW = 3.5;
+        container._igApplyingScale = true;
+        try {
+            const isVerticalStack = layout === 'column' || isBanner;
+            const isMultiWrap = useCssGrid || (wrapItems && !isVerticalStack && layout !== 'overlap');
+            const isHorizontalStrip = !isMultiWrap && !isVerticalStack;
+            const MAX_GROW = 3.5;
+            const baseCardWidthCss = widthMode === 'full' ? '100%' : widthMode === 'fixed' ? `${cardWidthPx}px` : 'max-content';
 
-        // 1. Reset responsive metrics to their configured base values before measuring true natural dimensions.
-        wrap.style.position = '';
-        wrap.style.left = '';
-        wrap.style.top = '';
-        wrap.style.transform = '';
-        wrap.style.transformOrigin = '0 0';
-        wrap.style.height = 'auto';
-        wrap.style.minHeight = '0';
-        wrap.style.columnGap = layout === 'overlap' ? '0px' : `${gap}px`;
-        wrap.style.rowGap = `${rowGap}px`;
-        wrap.querySelectorAll('.sp-image-group-row-host, .sp-image-group-core-stack').forEach(n => {
-            n.style.gap = `${innerGap}px`;
-        });
-        wrap.querySelectorAll('.sp-image-group-meta').forEach(m => {
-            m.style.gap = `${fieldGap}px`;
-        });
-        const cardNodes = [...wrap.querySelectorAll('.sp-image-group-item')];
-        cardNodes.forEach(c => {
-            if (!c._basePad) {
-                const ccs = getComputedStyle(c);
-                c._basePad = [parseFloat(ccs.paddingTop) || 0, parseFloat(ccs.paddingRight) || 0, parseFloat(ccs.paddingBottom) || 0, parseFloat(ccs.paddingLeft) || 0];
-                c._baseBorderW = parseFloat(ccs.borderLeftWidth) || 0;
+            // 1. Reset responsive metrics to their configured base values before measuring true natural dimensions.
+            wrap.style.position = '';
+            wrap.style.left = '';
+            wrap.style.top = '';
+            wrap.style.transform = '';
+            wrap.style.transformOrigin = '0 0';
+            wrap.style.width = unconstrainedRow ? 'max-content' : '100%';
+            wrap.style.height = 'auto';
+            wrap.style.minHeight = '0';
+            if (useCssGrid) {
+                wrap.style.gridTemplateColumns = baseGridTemplate;
+                wrap.style.gridAutoRows = '';
             }
-            c.style.flex = '';
-            c.style.height = '';
-            c.style.minHeight = cardMinHeight > 0 ? `${cardMinHeight}px` : '';
-            c.style.padding = c._basePad.map(v => `${v}px`).join(' ');
-            if (c._baseBorderW > 0) c.style.borderWidth = `${c._baseBorderW}px`;
-            c.querySelectorAll('.sp-image-group-avatar').forEach(av => {
-                if (av._baseW) {
-                    av.style.width = `${av._baseW}px`;
-                    av.style.height = `${av._baseH}px`;
-                }
-                if (av._baseBorderW > 0) av.style.borderWidth = `${av._baseBorderW}px`;
-                av.querySelectorAll('.sp-image-group-initials, .sp-image-group-fallback-icon').forEach(inner => {
-                    if (!inner._baseFontSize) inner._baseFontSize = parseFloat(getComputedStyle(inner).fontSize) || 18;
-                    inner.style.fontSize = `${inner._baseFontSize}px`;
-                });
-            });
-            c.querySelectorAll('.sp-image-group-field img').forEach(im => {
-                if (!im._baseImgW) {
-                    im._baseImgW = parseFloat(im.style.width) || im.offsetWidth || 24;
-                    im._baseImgH = parseFloat(im.style.height) || im.offsetHeight || 24;
-                }
-                im.style.width = `${im._baseImgW}px`;
-                im.style.height = `${im._baseImgH}px`;
-            });
-        });
-        wrap.querySelectorAll('.sp-image-group-corner').forEach(c => { c.style.overflow = 'hidden'; });
-        wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
-            if (!fieldEl._baseFontSize) {
-                fieldEl._baseFontSize = parseFloat(getComputedStyle(fieldEl).fontSize) || 16;
-            }
-            fieldEl.style.fontSize = `${fieldEl._baseFontSize}px`;
-        });
-
-        // 2. Measure true natural size per layout and compute native proportional scale `s`.
-        let ratioW = 1;
-        let ratioH = 1;
-        let perCardSlotH = 0;
-
-        if (useCssGrid || widthMode === 'fixed') {
-            const autoTrackMin = Math.max(hasWideGridCard ? 140 : 48, baseSize);
-            const cols = useCssGrid
-                ? (columns > 0 ? columns : Math.min(items.length, Math.max(1, Math.floor((availW + gap) / (autoTrackMin + gap)))))
-                : Math.max(1, Math.floor((availW + gap) / (cardWidthPx + gap)));
-            const rows = Math.max(1, Math.ceil(items.length / cols));
-            const slotW = useCssGrid ? Math.max(24, (availW - gap * (cols - 1)) / cols) : cardWidthPx;
-            const slotH = Math.max(24, (availH - rowGap * (rows - 1)) / rows);
-            perCardSlotH = slotH;
-            let maxCardW = 0;
-            let maxCardH = 0;
-            cardNodes.forEach(c => {
-                const prevMaxW = c.style.maxWidth;
-                c.style.maxWidth = 'none';
-                const corners = [...c.querySelectorAll('.sp-image-group-corner')];
-                corners.forEach(cn => { cn.style.display = 'none'; });
-                maxCardW = Math.max(maxCardW, c.scrollWidth, c.offsetWidth);
-                maxCardH = Math.max(maxCardH, c.scrollHeight, c.offsetHeight);
-                corners.forEach(cn => { cn.style.display = ''; });
-                c.style.maxWidth = prevMaxW;
-            });
-            ratioW = slotW / Math.max(1, maxCardW);
-            ratioH = slotH / Math.max(1, maxCardH);
-        } else if (isVerticalStack) {
-            const count = Math.max(1, cardNodes.length);
-            perCardSlotH = Math.max(24, (availH - rowGap * (count - 1)) / count);
-            let sumH = rowGap * Math.max(0, count - 1);
-            let maxW = 0;
-            cardNodes.forEach(c => {
-                const prevW = c.style.width;
-                const prevMaxW = c.style.maxWidth;
-                c.style.width = 'max-content';
-                c.style.maxWidth = 'none';
-                const corners = [...c.querySelectorAll('.sp-image-group-corner')];
-                corners.forEach(cn => { cn.style.display = 'none'; });
-                maxW = Math.max(maxW, c.scrollWidth, c.offsetWidth);
-                sumH += Math.max(c.scrollHeight, c.offsetHeight);
-                corners.forEach(cn => { cn.style.display = ''; });
-                c.style.width = prevW;
-                c.style.maxWidth = prevMaxW;
-            });
-            ratioW = availW / Math.max(1, maxW);
-            ratioH = availH / Math.max(1, sumH);
-        } else {
-            const natW = Math.max(1, wrap.scrollWidth);
-            const natH = Math.max(1, wrap.scrollHeight);
-            ratioW = availW / natW;
-            ratioH = availH / natH;
-            if (isHorizontalStrip) perCardSlotH = availH;
-        }
-
-        let targetScale = 1;
-        if (autoScaleMode === 'shrink') {
-            targetScale = Math.min(1, ratioW, ratioH);
-        } else if (autoScaleMode === 'fit') {
-            targetScale = Math.min(MAX_GROW, ratioW, ratioH);
-        } else if (autoScaleMode === 'vertical') {
-            targetScale = Math.min(MAX_GROW, ratioH);
-            if (!isVerticalStack && ratioW < targetScale) {
-                // Keep horizontal strips/grids from blowing past container width while maximizing vertical fill
-                targetScale = Math.min(targetScale, Math.max(0.28, ratioW));
-            }
-        } else if (autoScaleMode === 'horizontal') {
-            targetScale = Math.min(MAX_GROW, ratioW);
-            if (isVerticalStack && ratioH < targetScale) {
-                targetScale = Math.min(targetScale, Math.max(0.28, ratioH));
-            }
-        }
-        const s = Math.max(0.28, Math.min(MAX_GROW, targetScale));
-
-        if (Math.abs(s - 1) > 0.005) {
-            wrap.style.columnGap = layout === 'overlap' ? '0px' : `${Math.max(0, Math.round(gap * s))}px`;
-            wrap.style.rowGap = `${Math.max(0, Math.round(rowGap * s))}px`;
-            wrap.querySelectorAll('.sp-image-group-row-host, .sp-image-group-core-stack').forEach(n => {
-                n.style.gap = `${Math.max(2, Math.round(innerGap * s))}px`;
+            wrap.style.columnGap = layout === 'overlap' ? '0px' : `${gap}px`;
+            wrap.style.rowGap = `${rowGap}px`;
+            wrap.querySelectorAll('.sp-image-group-core, .sp-image-group-core-stack').forEach(n => {
+                n.style.gap = `${innerGap}px`;
             });
             wrap.querySelectorAll('.sp-image-group-meta').forEach(m => {
-                m.style.gap = `${Math.max(1, Math.round(fieldGap * s))}px`;
+                m.style.gap = `${fieldGap}px`;
             });
+            const cardNodes = [...wrap.querySelectorAll('.sp-image-group-item')];
             cardNodes.forEach(c => {
-                if (c._basePad) c.style.padding = c._basePad.map(v => `${Math.max(0, Math.round(v * s))}px`).join(' ');
-                if (c._baseBorderW > 0) c.style.borderWidth = `${Math.max(1, Math.round(c._baseBorderW * s))}px`;
+                if (!c._basePad) {
+                    const ccs = getComputedStyle(c);
+                    c._basePad = [parseFloat(ccs.paddingTop) || 0, parseFloat(ccs.paddingRight) || 0, parseFloat(ccs.paddingBottom) || 0, parseFloat(ccs.paddingLeft) || 0];
+                    c._baseBorderW = parseFloat(ccs.borderLeftWidth) || 0;
+                    c._isDirectRowHost = !c.querySelector('.sp-image-group-core');
+                }
+                c.style.flex = '';
+                c.style.width = baseCardWidthCss;
+                c.style.maxWidth = '';
+                c.style.height = '';
+                c.style.minHeight = cardMinHeight > 0 ? `${cardMinHeight}px` : '';
+                if (c._isDirectRowHost) c.style.gap = `${innerGap}px`;
+                c.style.padding = c._basePad.map(v => `${v}px`).join(' ');
+                if (c._baseBorderW > 0) c.style.borderWidth = `${c._baseBorderW}px`;
                 c.querySelectorAll('.sp-image-group-avatar').forEach(av => {
                     if (av._baseW) {
-                        av.style.width = `${Math.max(18, Math.round(av._baseW * s))}px`;
-                        av.style.height = `${Math.max(18, Math.round(av._baseH * s))}px`;
+                        av.style.width = `${av._baseW}px`;
+                        av.style.height = `${av._baseH}px`;
                     }
-                    if (av._baseBorderW > 0) av.style.borderWidth = `${Math.max(1, Math.round(av._baseBorderW * s))}px`;
+                    if (av._baseBorderW > 0) av.style.borderWidth = `${av._baseBorderW}px`;
                     av.querySelectorAll('.sp-image-group-initials, .sp-image-group-fallback-icon').forEach(inner => {
-                        if (inner._baseFontSize) inner.style.fontSize = `${Math.max(10, Math.round(inner._baseFontSize * s))}px`;
+                        if (!inner._baseFontSize) inner._baseFontSize = parseFloat(getComputedStyle(inner).fontSize) || 18;
+                        inner.style.fontSize = `${inner._baseFontSize}px`;
                     });
                 });
                 c.querySelectorAll('.sp-image-group-field img').forEach(im => {
-                    if (im._baseImgW) {
-                        im.style.width = `${Math.max(12, Math.round(im._baseImgW * s))}px`;
-                        im.style.height = `${Math.max(12, Math.round(im._baseImgH * s))}px`;
+                    if (!im._baseImgW) {
+                        im._baseImgW = parseFloat(im.style.width) || im.offsetWidth || 24;
+                        im._baseImgH = parseFloat(im.style.height) || im.offsetHeight || 24;
                     }
+                    im.style.width = `${im._baseImgW}px`;
+                    im.style.height = `${im._baseImgH}px`;
                 });
             });
+            wrap.querySelectorAll('.sp-image-group-corner').forEach(c => { c.style.overflow = 'hidden'; });
             wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
-                fieldEl.style.fontSize = `${Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10)}px`;
+                if (!fieldEl._baseFontSize) {
+                    fieldEl._baseFontSize = parseFloat(getComputedStyle(fieldEl).fontSize) || 16;
+                }
+                fieldEl.style.fontSize = `${fieldEl._baseFontSize}px`;
             });
-        }
 
-        // In Fit Vertical / Fit & Fill on vertical stacks, let framed cards distribute cleanly across full height
-        if ((autoScaleMode === 'vertical' || autoScaleMode === 'fit') && isVerticalStack && isFramed && cardNodes.length) {
-            const totalScaledH = wrap.scrollHeight;
-            if (totalScaledH < availH - 2) {
-                wrap.style.height = `${availH}px`;
+            // 2. Measure true natural size per layout and compute optimal column packing + native scale `s`.
+            let targetScale = 1;
+            let bestCols = 1;
+            let bestRows = Math.max(1, cardNodes.length);
+            let measuredCardW = cardWidthPx;
+
+            if (isMultiWrap && cardNodes.length) {
+                let maxCardW = 0;
+                let maxCardH = 0;
                 cardNodes.forEach(c => {
-                    c.style.flex = '1 1 0';
-                    c.style.display = 'flex';
-                    c.style.flexDirection = 'column';
-                    c.style.justifyContent = 'center';
+                    const prevW = c.style.width;
+                    c.style.width = widthMode === 'fixed' ? `${cardWidthPx}px` : 'max-content';
+                    c.style.maxWidth = 'none';
+                    const corners = [...c.querySelectorAll('.sp-image-group-corner')];
+                    corners.forEach(cn => { cn.style.display = 'none'; });
+                    maxCardW = Math.max(maxCardW, c.scrollWidth, c.offsetWidth);
+                    maxCardH = Math.max(maxCardH, c.scrollHeight, c.offsetHeight);
+                    corners.forEach(cn => { cn.style.display = ''; });
+                    c.style.width = prevW;
+                    c.style.maxWidth = '';
+                });
+                measuredCardW = Math.max(24, maxCardW);
+                const measuredCardH = Math.max(24, maxCardH);
+                const n = cardNodes.length;
+                const candidates = columns > 0
+                    ? [Math.min(n, columns)]
+                    : Array.from({ length: n }, (_, i) => i + 1);
+                let chosenScale = 0;
+                let chosenTie = -Infinity;
+                for (const c of candidates) {
+                    const rows = Math.ceil(n / c);
+                    const sW = availW / Math.max(1, c * measuredCardW + Math.max(0, c - 1) * gap);
+                    const sH = availH / Math.max(1, rows * measuredCardH + Math.max(0, rows - 1) * rowGap);
+                    const candScale = autoScaleMode === 'shrink'
+                        ? Math.min(1, sW, sH)
+                        : Math.min(MAX_GROW, sW, sH);
+                    const tie = autoScaleMode === 'horizontal'
+                        ? c
+                        : autoScaleMode === 'vertical'
+                            ? -c
+                            : -Math.abs(sW - sH);
+                    if (candScale > chosenScale + 0.005 || (Math.abs(candScale - chosenScale) <= 0.005 && tie > chosenTie)) {
+                        chosenScale = candScale;
+                        chosenTie = tie;
+                        bestCols = c;
+                        bestRows = rows;
+                    }
+                }
+                targetScale = chosenScale;
+            } else if (isVerticalStack) {
+                const count = Math.max(1, cardNodes.length);
+                let sumH = rowGap * Math.max(0, count - 1);
+                let maxW = 0;
+                cardNodes.forEach(c => {
+                    const prevW = c.style.width;
+                    c.style.width = widthMode === 'fixed' ? `${cardWidthPx}px` : 'max-content';
+                    c.style.maxWidth = 'none';
+                    const corners = [...c.querySelectorAll('.sp-image-group-corner')];
+                    corners.forEach(cn => { cn.style.display = 'none'; });
+                    maxW = Math.max(maxW, c.scrollWidth, c.offsetWidth);
+                    sumH += Math.max(c.scrollHeight, c.offsetHeight);
+                    corners.forEach(cn => { cn.style.display = ''; });
+                    c.style.width = prevW;
+                    c.style.maxWidth = '';
+                });
+                const ratioW = availW / Math.max(1, maxW);
+                const ratioH = availH / Math.max(1, sumH);
+                if (autoScaleMode === 'shrink') targetScale = Math.min(1, ratioW, ratioH);
+                else targetScale = Math.min(MAX_GROW, ratioW, ratioH);
+            } else {
+                const natW = Math.max(1, wrap.scrollWidth);
+                const natH = Math.max(1, wrap.scrollHeight);
+                const ratioW = availW / natW;
+                const ratioH = availH / natH;
+                if (autoScaleMode === 'shrink') targetScale = Math.min(1, ratioW, ratioH);
+                else targetScale = Math.min(MAX_GROW, ratioW, ratioH);
+            }
+
+            const s = Math.max(0.22, Math.min(MAX_GROW, targetScale));
+            const scaledGap = layout === 'overlap' ? 0 : Math.max(0, Math.round(gap * s));
+            const scaledRowGap = Math.max(0, Math.round(rowGap * s));
+
+            if (Math.abs(s - 1) > 0.005) {
+                wrap.style.columnGap = `${scaledGap}px`;
+                wrap.style.rowGap = `${scaledRowGap}px`;
+                wrap.querySelectorAll('.sp-image-group-core, .sp-image-group-core-stack').forEach(n => {
+                    n.style.gap = `${Math.max(2, Math.round(innerGap * s))}px`;
+                });
+                wrap.querySelectorAll('.sp-image-group-meta').forEach(m => {
+                    m.style.gap = `${Math.max(1, Math.round(fieldGap * s))}px`;
+                });
+                cardNodes.forEach(c => {
+                    if (c._isDirectRowHost) c.style.gap = `${Math.max(2, Math.round(innerGap * s))}px`;
+                    if (c._basePad) c.style.padding = c._basePad.map(v => `${Math.max(0, Math.round(v * s))}px`).join(' ');
+                    if (c._baseBorderW > 0) c.style.borderWidth = `${Math.max(1, Math.round(c._baseBorderW * s))}px`;
+                    c.querySelectorAll('.sp-image-group-avatar').forEach(av => {
+                        if (av._baseW) {
+                            av.style.width = `${Math.max(16, Math.round(av._baseW * s))}px`;
+                            av.style.height = `${Math.max(16, Math.round(av._baseH * s))}px`;
+                        }
+                        if (av._baseBorderW > 0) av.style.borderWidth = `${Math.max(1, Math.round(av._baseBorderW * s))}px`;
+                        av.querySelectorAll('.sp-image-group-initials, .sp-image-group-fallback-icon').forEach(inner => {
+                            if (inner._baseFontSize) inner.style.fontSize = `${Math.max(9, Math.round(inner._baseFontSize * s))}px`;
+                        });
+                    });
+                    c.querySelectorAll('.sp-image-group-field img').forEach(im => {
+                        if (im._baseImgW) {
+                            im.style.width = `${Math.max(10, Math.round(im._baseImgW * s))}px`;
+                            im.style.height = `${Math.max(10, Math.round(im._baseImgH * s))}px`;
+                        }
+                    });
+                });
+                wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
+                    fieldEl.style.fontSize = `${Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10)}px`;
                 });
             }
-        }
 
-        // 3. Per-field text fit safety net for extra-long individual labels or corner badges.
-        wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
-            if (!fieldEl.clientWidth) return;
-            const base = parseFloat(fieldEl.style.fontSize) || fieldEl._baseFontSize || 16;
-            if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1 || base <= 9) return;
-            let lo = 9, hi = base, best = 9;
-            while (hi - lo > 0.5) {
-                const mid = (lo + hi) / 2;
-                fieldEl.style.fontSize = `${mid}px`;
-                if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1) { best = mid; lo = mid; }
-                else { hi = mid; }
+            // 3. Apply responsive card slot widths and vertical fill cleanly per layout without altering inner flexDirection.
+            if (isMultiWrap && cardNodes.length) {
+                const slotW = Math.max(24, Math.floor((availW - scaledGap * Math.max(0, bestCols - 1)) / bestCols));
+                const slotH = Math.max(24, Math.floor((availH - scaledRowGap * Math.max(0, bestRows - 1)) / bestRows));
+                const fillBothOrVert = autoScaleMode === 'fit' || autoScaleMode === 'vertical';
+                const fillWidth = autoScaleMode === 'fit' || autoScaleMode === 'horizontal' || autoScaleMode === 'vertical';
+                if (useCssGrid) {
+                    wrap.style.gridTemplateColumns = `repeat(${bestCols}, minmax(0, 1fr))`;
+                    if (isFramed && fillWidth) {
+                        cardNodes.forEach(c => { c.style.width = '100%'; });
+                    }
+                    if (isFramed && fillBothOrVert) {
+                        wrap.style.height = `${availH}px`;
+                        wrap.style.gridAutoRows = `${slotH}px`;
+                        cardNodes.forEach(c => { c.style.height = '100%'; });
+                    }
+                } else {
+                    wrap.style.width = '100%';
+                    cardNodes.forEach(c => {
+                        if (isFramed && (fillWidth || widthMode === 'full')) {
+                            c.style.width = `${slotW}px`;
+                        } else if (widthMode === 'fixed') {
+                            c.style.width = `${Math.min(slotW, Math.max(36, Math.round(cardWidthPx * s)))}px`;
+                        } else if (fillWidth) {
+                            c.style.width = `${Math.min(slotW, Math.max(36, Math.round(measuredCardW * s)))}px`;
+                        }
+                        if (isFramed && fillBothOrVert) {
+                            c.style.minHeight = `${slotH}px`;
+                        }
+                    });
+                }
+            } else if (isVerticalStack && cardNodes.length) {
+                if (widthMode === 'fixed') {
+                    const fillW = isFramed && (autoScaleMode === 'fit' || autoScaleMode === 'horizontal');
+                    const scaledFixedW = Math.min(availW, Math.max(36, Math.round(cardWidthPx * s)));
+                    cardNodes.forEach(c => { c.style.width = fillW ? '100%' : `${scaledFixedW}px`; });
+                }
+                if ((autoScaleMode === 'vertical' || autoScaleMode === 'fit') && isFramed) {
+                    const totalScaledH = wrap.scrollHeight;
+                    if (totalScaledH < availH - 2) {
+                        wrap.style.height = `${availH}px`;
+                        cardNodes.forEach(c => { c.style.flex = '1 1 0'; });
+                    }
+                }
+            } else if (isHorizontalStrip && cardNodes.length) {
+                if (widthMode === 'fixed') {
+                    const scaledFixedW = Math.max(36, Math.round(cardWidthPx * s));
+                    cardNodes.forEach(c => { c.style.width = `${scaledFixedW}px`; });
+                }
+                if ((autoScaleMode === 'vertical' || autoScaleMode === 'fit') && isFramed) {
+                    cardNodes.forEach(c => { c.style.minHeight = `${availH}px`; });
+                }
             }
-            fieldEl.style.fontSize = `${Math.floor(best * 10) / 10}px`;
-        });
 
-        // 4. Whole-strip transform fallback ONLY when content still exceeds container bounds.
-        const naturalW = wrap.scrollWidth;
-        const naturalH = wrap.scrollHeight;
-        const overflowScale = Math.max(0.25, Math.min(1, availW / Math.max(1, naturalW), availH / Math.max(1, naturalH)));
-        if (overflowScale < 0.995) {
-            const scaledW = naturalW * overflowScale;
-            const scaledH = naturalH * overflowScale;
-            const tx = alignH === 'center' ? Math.max(0, (availW - scaledW) / 2) : alignH === 'flex-end' ? Math.max(0, availW - scaledW) : 0;
-            const ty = alignV === 'center' ? Math.max(0, (availH - scaledH) / 2) : alignV === 'flex-end' ? Math.max(0, availH - scaledH) : 0;
-            wrap.style.position = 'absolute';
-            wrap.style.left = `${padL}px`;
-            wrap.style.top = `${padT}px`;
-            wrap.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${overflowScale.toFixed(4)})`;
-        } else {
-            wrap.style.minHeight = '100%';
+            // 4. Per-field text fit safety net for extra-long individual labels or corner badges.
+            wrap.querySelectorAll('.sp-image-group-field').forEach(fieldEl => {
+                if (!fieldEl.clientWidth) return;
+                const base = parseFloat(fieldEl.style.fontSize) || fieldEl._baseFontSize || 16;
+                if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1 || base <= 9) return;
+                let lo = 9, hi = base, best = 9;
+                while (hi - lo > 0.5) {
+                    const mid = (lo + hi) / 2;
+                    fieldEl.style.fontSize = `${mid}px`;
+                    if (fieldEl.scrollWidth <= fieldEl.clientWidth + 1) { best = mid; lo = mid; }
+                    else { hi = mid; }
+                }
+                fieldEl.style.fontSize = `${Math.floor(best * 10) / 10}px`;
+            });
+
+            // 5. Whole-strip transform fallback ONLY when content still exceeds container bounds.
+            const naturalW = wrap.scrollWidth;
+            const naturalH = wrap.scrollHeight;
+            const overflowScale = Math.max(0.25, Math.min(1, availW / Math.max(1, naturalW), availH / Math.max(1, naturalH)));
+            if (overflowScale < 0.995) {
+                const scaledW = naturalW * overflowScale;
+                const scaledH = naturalH * overflowScale;
+                const tx = alignH === 'center' ? Math.max(0, (availW - scaledW) / 2) : alignH === 'flex-end' ? Math.max(0, availW - scaledW) : 0;
+                const ty = alignV === 'center' ? Math.max(0, (availH - scaledH) / 2) : alignV === 'flex-end' ? Math.max(0, availH - scaledH) : 0;
+                wrap.style.position = 'absolute';
+                wrap.style.left = `${padL}px`;
+                wrap.style.top = `${padT}px`;
+                wrap.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${overflowScale.toFixed(4)})`;
+            } else {
+                wrap.style.minHeight = '100%';
+            }
+        } finally {
+            container._igApplyingScale = false;
         }
-        void perCardSlotH;
     };
+    if (autoScale && container.clientWidth > 0 && container.clientHeight > 0) {
+        applyGroupAutoScale();
+    }
     if ((deferredRingCards.length || autoScale) && typeof requestAnimationFrame === 'function') {
         container._igResizeFrame = requestAnimationFrame(() => {
             container._igResizeFrame = 0;

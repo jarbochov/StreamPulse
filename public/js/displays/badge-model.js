@@ -126,6 +126,7 @@ export function defaultImageGroupConfig(setObj = null, existing = {}, enabled = 
         badgeFontFamily: '',
         labelColor: '',
         subColor: '',
+        autoTextContrast: true,
         labelBg: 'transparent',
         badgeBg: 'rgba(56,189,248,0.16)',
         badgeColor: '#38bdf8',

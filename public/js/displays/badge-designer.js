@@ -374,8 +374,9 @@ function imageGroupStyleSections(el) {
     if (ig.showLabels) {
         lblBody += F.number('imageGroup.labelSize', 'Base size px (0 = Typography)', ig.labelSize ?? 0, { min: 0, max: 72 });
         lblBody += `<div class="grid2">${F.color('imageGroup.labelColor', 'Primary color', ig.labelColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' })}${F.color('imageGroup.subColor', 'Secondary color', ig.subColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' })}</div>`;
+        lblBody += F.check('imageGroup.autoTextContrast', 'Auto-contrast text on card/plate backgrounds', ig.autoTextContrast !== false);
         lblBody += F.color('imageGroup.labelBg', 'Text block background', ig.labelBg || 'transparent', { clear: true });
-        lblBody += `<div class="grid2">${F.color('imageGroup.badgeBg', 'Badge pill bg', ig.badgeBg || 'rgba(56,189,248,0.16)', { clear: true })}${F.color('imageGroup.badgeColor', 'Badge pill text', ig.badgeColor || '#38bdf8', { clear: true, clearValue: '', clearLabel: 'Auto' })}</div>`;
+        lblBody += `<div class="grid2">${F.color('imageGroup.badgeBg', 'Badge pill bg', ig.badgeBg || 'rgba(56,189,248,0.16)', { clear: true })}${F.color('imageGroup.badgeColor', 'Badge pill text', ig.badgeColor ?? '#38bdf8', { clear: true, clearValue: '', clearLabel: 'Auto' })}</div>`;
         lblBody += '';
     }
     lblBody += F.check('imageGroup.showStatusDot', 'Show accent status dot on frame', ig.showStatusDot === true);

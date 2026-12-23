@@ -263,6 +263,140 @@ test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item 
         assert.ok(fitResult.firstFontPx > 20, `Expected Fit Vertical to grow 16px base font cleanly, got ${fitResult.firstFontPx}px`);
         assert.match(fitResult.firstShadow, /8px/, 'Expected badge-wide textShadow on inheriting field');
         assert.match(fitResult.secondShadow, /3px 3px 2px/, 'Expected per-field hard textShadow override');
+
+        // 7. Auto-Contrast text color + Fit & Fill wrapping fixed-width cards (12 members in 640x360 and 1920x1080)
+        const prodFitContrast = await page.evaluate(async () => {
+            const shared = window.OverlayShared;
+            const members = [
+                { id: 'm1', label: 'jarbochov', enabled: true, inGroup: true, values: { handle: 'jarbochov', pronoun: 'he/him', color: '#005e36' } },
+                { id: 'm2', label: 'abookwitch', enabled: true, inGroup: true, values: { handle: 'abookwitch', pronoun: 'she/her', color: '#b0d388' } },
+                { id: 'm3', label: 'gidget3am', enabled: true, inGroup: true, values: { handle: 'gidget3am', pronoun: 'she/her', color: '#00c7fc' } },
+                { id: 'm4', label: 'mcboat', enabled: true, inGroup: true, values: { handle: 'McBoat', pronoun: 'he/him', color: '#151b54' } },
+                { id: 'm5', label: 'ned', enabled: true, inGroup: true, values: { handle: 'TheRealNedRyerson', pronoun: 'he/him', color: '#41cf86' } },
+                { id: 'm6', label: 'stitches', enabled: true, inGroup: true, values: { handle: 'springheeledstitches', pronoun: 'she/her', color: '#3b82f6' } },
+                { id: 'm7', label: 'p7', enabled: true, inGroup: true, values: { handle: 'SilverMarquis', pronoun: 'she/her', color: '#961452' } },
+                { id: 'm8', label: 'p8', enabled: true, inGroup: true, values: { handle: 'HagSpice', pronoun: 'they/them', color: '#ff5cce' } },
+                { id: 'm9', label: 'p9', enabled: true, inGroup: true, values: { handle: 'BibliaLex', pronoun: 'she/her', color: '#2c1376' } },
+                { id: 'm10', label: 'p10', enabled: true, inGroup: true, values: { handle: 'BaggerSchmackle', pronoun: 'he/him', color: '#b51a00' } },
+                { id: 'm11', label: 'p11', enabled: true, inGroup: true, values: { handle: 'PJTheMusical', pronoun: 'they/them', color: '#791a3e' } },
+                { id: 'm12', label: 'p12', enabled: true, inGroup: true, values: { handle: 'SirChadlyOC', pronoun: 'he/him', color: '#3b82f6' } }
+            ];
+            const makeStatus = (autoTextContrast = true) => ({
+                variableDisplays: [{
+                    id: 'b-prod',
+                    kind: 'badge',
+                    name: 'Peoples',
+                    catalogId: 'people',
+                    badge: {
+                        imageGroup: {
+                            enabled: true,
+                            layout: 'cards',
+                            wrap: true,
+                            columns: 0,
+                            autoScale: true,
+                            autoScaleMode: 'fit',
+                            autoTextContrast,
+                            showAvatar: true,
+                            fallbackMode: 'initials',
+                            size: 112,
+                            showLabels: true,
+                            labelPosition: 'right',
+                            textWrap: 'wrap',
+                            cardWidthMode: 'fixed',
+                            cardWidth: 280,
+                            cardBg: '@color',
+                            avatarBg: 'transparent',
+                            cardPaddingX: 12,
+                            cardPaddingY: 10,
+                            gap: 12,
+                            fields: [
+                                { key: 'handle', role: 'title', fontSize: 46, color: '' },
+                                { key: 'pronoun', role: 'subtitle', color: '' }
+                            ]
+                        },
+                        style: { fontSize: 20, color: '#ffffff' }
+                    }
+                }],
+                variableSets: [{
+                    id: 'people',
+                    name: 'People',
+                    fields: [
+                        { key: 'handle', type: 'text' },
+                        { key: 'pronoun', type: 'text' },
+                        { key: 'image', type: 'image' },
+                        { key: 'color', type: 'color' }
+                    ],
+                    roster: members
+                }]
+            });
+
+            // Small 640x360 container: must pack & shrink cards cleanly below 280px width without clipping
+            const hostSm = document.createElement('div');
+            hostSm.style.cssText = 'position:relative;width:640px;height:360px;';
+            document.body.appendChild(hostSm);
+            shared.renderVariableDisplay(hostSm, { type: 'data-display', display: { displayId: 'b-prod' }, width: 640, height: 360 }, makeStatus(true));
+            await new Promise(r => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+            const cardsSm = [...hostSm.querySelectorAll('.sp-image-group-item')];
+            const cardWidthsSm = cardsSm.map(c => c.getBoundingClientRect().width);
+            const cardRightsSm = cardsSm.map(c => c.getBoundingClientRect().right - hostSm.getBoundingClientRect().left);
+            const cardBottomsSm = cardsSm.map(c => c.getBoundingClientRect().bottom - hostSm.getBoundingClientRect().top);
+            const darkBgTextColor = getComputedStyle(cardsSm[0].querySelector('.sp-image-group-label')).color;
+            const lightBgTextColor = getComputedStyle(cardsSm[1].querySelector('.sp-image-group-label')).color;
+            const cyanBgTextColor = getComputedStyle(cardsSm[2].querySelector('.sp-image-group-label')).color;
+            const lightInitialsColor = getComputedStyle(cardsSm[1].querySelector('.sp-image-group-initials')).color;
+            const firstCardFlexDir = getComputedStyle(cardsSm[0]).flexDirection;
+            shared.cleanupNode(hostSm);
+            hostSm.remove();
+
+            // Large 1920x1080 container: must GROW cards above 280px base width to fill container
+            const hostLg = document.createElement('div');
+            hostLg.style.cssText = 'position:relative;width:1920px;height:1080px;';
+            document.body.appendChild(hostLg);
+            shared.renderVariableDisplay(hostLg, { type: 'data-display', display: { displayId: 'b-prod' }, width: 1920, height: 1080 }, makeStatus(true));
+            await new Promise(r => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+            const cardsLg = [...hostLg.querySelectorAll('.sp-image-group-item')];
+            const firstWidthLg = cardsLg[0]?.getBoundingClientRect().width || 0;
+            const firstHeightLg = cardsLg[0]?.getBoundingClientRect().height || 0;
+            const maxBottomLg = Math.max(...cardsLg.map(c => c.getBoundingClientRect().bottom - hostLg.getBoundingClientRect().top));
+            shared.cleanupNode(hostLg);
+            hostLg.remove();
+
+            // Disabled autoTextContrast keeps white text on light #b0d388 card
+            const hostOff = document.createElement('div');
+            hostOff.style.cssText = 'position:relative;width:640px;height:360px;';
+            document.body.appendChild(hostOff);
+            shared.renderVariableDisplay(hostOff, { type: 'data-display', display: { displayId: 'b-prod' }, width: 640, height: 360 }, makeStatus(false));
+            await new Promise(r => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+            const lightBgContrastOff = getComputedStyle(hostOff.querySelectorAll('.sp-image-group-item')[1].querySelector('.sp-image-group-label')).color;
+            shared.cleanupNode(hostOff);
+            hostOff.remove();
+
+            return {
+                cardWidthSm: cardWidthsSm[0],
+                maxRightSm: Math.max(...cardRightsSm),
+                maxBottomSm: Math.max(...cardBottomsSm),
+                darkBgTextColor,
+                lightBgTextColor,
+                cyanBgTextColor,
+                lightInitialsColor,
+                firstCardFlexDir,
+                firstWidthLg,
+                firstHeightLg,
+                maxBottomLg,
+                lightBgContrastOff
+            };
+        });
+        assert.ok(prodFitContrast.cardWidthSm < 260, `Expected 12 fixed-280px cards in 640x360 to pack into 3+ columns (<260px wide), got ${prodFitContrast.cardWidthSm}`);
+        assert.ok(prodFitContrast.maxRightSm <= 642, `Expected cards inside 640px width, got maxRight=${prodFitContrast.maxRightSm}`);
+        assert.ok(prodFitContrast.maxBottomSm <= 362, `Expected cards inside 360px height, got maxBottom=${prodFitContrast.maxBottomSm}`);
+        assert.equal(prodFitContrast.firstCardFlexDir, 'row', 'Expected horizontal card flexDirection to stay row when Fit & Fill stretches height');
+        assert.ok(prodFitContrast.firstWidthLg > 360, `Expected Fit & Fill in 1920x1080 to grow cards beyond 280px fixed width, got ${prodFitContrast.firstWidthLg}`);
+        assert.ok(prodFitContrast.maxBottomLg > 850 && prodFitContrast.maxBottomLg <= 1082, `Expected 1920x1080 Fit & Fill to fill container height, got ${prodFitContrast.maxBottomLg}`);
+        assert.equal(prodFitContrast.darkBgTextColor, 'rgb(255, 255, 255)', 'Expected white text on dark #005e36 card');
+        assert.equal(prodFitContrast.lightBgTextColor, 'rgb(15, 23, 42)', 'Expected dark auto-contrast text on light #b0d388 card');
+        assert.equal(prodFitContrast.cyanBgTextColor, 'rgb(15, 23, 42)', 'Expected dark auto-contrast text on bright #00c7fc card');
+        assert.equal(prodFitContrast.lightInitialsColor, 'rgb(15, 23, 42)', 'Expected dark auto-contrast initials on transparent avatar over light #b0d388 card');
+        assert.equal(prodFitContrast.lightBgContrastOff, 'rgb(255, 255, 255)', 'Expected explicit opt-out autoTextContrast:false to keep white text');
     } finally {
         await browser.close();
     }

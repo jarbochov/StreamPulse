@@ -48,7 +48,8 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
         + '<label class="field"><span>Upload font</span><input id="badge-font-upload" type="file" accept=".ttf,.otf,.woff,.woff2"></label>'
         + F.number('style.fontSize', 'Default field font size', style.fontSize || 20, { min: 8, max: 400 })
         + F.select('style.fontWeight', 'Font weight', style.fontWeight || '400', [['400', 'Normal'], ['600', 'Semi-bold'], ['700', 'Bold'], ['900', 'Black']])
-        + F.color('style.color', 'Default field text color', style.color || '#ffffff')
+        + F.color('style.color', 'Default field text color', style.color ?? '#ffffff', { clear: true, clearValue: '', clearLabel: 'Auto' })
+        + F.check('imageGroup.autoTextContrast', 'Auto-contrast text on light/dark backgrounds', ig.autoTextContrast !== false)
         + F.number('style.lineHeight', 'Line height', style.lineHeight || 1.2, { min: .5, max: 3, step: .1 })
         + F.number('style.letterSpacing', 'Letter spacing', style.letterSpacing || 0, { min: -10, max: 50, step: .5 })
         + F.check('style.tabularNums', 'Tabular numbers', style.tabularNums)
