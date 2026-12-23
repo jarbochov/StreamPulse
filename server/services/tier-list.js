@@ -235,7 +235,8 @@ const DEFAULT_THEME = {
     hintScale: '1',
     sfx: true,
     focusEnlarge: false,
-    followZoom: false
+    followZoom: false,
+    followZoomScale: 2
 };
 
 function sanitizeBannerUrl(raw) {
@@ -379,7 +380,7 @@ function normalizeTheme(patch = {}, current = DEFAULT_THEME) {
 
     merged.hideUnranked = normalizeBool(src.hideUnranked !== undefined ? src.hideUnranked : merged.hideUnranked, Boolean(base.hideUnranked));
     merged.cardSize = ['compact', 'medium', 'large'].includes(merged.cardSize) ? merged.cardSize : base.cardSize;
-    merged.cardAspect = ['1/1', '3/4', '16/9'].includes(merged.cardAspect) ? merged.cardAspect : base.cardAspect;
+    merged.cardAspect = ['1/1', '3/4', '2/3', '4/3', '16/9'].includes(merged.cardAspect) ? merged.cardAspect : base.cardAspect;
     merged.cardFit = ['cover', 'contain', 'fill', 'natural'].includes(merged.cardFit) ? merged.cardFit : base.cardFit;
 
     if (src.bannerUrl !== undefined) {
@@ -418,6 +419,10 @@ function normalizeTheme(patch = {}, current = DEFAULT_THEME) {
     merged.sfx = normalizeBool(src.sfx !== undefined ? src.sfx : merged.sfx, true);
     merged.focusEnlarge = normalizeBool(src.focusEnlarge !== undefined ? src.focusEnlarge : merged.focusEnlarge, false);
     merged.followZoom = normalizeBool(src.followZoom !== undefined ? src.followZoom : merged.followZoom, false);
+    const parsedFollowZoom = Number(src.followZoomScale !== undefined ? src.followZoomScale : merged.followZoomScale);
+    merged.followZoomScale = Number.isFinite(parsedFollowZoom)
+        ? Math.round(Math.min(3, Math.max(1.1, parsedFollowZoom)) * 100) / 100
+        : (Number.isFinite(Number(base.followZoomScale)) ? Number(base.followZoomScale) : 2);
     return merged;
 }
 

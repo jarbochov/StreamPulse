@@ -60,6 +60,7 @@ const DEFAULT_OVERLAY_OPTIONS = {
     autoFit: '0',
     focusEnlarge: '0',
     followZoom: '0',
+    followZoomScale: 2,
     howtovote: 'auto',
     hintScale: '1',
     sfx: '1'
@@ -144,6 +145,15 @@ function updateDependentControlStates() {
     const aspectRow = $('row-opt-aspect');
     if (aspectSel) aspectSel.disabled = naturalFitOn;
     if (aspectRow) aspectRow.classList.toggle('is-disabled', naturalFitOn);
+
+    const followZoomOn = overlayOptions.followZoom === '1';
+    const followScaleRow = $('follow-zoom-scale-row');
+    const followScaleInput = $('overlay-opt-follow-zoom-scale');
+    if (followScaleInput) followScaleInput.disabled = !followZoomOn;
+    if (followScaleRow) {
+        followScaleRow.hidden = !followZoomOn;
+        followScaleRow.classList.toggle('is-disabled', !followZoomOn);
+    }
 
     const votingSection = $('tl-section-voting-overlay');
     if (votingSection) votingSection.hidden = !chatVotingEnabledState;
@@ -236,6 +246,13 @@ function writeControlsFromOptions() {
     if (focusEnlargeEl) focusEnlargeEl.checked = overlayOptions.focusEnlarge === '1';
     const followZoomEl = $('overlay-opt-follow-zoom');
     if (followZoomEl) followZoomEl.checked = overlayOptions.followZoom === '1';
+    const followScaleEl = $('overlay-opt-follow-zoom-scale');
+    const followScaleVal = Number.isFinite(Number(overlayOptions.followZoomScale))
+        ? Math.min(3, Math.max(1.1, Number(overlayOptions.followZoomScale)))
+        : 2;
+    if (followScaleEl) followScaleEl.value = String(followScaleVal);
+    const followScaleReadout = $('overlay-opt-follow-zoom-scale-val');
+    if (followScaleReadout) followScaleReadout.textContent = `${followScaleVal.toFixed(2)}x`;
 
     const themeEl = $('overlay-opt-theme');
     if (themeEl) {
@@ -344,6 +361,13 @@ function readOptionsFromControls() {
     if (focusEnlargeEl) overlayOptions.focusEnlarge = focusEnlargeEl.checked ? '1' : '0';
     const followZoomEl = $('overlay-opt-follow-zoom');
     if (followZoomEl) overlayOptions.followZoom = followZoomEl.checked ? '1' : '0';
+    const followScaleEl = $('overlay-opt-follow-zoom-scale');
+    if (followScaleEl) {
+        const parsedScale = Math.round(Math.min(3, Math.max(1.1, Number(followScaleEl.value) || 2)) * 100) / 100;
+        overlayOptions.followZoomScale = parsedScale;
+        const readout = $('overlay-opt-follow-zoom-scale-val');
+        if (readout) readout.textContent = `${parsedScale.toFixed(2)}x`;
+    }
 
     const selectedThemeVal = $('overlay-opt-theme')?.value || 'dark';
     if (BUILT_IN_THEME_ID_SET.has(selectedThemeVal)) {
@@ -406,7 +430,11 @@ function buildOverrideUrl() {
     if (overlayOptions.showCaptions === '0') params.set('captions', '0');
     if (overlayOptions.fitCaptions === '1') params.set('fitCaptions', '1');
     if (overlayOptions.focusEnlarge === '1') params.set('focusEnlarge', '1');
-    if (overlayOptions.followZoom === '1') params.set('followZoom', '1');
+    if (overlayOptions.followZoom === '1') {
+        params.set('followZoom', '1');
+        const zs = Number(overlayOptions.followZoomScale);
+        if (Number.isFinite(zs) && Math.abs(zs - 2) > 0.005) params.set('followZoomScale', String(zs));
+    }
 
     if (overlayOptions.theme === 'custom' && overlayOptions.customThemeId) {
         params.set('theme', overlayOptions.customThemeId);
@@ -515,6 +543,7 @@ function sendPreviewPostMessage() {
                 autoFit: overlayOptions.autoFit === '1',
                 focusEnlarge: overlayOptions.focusEnlarge === '1',
                 followZoom: overlayOptions.followZoom === '1',
+                followZoomScale: Number.isFinite(Number(overlayOptions.followZoomScale)) ? Number(overlayOptions.followZoomScale) : 2,
                 howToVote: overlayOptions.howtovote,
                 hintScale: overlayOptions.hintScale,
                 sfx: overlayOptions.sfx !== '0',
@@ -573,6 +602,7 @@ function buildServerThemePatch() {
         autoFit: overlayOptions.autoFit === '1',
         focusEnlarge: overlayOptions.focusEnlarge === '1',
         followZoom: overlayOptions.followZoom === '1',
+        followZoomScale: Number.isFinite(Number(overlayOptions.followZoomScale)) ? Number(overlayOptions.followZoomScale) : 2,
         howToVote: overlayOptions.howtovote || 'auto',
         hintScale: overlayOptions.hintScale || '1',
         sfx: overlayOptions.sfx !== '0'
@@ -742,6 +772,9 @@ export function syncOverlayOptionsFromServer(serverState) {
         if (t.autoFit !== undefined) overlayOptions.autoFit = t.autoFit ? '1' : '0';
         if (t.focusEnlarge !== undefined) overlayOptions.focusEnlarge = t.focusEnlarge ? '1' : '0';
         if (t.followZoom !== undefined) overlayOptions.followZoom = t.followZoom ? '1' : '0';
+        if (t.followZoomScale !== undefined && Number.isFinite(Number(t.followZoomScale))) {
+            overlayOptions.followZoomScale = Math.round(Math.min(3, Math.max(1.1, Number(t.followZoomScale))) * 100) / 100;
+        }
         if (t.howToVote !== undefined) overlayOptions.howtovote = String(t.howToVote);
         if (t.hintScale !== undefined) overlayOptions.hintScale = String(t.hintScale);
         if (t.sfx !== undefined) overlayOptions.sfx = t.sfx !== false ? '1' : '0';
@@ -986,6 +1019,13 @@ export function initPreviewOptionsListeners() {
                 }
             }
         });
+    });
+
+    $('overlay-opt-follow-zoom-scale')?.addEventListener('input', () => {
+        updateOverlayUrl({ persist: true, immediate: false });
+    });
+    $('overlay-opt-follow-zoom-scale')?.addEventListener('change', () => {
+        updateOverlayUrl({ persist: true, immediate: true });
     });
 
     $('overlay-opt-sfx')?.addEventListener('change', (e) => {

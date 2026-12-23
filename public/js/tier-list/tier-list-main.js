@@ -6,7 +6,7 @@
 
 import { getState, $, showToast, fetchState, setupWebSocket, onStateChange, moveItem, startVote, lockVote, cancelVote, focusItem, clearFocus, resetPlacements, clearAllItems, resetTiersToDefault, deleteItem, updateTiers, batchAddItems } from './tier-list-state.js';
 import { TierAudio } from './tier-list-audio.js';
-import { renderBoard, renderHUD, updateHudMeters } from './tier-list-board.js';
+import { renderBoard, renderHUD, renderFocusBanner, applyBoardCardAspect, updateHudMeters } from './tier-list-board.js';
 import { openModal, closeModal, initModalListeners } from './tier-list-modals.js';
 import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer } from './tier-list-preview.js';
 
@@ -109,9 +109,41 @@ function initBoardDelegation() {
         }
     });
 
-    // Vote Lock & Cancel
+    // Vote Lock & Cancel + Clear Focus
     $('btn-lock-vote')?.addEventListener('click', () => lockVote());
     $('btn-cancel-vote')?.addEventListener('click', () => cancelVote());
+    $('btn-clear-focus')?.addEventListener('click', async () => {
+        await clearFocus();
+        showToast('Focus cleared');
+    });
+
+    // Escape key clears active overlay focus when no modal is open
+    document.addEventListener('keydown', async (e) => {
+        if (e.key !== 'Escape') return;
+        if (document.querySelector('.modal-backdrop.open')) return;
+        const activeEl = document.activeElement;
+        if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
+        if (getState().focusedItemId) {
+            await clearFocus();
+            showToast('Focus cleared');
+        }
+    });
+
+    // Managed board card aspect selector (persisted in localStorage)
+    const BOARD_ASPECT_KEY = 'streampulse_tierlist_board_aspect';
+    const aspectSel = $('board-card-aspect');
+    if (aspectSel) {
+        let savedAspect = 'match';
+        try { savedAspect = localStorage.getItem(BOARD_ASPECT_KEY) || 'match'; } catch {}
+        if (!['match', '1/1', '3/4', '2/3', '4/3', '16/9'].includes(savedAspect)) savedAspect = 'match';
+        aspectSel.value = savedAspect;
+        applyBoardCardAspect(savedAspect, getState());
+        aspectSel.addEventListener('change', () => {
+            const next = aspectSel.value || 'match';
+            try { localStorage.setItem(BOARD_ASPECT_KEY, next); } catch {}
+            applyBoardCardAspect(next, getState());
+        });
+    }
 
     // Reset & Clear Placements + Tier Row Actions
     $('btn-reset-placements')?.addEventListener('click', () => resetPlacements());
@@ -343,7 +375,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         renderBoard(state, handleItemDrop);
         renderHUD(state);
+        renderFocusBanner(state);
         syncOverlayOptionsFromServer(state);
+        const boardAspectSel = $('board-card-aspect');
+        applyBoardCardAspect(boardAspectSel?.value || 'match', state);
     });
 
     initBoardDelegation();

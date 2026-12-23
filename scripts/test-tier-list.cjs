@@ -1848,17 +1848,20 @@ test('Tier List Overlay UX: Single timer, single voting hint, dynamic !tier chip
         const focusOnlyCheck = await page.evaluate(() => {
             const imgRect = document.getElementById('focus-stage-img').getBoundingClientRect();
             const stageRect = document.getElementById('overlay-focus-stage').getBoundingClientRect();
+            const badgeEl = document.getElementById('focus-stage-badge');
             return {
                 hudActive: document.getElementById('vote-hud-overlay').classList.contains('active'),
-                stageBadge: document.getElementById('focus-stage-badge').textContent.trim(),
+                stageBadge: badgeEl.textContent.trim(),
+                stageBadgeDisplay: getComputedStyle(badgeEl).display,
                 stageTitle: document.getElementById('focus-stage-title').textContent.trim(),
-                stageTop: Math.round(stageRect.top),
+                stageCenterY: Math.round(stageRect.top + (stageRect.height / 2)),
                 imgWidth: imgRect.width,
                 imgHeight: imgRect.height
             };
         });
         assert.equal(focusOnlyCheck.hudActive, false);
-        assert.equal(focusOnlyCheck.stageBadge, 'Selected');
+        assert.equal(focusOnlyCheck.stageBadge, '', 'Focus stage must not show a Selected pill when simply focused');
+        assert.equal(focusOnlyCheck.stageBadgeDisplay, 'none', 'Focus stage badge must be hidden when not actively voting');
         assert.equal(focusOnlyCheck.stageTitle, 'Chrono Trigger');
         assert.ok(focusOnlyCheck.imgWidth >= 150 && focusOnlyCheck.imgHeight >= 150, 'Focused artwork must be enlarged');
 
@@ -1895,13 +1898,13 @@ test('Tier List Overlay UX: Single timer, single voting hint, dynamic !tier chip
                 consensusColor: consensusStyle.color,
                 hudRightEdge: hudRect.right,
                 hudBottomEdge: hudRect.bottom,
-                stageTop: Math.round(stageRect.top),
+                stageCenterY: Math.round(stageRect.top + (stageRect.height / 2)),
                 subChecks,
                 audioCtxCreated: window.__audioCtxCreated
             };
         });
 
-        assert.ok(Math.abs(voteCheck.stageTop - focusOnlyCheck.stageTop) <= 8, `Voting focus stage top (${voteCheck.stageTop}) must match non-voting focus stage top (${focusOnlyCheck.stageTop})`);
+        assert.ok(Math.abs(voteCheck.stageCenterY - focusOnlyCheck.stageCenterY) <= 8, `Voting focus stage center Y (${voteCheck.stageCenterY}) must match non-voting focus stage center Y (${focusOnlyCheck.stageCenterY})`);
 
         assert.equal(voteCheck.hintVisible, false, 'Top hint ribbon must NOT duplicate active vote card');
         assert.ok(!/\d+s/.test(voteCheck.badgeText), 'Top vote badge must NOT show a duplicate countdown timer');
@@ -1928,6 +1931,42 @@ test('Tier List Overlay UX: Single timer, single voting hint, dynamic !tier chip
         });
         assert.ok(sidebarRect.hudLeft >= 0 && sidebarRect.hudRight <= 440, `Sidebar HUD overflowed: ${JSON.stringify(sidebarRect)}`);
         assert.ok(sidebarRect.stageLeft >= 0 && sidebarRect.stageRight <= 440, `Sidebar focus stage overflowed: ${JSON.stringify(sidebarRect)}`);
+
+        // 4. Managed board: selectable aspect ratio + clear focused indicator (banner + card pill) + Clear Focus + followZoomScale
+        service.cancelVote();
+        service.updateConfig({ theme: { cardAspect: '2/3', followZoom: true, followZoomScale: 1.4 } });
+        assert.equal(service.getState().theme.cardAspect, '2/3', 'Service must accept 2/3 Poster cardAspect');
+        assert.equal(service.getState().theme.followZoomScale, 1.4, 'Service must persist followZoomScale');
+        service.updateConfig({ theme: { cardAspect: '4/3', followZoomScale: 9 } });
+        assert.equal(service.getState().theme.cardAspect, '4/3', 'Service must accept 4/3 Classic cardAspect');
+        assert.equal(service.getState().theme.followZoomScale, 3, 'Service must clamp followZoomScale to max 3.0');
+        service.updateConfig({ theme: { followZoomScale: 1.35 } });
+        service.focusItem(item.id);
+        await page.setViewport({ width: 1400, height: 900 });
+        await page.goto(`${origin}/tools/tier-list.html`, { waitUntil: 'networkidle0' });
+        await page.waitForSelector('#focus-banner.active', { timeout: 10000 });
+        const studioCheck = await page.evaluate(() => {
+            const card = document.querySelector('.item-card.is-focused');
+            const rectMatch = card?.getBoundingClientRect();
+            const aspectSel = document.getElementById('board-card-aspect');
+            aspectSel.value = '16/9';
+            aspectSel.dispatchEvent(new Event('change', { bubbles: true }));
+            const rectWide = card?.getBoundingClientRect();
+            return {
+                bannerActive: document.getElementById('focus-banner').classList.contains('active'),
+                bannerTitle: document.getElementById('focus-banner-title').textContent.trim(),
+                hasCardFocusPill: Boolean(card?.querySelector('.item-focus-pill')),
+                matchRatio: rectMatch ? rectMatch.width / rectMatch.height : 0,
+                wideRatio: rectWide ? rectWide.width / rectWide.height : 0
+            };
+        });
+        assert.equal(studioCheck.bannerActive, true, 'Managed board must display active focus banner');
+        assert.equal(studioCheck.bannerTitle, 'Chrono Trigger');
+        assert.equal(studioCheck.hasCardFocusPill, true, 'Focused card on managed board must show prominent Focused pill');
+        assert.ok(studioCheck.matchRatio > 1.25 && studioCheck.matchRatio < 1.42, `Match Overlay (4/3) card ratio should be ~1.33, got ${studioCheck.matchRatio}`);
+        assert.ok(studioCheck.wideRatio > 1.65 && studioCheck.wideRatio < 1.9, `Widescreen 16/9 card ratio should be ~1.78, got ${studioCheck.wideRatio}`);
+        await page.click('#btn-clear-focus');
+        await page.waitForFunction(() => !document.getElementById('focus-banner').classList.contains('active'), { timeout: 5000 });
 
         await page.close();
     } finally {

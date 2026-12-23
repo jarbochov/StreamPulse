@@ -65,6 +65,17 @@
                     </div>
 
                     <div class="toolbar-group">
+                        <label class="board-aspect-control" for="board-card-aspect" title="Card aspect ratio on this management board">
+                            <span>Cards</span>
+                            <select id="board-card-aspect" aria-label="Board card aspect ratio">
+                                <option value="match">Match Overlay</option>
+                                <option value="1/1">Square 1:1</option>
+                                <option value="3/4">Portrait 3:4</option>
+                                <option value="2/3">Poster 2:3</option>
+                                <option value="4/3">Classic 4:3</option>
+                                <option value="16/9">Widescreen 16:9</option>
+                            </select>
+                        </label>
                         <button type="button" id="btn-export-image" class="btn" title="Export completed tier list as a high-resolution PNG image">
                             <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span>Export Image</span>
                         </button>
@@ -109,6 +120,26 @@
                 </button>
                 <button type="button" id="btn-cancel-vote" class="btn danger">
                     <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Cancel
+                </button>
+            </div>
+        </div>
+
+        <!-- Active Focus Banner (Managed Board) -->
+        <div id="focus-banner" class="focus-banner" role="status" aria-live="polite">
+            <div class="focus-banner-item">
+                <img id="focus-banner-img" class="focus-banner-img" src="" alt="Focused item">
+                <div class="focus-banner-info">
+                    <div class="focus-banner-head">
+                        <span class="focus-banner-pill"><span class="focus-dot"></span>Focused on Overlay</span>
+                        <span id="focus-banner-tier" class="focus-banner-tier">Unranked</span>
+                    </div>
+                    <div id="focus-banner-title" class="focus-banner-title">Item Name</div>
+                    <div id="focus-banner-hint" class="focus-banner-hint" style="display:none;">Enable <strong>Focus &amp; Enlarge Selected / Voting Art</strong> in Overlay &amp; Theming to spotlight enlarged artwork on OBS.</div>
+                </div>
+            </div>
+            <div class="focus-banner-actions">
+                <button type="button" id="btn-clear-focus" class="btn">
+                    <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Clear Focus
                 </button>
             </div>
         </div>
@@ -302,6 +333,8 @@
                             <select id="overlay-opt-aspect" class="form-control">
                                 <option value="1/1">Square 1:1</option>
                                 <option value="3/4">Portrait 3:4</option>
+                                <option value="2/3">Poster 2:3</option>
+                                <option value="4/3">Classic 4:3</option>
                                 <option value="16/9">Widescreen 16:9</option>
                             </select>
                         </div>
@@ -342,6 +375,13 @@
                         </div>
                         <input type="checkbox" id="overlay-opt-follow-zoom" class="tl-switch">
                     </label>
+                    <div class="form-row tl-sub-toggle" id="follow-zoom-scale-row">
+                        <label for="overlay-opt-follow-zoom-scale" style="display:flex;justify-content:space-between;align-items:center;">
+                            <span>Follow Zoom Amount</span>
+                            <strong id="overlay-opt-follow-zoom-scale-val" style="font-variant-numeric:tabular-nums;">2.00x</strong>
+                        </label>
+                        <input type="range" id="overlay-opt-follow-zoom-scale" min="1.1" max="3" step="0.05" value="2" style="width:100%;accent-color:var(--accent);">
+                    </div>
 
                     <div id="tl-section-voting-overlay" class="tl-voting-overlay-section">
                         <div class="inspector-section-title">Voting Hint Bar</div>

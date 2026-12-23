@@ -4,7 +4,8 @@
    ========================================================================== */
 
 :root {
-    --tl-card-size: 80px;
+    --tl-card-size: 84px;
+    --tl-card-aspect: 1 / 1;
     --tl-gap: 8px;
     --tl-header-width: 110px;
 }
@@ -64,6 +65,142 @@
     align-items: center;
     gap: 0.35rem;
     flex-wrap: wrap;
+}
+
+.board-aspect-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.16rem 0.45rem;
+    border: 1px solid var(--border, #30363d);
+    border-radius: 6px;
+    background: var(--bg-inset, #0d1117);
+    color: var(--text-muted, #8b949e);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+
+.board-aspect-control select {
+    border: 0;
+    background: transparent;
+    color: var(--text, #f0f6fc);
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.12rem 0.15rem;
+    cursor: pointer;
+    outline: none;
+}
+
+.board-aspect-control select option {
+    background: var(--bg-card, #161b22);
+    color: var(--text, #f0f6fc);
+}
+
+/* ── Active Focus Banner ─────────────────────────────────────────────────── */
+.focus-banner {
+    display: none;
+    max-width: 1440px;
+    width: calc(100% - 4rem);
+    margin: 0 auto 0.45rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--accent, #58a6ff) 55%, transparent);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent, #58a6ff) 18%, var(--bg-card, #161b22)) 0%, var(--bg-card, #161b22) 100%);
+    box-shadow: 0 4px 16px color-mix(in srgb, var(--accent, #58a6ff) 16%, rgba(0, 0, 0, 0.35));
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.focus-banner.active {
+    display: flex;
+}
+
+.focus-banner-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+}
+
+.focus-banner-img {
+    height: 48px;
+    width: auto;
+    aspect-ratio: var(--tl-card-aspect, 1 / 1);
+    max-width: 96px;
+    border-radius: 6px;
+    object-fit: cover;
+    border: 2px solid var(--accent, #58a6ff);
+    background: #0d1117;
+    flex-shrink: 0;
+}
+
+.focus-banner-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.focus-banner-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.focus-banner-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: var(--accent, #58a6ff);
+    background: color-mix(in srgb, var(--accent, #58a6ff) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #58a6ff) 42%, transparent);
+}
+
+.focus-banner-tier {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-raised, #21262d);
+    color: var(--text-muted, #8b949e);
+    border: 1px solid var(--border, #30363d);
+}
+
+.focus-banner-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text, #f0f6fc);
+    line-height: 1.25;
+    overflow-wrap: break-word;
+}
+
+.focus-banner-hint {
+    font-size: 11px;
+    color: var(--text-muted, #8b949e);
+}
+
+.focus-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: tl-focus-pulse 1.5s ease-in-out infinite;
+    flex-shrink: 0;
+}
+
+@keyframes tl-focus-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
 }
 
 .ico {
@@ -362,8 +499,11 @@ main {
 
 /* ── Item Cards ──────────────────────────────────────────────────────────── */
 .item-card {
-    width: var(--tl-card-size);
     height: var(--tl-card-size);
+    width: auto;
+    aspect-ratio: var(--tl-card-aspect, 1 / 1);
+    min-width: 54px;
+    flex-shrink: 0;
     border-radius: 6px;
     background: var(--bg-raised);
     border: 1px solid var(--border);
@@ -404,16 +544,15 @@ main {
 .item-card-caption {
     position: relative;
     z-index: 2;
-    background: linear-gradient(transparent, rgba(0,0,0,0.85) 60%);
+    background: linear-gradient(transparent, rgba(0,0,0,0.88) 55%);
     padding: 8px 4px 3px;
     font-size: 10px;
     font-weight: 600;
     color: #fff;
     text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.15;
 }
 
 .item-card-menu {
@@ -453,12 +592,36 @@ main {
 }
 
 .item-card.is-focused {
-    border-color: var(--accent, #58a6ff);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #58a6ff) 55%, transparent);
+    border: 2px solid var(--accent, #58a6ff);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #58a6ff) 40%, transparent), 0 0 18px color-mix(in srgb, var(--accent, #58a6ff) 45%, transparent);
+    transform: translateY(-2px);
+    z-index: 4;
+}
+
+.item-focus-pill {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #ffffff;
+    background: var(--accent, #3b82f6);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
 }
 
 .item-card.is-focused .item-card-menu {
     display: flex;
+    top: auto;
+    bottom: 20px;
 }
 
 /* ── Unranked Pool Section ───────────────────────────────────────────────── */

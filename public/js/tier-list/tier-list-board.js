@@ -131,6 +131,57 @@ export function renderBoard(state, onDrop) {
     }
 }
 
+export function applyBoardCardAspect(mode, state) {
+    const validAspects = new Set(['1/1', '3/4', '2/3', '4/3', '16/9']);
+    const overlayAspect = validAspects.has(state?.theme?.cardAspect) ? state.theme.cardAspect : '1/1';
+    const resolved = mode === 'match' || !validAspects.has(mode) ? overlayAspect : mode;
+    const [w, h] = resolved.split('/').map(Number);
+    const ratio = (w > 0 && h > 0) ? (w / h) : 1;
+    const heightPx = ratio < 0.85 ? 104 : ratio > 1.45 ? 74 : 84;
+    document.documentElement.style.setProperty('--tl-card-aspect', `${w} / ${h}`);
+    document.documentElement.style.setProperty('--tl-card-size', `${heightPx}px`);
+    return resolved;
+}
+
+export function renderFocusBanner(state) {
+    const bannerEl = $('focus-banner');
+    if (!bannerEl) return;
+    const focusedId = state?.focusedItemId;
+    const item = focusedId ? (state.items || []).find(i => i.id === focusedId) : null;
+    if (!item) {
+        bannerEl.classList.remove('active');
+        return;
+    }
+    const defaultThumb = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' fill='%2321262d'><rect width='100' height='100'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='%238b949e' font-size='11' font-family='sans-serif'>No Image</text></svg>";
+    const imgEl = $('focus-banner-img');
+    if (imgEl) {
+        imgEl.src = item.imageUrl || defaultThumb;
+        imgEl.alt = item.name || 'Focused item';
+    }
+    const titleEl = $('focus-banner-title');
+    if (titleEl) titleEl.textContent = item.name || 'Focused item';
+    const tierEl = $('focus-banner-tier');
+    if (tierEl) {
+        const tier = item.tierId ? (state.tiers || []).find(t => t.id === item.tierId) : null;
+        if (tier) {
+            tierEl.textContent = `Tier ${tier.label}`;
+            tierEl.style.background = tier.color || '';
+            tierEl.style.color = tier.color ? getContrastColor(tier.color) : '';
+            tierEl.style.borderColor = 'transparent';
+        } else {
+            tierEl.textContent = 'Unranked Pool';
+            tierEl.style.background = '';
+            tierEl.style.color = '';
+            tierEl.style.borderColor = '';
+        }
+    }
+    const hintEl = $('focus-banner-hint');
+    if (hintEl) {
+        hintEl.style.display = state?.theme?.focusEnlarge === false ? 'block' : 'none';
+    }
+    bannerEl.classList.add('active');
+}
+
 export function renderItemCard(item, state) {
     const votingEnabled = state.settings?.chatVotingEnabled !== false;
     const isVoting = votingEnabled && state.activeVote && state.activeVote.itemId === item.id;
@@ -141,6 +192,7 @@ export function renderItemCard(item, state) {
     return `
         <div class="item-card${isVoting ? ' is-voting' : ''}${isFocused ? ' is-focused' : ''}" data-item-id="${esc(item.id)}" title="${esc(item.name)}${item.note ? ' - ' + esc(item.note) : ''}">
             <img src="${esc(imgSrc)}" alt="${esc(item.name)}" onerror="this.src='${defaultThumb}'">
+            ${isFocused ? '<span class="item-focus-pill"><span class="focus-dot"></span>Focused</span>' : ''}
             <div class="item-card-caption">${esc(item.name)}</div>
             <div class="item-card-menu">
                 ${votingEnabled ? `<button class="card-menu-btn" data-action="start-vote" data-item-id="${esc(item.id)}" title="Start Chat Vote">Vote</button>` : ''}

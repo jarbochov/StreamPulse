@@ -965,7 +965,7 @@
             <img id="focus-stage-img" class="focus-stage-img" src="" alt="Focused Item">
         </div>
         <div class="focus-stage-meta">
-            <span id="focus-stage-badge" class="focus-stage-badge">Selected</span>
+            <span id="focus-stage-badge" class="focus-stage-badge" style="display:none;"></span>
             <div id="focus-stage-title" class="focus-stage-title">Item Name</div>
             <div id="focus-stage-note" class="focus-stage-note" style="display:none;"></div>
         </div>
@@ -1040,6 +1040,7 @@
                 autoFit: false,
                 focusEnlarge: false,
                 followZoom: false,
+                followZoomScale: 2,
                 howToVote: 'auto',
                 hintScale: '1',
                 hintText: '',
@@ -1353,8 +1354,17 @@
             const focusEnlargeQ = parseBoolParam(urlParams.get('focusEnlarge'));
             if (focusEnlargeQ !== undefined) urlOverrides.focusEnlarge = focusEnlargeQ;
 
+            function clampFollowZoomScale(raw, fallback = 2) {
+                const n = Number(raw);
+                if (!Number.isFinite(n)) return fallback;
+                return Math.round(Math.min(3, Math.max(1.1, n)) * 100) / 100;
+            }
+
             const followZoomQ = parseBoolParam(urlParams.get('followZoom'));
             if (followZoomQ !== undefined) urlOverrides.followZoom = followZoomQ;
+            if (urlParams.has('followZoomScale')) {
+                urlOverrides.followZoomScale = clampFollowZoomScale(urlParams.get('followZoomScale'), 2);
+            }
 
             const previewOverrides = {};
             let currentState = null;
@@ -1499,6 +1509,7 @@
                 if (t.autoFit !== undefined) cfg.autoFit = Boolean(t.autoFit);
                 if (t.focusEnlarge !== undefined) cfg.focusEnlarge = Boolean(t.focusEnlarge);
                 if (t.followZoom !== undefined) cfg.followZoom = Boolean(t.followZoom);
+                if (t.followZoomScale !== undefined) cfg.followZoomScale = clampFollowZoomScale(t.followZoomScale, 2);
                 if (t.howToVote !== undefined) cfg.howToVote = String(t.howToVote).toLowerCase();
                 if (t.hintScale !== undefined) cfg.hintScale = String(t.hintScale);
                 cfg.sfx = !(state && state.settings && state.settings.soundEnabled === false) && (t.sfx !== false);
@@ -2187,7 +2198,10 @@
                 const vw = window.innerWidth || cRect.width;
                 const vh = window.innerHeight || cRect.height;
 
-                const zoom = cfg.layout === 'sidebar' ? 1.45 : 2.0;
+                const configuredZoom = clampFollowZoomScale(cfg.followZoomScale, 2);
+                const zoom = (cfg.layout === 'sidebar' && configuredZoom === 2 && urlOverrides.followZoomScale === undefined && previewOverrides.followZoomScale === undefined)
+                    ? 1.45
+                    : configuredZoom;
                 const cx = (cardRect.left - cRect.left) + (cardRect.width / 2);
                 const cy = (cardRect.top - cRect.top) + (cardRect.height / 2);
 
@@ -2364,7 +2378,7 @@
                     : null;
 
                 let targetItem = null;
-                let badgeText = 'Selected';
+                let badgeText = '';
                 if (activeVote) {
                     targetItem = (state.items || []).find(i => i.id === activeVote.itemId) || {
                         id: activeVote.itemId,
@@ -2375,7 +2389,7 @@
                     badgeText = activeVote.status === 'LOCKED' ? 'Vote Locked' : 'Now Voting';
                 } else if (state.focusedItemId) {
                     targetItem = (state.items || []).find(i => i.id === state.focusedItemId) || null;
-                    badgeText = 'Selected';
+                    badgeText = '';
                 }
 
                 if (!targetItem) {
@@ -2392,7 +2406,10 @@
                     imgEl.alt = targetItem.name || 'Focused Item';
                 }
                 const badgeEl = $('focus-stage-badge');
-                if (badgeEl) badgeEl.textContent = badgeText;
+                if (badgeEl) {
+                    badgeEl.textContent = badgeText;
+                    badgeEl.style.display = badgeText ? '' : 'none';
+                }
                 const titleEl = $('focus-stage-title');
                 if (titleEl) titleEl.textContent = targetItem.name || 'Selected Item';
                 const noteEl = $('focus-stage-note');
@@ -2684,6 +2701,9 @@
                 }
                 if (opts.followZoom !== undefined) {
                     previewOverrides.followZoom = parseBoolParam(opts.followZoom) ?? Boolean(opts.followZoom);
+                }
+                if (opts.followZoomScale !== undefined) {
+                    previewOverrides.followZoomScale = clampFollowZoomScale(opts.followZoomScale, 2);
                 }
                 if (opts.title !== undefined) {
                     previewOverrides.title = String(opts.title);
