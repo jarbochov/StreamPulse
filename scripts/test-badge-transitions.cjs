@@ -205,6 +205,64 @@ test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item 
         assert.equal(result.emptyExitGhosts, 3, 'All 3 removed badges should animate out');
         assert.equal(result.emptyExitLayerAfter, 0, 'Exit layer should clean up after full hide');
         assert.equal(result.stateAfterCleanup, null);
+
+        // 6. Verify Fit Vertical natively grows fonts & avatars in a tall box + applies badge-wide & per-field textShadow
+        const fitResult = await page.evaluate(async () => {
+            const shared = window.OverlayShared;
+            const host = document.createElement('div');
+            host.style.cssText = 'position:relative;width:420px;height:480px;';
+            document.body.appendChild(host);
+            const status = {
+                variableDisplays: [{
+                    id: 'b-fit',
+                    kind: 'badge',
+                    name: 'Vertical Fit Badge',
+                    catalogId: 'team',
+                    badge: {
+                        imageGroup: {
+                            enabled: true,
+                            layout: 'column',
+                            autoScale: true,
+                            autoScaleMode: 'vertical',
+                            showAvatar: false,
+                            showLabels: true,
+                            cardFrame: true,
+                            cardWidthMode: 'full',
+                            fields: [
+                                { key: 'name', role: 'title', textShadow: 'inherit' },
+                                { key: 'tag', role: 'subtitle', textShadow: 'hard' }
+                            ]
+                        },
+                        style: {
+                            fontSize: 16,
+                            color: '#ffffff',
+                            textShadow: { blur: 8, x: 0, y: 2, color: 'rgba(0, 0, 0, 0.78)' }
+                        }
+                    }
+                }],
+                variableSets: [{
+                    id: 'team',
+                    name: 'Team',
+                    fields: [{ key: 'name', type: 'text' }, { key: 'tag', type: 'text' }],
+                    roster: [
+                        { id: 'a', label: 'Alice', enabled: true, inGroup: true, values: { name: 'Alice', tag: 'Host' } },
+                        { id: 'b', label: 'Bob', enabled: true, inGroup: true, values: { name: 'Bob', tag: 'Co-Host' } }
+                    ]
+                }]
+            };
+            shared.renderVariableDisplay(host, { type: 'data-display', display: { displayId: 'b-fit' }, width: 420, height: 480 }, status);
+            await new Promise(r => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+            const fields = [...host.querySelectorAll('.sp-image-group-field')];
+            const firstFontPx = parseFloat(getComputedStyle(fields[0]).fontSize) || 0;
+            const firstShadow = fields[0]?.style.textShadow || '';
+            const secondShadow = fields[1]?.style.textShadow || '';
+            shared.cleanupNode(host);
+            host.remove();
+            return { firstFontPx, firstShadow, secondShadow };
+        });
+        assert.ok(fitResult.firstFontPx > 20, `Expected Fit Vertical to grow 16px base font cleanly, got ${fitResult.firstFontPx}px`);
+        assert.match(fitResult.firstShadow, /8px/, 'Expected badge-wide textShadow on inheriting field');
+        assert.match(fitResult.secondShadow, /3px 3px 2px/, 'Expected per-field hard textShadow override');
     } finally {
         await browser.close();
     }

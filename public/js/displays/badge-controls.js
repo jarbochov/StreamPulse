@@ -51,7 +51,15 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
         + F.color('style.color', 'Default field text color', style.color || '#ffffff')
         + F.number('style.lineHeight', 'Line height', style.lineHeight || 1.2, { min: .5, max: 3, step: .1 })
         + F.number('style.letterSpacing', 'Letter spacing', style.letterSpacing || 0, { min: -10, max: 50, step: .5 })
-        + F.check('style.tabularNums', 'Tabular numbers', style.tabularNums));
+        + F.check('style.tabularNums', 'Tabular numbers', style.tabularNums)
+        + (() => {
+            const tsBlur = Number(style.textShadow?.blur) || 0;
+            const strokeW = Number(style.textStroke?.width) || 0;
+            return `<div class="field" style="margin-top:8px;"><span>Field text shadow presets</span><span class="sp-chip-row"><button type="button" class="btn btn-sm" data-badge-text-shadow-preset="none">None</button><button type="button" class="btn btn-sm" data-badge-text-shadow-preset="soft">Soft</button><button type="button" class="btn btn-sm" data-badge-text-shadow-preset="hard">Hard Drop</button><button type="button" class="btn btn-sm" data-badge-text-shadow-preset="glow">Glow</button></span></div>`
+                + `<div class="grid2">${F.number('style.textShadow.blur', 'Text shadow blur (px)', tsBlur, { min: 0, max: 60 })}${tsBlur > 0 ? F.color('style.textShadow.color', 'Shadow color', style.textShadow?.color || 'rgba(0,0,0,0.75)') : '<span></span>'}</div>`
+                + (tsBlur > 0 ? `<div class="grid2">${F.number('style.textShadow.x', 'Shadow X (px)', style.textShadow?.x ?? 0, { min: -40, max: 40 })}${F.number('style.textShadow.y', 'Shadow Y (px)', style.textShadow?.y ?? 2, { min: -40, max: 40 })}</div>` : '')
+                + `<div class="grid2">${F.number('style.textStroke.width', 'Text outline (px)', strokeW, { min: 0, max: 20, step: 0.5 })}${strokeW > 0 ? F.color('style.textStroke.color', 'Outline color', style.textStroke?.color || '#000000') : '<span></span>'}</div>`;
+        })());
 }
 
 export function bindBadgeControls(root, primary, render, changed, uploadFont, getStatus, pickColor) {
@@ -89,6 +97,9 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         const value = input.dataset.kind === 'check' ? input.checked : input.dataset.kind === 'number' ? (input.value === '' ? 0 : Number(input.value) * (Number(input.dataset.scale) || 1)) : input.value;
         if (typeof value === 'number' && !Number.isFinite(value)) return;
         setPath(primary(), input.dataset.path, value);
+        if (input.dataset.path === 'imageGroup.autoScaleMode') {
+            setPath(primary(), 'imageGroup.autoScale', value !== 'off');
+        }
         const pair = input.closest('.color-field');
         if (pair) {
             const textEl = pair.querySelector('.color-text');
@@ -107,7 +118,7 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         }
         if (/fontFamily$/.test(input.dataset.path)) window.OverlayShared?.loadGoogleFont?.(String(value));
         changed();
-        if (event.type === 'change' && (input.type === 'checkbox' || input.tagName === 'SELECT' || /Width$/.test(input.dataset.path))) render();
+        if (event.type === 'change' && (input.type === 'checkbox' || input.tagName === 'SELECT' || /(?:Width|blur)$/.test(input.dataset.path))) render();
     };
     root.addEventListener('input', edit);
     root.addEventListener('change', edit);
@@ -118,6 +129,19 @@ export function bindBadgeControls(root, primary, render, changed, uploadFont, ge
         }
     });
     root.addEventListener('click', event => {
+        const tsPreset = event.target.closest('[data-badge-text-shadow-preset]');
+        if (tsPreset) {
+            const mode = tsPreset.dataset.badgeTextShadowPreset;
+            const el = primary();
+            const curColor = el?.style?.color && el.style.color !== 'transparent' ? el.style.color : '#38bdf8';
+            if (mode === 'none') setPath(el, 'style.textShadow', { blur: 0, x: 0, y: 2, color: 'rgba(0,0,0,0.75)' });
+            else if (mode === 'soft') setPath(el, 'style.textShadow', { blur: 8, x: 0, y: 2, color: 'rgba(0,0,0,0.78)' });
+            else if (mode === 'hard') setPath(el, 'style.textShadow', { blur: 2, x: 3, y: 3, color: 'rgba(0,0,0,0.92)' });
+            else if (mode === 'glow') setPath(el, 'style.textShadow', { blur: 14, x: 0, y: 0, color: curColor });
+            changed();
+            render();
+            return;
+        }
         const pickIcon = event.target.closest('[data-badge-pick-icon]');
         if (pickIcon) {
             const curVal = String(primary()?.imageGroup?.fallbackIcon || 'fa-solid fa-user').trim();

@@ -297,8 +297,17 @@ function imageGroupLayoutSection(el, inBuilder = false) {
     } else if (layout === 'overlap') {
         body += F.number('imageGroup.overlap', 'Overlap amount (px)', ig.overlap ?? 16, { min: 4, max: 60, step: 2 });
     }
-    body += F.check('imageGroup.autoScale', 'Auto-scale content to fit box', ig.autoScale === true);
-    body += '<p class="hint">Proportionally shrinks avatars, text, and cards if longer names or extra members exceed the box.</p>';
+    const autoScaleMode = ['off', 'shrink', 'fit', 'vertical', 'horizontal'].includes(ig.autoScaleMode)
+        ? ig.autoScaleMode
+        : (ig.autoScale === true ? 'shrink' : 'off');
+    body += F.select('imageGroup.autoScaleMode', 'Auto-fit to box', autoScaleMode, [
+        ['off', 'Off — use exact configured sizes'],
+        ['shrink', 'Shrink to fit box (never enlarge)'],
+        ['fit', 'Fit & Fill box (grow + shrink both axes)'],
+        ['vertical', 'Fit Vertical (fill container height)'],
+        ['horizontal', 'Fit Horizontal (fill container width)']
+    ]);
+    body += '<p class="hint">Scales fonts, avatars, padding, and gaps natively for crisp text — choose <strong>Fit &amp; Fill</strong> or <strong>Fit Vertical</strong> so badges expand cleanly into tall boxes instead of squishing.</p>';
     body += `<div class="grid2">${F.number('imageGroup.maxItems', 'Maximum members (0 = all)', ig.maxItems || 0, { min: 0, max: 60 })}${F.select('imageGroup.sortOrder', 'Member order', ig.sortOrder || 'roster', [['roster', 'Source order'], ['alpha', 'Alphabetical'], ['reverse', 'Reverse']])}</div>`;
     body += F.check('imageGroup.showOverflowBadge', 'Show overflow count', ig.showOverflowBadge !== false);
     body += F.text('imageGroup.delimiter', 'Member delimiter', ig.delimiter || '');
@@ -740,6 +749,7 @@ function renderImageGroupFieldsModal() {
                     <label>Weight<select data-ig-fprop="fontWeight">${weightOpts.map(([v, l]) => `<option value="${esc(v)}"${(f.fontWeight || '') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
                     <label>Case<select data-ig-fprop="textTransform">${caseOpts.map(([v, l]) => `<option value="${esc(v)}"${(f.textTransform || '') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
                     <label>Align<select data-ig-fprop="align">${IG_TEXT_ALIGNS.map(([v, l]) => `<option value="${esc(v)}"${(f.align || 'auto') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+                    <label>Text shadow<select data-ig-fprop="textShadow">${[['inherit', 'Inherit badge'], ['none', 'None'], ['soft', 'Soft'], ['hard', 'Hard Drop'], ['glow', 'Glow']].map(([v, l]) => `<option value="${v}"${(f.textShadow || 'inherit') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
                 </div>
                 <div class="ig-field-row-bot">
                     <label>Prefix<input type="text" data-ig-fprop="prefix" value="${esc(f.prefix || '')}" placeholder="e.g. @" maxlength="24"></label>

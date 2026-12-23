@@ -1177,6 +1177,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                     fontWeight: ['400', '600', '700', '900'].includes(String(f.fontWeight || '')) ? String(f.fontWeight) : '',
                     fontStyle: ['normal', 'italic'].includes(f.fontStyle) ? f.fontStyle : '',
                     textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'].includes(f.textTransform) ? f.textTransform : '',
+                    textShadow: ['inherit', 'none', 'soft', 'hard', 'glow'].includes(f.textShadow) ? f.textShadow : 'inherit',
                     color: String(f.color || '').slice(0, 80),
                     bgColor: String(f.bgColor || '').slice(0, 80)
                 };
@@ -1229,7 +1230,12 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 showAvatar: ig.showAvatar !== false,
                 layout: IMAGE_GROUP_LAYOUTS.includes(ig.layout) ? ig.layout : 'row',
                 wrap: ig.wrap === true,
-                autoScale: ig.autoScale === true,
+                autoScaleMode: ['off', 'shrink', 'fit', 'vertical', 'horizontal'].includes(ig.autoScaleMode)
+                    ? ig.autoScaleMode
+                    : (ig.autoScale === true ? 'shrink' : 'off'),
+                autoScale: ['shrink', 'fit', 'vertical', 'horizontal'].includes(ig.autoScaleMode)
+                    ? true
+                    : (ig.autoScaleMode === 'off' ? false : ig.autoScale === true),
                 columns: Math.max(0, Math.min(12, Math.round(Number(ig.columns) || 0))),
                 shape: IMAGE_GROUP_SHAPES.includes(ig.shape) ? ig.shape : 'rounded',
                 aspectRatio: IMAGE_GROUP_ASPECTS.includes(ig.aspectRatio) ? ig.aspectRatio : '1:1',

@@ -30,6 +30,7 @@ export function normalizeGroupFieldItem(f, idx = 0) {
         fontWeight: ['400', '600', '700', '900'].includes(String(f.fontWeight || '')) ? String(f.fontWeight) : '',
         fontStyle: ['normal', 'italic'].includes(f.fontStyle) ? f.fontStyle : '',
         textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'].includes(f.textTransform) ? f.textTransform : '',
+        textShadow: ['inherit', 'none', 'soft', 'hard', 'glow'].includes(f.textShadow) ? f.textShadow : 'inherit',
         color: String(f.color || '').slice(0, 80),
         bgColor: String(f.bgColor || '').slice(0, 80)
     };
@@ -79,6 +80,8 @@ export function defaultImageGroupConfig(setObj = null, existing = {}, enabled = 
         sortOrder: 'roster',
         layout: 'row',
         wrap: false,
+        autoScale: false,
+        autoScaleMode: 'off',
         columns: 0,
         overlap: 16,
         staggerOffset: 18,

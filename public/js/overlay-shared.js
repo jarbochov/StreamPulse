@@ -9186,6 +9186,9 @@ html.sp-fx-paused .sp-num-prev {
           applyBorderFx(st);
           if (allow("radius")) st.borderRadius = t.radius;
           if (allow("blur")) st.blur = t.blur;
+          if (allow("textShadow") && t.textShadow) {
+            st.textShadow = t.textShadow === "none" ? { blur: 0, x: 0, y: 2, color: "rgba(0,0,0,0.7)" } : t.textShadow === "crisp" ? { blur: 2, x: 2, y: 2, color: "rgba(0,0,0,0.92)" } : t.textShadow === "strong" ? { blur: 10, x: 0, y: 3, color: "rgba(0,0,0,0.9)" } : { blur: 6, x: 0, y: 2, color: "rgba(0,0,0,0.72)" };
+          }
           return out;
         }
         if (kind === "counter" && out.counter) {
@@ -18354,6 +18357,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       fontWeight: ["400", "600", "700", "900"].includes(String(f.fontWeight || "")) ? String(f.fontWeight) : "",
       fontStyle: ["normal", "italic"].includes(f.fontStyle) ? f.fontStyle : "",
       textTransform: ["none", "uppercase", "lowercase", "capitalize"].includes(f.textTransform) ? f.textTransform : "",
+      textShadow: ["inherit", "none", "soft", "hard", "glow"].includes(f.textShadow) ? f.textShadow : "inherit",
       color: String(f.color || "").trim(),
       bgColor: String(f.bgColor || "").trim()
     }));
@@ -18454,7 +18458,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const fx = textEffectStyle(st, "text");
     if (fx.webkitTextStroke) span.style.webkitTextStroke = fx.webkitTextStroke;
     if (fx.paintOrder) span.style.paintOrder = fx.paintOrder;
-    if (fx.textShadow) span.style.textShadow = fx.textShadow;
+    const fieldShadow = spec.textShadow || "inherit";
+    if (fieldShadow === "none") {
+      span.style.textShadow = "none";
+    } else if (fieldShadow === "soft") {
+      span.style.textShadow = "0 2px 8px rgba(0, 0, 0, 0.78)";
+    } else if (fieldShadow === "hard") {
+      span.style.textShadow = "3px 3px 2px rgba(0, 0, 0, 0.92)";
+    } else if (fieldShadow === "glow") {
+      const glowCol = span.style.color || st.color || "#38bdf8";
+      span.style.textShadow = `0 0 14px ${glowCol}`;
+    } else if (fx.textShadow) {
+      span.style.textShadow = fx.textShadow;
+    }
     if (st.textAnimation?.type && st.textAnimation.type !== "none") {
       span.style.overflow = "visible";
       span.style.textOverflow = "clip";
@@ -18730,7 +18746,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const maxItems = Math.max(0, Math.min(60, Math.round(Number(cfg.maxItems) || 0)));
     const showOverflowBadge = cfg.showOverflowBadge !== false;
     const columns = Math.max(0, Math.min(12, Math.round(Number(cfg.columns) || 0)));
-    const autoScale = cfg.autoScale === true;
+    const autoScaleMode = ["off", "shrink", "fit", "vertical", "horizontal"].includes(cfg.autoScaleMode) ? cfg.autoScaleMode : cfg.autoScale === true ? "shrink" : "off";
+    const autoScale = autoScaleMode !== "off";
     const wrapItems = cfg.wrap === true || layout === "grid" || !autoScale && (layout === "cards" || layout === "chips");
     const fieldSpecs = resolveGroupFieldSpecs(cfg);
     const primarySpec = fieldSpecs[0] || { key: cfg.labelField || "", role: "title" };
@@ -19228,7 +19245,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       wrap.appendChild(badge);
     }
     container.appendChild(wrap);
-    container.appendChild(wrap);
     const applyGroupAutoScale = () => {
       if (!autoScale || !wrap.isConnected || !container.isConnected) return;
       const cs = typeof getComputedStyle === "function" ? getComputedStyle(container) : null;
@@ -19241,22 +19257,34 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const availW = container.clientWidth - padX;
       const availH = container.clientHeight - padY;
       if (availW <= 0 || availH <= 0) return;
+      const isVerticalStack = layout === "column" || isBanner;
+      const isHorizontalStrip = !useCssGrid && !isVerticalStack && !wrapItems;
+      const MAX_GROW = 3.5;
       wrap.style.position = "";
       wrap.style.left = "";
       wrap.style.top = "";
       wrap.style.transform = "";
       wrap.style.transformOrigin = "0 0";
+      wrap.style.height = "auto";
+      wrap.style.minHeight = "0";
       wrap.style.columnGap = layout === "overlap" ? "0px" : `${gap}px`;
       wrap.style.rowGap = `${rowGap}px`;
       wrap.querySelectorAll(".sp-image-group-row-host, .sp-image-group-core-stack").forEach((n) => {
         n.style.gap = `${innerGap}px`;
       });
-      wrap.querySelectorAll(".sp-image-group-item").forEach((c) => {
+      wrap.querySelectorAll(".sp-image-group-meta").forEach((m) => {
+        m.style.gap = `${fieldGap}px`;
+      });
+      const cardNodes = [...wrap.querySelectorAll(".sp-image-group-item")];
+      cardNodes.forEach((c) => {
         if (!c._basePad) {
           const ccs = getComputedStyle(c);
           c._basePad = [parseFloat(ccs.paddingTop) || 0, parseFloat(ccs.paddingRight) || 0, parseFloat(ccs.paddingBottom) || 0, parseFloat(ccs.paddingLeft) || 0];
           c._baseBorderW = parseFloat(ccs.borderLeftWidth) || 0;
         }
+        c.style.flex = "";
+        c.style.height = "";
+        c.style.minHeight = cardMinHeight > 0 ? `${cardMinHeight}px` : "";
         c.style.padding = c._basePad.map((v) => `${v}px`).join(" ");
         if (c._baseBorderW > 0) c.style.borderWidth = `${c._baseBorderW}px`;
         c.querySelectorAll(".sp-image-group-avatar").forEach((av) => {
@@ -19265,6 +19293,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             av.style.height = `${av._baseH}px`;
           }
           if (av._baseBorderW > 0) av.style.borderWidth = `${av._baseBorderW}px`;
+          av.querySelectorAll(".sp-image-group-initials, .sp-image-group-fallback-icon").forEach((inner) => {
+            if (!inner._baseFontSize) inner._baseFontSize = parseFloat(getComputedStyle(inner).fontSize) || 18;
+            inner.style.fontSize = `${inner._baseFontSize}px`;
+          });
         });
         c.querySelectorAll(".sp-image-group-field img").forEach((im) => {
           if (!im._baseImgW) {
@@ -19284,15 +19316,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         fieldEl.style.fontSize = `${fieldEl._baseFontSize}px`;
       });
+      let ratioW = 1;
+      let ratioH = 1;
+      let perCardSlotH = 0;
       if (useCssGrid || widthMode === "fixed") {
         const autoTrackMin = Math.max(hasWideGridCard ? 140 : 48, baseSize);
         const cols = useCssGrid ? columns > 0 ? columns : Math.min(items.length, Math.max(1, Math.floor((availW + gap) / (autoTrackMin + gap)))) : Math.max(1, Math.floor((availW + gap) / (cardWidthPx + gap)));
         const rows = Math.max(1, Math.ceil(items.length / cols));
         const slotW = useCssGrid ? Math.max(24, (availW - gap * (cols - 1)) / cols) : cardWidthPx;
         const slotH = Math.max(24, (availH - rowGap * (rows - 1)) / rows);
+        perCardSlotH = slotH;
         let maxCardW = 0;
         let maxCardH = 0;
-        wrap.querySelectorAll(".sp-image-group-item").forEach((c) => {
+        cardNodes.forEach((c) => {
           const prevMaxW = c.style.maxWidth;
           c.style.maxWidth = "none";
           const corners = [...c.querySelectorAll(".sp-image-group-corner")];
@@ -19306,32 +19342,98 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           });
           c.style.maxWidth = prevMaxW;
         });
-        const s = Math.max(0.28, Math.min(1, slotW / Math.max(1, maxCardW), slotH / Math.max(1, maxCardH)));
-        if (s < 0.995) {
-          wrap.style.columnGap = layout === "overlap" ? "0px" : `${Math.round(gap * s)}px`;
-          wrap.style.rowGap = `${Math.round(rowGap * s)}px`;
-          wrap.querySelectorAll(".sp-image-group-row-host, .sp-image-group-core-stack").forEach((n) => {
-            n.style.gap = `${Math.max(2, Math.round(innerGap * s))}px`;
+        ratioW = slotW / Math.max(1, maxCardW);
+        ratioH = slotH / Math.max(1, maxCardH);
+      } else if (isVerticalStack) {
+        const count = Math.max(1, cardNodes.length);
+        perCardSlotH = Math.max(24, (availH - rowGap * (count - 1)) / count);
+        let sumH = rowGap * Math.max(0, count - 1);
+        let maxW = 0;
+        cardNodes.forEach((c) => {
+          const prevW = c.style.width;
+          const prevMaxW = c.style.maxWidth;
+          c.style.width = "max-content";
+          c.style.maxWidth = "none";
+          const corners = [...c.querySelectorAll(".sp-image-group-corner")];
+          corners.forEach((cn) => {
+            cn.style.display = "none";
           });
-          wrap.querySelectorAll(".sp-image-group-item").forEach((c) => {
-            if (c._basePad) c.style.padding = c._basePad.map((v) => `${Math.round(v * s)}px`).join(" ");
-            if (c._baseBorderW > 0) c.style.borderWidth = `${Math.max(1, Math.round(c._baseBorderW * s))}px`;
-            c.querySelectorAll(".sp-image-group-avatar").forEach((av) => {
-              if (av._baseW) {
-                av.style.width = `${Math.max(18, Math.round(av._baseW * s))}px`;
-                av.style.height = `${Math.max(18, Math.round(av._baseH * s))}px`;
-              }
-              if (av._baseBorderW > 0) av.style.borderWidth = `${Math.max(1, Math.round(av._baseBorderW * s))}px`;
-            });
-            c.querySelectorAll(".sp-image-group-field img").forEach((im) => {
-              if (im._baseImgW) {
-                im.style.width = `${Math.max(12, Math.round(im._baseImgW * s))}px`;
-                im.style.height = `${Math.max(12, Math.round(im._baseImgH * s))}px`;
-              }
+          maxW = Math.max(maxW, c.scrollWidth, c.offsetWidth);
+          sumH += Math.max(c.scrollHeight, c.offsetHeight);
+          corners.forEach((cn) => {
+            cn.style.display = "";
+          });
+          c.style.width = prevW;
+          c.style.maxWidth = prevMaxW;
+        });
+        ratioW = availW / Math.max(1, maxW);
+        ratioH = availH / Math.max(1, sumH);
+      } else {
+        const natW = Math.max(1, wrap.scrollWidth);
+        const natH = Math.max(1, wrap.scrollHeight);
+        ratioW = availW / natW;
+        ratioH = availH / natH;
+        if (isHorizontalStrip) perCardSlotH = availH;
+      }
+      let targetScale = 1;
+      if (autoScaleMode === "shrink") {
+        targetScale = Math.min(1, ratioW, ratioH);
+      } else if (autoScaleMode === "fit") {
+        targetScale = Math.min(MAX_GROW, ratioW, ratioH);
+      } else if (autoScaleMode === "vertical") {
+        targetScale = Math.min(MAX_GROW, ratioH);
+        if (!isVerticalStack && ratioW < targetScale) {
+          targetScale = Math.min(targetScale, Math.max(0.28, ratioW));
+        }
+      } else if (autoScaleMode === "horizontal") {
+        targetScale = Math.min(MAX_GROW, ratioW);
+        if (isVerticalStack && ratioH < targetScale) {
+          targetScale = Math.min(targetScale, Math.max(0.28, ratioH));
+        }
+      }
+      const s = Math.max(0.28, Math.min(MAX_GROW, targetScale));
+      if (Math.abs(s - 1) > 5e-3) {
+        wrap.style.columnGap = layout === "overlap" ? "0px" : `${Math.max(0, Math.round(gap * s))}px`;
+        wrap.style.rowGap = `${Math.max(0, Math.round(rowGap * s))}px`;
+        wrap.querySelectorAll(".sp-image-group-row-host, .sp-image-group-core-stack").forEach((n) => {
+          n.style.gap = `${Math.max(2, Math.round(innerGap * s))}px`;
+        });
+        wrap.querySelectorAll(".sp-image-group-meta").forEach((m) => {
+          m.style.gap = `${Math.max(1, Math.round(fieldGap * s))}px`;
+        });
+        cardNodes.forEach((c) => {
+          if (c._basePad) c.style.padding = c._basePad.map((v) => `${Math.max(0, Math.round(v * s))}px`).join(" ");
+          if (c._baseBorderW > 0) c.style.borderWidth = `${Math.max(1, Math.round(c._baseBorderW * s))}px`;
+          c.querySelectorAll(".sp-image-group-avatar").forEach((av) => {
+            if (av._baseW) {
+              av.style.width = `${Math.max(18, Math.round(av._baseW * s))}px`;
+              av.style.height = `${Math.max(18, Math.round(av._baseH * s))}px`;
+            }
+            if (av._baseBorderW > 0) av.style.borderWidth = `${Math.max(1, Math.round(av._baseBorderW * s))}px`;
+            av.querySelectorAll(".sp-image-group-initials, .sp-image-group-fallback-icon").forEach((inner) => {
+              if (inner._baseFontSize) inner.style.fontSize = `${Math.max(10, Math.round(inner._baseFontSize * s))}px`;
             });
           });
-          wrap.querySelectorAll(".sp-image-group-field").forEach((fieldEl) => {
-            fieldEl.style.fontSize = `${Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10)}px`;
+          c.querySelectorAll(".sp-image-group-field img").forEach((im) => {
+            if (im._baseImgW) {
+              im.style.width = `${Math.max(12, Math.round(im._baseImgW * s))}px`;
+              im.style.height = `${Math.max(12, Math.round(im._baseImgH * s))}px`;
+            }
+          });
+        });
+        wrap.querySelectorAll(".sp-image-group-field").forEach((fieldEl) => {
+          fieldEl.style.fontSize = `${Math.max(9, Math.round(fieldEl._baseFontSize * s * 10) / 10)}px`;
+        });
+      }
+      if ((autoScaleMode === "vertical" || autoScaleMode === "fit") && isVerticalStack && isFramed && cardNodes.length) {
+        const totalScaledH = wrap.scrollHeight;
+        if (totalScaledH < availH - 2) {
+          wrap.style.height = `${availH}px`;
+          cardNodes.forEach((c) => {
+            c.style.flex = "1 1 0";
+            c.style.display = "flex";
+            c.style.flexDirection = "column";
+            c.style.justifyContent = "center";
           });
         }
       }
@@ -19354,17 +19456,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       });
       const naturalW = wrap.scrollWidth;
       const naturalH = wrap.scrollHeight;
-      const scale = Math.max(0.25, Math.min(1, availW / Math.max(1, naturalW), availH / Math.max(1, naturalH)));
-      if (scale < 0.995) {
-        const scaledW = naturalW * scale;
-        const scaledH = naturalH * scale;
+      const overflowScale = Math.max(0.25, Math.min(1, availW / Math.max(1, naturalW), availH / Math.max(1, naturalH)));
+      if (overflowScale < 0.995) {
+        const scaledW = naturalW * overflowScale;
+        const scaledH = naturalH * overflowScale;
         const tx = alignH === "center" ? Math.max(0, (availW - scaledW) / 2) : alignH === "flex-end" ? Math.max(0, availW - scaledW) : 0;
         const ty = alignV === "center" ? Math.max(0, (availH - scaledH) / 2) : alignV === "flex-end" ? Math.max(0, availH - scaledH) : 0;
         wrap.style.position = "absolute";
         wrap.style.left = `${padL}px`;
         wrap.style.top = `${padT}px`;
-        wrap.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+        wrap.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${overflowScale.toFixed(4)})`;
+      } else {
+        wrap.style.minHeight = "100%";
       }
+      void perCardSlotH;
     };
     if ((deferredRingCards.length || autoScale) && typeof requestAnimationFrame === "function") {
       container._igResizeFrame = requestAnimationFrame(() => {

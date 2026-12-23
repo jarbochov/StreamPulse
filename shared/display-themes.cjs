@@ -182,6 +182,15 @@ function applyDisplayTheme(display, theme) {
         applyBorderFx(st);
         if (allow('radius')) st.borderRadius = t.radius;
         if (allow('blur')) st.blur = t.blur;
+        if (allow('textShadow') && t.textShadow) {
+            st.textShadow = t.textShadow === 'none'
+                ? { blur: 0, x: 0, y: 2, color: 'rgba(0,0,0,0.7)' }
+                : t.textShadow === 'crisp'
+                    ? { blur: 2, x: 2, y: 2, color: 'rgba(0,0,0,0.92)' }
+                    : t.textShadow === 'strong'
+                        ? { blur: 10, x: 0, y: 3, color: 'rgba(0,0,0,0.9)' }
+                        : { blur: 6, x: 0, y: 2, color: 'rgba(0,0,0,0.72)' };
+        }
         return out;
     }
 
