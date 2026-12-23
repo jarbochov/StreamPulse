@@ -945,11 +945,6 @@
             font-weight: 700;
             color: var(--hint-color, var(--text-color));
         }
-            padding: 0.1rem 0.35rem;
-            font-family: monospace;
-            font-weight: 700;
-            color: var(--text-color);
-        }
 
         .total-votes-count {
             font-weight: 600;
@@ -1810,18 +1805,26 @@
                 cancelPendingRevealTrigger();
             }
 
-            // Answer-only overlay during live question phase: either auto-trigger reveal (when opt-in) or stay hidden until revealed
-            if (!isSample && displayMode === 'answer' && data.status !== 'reveal') {
+            // Answer-only overlay during live question phase:
+            // - Passive (no triggerReveal): stay hidden until revealed so we don't spoil or duplicate Question Only.
+            // - Opt-in triggerReveal=1: show the question & choices immediately in unrevealed state, then fire Reveal after the configured delay.
+            const isPendingAnswerReveal = !isSample && !previewParam && displayMode === 'answer' && data.status === 'question' && triggerRevealParam;
+            if (!isSample && !previewParam && displayMode === 'answer' && data.status !== 'reveal' && !isPendingAnswerReveal) {
                 rootEl.classList.remove('active');
                 if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
                 activeTimerWindow = null;
-                if (triggerRevealParam && data.status === 'question') {
-                    void maybeTriggerRevealFromOverlay();
-                }
                 return;
+            }
+            if (isPendingAnswerReveal) {
+                void maybeTriggerRevealFromOverlay();
             }
 
             rootEl.classList.add('active');
+
+            const headerEl = document.querySelector('.trivia-header');
+            if (headerEl) {
+                headerEl.style.display = (!hideCategory || !hidePhase || !hideCounter) ? '' : 'none';
+            }
 
             // Category, Counter & Header Labels
             const questionLabel = params.get('qlabel') || params.get('questionLabel') || t.questionLabel || 'Question';
@@ -1851,7 +1854,7 @@
             if (displayMode === 'question') {
                 isReveal = false;
             } else if (displayMode === 'answer') {
-                isReveal = true;
+                isReveal = Boolean(isSample || previewParam || data.status === 'reveal');
             } else {
                 isReveal = (data.status === 'reveal');
             }
@@ -1886,13 +1889,13 @@
 
             // Timer
             const isUntimed = !isSample && Boolean(q?.untimed || (q?.duration === 0 && !q?.endsAt));
-            document.body.classList.toggle('is-untimed', isUntimed);
+            document.body.classList.toggle('is-untimed', isUntimed || isPendingAnswerReveal);
             if (timerRaf) { cancelAnimationFrame(timerRaf); timerRaf = null; }
-            if (!isReveal && !isUntimed && q?.startedAt && q?.endsAt) {
+            if (!isReveal && !isPendingAnswerReveal && !isUntimed && q?.startedAt && q?.endsAt) {
                 updateTimerBar(q.startedAt, q.endsAt);
             } else {
                 activeTimerWindow = null;
-                setTimerBarStyle(isReveal ? '0%' : '100%', 'timer-bar');
+                setTimerBarStyle((isReveal || isPendingAnswerReveal) ? '0%' : '100%', 'timer-bar');
             }
 
             // Choices Grid (2-6 dynamic count)
@@ -1912,8 +1915,8 @@
                 const isCorrect = isReveal && idx === correctIdx;
                 const isIncorrect = isReveal && idx !== correctIdx;
                 const statusClass = isCorrect ? 'correct' : (isIncorrect ? 'incorrect' : '');
-                const percent = showVotesParam ? (c.percent || 0) : 0;
-                const votes = showVotesParam ? (c.votes || 0) : 0;
+                const showMeter = showVotesParam && !hidePercentages && votingEnabled;
+                const percent = showMeter ? (c.percent || 0) : 0;
 
                 return `
                     <div class="choice-card ${statusClass}" data-index="${idx}">
@@ -1930,7 +1933,7 @@
             }).join('');
 
             // Fun Fact Box
-            if (isReveal && showFunFactParam && q?.funfact) {
+            if (isReveal && showFunFactParam && !hideFunFact && q?.funfact) {
                 funfactContentEl.textContent = q.funfact;
                 funfactBoxEl.classList.add('active');
             } else {
@@ -1939,8 +1942,9 @@
 
             // Chat hint footer for True/False and 2-6 choices
             const chatHintEl = document.getElementById('chat-hint');
+            const hintVisible = Boolean(votingEnabled && !hideHint && !isReveal && !isPendingAnswerReveal && choices.length > 0);
             if (chatHintEl) {
-                if (!votingEnabled || hideHint || isReveal || choices.length === 0) {
+                if (!hintVisible) {
                     chatHintEl.style.display = 'none';
                 } else {
                     chatHintEl.style.display = 'inline-flex';
@@ -1957,11 +1961,17 @@
             }
 
             // Total Votes
+            const votesVisible = Boolean(votingEnabled && !hideVotes);
             const votesWrapEl = document.querySelector('.total-votes-count');
             if (votesWrapEl) {
-                votesWrapEl.style.display = votingEnabled && !hideVotes ? '' : 'none';
+                votesWrapEl.style.display = votesVisible ? '' : 'none';
             }
             votesCountEl.textContent = q?.totalVotes || 0;
+
+            const footerEl = document.querySelector('.trivia-footer');
+            if (footerEl) {
+                footerEl.style.display = (hintVisible || votesVisible) ? '' : 'none';
+            }
         }
 
         // Real-Time Vote Update Handler (fast path without full re-render)

@@ -4,6 +4,8 @@
  * and 60fps zero-lag postMessage preview updates.
  */
 
+import { getState } from './trivia-state.js';
+
 export const PRESET_DEFAULTS = {
     'modern': {
         style: 'cards',
@@ -528,6 +530,11 @@ export function updateObsUrl() {
     }
 
     // Element visibility toggles
+    const savedTheme = getState()?.theme || {};
+    const savedBool = (key, defVal = true) => (savedTheme[key] !== undefined ? Boolean(savedTheme[key]) : defVal);
+    const savedCollapseDefault = savedTheme.collapseIncorrect !== undefined
+        ? Boolean(savedTheme.collapseIncorrect)
+        : (theme === 'broadcast-text' || theme === 'nodecg' || cardStyle === 'text');
     const showPhase = document.getElementById('cfg-elem-phase-indicator')?.checked !== false;
     const showCategory = document.getElementById('cfg-elem-category')?.checked !== false;
     const showCounter = document.getElementById('cfg-elem-question-number')?.checked !== false;
@@ -539,29 +546,41 @@ export function updateObsUrl() {
     const showFunFact = document.getElementById('cfg-elem-funfact')?.checked !== false;
     const collapseIncorrect = Boolean(document.getElementById('cfg-theme-collapse-incorrect')?.checked);
 
-    url += `&phase=${showPhase ? '1' : '0'}`;
-    url += `&category=${showCategory ? '1' : '0'}`;
-    url += `&counter=${showCounter ? '1' : '0'}`;
-    url += `&timer=${showTimer ? '1' : '0'}`;
-    url += `&letters=${showLetters ? '1' : '0'}`;
-    url += `&votes=${showVotes ? '1' : '0'}`;
-    url += `&percentages=${showPercentages ? '1' : '0'}`;
-    url += `&hint=${showHint ? '1' : '0'}`;
-    url += `&funfact=${showFunFact ? '1' : '0'}`;
-    url += `&collapse=${collapseIncorrect ? '1' : '0'}`;
+    // Keep the OBS Browser Source URL clean so saved Trivia Theme toggles apply live over WebSocket;
+    // only append visibility params to the OBS URL when they differ from the saved server theme.
+    const togglePairs = [
+        ['phase', showPhase, savedBool('showPhaseIndicator', true)],
+        ['category', showCategory, savedBool('showCategory', true)],
+        ['counter', showCounter, savedBool('showQuestionNumber', true)],
+        ['timer', showTimer, savedBool('showTimer', true)],
+        ['letters', showLetters, savedBool('showLetterBadges', true)],
+        ['votes', showVotes, savedBool('showVoteCounts', true)],
+        ['percentages', showPercentages, savedBool('showPercentages', true)],
+        ['hint', showHint, savedBool('showChatHint', true)],
+        ['funfact', showFunFact, savedBool('showFunFact', true)],
+        ['collapse', collapseIncorrect, savedCollapseDefault]
+    ];
+
+    let obsUrl = url;
+    let previewUrl = url;
+    for (const [param, liveVal, savedVal] of togglePairs) {
+        const pair = `&${param}=${liveVal ? '1' : '0'}`;
+        previewUrl += pair;
+        if (liveVal !== savedVal) obsUrl += pair;
+    }
 
     const linkEl = document.getElementById('obs-url-link');
     const openEl = document.getElementById('btn-open-url');
     if (linkEl) {
-        linkEl.href = url;
-        linkEl.textContent = url;
+        linkEl.href = obsUrl;
+        linkEl.textContent = obsUrl;
     }
     if (openEl) {
-        openEl.href = url;
+        openEl.href = obsUrl;
     }
 
     // Build live preview URL search query
-    let previewUrl = url + '&preview=1';
+    previewUrl += '&preview=1';
     if (previewSample) {
         previewUrl += '&sample=1';
     }
