@@ -192,7 +192,8 @@ var StreamPulseCreditSuiteEngine = (() => {
         "badge",
         "counter",
         "meter",
-        "cutout"
+        "cutout",
+        "audio"
       ]);
       var TRANSITION_TYPES = Object.freeze([
         "fade",
@@ -515,6 +516,15 @@ var StreamPulseCreditSuiteEngine = (() => {
           videoLoop: c.videoLoop !== void 0 ? Boolean(c.videoLoop) : true,
           videoStartSec: clamp(c.videoStartSec, 0, 36e3, 0),
           videoRate: clamp(c.videoRate, 0.25, 4, 1),
+          // Audio / Music / Timed SFX props
+          audioRole: ["music", "sfx"].includes(c.audioRole) ? c.audioRole : "music",
+          audioVolume: clamp(c.audioVolume, 0, 100, 80),
+          audioMuted: Boolean(c.audioMuted),
+          audioLoop: Boolean(c.audioLoop),
+          audioStartSec: clamp(c.audioStartSec, 0, 36e3, 0),
+          audioFadeInSec: clamp(c.audioFadeInSec, 0, 30, c.audioRole === "sfx" ? 0 : 0.5),
+          audioFadeOutSec: clamp(c.audioFadeOutSec, 0, 30, c.audioRole === "sfx" ? 0 : 1.5),
+          audioRate: clamp(c.audioRate, 0.25, 4, 1),
           slideshowImages: Array.isArray(c.slideshowImages) ? c.slideshowImages.slice(0, 40).map(sanitizeMediaUrl).filter(Boolean) : [],
           slideshowIntervalSec: clamp(c.slideshowIntervalSec, 1, 60, 4),
           text: String(c.text ?? "").slice(0, 4e3),
@@ -561,10 +571,11 @@ var StreamPulseCreditSuiteEngine = (() => {
       }
       function normalizeTrack(raw = {}, idx = 0) {
         const t = raw && typeof raw === "object" ? raw : {};
-        const layer = ["behind", "side", "above"].includes(t.layer) ? t.layer : "side";
+        const layer = ["behind", "side", "above", "audio"].includes(t.layer) ? t.layer : "side";
+        const defaultName = layer === "behind" ? "Background Media" : layer === "above" ? "Foreground Overlay" : layer === "audio" ? "Music & SFX" : "Side Showcase";
         return {
           id: sanitizeId(t.id, `trk-${idx + 1}`),
-          name: String(t.name || (layer === "behind" ? "Background Media" : layer === "above" ? "Foreground Overlay" : "Side Showcase")).trim().slice(0, 80),
+          name: String(t.name || defaultName).trim().slice(0, 80),
           layer,
           visible: t.visible !== void 0 ? Boolean(t.visible) : true,
           locked: Boolean(t.locked),
@@ -741,7 +752,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       }
       function clipPushZone(clip, track) {
         if (!clip || clip.enabled === false || !track || !track.visible) return "none";
-        if (clip.pushCredits === "none" || track.layer === "behind") return "none";
+        if (clip.pushCredits === "none" || track.layer === "behind" || track.layer === "audio" || clip.elementType === "audio") return "none";
         if (clip.pushCredits === "left" || clip.pushCredits === "right") return clip.pushCredits;
         const clipCenterX = (Number(clip.x) || 0) + (Number(clip.width) || 40) * 0.5;
         const clipWidth = Number(clip.width) || 40;
@@ -912,7 +923,11 @@ var StreamPulseCreditSuiteEngine = (() => {
                   }
                 }
                 startSec = Math.max(0, anchorStart + (Number(clip.anchorOffsetSec) || 0));
-                durationSec = Math.max(0.5, spanEnd - anchorStart);
+                if (clip.elementType === "audio" && clip.audioRole === "sfx") {
+                  durationSec = Math.max(0.25, Number(clip.durationSec) || 2.5);
+                } else {
+                  durationSec = Math.max(0.5, spanEnd - anchorStart);
+                }
               }
               const endSec = startSec + durationSec;
               if (endSec > maxClipEnd) maxClipEnd = endSec;
@@ -1372,6 +1387,20 @@ var StreamPulseCreditSuiteEngine = (() => {
         }
         return `translate3d(${(ox + dx).toFixed(2)}px, ${(oy + dy).toFixed(2)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
       }
+      function computeAudioEnvelope(localTimeSec, durationSec, fadeInSec = 0, fadeOutSec = 0) {
+        const dur = Math.max(0.05, Number(durationSec) || 0.05);
+        const localT = Math.max(0, Math.min(dur, Number(localTimeSec) || 0));
+        const fadeIn = Math.max(0, Math.min(Number(fadeInSec) || 0, dur * 0.5));
+        const fadeOut = Math.max(0, Math.min(Number(fadeOutSec) || 0, dur * 0.5));
+        let gain = 1;
+        if (fadeIn > 1e-3 && localT < fadeIn) {
+          gain = Math.min(gain, localT / fadeIn);
+        }
+        if (fadeOut > 1e-3 && localT > dur - fadeOut) {
+          gain = Math.min(gain, (dur - localT) / fadeOut);
+        }
+        return Math.max(0, Math.min(1, gain));
+      }
       function evaluateFrame(tSec, solved, project) {
         const durationSec = solved.totalDurationSec || 1;
         const endBehavior = project.timing?.endBehavior || "hold";
@@ -1432,13 +1461,33 @@ var StreamPulseCreditSuiteEngine = (() => {
           }
         }
         const activeClips = [];
+        const activeAudio = [];
         if (!clearOnEnd) {
           for (const rc of solved.resolvedClips) {
+            const c = rc.clip;
+            const isAudio = rc.layer === "audio" || c.elementType === "audio";
             const clipEndMatch = rc.endSec >= durationSec - 1e-3 ? t <= rc.endSec : t < rc.endSec;
             if (t < rc.startSec || !clipEndMatch) continue;
             const localT = t - rc.startSec;
             const dur = rc.durationSec;
-            const c = rc.clip;
+            if (isAudio) {
+              const env = computeAudioEnvelope(localT, dur, c.audioFadeInSec, c.audioFadeOutSec);
+              const baseVol = Math.max(0, Math.min(1, (c.audioVolume ?? 80) / 100));
+              const isEndedSilent = ended && !isLooping;
+              const mediaTime2 = (Number(c.audioStartSec) || 0) + localT * (Number(c.audioRate) || 1);
+              activeAudio.push({
+                trackId: rc.trackId,
+                clip: c,
+                startSec: rc.startSec,
+                endSec: rc.endSec,
+                localTime: localT,
+                duration: dur,
+                mediaTime: mediaTime2,
+                gain: c.audioMuted || isEndedSilent ? 0 : baseVol * env,
+                muted: Boolean(c.audioMuted || isEndedSilent)
+              });
+              continue;
+            }
             const inSec = Math.min(c.enterSec || 0, dur * 0.45);
             const outSec = Math.min(c.exitSec || 0, dur * 0.45);
             let fx = { opacity: 1, translateX: 0, translateY: 0, scale: 1, blur: 0, clipPath: "" };
@@ -1489,7 +1538,8 @@ var StreamPulseCreditSuiteEngine = (() => {
           bgMotion,
           activeRuns,
           activeCards,
-          activeClips
+          activeClips,
+          activeAudio
         };
       }
       function formatSrtTimestamp(sec) {
@@ -1856,6 +1906,7 @@ ${text}`);
         evaluateClipScrollPath,
         evaluateEdgeAttachmentTransform,
         evaluateFrame,
+        computeAudioEnvelope,
         computeVideoSyncAction,
         formatSrtTimestamp,
         getBlockPlainText,

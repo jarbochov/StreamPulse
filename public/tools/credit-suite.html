@@ -154,7 +154,8 @@
             <div class="cs-timeline-head">
                 <div class="cs-topbar-group">
                     <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Timeline</span>
-                    <button type="button" class="cs-btn cs-btn-sm" id="cs-tl-add-track">+ Add Track</button>
+                    <button type="button" class="cs-btn cs-btn-sm" id="cs-tl-add-track">+ Track</button>
+                    <button type="button" class="cs-btn cs-btn-sm" id="cs-tl-add-audio" title="Add Background Music or Timed SFX clip">+ Music / SFX</button>
                     <label class="cs-tl-inline-num" title="Edit exact target sequence duration (seconds)">
                         <span>Dur</span>
                         <input type="number" id="cs-tl-dur-input" min="5" max="3600" step="1" value="40">
@@ -191,10 +192,12 @@
                         <option value="clips">Side &amp; Media Clips Only</option>
                     </select>
                     <span class="cs-pill" id="cs-content-stats">0 blocks</span>
+                    <div class="cs-cr-add-wrap" id="cs-content-add-wrap"></div>
                     <button type="button" class="cs-btn cs-btn-sm" id="cs-content-copy-text">Copy Plain Text</button>
                 </div>
 
                 <div id="cs-content-blocks-list" class="cs-cr-list"></div>
+                <div id="cs-content-bottom-add" class="cs-cr-bottom-add"></div>
 
                 <div id="cs-content-clips-wrap" class="cs-cr-clips-wrap" style="display:none;">
                     <div class="cs-cr-section-divider">Side &amp; Overlay Track Clips</div>

@@ -51,11 +51,13 @@ function copyText(text, btnEl) {
     }
 }
 
-export function mountCreditSuiteContent({ state }) {
+export function mountCreditSuiteContent({ state, blocksApi }) {
     const viewEl = document.getElementById('cs-content-view');
     const searchEl = document.getElementById('cs-content-search');
     const filterEl = document.getElementById('cs-content-filter');
     const statsEl = document.getElementById('cs-content-stats');
+    const addWrapEl = document.getElementById('cs-content-add-wrap');
+    const bottomAddEl = document.getElementById('cs-content-bottom-add');
     const copyBtn = document.getElementById('cs-content-copy-text');
     const listEl = document.getElementById('cs-content-blocks-list');
     const clipsEl = document.getElementById('cs-content-clips-list');
@@ -63,8 +65,98 @@ export function mountCreditSuiteContent({ state }) {
 
     let query = '';
     let filterMode = 'all'; // 'all' | 'blocks' | 'clips'
+    let addMenuOpen = false;
     let blockSortable = null;
     const inlineSortables = [];
+
+    const addBlockOptions = blocksApi?.BLOCK_ADD_OPTIONS || [
+        { id: 'featured', label: 'Featured Card' },
+        { id: 'role-split', label: 'Role & Name Split' },
+        { id: 'roster', label: 'Multi-Col Roster' },
+        { id: 'section', label: 'Stacked Section' },
+        { id: 'paragraph', label: 'Paragraph / Legal' },
+        { id: 'image', label: 'Image Block' },
+        { id: 'video', label: 'Video Block' },
+        { id: 'icon', label: 'Icon Block' },
+        { id: 'logo-strip', label: 'Logo / Sponsor Strip' },
+        { id: 'split-row', label: 'Inline Split Row' },
+        { id: 'divider', label: 'Divider' },
+        { id: 'spacer', label: 'Spacer' }
+    ];
+
+    function addBlockFromProofread(kind) {
+        addMenuOpen = false;
+        renderAddControls();
+        if (!blocksApi?.addBlock) return;
+        const created = blocksApi.addBlock(kind);
+        if (filterMode === 'clips') {
+            filterMode = 'all';
+            if (filterEl) filterEl.value = 'all';
+        }
+        if (query) {
+            query = '';
+            if (searchEl) searchEl.value = '';
+        }
+        render();
+        if (created?.id && listEl) {
+            const card = listEl.querySelector(`[data-cr-block="${CSS.escape(created.id)}"]`);
+            if (card) {
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const firstInput = card.querySelector('.cs-cr-title-input, textarea, input[type="text"]');
+                if (firstInput) firstInput.focus();
+            }
+        }
+    }
+
+    function renderAddControls() {
+        if (addWrapEl) {
+            addWrapEl.innerHTML = `
+                <button type="button" class="cs-btn cs-btn-primary cs-btn-sm" id="cs-cr-add-toggle" aria-haspopup="true" aria-expanded="${addMenuOpen ? 'true' : 'false'}">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    Add Block
+                </button>
+                <div class="cs-add-menu ${addMenuOpen ? 'open' : ''}" id="cs-cr-add-menu">
+                    ${addBlockOptions.map(opt => `<button type="button" data-cr-new-block="${esc(opt.id)}">${esc(opt.label)}</button>`).join('')}
+                </div>
+            `;
+            addWrapEl.querySelector('#cs-cr-add-toggle')?.addEventListener('click', ev => {
+                ev.stopPropagation();
+                addMenuOpen = !addMenuOpen;
+                renderAddControls();
+            });
+            addWrapEl.querySelectorAll('[data-cr-new-block]').forEach(btn => {
+                btn.addEventListener('click', () => addBlockFromProofread(btn.dataset.crNewBlock));
+            });
+        }
+        if (bottomAddEl) {
+            const showBottom = filterMode === 'all' || filterMode === 'blocks';
+            bottomAddEl.style.display = showBottom ? 'flex' : 'none';
+            if (showBottom) {
+                const quickKinds = [
+                    { id: 'featured', label: '+ Featured Card' },
+                    { id: 'role-split', label: '+ Role & Name Split' },
+                    { id: 'roster', label: '+ Roster' },
+                    { id: 'section', label: '+ Section' },
+                    { id: 'paragraph', label: '+ Paragraph' },
+                    { id: 'image', label: '+ Image' },
+                    { id: 'split-row', label: '+ Split Row' }
+                ];
+                bottomAddEl.innerHTML = quickKinds
+                    .map(opt => `<button type="button" class="cs-btn cs-btn-sm" data-cr-quick-add="${esc(opt.id)}">${esc(opt.label)}</button>`)
+                    .join('');
+                bottomAddEl.querySelectorAll('[data-cr-quick-add]').forEach(btn => {
+                    btn.addEventListener('click', () => addBlockFromProofread(btn.dataset.crQuickAdd));
+                });
+            }
+        }
+    }
+
+    document.addEventListener('click', ev => {
+        if (addMenuOpen && !ev.target.closest('#cs-content-add-wrap')) {
+            addMenuOpen = false;
+            renderAddControls();
+        }
+    });
 
     searchEl?.addEventListener('input', () => {
         query = (searchEl.value || '').trim().toLowerCase();
@@ -220,7 +312,7 @@ export function mountCreditSuiteContent({ state }) {
                     <span class="cs-grip" title="Drag to reorder">${SVG_GRIP}</span>
                     <span class="cs-cr-order">${index + 1}</span>
                     <span class="cs-pill">${esc(typeLabel)}</span>
-                    <span class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}">${b.presentation === 'card' ? 'Card' : 'Crawl'}</span>
+                    <button type="button" class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}" data-cr-toggle-pres="${esc(b.id)}" title="Click to switch between Card (Fade) and Crawl (Scroll)">${b.presentation === 'card' ? 'Card' : 'Crawl'}</button>
                     <label class="cs-check-row" style="margin-left:auto;font-size:11px;color:var(--text-muted);">
                         <input type="checkbox" data-cr-enabled="${esc(b.id)}" ${!isDisabled ? 'checked' : ''}> Active
                     </label>
@@ -232,29 +324,32 @@ export function mountCreditSuiteContent({ state }) {
     }
 
     function renderClipCard(tr, c) {
+        const isAudio = tr.layer === 'audio' || c.elementType === 'audio';
         const isMedia = c.elementType === 'image' || c.elementType === 'video';
         const isSlideshow = c.elementType === 'slideshow';
         const iconForClip = c.elementType === 'badge'
             ? c.badgeIcon
             : ((c.elementType === 'icon' || c.elementType === 'shape') ? c.iconClass : '');
         const slides = isSlideshow ? (c.slideshowImages || []).filter(Boolean) : [];
-        const thumb = isMedia
-            ? (c.mediaUrl
-                ? (c.elementType === 'video'
-                    ? `<video class="cs-cr-thumb" src="${esc(c.mediaUrl)}" muted preload="metadata"></video>`
-                    : `<img class="cs-cr-thumb" src="${esc(c.mediaUrl)}" alt="">`)
-                : `<div class="cs-cr-thumb-empty">No ${esc(c.elementType)}</div>`)
-            : isSlideshow
-                ? (slides[0]
-                    ? `<img class="cs-cr-thumb" src="${esc(slides[0])}" alt="">`
-                    : `<div class="cs-cr-thumb-empty">0 slides</div>`)
-                : (iconForClip ? `<div class="cs-cr-thumb-icon"><i class="${esc(iconForClip)}"></i></div>` : '');
+        const thumb = isAudio
+            ? `<div class="cs-cr-thumb-icon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>`
+            : isMedia
+                ? (c.mediaUrl
+                    ? (c.elementType === 'video'
+                        ? `<video class="cs-cr-thumb" src="${esc(c.mediaUrl)}" muted preload="metadata"></video>`
+                        : `<img class="cs-cr-thumb" src="${esc(c.mediaUrl)}" alt="">`)
+                    : `<div class="cs-cr-thumb-empty">No ${esc(c.elementType)}</div>`)
+                : isSlideshow
+                    ? (slides[0]
+                        ? `<img class="cs-cr-thumb" src="${esc(slides[0])}" alt="">`
+                        : `<div class="cs-cr-thumb-empty">0 slides</div>`)
+                    : (iconForClip ? `<div class="cs-cr-thumb-icon"><i class="${esc(iconForClip)}"></i></div>` : '');
 
         return `
             <article class="cs-cr-card ${c.enabled === false ? 'disabled' : ''}">
                 <div class="cs-cr-card-head">
                     <span class="cs-pill">${esc(tr.name)}</span>
-                    <span class="cs-pill accent">${esc(c.elementType)}</span>
+                    <span class="cs-pill accent">${esc(isAudio ? (c.audioRole === 'sfx' ? 'sfx' : 'music') : c.elementType)}</span>
                     <input type="text" class="cs-cr-inline-name" data-cc="${esc(tr.id)}:${esc(c.id)}" data-field="name" value="${esc(c.name || '')}" placeholder="Clip name">
                     <button type="button" class="cs-mini-icon-btn danger" data-cr-del-clip="${esc(tr.id)}:${esc(c.id)}" title="Delete clip">${SVG_TRASH}</button>
                 </div>
@@ -262,7 +357,8 @@ export function mountCreditSuiteContent({ state }) {
                     <div class="cs-cr-asset-row">
                         ${thumb}
                         <div class="cs-cr-asset-meta">
-                            ${isMedia ? `<div class="cs-cr-asset-file">${esc(friendlyAssetName(c.mediaUrl)) || 'No asset chosen'}</div>` : ''}
+                            ${(isMedia || isAudio) ? `<div class="cs-cr-asset-file">${esc(friendlyAssetName(c.mediaUrl)) || 'No asset chosen'}</div>` : ''}
+                            ${isAudio ? `<div class="cs-cr-muted">Volume ${c.audioVolume ?? 80}%${c.audioMuted ? ' (Muted)' : ''}${c.audioLoop ? ' · Loop' : ''}</div>` : ''}
                             ${isSlideshow ? `<div class="cs-cr-asset-file">${slides.length} slide${slides.length === 1 ? '' : 's'}${slides.length ? ': ' + esc(slides.map(friendlyAssetName).slice(0, 3).join(', ')) : ''}</div>` : ''}
                             ${(c.elementType === 'text' || c.elementType === 'shape') ? `<input type="text" data-cc="${esc(tr.id)}:${esc(c.id)}" data-field="text" value="${esc(c.text || '')}" placeholder="Heading / Text...">` : ''}
                             ${c.elementType === 'shape' ? `<textarea class="cs-cr-textarea" style="min-height:48px;" data-cc="${esc(tr.id)}:${esc(c.id)}" data-field="subtext" placeholder="Subtext...">${esc(c.subtext || '')}</textarea>` : ''}
@@ -272,7 +368,7 @@ export function mountCreditSuiteContent({ state }) {
                             ${c.elementType === 'pattern' ? `<div class="cs-cr-asset-file">Pattern: ${esc(c.patternPreset || 'starfield')} (${esc(c.patternPalette || 'galaxy')})</div>` : ''}
                             ${c.elementType === 'cutout' ? `<div class="cs-cr-asset-file">Cutout punch-through zone</div>` : ''}
                         </div>
-                        ${isMedia ? `<button type="button" class="cs-btn cs-btn-sm" data-cr-pick-clip="${esc(tr.id)}:${esc(c.id)}">Choose Asset</button>` : ''}
+                        ${(isMedia || isAudio) ? `<button type="button" class="cs-btn cs-btn-sm" data-cr-pick-clip="${esc(tr.id)}:${esc(c.id)}">${isAudio ? 'Choose Audio' : 'Choose Asset'}</button>` : ''}
                     </div>
                 </div>
             </article>
@@ -284,6 +380,7 @@ export function mountCreditSuiteContent({ state }) {
         if (!proj || !viewEl || state.store.studioView !== 'content') return;
 
         cleanupSortables();
+        renderAddControls();
         if (statsEl) statsEl.textContent = computeStats(proj);
 
         const showBlocks = filterMode === 'all' || filterMode === 'blocks';
@@ -323,6 +420,11 @@ export function mountCreditSuiteContent({ state }) {
         });
         viewEl.querySelectorAll('[data-cr-enabled]').forEach(el => {
             el.addEventListener('change', () => editBlock(el.dataset.crEnabled, b => { b.enabled = el.checked; }, { reason: 'project-structure' }));
+        });
+        viewEl.querySelectorAll('[data-cr-toggle-pres]').forEach(btn => {
+            btn.addEventListener('click', () => editBlock(btn.dataset.crTogglePres, b => {
+                b.presentation = b.presentation === 'card' ? 'crawl' : 'card';
+            }, { reason: 'project-structure' }));
         });
         viewEl.querySelectorAll('[data-cr-del-block]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -458,11 +560,13 @@ export function mountCreditSuiteContent({ state }) {
         viewEl.querySelectorAll('[data-cr-pick-clip]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const [tid, cid] = btn.dataset.crPickClip.split(':');
-                const clip = proj.tracks.find(t => t.id === tid)?.clips.find(x => x.id === cid);
+                const tr = proj.tracks.find(t => t.id === tid);
+                const clip = tr?.clips.find(x => x.id === cid);
                 if (!clip) return;
+                const isAudio = tr.layer === 'audio' || clip.elementType === 'audio';
                 window.ImagePicker?.open({
                     value: clip.mediaUrl || '',
-                    kind: clip.elementType === 'video' ? 'video' : 'image',
+                    kind: isAudio ? 'audio' : (clip.elementType === 'video' ? 'video' : 'image'),
                     onPick: url => state.mutateProject(p => {
                         const c = p.tracks.find(t => t.id === tid)?.clips.find(x => x.id === cid);
                         if (c) c.mediaUrl = url;

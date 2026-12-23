@@ -284,11 +284,27 @@
         };
         window.__creditSuiteGetMeta = () => {
             const s = renderer?.getSolved();
+            const audioClips = (s?.resolvedClips || [])
+                .filter(rc => (rc.layer === 'audio' || rc.clip?.elementType === 'audio') && rc.clip?.mediaUrl && !rc.clip?.audioMuted)
+                .map(rc => ({
+                    id: rc.clip.id,
+                    mediaUrl: rc.clip.mediaUrl,
+                    startSec: rc.startSec,
+                    durationSec: rc.durationSec,
+                    audioRole: rc.clip.audioRole || 'music',
+                    audioStartSec: Number(rc.clip.audioStartSec) || 0,
+                    audioVolume: rc.clip.audioVolume ?? 80,
+                    audioLoop: Boolean(rc.clip.audioLoop),
+                    audioFadeInSec: Number(rc.clip.audioFadeInSec) || 0,
+                    audioFadeOutSec: Number(rc.clip.audioFadeOutSec) || 0,
+                    audioRate: Number(rc.clip.audioRate) || 1
+                }));
             return {
                 durationSec: s?.totalDurationSec || 10,
                 width: currentProject?.canvas?.width || 1920,
                 height: currentProject?.canvas?.height || 1080,
-                fps: currentProject?.canvas?.fps || 60
+                fps: currentProject?.canvas?.fps || 60,
+                audioClips
             };
         };
         window.__creditSuitePrepareStaticSheet = () => renderer?.prepareStaticSheet?.();

@@ -401,6 +401,31 @@ function probeVideoDuration(url) {
     });
 }
 
+function probeAudioDuration(url) {
+    return new Promise((resolve, reject) => {
+        if (!url) { reject(new Error('Select an audio file first.')); return; }
+        const a = document.createElement('audio');
+        a.preload = 'metadata';
+        let settled = false;
+        const finish = (fn, val) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            a.onloadedmetadata = null;
+            a.onerror = null;
+            try { a.removeAttribute('src'); a.load(); } catch {}
+            fn(val);
+        };
+        const timer = setTimeout(() => finish(reject, new Error('Timed out reading audio metadata.')), 8000);
+        a.onloadedmetadata = () => {
+            if (Number.isFinite(a.duration) && a.duration > 0) finish(resolve, a.duration);
+            else finish(reject, new Error('Could not determine audio duration.'));
+        };
+        a.onerror = () => finish(reject, new Error('Could not load audio metadata.'));
+        a.src = url;
+    });
+}
+
 function countBlockStyleOverrides(block) {
     const st = block?.style || {};
     let count = 0;
@@ -1552,7 +1577,205 @@ export function mountCreditSuiteInspector({ state, stage }) {
         }
     }
 
+    function renderAudioClipInspector(track, clip) {
+        const proj = state.store.project;
+        const isSfx = clip.audioRole === 'sfx';
+        bodyEl.innerHTML = `
+            <div class="cs-section">
+                <div class="cs-section-head">
+                    <span>Audio Clip (${esc(track.name)})</span>
+                    <div style="display:flex;gap:4px;">
+                        <button type="button" class="cs-btn cs-btn-sm" id="cs-insp-dup-clip" title="Duplicate audio clip">Duplicate</button>
+                        <button type="button" class="cs-btn cs-btn-sm cs-btn-danger" id="cs-insp-del-clip" title="Delete audio clip (Del)">Delete</button>
+                    </div>
+                </div>
+                <div class="cs-grid-2">
+                    <div class="cs-field"><label>Clip Name</label><input type="text" data-c="name" value="${esc(clip.name || '')}"></div>
+                    <div class="cs-field">
+                        <label>Audio Role</label>
+                        <select data-c="audioRole">
+                            <option value="music" ${!isSfx ? 'selected' : ''}>Background Music</option>
+                            <option value="sfx" ${isSfx ? 'selected' : ''}>Timed SFX / Stinger</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="cs-field">
+                    <label>Audio File (.mp3, .wav, .m4a, .aac, .oga)</label>
+                    <div style="display:flex;gap:6px;">
+                        <input type="text" data-c="mediaUrl" value="${esc(clip.mediaUrl || '')}" placeholder="/custom-overlay-assets/...">
+                        <button type="button" class="cs-btn cs-btn-sm" id="cs-pick-audio-asset">Library</button>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                    <button type="button" class="cs-btn cs-btn-sm" id="cs-match-audio-clip-dur" ${clip.mediaUrl ? '' : 'disabled'} title="Set this audio clip's duration to the full audio file length">
+                        ${INSP_ICONS.clock}
+                        <span>Match Clip Length</span>
+                    </button>
+                    <button type="button" class="cs-btn cs-btn-sm cs-btn-primary" id="cs-match-credits-to-song" ${clip.mediaUrl ? '' : 'disabled'} title="Set the entire Credit Sequence target duration to match this song so credits end right on the outro">
+                        ${INSP_ICONS.clock}
+                        <span>Fit Credits to Song</span>
+                    </button>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);" id="cs-audio-dur-hint">
+                    ${isSfx ? 'SFX cues can lock to a specific credit card or timecode.' : 'Plays synced in Studio, live OBS Browser Source, and FFmpeg video exports.'}
+                </div>
+            </div>
+
+            <div class="cs-section">
+                <div class="cs-section-head">Timing &amp; Sync</div>
+                <div class="cs-field">
+                    <label>Timing Mode</label>
+                    <select data-c="timingMode">
+                        <option value="timecode" ${clip.timingMode === 'timecode' ? 'selected' : ''}>Absolute Timecode (Seconds)</option>
+                        <option value="block" ${clip.timingMode === 'block' ? 'selected' : ''}>Sync to Credit Block (Auto-Adjusts)</option>
+                    </select>
+                </div>
+                ${clip.timingMode === 'block' ? `
+                    <div class="cs-field">
+                        <label>Anchor Block</label>
+                        <select data-c="anchorBlockId">
+                            <option value="">-- Select Block --</option>
+                            ${(proj.blocks || []).map(b => `<option value="${esc(b.id)}" ${clip.anchorBlockId === b.id ? 'selected' : ''}>${esc(b.title || b.type)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="cs-grid-2">
+                        <div class="cs-field"><label>Offset (s)</label><input type="number" step="0.1" data-c-num="anchorOffsetSec" value="${clip.anchorOffsetSec || 0}"></div>
+                        ${isSfx
+                            ? `<div class="cs-field"><label>SFX Duration (s)</label><input type="number" min="0.25" max="3600" step="0.1" data-c-num="durationSec" value="${clip.durationSec || 2.5}"></div>`
+                            : `<div class="cs-field"><label>Span Blocks</label><input type="number" min="1" max="20" data-c-num="anchorSpanBlocks" value="${clip.anchorSpanBlocks || 1}"></div>`
+                        }
+                    </div>
+                ` : `
+                    <div class="cs-grid-2">
+                        <div class="cs-field"><label>Start (s)</label><input type="number" min="0" step="0.1" data-c-num="startSec" value="${clip.startSec || 0}"></div>
+                        <div class="cs-field"><label>Duration (s)</label><input type="number" min="0.25" max="36000" step="0.25" data-c-num="durationSec" value="${clip.durationSec || 10}"></div>
+                    </div>
+                `}
+            </div>
+
+            <div class="cs-section">
+                <div class="cs-section-head">Mix, Fades &amp; Trim</div>
+                <div class="cs-grid-3">
+                    <div class="cs-field"><label>Volume %</label><input type="number" min="0" max="100" step="5" data-c-num="audioVolume" value="${clip.audioVolume ?? 80}"></div>
+                    <div class="cs-field"><label>Fade In (s)</label><input type="number" min="0" max="30" step="0.25" data-c-num="audioFadeInSec" value="${clip.audioFadeInSec ?? 0}"></div>
+                    <div class="cs-field"><label>Fade Out (s)</label><input type="number" min="0" max="30" step="0.25" data-c-num="audioFadeOutSec" value="${clip.audioFadeOutSec ?? 0}"></div>
+                </div>
+                <div class="cs-grid-2">
+                    <div class="cs-field"><label>In-Point Trim (s)</label><input type="number" min="0" max="36000" step="0.25" data-c-num="audioStartSec" value="${clip.audioStartSec || 0}"></div>
+                    <div class="cs-field"><label>Playback Rate</label><input type="number" min="0.25" max="4" step="0.05" data-c-num="audioRate" value="${clip.audioRate || 1}"></div>
+                </div>
+                <div class="cs-grid-2">
+                    <label class="cs-check-row"><input type="checkbox" data-c-chk="audioLoop" ${clip.audioLoop ? 'checked' : ''}> Loop Audio</label>
+                    <label class="cs-check-row"><input type="checkbox" data-c-chk="audioMuted" ${clip.audioMuted ? 'checked' : ''}> Mute Clip</label>
+                </div>
+            </div>
+        `;
+
+        const updateClip = (fn, opts = {}) => state.mutateProject(p => {
+            const tr = p.tracks.find(x => x.id === track.id);
+            const c = tr?.clips.find(x => x.id === clip.id);
+            if (c) fn(c);
+        }, opts);
+
+        bodyEl.querySelector('#cs-insp-dup-clip')?.addEventListener('click', () => {
+            state.mutateProject(p => {
+                const tr = p.tracks.find(x => x.id === track.id);
+                const idx = tr?.clips.findIndex(x => x.id === clip.id) ?? -1;
+                if (tr && idx >= 0) {
+                    const copy = JSON.parse(JSON.stringify(tr.clips[idx]));
+                    copy.id = `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+                    copy.name = `${copy.name} (Copy)`;
+                    tr.clips.splice(idx + 1, 0, copy);
+                }
+            }, { reason: 'project-structure' });
+        });
+        bodyEl.querySelector('#cs-insp-del-clip')?.addEventListener('click', () => {
+            state.mutateProject(p => {
+                const tr = p.tracks.find(x => x.id === track.id);
+                if (tr) tr.clips = tr.clips.filter(x => x.id !== clip.id);
+            }, { reason: 'project-structure' });
+            state.setSelection(null, null);
+        });
+        bodyEl.querySelectorAll('[data-c]').forEach(el => {
+            const isSel = el.tagName === 'SELECT';
+            el.addEventListener(isSel ? 'change' : 'input', () => updateClip(
+                c => { c[el.dataset.c] = el.value; },
+                isSel ? { reason: 'project-structure' } : { undoGroup: `c:${clip.id}:${el.dataset.c}` }
+            ));
+        });
+        bodyEl.querySelectorAll('[data-c-num]').forEach(el => {
+            el.addEventListener('change', () => {
+                const parsed = Number(el.value);
+                if (el.value === '' || !Number.isFinite(parsed)) return;
+                const min = el.min !== '' ? Number(el.min) : -Infinity;
+                const max = el.max !== '' ? Number(el.max) : Infinity;
+                updateClip(c => { c[el.dataset.cNum] = Math.max(min, Math.min(max, parsed)); });
+            });
+        });
+        bodyEl.querySelectorAll('[data-c-chk]').forEach(el => {
+            el.addEventListener('change', () => updateClip(c => { c[el.dataset.cChk] = el.checked; }, { reason: 'project-structure' }));
+        });
+        bodyEl.querySelector('#cs-pick-audio-asset')?.addEventListener('click', () => {
+            openAssetPickerModal(state, {
+                value: clip.mediaUrl || '',
+                kind: 'audio',
+                onPick: async url => {
+                    updateClip(c => { c.mediaUrl = url; }, { reason: 'project-structure' });
+                    if (url) {
+                        try {
+                            const rawDur = await probeAudioDuration(url);
+                            const liveTr = (state.store.project?.tracks || []).find(x => x.id === track.id);
+                            const liveClip = liveTr?.clips.find(x => x.id === clip.id);
+                            if (liveClip && liveClip.mediaUrl === url) {
+                                const startOff = Math.max(0, Number(liveClip.audioStartSec) || 0);
+                                const rate = Math.max(0.25, Number(liveClip.audioRate) || 1);
+                                const eff = Math.max(0.25, Math.min(36000, Math.round((Math.max(0.25, rawDur - startOff) / rate) * 10) / 10));
+                                updateClip(c => { c.durationSec = eff; }, { reason: 'project-structure' });
+                            }
+                        } catch {}
+                    }
+                }
+            });
+        });
+        const runAudioLengthMatch = async fitCredits => {
+            const hint = bodyEl.querySelector('#cs-audio-dur-hint');
+            const liveTr = (state.store.project?.tracks || []).find(x => x.id === track.id);
+            const liveClip = liveTr?.clips.find(x => x.id === clip.id);
+            if (!liveClip?.mediaUrl) return;
+            if (hint) hint.textContent = 'Reading audio length…';
+            try {
+                const rawDur = await probeAudioDuration(liveClip.mediaUrl);
+                const startOff = Math.max(0, Number(liveClip.audioStartSec) || 0);
+                const rate = Math.max(0.25, Number(liveClip.audioRate) || 1);
+                const eff = Math.max(0.25, Math.min(36000, Math.round((Math.max(0.25, rawDur - startOff) / rate) * 10) / 10));
+                state.mutateProject(p => {
+                    const tr = p.tracks.find(x => x.id === track.id);
+                    const c = tr?.clips.find(x => x.id === clip.id);
+                    if (c) {
+                        c.durationSec = eff;
+                        if (fitCredits) {
+                            c.timingMode = 'timecode';
+                            c.startSec = 0;
+                        }
+                    }
+                    if (fitCredits) {
+                        p.timing.mode = 'duration';
+                        p.timing.targetDurationSec = Math.max(5, Math.min(3600, Math.round(eff * 10) / 10));
+                    }
+                }, { reason: 'project-structure' });
+            } catch (err) {
+                if (hint) hint.textContent = err.message || 'Could not read audio duration.';
+            }
+        };
+        bodyEl.querySelector('#cs-match-audio-clip-dur')?.addEventListener('click', () => runAudioLengthMatch(false));
+        bodyEl.querySelector('#cs-match-credits-to-song')?.addEventListener('click', () => runAudioLengthMatch(true));
+    }
+
     function renderClipInspector(track, clip) {
+        if (clip.elementType === 'audio' || track.layer === 'audio') {
+            renderAudioClipInspector(track, clip);
+            return;
+        }
         const engine = window.StreamPulseCreditSuiteEngine;
         const proj = state.store.project;
         const t = clip.elementType || 'image';
@@ -2485,6 +2708,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
         const selFps = expOpts.fps === 'project' || !expOpts.fps ? String(proj.canvas.fps || 60) : String(expOpts.fps);
         const selScale = expOpts.scale || '1';
         const selAlpha = expOpts.transparent !== undefined ? Boolean(expOpts.transparent) : (proj.background.type === 'transparent');
+        const selIncludeAudio = expOpts.includeAudio !== undefined ? Boolean(expOpts.includeAudio) : true;
+        const activeAudioCount = (proj.tracks || [])
+            .filter(tr => tr.visible !== false)
+            .reduce((acc, tr) => acc + (tr.clips || []).filter(c => (tr.layer === 'audio' || c.elementType === 'audio') && c.enabled !== false && c.mediaUrl && !c.audioMuted).length, 0);
         const overlayUrl = `${window.location.origin}/overlays/credit-suite.html?project=${encodeURIComponent(proj.id)}`;
 
         bodyEl.innerHTML = `
@@ -2512,6 +2739,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-field"><label>Resolution</label><select id="cs-exp-scale"><option value="1" ${selScale === '1' ? 'selected' : ''}>Project (${proj.canvas.width}x${proj.canvas.height})</option><option value="0.5" ${selScale === '0.5' ? 'selected' : ''}>Half Preview (${Math.round(proj.canvas.width / 2)}x${Math.round(proj.canvas.height / 2)})</option></select></div>
                 </div>
                 <label class="cs-check-row"><input type="checkbox" id="cs-exp-alpha" ${selAlpha ? 'checked' : ''}> Force Transparent Background (Alpha formats)</label>
+                <label class="cs-check-row"><input type="checkbox" id="cs-exp-audio" ${selIncludeAudio ? 'checked' : ''}> Include Audio Tracks (${activeAudioCount} active clip${activeAudioCount === 1 ? '' : 's'})</label>
                 <button type="button" class="cs-btn cs-btn-primary" id="cs-start-export" ${isBusy ? 'disabled' : ''}>Start Render Export</button>
                 <div id="cs-export-job-slot">${renderExportJobMarkup(job)}</div>
             </div>
@@ -2548,18 +2776,21 @@ export function mountCreditSuiteInspector({ state, stage }) {
         const fpsEl = bodyEl.querySelector('#cs-exp-fps');
         const scaleEl = bodyEl.querySelector('#cs-exp-scale');
         const alphaEl = bodyEl.querySelector('#cs-exp-alpha');
+        const audioEl = bodyEl.querySelector('#cs-exp-audio');
         const persistExp = () => {
             state.store.exportOptions = {
                 format: formatEl?.value || 'mp4',
                 fps: fpsEl?.value || '60',
                 scale: scaleEl?.value || '1',
-                transparent: Boolean(alphaEl?.checked)
+                transparent: Boolean(alphaEl?.checked),
+                includeAudio: audioEl ? Boolean(audioEl.checked) : true
             };
         };
         formatEl?.addEventListener('change', persistExp);
         fpsEl?.addEventListener('change', persistExp);
         scaleEl?.addEventListener('change', persistExp);
         alphaEl?.addEventListener('change', persistExp);
+        audioEl?.addEventListener('change', persistExp);
 
         bodyEl.querySelector('#cs-start-export')?.addEventListener('click', async () => {
             persistExp();
@@ -2567,13 +2798,15 @@ export function mountCreditSuiteInspector({ state, stage }) {
             const fps = Number(fpsEl.value) || 60;
             const scale = Number(scaleEl.value) || 1;
             const transparent = alphaEl.checked;
+            const includeAudio = audioEl ? audioEl.checked : true;
             try {
                 await state.startExport({
                     format,
                     fps,
                     width: Math.round(proj.canvas.width * scale),
                     height: Math.round(proj.canvas.height * scale),
-                    transparent
+                    transparent,
+                    includeAudio
                 });
             } catch (err) {
                 window.alert(err.message);

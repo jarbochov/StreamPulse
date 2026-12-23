@@ -57,6 +57,7 @@ export function createCreditSuiteState() {
             fps: 'project',
             scale: '1',
             transparent: false,
+            includeAudio: true,
             chromaColor: '#00ff00'
         },
         undoStack: [],

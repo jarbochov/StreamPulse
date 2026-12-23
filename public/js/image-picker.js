@@ -46,11 +46,16 @@
             try { activeClose(); } catch {}
         }
         const isVideo = kind === 'video';
+        const isAudio = kind === 'audio';
         const isMedia = kind === 'media';
-        const noun = isVideo ? 'video' : (isMedia ? 'media file' : 'image');
-        const plural = isVideo ? 'Videos' : (isMedia ? 'Images and videos' : 'Images');
-        const accept = isVideo ? 'video/mp4,video/webm,video/ogg' : (isMedia ? 'image/*,video/mp4,video/webm,video/ogg' : 'image/*');
-        const browserKey = isVideo ? 'videos' : (isMedia ? 'media' : 'images');
+        const noun = isVideo ? 'video' : (isAudio ? 'audio file' : (isMedia ? 'media file' : 'image'));
+        const plural = isVideo ? 'Videos' : (isAudio ? 'Audio files' : (isMedia ? 'Images and videos' : 'Images'));
+        const accept = isVideo
+            ? 'video/mp4,video/webm,video/ogg'
+            : (isAudio
+                ? 'audio/*,.mp3,.wav,.m4a,.aac,.oga'
+                : (isMedia ? 'image/*,video/mp4,video/webm,video/ogg' : 'image/*'));
+        const browserKey = isVideo ? 'videos' : (isAudio ? 'audio' : (isMedia ? 'media' : 'images'));
 
         const backdrop = document.createElement('div');
         backdrop.className = 'mp-backdrop';
@@ -65,6 +70,15 @@
         const status = backdrop.querySelector('.mp-status');
         let assets = [];
         let closed = false, loaded = false, browser = null;
+        let previewAudio = null;
+        let previewAudioUrl = '';
+        const stopPreviewAudio = () => {
+            if (previewAudio) {
+                try { previewAudio.pause(); previewAudio.removeAttribute('src'); previewAudio.load(); } catch {}
+                previewAudio = null;
+                previewAudioUrl = '';
+            }
+        };
         import('/js/asset-browser.js').then(({ mountAssetBrowser }) => {
             if (closed) return;
             browser = mountAssetBrowser({ search: input, key: browserKey, onChange: draw });
@@ -78,6 +92,7 @@
             if (closed) return;
             closed = true;
             if (activeClose === close) activeClose = null;
+            stopPreviewAudio();
             browser?.destroy();
             grid.innerHTML = '';
             assets = [];
@@ -97,10 +112,33 @@
                 b.type = 'button';
                 b.setAttribute('role', 'option');
                 if (a.url === value) b.classList.add('on');
-                const thumb = a.kind === 'video'
-                    ? `<video src="${esc(a.url)}" muted preload="metadata"></video>`
-                    : `<img src="${esc(a.url)}" alt="" loading="lazy" decoding="async">`;
-                b.innerHTML = `<div class="mp-thumb">${thumb}</div><div class="mp-cap" title="${esc(a.label || a.name)}">${esc(a.label || a.name)}</div>`;
+                if (a.kind === 'audio') {
+                    const isPlayingThis = previewAudio && previewAudioUrl === a.url && !previewAudio.paused;
+                    b.innerHTML = `<div class="mp-thumb" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;position:relative;">
+                        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--accent,#58a6ff);opacity:0.9;"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                        <span data-audio-preview style="font-size:10px;padding:2px 8px;border-radius:999px;border:1px solid var(--border,#30363d);background:var(--bg-card,#1c2128);color:var(--text,#e6edf3);">${isPlayingThis ? 'Stop' : 'Preview'}</span>
+                    </div><div class="mp-cap" title="${esc(a.label || a.name)}">${esc(a.label || a.name)}</div>`;
+                    const prevBtn = b.querySelector('[data-audio-preview]');
+                    prevBtn.addEventListener('click', ev => {
+                        ev.stopPropagation();
+                        if (previewAudio && previewAudioUrl === a.url && !previewAudio.paused) {
+                            stopPreviewAudio();
+                            draw();
+                            return;
+                        }
+                        stopPreviewAudio();
+                        previewAudio = new Audio(a.url);
+                        previewAudioUrl = a.url;
+                        previewAudio.onended = () => { stopPreviewAudio(); if (!closed) draw(); };
+                        previewAudio.play().catch(() => {});
+                        draw();
+                    });
+                } else {
+                    const thumb = a.kind === 'video'
+                        ? `<video src="${esc(a.url)}" muted preload="metadata"></video>`
+                        : `<img src="${esc(a.url)}" alt="" loading="lazy" decoding="async">`;
+                    b.innerHTML = `<div class="mp-thumb">${thumb}</div><div class="mp-cap" title="${esc(a.label || a.name)}">${esc(a.label || a.name)}</div>`;
+                }
                 b.onclick = () => pick(a.url);
                 grid.appendChild(b);
             });

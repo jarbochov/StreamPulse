@@ -433,6 +433,18 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     const runDomMap = new Map();
     const cardDomMap = new Map();
     const clipDomMap = new Map();
+    const audioDomMap = new Map();
+
+    function releaseAudioElements() {
+        for (const entry of audioDomMap.values()) {
+            try {
+                entry.el.pause();
+                entry.el.removeAttribute('src');
+                entry.el.load();
+            } catch {}
+        }
+        audioDomMap.clear();
+    }
 
     function releaseVideosIn(rootEl) {
         if (!rootEl) return;
@@ -1450,8 +1462,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         applyThemeCssVars();
         applyEdgeFadeMask();
 
-        // Release all prior video decoders & pattern canvases before clearing DOM
+        // Release all prior video decoders, audio elements & pattern canvases before clearing DOM
         disposePatterns();
+        releaseAudioElements();
         releaseVideosIn(creditsCol);
         releaseVideosIn(behindLayer);
         releaseVideosIn(sideLayer);
@@ -1511,12 +1524,41 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             }
         }
 
-        // Build all track clip nodes
+        // Build all track clip nodes (visual tracks + live audio tracks)
         for (const track of (project.tracks || [])) {
             if (!track.visible) continue;
+            if (track.layer === 'audio') {
+                if (!deterministic) {
+                    for (const clip of (track.clips || [])) {
+                        if (clip.enabled === false || !clip.mediaUrl) continue;
+                        const a = document.createElement('audio');
+                        a.src = clip.mediaUrl;
+                        a.preload = 'metadata';
+                        a.loop = Boolean(clip.audioLoop);
+                        a.muted = Boolean(clip.audioMuted);
+                        a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
+                        try { a.playbackRate = (clip.audioRate || 1) * speedRate; } catch {}
+                        audioDomMap.set(clip.id, { el: a, clip, active: false });
+                    }
+                }
+                continue;
+            }
             const host = track.layer === 'behind' ? behindLayer : (track.layer === 'above' ? aboveLayer : sideLayer);
             for (const clip of (track.clips || [])) {
                 if (clip.enabled === false) continue;
+                if (clip.elementType === 'audio') {
+                    if (!deterministic && clip.mediaUrl) {
+                        const a = document.createElement('audio');
+                        a.src = clip.mediaUrl;
+                        a.preload = 'metadata';
+                        a.loop = Boolean(clip.audioLoop);
+                        a.muted = Boolean(clip.audioMuted);
+                        a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
+                        try { a.playbackRate = (clip.audioRate || 1) * speedRate; } catch {}
+                        audioDomMap.set(clip.id, { el: a, clip, active: false });
+                    }
+                    continue;
+                }
                 const clipEntry = buildClipElement(track, clip);
                 host.appendChild(clipEntry.el);
                 clipDomMap.set(clip.id, clipEntry);
@@ -1795,6 +1837,41 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         }
         syncAmbientVideos(currentTime);
 
+        // 7b. Live Audio Tracks (Background Music & Timed SFX — zero work when none present or deterministic export)
+        if (!deterministic && audioDomMap.size) {
+            const activeAudioList = frame.activeAudio || [];
+            const activeAudioIds = activeAudioList.length ? new Set(activeAudioList.map(a => a.clip.id)) : null;
+            for (const aa of activeAudioList) {
+                const entry = audioDomMap.get(aa.clip.id);
+                if (!entry) continue;
+                entry.active = true;
+                const a = entry.el;
+                const nextMuted = Boolean(aa.muted);
+                if (a.muted !== nextMuted) a.muted = nextMuted;
+                const nextVol = Math.max(0, Math.min(1, Number(aa.gain) || 0));
+                if (Math.abs((a.volume ?? 1) - nextVol) > 0.004) {
+                    try { a.volume = nextVol; } catch {}
+                }
+                syncVideoElement(a, {
+                    mediaTime: aa.mediaTime,
+                    targetRate: (aa.clip.audioRate || 1) * speedRate,
+                    loop: Boolean(aa.clip.audioLoop),
+                    autoplay: true,
+                    activeWindow: true,
+                    playDriftTolerance: 0.35,
+                    pauseDriftTolerance: 0.04
+                });
+            }
+            for (const [id, entry] of audioDomMap.entries()) {
+                if (!activeAudioIds || !activeAudioIds.has(id)) {
+                    if (entry.active || !entry.el.paused) {
+                        entry.active = false;
+                        if (!entry.el.paused) entry.el.pause();
+                    }
+                }
+            }
+        }
+
         onTimeUpdate(frame);
         return frame;
     }
@@ -1880,6 +1957,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         for (const entry of clipDomMap.values()) {
             for (const v of entry.videos) { if (!v.paused) v.pause(); }
         }
+        for (const entry of audioDomMap.values()) {
+            if (!entry.el.paused) entry.el.pause();
+        }
         if (wasPlaying) onStateChange(false);
     }
 
@@ -1896,6 +1976,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 for (const entry of inlineVideos) { if (!entry.el.paused) entry.el.pause(); }
                 for (const entry of clipDomMap.values()) {
                     for (const v of entry.videos) { if (!v.paused) v.pause(); }
+                }
+                for (const entry of audioDomMap.values()) {
+                    if (!entry.el.paused) entry.el.pause();
                 }
             }
         } else if (pausedByHidden && playing) {
@@ -1927,6 +2010,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         for (const entry of clipDomMap.values()) {
             const r = (entry.clip?.videoRate || 1) * speedRate;
             for (const v of entry.videos) { try { v.playbackRate = r; } catch {} }
+        }
+        for (const entry of audioDomMap.values()) {
+            const r = (entry.clip?.audioRate || 1) * speedRate;
+            try { entry.el.playbackRate = r; } catch {}
         }
     }
 
@@ -2033,6 +2120,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         }
         pause();
         disposePatterns();
+        releaseAudioElements();
         releaseVideosIn(viewport);
         bgVideos = [];
         inlineVideos = [];

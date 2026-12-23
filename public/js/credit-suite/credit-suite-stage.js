@@ -120,7 +120,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             html += '<div class="cs-guide-safe"></div><div class="cs-guide-center-v"></div><div class="cs-guide-center-h"></div>';
         }
         const sel = state.getSelectedClip();
-        if (sel?.clip && sel.clip.enabled !== false) {
+        if (sel?.clip && sel.clip.enabled !== false && sel.clip.elementType !== 'audio' && sel.track?.layer !== 'audio') {
             const c = sel.clip;
             html += `
                 <div class="cs-clip-gizmo" id="cs-active-gizmo" style="left:${c.x}%;top:${c.y}%;width:${c.width}%;height:${c.height}%;">

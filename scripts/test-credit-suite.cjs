@@ -86,8 +86,11 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         });
 
         let baseUrl = '';
+        const testAssetsDir = path.join(tmpDir, 'custom-overlay-assets');
+        fs.mkdirSync(testAssetsDir, { recursive: true });
         exporter = createCreditSuiteExporter({
             exportsDir: service.exportsDir,
+            assetsDir: testAssetsDir,
             getBaseUrl: () => baseUrl
         });
 
@@ -1269,6 +1272,205 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             assert.equal(unauthExport.status, 403, 'Unauthorized export request must be rejected with 403');
         } finally {
             fs.rmSync(disabledDir, { recursive: true, force: true });
+        }
+    });
+
+    it('supports background music, block-synced timed SFX, FFmpeg audio muxing, and adding cards in Proofread tab', async () => {
+        // 1. Engine audio normalization, non-pushing reflow, block-synced SFX duration, & envelope math
+        const audioProj = engine.normalizeProject({
+            id: 'audio-sfx-qa',
+            name: 'Audio & SFX QA',
+            canvas: { preset: '720p', width: 640, height: 360, fps: 15 },
+            timing: { mode: 'speed', speedPxPerSec: 120, leadInSec: 0, leadOutSec: 0 },
+            blocks: [
+                { id: 'a-card-1', type: 'featured', presentation: 'card', title: 'OPENING', duration: 2 },
+                { id: 'a-card-2', type: 'featured', presentation: 'card', title: 'FINALE', duration: 2 }
+            ],
+            tracks: [
+                {
+                    id: 'trk-audio',
+                    name: 'Music & SFX',
+                    layer: 'audio',
+                    visible: true,
+                    clips: [
+                        {
+                            id: 'bgm-1',
+                            elementType: 'audio',
+                            name: 'Theme Song',
+                            audioRole: 'music',
+                            mediaUrl: '/custom-overlay-assets/test-tone.wav',
+                            timingMode: 'timecode',
+                            startSec: 0,
+                            durationSec: 4,
+                            audioVolume: 80,
+                            audioFadeInSec: 0.5,
+                            audioFadeOutSec: 0.5,
+                            audioLoop: true
+                        },
+                        {
+                            id: 'sfx-1',
+                            elementType: 'audio',
+                            name: 'Finale Chime',
+                            audioRole: 'sfx',
+                            mediaUrl: '/custom-overlay-assets/test-tone.wav',
+                            timingMode: 'block',
+                            anchorBlockId: 'a-card-2',
+                            anchorOffsetSec: 0.1,
+                            durationSec: 0.8,
+                            audioVolume: 90,
+                            audioFadeInSec: 0,
+                            audioFadeOutSec: 0
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const solved = engine.solveTimeline(audioProj);
+        const bgmRc = solved.resolvedClips.find(r => r.clip.id === 'bgm-1');
+        const sfxRc = solved.resolvedClips.find(r => r.clip.id === 'sfx-1');
+        assert.equal(bgmRc.pushTargetZone, 'none', 'Audio clips must never trigger Auto-Reflow');
+        assert.equal(sfxRc.pushTargetZone, 'none', 'SFX clips must never trigger Auto-Reflow');
+        assert.ok(Math.abs(sfxRc.startSec - 2.1) < 0.05, `Block-synced SFX should start at 2.1s (got ${sfxRc.startSec})`);
+        assert.ok(Math.abs(sfxRc.durationSec - 0.8) < 0.05, `Block-synced SFX should keep its 0.8s duration (got ${sfxRc.durationSec})`);
+
+        const fFadeIn = engine.evaluateFrame(0.25, solved, audioProj);
+        assert.equal(fFadeIn.activeClips.length, 0, 'Audio clips must not appear in visual activeClips');
+        assert.equal(fFadeIn.activeAudio.length, 1);
+        assert.ok(Math.abs(fFadeIn.activeAudio[0].gain - 0.4) < 0.02, `Halfway through 0.5s fade-in at 80% vol should be ~0.4 (got ${fFadeIn.activeAudio[0].gain})`);
+
+        const fBoth = engine.evaluateFrame(2.3, solved, audioProj);
+        assert.equal(fBoth.activeAudio.length, 2, 'Both music bed and SFX should be active at 2.3s');
+
+        // 2. Write a valid tiny 1-second 48kHz stereo PCM WAV into tmpDir/custom-overlay-assets/test-tone.wav
+        const wavPath = path.join(tmpDir, 'custom-overlay-assets', 'test-tone.wav');
+        const sampleRate = 48000;
+        const numSamples = sampleRate; // 1s
+        const dataBytes = numSamples * 2 * 2; // stereo 16-bit
+        const wavBuf = Buffer.alloc(44 + dataBytes);
+        wavBuf.write('RIFF', 0);
+        wavBuf.writeUInt32LE(36 + dataBytes, 4);
+        wavBuf.write('WAVE', 8);
+        wavBuf.write('fmt ', 12);
+        wavBuf.writeUInt32LE(16, 16);
+        wavBuf.writeUInt16LE(1, 20); // PCM
+        wavBuf.writeUInt16LE(2, 22); // stereo
+        wavBuf.writeUInt32LE(sampleRate, 24);
+        wavBuf.writeUInt32LE(sampleRate * 4, 28);
+        wavBuf.writeUInt16LE(4, 32);
+        wavBuf.writeUInt16LE(16, 34);
+        wavBuf.write('data', 36);
+        wavBuf.writeUInt32LE(dataBytes, 40);
+        for (let i = 0; i < numSamples; i++) {
+            const s = Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 8000);
+            wavBuf.writeInt16LE(s, 44 + i * 4);
+            wavBuf.writeInt16LE(s, 44 + i * 4 + 2);
+        }
+        fs.writeFileSync(wavPath, wavBuf);
+
+        // Verify FFmpeg args builder constructs filter_complex & codec mapping
+        const ffArgs = exporter.buildFfmpegArgs('mp4', 15, path.join(tmpDir, 'out.mp4'), {
+            durationSec: 4,
+            audioClips: [
+                { mediaUrl: '/custom-overlay-assets/test-tone.wav', startSec: 0, durationSec: 4, audioVolume: 80, audioLoop: true, audioFadeInSec: 0.5, audioFadeOutSec: 0.5, audioRate: 1 },
+                { mediaUrl: '/custom-overlay-assets/test-tone.wav', startSec: 2.1, durationSec: 0.8, audioVolume: 90, audioLoop: false, audioFadeInSec: 0, audioFadeOutSec: 0, audioRate: 1 }
+            ]
+        });
+        assert.ok(ffArgs.includes('-filter_complex'), 'FFmpeg args must include -filter_complex when audio clips exist');
+        assert.ok(ffArgs.includes('aac'), 'MP4 export with audio must encode AAC');
+        const fcVal = ffArgs[ffArgs.indexOf('-filter_complex') + 1];
+        assert.match(fcVal, /amix=inputs=2/, 'Two audio clips must be mixed with amix');
+        assert.match(fcVal, /adelay=2100\|2100/, 'Timed SFX must be delayed to exact 2100ms offset');
+
+        // 3. Real MP4 export with audio muxed (if FFmpeg is available)
+        service.upsertProject(audioProj);
+        const caps = exporter.getCapabilities();
+        if (caps.ffmpeg.available && caps.ffmpeg.encoders.libx264) {
+            const expRes = await requestRaw(port, 'POST', '/api/credit-suite/export', {
+                projectId: 'audio-sfx-qa',
+                format: 'mp4',
+                fps: 15,
+                width: 320,
+                height: 180,
+                durationSec: 1.5,
+                includeAudio: true
+            });
+            assert.equal(expRes.status, 202);
+            const jobId = expRes.body.job.id;
+            let job = expRes.body.job;
+            const deadline = Date.now() + 45000;
+            while (Date.now() < deadline && (job.status === 'queued' || job.status === 'running')) {
+                await new Promise(r => setTimeout(r, 200));
+                const poll = await requestRaw(port, 'GET', `/api/credit-suite/export/${encodeURIComponent(jobId)}`);
+                job = poll.body.job;
+            }
+            assert.equal(job.status, 'done', `MP4+Audio export failed: ${job.error || job.phase}`);
+            const info = exporter.getJobFile(jobId);
+            assert.ok(info && fs.existsSync(info.filePath) && fs.statSync(info.filePath).size > 1000);
+            // Inspect container streams via ffmpeg -i (exits non-zero with no output file; stderr lists streams)
+            const { spawnSync } = require('node:child_process');
+            const probe = spawnSync(caps.ffmpeg.path, ['-i', info.filePath], { encoding: 'utf8' });
+            assert.match(probe.stderr || '', /Audio: aac/i, `Exported MP4 must contain muxed AAC audio stream (stderr: ${(probe.stderr || '').slice(-400)})`);
+        }
+
+        // 4. Studio UI: + Music / SFX track & Proofread tab Add Block + Card/Crawl toggle
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', err => errors.push(err.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.waitForSelector('#cs-tl-add-audio', { timeout: 6000 });
+
+            // Click "+ Music / SFX" -> opens dedicated Audio Clip Inspector
+            await page.click('#cs-tl-add-audio');
+            await page.waitForSelector('#cs-match-credits-to-song', { timeout: 5000 });
+            const audioInsp = await page.evaluate(() => ({
+                hasRoleSel: Boolean(document.querySelector('select[data-c="audioRole"]')),
+                hasFitSongBtn: Boolean(document.querySelector('#cs-match-credits-to-song')),
+                hasAudioLibBtn: Boolean(document.querySelector('#cs-pick-audio-asset')),
+                hasNoSpatialGizmo: !document.querySelector('#cs-active-gizmo')
+            }));
+            assert.equal(audioInsp.hasRoleSel, true);
+            assert.equal(audioInsp.hasFitSongBtn, true);
+            assert.equal(audioInsp.hasAudioLibBtn, true);
+            assert.equal(audioInsp.hasNoSpatialGizmo, true, 'Audio clips must not render a canvas spatial gizmo');
+
+            // Switch to Content & Proofread tab -> add a new Featured Card & toggle Card/Crawl
+            await page.click('[data-cs-main-view="content"]');
+            await page.waitForSelector('#cs-cr-add-toggle', { timeout: 5000 });
+            const beforeCount = await page.evaluate(() => document.querySelectorAll('#cs-content-blocks-list [data-cr-block]').length);
+            await page.click('#cs-cr-add-toggle');
+            await page.waitForSelector('[data-cr-new-block="featured"]', { timeout: 4000 });
+            await page.click('[data-cr-new-block="featured"]');
+
+            const afterProofread = await page.evaluate(() => {
+                const cards = [...document.querySelectorAll('#cs-content-blocks-list [data-cr-block]')];
+                const last = cards[cards.length - 1];
+                const toggleBtn = last?.querySelector('[data-cr-toggle-pres]');
+                return {
+                    count: cards.length,
+                    lastModeBefore: toggleBtn?.textContent.trim() || ''
+                };
+            });
+            assert.equal(afterProofread.count, beforeCount + 1, 'Adding Featured Card in Proofread tab should append a new block');
+            assert.equal(afterProofread.lastModeBefore, 'Card');
+
+            // Toggle Card -> Crawl right inside Proofread header
+            await page.evaluate(() => {
+                const cards = [...document.querySelectorAll('#cs-content-blocks-list [data-cr-block]')];
+                cards[cards.length - 1]?.querySelector('[data-cr-toggle-pres]')?.click();
+            });
+            const lastModeAfter = await page.evaluate(() => {
+                const cards = [...document.querySelectorAll('#cs-content-blocks-list [data-cr-block]')];
+                return cards[cards.length - 1]?.querySelector('[data-cr-toggle-pres]')?.textContent.trim() || '';
+            });
+            assert.equal(lastModeAfter, 'Crawl', 'Clicking Card/Crawl chip in Proofread tab should toggle block presentation');
+            assert.equal(errors.length, 0, `Zero pageerrors expected, got: ${errors.join('; ')}`);
+        } finally {
+            await browser.close();
         }
     });
 });

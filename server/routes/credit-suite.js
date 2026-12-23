@@ -164,6 +164,7 @@ function createCreditSuiteRoutes({
                     height: body.height,
                     fps: body.fps,
                     transparent: Boolean(body.transparent),
+                    includeAudio: body.includeAudio !== false,
                     bgOverride: body.bgOverride || '',
                     chromaColor: body.chromaColor || '',
                     durationSec: body.durationSec

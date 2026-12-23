@@ -81,6 +81,29 @@ body.cs-studio-body {
     z-index: 20;
 }
 
+.cs-cr-add-wrap {
+    position: relative;
+    display: inline-flex;
+}
+
+.cs-cr-add-wrap .cs-add-menu {
+    left: auto;
+    right: 0;
+    min-width: 210px;
+}
+
+.cs-cr-bottom-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 12px;
+    border: 1px dashed var(--border, #30363d);
+    border-radius: 10px;
+    background: var(--bg-inset, #0d1117);
+}
+
 .cs-cr-search {
     flex: 1 1 220px;
     min-width: 0;
@@ -1374,6 +1397,38 @@ details.cs-acc[open] > summary {
 .cs-tl-clip.kind-above {
     background: rgba(236, 72, 153, 0.45);
     border-color: rgba(244, 114, 182, 0.7);
+}
+
+.cs-tl-clip.kind-audio {
+    background: rgba(20, 184, 166, 0.42);
+    border-color: rgba(45, 212, 191, 0.75);
+}
+
+.cs-tl-clip.kind-audio.role-sfx {
+    background: rgba(249, 115, 22, 0.46);
+    border-color: rgba(251, 146, 60, 0.78);
+}
+
+.cs-tl-clip.kind-audio.is-muted {
+    opacity: 0.48;
+    border-style: dashed;
+}
+
+.cs-tl-waveform {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0.45;
+    z-index: 1;
+}
+
+.cs-tl-clip > span {
+    position: relative;
+    z-index: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .cs-tl-clip.selected {

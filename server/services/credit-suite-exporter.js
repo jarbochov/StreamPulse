@@ -51,6 +51,7 @@ function slugify(str) {
 
 function createCreditSuiteExporter(options = {}) {
     const exportsDir = options.exportsDir || path.resolve(__dirname, '../../data/credit-suite/exports');
+    const assetsDir = options.assetsDir || path.resolve(__dirname, '../../data/custom-overlay-assets');
     const getBaseUrl = typeof options.getBaseUrl === 'function' ? options.getBaseUrl : () => 'http://127.0.0.1:3000';
     const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
 
@@ -145,15 +146,118 @@ function createCreditSuiteExporter(options = {}) {
         } catch { /* ignore */ }
     }
 
-    function buildFfmpegArgs(format, fps, outPath) {
+    function resolveLocalAudioPath(mediaUrl) {
+        const s = String(mediaUrl || '').trim();
+        if (!s.startsWith('/custom-overlay-assets/')) return '';
+        let decoded = '';
+        try {
+            decoded = decodeURIComponent(s.slice('/custom-overlay-assets/'.length).split('?')[0]);
+        } catch {
+            decoded = s.slice('/custom-overlay-assets/'.length).split('?')[0];
+        }
+        const safeName = path.basename(decoded);
+        if (!safeName || safeName === '.' || safeName === '..') return '';
+        const rootDir = path.resolve(assetsDir);
+        const full = path.resolve(rootDir, safeName);
+        if (!full.startsWith(rootDir + path.sep)) return '';
+        return fs.existsSync(full) ? full : '';
+    }
+
+    function buildAtempoChain(rate) {
+        let r = Math.max(0.25, Math.min(4, Number(rate) || 1));
+        if (Math.abs(r - 1) <= 0.01) return [];
+        const stages = [];
+        while (r > 2.0) {
+            stages.push('atempo=2.0');
+            r /= 2.0;
+        }
+        while (r < 0.5) {
+            stages.push('atempo=0.5');
+            r /= 0.5;
+        }
+        if (Math.abs(r - 1) > 0.01) {
+            stages.push(`atempo=${r.toFixed(4)}`);
+        }
+        return stages;
+    }
+
+    function buildFfmpegArgs(format, fps, outPath, { audioClips = [], durationSec = 10 } = {}) {
         const base = ['-y', '-f', 'image2pipe', '-vcodec', 'png', '-r', String(fps), '-i', '-'];
+
+        const resolvedAudio = [];
+        for (const ac of (Array.isArray(audioClips) ? audioClips : [])) {
+            const filePath = resolveLocalAudioPath(ac?.mediaUrl);
+            if (!filePath) continue;
+            const clipDur = Math.max(0.1, Number(ac.durationSec) || 0);
+            if (clipDur <= 0.05) continue;
+            resolvedAudio.push({ ...ac, filePath, durationSec: clipDur });
+        }
+
+        const audioInputArgs = [];
+        const audioFilterArgs = [];
+        const audioCodecArgs = [];
+
+        if (resolvedAudio.length > 0) {
+            const filterChains = [];
+            const labels = [];
+            const totalDur = Math.max(0.5, Number(durationSec) || 10);
+
+            resolvedAudio.forEach((ac, idx) => {
+                const inputIndex = idx + 1;
+                if (ac.audioLoop) audioInputArgs.push('-stream_loop', '-1');
+                audioInputArgs.push('-i', ac.filePath);
+
+                const rate = Math.max(0.25, Math.min(4, Number(ac.audioRate) || 1));
+                const startOff = Math.max(0, Number(ac.audioStartSec) || 0);
+                const clipDur = Math.max(0.1, Number(ac.durationSec) || 1);
+                const sourceDur = clipDur * rate;
+                const fadeIn = Math.max(0, Math.min(Number(ac.audioFadeInSec) || 0, clipDur * 0.5));
+                const fadeOut = Math.max(0, Math.min(Number(ac.audioFadeOutSec) || 0, clipDur * 0.5));
+                const vol = Math.max(0, Math.min(1, (ac.audioVolume ?? 80) / 100));
+                const delayMs = Math.max(0, Math.round((Number(ac.startSec) || 0) * 1000));
+
+                const steps = [
+                    'aformat=sample_rates=48000:channel_layouts=stereo',
+                    `atrim=start=${startOff.toFixed(3)}:duration=${sourceDur.toFixed(3)}`,
+                    'asetpts=PTS-STARTPTS',
+                    ...buildAtempoChain(rate)
+                ];
+                if (fadeIn > 0.01) steps.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
+                if (fadeOut > 0.01) steps.push(`afade=t=out:st=${Math.max(0, clipDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`);
+                steps.push(`volume=${vol.toFixed(4)}`);
+                if (delayMs > 0) steps.push(`adelay=${delayMs}|${delayMs}`);
+
+                const lbl = `a${idx}`;
+                labels.push(`[${lbl}]`);
+                filterChains.push(`[${inputIndex}:a]${steps.join(',')}[${lbl}]`);
+            });
+
+            if (labels.length === 1) {
+                filterChains.push(`${labels[0]}apad=whole_dur=${totalDur.toFixed(3)},atrim=0:${totalDur.toFixed(3)}[aout]`);
+            } else {
+                filterChains.push(`${labels.join('')}amix=inputs=${labels.length}:duration=longest:normalize=0,apad=whole_dur=${totalDur.toFixed(3)},atrim=0:${totalDur.toFixed(3)}[aout]`);
+            }
+
+            audioFilterArgs.push('-filter_complex', filterChains.join(';'), '-map', '0:v:0', '-map', '[aout]');
+            if (format === 'mp4') {
+                audioCodecArgs.push('-c:a', 'aac', '-b:a', '192k');
+            } else if (format === 'webm-alpha') {
+                audioCodecArgs.push('-c:a', 'libopus', '-b:a', '160k');
+            } else if (format === 'prores-alpha') {
+                audioCodecArgs.push('-c:a', 'pcm_s16le');
+            }
+        }
+
         if (format === 'mp4') {
             return [
                 ...base,
+                ...audioInputArgs,
+                ...audioFilterArgs,
                 '-c:v', 'libx264',
                 '-preset', 'medium',
                 '-crf', '18',
                 '-pix_fmt', 'yuv420p',
+                ...audioCodecArgs,
                 '-movflags', '+faststart',
                 outPath
             ];
@@ -161,6 +265,8 @@ function createCreditSuiteExporter(options = {}) {
         if (format === 'webm-alpha') {
             return [
                 ...base,
+                ...audioInputArgs,
+                ...audioFilterArgs,
                 '-c:v', 'libvpx-vp9',
                 '-pix_fmt', 'yuva420p',
                 '-auto-alt-ref', '0',
@@ -168,17 +274,21 @@ function createCreditSuiteExporter(options = {}) {
                 '-crf', '24',
                 '-deadline', 'good',
                 '-cpu-used', '3',
+                ...audioCodecArgs,
                 outPath
             ];
         }
         if (format === 'prores-alpha') {
             return [
                 ...base,
+                ...audioInputArgs,
+                ...audioFilterArgs,
                 '-c:v', 'prores_ks',
                 '-profile:v', '4444',
                 '-vendor', 'apl0',
                 '-bits_per_mb', '8000',
                 '-pix_fmt', 'yuva444p10le',
+                ...audioCodecArgs,
                 outPath
             ];
         }
@@ -313,8 +423,10 @@ function createCreditSuiteExporter(options = {}) {
             }
 
             // Frame-accurate animated export (MP4, WebM Alpha, ProRes 4444 Alpha, PNG Sequence ZIP)
-            const meta = await page.evaluate(() => window.__creditSuiteGetMeta?.() || { durationSec: 10 });
+            const meta = await page.evaluate(() => window.__creditSuiteGetMeta?.() || { durationSec: 10, audioClips: [] });
             const durationSec = Math.max(0.5, Number(opts.durationSec) || Number(meta.durationSec) || 10);
+            const includeAudio = opts.includeAudio !== false;
+            const audioClips = includeAudio && Array.isArray(meta.audioClips) ? meta.audioClips : [];
             const totalFrames = Math.max(1, Math.ceil(durationSec * fps));
             job.totalFrames = totalFrames;
 
@@ -326,7 +438,7 @@ function createCreditSuiteExporter(options = {}) {
                 seqTmpDir = path.join(exportsDir, `.tmp-${job.id}`);
                 fs.mkdirSync(seqTmpDir, { recursive: true });
             } else {
-                const args = buildFfmpegArgs(format, fps, job.filePath);
+                const args = buildFfmpegArgs(format, fps, job.filePath, { audioClips, durationSec });
                 ffmpegProc = spawn(caps.path, args, { stdio: ['pipe', 'ignore', 'pipe'] });
                 job.ffmpegProc = ffmpegProc;
                 ffmpegProc.stdin.on('error', err => {
@@ -512,7 +624,8 @@ function createCreditSuiteExporter(options = {}) {
         getJob,
         getJobFile,
         cancelJob,
-        cancelAll
+        cancelAll,
+        buildFfmpegArgs
     };
 }
 

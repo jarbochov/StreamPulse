@@ -37,7 +37,7 @@ function initCreditSuiteStudio() {
     });
 
     mountCreditSuiteInspector({ state, stage: stageApi });
-    const contentApi = mountCreditSuiteContent({ state });
+    const contentApi = mountCreditSuiteContent({ state, blocksApi });
 
     const studioShell = document.getElementById('cs-studio-shell');
     const contentView = document.getElementById('cs-content-view');

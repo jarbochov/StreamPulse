@@ -1430,6 +1430,7 @@ const creditSuiteService = createCreditSuiteService({
 });
 const creditSuiteExporter = createCreditSuiteExporter({
     exportsDir: creditSuiteService.exportsDir,
+    assetsDir: CUSTOM_OVERLAY_ASSETS_DIR,
     getBaseUrl: () => `http://127.0.0.1:${PORT}`,
     onProgress: job => broadcastToOverlays('credit-suite-export-progress', job)
 });

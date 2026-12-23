@@ -23,6 +23,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
     const gridEl = document.getElementById('cs-timeline-grid');
     const zoomInput = document.getElementById('cs-timeline-zoom');
     const addTrackBtn = document.getElementById('cs-tl-add-track');
+    const addAudioBtn = document.getElementById('cs-tl-add-audio');
     const multiBar = document.getElementById('cs-tl-multiselect-bar');
     const durInput = document.getElementById('cs-tl-dur-input');
     const speedInput = document.getElementById('cs-tl-speed-input');
@@ -58,8 +59,94 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         state.setTimelineZoom(Number(zoomInput.value) || 18);
     });
 
+    // Bounded waveform peak cache (decodes each audio URL at most once for zero per-frame CPU cost)
+    const waveformCache = new Map();
+    const waveformPending = new Set();
+
+    async function loadWaveformPeaks(url) {
+        if (!url || waveformCache.has(url) || waveformPending.has(url)) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx || typeof fetch !== 'function') return;
+        waveformPending.add(url);
+        let ctx = null;
+        try {
+            const res = await fetch(url);
+            if (!res.ok) return;
+            const buf = await res.arrayBuffer();
+            ctx = new AudioCtx();
+            const decoded = await ctx.decodeAudioData(buf);
+            const ch = decoded.getChannelData(0);
+            const buckets = 160;
+            const step = Math.max(1, Math.floor(ch.length / buckets));
+            const peaks = new Float32Array(buckets);
+            let maxPeak = 0.001;
+            for (let i = 0; i < buckets; i++) {
+                let p = 0;
+                const start = i * step;
+                const end = Math.min(ch.length, start + step);
+                for (let j = start; j < end; j += Math.max(1, Math.floor(step / 32))) {
+                    const a = Math.abs(ch[j]);
+                    if (a > p) p = a;
+                }
+                peaks[i] = p;
+                if (p > maxPeak) maxPeak = p;
+            }
+            for (let i = 0; i < buckets; i++) peaks[i] /= maxPeak;
+            if (waveformCache.size >= 24) {
+                const oldestKey = waveformCache.keys().next().value;
+                waveformCache.delete(oldestKey);
+            }
+            waveformCache.set(url, { peaks, duration: decoded.duration || 1 });
+            drawWaveforms();
+        } catch {
+            // Waveform is purely visual; silently ignore decode failures
+        } finally {
+            waveformPending.delete(url);
+            if (ctx && typeof ctx.close === 'function') ctx.close().catch(() => {});
+        }
+    }
+
+    function drawWaveforms() {
+        if (!gridEl) return;
+        gridEl.querySelectorAll('canvas.cs-tl-waveform[data-wf-url]').forEach(canvas => {
+            const url = canvas.dataset.wfUrl;
+            const entry = waveformCache.get(url);
+            if (!entry) {
+                loadWaveformPeaks(url);
+                return;
+            }
+            const w = Math.max(24, Math.round(canvas.clientWidth || 120));
+            const h = Math.max(12, Math.round(canvas.clientHeight || 24));
+            if (canvas.width !== w) canvas.width = w;
+            if (canvas.height !== h) canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.clearRect(0, 0, w, h);
+            const { peaks, duration } = entry;
+            const startOff = Math.max(0, Number(canvas.dataset.wfStart) || 0);
+            const clipDur = Math.max(0.25, Number(canvas.dataset.wfDur) || duration);
+            const rate = Math.max(0.25, Number(canvas.dataset.wfRate) || 1);
+            const loop = canvas.dataset.wfLoop === '1';
+            const barCount = Math.max(12, Math.min(200, Math.floor(w / 3)));
+            const barW = w / barCount;
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            for (let i = 0; i < barCount; i++) {
+                const mediaT = startOff + ((i + 0.5) / barCount) * clipDur * rate;
+                const posSec = loop ? (mediaT % Math.max(0.1, duration)) : mediaT;
+                if (posSec > duration) continue;
+                const idx = Math.min(peaks.length - 1, Math.max(0, Math.floor((posSec / Math.max(0.1, duration)) * peaks.length)));
+                const barH = Math.max(2, peaks[idx] * (h - 4));
+                ctx.fillRect(i * barW, (h - barH) * 0.5, Math.max(1, barW - 1), barH);
+            }
+        });
+    }
+
     addTrackBtn?.addEventListener('click', () => {
         blocksApi?.addTrack('side');
+    });
+
+    addAudioBtn?.addEventListener('click', () => {
+        blocksApi?.addAudioClip('music');
     });
 
     function pxPerSec() {
@@ -286,10 +373,11 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
             }
         }
 
-        // Floating / Side / Background Track rows
+        // Floating / Side / Background / Audio Track rows
         const resolvedByClip = new Map(solved.resolvedClips.map(rc => [rc.clip.id, rc]));
         const trackRowsHtml = (proj.tracks || []).map(tr => {
-            const kindClass = tr.layer === 'behind' ? 'kind-behind' : (tr.layer === 'above' ? 'kind-above' : 'kind-side');
+            const isAudioTrack = tr.layer === 'audio';
+            const kindClass = isAudioTrack ? 'kind-audio' : (tr.layer === 'behind' ? 'kind-behind' : (tr.layer === 'above' ? 'kind-above' : 'kind-side'));
             const clipsHtml = (tr.clips || []).map(c => {
                 if (c.enabled === false) return '';
                 const rc = resolvedByClip.get(c.id);
@@ -299,8 +387,16 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 const w = Math.max(24, durS * pps);
                 const isSel = (sel.kind === 'clip' && sel.id === c.id) || state.store.selectedClipIds?.has(c.id);
                 const badge = c.timingMode === 'block' ? '[Sync] ' : '';
+                const isAudioClip = isAudioTrack || c.elementType === 'audio';
+                const extraCls = isAudioClip
+                    ? ` kind-audio${c.audioRole === 'sfx' ? ' role-sfx' : ''}${c.audioMuted ? ' is-muted' : ''}`
+                    : '';
+                const wfCanvas = (isAudioClip && c.mediaUrl)
+                    ? `<canvas class="cs-tl-waveform" data-wf-url="${esc(c.mediaUrl)}" data-wf-start="${c.audioStartSec || 0}" data-wf-dur="${durS}" data-wf-rate="${c.audioRate || 1}" data-wf-loop="${c.audioLoop ? '1' : '0'}"></canvas>`
+                    : '';
                 return `
-                    <div class="cs-tl-clip ${kindClass} ${isSel ? 'selected' : ''}" data-tl-clip="${esc(c.id)}" data-tl-track="${esc(tr.id)}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" title="${esc(c.name)} (${startS.toFixed(1)}s – ${(startS + durS).toFixed(1)}s)">
+                    <div class="cs-tl-clip ${kindClass}${extraCls} ${isSel ? 'selected' : ''}" data-tl-clip="${esc(c.id)}" data-tl-track="${esc(tr.id)}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" title="${esc(c.name)} (${startS.toFixed(1)}s – ${(startS + durS).toFixed(1)}s)">
+                        ${wfCanvas}
                         <div class="cs-tl-trim left" data-clip-trim="left"></div>
                         <span>${badge}${esc(c.name || c.elementType)}</span>
                         <div class="cs-tl-trim right" data-clip-trim="right"></div>
@@ -312,7 +408,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 <div class="cs-tl-row">
                     <div class="cs-tl-label">
                         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(tr.name)}</span>
-                        <button type="button" class="cs-btn cs-btn-sm" data-quick-clip="${esc(tr.id)}" title="Add clip to ${esc(tr.name)}">+</button>
+                        <button type="button" class="cs-btn cs-btn-sm" data-quick-clip="${esc(tr.id)}" data-quick-kind="${isAudioTrack ? 'audio' : 'image'}" title="Add ${isAudioTrack ? 'audio clip' : 'clip'} to ${esc(tr.name)}">+</button>
                     </div>
                     <div class="cs-tl-lane" data-scrub-lane="1" style="width:${laneW}px;">${clipsHtml}</div>
                 </div>
@@ -338,6 +434,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
 
         playheadEl = gridEl.querySelector('#cs-tl-playhead');
         updatePlayhead(stage.getTime());
+        drawWaveforms();
 
         // Marker clicks
         gridEl.querySelectorAll('[data-marker-t]').forEach(btn => {
@@ -351,7 +448,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         gridEl.querySelectorAll('[data-quick-clip]').forEach(btn => {
             btn.addEventListener('click', ev => {
                 ev.stopPropagation();
-                blocksApi?.addClipToTrack(btn.dataset.quickClip, 'image');
+                blocksApi?.addClipToTrack(btn.dataset.quickClip, btn.dataset.quickKind || 'image');
             });
         });
 

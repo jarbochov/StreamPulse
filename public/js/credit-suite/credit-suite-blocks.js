@@ -73,9 +73,46 @@ function makeDefaultBlock(kind) {
     return engine.normalizeBlock({ id, type, ...(defaults[kind] || defaults[type] || {}) });
 }
 
-function makeDefaultClip(elementType, trackLayer, currentTimeSec = 0) {
+const BLOCK_ADD_OPTIONS = [
+    { id: 'featured', label: 'Featured Card' },
+    { id: 'role-split', label: 'Role & Name Split' },
+    { id: 'roster', label: 'Multi-Col Roster' },
+    { id: 'section', label: 'Stacked Section' },
+    { id: 'paragraph', label: 'Paragraph / Legal' },
+    { id: 'image', label: 'Image Block' },
+    { id: 'video', label: 'Video Block' },
+    { id: 'icon', label: 'Icon Block' },
+    { id: 'logo-strip', label: 'Logo / Sponsor Strip' },
+    { id: 'split-row', label: 'Inline Split Row' },
+    { id: 'divider', label: 'Divider' },
+    { id: 'spacer', label: 'Spacer' }
+];
+
+function makeDefaultClip(elementType, trackLayer, currentTimeSec = 0, opts = {}) {
     const engine = window.StreamPulseCreditSuiteEngine;
     const id = `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const isAudio = elementType === 'audio' || trackLayer === 'audio';
+    if (isAudio) {
+        const role = opts.audioRole === 'sfx' ? 'sfx' : 'music';
+        const seqDur = Math.max(5, Number(opts.sequenceDurationSec) || 45);
+        return engine.normalizeClip({
+            id,
+            elementType: 'audio',
+            name: role === 'sfx' ? 'Timed SFX Cue' : 'Background Music',
+            timingMode: 'timecode',
+            startSec: role === 'sfx' ? Number(Math.max(0, currentTimeSec).toFixed(2)) : 0,
+            durationSec: role === 'sfx' ? 2.5 : Number(seqDur.toFixed(1)),
+            pushCredits: 'none',
+            audioRole: role,
+            audioVolume: role === 'sfx' ? 85 : 70,
+            audioMuted: false,
+            audioLoop: false,
+            audioStartSec: 0,
+            audioFadeInSec: role === 'sfx' ? 0 : 0.5,
+            audioFadeOutSec: role === 'sfx' ? 0 : 1.5,
+            audioRate: 1
+        });
+    }
     const isBehind = trackLayer === 'behind';
     const base = {
         id,
@@ -147,39 +184,64 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
         const blk = makeDefaultBlock(type);
         state.mutateProject(p => {
             p.blocks.push(blk);
-        });
+        }, { reason: 'project-structure' });
         state.setSelection('block', blk.id);
         menuOpen = false;
         renderAddBar();
+        return blk;
     }
 
     function addTrack(layer = 'side') {
         const engine = window.StreamPulseCreditSuiteEngine;
-        const labelMap = { behind: 'Backdrop Track', side: 'Side Media Track', above: 'Foreground Overlay' };
+        const labelMap = { behind: 'Backdrop Track', side: 'Side Media Track', above: 'Foreground Overlay', audio: 'Music & SFX' };
+        const id = `trk-${Date.now().toString(36)}`;
         state.mutateProject(p => {
             p.tracks.push(engine.normalizeTrack({
-                id: `trk-${Date.now().toString(36)}`,
-                name: `${labelMap[layer] || 'Track'} ${p.tracks.length + 1}`,
+                id,
+                name: layer === 'audio' && !p.tracks.some(t => t.layer === 'audio')
+                    ? 'Music & SFX'
+                    : `${labelMap[layer] || 'Track'} ${p.tracks.length + 1}`,
                 layer,
                 clips: []
             }, p.tracks.length));
-        });
+        }, { reason: 'project-structure' });
+        return id;
     }
 
-    function addClipToTrack(trackId, elementType) {
+    function addClipToTrack(trackId, elementType, opts = {}) {
         const proj = state.store.project;
-        if (!proj) return;
-        const tr = proj.tracks.find(t => t.id === trackId) || proj.tracks[0];
-        if (!tr) return;
+        if (!proj) return null;
+        let tr = proj.tracks.find(t => t.id === trackId);
+        if (!tr && elementType === 'audio') {
+            tr = proj.tracks.find(t => t.layer === 'audio');
+            if (!tr) {
+                const newId = addTrack('audio');
+                tr = state.store.project.tracks.find(t => t.id === newId);
+            }
+        }
+        if (!tr) tr = proj.tracks[0];
+        if (!tr) return null;
         const curT = Number(window.__csStudioTime || 0);
-        const clip = makeDefaultClip(elementType, tr.layer, curT);
+        const effType = tr.layer === 'audio' ? 'audio' : elementType;
+        const clip = makeDefaultClip(effType, tr.layer, curT, {
+            sequenceDurationSec: state.store.solved?.totalDurationSec || 45,
+            ...opts
+        });
         state.mutateProject(p => {
             const target = p.tracks.find(t => t.id === tr.id);
             if (target) target.clips.push(clip);
-        });
+        }, { reason: 'project-structure' });
         state.setSelection('clip', clip.id, tr.id);
         menuOpen = false;
         renderAddBar();
+        return clip;
+    }
+
+    function addAudioClip(role = 'music') {
+        const proj = state.store.project;
+        if (!proj) return null;
+        const audioTrack = (proj.tracks || []).find(t => t.layer === 'audio');
+        return addClipToTrack(audioTrack?.id || '', 'audio', { audioRole: role });
     }
 
     function renderAddBar() {
@@ -187,27 +249,13 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
         const engine = window.StreamPulseCreditSuiteEngine;
         const tab = state.store.outlinerTab;
         if (tab === 'blocks') {
-            const addOptions = [
-                { id: 'featured', label: 'Featured Card' },
-                { id: 'role-split', label: 'Role & Name Split' },
-                { id: 'roster', label: 'Multi-Col Roster' },
-                { id: 'section', label: 'Stacked Section' },
-                { id: 'paragraph', label: 'Paragraph / Legal' },
-                { id: 'image', label: 'Image Block' },
-                { id: 'video', label: 'Video Block' },
-                { id: 'icon', label: 'Icon Block' },
-                { id: 'logo-strip', label: 'Logo / Sponsor Strip' },
-                { id: 'split-row', label: 'Inline Split Row' },
-                { id: 'divider', label: 'Divider' },
-                { id: 'spacer', label: 'Spacer' }
-            ];
             addBar.innerHTML = `
                 <button type="button" class="cs-btn cs-btn-primary" id="cs-btn-add-block-toggle" style="flex:1;">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     Add Credit Block
                 </button>
                 <div class="cs-add-menu ${menuOpen ? 'open' : ''}" id="cs-add-block-menu">
-                    ${addOptions.map(bt => `<button type="button" data-add-block="${bt.id}">${esc(bt.label)}</button>`).join('')}
+                    ${BLOCK_ADD_OPTIONS.map(bt => `<button type="button" data-add-block="${bt.id}">${esc(bt.label)}</button>`).join('')}
                 </div>
             `;
             addBar.querySelector('#cs-btn-add-block-toggle')?.addEventListener('click', ev => {
@@ -220,15 +268,18 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             });
         } else {
             const tracks = state.store.project?.tracks || [];
-            const defaultTrackId = tracks.find(t => t.layer === 'side')?.id || tracks[0]?.id || '';
+            const defaultTrackId = tracks.find(t => t.layer === 'side')?.id || tracks.find(t => t.layer !== 'audio')?.id || tracks[0]?.id || '';
+            const visualTypes = engine.CLIP_ELEMENT_TYPES.filter(ct => ct !== 'audio');
             addBar.innerHTML = `
                 <button type="button" class="cs-btn cs-btn-primary" id="cs-btn-add-clip-toggle" style="flex:1;">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    Add Visual Clip
+                    Add Clip / Audio
                 </button>
-                <button type="button" class="cs-btn" id="cs-btn-new-track" title="Add Track">+ Track</button>
+                <button type="button" class="cs-btn" id="cs-btn-new-track" title="Add Visual Track">+ Track</button>
                 <div class="cs-add-menu ${menuOpen ? 'open' : ''}" id="cs-add-clip-menu">
-                    ${engine.CLIP_ELEMENT_TYPES.map(ct => `<button type="button" data-add-clip="${ct}">${esc(ct[0].toUpperCase() + ct.slice(1))}</button>`).join('')}
+                    <button type="button" data-add-audio="music">Background Music</button>
+                    <button type="button" data-add-audio="sfx">Timed SFX / Stinger</button>
+                    ${visualTypes.map(ct => `<button type="button" data-add-clip="${ct}">${esc(ct[0].toUpperCase() + ct.slice(1))}</button>`).join('')}
                 </div>
             `;
             addBar.querySelector('#cs-btn-add-clip-toggle')?.addEventListener('click', ev => {
@@ -237,6 +288,9 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
                 renderAddBar();
             });
             addBar.querySelector('#cs-btn-new-track')?.addEventListener('click', () => addTrack('side'));
+            addBar.querySelectorAll('[data-add-audio]').forEach(btn => {
+                btn.addEventListener('click', () => addAudioClip(btn.dataset.addAudio));
+            });
             addBar.querySelectorAll('[data-add-clip]').forEach(btn => {
                 btn.addEventListener('click', () => addClipToTrack(defaultTrackId, btn.dataset.addClip));
             });
@@ -353,18 +407,20 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             const sel = state.store.selection;
             const resolvedMap = new Map((state.store.solved?.resolvedClips || []).map(rc => [rc.clip.id, rc]));
             listEl.innerHTML = (proj.tracks || []).map(tr => {
-                const layerLabel = tr.layer === 'behind' ? 'Behind' : (tr.layer === 'above' ? 'Above' : 'Side');
+                const layerLabel = tr.layer === 'behind' ? 'Behind' : (tr.layer === 'above' ? 'Above' : (tr.layer === 'audio' ? 'Audio' : 'Side'));
                 const clipsHtml = (tr.clips || []).map(c => {
                     const isSel = (sel.kind === 'clip' && sel.id === c.id) || state.store.selectedClipIds?.has(c.id);
                     const rc = resolvedMap.get(c.id);
                     const tSpan = rc ? `${fmtSec(rc.startSec)} – ${fmtSec(rc.endSec)}` : `${fmtSec(c.startSec)}`;
+                    const kindTag = c.elementType === 'audio' ? (c.audioRole === 'sfx' ? 'sfx' : 'music') : c.elementType;
                     return `
                         <div class="cs-block-row ${isSel ? 'selected' : ''} ${c.enabled === false ? 'disabled' : ''}" data-clip-id="${esc(c.id)}" data-track-id="${esc(tr.id)}">
                             <div class="cs-block-row-meta">
-                                <div class="cs-block-row-title">${esc(c.name || c.elementType)}</div>
+                                <div class="cs-block-row-title">${esc(c.name || kindTag)}</div>
                                 <div class="cs-block-row-sub">
-                                    <span>${esc(c.elementType)}</span>
+                                    <span>${esc(kindTag)}</span>
                                     <span>${tSpan}</span>
+                                    ${c.audioMuted ? '<span style="color:#f87171;">Muted</span>' : ''}
                                     ${c.timingMode === 'block' ? '<span style="color:#34d399;">Synced</span>' : ''}
                                 </div>
                             </div>
@@ -385,6 +441,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
                                     <option value="side" ${tr.layer === 'side' ? 'selected' : ''}>Side</option>
                                     <option value="behind" ${tr.layer === 'behind' ? 'selected' : ''}>Behind</option>
                                     <option value="above" ${tr.layer === 'above' ? 'selected' : ''}>Above</option>
+                                    <option value="audio" ${tr.layer === 'audio' ? 'selected' : ''}>Audio</option>
                                 </select>
                                 ${proj.tracks.length > 1 ? `<button type="button" class="cs-mini-icon-btn danger" data-del-track="${esc(tr.id)}" title="Delete track">${SVG_TRASH}</button>` : ''}
                             </div>
@@ -446,5 +503,5 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
         }
     });
 
-    return { renderList, addBlock, addTrack, addClipToTrack };
+    return { renderList, addBlock, addTrack, addClipToTrack, addAudioClip, BLOCK_ADD_OPTIONS };
 }
