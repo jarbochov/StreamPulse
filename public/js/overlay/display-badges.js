@@ -5,6 +5,7 @@ import { renderImageGroupStrip } from './media.js';
 import { applyBorderEffects, decorationStyle } from './styles.js';
 import { applyMediaFilter } from './filters.js';
 import { resolveStyleVariables } from './variables.js';
+import { applyBadgeTransitions, captureBadgeSnapshot } from './badge-transitions.js';
 
 export function renderSavedBadge(host, element, status, definition) {
     const binding = element.display || {};
@@ -12,11 +13,17 @@ export function renderSavedBadge(host, element, status, definition) {
     const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, status.variableSets, status.customVars, status.modules]);
     if (host._badgeSignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._badgeSignature = signature;
+    if (!host._badgePrevSnapshot) {
+        captureBadgeSnapshot(host, badge.imageGroup?.transition);
+    }
     const node = document.createElement('div');
     node.className = 'sp-variable-display sp-saved-badge';
     node.style.cssText = 'position:relative;width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box;';
     host.replaceChildren(node);
-    if (status.modules?.variableSets === false) return false;
+    if (status.modules?.variableSets === false) {
+        applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+        return false;
+    }
     let imageGroup = { ...badge.imageGroup, enabled: true, setId: definition.catalogId, filterMode: 'all' };
     let resolvedStatus = status;
     if (binding.tracker) {
@@ -51,5 +58,6 @@ export function renderSavedBadge(host, element, status, definition) {
     applyBorderEffects(node, style, visual);
     const rendered = renderImageGroupStrip(node, visual, resolvedStatus);
     applyMediaFilter(node, visual);
-    return rendered;
+    const { hasExiting } = applyBadgeTransitions(host, rendered ? node : null, badge.imageGroup?.transition);
+    return rendered || hasExiting;
 }

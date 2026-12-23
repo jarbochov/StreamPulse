@@ -39,6 +39,8 @@ import { renderMiniCounterHtml } from './display-counter.js';
 import { playCountdownTone } from './display-countdown.js';
 import { applyNumberAnimation, cleanupNumberAnimation } from './number-anim.js';
 import numberAnim from '../../../shared/number-anim.cjs';
+import { applyBadgeTransitions, captureBadgeSnapshot, cleanupBadgeTransitions } from './badge-transitions.js';
+import badgeTransitions from '../../../shared/badge-transitions.cjs';
 
 
 root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
@@ -58,4 +60,5 @@ Object.assign(root.OverlayShared, displayBroadcast, displayCompetition, displayT
 Object.assign(root.OverlayShared, { variableKey: variablePaths.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
 Object.assign(root.OverlayShared, borderCatalog);
 Object.assign(root.OverlayShared, numberAnim, { applyNumberAnimation, cleanupNumberAnimation });
+Object.assign(root.OverlayShared, badgeTransitions, { applyBadgeTransitions, captureBadgeSnapshot, cleanupBadgeTransitions });
 Object.defineProperty(root.OverlayShared, Symbol.for('StreamPulse.OverlayShared'), { value: true });

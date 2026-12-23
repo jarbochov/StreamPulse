@@ -4,6 +4,7 @@ const { normalizeNumericBindings } = require('../../shared/numeric-bindings.cjs'
 const { normalizeDisplayBinding } = require('../../shared/variable-displays.cjs');
 const { normalizeRowScope } = require('../../shared/display-source.cjs');
 const { normalizeNumberAnim } = require('../../shared/number-anim.cjs');
+const { normalizeBadgeTransition } = require('../../shared/badge-transitions.cjs');
 const { sanitizeOverlayId } = require('./game-plan');
 const { safeWriteFileSync: defaultSafeWrite } = require('../routes/helpers');
 const { settings: normalizePollSettings } = require('../../public/js/poll-widget');
@@ -1285,7 +1286,8 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 cardPaddingX: optNum(ig.cardPaddingX, 0, 64),
                 cardPaddingY: optNum(ig.cardPaddingY, 0, 64),
                 cornerInset: Math.max(0, Math.min(32, Math.round(Number(ig.cornerInset ?? 6)))),
-                cardShadow: Math.max(0, Math.min(48, Math.round(Number(ig.cardShadow) || 0)))
+                cardShadow: Math.max(0, Math.min(48, Math.round(Number(ig.cardShadow) || 0))),
+                ...(ig.transition && typeof ig.transition === 'object' ? { transition: normalizeBadgeTransition(ig.transition) } : {})
             };
         })() : undefined,
         video: {

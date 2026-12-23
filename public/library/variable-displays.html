@@ -282,6 +282,16 @@
                         <div class="preview-resolution-bar" role="group" aria-label="Preview resolution"><button type="button" data-preview-resolution="native" aria-pressed="true">Native</button><button type="button" data-preview-resolution="1280x720" aria-pressed="false">720p</button><button type="button" data-preview-resolution="1920x1080" aria-pressed="false">1080p</button><button type="button" data-preview-resolution="1080x1920" aria-pressed="false">9:16</button><span id="preview-dimensions"></span></div>
                         <div class="preview-backdrop-bar" role="group" aria-label="Preview backdrop"><span class="preview-bar-label">Backdrop</span><button type="button" data-preview-backdrop="checker" aria-pressed="true">Checker</button><button type="button" data-preview-backdrop="dark" aria-pressed="false">Dark</button><button type="button" data-preview-backdrop="light" aria-pressed="false">Light</button><button type="button" data-preview-backdrop="chroma" aria-pressed="false">Chroma</button></div>
                         <div id="display-preview" class="preview-stage is-checker" aria-label="Display preview"></div>
+                        <div id="badge-preview-test" class="counter-preview-test" data-kinds="badge" hidden>
+                            <span class="display-muted" id="badge-preview-status">Test show / hide:</span>
+                            <div class="counter-preview-test-btns">
+                                <button type="button" class="btn btn-sm" data-badge-preview="hide-one">Hide 1</button>
+                                <button type="button" class="btn btn-sm" data-badge-preview="show-one">Show 1</button>
+                                <button type="button" class="btn btn-sm" data-badge-preview="toggle-all">Toggle All</button>
+                                <button type="button" class="btn btn-sm" data-badge-preview="shuffle">Shuffle</button>
+                                <button type="button" class="btn btn-sm" data-badge-preview="reset">Reset</button>
+                            </div>
+                        </div>
                         <div id="counter-preview-test" class="counter-preview-test" data-kinds="counter meter" hidden>
                             <span class="display-muted">Test preview count:</span>
                             <div class="counter-preview-test-btns">

@@ -148,6 +148,17 @@ export function defaultImageGroupConfig(setObj = null, existing = {}, enabled = 
         cardPaddingY: null,
         cornerInset: 6,
         cardShadow: 0,
+        transition: {
+            enabled: false,
+            enter: 'pop',
+            exit: 'match',
+            durationMs: 360,
+            exitDurationMs: 280,
+            staggerMs: 45,
+            easing: 'ease-out',
+            reflow: true,
+            animateOnLoad: false
+        },
         ...(existing || {}),
         ...(Array.isArray(existing?.fields) ? {} : { fields: initialFields }),
         enabled: typeof enabled === 'boolean' ? enabled : true

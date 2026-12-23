@@ -1,0 +1,211 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+    BADGE_TRANSITION_MODES,
+    defaultBadgeTransition,
+    normalizeBadgeTransition,
+    resolveBadgeExitMode,
+    badgeTransitionCssEasing
+} = require('../shared/badge-transitions.cjs');
+const { normalizeDisplay } = require('../shared/variable-displays.cjs');
+
+test('normalizeBadgeTransition clamps bounds, validates enums, and resolves mirror exits', () => {
+    const def = defaultBadgeTransition();
+    assert.equal(def.enabled, false);
+    assert.equal(def.enter, 'pop');
+    assert.equal(def.exit, 'match');
+    assert.equal(def.reflow, true);
+    assert.equal(def.animateOnLoad, false);
+
+    const norm = normalizeBadgeTransition({
+        enabled: true,
+        enter: 'slide-up',
+        exit: 'match',
+        durationMs: 99999,
+        exitDurationMs: 20,
+        staggerMs: 999,
+        easing: 'spring',
+        reflow: true,
+        animateOnLoad: true
+    });
+    assert.equal(norm.enabled, true);
+    assert.equal(norm.enter, 'slide-up');
+    assert.equal(norm.exit, 'match');
+    assert.equal(norm.durationMs, 3000);
+    assert.equal(norm.exitDurationMs, 100);
+    assert.equal(norm.staggerMs, 400);
+    assert.equal(norm.easing, 'spring');
+    assert.equal(norm.animateOnLoad, true);
+    assert.equal(resolveBadgeExitMode(norm), 'slide-down');
+    assert.equal(resolveBadgeExitMode({ enter: 'slide-left', exit: 'match' }), 'slide-right');
+    assert.equal(resolveBadgeExitMode({ enter: 'pop', exit: 'fade' }), 'fade');
+    assert.match(badgeTransitionCssEasing('spring'), /^cubic-bezier/);
+});
+
+test('normalizeDisplay preserves badge.imageGroup.transition cleanly', () => {
+    const d = normalizeDisplay({
+        id: 'party-badges',
+        name: 'Party Badges',
+        kind: 'badge',
+        catalogId: 'party',
+        badge: {
+            imageGroup: {
+                enabled: true,
+                rowScope: 'group',
+                transition: {
+                    enabled: true,
+                    enter: 'flip',
+                    exit: 'fade',
+                    durationMs: 420,
+                    exitDurationMs: 260,
+                    staggerMs: 60,
+                    easing: 'spring',
+                    reflow: true,
+                    animateOnLoad: false
+                }
+            }
+        }
+    });
+    assert.equal(d.badge.imageGroup.transition.enabled, true);
+    assert.equal(d.badge.imageGroup.transition.enter, 'flip');
+    assert.equal(d.badge.imageGroup.transition.exit, 'fade');
+    assert.equal(d.badge.imageGroup.transition.durationMs, 420);
+    assert.equal(d.badge.imageGroup.transition.staggerMs, 60);
+});
+
+test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item exit, and clean teardown with 0 pageerrors', async () => {
+    let puppeteer;
+    try {
+        puppeteer = require('puppeteer');
+    } catch {
+        return;
+    }
+
+    const bundlePath = path.join(__dirname, '..', 'public', 'js', 'overlay-shared.js');
+    const bundleCode = fs.readFileSync(bundlePath, 'utf8');
+
+    const browser = await puppeteer.launch({
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox']
+    });
+    try {
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', err => errors.push(err.message));
+
+        await page.setContent('<!doctype html><html><body><div id="host" style="position:relative;width:640px;height:200px;"></div></body></html>');
+        await page.addScriptTag({ content: bundleCode });
+
+        const result = await page.evaluate(async (modes) => {
+            const shared = window.OverlayShared;
+            const host = document.getElementById('host');
+
+            const makeStatus = (entries) => ({
+                variableDisplays: [{
+                    id: 'b1',
+                    kind: 'badge',
+                    name: 'Team Badges',
+                    catalogId: 'team',
+                    badge: {
+                        imageGroup: {
+                            enabled: true,
+                            layout: 'row',
+                            showAvatar: false,
+                            showLabels: true,
+                            cardFrame: true,
+                            fields: [{ key: 'name', role: 'title' }],
+                            transition: {
+                                enabled: true,
+                                enter: 'pop',
+                                exit: 'slide-down',
+                                durationMs: 180,
+                                exitDurationMs: 180,
+                                staggerMs: 20,
+                                easing: 'ease-out',
+                                reflow: true,
+                                animateOnLoad: false
+                            }
+                        },
+                        style: { fontSize: 18, color: '#ffffff' }
+                    }
+                }],
+                variableSets: [{
+                    id: 'team',
+                    name: 'Team',
+                    fields: [{ key: 'name', label: 'Name', type: 'text' }],
+                    roster: entries
+                }]
+            });
+
+            const alice = { id: 'alice', label: 'Alice', enabled: true, inGroup: true, values: { name: 'Alice' } };
+            const bob = { id: 'bob', label: 'Bob', enabled: true, inGroup: true, values: { name: 'Bob' } };
+            const charlie = { id: 'charlie', label: 'Charlie', enabled: true, inGroup: true, values: { name: 'Charlie' } };
+            const elem = { type: 'data-display', display: { displayId: 'b1' }, width: 640, height: 200 };
+
+            // 1. Initial mount with 3 members
+            shared.renderVariableDisplay(host, elem, makeStatus([alice, bob, charlie]));
+            const initCount = host.querySelectorAll('.sp-image-group-item').length;
+
+            // 2. Remove Bob -> Bob exits as ghost in .sp-badge-exit-layer while Charlie FLIP-reflows left
+            shared.renderVariableDisplay(host, elem, makeStatus([alice, charlie]));
+            const exitGhostCount = host.querySelectorAll('.sp-badge-exit-layer .sp-badge-exit-ghost').length;
+            const liveAfterRemove = host.querySelectorAll('.sp-saved-badge .sp-image-group-item').length;
+            const activeAnimsDuringRemove = host._badgeTransState?.animations?.size || 0;
+
+            // Wait for exit animation to complete and self-clean
+            await new Promise(r => setTimeout(r, 340));
+            const exitLayerAfterFinish = host.querySelectorAll('.sp-badge-exit-layer').length;
+
+            // 3. Re-add Bob -> enters cleanly
+            shared.renderVariableDisplay(host, elem, makeStatus([alice, bob, charlie]));
+            const liveAfterAdd = host.querySelectorAll('.sp-saved-badge .sp-image-group-item').length;
+            const activeAnimsDuringAdd = host._badgeTransState?.animations?.size || 0;
+            await new Promise(r => setTimeout(r, 300));
+
+            // 4. Hide ALL remaining members -> last-item exit ghosts still animate out cleanly
+            const renderedOnEmpty = shared.renderVariableDisplay(host, elem, makeStatus([]));
+            const emptyExitGhosts = host.querySelectorAll('.sp-badge-exit-layer .sp-badge-exit-ghost').length;
+            await new Promise(r => setTimeout(r, 380));
+            const emptyExitLayerAfter = host.querySelectorAll('.sp-badge-exit-layer').length;
+
+            // 5. Verify cleanupNode disposes cleanly
+            shared.cleanupNode(host);
+            const stateAfterCleanup = host._badgeTransState;
+
+            return {
+                modesCount: modes.length,
+                initCount,
+                exitGhostCount,
+                liveAfterRemove,
+                activeAnimsDuringRemove,
+                exitLayerAfterFinish,
+                liveAfterAdd,
+                activeAnimsDuringAdd,
+                renderedOnEmpty,
+                emptyExitGhosts,
+                emptyExitLayerAfter,
+                stateAfterCleanup
+            };
+        }, BADGE_TRANSITION_MODES);
+
+        assert.deepEqual(errors, []);
+        assert.equal(result.initCount, 3);
+        assert.equal(result.exitGhostCount, 1);
+        assert.equal(result.liveAfterRemove, 2);
+        assert.ok(result.activeAnimsDuringRemove >= 1, 'Expected active WAAPI animations for exit/reflow');
+        assert.equal(result.exitLayerAfterFinish, 0, 'Exit layer should clean up after animations finish');
+        assert.equal(result.liveAfterAdd, 3);
+        assert.ok(result.activeAnimsDuringAdd >= 1, 'Expected active WAAPI animation on enter');
+        assert.equal(result.renderedOnEmpty, true, 'Should keep host alive while last badges animate out');
+        assert.equal(result.emptyExitGhosts, 3, 'All 3 removed badges should animate out');
+        assert.equal(result.emptyExitLayerAfter, 0, 'Exit layer should clean up after full hide');
+        assert.equal(result.stateAfterCleanup, null);
+    } finally {
+        await browser.close();
+    }
+});

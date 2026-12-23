@@ -111,7 +111,7 @@ const state = {
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
     countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
-    bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), pendingPreviewRedraw: false, pendingLibraryRefresh: false
+    bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), badgePreviewHidden: new Set(), badgePreviewOrder: null, pendingPreviewRedraw: false, pendingLibraryRefresh: false
 };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -720,6 +720,8 @@ function beginDraft(display = defaults()) {
     if (pauseBtn) pauseBtn.textContent = 'Pause';
     state.bingoPreviewStamped = new Set();
     state.checklistPreviewChecked = new Set([0]);
+    state.badgePreviewHidden = new Set();
+    state.badgePreviewOrder = null;
     state.broadcastPreviewState = {};
     if (state.draft.kind === 'table') state.draft.table = { ...defaultTable(), ...state.draft.table };
     if (state.draft.kind === 'counter') state.draft.counter = { ...defaultCounter(), ...state.draft.counter };
@@ -1199,8 +1201,9 @@ function schedulePreview() {
         const stage = $('#display-preview');
         const isNumericPreview = state.draft.kind === 'counter' || state.draft.kind === 'meter';
         const isKpiPreview = state.draft.kind === 'kpi-strip';
+        const isBadgePreview = state.draft.kind === 'badge';
         const isCountdownPreview = state.draft.kind === 'countdown';
-        const keepHostSelector = (isNumericPreview || isKpiPreview) ? ':scope > .counter-preview-host' : isCountdownPreview ? ':scope > .countdown-preview-host' : '';
+        const keepHostSelector = (isNumericPreview || isKpiPreview) ? ':scope > .counter-preview-host' : isBadgePreview ? ':scope > .badge-preview-host' : isCountdownPreview ? ':scope > .countdown-preview-host' : '';
         const existingPersistentHost = keepHostSelector ? stage.querySelector(keepHostSelector) : null;
         if (!existingPersistentHost) {
             window.OverlayShared?.cleanupNode?.(stage);
@@ -1212,6 +1215,7 @@ function schedulePreview() {
         }
         const host = existingPersistentHost || document.createElement('div');
         if (isNumericPreview || isKpiPreview) host.className = 'counter-preview-host';
+        else if (isBadgePreview) host.className = 'badge-preview-host';
         else if (isCountdownPreview) host.className = 'countdown-preview-host';
         host.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0;';
         const native = state.draft.kind === 'badge'
@@ -1264,6 +1268,18 @@ function schedulePreview() {
                 }
                 : s);
         }
+        if (isBadgePreview && (state.badgePreviewHidden.size > 0 || Array.isArray(state.badgePreviewOrder))) {
+            const targetSetId = state.draft.catalogId;
+            previewSets = state.sets.map(s => {
+                if (s.id !== targetSetId) return s;
+                let roster = (s.roster || []).filter(r => r && !state.badgePreviewHidden.has(r.id));
+                if (Array.isArray(state.badgePreviewOrder)) {
+                    const orderMap = new Map(state.badgePreviewOrder.map((id, i) => [id, i]));
+                    roster = [...roster].sort((a, b) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999));
+                }
+                return { ...s, roster };
+            });
+        }
         const rendered = window.OverlayShared.renderVariableDisplay(host, {
             type: 'data-display',
             display: { ...state.previewBinding, displayId: display.id }
@@ -1288,8 +1304,16 @@ function schedulePreview() {
             carouselState: state.draft.kind === 'carousel' ? { [display.id]: { index: state.carouselPreviewIndex, paused: state.carouselPreviewPaused } } : undefined,
             broadcastState: isBroadcastKind(state.draft.kind) ? { [display.id]: state.broadcastPreviewState } : undefined
         });
-        if (!rendered) {
+        if (!rendered && !(isBadgePreview && state.badgePreviewHidden.size > 0)) {
             stage.innerHTML = `<div class="preview-empty">${esc(displaySourceSummary(state.previewBinding, state.sets, state.draft, true, state.variables).message)}</div>`;
+        }
+        if (isBadgePreview) {
+            const stEl = $('#badge-preview-status');
+            if (stEl) {
+                const total = (catalogSet()?.roster || []).length;
+                const hiddenCount = state.badgePreviewHidden.size;
+                stEl.textContent = hiddenCount ? `Test show / hide (${Math.max(0, total - hiddenCount)}/${total} shown):` : 'Test show / hide:';
+            }
         }
     });
 }
@@ -2139,6 +2163,37 @@ function installEvents() {
             schedulePreview();
         }
     });
+    document.querySelectorAll('[data-badge-preview]').forEach(button => button.addEventListener('click', () => {
+        const act = button.dataset.badgePreview;
+        const roster = (catalogSet()?.roster || []).filter(Boolean);
+        if (!roster.length) return;
+        const ids = roster.map(r => r.id);
+        if (act === 'reset') {
+            state.badgePreviewHidden.clear();
+            state.badgePreviewOrder = null;
+        } else if (act === 'hide-one') {
+            const visible = ids.filter(id => !state.badgePreviewHidden.has(id));
+            if (visible.length) state.badgePreviewHidden.add(visible[visible.length - 1]);
+        } else if (act === 'show-one') {
+            const hidden = [...state.badgePreviewHidden];
+            if (hidden.length) state.badgePreviewHidden.delete(hidden[hidden.length - 1]);
+        } else if (act === 'toggle-all') {
+            const allHidden = ids.every(id => state.badgePreviewHidden.has(id));
+            state.badgePreviewHidden.clear();
+            if (!allHidden) ids.forEach(id => state.badgePreviewHidden.add(id));
+        } else if (act === 'shuffle') {
+            const next = [...(state.badgePreviewOrder || ids)];
+            for (let i = next.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [next[i], next[j]] = [next[j], next[i]];
+            }
+            if (next.length > 1 && next.every((id, i) => id === (state.badgePreviewOrder || ids)[i])) {
+                next.push(next.shift());
+            }
+            state.badgePreviewOrder = next;
+        }
+        schedulePreview();
+    }));
     document.querySelectorAll('[data-counter-preview]').forEach(button => button.addEventListener('click', () => {
         const act = button.dataset.counterPreview;
         if (act === 'reset') state.counterPreviewDelta = 0;

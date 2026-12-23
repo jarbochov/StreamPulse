@@ -12,6 +12,7 @@ const { normalizeLowerThird, normalizeQuoteCard, normalizeStatusBug } = require(
 const { normalizeLeaderboard, normalizeScoreBug, normalizeKpiStrip } = require('./display-competition.cjs');
 const { normalizeSplits, normalizeTimeline, normalizeComparison, normalizeClock } = require('./display-timing.cjs');
 const { normalizeThemeOverrides } = require('./display-themes.cjs');
+const { normalizeBadgeTransition } = require('./badge-transitions.cjs');
 const key = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== '' && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
@@ -50,7 +51,15 @@ function normalizeDisplay(input = {}, id = input.id) {
         themeId: key(input.themeId || ''),
         themeOverrides: normalizeThemeOverrides(input.themeOverrides),
         ...(input.kind === 'table' ? { table: normalizeDisplayTable(input.table) } : {}),
-        ...(input.kind === 'badge' ? { badge: JSON.parse(JSON.stringify(input.badge || {})) } : {}),
+        ...(input.kind === 'badge' ? {
+            badge: (() => {
+                const b = JSON.parse(JSON.stringify(input.badge || {}));
+                if (b.imageGroup && typeof b.imageGroup === 'object' && b.imageGroup.transition) {
+                    b.imageGroup.transition = normalizeBadgeTransition(b.imageGroup.transition);
+                }
+                return b;
+            })()
+        } : {}),
         ...(input.kind === 'counter' ? { counter: normalizeDisplayCounter(input.counter) } : {}),
         ...(input.kind === 'meter' ? { meter: normalizeDisplayMeter(input.meter) } : {}),
         ...(input.kind === 'ticker' ? { ticker: normalizeDisplayTicker(input.ticker) } : {}),

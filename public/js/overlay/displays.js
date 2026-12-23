@@ -4,6 +4,7 @@ import { trackerMax } from '../../../shared/variable-links.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
 import { renderDisplayTable } from './display-table.js';
 import { renderSavedBadge } from './display-badges.js';
+import { captureBadgeSnapshot } from './badge-transitions.js';
 import { renderDisplayCounter } from './display-counter.js';
 import { renderDisplayMeter } from './display-meter.js';
 import { renderDisplayTicker } from './display-ticker.js';
@@ -277,6 +278,9 @@ export function renderVariableDisplay(host, element, status = {}) {
     const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
+    if (definition?.kind === 'badge') {
+        captureBadgeSnapshot(host, definition.badge?.imageGroup?.transition);
+    }
     for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);
     host.replaceChildren();
     if (!definition) return false;

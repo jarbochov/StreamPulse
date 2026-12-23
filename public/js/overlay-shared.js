@@ -1261,6 +1261,380 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
+  // shared/badge-transitions.cjs
+  var require_badge_transitions = __commonJS({
+    "shared/badge-transitions.cjs"(exports, module) {
+      "use strict";
+      var BADGE_TRANSITION_MODES = ["none", "fade", "pop", "slide-up", "slide-down", "slide-left", "slide-right", "flip"];
+      var BADGE_EXIT_MODES = ["match", ...BADGE_TRANSITION_MODES];
+      var BADGE_TRANSITION_EASINGS = ["ease-out", "spring", "smooth", "linear"];
+      var MIRROR_MODE = {
+        none: "none",
+        fade: "fade",
+        pop: "pop",
+        "slide-up": "slide-down",
+        "slide-down": "slide-up",
+        "slide-left": "slide-right",
+        "slide-right": "slide-left",
+        flip: "flip"
+      };
+      function clampNum(value, fallback, min, max) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || value === "" || value === null || value === void 0) return fallback;
+        return Math.min(max, Math.max(min, n));
+      }
+      function defaultBadgeTransition(overrides = {}) {
+        return {
+          enabled: false,
+          enter: "pop",
+          exit: "match",
+          durationMs: 360,
+          exitDurationMs: 280,
+          staggerMs: 45,
+          easing: "ease-out",
+          reflow: true,
+          animateOnLoad: false,
+          ...overrides
+        };
+      }
+      function normalizeBadgeTransition2(input = {}, overrides = {}) {
+        const def = defaultBadgeTransition(overrides);
+        const src = input && typeof input === "object" ? input : {};
+        return {
+          enabled: src.enabled === true,
+          enter: BADGE_TRANSITION_MODES.includes(src.enter) ? src.enter : def.enter,
+          exit: BADGE_EXIT_MODES.includes(src.exit) ? src.exit : def.exit,
+          durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 100, 3e3)),
+          exitDurationMs: Math.round(clampNum(src.exitDurationMs, def.exitDurationMs, 100, 3e3)),
+          staggerMs: Math.round(clampNum(src.staggerMs, def.staggerMs, 0, 400)),
+          easing: BADGE_TRANSITION_EASINGS.includes(src.easing) ? src.easing : def.easing,
+          reflow: src.reflow !== false,
+          animateOnLoad: src.animateOnLoad === true
+        };
+      }
+      function resolveBadgeExitMode2(cfg) {
+        if (!cfg || !cfg.exit || cfg.exit === "match") {
+          return MIRROR_MODE[cfg?.enter || "pop"] || "fade";
+        }
+        return BADGE_TRANSITION_MODES.includes(cfg.exit) ? cfg.exit : "fade";
+      }
+      function badgeTransitionCssEasing2(name) {
+        if (name === "linear") return "linear";
+        if (name === "smooth") return "cubic-bezier(0.4, 0, 0.2, 1)";
+        if (name === "spring") return "cubic-bezier(0.34, 1.45, 0.64, 1)";
+        return "cubic-bezier(0.22, 1, 0.36, 1)";
+      }
+      module.exports = {
+        BADGE_TRANSITION_MODES,
+        BADGE_EXIT_MODES,
+        BADGE_TRANSITION_EASINGS,
+        defaultBadgeTransition,
+        normalizeBadgeTransition: normalizeBadgeTransition2,
+        resolveBadgeExitMode: resolveBadgeExitMode2,
+        badgeTransitionCssEasing: badgeTransitionCssEasing2
+      };
+    }
+  });
+
+  // public/js/overlay/badge-transitions.js
+  function isSuppressed() {
+    if (typeof document === "undefined") return true;
+    if (document.hidden) return true;
+    if (document.documentElement?.classList?.contains("sp-fx-paused")) return true;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return true;
+    return false;
+  }
+  function measureScale(host) {
+    const hostRect = host.getBoundingClientRect();
+    const scaleX = host.offsetWidth > 0 && hostRect.width > 0 ? hostRect.width / host.offsetWidth : 1;
+    const scaleY = host.offsetHeight > 0 && hostRect.height > 0 ? hostRect.height / host.offsetHeight : 1;
+    return { hostRect, scaleX, scaleY };
+  }
+  function measureCardInHost(card, hostRect, scaleX, scaleY) {
+    const r = card.getBoundingClientRect();
+    return {
+      left: (r.left - hostRect.left) / scaleX,
+      top: (r.top - hostRect.top) / scaleY,
+      width: r.width / scaleX,
+      height: r.height / scaleY
+    };
+  }
+  function enterKeyframes(mode) {
+    switch (mode) {
+      case "fade":
+        return [{ opacity: 0 }, { opacity: 1 }];
+      case "pop":
+        return [
+          { opacity: 0, transform: "scale3d(0.72, 0.72, 1)" },
+          { opacity: 1, transform: "scale3d(1, 1, 1)" }
+        ];
+      case "slide-up":
+        return [
+          { opacity: 0, transform: "translate3d(0, 26px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ];
+      case "slide-down":
+        return [
+          { opacity: 0, transform: "translate3d(0, -26px, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ];
+      case "slide-left":
+        return [
+          { opacity: 0, transform: "translate3d(32px, 0, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ];
+      case "slide-right":
+        return [
+          { opacity: 0, transform: "translate3d(-32px, 0, 0)" },
+          { opacity: 1, transform: "translate3d(0, 0, 0)" }
+        ];
+      case "flip":
+        return [
+          { opacity: 0, transform: "perspective(520px) rotateX(-72deg) scale3d(0.92, 0.92, 1)" },
+          { opacity: 1, transform: "perspective(520px) rotateX(0deg) scale3d(1, 1, 1)" }
+        ];
+      default:
+        return null;
+    }
+  }
+  function exitKeyframes(mode) {
+    switch (mode) {
+      case "fade":
+        return [{ opacity: 1 }, { opacity: 0 }];
+      case "pop":
+        return [
+          { opacity: 1, transform: "scale3d(1, 1, 1)" },
+          { opacity: 0, transform: "scale3d(0.72, 0.72, 1)" }
+        ];
+      case "slide-up":
+        return [
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "translate3d(0, -26px, 0)" }
+        ];
+      case "slide-down":
+        return [
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "translate3d(0, 26px, 0)" }
+        ];
+      case "slide-left":
+        return [
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "translate3d(-32px, 0, 0)" }
+        ];
+      case "slide-right":
+        return [
+          { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          { opacity: 0, transform: "translate3d(32px, 0, 0)" }
+        ];
+      case "flip":
+        return [
+          { opacity: 1, transform: "perspective(520px) rotateX(0deg) scale3d(1, 1, 1)" },
+          { opacity: 0, transform: "perspective(520px) rotateX(72deg) scale3d(0.92, 0.92, 1)" }
+        ];
+      default:
+        return null;
+    }
+  }
+  function runAnim(el, keyframes, opts, state) {
+    if (!el || !keyframes || typeof el.animate !== "function") return null;
+    try {
+      const anim = el.animate(keyframes, opts);
+      state.animations.add(anim);
+      const drop = () => state.animations.delete(anim);
+      anim.addEventListener?.("finish", drop, { once: true });
+      anim.addEventListener?.("cancel", drop, { once: true });
+      return anim;
+    } catch {
+      return null;
+    }
+  }
+  function cleanupBadgeTransitions(host) {
+    if (!host) return;
+    const state = host._badgeTransState;
+    if (state) {
+      for (const anim of state.animations) {
+        try {
+          anim.cancel();
+        } catch {
+        }
+      }
+      state.animations.clear();
+      for (const t of state.timers) clearTimeout(t);
+      state.timers.clear();
+      if (state.exitLayer) {
+        state.exitLayer.remove();
+        state.exitLayer = null;
+      }
+      host._badgeTransState = null;
+    }
+    if (typeof host.querySelectorAll === "function") {
+      host.querySelectorAll(":scope > .sp-badge-exit-layer").forEach((n) => n.remove());
+    }
+  }
+  function captureBadgeSnapshot(host, rawTransitionCfg) {
+    if (!host) return;
+    const cfg = (0, import_badge_transitions.normalizeBadgeTransition)(rawTransitionCfg);
+    if (!cfg.enabled || isSuppressed()) {
+      host._badgePrevSnapshot = null;
+      return;
+    }
+    const existingItems = host.querySelectorAll?.(".sp-saved-badge .sp-image-group-item[data-group-entry-id]");
+    const map = /* @__PURE__ */ new Map();
+    if (existingItems && existingItems.length) {
+      const { hostRect, scaleX, scaleY } = measureScale(host);
+      for (const card of existingItems) {
+        const id = card.dataset.groupEntryId;
+        if (!id || map.has(id)) continue;
+        const rect = measureCardInHost(card, hostRect, scaleX, scaleY);
+        const clone = card.cloneNode(true);
+        clone.classList.add("sp-badge-exit-ghost");
+        clone.style.animation = "none";
+        clone.style.transition = "none";
+        clone.style.pointerEvents = "none";
+        clone.querySelectorAll(".sp-border-layer").forEach((b) => {
+          b.style.animation = "none";
+        });
+        map.set(id, { id, rect, clone });
+      }
+    }
+    host._badgePrevSnapshot = {
+      items: map,
+      hadMounted: Boolean(host.querySelector?.(".sp-saved-badge"))
+    };
+  }
+  function applyBadgeTransitions(host, badgeNode, rawTransitionCfg) {
+    if (!host) return { hasExiting: false };
+    const prevSnap = host._badgePrevSnapshot || null;
+    host._badgePrevSnapshot = null;
+    cleanupBadgeTransitions(host);
+    const cfg = (0, import_badge_transitions.normalizeBadgeTransition)(rawTransitionCfg);
+    if (!cfg.enabled || isSuppressed()) {
+      return { hasExiting: false };
+    }
+    const state = { animations: /* @__PURE__ */ new Set(), timers: /* @__PURE__ */ new Set(), exitLayer: null };
+    host._badgeTransState = state;
+    const easing = (0, import_badge_transitions.badgeTransitionCssEasing)(cfg.easing);
+    const enterKf = enterKeyframes(cfg.enter);
+    const exitMode = (0, import_badge_transitions.resolveBadgeExitMode)(cfg);
+    const exitKf = exitKeyframes(exitMode);
+    const nextCards = badgeNode ? [...badgeNode.querySelectorAll(".sp-image-group-item[data-group-entry-id]")] : [];
+    const { hostRect, scaleX, scaleY } = measureScale(host);
+    const nextIds = /* @__PURE__ */ new Set();
+    if (!prevSnap || !prevSnap.hadMounted) {
+      if (cfg.animateOnLoad && enterKf && nextCards.length) {
+        nextCards.forEach((card, idx) => {
+          runAnim(card, enterKf, {
+            duration: cfg.durationMs,
+            delay: idx * cfg.staggerMs,
+            easing,
+            fill: "backwards"
+          }, state);
+        });
+      }
+      return { hasExiting: false };
+    }
+    const prevMap = prevSnap.items;
+    let enterIndex = 0;
+    for (const card of nextCards) {
+      const id = card.dataset.groupEntryId;
+      if (!id) continue;
+      nextIds.add(id);
+      const prev = prevMap.get(id);
+      if (!prev) {
+        if (enterKf) {
+          runAnim(card, enterKf, {
+            duration: cfg.durationMs,
+            delay: enterIndex * cfg.staggerMs,
+            easing,
+            fill: "backwards"
+          }, state);
+          enterIndex++;
+        }
+      } else if (cfg.reflow) {
+        const nextRect = measureCardInHost(card, hostRect, scaleX, scaleY);
+        const dx = prev.rect.left - nextRect.left;
+        const dy = prev.rect.top - nextRect.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          runAnim(card, [
+            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+            { transform: "translate3d(0, 0, 0)" }
+          ], {
+            duration: cfg.durationMs,
+            easing,
+            fill: "none"
+          }, state);
+        }
+      }
+    }
+    const exiting = [];
+    for (const [id, prev] of prevMap.entries()) {
+      if (!nextIds.has(id)) exiting.push(prev);
+    }
+    if (exiting.length && exitKf) {
+      if (getComputedStyle(host).position === "static") {
+        host.style.position = "relative";
+      }
+      const layer = document.createElement("div");
+      layer.className = "sp-badge-exit-layer";
+      layer.setAttribute("aria-hidden", "true");
+      Object.assign(layer.style, {
+        position: "absolute",
+        inset: "0",
+        pointerEvents: "none",
+        overflow: "visible",
+        zIndex: "20"
+      });
+      host.appendChild(layer);
+      state.exitLayer = layer;
+      let remaining = exiting.length;
+      const finishOne = (clone) => {
+        if (clone.parentNode) clone.remove();
+        remaining--;
+        if (remaining <= 0 && layer.parentNode) {
+          layer.remove();
+          if (state.exitLayer === layer) state.exitLayer = null;
+        }
+      };
+      exiting.forEach((item, idx) => {
+        const { clone, rect } = item;
+        Object.assign(clone.style, {
+          position: "absolute",
+          left: `${rect.left}px`,
+          top: `${rect.top}px`,
+          width: `${rect.width}px`,
+          height: `${rect.height}px`,
+          margin: "0",
+          boxSizing: "border-box",
+          willChange: "transform, opacity"
+        });
+        layer.appendChild(clone);
+        const delay = idx * cfg.staggerMs;
+        const anim = runAnim(clone, exitKf, {
+          duration: cfg.exitDurationMs,
+          delay,
+          easing,
+          fill: "forwards"
+        }, state);
+        if (anim) {
+          anim.addEventListener?.("finish", () => finishOne(clone), { once: true });
+        }
+        const timer = setTimeout(() => {
+          state.timers.delete(timer);
+          finishOne(clone);
+        }, cfg.exitDurationMs + delay + 90);
+        state.timers.add(timer);
+      });
+      return { hasExiting: true };
+    }
+    return { hasExiting: false };
+  }
+  var import_badge_transitions;
+  var init_badge_transitions = __esm({
+    "public/js/overlay/badge-transitions.js"() {
+      import_badge_transitions = __toESM(require_badge_transitions());
+    }
+  });
+
   // public/js/overlay/lifecycle.js
   function cleanupMedia(rootNode) {
     if (!rootNode) return;
@@ -1391,6 +1765,9 @@ html.sp-fx-paused .sp-num-prev {
     if (node._numAnimState || node._numAnimWrap || node.dataset?.spNumAnim === "1" || node.querySelector?.('[data-sp-num-anim="1"]')) {
       cleanupNumberAnimation(node);
     }
+    if (node._badgeTransState || node.querySelector?.(":scope > .sp-badge-exit-layer")) {
+      cleanupBadgeTransitions(node);
+    }
     if (node._blurFillCleanup) {
       try {
         node._blurFillCleanup();
@@ -1448,6 +1825,7 @@ html.sp-fx-paused .sp-num-prev {
     "public/js/overlay/lifecycle.js"() {
       init_environment();
       init_number_anim();
+      init_badge_transitions();
     }
   });
 
@@ -9033,6 +9411,7 @@ html.sp-fx-paused .sp-num-prev {
       var { normalizeLeaderboard: normalizeLeaderboard2, normalizeScoreBug: normalizeScoreBug2, normalizeKpiStrip: normalizeKpiStrip2 } = require_display_competition();
       var { normalizeSplits: normalizeSplits2, normalizeTimeline: normalizeTimeline2, normalizeComparison: normalizeComparison2, normalizeClock: normalizeClock2 } = require_display_timing();
       var { normalizeThemeOverrides } = require_display_themes();
+      var { normalizeBadgeTransition: normalizeBadgeTransition2 } = require_badge_transitions();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
@@ -9088,7 +9467,15 @@ html.sp-fx-paused .sp-num-prev {
           themeId: key(input.themeId || ""),
           themeOverrides: normalizeThemeOverrides(input.themeOverrides),
           ...input.kind === "table" ? { table: normalizeDisplayTable(input.table) } : {},
-          ...input.kind === "badge" ? { badge: JSON.parse(JSON.stringify(input.badge || {})) } : {},
+          ...input.kind === "badge" ? {
+            badge: (() => {
+              const b = JSON.parse(JSON.stringify(input.badge || {}));
+              if (b.imageGroup && typeof b.imageGroup === "object" && b.imageGroup.transition) {
+                b.imageGroup.transition = normalizeBadgeTransition2(b.imageGroup.transition);
+              }
+              return b;
+            })()
+          } : {},
           ...input.kind === "counter" ? { counter: normalizeDisplayCounter2(input.counter) } : {},
           ...input.kind === "meter" ? { meter: normalizeDisplayMeter2(input.meter) } : {},
           ...input.kind === "ticker" ? { ticker: normalizeDisplayTicker2(input.ticker) } : {},
@@ -9290,11 +9677,17 @@ html.sp-fx-paused .sp-num-prev {
     const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, status.variableSets, status.customVars, status.modules]);
     if (host._badgeSignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._badgeSignature = signature;
+    if (!host._badgePrevSnapshot) {
+      captureBadgeSnapshot(host, badge.imageGroup?.transition);
+    }
     const node = document.createElement("div");
     node.className = "sp-variable-display sp-saved-badge";
     node.style.cssText = "position:relative;width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box;";
     host.replaceChildren(node);
-    if (status.modules?.variableSets === false) return false;
+    if (status.modules?.variableSets === false) {
+      applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+      return false;
+    }
     let imageGroup = { ...badge.imageGroup, enabled: true, setId: definition.catalogId, filterMode: "all" };
     let resolvedStatus = status;
     if (binding.tracker) {
@@ -9340,7 +9733,8 @@ html.sp-fx-paused .sp-num-prev {
     applyBorderEffects(node, style, visual);
     const rendered = renderImageGroupStrip(node, visual, resolvedStatus);
     applyMediaFilter(node, visual);
-    return rendered;
+    const { hasExiting } = applyBadgeTransitions(host, rendered ? node : null, badge.imageGroup?.transition);
+    return rendered || hasExiting;
   }
   var import_display_table2, import_display_source, import_numeric_bindings;
   var init_display_badges = __esm({
@@ -9352,6 +9746,7 @@ html.sp-fx-paused .sp-num-prev {
       init_styles();
       init_filters();
       init_variables();
+      init_badge_transitions();
     }
   });
 
@@ -16175,6 +16570,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
+    if (definition?.kind === "badge") {
+      captureBadgeSnapshot(host, definition.badge?.imageGroup?.transition);
+    }
     for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
     host.replaceChildren();
     if (!definition) return false;
@@ -16319,6 +16717,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_variable_paths = __toESM(require_variable_paths());
       init_display_table();
       init_display_badges();
+      init_badge_transitions();
       init_display_counter();
       init_display_meter();
       init_display_ticker();
@@ -22252,6 +22651,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_countdown();
       init_number_anim();
       var import_number_anim8 = __toESM(require_number_anim());
+      init_badge_transitions();
+      var import_badge_transitions6 = __toESM(require_badge_transitions());
       root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
@@ -22269,6 +22670,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, { variableKey: import_variable_paths3.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.assign(root.OverlayShared, import_number_anim8.default, { applyNumberAnimation, cleanupNumberAnimation });
+      Object.assign(root.OverlayShared, import_badge_transitions6.default, { applyBadgeTransitions, captureBadgeSnapshot, cleanupBadgeTransitions });
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });
     }
   });

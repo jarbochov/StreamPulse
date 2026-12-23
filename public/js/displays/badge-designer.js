@@ -374,9 +374,33 @@ function imageGroupStyleSections(el) {
         lblBody += F.color('imageGroup.delimiterColor', 'Delimiter color', ig.delimiterColor || '', { clear: true, clearValue: '', clearLabel: 'Auto' });
     }
 
+    const tr = ig.transition || {};
+    const trOn = tr.enabled === true;
+    const trModes = [
+        ['pop', 'Pop / Scale'],
+        ['fade', 'Fade'],
+        ['slide-up', 'Slide Up'],
+        ['slide-down', 'Slide Down'],
+        ['slide-left', 'Slide Left'],
+        ['slide-right', 'Slide Right'],
+        ['flip', '3D Flip'],
+        ['none', 'None (instant)']
+    ];
+    const trExitModes = [['match', 'Mirror Enter'], ...trModes];
+    const trBody = F.check('imageGroup.transition.enabled', 'Animate badges when shown, hidden, or reordered', trOn)
+        + (trOn
+            ? `<div class="grid2">${F.select('imageGroup.transition.enter', 'Show (Enter)', tr.enter || 'pop', trModes)}${F.select('imageGroup.transition.exit', 'Hide (Exit)', tr.exit || 'match', trExitModes)}</div>`
+                + `<div class="grid2">${F.number('imageGroup.transition.durationMs', 'Enter duration (ms)', tr.durationMs ?? 360, { min: 100, max: 3000, step: 20 })}${F.number('imageGroup.transition.exitDurationMs', 'Exit duration (ms)', tr.exitDurationMs ?? 280, { min: 100, max: 3000, step: 20 })}</div>`
+                + `<div class="grid2">${F.select('imageGroup.transition.easing', 'Easing', tr.easing || 'ease-out', [['ease-out', 'Ease Out'], ['spring', 'Spring Bounce'], ['smooth', 'Smooth In-Out'], ['linear', 'Linear']])}${F.number('imageGroup.transition.staggerMs', 'Stagger per badge (ms)', tr.staggerMs ?? 45, { min: 0, max: 400, step: 5 })}</div>`
+                + F.check('imageGroup.transition.reflow', 'Smoothly glide remaining badges into place (FLIP reflow)', tr.reflow !== false)
+                + F.check('imageGroup.transition.animateOnLoad', 'Animate badges in on initial overlay load', tr.animateOnLoad === true)
+                + '<p class="hint">Use Hide 1 / Show 1 / Toggle All / Shuffle below the preview to test live transitions.</p>'
+            : '<p class="hint">Enable smooth GPU-composited enter, exit, and layout reflow animations when members are toggled in or out of a badge strip.</p>');
+
     return (ig.showAvatar !== false ? F.section('igAvatar', 'Primary image frames', avBody) : '')
         + F.section('igCards', 'Member cards & plates', cardBody)
-        + F.section('igTextStyle', 'Labels, badges & delimiters', lblBody);
+        + F.section('igTextStyle', 'Labels, badges & delimiters', lblBody)
+        + F.section('igTransition', 'Show / Hide Animations', trBody, false);
 }
 
 const IG_MODAL_SAMPLE_AVATAR = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#818cf8"/></linearGradient></defs><rect width="120" height="120" rx="20" fill="url(#g)"/><circle cx="60" cy="46" r="20" fill="#ffffff" fill-opacity="0.9"/><path d="M26 106c4-20 18-30 34-30s30 10 34 30" fill="#ffffff" fill-opacity="0.9"/></svg>');
