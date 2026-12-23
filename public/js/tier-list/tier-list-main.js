@@ -6,9 +6,49 @@
 
 import { getState, $, showToast, fetchState, setupWebSocket, onStateChange, moveItem, startVote, lockVote, cancelVote, focusItem, clearFocus, resetPlacements, clearAllItems, resetTiersToDefault, deleteItem, updateTiers, batchAddItems } from './tier-list-state.js';
 import { TierAudio } from './tier-list-audio.js';
-import { renderBoard, renderHUD, renderFocusBanner, applyBoardCardAspect, updateHudMeters } from './tier-list-board.js';
+import { renderBoard, renderHUD, renderFocusSpotlight, getFocusNavigationList, wasRecentDrag, applyBoardCardAspect, updateHudMeters } from './tier-list-board.js';
 import { openModal, closeModal, initModalListeners } from './tier-list-modals.js';
 import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer } from './tier-list-preview.js';
+
+let expandVoteSpotlight = false;
+let cardPointerDown = null;
+
+function openItemEditModal(item) {
+    if (!item) return;
+    $('modal-item-title').textContent = 'Edit Item';
+    $('item-edit-id').value = item.id;
+    $('item-name').value = item.name;
+    $('item-image-url').value = item.imageUrl || '';
+    $('item-file-input').value = '';
+    $('item-note').value = item.note || '';
+    $('item-initial-tier').value = item.tierId || '';
+    openModal('modal-item');
+}
+
+async function dismissFocusSpotlight() {
+    const state = getState();
+    if (state.focusedItemId) {
+        await clearFocus();
+        return;
+    }
+    if (expandVoteSpotlight) {
+        expandVoteSpotlight = false;
+        renderFocusSpotlight(state, { expandVoteSpotlight });
+    }
+}
+
+async function stepFocusedItem(delta) {
+    const state = getState();
+    if (!state.focusedItemId) return;
+    const current = (state.items || []).find(i => i.id === state.focusedItemId);
+    if (!current) return;
+    const list = getFocusNavigationList(state, current);
+    if (list.length <= 1) return;
+    const idx = list.findIndex(i => i.id === current.id);
+    if (idx === -1) return;
+    const nextItem = list[(idx + delta + list.length) % list.length];
+    if (nextItem) await focusItem(nextItem.id);
+}
 
 function handleItemDrop(evt) {
     const itemId = evt.item.dataset.itemId;
@@ -26,10 +66,42 @@ function handleItemDrop(evt) {
 }
 
 function initBoardDelegation() {
+    document.body.addEventListener('pointerdown', (e) => {
+        const card = e.target.closest('.item-card');
+        if (!card || e.target.closest('.item-card-menu, button')) {
+            cardPointerDown = null;
+            return;
+        }
+        cardPointerDown = {
+            itemId: card.dataset.itemId,
+            x: e.clientX,
+            y: e.clientY
+        };
+    });
+
     document.body.addEventListener('click', async (e) => {
+        const state = getState();
+
+        // Direct click on item card (not on menu buttons, not after a drag) -> open Focus Spotlight
+        const clickedCard = e.target.closest('.item-card');
+        if (clickedCard && !e.target.closest('.item-card-menu, button')) {
+            const down = cardPointerDown;
+            cardPointerDown = null;
+            if (wasRecentDrag()) return;
+            if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)) return;
+            const itemId = clickedCard.dataset.itemId;
+            if (!itemId) return;
+            if (state.settings?.chatVotingEnabled !== false && state.activeVote && state.activeVote.itemId === itemId) {
+                expandVoteSpotlight = true;
+                renderFocusSpotlight(state, { expandVoteSpotlight });
+            } else {
+                await focusItem(itemId);
+            }
+            return;
+        }
+
         const target = e.target.closest('button, .tier-header');
         if (!target) return;
-        const state = getState();
 
         // Edit tier header
         if (target.classList.contains('tier-header') || target.dataset.action === 'tier-edit') {
@@ -71,15 +143,13 @@ function initBoardDelegation() {
             return;
         }
 
-        // Toggle Item Focus on Overlay
+        // Toggle Item Focus on Overlay & Managed Spotlight
         if (target.dataset.action === 'focus-item') {
             const itemId = target.dataset.itemId;
             if (state.focusedItemId === itemId) {
                 await clearFocus();
-                showToast('Focus cleared');
             } else {
-                const ok = await focusItem(itemId);
-                if (ok) showToast('Item focused on overlay');
+                await focusItem(itemId);
             }
             return;
         }
@@ -88,16 +158,7 @@ function initBoardDelegation() {
         if (target.dataset.action === 'edit-item') {
             const itemId = target.dataset.itemId;
             const item = state.items.find(i => i.id === itemId);
-            if (item) {
-                $('modal-item-title').textContent = 'Edit Item';
-                $('item-edit-id').value = item.id;
-                $('item-name').value = item.name;
-                $('item-image-url').value = item.imageUrl || '';
-                $('item-file-input').value = '';
-                $('item-note').value = item.note || '';
-                $('item-initial-tier').value = item.tierId || '';
-                openModal('modal-item');
-            }
+            openItemEditModal(item);
             return;
         }
 
@@ -109,23 +170,87 @@ function initBoardDelegation() {
         }
     });
 
-    // Vote Lock & Cancel + Clear Focus
-    $('btn-lock-vote')?.addEventListener('click', () => lockVote());
-    $('btn-cancel-vote')?.addEventListener('click', () => cancelVote());
-    $('btn-clear-focus')?.addEventListener('click', async () => {
-        await clearFocus();
-        showToast('Focus cleared');
+    // Vote Lock & Cancel (HUD + Spotlight)
+    $('btn-lock-vote')?.addEventListener('click', () => { expandVoteSpotlight = false; lockVote(); });
+    $('btn-cancel-vote')?.addEventListener('click', () => { expandVoteSpotlight = false; cancelVote(); });
+    $('btn-focus-lock-vote')?.addEventListener('click', () => { expandVoteSpotlight = false; lockVote(); });
+    $('btn-focus-cancel-vote')?.addEventListener('click', () => { expandVoteSpotlight = false; cancelVote(); });
+
+    // Click HUD item to expand live vote into Spotlight
+    $('hud-item-expand')?.addEventListener('click', () => {
+        const state = getState();
+        if (state.activeVote) {
+            expandVoteSpotlight = true;
+            renderFocusSpotlight(state, { expandVoteSpotlight });
+        }
     });
 
-    // Escape key clears active overlay focus when no modal is open
+    // Spotlight actions
+    $('btn-clear-focus')?.addEventListener('click', () => dismissFocusSpotlight());
+    $('btn-focus-close-x')?.addEventListener('click', () => dismissFocusSpotlight());
+    $('btn-focus-minimize')?.addEventListener('click', () => {
+        expandVoteSpotlight = false;
+        renderFocusSpotlight(getState(), { expandVoteSpotlight });
+    });
+    $('focus-spotlight')?.addEventListener('click', (e) => {
+        if (e.target === $('focus-spotlight')) dismissFocusSpotlight();
+    });
+    $('btn-focus-prev')?.addEventListener('click', () => stepFocusedItem(-1));
+    $('btn-focus-next')?.addEventListener('click', () => stepFocusedItem(1));
+    $('btn-focus-vote')?.addEventListener('click', async () => {
+        const itemId = getState().focusedItemId;
+        if (!itemId) return;
+        expandVoteSpotlight = true;
+        const ok = await startVote(itemId);
+        if (!ok) expandVoteSpotlight = false;
+    });
+    $('btn-focus-edit')?.addEventListener('click', () => {
+        const state = getState();
+        const item = (state.items || []).find(i => i.id === state.focusedItemId);
+        openItemEditModal(item);
+    });
+    $('focus-spotlight-tiers')?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('button[data-place-tier]');
+        if (!btn) return;
+        const state = getState();
+        const itemId = state.focusedItemId;
+        if (!itemId) return;
+        const toTier = btn.dataset.placeTier || null;
+        await moveItem(itemId, toTier, -1);
+    });
+    $('btn-focus-enable-obs')?.addEventListener('click', async () => {
+        const state = getState();
+        try {
+            const res = await fetch('/api/tier-list', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ theme: { ...(state.theme || {}), focusEnlarge: true } })
+            });
+            if (res.ok) {
+                await fetchState();
+                showToast('OBS overlay focus enlargement enabled');
+            }
+        } catch {
+            showToast('Failed to update overlay setting');
+        }
+    });
+
+    // Keyboard shortcuts for Focus Spotlight (Esc closes, Left/Right steps items)
     document.addEventListener('keydown', async (e) => {
-        if (e.key !== 'Escape') return;
         if (document.querySelector('.modal-backdrop.open')) return;
         const activeEl = document.activeElement;
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT')) return;
-        if (getState().focusedItemId) {
-            await clearFocus();
-            showToast('Focus cleared');
+        const spotlightOpen = $('focus-spotlight')?.classList.contains('active');
+        if (!spotlightOpen) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            await dismissFocusSpotlight();
+        } else if (e.key === 'ArrowLeft' && getState().focusedItemId) {
+            e.preventDefault();
+            await stepFocusedItem(-1);
+        } else if (e.key === 'ArrowRight' && getState().focusedItemId) {
+            e.preventDefault();
+            await stepFocusedItem(1);
         }
     });
 
@@ -373,9 +498,10 @@ document.addEventListener('DOMContentLoaded', () => {
             TierAudio.enabled = state.settings.chatVotingEnabled !== false && state.settings.soundEnabled !== false && TierAudio.volume > 0;
             if (!TierAudio.enabled) TierAudio.suspend();
         }
+        if (!state.activeVote) expandVoteSpotlight = false;
         renderBoard(state, handleItemDrop);
         renderHUD(state);
-        renderFocusBanner(state);
+        renderFocusSpotlight(state, { expandVoteSpotlight });
         syncOverlayOptionsFromServer(state);
         const boardAspectSel = $('board-card-aspect');
         applyBoardCardAspect(boardAspectSel?.value || 'match', state);

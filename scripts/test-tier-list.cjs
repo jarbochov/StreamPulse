@@ -1932,7 +1932,7 @@ test('Tier List Overlay UX: Single timer, single voting hint, dynamic !tier chip
         assert.ok(sidebarRect.hudLeft >= 0 && sidebarRect.hudRight <= 440, `Sidebar HUD overflowed: ${JSON.stringify(sidebarRect)}`);
         assert.ok(sidebarRect.stageLeft >= 0 && sidebarRect.stageRight <= 440, `Sidebar focus stage overflowed: ${JSON.stringify(sidebarRect)}`);
 
-        // 4. Managed board: selectable aspect ratio + clear focused indicator (banner + card pill) + Clear Focus + followZoomScale
+        // 4. Managed board: selectable aspect ratio + click-to-focus large Spotlight (with Vote, Quick Place, Close) + followZoomScale
         service.cancelVote();
         service.updateConfig({ theme: { cardAspect: '2/3', followZoom: true, followZoomScale: 1.4 } });
         assert.equal(service.getState().theme.cardAspect, '2/3', 'Service must accept 2/3 Poster cardAspect');
@@ -1941,32 +1941,79 @@ test('Tier List Overlay UX: Single timer, single voting hint, dynamic !tier chip
         assert.equal(service.getState().theme.cardAspect, '4/3', 'Service must accept 4/3 Classic cardAspect');
         assert.equal(service.getState().theme.followZoomScale, 3, 'Service must clamp followZoomScale to max 3.0');
         service.updateConfig({ theme: { followZoomScale: 1.35 } });
-        service.focusItem(item.id);
+        service.clearFocus();
         await page.setViewport({ width: 1400, height: 900 });
         await page.goto(`${origin}/tools/tier-list.html`, { waitUntil: 'networkidle0' });
-        await page.waitForSelector('#focus-banner.active', { timeout: 10000 });
-        const studioCheck = await page.evaluate(() => {
-            const card = document.querySelector('.item-card.is-focused');
+        await page.waitForSelector('.item-card', { timeout: 10000 });
+
+        // Verify selectable aspect ratio on board cards
+        const aspectCheck = await page.evaluate(() => {
+            const card = document.querySelector('.item-card');
             const rectMatch = card?.getBoundingClientRect();
             const aspectSel = document.getElementById('board-card-aspect');
             aspectSel.value = '16/9';
             aspectSel.dispatchEvent(new Event('change', { bubbles: true }));
             const rectWide = card?.getBoundingClientRect();
+            aspectSel.value = 'match';
+            aspectSel.dispatchEvent(new Event('change', { bubbles: true }));
             return {
-                bannerActive: document.getElementById('focus-banner').classList.contains('active'),
-                bannerTitle: document.getElementById('focus-banner-title').textContent.trim(),
-                hasCardFocusPill: Boolean(card?.querySelector('.item-focus-pill')),
                 matchRatio: rectMatch ? rectMatch.width / rectMatch.height : 0,
                 wideRatio: rectWide ? rectWide.width / rectWide.height : 0
             };
         });
-        assert.equal(studioCheck.bannerActive, true, 'Managed board must display active focus banner');
-        assert.equal(studioCheck.bannerTitle, 'Chrono Trigger');
-        assert.equal(studioCheck.hasCardFocusPill, true, 'Focused card on managed board must show prominent Focused pill');
-        assert.ok(studioCheck.matchRatio > 1.25 && studioCheck.matchRatio < 1.42, `Match Overlay (4/3) card ratio should be ~1.33, got ${studioCheck.matchRatio}`);
-        assert.ok(studioCheck.wideRatio > 1.65 && studioCheck.wideRatio < 1.9, `Widescreen 16/9 card ratio should be ~1.78, got ${studioCheck.wideRatio}`);
+        assert.ok(aspectCheck.matchRatio > 1.25 && aspectCheck.matchRatio < 1.42, `Match Overlay (4/3) card ratio should be ~1.33, got ${aspectCheck.matchRatio}`);
+        assert.ok(aspectCheck.wideRatio > 1.65 && aspectCheck.wideRatio < 1.9, `Widescreen 16/9 card ratio should be ~1.78, got ${aspectCheck.wideRatio}`);
+
+        // Click card directly to take focus in the large Focus Spotlight
+        await page.click('.item-card');
+        await page.waitForSelector('#focus-spotlight.active', { timeout: 5000 });
+        const spotlightCheck = await page.evaluate(() => {
+            const spotlight = document.getElementById('focus-spotlight');
+            const imgRect = document.getElementById('focus-spotlight-img').getBoundingClientRect();
+            const voteBtn = document.getElementById('btn-focus-vote');
+            const closeBtn = document.getElementById('btn-clear-focus');
+            const tierBtns = document.querySelectorAll('#focus-spotlight-tiers .focus-tier-btn').length;
+            return {
+                active: spotlight.classList.contains('active'),
+                mode: spotlight.dataset.mode,
+                title: document.getElementById('focus-spotlight-title').textContent.trim(),
+                imgWidth: imgRect.width,
+                imgHeight: imgRect.height,
+                voteVisible: getComputedStyle(voteBtn).display !== 'none',
+                closeVisible: getComputedStyle(closeBtn).display !== 'none',
+                tierBtns
+            };
+        });
+        assert.equal(spotlightCheck.active, true, 'Clicking a card must open the large Focus Spotlight');
+        assert.equal(spotlightCheck.mode, 'focus');
+        assert.equal(spotlightCheck.title, 'Chrono Trigger');
+        assert.ok(spotlightCheck.imgWidth >= 200 && spotlightCheck.imgHeight >= 200, `Focused spotlight art must be large, got ${spotlightCheck.imgWidth}x${spotlightCheck.imgHeight}`);
+        assert.equal(spotlightCheck.voteVisible, true, 'Spotlight must expose Start Chat Vote button');
+        assert.equal(spotlightCheck.closeVisible, true, 'Spotlight must expose Close button');
+        assert.ok(spotlightCheck.tierBtns >= 2, 'Spotlight must expose Quick Place tier buttons');
+
+        // Start Chat Vote directly from Spotlight -> transitions into live vote spotlight
+        await page.click('#btn-focus-vote');
+        await page.waitForFunction(() => document.getElementById('focus-spotlight')?.dataset.mode === 'vote', { timeout: 5000 });
+        const voteSpotlightCheck = await page.evaluate(() => ({
+            lockVisible: getComputedStyle(document.getElementById('btn-focus-lock-vote')).display !== 'none',
+            cancelVisible: getComputedStyle(document.getElementById('btn-focus-cancel-vote')).display !== 'none',
+            panelVisible: getComputedStyle(document.getElementById('focus-spotlight-vote-panel')).display !== 'none'
+        }));
+        assert.equal(voteSpotlightCheck.lockVisible, true, 'Live vote spotlight must show Lock & Place');
+        assert.equal(voteSpotlightCheck.cancelVisible, true, 'Live vote spotlight must show Cancel Vote');
+        assert.equal(voteSpotlightCheck.panelVisible, true, 'Live vote spotlight must show live vote panel');
+
+        // Cancel vote closes spotlight
+        await page.click('#btn-focus-cancel-vote');
+        await page.waitForFunction(() => !document.getElementById('focus-spotlight').classList.contains('active'), { timeout: 5000 });
+
+        // Click card again and close via Close button -> clears focus cleanly
+        await page.click('.item-card');
+        await page.waitForSelector('#focus-spotlight.active', { timeout: 5000 });
         await page.click('#btn-clear-focus');
-        await page.waitForFunction(() => !document.getElementById('focus-banner').classList.contains('active'), { timeout: 5000 });
+        await page.waitForFunction(() => !document.getElementById('focus-spotlight').classList.contains('active'), { timeout: 5000 });
+        assert.equal(service.getState().focusedItemId, null, 'Closing spotlight must clear focusedItemId on server');
 
         await page.close();
     } finally {
