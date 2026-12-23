@@ -13,6 +13,7 @@ const {
     badgeTransitionCssEasing
 } = require('../shared/badge-transitions.cjs');
 const { normalizeDisplay } = require('../shared/variable-displays.cjs');
+const { parseCssColorRgba, pickAutoContrastTextColor } = require('../shared/color-contrast.cjs');
 
 test('normalizeBadgeTransition clamps bounds, validates enums, and resolves mirror exits', () => {
     const def = defaultBadgeTransition();
@@ -76,6 +77,21 @@ test('normalizeDisplay preserves badge.imageGroup.transition cleanly', () => {
     assert.equal(d.badge.imageGroup.transition.exit, 'fade');
     assert.equal(d.badge.imageGroup.transition.durationMs, 420);
     assert.equal(d.badge.imageGroup.transition.staggerMs, 60);
+});
+
+test('shared color-contrast helper handles hex, rgb, hsl, named colors, gradients, and transparency', () => {
+    assert.deepEqual(parseCssColorRgba('#fff'), { r: 255, g: 255, b: 255, a: 1 });
+    assert.equal(parseCssColorRgba('transparent'), null);
+    assert.equal(pickAutoContrastTextColor('transparent', '#ffffff'), null);
+    assert.equal(pickAutoContrastTextColor('rgba(255,255,255,0.1)', '#ffffff'), null);
+    assert.equal(pickAutoContrastTextColor('#b0d388', '#ffffff'), '#0f172a');
+    assert.equal(pickAutoContrastTextColor('#00c7fc', '#ffffff'), '#0f172a');
+    assert.equal(pickAutoContrastTextColor('#005e36', '#ffffff'), '#ffffff');
+    assert.equal(pickAutoContrastTextColor('#151b54', '#0f172a'), '#f8fafc');
+    assert.equal(pickAutoContrastTextColor('hsl(55, 95%, 65%)', '#ffffff'), '#0f172a');
+    assert.equal(pickAutoContrastTextColor('gold', '#ffffff'), '#0f172a');
+    assert.equal(pickAutoContrastTextColor({ enabled: true, from: '#fef08a', to: '#bae6fd' }, '#ffffff'), '#0f172a');
+    assert.equal(pickAutoContrastTextColor({ enabled: true, from: '#0f172a', to: '#1e1b4b' }, '#0f172a'), '#f8fafc');
 });
 
 test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item exit, and clean teardown with 0 pageerrors', async () => {

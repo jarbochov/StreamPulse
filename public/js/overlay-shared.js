@@ -1450,6 +1450,7 @@ html.sp-fx-paused .sp-num-prev {
   }
   function cleanupBadgeTransitions(host) {
     if (!host) return;
+    host._badgePrevSnapshot = null;
     const state = host._badgeTransState;
     if (state) {
       for (const anim of state.animations) {
@@ -1554,15 +1555,31 @@ html.sp-fx-paused .sp-num-prev {
         const nextRect = measureCardInHost(card, hostRect, scaleX, scaleY);
         const dx = prev.rect.left - nextRect.left;
         const dy = prev.rect.top - nextRect.top;
-        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          runAnim(card, [
-            { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-            { transform: "translate3d(0, 0, 0)" }
+        const sx = nextRect.width > 1 && prev.rect.width > 1 ? prev.rect.width / nextRect.width : 1;
+        const sy = nextRect.height > 1 && prev.rect.height > 1 ? prev.rect.height / nextRect.height : 1;
+        const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+        const resized = Math.abs(sx - 1) > 0.02 || Math.abs(sy - 1) > 0.02;
+        if (moved || resized) {
+          const prevOrigin = card.style.transformOrigin;
+          if (resized) card.style.transformOrigin = "0 0";
+          const fromTransform = resized ? `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)` : `translate3d(${dx}px, ${dy}px, 0)`;
+          const anim = runAnim(card, [
+            { transform: fromTransform },
+            { transform: "translate3d(0, 0, 0) scale3d(1, 1, 1)" }
           ], {
             duration: cfg.durationMs,
             easing,
             fill: "none"
           }, state);
+          if (resized && anim) {
+            const restoreOrigin = () => {
+              card.style.transformOrigin = prevOrigin;
+            };
+            anim.addEventListener?.("finish", restoreOrigin, { once: true });
+            anim.addEventListener?.("cancel", restoreOrigin, { once: true });
+          } else if (resized) {
+            card.style.transformOrigin = prevOrigin;
+          }
         }
       }
     }
@@ -1588,6 +1605,7 @@ html.sp-fx-paused .sp-num-prev {
       state.exitLayer = layer;
       let remaining = exiting.length;
       const finishOne = (clone) => {
+        clone.style.willChange = "";
         if (clone.parentNode) clone.remove();
         remaining--;
         if (remaining <= 0 && layer.parentNode) {
@@ -9674,29 +9692,37 @@ html.sp-fx-paused .sp-num-prev {
   });
 
   // public/js/overlay/display-badges.js
-  function renderSavedBadge(host, element, status, definition) {
+  function renderSavedBadge(host, element, status, definition, options = {}) {
     const binding = element.display || {};
     const badge = definition.badge || {};
-    const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, status.variableSets, status.customVars, status.modules]);
-    if (host._badgeSignature === signature && host.querySelector(".sp-variable-display")) return true;
-    host._badgeSignature = signature;
+    if (!options.skipSignature) {
+      const relevantSet = (status.variableSets || []).find((s) => s && s.id === definition.catalogId) || null;
+      const ownerSet = binding.setId ? (status.variableSets || []).find((s) => s && s.id === binding.setId) || null : null;
+      const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, status.modules?.variableSets]);
+      if (host._badgeSignature === signature && host.querySelector(".sp-variable-display")) return true;
+      host._badgeSignature = signature;
+    }
     if (!host._badgePrevSnapshot) {
       captureBadgeSnapshot(host, badge.imageGroup?.transition);
     }
+    for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
     const node = document.createElement("div");
     node.className = "sp-variable-display sp-saved-badge";
     node.style.cssText = "position:relative;width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box;";
     host.replaceChildren(node);
     if (status.modules?.variableSets === false) {
-      applyBadgeTransitions(host, null, badge.imageGroup?.transition);
-      return false;
+      const { hasExiting: hasExiting2 } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+      return hasExiting2;
     }
     let imageGroup = { ...badge.imageGroup, enabled: true, setId: definition.catalogId, filterMode: "all" };
     let resolvedStatus = status;
     if (binding.tracker) {
       const { set, entry } = (0, import_display_source.resolveDisplayOwner)(status.variableSets, binding);
       const field = set?.fields?.find((field2) => field2.key === binding.tracker && field2.type === "checklist" && field2.targetSet === definition.catalogId);
-      if (!entry || !field) return false;
+      if (!entry || !field) {
+        const { hasExiting: hasExiting2 } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+        return hasExiting2;
+      }
       imageGroup = {
         ...imageGroup,
         filterMode: "checklist",
@@ -9705,7 +9731,10 @@ html.sp-fx-paused .sp-num-prev {
       };
     } else {
       const { set, entries } = (0, import_display_table2.getDisplayRows)(status.variableSets || [], definition, binding);
-      if (!set) return false;
+      if (!set) {
+        const { hasExiting: hasExiting2 } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+        return hasExiting2;
+      }
       const previewRoster = entries.map((entry) => entry && entry.enabled === false ? { ...entry, enabled: true } : entry);
       const previewSet = { ...set, id: "__saved_badge", roster: previewRoster };
       imageGroup = { ...imageGroup, setId: previewSet.id, filterMode: "all", onlySelected: false };
@@ -9750,6 +9779,7 @@ html.sp-fx-paused .sp-num-prev {
       init_filters();
       init_variables();
       init_badge_transitions();
+      init_lifecycle();
     }
   });
 
@@ -16625,7 +16655,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (definition.kind === "clock") return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
-    if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition);
+    if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition, { skipSignature: true });
     if (tracks && (!owner || !tracker)) return false;
     const { layout, style } = definition;
     const map = owner?.values?.[tracker?.key] || {};
@@ -18052,6 +18082,151 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
+  // shared/color-contrast.cjs
+  var require_color_contrast = __commonJS({
+    "shared/color-contrast.cjs"(exports, module) {
+      "use strict";
+      var NAMED_CSS_RGB = {
+        white: [255, 255, 255],
+        black: [0, 0, 0],
+        red: [255, 0, 0],
+        green: [0, 128, 0],
+        blue: [0, 0, 255],
+        yellow: [255, 255, 0],
+        cyan: [0, 255, 255],
+        aqua: [0, 255, 255],
+        magenta: [255, 0, 255],
+        fuchsia: [255, 0, 255],
+        lime: [0, 255, 0],
+        orange: [255, 165, 0],
+        gold: [255, 215, 0],
+        pink: [255, 192, 203],
+        hotpink: [255, 105, 180],
+        coral: [255, 127, 80],
+        salmon: [250, 128, 114],
+        silver: [192, 192, 192],
+        gray: [128, 128, 128],
+        grey: [128, 128, 128],
+        lightgray: [211, 211, 211],
+        lightgrey: [211, 211, 211],
+        darkgray: [169, 169, 169],
+        darkgrey: [169, 169, 169],
+        ivory: [255, 255, 240],
+        beige: [245, 245, 220],
+        wheat: [245, 222, 179],
+        khaki: [240, 230, 140],
+        lavender: [230, 230, 250],
+        snow: [255, 250, 250],
+        mintcream: [245, 255, 250],
+        skyblue: [135, 206, 235],
+        navy: [0, 0, 128],
+        purple: [128, 0, 128],
+        teal: [0, 128, 128],
+        maroon: [128, 0, 0],
+        olive: [128, 128, 0],
+        indigo: [75, 0, 130],
+        violet: [238, 130, 238],
+        plum: [221, 160, 221],
+        turquoise: [64, 224, 208]
+      };
+      function parseCssColorRgba(raw) {
+        const s = String(raw || "").trim().toLowerCase();
+        if (!s || s === "transparent" || s === "none" || s === "inherit" || s === "auto") return null;
+        if (NAMED_CSS_RGB[s]) {
+          const [r, g, b] = NAMED_CSS_RGB[s];
+          return { r, g, b, a: 1 };
+        }
+        if (s.startsWith("#")) {
+          const hex = s.slice(1);
+          if (hex.length === 3 || hex.length === 4) {
+            const r = parseInt(hex[0] + hex[0], 16);
+            const g = parseInt(hex[1] + hex[1], 16);
+            const b = parseInt(hex[2] + hex[2], 16);
+            const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+          }
+          if (hex.length === 6 || hex.length === 8) {
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+          }
+          return null;
+        }
+        const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+        if (rgbMatch) {
+          const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
+          const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
+          const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
+          let a = 1;
+          if (rgbMatch[4] !== void 0) {
+            a = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+          }
+          return { r, g, b, a };
+        }
+        const hslMatch = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+        if (hslMatch) {
+          const h = (Number(hslMatch[1]) % 360 + 360) % 360;
+          const sat = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
+          const lit = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
+          let a = 1;
+          if (hslMatch[4] !== void 0) {
+            a = hslMatch[4].endsWith("%") ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
+            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+          }
+          const c = (1 - Math.abs(2 * lit - 1)) * sat;
+          const x = c * (1 - Math.abs(h / 60 % 2 - 1));
+          const m = lit - c / 2;
+          const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+          return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
+        }
+        return null;
+      }
+      function resolveSurfaceRgba(surface) {
+        if (!surface) return null;
+        if (typeof surface === "object" && surface.enabled) {
+          const stops = Array.isArray(surface.colors) && surface.colors.length ? surface.colors : [surface.from, surface.mid, surface.to].filter(Boolean);
+          const parsed = stops.map(parseCssColorRgba).filter(Boolean);
+          if (!parsed.length) return null;
+          const n = parsed.length;
+          return {
+            r: parsed.reduce((sum, c) => sum + c.r, 0) / n,
+            g: parsed.reduce((sum, c) => sum + c.g, 0) / n,
+            b: parsed.reduce((sum, c) => sum + c.b, 0) / n,
+            a: parsed.reduce((sum, c) => sum + c.a, 0) / n
+          };
+        }
+        return typeof surface === "string" ? parseCssColorRgba(surface) : null;
+      }
+      function pickAutoContrastTextColor2(surface, preferredColor = "", fallbackLight = "#f8fafc", fallbackDark = "#0f172a") {
+        const bg = resolveSurfaceRgba(surface);
+        if (!bg || bg.a < 0.35) return null;
+        const effR = bg.r * bg.a + 15 * (1 - bg.a);
+        const effG = bg.g * bg.a + 23 * (1 - bg.a);
+        const effB = bg.b * bg.a + 42 * (1 - bg.a);
+        const bgYiq = (effR * 299 + effG * 587 + effB * 114) / 1e3;
+        const bgIsLight = bgYiq >= 145;
+        const prefStr = String(preferredColor || "").trim();
+        if (!prefStr || prefStr === "transparent" || prefStr === "auto") {
+          return bgIsLight ? fallbackDark : fallbackLight;
+        }
+        const pref = parseCssColorRgba(prefStr);
+        if (!pref) return bgIsLight ? fallbackDark : fallbackLight;
+        const prefYiq = (pref.r * 299 + pref.g * 587 + pref.b * 114) / 1e3;
+        if (bgIsLight && prefYiq >= 145) return fallbackDark;
+        if (!bgIsLight && prefYiq < 115) return fallbackLight;
+        return prefStr;
+      }
+      module.exports = {
+        parseCssColorRgba,
+        resolveSurfaceRgba,
+        pickAutoContrastTextColor: pickAutoContrastTextColor2
+      };
+    }
+  });
+
   // public/js/overlay/media.js
   function parseYouTubeUrl(urlStr) {
     if (!urlStr || typeof urlStr !== "string") return null;
@@ -18168,6 +18343,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function cleanupGroupStrip(container) {
     if (!container) return;
+    container._igDisposed = true;
+    container._igLastSizeKey = "";
     if (container._igResizeFrame && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(container._igResizeFrame);
       container._igResizeFrame = 0;
@@ -18319,96 +18496,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     svgEl3.appendChild(poly);
     avBox.appendChild(svgEl3);
   }
-  function parseCssColorRgba(raw) {
-    const s = String(raw || "").trim().toLowerCase();
-    if (!s || s === "transparent" || s === "none" || s === "inherit" || s === "auto") return null;
-    if (NAMED_CSS_RGB[s]) {
-      const [r, g, b] = NAMED_CSS_RGB[s];
-      return { r, g, b, a: 1 };
-    }
-    if (s.startsWith("#")) {
-      const hex = s.slice(1);
-      if (hex.length === 3 || hex.length === 4) {
-        const r = parseInt(hex[0] + hex[0], 16);
-        const g = parseInt(hex[1] + hex[1], 16);
-        const b = parseInt(hex[2] + hex[2], 16);
-        const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
-        return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
-      }
-      if (hex.length === 6 || hex.length === 8) {
-        const r = parseInt(hex.slice(0, 2), 16);
-        const g = parseInt(hex.slice(2, 4), 16);
-        const b = parseInt(hex.slice(4, 6), 16);
-        const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
-        return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
-      }
-      return null;
-    }
-    const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (rgbMatch) {
-      const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
-      const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
-      const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
-      let a = 1;
-      if (rgbMatch[4] !== void 0) {
-        a = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
-        a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
-      }
-      return { r, g, b, a };
-    }
-    const hslMatch = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (hslMatch) {
-      const h = (Number(hslMatch[1]) % 360 + 360) % 360;
-      const sat = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
-      const lit = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
-      let a = 1;
-      if (hslMatch[4] !== void 0) {
-        a = hslMatch[4].endsWith("%") ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
-        a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
-      }
-      const c = (1 - Math.abs(2 * lit - 1)) * sat;
-      const x = c * (1 - Math.abs(h / 60 % 2 - 1));
-      const m = lit - c / 2;
-      const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-      return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
-    }
-    return null;
-  }
-  function resolveSurfaceRgba(surface) {
-    if (!surface) return null;
-    if (typeof surface === "object" && surface.enabled) {
-      const stops = Array.isArray(surface.colors) && surface.colors.length ? surface.colors : [surface.from, surface.mid, surface.to].filter(Boolean);
-      const parsed = stops.map(parseCssColorRgba).filter(Boolean);
-      if (!parsed.length) return null;
-      const n = parsed.length;
-      return {
-        r: parsed.reduce((sum, c) => sum + c.r, 0) / n,
-        g: parsed.reduce((sum, c) => sum + c.g, 0) / n,
-        b: parsed.reduce((sum, c) => sum + c.b, 0) / n,
-        a: parsed.reduce((sum, c) => sum + c.a, 0) / n
-      };
-    }
-    return typeof surface === "string" ? parseCssColorRgba(surface) : null;
-  }
-  function pickAutoContrastTextColor(surface, preferredColor = "", fallbackLight = "#f8fafc", fallbackDark = "#0f172a") {
-    const bg = resolveSurfaceRgba(surface);
-    if (!bg || bg.a < 0.35) return null;
-    const effR = bg.r * bg.a + 15 * (1 - bg.a);
-    const effG = bg.g * bg.a + 23 * (1 - bg.a);
-    const effB = bg.b * bg.a + 42 * (1 - bg.a);
-    const bgYiq = (effR * 299 + effG * 587 + effB * 114) / 1e3;
-    const bgIsLight = bgYiq >= 145;
-    const prefStr = String(preferredColor || "").trim();
-    if (!prefStr || prefStr === "transparent" || prefStr === "auto") {
-      return bgIsLight ? fallbackDark : fallbackLight;
-    }
-    const pref = parseCssColorRgba(prefStr);
-    if (!pref) return bgIsLight ? fallbackDark : fallbackLight;
-    const prefYiq = (pref.r * 299 + pref.g * 587 + pref.b * 114) / 1e3;
-    if (bgIsLight && prefYiq >= 145) return fallbackDark;
-    if (!bgIsLight && prefYiq < 115) return fallbackLight;
-    return prefStr;
-  }
   function looksLikeImageSource(val) {
     const s = String(val || "").trim();
     if (!s) return false;
@@ -18494,7 +18581,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const px = Math.max(8, Math.round(rawPx));
     span.style.fontFamily = resolvedFont;
     span.style.fontSize = `${px}px`;
-    span.style.fontWeight = spec.fontWeight || (spec.role === "badge" ? "700" : spec.role === "title" ? st.fontWeight && st.fontWeight !== "400" ? st.fontWeight : "600" : st.fontWeight || "400");
+    span.style.fontWeight = spec.fontWeight || st.fontWeight || "400";
     const isItalic = (spec.fontStyle || (st.fontStyle === "italic" ? "italic" : "normal")) === "italic";
     span.style.fontStyle = isItalic ? "italic" : "normal";
     span.style.lineHeight = String(st.lineHeight || 1.2);
@@ -18536,7 +18623,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (explicitBadgeColor) {
         span.style.color = explicitBadgeColor;
       } else {
-        const autoBadgeColor = autoContrast ? pickAutoContrastTextColor(pillBg, "") : null;
+        const autoBadgeColor = autoContrast ? (0, import_color_contrast.pickAutoContrastTextColor)(pillBg, "") : null;
         span.style.color = autoBadgeColor || "#38bdf8";
       }
     } else {
@@ -18553,7 +18640,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       let resolvedColor = explicitColor;
       if (!resolvedColor) {
         const fieldSurface = spec.bgColor && spec.bgColor !== "transparent" ? spec.bgColor : ctx.inside ? "rgba(15,23,42,0.78)" : ctx.labelBg && ctx.labelBg !== "transparent" ? ctx.labelBg : ctx.surfaceBg;
-        resolvedColor = (autoContrast ? pickAutoContrastTextColor(fieldSurface, prefTextColor) : null) || defaultTextColor;
+        resolvedColor = (autoContrast ? (0, import_color_contrast.pickAutoContrastTextColor)(fieldSurface, prefTextColor) : null) || defaultTextColor;
       }
       span.style.color = resolvedColor;
       if ((spec.role === "subtitle" || spec.role === "caption") && !spec.color && !subColor) {
@@ -18756,7 +18843,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const initSpacing = Number(cfg.initialsLetterSpacing) || 0;
       const avSurface = avBg && avBg !== "transparent" ? avBg : ctx.surfaceBg;
       const prefInit = st.color && st.color !== "transparent" ? st.color : "";
-      const autoInit = cfg.autoTextContrast !== false ? pickAutoContrastTextColor(avSurface, prefInit) : null;
+      const autoInit = cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(avSurface, prefInit) : null;
       const initColor = cfg.initialsColor || cfg.labelColor || autoInit || prefInit || "#f8fafc";
       mono.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;font-weight:${initWeight};font-size:${fontPx}px;color:${initColor};text-transform:${initTransform};letter-spacing:${initSpacing}px;user-select:none;box-sizing:border-box;`;
       if (initFont) mono.style.fontFamily = initFont;
@@ -18771,7 +18858,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
       const avSurface = avBg && avBg !== "transparent" ? avBg : ctx.surfaceBg;
       const prefIcon = st.color && st.color !== "transparent" ? st.color : "";
-      const autoIcon = cfg.autoTextContrast !== false ? pickAutoContrastTextColor(avSurface, prefIcon) : null;
+      const autoIcon = cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(avSurface, prefIcon) : null;
       const iconColor = cfg.fallbackIconColor || cfg.labelColor || autoIcon || prefIcon || "#f8fafc";
       wrap.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-size:${fontPx}px;color:${iconColor};user-select:none;box-sizing:border-box;`;
       const i = document.createElement("i");
@@ -19361,7 +19448,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       badge.style.background = overflowBg;
       const explicitOverflowColor = resolveStripColor(cfg.labelColor, "");
       const prefOverflow = st.color && st.color !== "transparent" ? st.color : "";
-      badge.style.color = explicitOverflowColor || (cfg.autoTextContrast !== false ? pickAutoContrastTextColor(overflowBg, prefOverflow) : null) || prefOverflow || "#f8fafc";
+      badge.style.color = explicitOverflowColor || (cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(overflowBg, prefOverflow) : null) || prefOverflow || "#f8fafc";
       badge.style.border = `${Math.max(1, avBorderW)}px solid ${resolveStripColor(rawAvBorderC, "rgba(255,255,255,0.28)")}`;
       badge.style.boxSizing = "border-box";
       if (layout === "overlap") badge.style.marginLeft = `-${overlap}px`;
@@ -19420,7 +19507,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           fieldEl.style.fontSize = `${Math.floor(best2 * 10) / 10}px`;
           return;
         }
-        fieldEl.style.fontSize = `${base}px`;
+        const baseCss = `${base}px`;
+        if (fieldEl.style.fontSize !== baseCss) fieldEl.style.fontSize = baseCss;
         const curW = fieldEl.scrollWidth;
         if (curW <= 0) return;
         const isInlineOrCorner = Boolean(fieldEl.closest(".sp-image-group-corner, .sp-image-group-inline"));
@@ -19433,7 +19521,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           const roleCap = isTitle ? 3 : 1.5;
           maxPx = Math.min(180, base * roleCap);
           const card = fieldEl.closest(".sp-image-group-item");
-          if (card && card.clientHeight > 0) {
+          const hasHeightAnchor = Boolean(
+            card && (cardMinHeight > 0 || card.style.height && card.style.height !== "auto" || card.style.minHeight && card.style.minHeight !== "0px" || card.style.flex || card.querySelector(".sp-image-group-avatar"))
+          );
+          if (hasHeightAnchor && card.clientHeight > 0) {
             const cCs = getComputedStyle(card);
             const cPadY = (parseFloat(cCs.paddingTop) || 0) + (parseFloat(cCs.paddingBottom) || 0);
             const innerH = Math.max(16, card.clientHeight - cPadY);
@@ -19484,8 +19575,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         });
       }
     };
-    const applyGroupAutoScale = () => {
-      if (!wrap.isConnected || !container.isConnected || container._igApplyingScale) return;
+    const applyGroupAutoScale = (force = false) => {
+      if (!wrap.isConnected || !container.isConnected || container._igApplyingScale || container._igDisposed) return;
+      const sizeKey = `${container.clientWidth}x${container.clientHeight}`;
+      if (!force && container._igLastSizeKey && container._igLastSizeKey === sizeKey) return;
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      container._igLastSizeKey = sizeKey;
       if (!autoScale) {
         if (isFitTextMode) {
           container._igApplyingScale = true;
@@ -19788,28 +19883,39 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         container._igApplyingScale = false;
       }
     };
+    container._igDisposed = false;
+    container._igLastSizeKey = "";
     const needsResizePass = autoScale || isFitTextMode;
-    if (needsResizePass && container.clientWidth > 0 && container.clientHeight > 0) {
-      applyGroupAutoScale();
+    const ranSync = Boolean(needsResizePass && container.clientWidth > 0 && container.clientHeight > 0);
+    if (ranSync) {
+      applyGroupAutoScale(true);
     }
-    if ((deferredRingCards.length || needsResizePass) && typeof requestAnimationFrame === "function") {
+    if ((deferredRingCards.length || needsResizePass && !ranSync) && typeof requestAnimationFrame === "function") {
       container._igResizeFrame = requestAnimationFrame(() => {
         container._igResizeFrame = 0;
+        if (container._igDisposed) return;
         for (const [card, styleObj] of deferredRingCards) {
           if (card.isConnected && card.offsetWidth > 0 && card.offsetHeight > 0) {
             applyBorderEffects(card, styleObj, { type: "box", width: card.offsetWidth, height: card.offsetHeight });
           }
         }
-        applyGroupAutoScale();
+        if (needsResizePass && !ranSync) applyGroupAutoScale(true);
+      });
+    }
+    if (needsResizePass && typeof document !== "undefined" && document.fonts?.ready && document.fonts.status !== "loaded") {
+      document.fonts.ready.then(() => {
+        if (!container._igDisposed && wrap.isConnected && container.isConnected) {
+          applyGroupAutoScale(true);
+        }
       });
     }
     if (needsResizePass && typeof ResizeObserver !== "undefined") {
-      container._igResizeObserver = new ResizeObserver(() => applyGroupAutoScale());
+      container._igResizeObserver = new ResizeObserver(() => applyGroupAutoScale(false));
       container._igResizeObserver.observe(container);
     }
     return true;
   }
-  var import_numeric_bindings3, import_variable_links3, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE, NAMED_CSS_RGB;
+  var import_numeric_bindings3, import_variable_links3, import_color_contrast, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
   var init_media = __esm({
     "public/js/overlay/media.js"() {
       init_fonts();
@@ -19818,6 +19924,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_variables();
       import_numeric_bindings3 = __toESM(require_numeric_bindings());
       import_variable_links3 = __toESM(require_variable_links());
+      import_color_contrast = __toESM(require_color_contrast());
       LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
       STREAMPULSE_EMBED_PATHS = /* @__PURE__ */ new Set([
         "/music.html",
@@ -19859,49 +19966,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       IMAGE_GROUP_PLACEMENTS = /* @__PURE__ */ new Set(["below", "above", "left", "right", "inside-bottom", "inside-top", "split"]);
       IMAGE_GROUP_SLOTS = /* @__PURE__ */ new Set(["main", "header", "footer", "trailing", "avatar-top", "avatar-bottom", "corner-tl", "corner-tr", "corner-bl", "corner-br", "avatar-tl", "avatar-tr", "avatar-bl", "avatar-br"]);
       FIELD_ROLE_SCALE = { title: 1, accent: 0.88, subtitle: 0.82, caption: 0.75, badge: 0.72 };
-      NAMED_CSS_RGB = {
-        white: [255, 255, 255],
-        black: [0, 0, 0],
-        red: [255, 0, 0],
-        green: [0, 128, 0],
-        blue: [0, 0, 255],
-        yellow: [255, 255, 0],
-        cyan: [0, 255, 255],
-        aqua: [0, 255, 255],
-        magenta: [255, 0, 255],
-        fuchsia: [255, 0, 255],
-        lime: [0, 255, 0],
-        orange: [255, 165, 0],
-        gold: [255, 215, 0],
-        pink: [255, 192, 203],
-        hotpink: [255, 105, 180],
-        coral: [255, 127, 80],
-        salmon: [250, 128, 114],
-        silver: [192, 192, 192],
-        gray: [128, 128, 128],
-        grey: [128, 128, 128],
-        lightgray: [211, 211, 211],
-        lightgrey: [211, 211, 211],
-        darkgray: [169, 169, 169],
-        darkgrey: [169, 169, 169],
-        ivory: [255, 255, 240],
-        beige: [245, 245, 220],
-        wheat: [245, 222, 179],
-        khaki: [240, 230, 140],
-        lavender: [230, 230, 250],
-        snow: [255, 250, 250],
-        mintcream: [245, 255, 250],
-        skyblue: [135, 206, 235],
-        navy: [0, 0, 128],
-        purple: [128, 0, 128],
-        teal: [0, 128, 128],
-        maroon: [128, 0, 0],
-        olive: [128, 128, 0],
-        indigo: [75, 0, 130],
-        violet: [238, 130, 238],
-        plum: [221, 160, 221],
-        turquoise: [64, 224, 208]
-      };
     }
   });
 
@@ -23122,6 +23186,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_number_anim8 = __toESM(require_number_anim());
       init_badge_transitions();
       var import_badge_transitions6 = __toESM(require_badge_transitions());
+      var import_color_contrast2 = __toESM(require_color_contrast());
       root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
@@ -23140,6 +23205,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.assign(root.OverlayShared, import_number_anim8.default, { applyNumberAnimation, cleanupNumberAnimation });
       Object.assign(root.OverlayShared, import_badge_transitions6.default, { applyBadgeTransitions, captureBadgeSnapshot, cleanupBadgeTransitions });
+      Object.assign(root.OverlayShared, import_color_contrast2.default);
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });
     }
   });

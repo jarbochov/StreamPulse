@@ -123,6 +123,7 @@ function runAnim(el, keyframes, opts, state) {
 
 export function cleanupBadgeTransitions(host) {
     if (!host) return;
+    host._badgePrevSnapshot = null;
     const state = host._badgeTransState;
     if (state) {
         for (const anim of state.animations) {
@@ -243,19 +244,35 @@ export function applyBadgeTransitions(host, badgeNode, rawTransitionCfg) {
                 enterIndex++;
             }
         } else if (cfg.reflow) {
-            // Staying badge — smooth FLIP position glide if its box moved
+            // Staying badge — smooth GPU FLIP position + scale glide if its box moved or resized (e.g. Fit & Fill column changes)
             const nextRect = measureCardInHost(card, hostRect, scaleX, scaleY);
             const dx = prev.rect.left - nextRect.left;
             const dy = prev.rect.top - nextRect.top;
-            if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-                runAnim(card, [
-                    { transform: `translate3d(${dx}px, ${dy}px, 0)` },
-                    { transform: 'translate3d(0, 0, 0)' }
+            const sx = nextRect.width > 1 && prev.rect.width > 1 ? prev.rect.width / nextRect.width : 1;
+            const sy = nextRect.height > 1 && prev.rect.height > 1 ? prev.rect.height / nextRect.height : 1;
+            const moved = Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5;
+            const resized = Math.abs(sx - 1) > 0.02 || Math.abs(sy - 1) > 0.02;
+            if (moved || resized) {
+                const prevOrigin = card.style.transformOrigin;
+                if (resized) card.style.transformOrigin = '0 0';
+                const fromTransform = resized
+                    ? `translate3d(${dx}px, ${dy}px, 0) scale3d(${sx.toFixed(4)}, ${sy.toFixed(4)}, 1)`
+                    : `translate3d(${dx}px, ${dy}px, 0)`;
+                const anim = runAnim(card, [
+                    { transform: fromTransform },
+                    { transform: 'translate3d(0, 0, 0) scale3d(1, 1, 1)' }
                 ], {
                     duration: cfg.durationMs,
                     easing,
                     fill: 'none'
                 }, state);
+                if (resized && anim) {
+                    const restoreOrigin = () => { card.style.transformOrigin = prevOrigin; };
+                    anim.addEventListener?.('finish', restoreOrigin, { once: true });
+                    anim.addEventListener?.('cancel', restoreOrigin, { once: true });
+                } else if (resized) {
+                    card.style.transformOrigin = prevOrigin;
+                }
             }
         }
     }
@@ -285,6 +302,7 @@ export function applyBadgeTransitions(host, badgeNode, rawTransitionCfg) {
 
         let remaining = exiting.length;
         const finishOne = (clone) => {
+            clone.style.willChange = '';
             if (clone.parentNode) clone.remove();
             remaining--;
             if (remaining <= 0 && layer.parentNode) {

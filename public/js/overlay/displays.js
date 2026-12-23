@@ -330,7 +330,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (definition.kind === 'clock') return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);
-    if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition);
+    if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition, { skipSignature: true });
     if (tracks && (!owner || !tracker)) return false;
     const { layout, style } = definition;
     const map = owner?.values?.[tracker?.key] || {};

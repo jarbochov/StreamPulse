@@ -6,35 +6,47 @@ import { applyBorderEffects, decorationStyle } from './styles.js';
 import { applyMediaFilter } from './filters.js';
 import { resolveStyleVariables } from './variables.js';
 import { applyBadgeTransitions, captureBadgeSnapshot } from './badge-transitions.js';
+import { cleanupNode } from './lifecycle.js';
 
-export function renderSavedBadge(host, element, status, definition) {
+export function renderSavedBadge(host, element, status, definition, options = {}) {
     const binding = element.display || {};
     const badge = definition.badge || {};
-    const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, status.variableSets, status.customVars, status.modules]);
-    if (host._badgeSignature === signature && host.querySelector('.sp-variable-display')) return true;
-    host._badgeSignature = signature;
+    if (!options.skipSignature) {
+        const relevantSet = (status.variableSets || []).find(s => s && s.id === definition.catalogId) || null;
+        const ownerSet = binding.setId ? ((status.variableSets || []).find(s => s && s.id === binding.setId) || null) : null;
+        const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, status.modules?.variableSets]);
+        if (host._badgeSignature === signature && host.querySelector('.sp-variable-display')) return true;
+        host._badgeSignature = signature;
+    }
     if (!host._badgePrevSnapshot) {
         captureBadgeSnapshot(host, badge.imageGroup?.transition);
     }
+    for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);
     const node = document.createElement('div');
     node.className = 'sp-variable-display sp-saved-badge';
     node.style.cssText = 'position:relative;width:100%;height:100%;min-width:0;min-height:0;box-sizing:border-box;';
     host.replaceChildren(node);
     if (status.modules?.variableSets === false) {
-        applyBadgeTransitions(host, null, badge.imageGroup?.transition);
-        return false;
+        const { hasExiting } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+        return hasExiting;
     }
     let imageGroup = { ...badge.imageGroup, enabled: true, setId: definition.catalogId, filterMode: 'all' };
     let resolvedStatus = status;
     if (binding.tracker) {
         const { set, entry } = resolveDisplayOwner(status.variableSets, binding);
         const field = set?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === definition.catalogId);
-        if (!entry || !field) return false;
+        if (!entry || !field) {
+            const { hasExiting } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+            return hasExiting;
+        }
         imageGroup = { ...imageGroup, filterMode: 'checklist', showMode: binding.showMode,
             linkedSource: { setId: set.id, selector: `entry:${entry.id}`, fields: [field.key] } };
     } else {
         const { set, entries } = getDisplayRows(status.variableSets || [], definition, binding);
-        if (!set) return false;
+        if (!set) {
+            const { hasExiting } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
+            return hasExiting;
+        }
         const previewRoster = entries.map(entry => (entry && entry.enabled === false ? { ...entry, enabled: true } : entry));
         const previewSet = { ...set, id: '__saved_badge', roster: previewRoster };
         imageGroup = { ...imageGroup, setId: previewSet.id, filterMode: 'all', onlySelected: false };
