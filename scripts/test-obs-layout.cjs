@@ -119,6 +119,43 @@ test('crop reset targets exactly one GPU source, scene placement or slot input',
         assert.equal(stored.sources[0].zoom, 1.2);
         assert.equal(stored.sources[1].cropLeft, 16);
         assert.equal(stored.selectedSource, 'Camera A');
+
+        // Auto mode: undoes Auto-Crop on a Source Slot's Frame: wrapper & restores native dimensions + framing
+        service.saveSourceSlot({
+            id: 'game-slot', name: 'Game 1', slotScene: 'Slot: Game 1', width: 1920, height: 1080,
+            selectedSource: 'RetroTINK', sources: [{ sourceName: 'RetroTINK', cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 }]
+        });
+        service.setSourceAspect('Frame: Game 1', {
+            ratio: 'native', cropLeft: 240, cropRight: 240, cropTop: 0, cropBottom: 0, zoom: 1.15, panX: 12, durationMs: 0
+        });
+        items['Frame: Game 1'] = [{ sceneItemId: 10, sourceName: 'Slot: Game 1' }];
+        items['Slot: Game 1'] = [{ sceneItemId: 11, sourceName: 'RetroTINK' }];
+        items.Main.push({ sceneItemId: 12, sourceName: 'Frame: Game 1' });
+        transforms['Main:12'] = {
+            sourceWidth: 1440, sourceHeight: 1080,
+            scaleX: 0.5, scaleY: 0.5,
+            positionX: 960, positionY: 540,
+            alignment: 0, boundsType: 'OBS_BOUNDS_NONE', boundsWidth: 0, boundsHeight: 0,
+            cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
+        };
+        const origGetFilter = obsService.callRequest.bind(obsService);
+        obsService.callRequest = async (type, params) => {
+            if (type === 'GetSceneList') return { scenes: Object.keys(items).map(sceneName => ({ sceneName })) };
+            if (type === 'GetSourceFilterList' && params.sourceName === 'Frame: Game 1') {
+                return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] };
+            }
+            return origGetFilter(type, params);
+        };
+        const autoSlot = await post({ mode: 'auto', slotId: 'game-slot', restoreNative: true });
+        assert.equal(autoSlot.status, 200);
+        assert.equal(autoSlot.data.ok, true);
+        assert.ok(autoSlot.data.resetTargets.some(t => t.kind === 'gpu' && t.sourceName === 'Frame: Game 1'));
+        const restoredFrameAspect = service.getState().sources['Frame: Game 1'];
+        assert.equal(restoredFrameAspect.cropLeft, 0);
+        assert.equal(restoredFrameAspect.cropRight, 0);
+        assert.equal(restoredFrameAspect.zoom, 1);
+        assert.equal(restoredFrameAspect.panX, 0);
+        assert.equal(restoredFrameAspect.ratio, 'native');
     } finally {
         await new Promise(resolve => server.close(resolve));
         service.dispose();

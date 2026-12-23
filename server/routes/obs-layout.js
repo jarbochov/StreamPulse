@@ -55,8 +55,6 @@ module.exports = function createObsLayoutRoutes({
         };
     }
 
-    const cropResetRoutes = createCropResetRoutes({ obsLayoutService, obsService, isObsReady, lockFraming });
-
     async function applyBrowserSize(sourceName, rawSize) {
         const name = String(sourceName || '').trim();
         const size = normalizeBrowserSize(rawSize);
@@ -248,6 +246,22 @@ module.exports = function createObsLayoutRoutes({
             }
         }
     }
+
+    const cropResetRoutes = createCropResetRoutes({
+        obsLayoutService,
+        obsService,
+        obsBordersService,
+        isObsReady,
+        lockFraming,
+        resolveFrameWrappers,
+        findSourceItemsAcrossScenes,
+        resolveNativeSourceDims,
+        computeAspectCrop,
+        computeAnchoredTransform,
+        computeBorderScreenRects,
+        animateTransforms,
+        slotTransform
+    });
 
     // Moves any framing saved on the Slot itself to wrappers that have none, then resets the
     // Slot to native so content is never cropped twice.

@@ -4,8 +4,166 @@ const { readRequestBody, sendJson, sendError } = require('./helpers');
 const { resolveTarget } = require('../services/obs-layout-targets');
 
 const ZERO_CROP = { cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 };
+const NATIVE_FRAMING = { ...ZERO_CROP, ratio: 'native', zoom: 1, panX: 0, panY: 0 };
 
-module.exports = function createCropResetRoutes({ obsLayoutService, obsService, isObsReady, lockFraming }) {
+module.exports = function createCropResetRoutes({
+    obsLayoutService,
+    obsService,
+    obsBordersService,
+    isObsReady,
+    lockFraming,
+    resolveFrameWrappers,
+    findSourceItemsAcrossScenes,
+    resolveNativeSourceDims,
+    computeAspectCrop,
+    computeAnchoredTransform,
+    computeBorderScreenRects,
+    animateTransforms,
+    slotTransform
+}) {
+    async function restoreGpuTarget(targetSource, { restoreNative = false, requireExisting = true } = {}) {
+        const release = await lockFraming(targetSource);
+        try {
+            const previous = obsLayoutService.getState().sources?.[targetSource];
+            if (!previous) {
+                if (requireExisting) throw Object.assign(new Error('No StreamPulse Aspect settings exist for this source'), { statusCode: 404 });
+                return null;
+            }
+            const result = await obsService.callRequest('GetSourceFilterList', { sourceName: targetSource }).catch(() => ({ filters: [] }));
+            const filters = Array.isArray(result?.filters) ? result.filters : [];
+            const filter = filters.find(f =>
+                (f.filterKind === 'streampulse_aspect_filter' || f.filterName === 'StreamPulse Aspect') && f.filterEnabled !== false);
+            if (!filter) {
+                if (requireExisting) throw Object.assign(new Error('An enabled StreamPulse Aspect filter is required on the selected source'), { statusCode: 409 });
+                return null;
+            }
+            const hasBorderFilter = filters.some(f =>
+                (f.filterKind === 'streampulse_border_filter' || f.filterName === 'StreamPulse Border') && f.filterEnabled !== false);
+            const patch = restoreNative ? NATIVE_FRAMING : ZERO_CROP;
+            let saved;
+            try {
+                saved = obsLayoutService.setSourceAspect(targetSource, patch);
+                await obsService.callRequest('SetSourceFilterSettings', {
+                    sourceName: targetSource,
+                    filterName: filter.filterName,
+                    filterSettings: { sync_revision: Date.now() },
+                    overlay: true
+                });
+            } catch (error) {
+                try { obsLayoutService.setSourceAspect(targetSource, previous); } catch { /* best-effort restore */ }
+                throw error;
+            }
+
+            // Restore OBS scene item transform dimensions back to uncropped native size when
+            // trim-edges/auto-crop previously shrank the item box, without touching unrelated native OBS crops.
+            const prevHadCropOrRatio = Boolean(
+                Number(previous.cropLeft) || Number(previous.cropRight) || Number(previous.cropTop) || Number(previous.cropBottom)
+                || (restoreNative && previous.ratio && previous.ratio !== 'native')
+            );
+            if (prevHadCropOrRatio && findSourceItemsAcrossScenes && resolveNativeSourceDims && computeAspectCrop && computeAnchoredTransform && animateTransforms) {
+                try {
+                    const slotSceneNames = new Set((obsLayoutService.getState().sourceSlots || []).map(s => s.slotScene));
+                    const matches = await findSourceItemsAcrossScenes(targetSource);
+                    const borderManifest = hasBorderFilter && obsBordersService ? obsBordersService.syncResolvedManifest() : null;
+                    const animEntries = [];
+                    for (const { sceneName: sc, containerName, item: it } of matches) {
+                        if (slotSceneNames.has(sc)) continue;
+                        const txRes = await obsService.callRequest('GetSceneItemTransform', {
+                            sceneName: containerName,
+                            sceneItemId: it.sceneItemId
+                        }).catch(() => null);
+                        const curTx = txRes?.sceneItemTransform;
+                        if (!curTx || !(Number(curTx.sourceWidth) > 0) || !(Number(curTx.sourceHeight) > 0)) continue;
+                        let borderPad = 0;
+                        let curBaseW = curTx.sourceWidth;
+                        let curBaseH = curTx.sourceHeight;
+                        if (hasBorderFilter && obsBordersService && borderManifest && computeBorderScreenRects) {
+                            const prof = obsBordersService.resolveManifestProfileForSource(borderManifest, targetSource, sc);
+                            const bRects = prof ? computeBorderScreenRects(curTx, prof) : null;
+                            if (bRects) {
+                                borderPad = bRects.pad;
+                                curBaseW = bRects.baseW;
+                                curBaseH = bRects.baseH;
+                            }
+                        }
+                        const origDims = resolveNativeSourceDims(targetSource, curBaseW, curBaseH, previous, true);
+                        const crop = computeAspectCrop(origDims.w, origDims.h, saved.aspect);
+                        const anchored = computeAnchoredTransform(curTx, crop.outW + borderPad * 2, crop.outH + borderPad * 2, {
+                            resizeMode: saved.aspect.resizeMode,
+                            anchor: saved.aspect.anchor
+                        });
+                        animEntries.push({
+                            sceneName: sc,
+                            containerName,
+                            sceneItemId: it.sceneItemId,
+                            sourceName: targetSource,
+                            from: curTx,
+                            to: anchored.patch
+                        });
+                    }
+                    if (animEntries.length) {
+                        await animateTransforms(animEntries, {
+                            durationMs: saved.aspect.durationMs ?? 250,
+                            transitionType: 'move',
+                            pathType: 'direct',
+                            easing: 'ease-in-out'
+                        });
+                    }
+                } catch { /* best-effort box restore */ }
+            }
+
+            return { sourceName: targetSource, aspect: saved.aspect, state: saved.state };
+        } finally {
+            release();
+        }
+    }
+
+    async function resetPlacementNativeCrop(targetSource, { restoreDimensions = true } = {}) {
+        if (!findSourceItemsAcrossScenes) return [];
+        const matches = await findSourceItemsAcrossScenes(targetSource);
+        const updated = [];
+        const animEntries = [];
+        for (const { sceneName: sc, containerName, item: it } of matches) {
+            const txRes = await obsService.callRequest('GetSceneItemTransform', {
+                sceneName: containerName,
+                sceneItemId: it.sceneItemId
+            }).catch(() => null);
+            const curTx = txRes?.sceneItemTransform;
+            if (!curTx) continue;
+            const hasCrop = ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(k => Number(curTx[k]) > 0);
+            if (!hasCrop) continue;
+            const patch = { ...ZERO_CROP };
+            if (restoreDimensions && computeAnchoredTransform && Number(curTx.sourceWidth) > 0 && Number(curTx.sourceHeight) > 0) {
+                const anchored = computeAnchoredTransform(curTx, curTx.sourceWidth, curTx.sourceHeight, {
+                    resizeMode: 'trim-edges',
+                    anchor: 'c'
+                });
+                Object.assign(patch, anchored.patch, ZERO_CROP);
+            }
+            if (animateTransforms) {
+                animEntries.push({
+                    sceneName: sc,
+                    containerName,
+                    sceneItemId: it.sceneItemId,
+                    sourceName: targetSource,
+                    from: curTx,
+                    to: patch
+                });
+            } else {
+                await obsService.callRequest('SetSceneItemTransform', {
+                    sceneName: containerName,
+                    sceneItemId: it.sceneItemId,
+                    sceneItemTransform: patch
+                });
+            }
+            updated.push({ sceneName: sc, containerName, sceneItemId: it.sceneItemId, sourceName: targetSource });
+        }
+        if (animEntries.length && animateTransforms) {
+            await animateTransforms(animEntries, { durationMs: 250, transitionType: 'move', pathType: 'direct', easing: 'ease-in-out' });
+        }
+        return updated;
+    }
+
     return async function handleCropReset(req, res, url, pathname) {
         if (pathname !== '/api/obs-layout/crop/reset' || !['GET', 'POST'].includes(req.method)) return false;
         if (!isObsReady()) {
@@ -15,33 +173,107 @@ module.exports = function createCropResetRoutes({ obsLayoutService, obsService, 
         const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
         const field = name => String(url.searchParams.get(name) ?? body[name] ?? '').trim();
         const mode = field('mode');
-        if (!['gpu', 'placement', 'slot'].includes(mode)) throw new Error('Choose gpu, placement or slot crop');
+        if (!['auto', 'gpu', 'placement', 'slot'].includes(mode)) throw new Error('Choose auto, gpu, placement or slot crop');
+
+        // Smart Auto Reset: mirrors /api/obs-layout/auto-crop target resolution and restores native uncropped framing
+        if (mode === 'auto') {
+            const slotId = field('slotId');
+            const reqSource = field('sourceName') || field('source');
+            const restoreNative = !(body.restoreNative === false || url.searchParams.get('restoreNative') === '0');
+            const layoutState = obsLayoutService.getState();
+            const resetTargets = [];
+
+            if (slotId) {
+                const slot = (layoutState.sourceSlots || []).find(entry => entry.id === slotId);
+                if (!slot) throw Object.assign(new Error('Source Slot not found'), { statusCode: 404 });
+                const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene).catch(() => []) : [];
+                const gpuCandidates = [...new Set([...wrappers, slot.slotScene])];
+                for (const target of gpuCandidates) {
+                    const r = await restoreGpuTarget(target, { restoreNative, requireExisting: false });
+                    if (r) resetTargets.push({ kind: 'gpu', sourceName: target, aspect: r.aspect });
+                }
+                // Also reset saved crop on the slot's active input (or specified sourceName) if any
+                const inputName = reqSource || slot.selectedSource;
+                if (inputName && slot.sources.some(s => s.sourceName === inputName)) {
+                    const srcCfg = slot.sources.find(s => s.sourceName === inputName);
+                    const hasSlotCrop = Object.keys(ZERO_CROP).some(k => Number(srcCfg?.[k]) > 0)
+                        || (restoreNative && (Number(srcCfg?.zoom) !== 1 || Number(srcCfg?.panX) || Number(srcCfg?.panY)));
+                    if (hasSlotCrop) {
+                        const patch = restoreNative ? { ...ZERO_CROP, zoom: 1, panX: 0, panY: 0 } : ZERO_CROP;
+                        const updatedSources = slot.sources.map(s => s.sourceName === inputName ? { ...s, ...patch } : s);
+                        const savedSlot = obsLayoutService.saveSourceSlot({ ...slot, sources: updatedSources }, slot.id);
+                        const updatedSrc = savedSlot.sourceSlot.sources.find(s => s.sourceName === inputName);
+                        try {
+                            const item = await resolveTarget(obsService, {
+                                sceneName: slot.slotScene,
+                                containerName: slot.slotScene,
+                                sourceName: inputName
+                            });
+                            if (item && updatedSrc) {
+                                await obsService.callRequest('SetSceneItemTransform', {
+                                    sceneName: slot.slotScene,
+                                    sceneItemId: item.sceneItemId,
+                                    sceneItemTransform: slotTransform ? slotTransform(savedSlot.sourceSlot, updatedSrc) : ZERO_CROP
+                                });
+                            }
+                        } catch { /* input may not be placed */ }
+                        resetTargets.push({ kind: 'slot', slotId: slot.id, sourceName: inputName });
+                    }
+                }
+                sendJson(res, {
+                    ok: true,
+                    mode: 'auto',
+                    slotId: slot.id,
+                    restoreNative,
+                    resetTargets,
+                    state: obsLayoutService.getState()
+                });
+                return true;
+            }
+
+            if (!reqSource) throw new Error('Specify a sourceName or slotId to reset crop');
+            const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(reqSource).catch(() => []) : [];
+            const gpuCandidates = wrappers.length ? [...wrappers, reqSource] : [reqSource];
+            for (const target of gpuCandidates) {
+                const r = await restoreGpuTarget(target, { restoreNative, requireExisting: false });
+                if (r) resetTargets.push({ kind: 'gpu', sourceName: target, aspect: r.aspect });
+            }
+            if (!resetTargets.length) {
+                const placed = await resetPlacementNativeCrop(reqSource, { restoreDimensions: true });
+                for (const p of placed) resetTargets.push({ kind: 'placement', ...p });
+            }
+            sendJson(res, {
+                ok: true,
+                mode: 'auto',
+                sourceName: reqSource,
+                restoreNative,
+                resetTargets,
+                state: obsLayoutService.getState()
+            });
+            return true;
+        }
 
         if (mode === 'gpu') {
-            const sourceName = field('sourceName') || field('source');
-            if (!sourceName) throw new Error('Missing sourceName');
-            const release = await lockFraming(sourceName);
-            try {
-                const previous = obsLayoutService.getState().sources?.[sourceName];
-                if (!previous) throw Object.assign(new Error('No StreamPulse Aspect settings exist for this source'), { statusCode: 404 });
-                const result = await obsService.callRequest('GetSourceFilterList', { sourceName });
-                const filter = (result?.filters || []).find(f =>
-                    (f.filterKind === 'streampulse_aspect_filter' || f.filterName === 'StreamPulse Aspect') && f.filterEnabled !== false);
-                if (!filter) throw Object.assign(new Error('An enabled StreamPulse Aspect filter is required on the selected source'), { statusCode: 409 });
-                let saved;
-                try {
-                    saved = obsLayoutService.setSourceAspect(sourceName, ZERO_CROP);
-                    await obsService.callRequest('SetSourceFilterSettings', {
-                        sourceName, filterName: filter.filterName, filterSettings: { sync_revision: Date.now() }, overlay: true
-                    });
-                } catch (error) {
-                    try { obsLayoutService.setSourceAspect(sourceName, previous); } catch { /* best-effort restore */ }
-                    throw error;
-                }
-                sendJson(res, { ok: true, mode, sourceName, aspect: saved.aspect, state: saved.state });
-            } finally {
-                release();
+            const reqSource = field('sourceName') || field('source');
+            if (!reqSource) throw new Error('Missing sourceName');
+            const restoreNative = body.restoreNative === true || url.searchParams.get('restoreNative') === '1';
+            const stateSources = obsLayoutService.getState().sources || {};
+            let targets = [reqSource];
+            if (!stateSources[reqSource] && resolveFrameWrappers) {
+                const wrappers = await resolveFrameWrappers(reqSource).catch(() => []);
+                if (wrappers.length) targets = wrappers;
             }
+            const results = [];
+            for (const target of targets) {
+                results.push(await restoreGpuTarget(target, { restoreNative, requireExisting: true }));
+            }
+            sendJson(res, {
+                ok: true,
+                mode,
+                sourceName: results[0].sourceName,
+                aspect: results[0].aspect,
+                state: obsLayoutService.getState()
+            });
             return true;
         }
 
@@ -102,6 +334,17 @@ module.exports = function createCropResetRoutes({ obsLayoutService, obsService, 
                     }
                 } catch { /* OBS may be disconnected */ }
                 throw error;
+            }
+            // If Auto-Crop was applied to this slot's Frame: wrapper (or Slot: scene GPU Aspect filter),
+            // also clear that GPU crop so resetting a Source Slot actually undoes Auto-Crop!
+            if (body.resetWrapper !== false) {
+                const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene).catch(() => []) : [];
+                for (const target of [...new Set([...wrappers, slot.slotScene])]) {
+                    try {
+                        const r = await restoreGpuTarget(target, { restoreNative: false, requireExisting: false });
+                        if (r?.state) state = r.state;
+                    } catch { /* wrapper may not have Aspect filter */ }
+                }
             }
         }
         sendJson(res, { ok: true, mode, sceneName, containerName, sourceName, sceneItemId: item.sceneItemId, ...(state ? { state } : {}) });
