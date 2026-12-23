@@ -1386,6 +1386,8 @@ function stopTextAnimation(node, restoreText = false) {
         node._textAnimWrap = null;
     }
     node._textAnimSig = '';
+    // Number animation owns the DOM children and _rawText while active — never inject a duplicate text node.
+    if (node._numAnimWrap?.parentNode === node || node._numAnimState) return;
     if (restoreText && typeof node._rawText === 'string') {
         const text = node._rawText;
         if (!node.firstElementChild) {
@@ -1703,6 +1705,12 @@ function applyTextAnimation(node, style = {}, type = '') {
         .filter(s => s && !s.startsWith('sp-text-'));
     node.style.animation = baseAnims.join(', ');
 
+    if (node._numAnimWrap?.parentNode === node || node._numAnimState) {
+        stopTextAnimation(node, false);
+        delete node.dataset.textAnim;
+        delete node.dataset.textAnimOnceSig;
+        return;
+    }
     if (animType === 'none' || type === 'speaker-badge') {
         stopTextAnimation(node, true);
         delete node.dataset.textAnim;

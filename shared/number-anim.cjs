@@ -68,10 +68,12 @@ function normalizeNumberAnim(input = {}, overrides = {}) {
  */
 function parseFormattedNumber(input) {
     const text = String(input ?? '');
+    // Mask out any unexpanded {{...}} placeholder tokens so digits inside names (e.g. {{var.goal_1}}) are never parsed as numbers.
+    const scanText = text.includes('{{') ? text.replace(/\{\{[^{}]*\}\}/g, m => ' '.repeat(m.length)) : text;
     // Match optional negative sign + optional currency symbol + digits (with optional comma/space thousands) + optional decimal.
     // Never consume leading whitespace so prefix ("Total: ") stays exact and colons in labels never falsely trigger time detection.
     const re = /(-?)([$€£¥₹₿₩]?)(-?)(\d{1,3}(?:[,\u00a0 ]\d{3})+|\d+)(?:\.(\d+))?/;
-    const match = re.exec(text);
+    const match = re.exec(scanText);
     if (!match) {
         return { hasNumber: false, text, prefix: text, suffix: '', value: NaN, decimals: 0, sepStyle: 'none', currency: '', signBeforeCurrency: true };
     }

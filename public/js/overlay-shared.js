@@ -502,8 +502,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       }
       function parseFormattedNumber3(input) {
         const text = String(input ?? "");
+        const scanText = text.includes("{{") ? text.replace(/\{\{[^{}]*\}\}/g, (m) => " ".repeat(m.length)) : text;
         const re = /(-?)([$€£¥₹₿₩]?)(-?)(\d{1,3}(?:[,\u00a0 ]\d{3})+|\d+)(?:\.(\d+))?/;
-        const match = re.exec(text);
+        const match = re.exec(scanText);
         if (!match) {
           return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
         }
@@ -3444,6 +3445,7 @@ html.sp-fx-paused .sp-num-prev {
       node._textAnimWrap = null;
     }
     node._textAnimSig = "";
+    if (node._numAnimWrap?.parentNode === node || node._numAnimState) return;
     if (restoreText && typeof node._rawText === "string") {
       const text = node._rawText;
       if (!node.firstElementChild) {
@@ -3774,6 +3776,12 @@ html.sp-fx-paused .sp-num-prev {
     else node.style.removeProperty("--sp-ta-tgrad");
     const baseAnims = String(node.style.animation || "").split(",").map((s) => s.trim()).filter((s) => s && !s.startsWith("sp-text-"));
     node.style.animation = baseAnims.join(", ");
+    if (node._numAnimWrap?.parentNode === node || node._numAnimState) {
+      stopTextAnimation(node, false);
+      delete node.dataset.textAnim;
+      delete node.dataset.textAnimOnceSig;
+      return;
+    }
     if (animType === "none" || type === "speaker-badge") {
       stopTextAnimation(node, true);
       delete node.dataset.textAnim;

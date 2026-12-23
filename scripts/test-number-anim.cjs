@@ -46,6 +46,12 @@ test('parseFormattedNumber parses currency, commas, decimals, signs, and labels 
 
     const plain = parseFormattedNumber('No donations yet');
     assert.equal(plain.hasNumber, false);
+
+    const placeholderWithDigits = parseFormattedNumber('{{var.goal_1}}');
+    assert.equal(placeholderWithDigits.hasNumber, false);
+
+    const labeledPlaceholder = parseFormattedNumber('Total: ${{var.raised_2026}}');
+    assert.equal(labeledPlaceholder.hasNumber, false);
 });
 
 test('formatAnimatedNumber preserves prefix/suffix/commas/decimals and honors explicit overrides', () => {
@@ -272,10 +278,25 @@ test('Browser runtime animates all 5 modes plus KPI Strip, Counter, and Meter wi
             await new Promise(r => setTimeout(r, 480));
             const mtrFinal = mtrHost.textContent;
 
-            return { modeResults, loadFinal, kpiInit, kpiFinal, ctrFinal, mtrFinal };
+            // Verify applyTextAnimation(..., type:'none') never injects a duplicate raw text node in front of .sp-num-anim
+            const dupHost = document.createElement('div');
+            stage.appendChild(dupHost);
+            shared.applyNumberAnimation(dupHost, '90', { enabled: true, mode: 'odometer', durationMs: 200, animateOnLoad: false });
+            shared.applyTextAnimation(dupHost, { textAnimation: { type: 'none' } }, 'text');
+            const dupAfterNone = dupHost.textContent;
+            const dupRawPreserved = dupHost._rawText;
+            shared.applyTextAnimation(dupHost, { textAnimation: { type: 'pulse' } }, 'text');
+            const dupAfterPulse = dupHost.textContent;
+            shared.cleanupNode(dupHost);
+            dupHost.remove();
+
+            return { modeResults, loadFinal, kpiInit, kpiFinal, ctrFinal, mtrFinal, dupAfterNone, dupRawPreserved, dupAfterPulse };
         }, NUMBER_ANIM_MODES);
 
         assert.deepEqual(errors, []);
+        assert.equal(result.dupAfterNone, '90');
+        assert.equal(result.dupRawPreserved, '90');
+        assert.equal(result.dupAfterPulse, '90');
         for (const mode of NUMBER_ANIM_MODES) {
             assert.equal(result.modeResults[mode].initialText, '$1,250.00', `${mode} initial`);
             assert.equal(result.modeResults[mode].finalText, '$1,500.00', `${mode} final`);
