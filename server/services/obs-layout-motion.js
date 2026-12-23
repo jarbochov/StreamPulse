@@ -119,6 +119,18 @@ module.exports = function createLayoutMotion({ obsService, itemFade = null, befo
                     }
                 }, current);
             }
+            if (options.layoutRecall && typeof targetVisible === 'boolean' && (!fromVisible || !targetVisible)) {
+                if (!fromVisible && !targetVisible) return { cancelled: !current() };
+                const waitMs = Math.max(0, Math.min(2000, Number(entry.motion?.delayMs) || 0));
+                if (waitMs) await pause(waitMs);
+                if (!current()) return { cancelled: true };
+                // Native Hide owns the outgoing pose; position incoming items before native Show starts.
+                if (targetVisible && Object.keys(to).length) {
+                    await request('SetSceneItemTransform', { ...itemData, sceneItemTransform: to });
+                }
+                await request('SetSceneItemEnabled', { ...itemData, sceneItemEnabled: targetVisible });
+                return { cancelled: !current() };
+            }
             if (options.itemLocal && transition === 'fade') {
                 if (!itemFade) throw new Error('Item Fade requires the current StreamPulse OBS Lua helper. Download and reload streampulse-aspect.lua in OBS Tools → Scripts.');
                 return await itemFade(entry, options, current);

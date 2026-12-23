@@ -1480,6 +1480,28 @@ module.exports = function createObsLayoutRoutes({
                     const match = await resolveTarget(obsService, { ...savedItem, sceneName: layout.sceneName }, cache);
                     resolved.push({ savedItem, match });
                 }
+                const itemKey = (item, id = item.sceneItemId) => JSON.stringify([item.containerName || layout.sceneName, id]);
+                const resolvedKeys = new Set(resolved.map(({ savedItem, match }) => itemKey(savedItem, match.sceneItemId)));
+                for (const previousItem of prevLayout?.items || []) {
+                    if (previousItem.sceneItemId != null && resolvedKeys.has(itemKey(previousItem))) continue;
+                    let match;
+                    try {
+                        match = await resolveTarget(obsService, { ...previousItem, sceneName: layout.sceneName }, cache);
+                    } catch (error) {
+                        if (error.code === 'OBS_TARGET_MISSING') continue;
+                        throw error;
+                    }
+                    const key = itemKey(previousItem, match.sceneItemId);
+                    if (resolvedKeys.has(key)) continue;
+                    resolvedKeys.add(key);
+                    resolved.push({
+                        savedItem: {
+                            ...previousItem, visible: false, transform: null, aspect: null, browserSize: null, motion: null
+                        },
+                        match,
+                        omitted: true
+                    });
+                }
                 let needsEdgeHelper = false;
                 for (const { savedItem, match } of resolved) {
                     if (![savedItem.itemTransition?.showKind, savedItem.itemTransition?.hideKind].includes('canvas_slide')) continue;
@@ -1506,7 +1528,7 @@ module.exports = function createObsLayoutRoutes({
                     if (reservedItem.token) tokens.push(reservedItem.token);
                 }
                 for (const reservedItem of resolved) {
-                    const { savedItem } = reservedItem;
+                    const { savedItem, omitted } = reservedItem;
                     let { token } = reservedItem;
                     const { match } = reservedItem;
                     const entryTarget = { ...savedItem, sceneName: layout.sceneName, sceneItemId: match.sceneItemId };
@@ -1537,6 +1559,7 @@ module.exports = function createObsLayoutRoutes({
                             targetVisible: typeof savedItem.visible === 'boolean' ? savedItem.visible : (match.sceneItemEnabled !== false),
                             to: savedItem.transform || {},
                             motion: (() => {
+                                if (omitted) return null;
                                 const hasOwn = Boolean(savedItem.motion?.pathType || (Array.isArray(savedItem.motion?.waypoints) && savedItem.motion.waypoints.length));
                                 if (hasOwn) return savedItem.motion;
                                 if (reverseReturn && prevLayout) {
@@ -1552,6 +1575,7 @@ module.exports = function createObsLayoutRoutes({
                     }
                 }
                 const result = await animateTransforms(animEntries, {
+                    layoutRecall: true,
                     durationMs,
                     transitionType,
                     pathType,

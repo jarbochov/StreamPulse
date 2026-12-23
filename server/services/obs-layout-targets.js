@@ -22,7 +22,7 @@ async function resolveTarget(obsService, target, cache = new Map()) {
             return null;
         };
         items = await find(items);
-        if (!items) throw new Error('Saved group is no longer in this scene. Rebind this state.');
+        if (!items) throw Object.assign(new Error('Saved group is no longer in this scene. Rebind this state.'), { code: 'OBS_TARGET_MISSING' });
     }
     const hasSourceName = typeof target.sourceName === 'string' && target.sourceName.trim() !== '';
     const hasSceneItemId = Number.isInteger(target.sceneItemId);
@@ -31,7 +31,11 @@ async function resolveTarget(obsService, target, cache = new Map()) {
     }
     const matches = items.filter(item => (!hasSourceName || item.sourceName === target.sourceName)
         && (target.sceneItemId == null || item.sceneItemId === target.sceneItemId));
-    if (matches.length !== 1) throw new Error('Scene item is missing or ambiguous. Rebind this state to the intended item.');
+    if (matches.length !== 1) {
+        throw Object.assign(new Error('Scene item is missing or ambiguous. Rebind this state to the intended item.'), {
+            code: matches.length ? 'OBS_TARGET_AMBIGUOUS' : 'OBS_TARGET_MISSING'
+        });
+    }
     return matches[0];
 }
 

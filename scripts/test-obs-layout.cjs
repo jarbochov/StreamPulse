@@ -1025,6 +1025,8 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
         document.querySelector('#ol-preview-focus-bar').hidden = false;
         document.querySelector('#ol-state-motion-bar').hidden = false;
     });
+    // Let ResizeObserver fit the canvas after the stage controls become visible.
+    await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
     await page.waitForFunction(() => document.querySelector('#ol-canvas').getBoundingClientRect().height > 0);
     const mobileStage = await page.evaluate(() => {
         const panel = document.querySelector('.ol-stage-panel');

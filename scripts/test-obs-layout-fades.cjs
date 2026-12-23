@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 const createBridge = require('../server/services/obs-layout-fades');
 const buildFadeLua = require('../server/services/obs-layout-fade-lua');
@@ -61,6 +62,91 @@ test('independent source states persist Fade without enabling Move+Fade', () => 
     const raw = { ...target, name: 'Fictional Closeup', transitionType: 'fade', transform: { positionX: 125, cropLeft: 5 } };
     assert.equal(normalizeSourceState(raw).transitionType, 'fade');
     assert.equal(normalizeSourceState({ ...raw, transitionType: 'move-fade' }).transitionType, 'move');
+});
+
+test('layout visibility uses native Show/Hide without moving outgoing items or fading shared sources', async () => {
+    const obs = mockObs();
+    let enabled = true;
+    const request = obs.callRequest.bind(obs);
+    obs.callRequest = async (type, data) => {
+        if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: enabled };
+        if (type === 'SetSceneItemEnabled') enabled = data.sceneItemEnabled;
+        return request(type, data);
+    };
+    const engine = createMotion({ obsService: obs });
+    const entry = { ...target, targetVisible: false, to: { positionX: 400, scaleX: 0.5 } };
+    await engine.animate([entry], { layoutRecall: true, transitionType: 'move', durationMs: 40 });
+    assert.deepEqual(obs.writes.map(write => write.type), ['SetSceneItemEnabled'], 'hide must start in place, not move/fade first');
+    obs.writes.length = 0;
+    await engine.animate([entry], { layoutRecall: true, transitionType: 'move-fade', durationMs: 40 });
+    assert.deepEqual(obs.writes, [], 'an already-hidden item must not animate or touch a shared source filter');
+    await engine.animate([{ ...entry, targetVisible: true }], { layoutRecall: true, transitionType: 'move', durationMs: 40 });
+    assert.deepEqual(obs.writes.map(write => write.type), ['SetSceneItemTransform', 'SetSceneItemEnabled']);
+    assert.deepEqual(obs.writes[0].data.sceneItemTransform, entry.to, 'set the destination while hidden before native Show starts');
+});
+
+test('layout recalls hide omitted previous items by physical identity, leaving unmanaged siblings alone', async t => {
+    const service = createLayout({ dataDir: fixture(t) });
+    t.after(() => service.dispose());
+    const obs = mockObs();
+    const request = obs.callRequest.bind(obs);
+    let outgoingReadAt, outgoingHiddenAt;
+    obs.callRequest = async (type, data) => {
+        if (type === 'GetSceneItemEnabled' && data.sceneItemId === 11) outgoingReadAt = performance.now();
+        if (type === 'SetSceneItemEnabled' && data.sceneItemId === 11 && !data.sceneItemEnabled) outgoingHiddenAt = performance.now();
+        return type === 'GetSceneItemList' ? { sceneItems: [
+            { ...target, sceneItemEnabled: true },
+            { ...target, sceneItemId: 12, sceneItemEnabled: true },
+            { ...target, sceneItemId: 13, sourceName: 'Unmanaged Demo Layer', sceneItemEnabled: true }
+        ] } : request(type, data);
+    };
+    const origin = service.saveLayout({
+        name: 'Fictional Two Camera', sceneName: target.sceneName,
+        items: [target, { ...target, sceneItemId: 12 }, { ...target, sceneItemId: 99 }, {
+            ...target, containerName: 'Deleted Fictional Group', sceneItemId: 88
+        }].map(item => ({
+            ...item, visible: true, transform: { positionX: 10 }, motion: { pathType: 'arc-up', delayMs: 1000 }
+        }))
+    }).layout;
+    const destination = service.saveLayout({
+        name: 'Fictional Single Camera', sceneName: target.sceneName, durationMs: 0,
+        items: [{ ...target, sceneItemId: 12, visible: true, transform: { positionX: 100 } }]
+    }).layout;
+    service.setActiveLayoutForScene(target.sceneName, origin.id);
+    const route = createLayoutRoutes({ obsLayoutService: service, obsService: obs, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        await route(req, res, url, url.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/obs-layout/layouts/apply?id=${destination.id}`);
+    assert.equal(response.status, 200);
+    assert.ok(outgoingHiddenAt - outgoingReadAt < 900, 'omitted outgoing items must not inherit the previous entrance delay');
+    assert.deepEqual(obs.writes.filter(write => write.type === 'SetSceneItemEnabled' && !write.data.sceneItemEnabled)
+        .map(write => write.data.sceneItemId), [11], 'hide only the omitted physical item, not another use of the same source');
+    assert.ok(obs.writes.every(write => write.data.sceneItemId !== 13), 'items never managed by the previous layout remain untouched');
+    assert.ok(obs.writes.every(write => ![88, 99].includes(write.data.sceneItemId)), 'deleted outgoing items and groups are safely ignored');
+    assert.ok(obs.writes.every(write => !write.type.includes('SourceFilter')), 'native Hide must not create source-global fades');
+    assert.deepEqual(service.getState().layouts.find(layout => layout.id === destination.id).items.map(item => item.sceneItemId), [12], 'recalls must not rewrite saved layouts');
+});
+
+test('a delayed native layout entrance stays hidden and cancels without stale movement or visibility writes', async () => {
+    const obs = mockObs();
+    const request = obs.callRequest.bind(obs);
+    obs.callRequest = async (type, data) => type === 'GetSceneItemEnabled'
+        ? { sceneItemEnabled: false } : request(type, data);
+    const engine = createMotion({ obsService: obs });
+    const pending = engine.animate([{
+        ...target, targetVisible: true, to: { positionX: 400 }, motion: { delayMs: 1000 }
+    }], { layoutRecall: true, transitionType: 'move', durationMs: 450 });
+    await delay(5);
+    assert.deepEqual(obs.writes, [], 'an incoming source must stay disabled during its saved entrance delay');
+    const cancelled = engine.animate([{ ...target, targetVisible: false, to: {} }], { layoutRecall: true });
+    assert.equal((await pending).cancelled, true);
+    assert.equal((await cancelled).cancelled, false);
+    assert.deepEqual(obs.writes, [], 'superseding a delayed entrance must not reveal or move the item later');
+    assert.equal(engine.isActive(target), false);
 });
 
 test('canvas-edge visibility rules dispatch item-local motion only for visibility changes', async () => {
