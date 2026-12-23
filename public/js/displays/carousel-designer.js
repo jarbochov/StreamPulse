@@ -114,7 +114,12 @@ const VALIGN_TOP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="no
 const VALIGN_MID_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="12" x2="20" y2="12"/><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
 const VALIGN_BOT_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="20" x2="20" y2="20"/><rect x="7" y="10" width="10" height="6" rx="1.5"/></svg>';
 
-const isVarToken = value => /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i.test(String(value || '').trim());
+const isVarToken = value => {
+    const raw = String(value || '').trim();
+    if (!raw) return false;
+    if (window.OverlayShared?.isColorVarExpression) return window.OverlayShared.isColorVarExpression(raw);
+    return /^(?:\{\{[a-z0-9_.:|-]{1,140}\}\}|@[a-z0-9_.:|-]{1,120})$/i.test(raw);
+};
 const colorHex = (value, fallback = '#6366f1') => (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value.slice(0, 7) : fallback.slice(0, 7));
 
 function fontOptionsHtml(current, allowEmpty = false) {

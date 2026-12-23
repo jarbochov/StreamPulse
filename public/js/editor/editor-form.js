@@ -20,12 +20,12 @@ function hasVariableColors(path) {
 
 function resolveColorPreviewHex(value) {
     const raw = String(value || '').trim();
-    if (/^#[0-9a-f]{6}$/i.test(raw)) return raw;
+    if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(raw)) return raw.slice(0, 7);
     if (/^#[0-9a-f]{3}$/i.test(raw)) return `#${[...raw.slice(1)].map(c => c + c).join('')}`;
-    if (raw.includes('{{')) {
+    if (raw.includes('{') || raw.startsWith('@') || /^var:/i.test(raw) || raw.includes('|')) {
         const shared = typeof window !== 'undefined' ? window.OverlayShared : null;
         const resolved = String(shared?.resolveColorToken?.(raw, state.liveStatus || {}, {}) || '').trim();
-        if (/^#[0-9a-f]{6}$/i.test(resolved)) return resolved;
+        if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(resolved)) return resolved.slice(0, 7);
         if (/^#[0-9a-f]{3}$/i.test(resolved)) return `#${[...resolved.slice(1)].map(c => c + c).join('')}`;
     }
     return '#000000';

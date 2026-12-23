@@ -66,15 +66,15 @@ export function badgeVisualControls(element, { fontOptions, inheritFontOptions }
 export function bindBadgeControls(root, primary, render, changed, uploadFont, getStatus, pickColor) {
     const resolveSwatchHex = raw => {
         const str = String(raw || '').trim();
-        if (/^#[a-f\d]{6}/i.test(str)) return str.slice(0, 7);
+        if (/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(str)) return str.slice(0, 7);
         const shared = window.OverlayShared;
-        if (shared?.resolveColorToken && (str.includes('{') || str.startsWith('@') || /^var:/i.test(str))) {
+        if (shared?.resolveColorToken && (str.includes('{') || str.startsWith('@') || /^var:/i.test(str) || str.includes('|'))) {
             const st = getStatus?.() || {};
             const sets = Array.isArray(st.variableSets) ? st.variableSets : [];
             const setObj = sets.find(s => s && s.id === primary()?.imageGroup?.setId) || sets[0] || null;
             const sample = setObj?.roster?.find(m => m && m.enabled !== false) || setObj?.roster?.[0] || null;
             const resolved = shared.resolveColorToken(str, st, {}, sample, setObj);
-            if (/^#[a-f\d]{6}/i.test(resolved || '')) return resolved.slice(0, 7);
+            if (/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(resolved || '')) return resolved.slice(0, 7);
         }
         return '';
     };

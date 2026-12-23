@@ -608,16 +608,16 @@ function normalizePattern(p = {}, isProcedural = false) {
 
 function normalizeGradient(g) {
     g = g || {};
-    const rawMid = String(g.mid || '').trim().slice(0, 80);
+    const rawMid = String(g.mid || '').trim().slice(0, 160);
     const rawColors = Array.isArray(g.colors)
-        ? g.colors.map(c => String(c || '').trim().slice(0, 80)).filter(c => c && c !== 'transparent' && c !== 'none').slice(0, 8)
+        ? g.colors.map(c => String(c || '').trim().slice(0, 160)).filter(c => c && c !== 'transparent' && c !== 'none').slice(0, 8)
         : [];
     const colors = rawColors.length >= 2 ? rawColors : undefined;
     const paletteId = typeof g.paletteId === 'string' && g.paletteId.trim()
         ? g.paletteId.trim().slice(0, 64)
         : '';
-    const from = colors ? colors[0] : String(g.from || '#1f6feb').slice(0, 80);
-    const to = colors ? colors[colors.length - 1] : String(g.to || '#8957e5').slice(0, 80);
+    const from = colors ? colors[0] : String(g.from || '#1f6feb').slice(0, 160);
+    const to = colors ? colors[colors.length - 1] : String(g.to || '#8957e5').slice(0, 160);
     const mid = colors
         ? (colors.length === 3 ? colors[1] : '')
         : (rawMid && rawMid !== 'transparent' && rawMid !== 'none' ? rawMid : '');
@@ -1178,8 +1178,8 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                     fontStyle: ['normal', 'italic'].includes(f.fontStyle) ? f.fontStyle : '',
                     textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'].includes(f.textTransform) ? f.textTransform : '',
                     textShadow: ['inherit', 'none', 'soft', 'hard', 'glow'].includes(f.textShadow) ? f.textShadow : 'inherit',
-                    color: String(f.color || '').slice(0, 80),
-                    bgColor: String(f.bgColor || '').slice(0, 80)
+                    color: String(f.color || '').slice(0, 160),
+                    bgColor: String(f.bgColor || '').slice(0, 160)
                 };
             };
             const fields = hasFieldsArr

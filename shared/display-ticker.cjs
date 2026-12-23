@@ -1,6 +1,7 @@
 'use strict';
 
 const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const TICKER_THEMES = ['esports', 'sports', 'modern', 'arcade', 'minimal'];
 const TICKER_SEPARATORS = ['dot', 'diamond', 'slash', 'bar', 'none'];
@@ -16,7 +17,7 @@ const bound = (value, fallback, min, max) => (
 );
 const cleanColor = (value, fallback) => {
     const str = String(value || '').trim();
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return fallback;
 };
 

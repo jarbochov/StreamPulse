@@ -1,5 +1,5 @@
 import { getDisplayRows, displayFieldValue } from '../../../shared/display-table.cjs';
-import { expandVariables } from './variables.js';
+import { expandVariables, resolveColorToken } from './variables.js';
 import { applyDisplayBorderEffects } from './styles.js';
 
 export function renderDisplayTable(host, element, status, definition) {
@@ -7,6 +7,12 @@ export function renderDisplayTable(host, element, status, definition) {
     if (!set || (!entries.length && (element.display?.setId || ['active', 'slots', 'group', 'ordered'].includes(element.display?.rows)))) return false;
     const config = definition.table;
     const style = definition.style;
+    const rc = (val, fb) => resolveColorToken(val, status, {}) || fb;
+    const bgColor = rc(style.background, 'transparent');
+    const textColor = rc(style.color, '#eef4ff');
+    const borderColor = rc(style.borderColor, 'transparent');
+    const headerBg = rc(style.cellBackground, 'transparent');
+    const altBg = rc(config.alternateColor, '#ffffff0a');
     const rowHeight = Math.max(config.rowHeight, style.fontSize * 1.25 + style.borderWidth);
     const headerHeight = Math.max(config.headerHeight, style.fontSize * 1.25 + style.borderWidth);
     const root = document.createElement('div');
@@ -23,16 +29,16 @@ export function renderDisplayTable(host, element, status, definition) {
         boxSizing: 'border-box',
         width: '100%',
         padding: px(style.padding),
-        background: style.background,
-        color: style.color,
+        background: bgColor,
+        color: textColor,
         fontSize: px(style.fontSize),
         lineHeight: '1.25',
-        fontFamily: style.fontFamily,
+        fontFamily: rc(style.fontFamily, 'sans-serif'),
         borderRadius: px(style.radius),
-        border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${style.borderColor}` : 'none',
+        border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${borderColor}` : 'none',
         overflow: 'hidden'
     });
-    applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
+    applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor, borderRadius: style.radius });
     const table = document.createElement('table');
     Object.assign(table.style, { width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', borderSpacing: '0', background: 'transparent', color: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', fontFamily: 'inherit' });
     const weights = config.columns.reduce((sum, column) => sum + column.width, 0);
@@ -43,7 +49,7 @@ export function renderDisplayTable(host, element, status, definition) {
         columns.append(col);
     }
     table.append(columns);
-    const rowDivider = style.borderWidth > 0 ? `1px solid ${style.borderColor}` : 'none';
+    const rowDivider = style.borderWidth > 0 ? `1px solid ${borderColor}` : 'none';
     const cellStyle = (cell, column, height, isLastRow = false) => Object.assign(cell.style, {
         height: px(height), maxHeight: px(height), boxSizing: 'border-box', padding: `0 ${px(8)}`,
         textAlign: column.align, verticalAlign: 'middle', overflow: 'hidden', whiteSpace: 'nowrap',
@@ -52,7 +58,7 @@ export function renderDisplayTable(host, element, status, definition) {
     if (config.showHeader) {
         const thead = document.createElement('thead');
         const tr = document.createElement('tr');
-        tr.style.background = style.cellBackground;
+        tr.style.background = headerBg;
         for (const column of config.columns) {
             const th = document.createElement('th');
             th.scope = 'col';
@@ -67,7 +73,7 @@ export function renderDisplayTable(host, element, status, definition) {
     for (const [index, entry] of entries.entries()) {
         const tr = document.createElement('tr');
         tr.dataset.displayRow = entry.id;
-        tr.style.background = index % 2 ? config.alternateColor : 'transparent';
+        tr.style.background = index % 2 ? altBg : 'transparent';
         const isLast = index === entries.length - 1;
         for (const column of config.columns) {
             const td = document.createElement('td');

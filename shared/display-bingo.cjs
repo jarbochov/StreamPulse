@@ -2,6 +2,7 @@
 
 const { COUNTER_THEME_PRESETS } = require('./display-counter.cjs');
 const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const BINGO_SIZES = [3, 4, 5];
 const BINGO_STAMP_STYLES = ['check', 'x', 'dauber', 'fill', 'star'];
@@ -18,7 +19,7 @@ const bound = (value, fallback, min, max) => (
 );
 const cleanColor = (value, fallback) => {
     const str = String(value || '').trim();
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return fallback;
 };
 

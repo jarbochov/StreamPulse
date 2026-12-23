@@ -31,14 +31,14 @@ const options = (values, current) => values.map(item => item.group
     : `<option value="${esc(item[0])}"${String(item[0]) === String(current) ? ' selected' : ''}>${esc(item[1])}</option>`).join('');
 function previewSwatchHex(value) {
     const raw = String(value || '').trim();
-    if (/^#[a-f\d]{6}/i.test(raw)) return raw.slice(0, 7);
+    if (/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(raw)) return raw.slice(0, 7);
     const context = formContext();
     const shared = window.OverlayShared;
-    if (context && shared?.resolveColorToken && (raw.includes('{') || raw.startsWith('@') || /^var:/i.test(raw))) {
-        const setObj = Array.isArray(context.sets) ? context.sets.find(s => s && s.id === context.catalogId) : null;
+    if (shared?.resolveColorToken && (raw.includes('{') || raw.startsWith('@') || /^var:/i.test(raw) || raw.includes('|'))) {
+        const setObj = Array.isArray(context?.sets) ? context.sets.find(s => s && s.id === context.catalogId) : null;
         const sampleMember = setObj?.roster?.find(m => m && m.enabled !== false) || setObj?.roster?.[0] || null;
-        const resolved = shared.resolveColorToken(raw, { customVars: context.variables || [], variableSets: context.sets || [] }, {}, sampleMember, setObj);
-        if (/^#[a-f\d]{6}/i.test(resolved || '')) return resolved.slice(0, 7);
+        const resolved = shared.resolveColorToken(raw, { customVars: context?.variables || [], variableSets: context?.sets || [] }, {}, sampleMember, setObj);
+        if (/^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(resolved || '')) return resolved.slice(0, 7);
     }
     return '#000000';
 }

@@ -6,6 +6,104 @@
     const matches = (query, text) => query.split(/\s+/).every(term => text.toLowerCase().includes(term));
     let dialog = null, options = null;
     const directState = { open: false, setId: '', mode: 'position', selector: '1', field: '' };
+    const colorModState = {
+        preset: '',
+        light: 0,
+        alpha: 100,
+        hue: 0,
+        sat: 0,
+        mixColor: '#ffffff',
+        mixPct: 0,
+        contrast: false,
+        tuneOpen: false
+    };
+
+    function resetColorModState() {
+        colorModState.preset = '';
+        colorModState.light = 0;
+        colorModState.alpha = 100;
+        colorModState.hue = 0;
+        colorModState.sat = 0;
+        colorModState.mixColor = '#ffffff';
+        colorModState.mixPct = 0;
+        colorModState.contrast = false;
+    }
+
+    function applyColorModPreset(chain) {
+        resetColorModState();
+        colorModState.preset = String(chain || '').trim();
+        for (const seg of colorModState.preset.split('|').map(s => s.trim()).filter(Boolean)) {
+            const [name, a1, a2] = seg.split(':').map(s => s.trim());
+            const key = name.toLowerCase();
+            if (key === 'lighten' || key === 'tint') colorModState.light = Math.max(-80, Math.min(80, Math.round(Number(a1) || 25)));
+            else if (key === 'darken' || key === 'shade') colorModState.light = -Math.max(0, Math.min(80, Math.round(Number(a1) || 30)));
+            else if (key === 'alpha' || key === 'opacity') colorModState.alpha = Math.max(5, Math.min(100, Math.round(Number(a1) || 50)));
+            else if (key === 'hue') colorModState.hue = Math.max(-180, Math.min(180, Math.round(Number(a1) || 180)));
+            else if (key === 'saturate') colorModState.sat = Math.max(-80, Math.min(80, Math.round(Number(a1) || 20)));
+            else if (key === 'desaturate' || key === 'mute') colorModState.sat = -Math.max(0, Math.min(80, Math.round(Number(a1) || 25)));
+            else if (key === 'mix' && a1) {
+                if (/^#[0-9a-f]{6}$/i.test(a1)) colorModState.mixColor = a1;
+                colorModState.mixPct = Math.max(0, Math.min(90, Math.round(Number(a2) || 30)));
+            } else if (key === 'contrast' || key === 'autocontrast') {
+                colorModState.contrast = true;
+            }
+        }
+    }
+
+    function buildColorModChain() {
+        const parts = [];
+        if (colorModState.light > 0) parts.push(`lighten:${colorModState.light}`);
+        else if (colorModState.light < 0) parts.push(`darken:${Math.abs(colorModState.light)}`);
+        if (colorModState.sat > 0) parts.push(`saturate:${colorModState.sat}`);
+        else if (colorModState.sat < 0) parts.push(`desaturate:${Math.abs(colorModState.sat)}`);
+        if (colorModState.hue !== 0) parts.push(`hue:${colorModState.hue}`);
+        if (colorModState.mixPct > 0 && /^#[0-9a-f]{6}$/i.test(colorModState.mixColor)) {
+            parts.push(`mix:${colorModState.mixColor}:${colorModState.mixPct}`);
+        }
+        if (colorModState.contrast) parts.push('contrast');
+        if (colorModState.alpha < 100) parts.push(`alpha:${colorModState.alpha}`);
+        return parts.join('|');
+    }
+
+    function renderColorModBar() {
+        const host = dialog?.querySelector('#sp-color-mod');
+        if (!host) return;
+        const shared = root.OverlayShared;
+        const presets = Array.isArray(shared?.COLOR_MODIFIER_PRESETS) ? shared.COLOR_MODIFIER_PRESETS : [];
+        const chain = buildColorModChain();
+        const chipsHtml = presets.map(p => {
+            const active = p.chain === chain;
+            return `<button type="button" class="sp-cmod-chip${active ? ' active' : ''}" data-sp-cmod-preset="${esc(p.chain)}" aria-pressed="${active}">${esc(p.label)}</button>`;
+        }).join('');
+        host.innerHTML = `<div class="sp-cmod-head">
+                <span class="sp-cmod-label">Color modifier</span>
+                <code class="sp-cmod-chain">${chain ? esc(`|${chain}`) : 'Exact color (no modifier)'}</code>
+                ${chain ? '<button type="button" class="sp-cmod-reset" data-sp-cmod-reset="1">Reset</button>' : ''}
+            </div>
+            <div class="sp-cmod-chips">${chipsHtml}</div>
+            <details class="sp-cmod-tune"${colorModState.tuneOpen ? ' open' : ''}>
+                <summary>Fine tune &amp; blend</summary>
+                <div class="sp-cmod-grid">
+                    <label><span>Lighten / Darken <strong>${colorModState.light > 0 ? `+${colorModState.light}%` : `${colorModState.light}%`}</strong></span><input type="range" min="-80" max="80" step="5" value="${colorModState.light}" data-sp-cmod-range="light"></label>
+                    <label><span>Opacity <strong>${colorModState.alpha}%</strong></span><input type="range" min="5" max="100" step="5" value="${colorModState.alpha}" data-sp-cmod-range="alpha"></label>
+                    <label><span>Hue shift <strong>${colorModState.hue > 0 ? `+${colorModState.hue}°` : `${colorModState.hue}°`}</strong></span><input type="range" min="-180" max="180" step="10" value="${colorModState.hue}" data-sp-cmod-range="hue"></label>
+                    <label><span>Saturation <strong>${colorModState.sat > 0 ? `+${colorModState.sat}%` : `${colorModState.sat}%`}</strong></span><input type="range" min="-80" max="80" step="5" value="${colorModState.sat}" data-sp-cmod-range="sat"></label>
+                    <label class="sp-cmod-mix"><span>Mix / Blend color <strong>${colorModState.mixPct}%</strong></span><span class="sp-cmod-mix-row"><input type="color" value="${esc(colorModState.mixColor)}" data-sp-cmod-mix-color="1" aria-label="Blend color"><input type="range" min="0" max="90" step="5" value="${colorModState.mixPct}" data-sp-cmod-range="mixPct"></span></label>
+                    <label class="sp-cmod-chk"><input type="checkbox" data-sp-cmod-contrast="1"${colorModState.contrast ? ' checked' : ''}> Auto-contrast text color</label>
+                </div>
+            </details>`;
+    }
+
+    function formatColorPreviewHtml(previewColor, chain, fallbackLabel = 'Empty') {
+        const shared = root.OverlayShared;
+        const hasColor = looksLikeCssColor(previewColor);
+        if (!hasColor) return `<span>${esc(previewColor || fallbackLabel)}</span>`;
+        if (!chain || !shared?.applyColorModifiers) {
+            return `<span class="sp-color-dot"><i style="background-color:${esc(previewColor)}"></i></span><span>${esc(previewColor)}</span>`;
+        }
+        const modified = shared.applyColorModifiers(previewColor, chain) || previewColor;
+        return `<span class="sp-color-dot" title="Original: ${esc(previewColor)}"><i style="background-color:${esc(previewColor)}"></i></span><svg class="sp-color-arrow" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/></svg><span class="sp-color-dot is-after" title="Modified: ${esc(modified)}"><i style="background-color:${esc(modified)}"></i></span><span>${esc(modified)}</span>`;
+    }
 
     function injectStyles() {
         if (document.getElementById('sp-picker-style')) return;
@@ -23,6 +121,7 @@
         dialog.innerHTML = `<h3 id="sp-title">Insert placeholder</h3>
             <p id="sp-subtitle" class="hint" style="margin:0 0 .5rem">Live values update as data changes. Click one to insert it at your cursor.</p>
             <input id="sp-search" type="search" aria-label="Search placeholders" placeholder="Search timers, clock, events, goals…">
+            <div id="sp-color-mod" class="sp-color-mod"></div>
             <div class="sp-fmt"><span>Format <span class="hint">(optional; dates, timer clocks and lists)</span></span>
                 <input id="sp-format" list="sp-format-presets" placeholder="e.g. dddd, MMM D · h:mm A" spellcheck="false"><datalist id="sp-format-presets"></datalist>
                 <span class="hint">YYYY year · MMMM/MMM/MM month · dddd/ddd weekday · D/Do/DD day · h/hh/H/HH hour · mm minutes · ss seconds · A am/pm · [text] literal</span>
@@ -34,6 +133,58 @@
         $('sp-search').addEventListener('input', render);
         $('sp-format').addEventListener('input', render);
         $('sp-close').addEventListener('click', () => dialog.close());
+        $('sp-color-mod').addEventListener('click', event => {
+            const resetBtn = event.target.closest('[data-sp-cmod-reset]');
+            if (resetBtn) {
+                resetColorModState();
+                render();
+                return;
+            }
+            const presetBtn = event.target.closest('[data-sp-cmod-preset]');
+            if (presetBtn) {
+                applyColorModPreset(presetBtn.dataset.spCmodPreset);
+                render();
+            }
+        });
+        $('sp-color-mod').addEventListener('input', event => {
+            const range = event.target.closest('[data-sp-cmod-range]');
+            if (range) {
+                colorModState[range.dataset.spCmodRange] = Number(range.value) || 0;
+                const strong = range.closest('label')?.querySelector('strong');
+                if (strong) {
+                    const key = range.dataset.spCmodRange;
+                    const v = colorModState[key];
+                    strong.textContent = key === 'hue' ? (v > 0 ? `+${v}°` : `${v}°`) : key === 'light' || key === 'sat' ? (v > 0 ? `+${v}%` : `${v}%`) : `${v}%`;
+                }
+                const chainEl = dialog.querySelector('.sp-cmod-chain');
+                const chain = buildColorModChain();
+                if (chainEl) chainEl.textContent = chain ? `|${chain}` : 'Exact color (no modifier)';
+                renderColorListOnly();
+                return;
+            }
+            const mixColor = event.target.closest('[data-sp-cmod-mix-color]');
+            if (mixColor) {
+                colorModState.mixColor = mixColor.value;
+                if (colorModState.mixPct === 0) colorModState.mixPct = 30;
+                render();
+            }
+        });
+        $('sp-color-mod').addEventListener('change', event => {
+            const range = event.target.closest('[data-sp-cmod-range]');
+            if (range) {
+                render();
+                return;
+            }
+            const chk = event.target.closest('[data-sp-cmod-contrast]');
+            if (chk) {
+                colorModState.contrast = chk.checked;
+                render();
+            }
+        });
+        $('sp-color-mod').addEventListener('toggle', event => {
+            const det = event.target.closest('.sp-cmod-tune');
+            if (det) colorModState.tuneOpen = det.open;
+        }, true);
         $('sp-list').addEventListener('change', event => {
             const ctrl = event.target.closest('[data-sp-direct-ctrl]');
             if (!ctrl) return;
@@ -143,9 +294,11 @@
 
         const resolved = shared.resolveSetItemToken(tokenKey, status);
         const previewVal = resolved.matched ? String(resolved.value ?? '') : '';
-        const swatch = filterMode === 'color' && looksLikeCssColor(previewVal)
-            ? `<span class="sp-color-dot" style="background-color:${esc(previewVal)}"></span>`
-            : '';
+        const modChain = filterMode === 'color' ? buildColorModChain() : '';
+        const fullTokenKey = modChain ? `${tokenKey}|${modChain}` : tokenKey;
+        const previewHtml = filterMode === 'color'
+            ? formatColorPreviewHtml(previewVal, modChain, 'Empty')
+            : `<span>${esc(previewVal || 'Empty')}</span>`;
 
         return `<details class="sp-direct-items"${directState.open ? ' open' : ''}>
             <summary>Direct Variable Set Item <span class="hint">(pick any item by .1, .2, or pinned slug)</span></summary>
@@ -167,10 +320,10 @@
                     <select data-sp-direct-ctrl="field">${fieldOpts.map(o => `<option value="${esc(o.value)}"${o.value === fieldKey ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
                 </label>
             </div>
-            <button type="button" class="sp-direct-insert" data-token="${esc(tokenKey)}">
+            <button type="button" class="sp-direct-insert" data-token="${esc(fullTokenKey)}">
                 <span>Insert direct set item</span>
-                <code>{{${esc(tokenKey)}}}</code>
-                <span class="preview">${swatch}<span>${esc(previewVal || 'Empty')}</span></span>
+                <code>{{${esc(fullTokenKey)}}}</code>
+                <span class="preview">${previewHtml}</span>
             </button>
         </details>`;
     }
@@ -220,6 +373,28 @@
         return groups;
     }
 
+    function renderColorListOnly() {
+        const shared = root.OverlayShared;
+        const status = options.getStatus() || {};
+        const table = shared.variableTable(status, options.getContext?.() || {});
+        const query = dialog.querySelector('#sp-search').value.trim().toLowerCase();
+        const modChain = buildColorModChain();
+        const directHtml = renderDirectSetItemPicker(status, 'color');
+        const groups = buildColorGroups(status, table);
+        const html = groups.map(group => {
+            const items = group.items.filter(item => !query || matches(query, `${group.label} ${item.key} ${item.label} ${item.preview || ''}`));
+            if (!items.length) return '';
+            return `<h4>${esc(group.label)}</h4>` + items.map(item => {
+                const previewColor = item.preview || '';
+                const fullKey = modChain ? `${item.key}|${modChain}` : item.key;
+                const codeText = item.raw ? fullKey : `{{${fullKey}}}`;
+                const previewHtml = formatColorPreviewHtml(previewColor, modChain, item.state || (item.raw ? 'Per member' : 'Empty'));
+                return `<button type="button" data-token="${esc(fullKey)}"${item.raw ? ' data-raw-token="1"' : ''}><span>${esc(item.label)}</span><code>${esc(codeText)}</code><span class="preview">${previewHtml}</span></button>`;
+            }).join('');
+        }).join('');
+        dialog.querySelector('#sp-list').innerHTML = (directHtml + html) || '<p class="hint">No color variables or member color fields defined yet. Create a Color variable in Variables &amp; Placeholders.</p>';
+    }
+
     function render() {
         const shared = root.OverlayShared;
         const status = options.getStatus() || {};
@@ -245,21 +420,8 @@
         }
 
         if (colorMode) {
-            const directHtml = renderDirectSetItemPicker(status, 'color');
-            const groups = buildColorGroups(status, table);
-            const html = groups.map(group => {
-                const items = group.items.filter(item => !query || matches(query, `${group.label} ${item.key} ${item.label} ${item.preview || ''}`));
-                if (!items.length) return '';
-                return `<h4>${esc(group.label)}</h4>` + items.map(item => {
-                    const previewColor = item.preview || '';
-                    const swatch = looksLikeCssColor(previewColor)
-                        ? `<span class="sp-color-dot" style="background-color:${esc(previewColor)}"></span>`
-                        : '';
-                    const codeText = item.raw ? item.key : `{{${item.key}}}`;
-                    return `<button type="button" data-token="${esc(item.key)}"${item.raw ? ' data-raw-token="1"' : ''}><span>${esc(item.label)}</span><code>${esc(codeText)}</code><span class="preview">${swatch}<span>${esc(previewColor || item.state || (item.raw ? 'Per member' : 'Empty'))}</span></span></button>`;
-                }).join('');
-            }).join('');
-            dialog.querySelector('#sp-list').innerHTML = (directHtml + html) || '<p class="hint">No color variables or member color fields defined yet. Create a Color variable in Variables &amp; Placeholders.</p>';
+            renderColorModBar();
+            renderColorListOnly();
             return;
         }
 
@@ -325,7 +487,12 @@
         if (!dialog) build();
         const isColor = options.filter === 'color';
         const isImage = options.filter === 'image';
+        if (isColor) {
+            resetColorModState();
+            colorModState.tuneOpen = false;
+        }
         dialog.classList.toggle('is-color-mode', isColor || isImage || options.filter === 'number');
+        dialog.classList.toggle('is-color-filter', isColor);
         dialog.querySelector('#sp-title').textContent = options.title || (isImage ? 'Insert image placeholder' : isColor ? 'Bind color variable' : 'Insert placeholder');
         dialog.querySelector('#sp-subtitle').textContent = options.subtitle || (isImage ? 'Choose artwork, an Image variable, or an Image field from a variable set.' : isColor ? 'Click a color variable or member color field to bind it dynamically.' : 'Live values update as data changes. Click one to insert it at your cursor.');
         dialog.querySelector('#sp-search').placeholder = isImage ? 'Search image variables, artwork or image fields...' : options.filter === 'number' ? 'Search Number variables or groups...' : isColor ? 'Search color variables or member fields…' : 'Search timers, clock, events, goals…';

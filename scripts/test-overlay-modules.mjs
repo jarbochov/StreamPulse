@@ -62,7 +62,7 @@ try {
             'BADGE_TRANSITION_MODES', 'BADGE_EXIT_MODES', 'BADGE_TRANSITION_EASINGS',
             'defaultBadgeTransition', 'normalizeBadgeTransition', 'resolveBadgeExitMode', 'badgeTransitionCssEasing',
             'applyBadgeTransitions', 'captureBadgeSnapshot', 'cleanupBadgeTransitions',
-            'parseCssColorRgba', 'resolveSurfaceRgba', 'pickAutoContrastTextColor',
+            'COLOR_MODIFIER_PRESETS', 'parseCssColorRgba', 'rgbaToHex', 'splitColorModifierChain', 'applyColorModifiers', 'isColorVarExpression', 'resolveSurfaceRgba', 'pickAutoContrastTextColor',
             'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields',
             'DISPLAY_KINDS', 'DISPLAY_ROW_SCOPES', 'DISPLAY_ROW_SCOPE_OPTIONS', 'normalizeRowScope', 'filterSetEntriesByScope', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
             'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows',

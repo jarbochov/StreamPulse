@@ -1,5 +1,7 @@
 'use strict';
 
+const { isColorVarExpression } = require('./color-contrast.cjs');
+
 const SPEAKER_LAYOUTS = ['horizontal', 'cspan-banner', 'compact-pill', 'vertical-card', 'avatar-only'];
 const AVATAR_SHAPES = ['circle', 'squircle', 'square'];
 
@@ -7,9 +9,11 @@ const text = (value, limit = 120) => String(value ?? '').trim().slice(0, limit);
 const num = (value, fallback, min, max) => (Number.isFinite(Number(value)) && value !== '' && value != null
     ? Math.max(min, Math.min(max, Number(value)))
     : fallback);
-const hexColor = (value, fallback) => (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(String(value || '').trim())
-    ? String(value).trim()
-    : fallback);
+const hexColor = (value, fallback) => {
+    const s = String(value || '').trim();
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s) || s === 'transparent' || isColorVarExpression(s)) return s;
+    return fallback;
+};
 
 function defaultSpeakerBadge() {
     return {

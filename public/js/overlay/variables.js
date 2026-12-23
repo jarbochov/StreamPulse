@@ -1,8 +1,10 @@
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
 import variableSetItems from '../../../shared/variable-set-items.cjs';
+import colorContrast from '../../../shared/color-contrast.cjs';
 const { variableKey } = variablePaths;
 const { resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
+const { splitColorModifierChain, applyColorModifiers } = colorContrast;
 import { loadDisplayLibrary } from './displays.js';
 import { linkedPlaceholders } from './linked-placeholders.js';
 const VARIABLE_GROUPS = [
@@ -1039,7 +1041,8 @@ function hasColorVarToken(raw, allowMember = false) {
     const str = raw.trim();
     if (!str) return false;
     if (allowMember && str.startsWith('@')) return true;
-    return str.includes('{{') || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str);
+    if (str.includes('{{') || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str)) return true;
+    return str.includes('|') && splitColorModifierChain(str).modifiers.length > 0;
 }
 
 function resolveMemberSelectColor(val, fieldKey, setObj, wantColorOnly = false) {
@@ -1060,7 +1063,8 @@ function resolveMemberSelectColor(val, fieldKey, setObj, wantColorOnly = false) 
 function resolveColorToken(raw, status, context, member = null, setObj = null) {
     const str = String(raw ?? '').trim();
     if (!str) return '';
-    let candidate = str;
+    const { base, modifiers } = splitColorModifierChain(str);
+    let candidate = base;
     if (candidate.startsWith('@')) {
         if (!member) return '';
         let fk = candidate.slice(1).trim();
@@ -1076,10 +1080,16 @@ function resolveColorToken(raw, status, context, member = null, setObj = null) {
         candidate = val;
     }
     const normalized = normalizeColorVarExpression(candidate);
-    if (!normalized.includes('{{')) return normalized;
-    const expanded = expandVariables(normalized, status, context, false).trim();
-    if (!expanded || expanded.includes('{{') || COLON_VAR_RE.test(expanded)) return '';
-    return expanded;
+    let resolved = normalized;
+    if (normalized.includes('{{')) {
+        const expanded = expandVariables(normalized, status, context, false).trim();
+        if (!expanded || expanded.includes('{{') || COLON_VAR_RE.test(expanded)) return '';
+        resolved = expanded;
+    }
+    if (modifiers.length) {
+        return applyColorModifiers(resolved, modifiers);
+    }
+    return resolved;
 }
 
 function resolveStyleVariables(style, status, context, member = null, setObj = null) {

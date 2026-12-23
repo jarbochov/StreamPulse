@@ -684,16 +684,11 @@ function renderImageGroupFieldsModal() {
     if (host && (host.getClientRects().length || fieldsSignature !== renderedFieldsSignature)) {
         const hexOr = (val, fallback) => {
             const raw = String(val || '').trim();
-            if (/^#[0-9a-f]{6}$/i.test(raw)) return raw;
-            if (raw.startsWith('@')) {
-                const fk = raw.slice(1).trim();
-                const sample = String((setObj?.roster || [])[0]?.values?.[fk] || '').trim();
-                if (/^#[0-9a-f]{6}$/i.test(sample)) return sample;
-            }
-            if (raw.includes('{{var.')) {
-                const m = raw.match(/\{\{\s*var\.([a-z0-9_.]+)\s*\}\}/i);
-                const cv = m && (state.liveStatus?.customVars || []).find(v => shared.variableKey(v) === m[1]);
-                if (cv && /^#[0-9a-f]{6}$/i.test(cv.value || '')) return cv.value;
+            if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(raw)) return raw.slice(0, 7);
+            if (shared?.resolveColorToken && (raw.startsWith('@') || raw.includes('{') || /^var:/i.test(raw) || raw.includes('|'))) {
+                const sample = (setObj?.roster || []).find(m => m && m.enabled !== false) || (setObj?.roster || [])[0] || null;
+                const resolved = shared.resolveColorToken(raw, state.liveStatus || {}, {}, sample, setObj);
+                if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(resolved || '')) return resolved.slice(0, 7);
             }
             return fallback;
         };
@@ -739,7 +734,7 @@ function renderImageGroupFieldsModal() {
                     <label>Border (px)<input type="number" data-ig-fprop="imgBorderW" value="${esc(f.imgBorderW ?? 0)}" min="0" max="8"></label>
                     <label class="ig-field-inline-chk"><input type="checkbox" data-ig-fprop="inline"${f.inline ? ' checked' : ''}> Inline with neighbor</label>
                     <label class="ig-grid-span2">Border color<span class="ig-color-mini"><input type="color" data-ig-fcolor="color" value="${esc(hexOr(f.color, '#ffffff'))}" aria-label="Image border color"><input type="text" data-ig-fprop="color" value="${esc(f.color || '')}" placeholder="Auto or @var" maxlength="80" spellcheck="false">${colorVarPickBtn('color')}</span></label>
-                    <label class="ig-grid-span2">Plate background<span class="ig-color-mini"><input type="color" data-ig-fcolor="bgColor" value="${esc(hexOr(f.bgColor, '#0f172a'))}" aria-label="Image plate background"><input type="text" data-ig-fprop="bgColor" value="${esc(f.bgColor || '')}" placeholder="None or @var" maxlength="80" spellcheck="false">${colorVarPickBtn('bgColor')}</span></label>
+                    <label class="ig-grid-span2">Plate background<span class="ig-color-mini"><input type="color" data-ig-fcolor="bgColor" value="${esc(hexOr(f.bgColor, '#0f172a'))}" aria-label="Image plate background"><input type="text" data-ig-fprop="bgColor" value="${esc(f.bgColor || '')}" placeholder="None, @field, or @color|alpha:30" maxlength="160" spellcheck="false">${colorVarPickBtn('bgColor')}</span></label>
                 </div>`
                 : `<div class="ig-field-row-mid">
                     <label>Style role<select data-ig-fprop="role">${IMAGE_GROUP_FIELD_ROLES.map(r => `<option value="${esc(r)}"${r === f.role ? ' selected' : ''}>${esc(IG_ROLE_LABELS[r] || r)}</option>`).join('')}</select></label>
@@ -759,8 +754,8 @@ function renderImageGroupFieldsModal() {
                     <label>Pad Y (px)<input type="number" data-ig-fprop="padY" value="${esc(f.padY ?? '')}" placeholder="Auto" min="0" max="32"></label>
                     <label class="ig-field-inline-chk"><input type="checkbox" data-ig-fprop="fontStyle"${f.fontStyle === 'italic' ? ' checked' : ''}> Italic</label>
                     <label class="ig-field-inline-chk"><input type="checkbox" data-ig-fprop="inline"${f.inline ? ' checked' : ''}> Inline</label>
-                    <label class="ig-grid-span2">Text color<span class="ig-color-mini"><input type="color" data-ig-fcolor="color" value="${esc(hexOr(f.color, '#ffffff'))}" aria-label="Field color picker"><input type="text" data-ig-fprop="color" value="${esc(f.color || '')}" placeholder="Auto, @field, or {{var.x}}" maxlength="80" spellcheck="false">${colorVarPickBtn('color')}</span></label>
-                    <label class="ig-grid-span2">Pill background<span class="ig-color-mini"><input type="color" data-ig-fcolor="bgColor" value="${esc(hexOr(f.bgColor, '#0ea5e9'))}" aria-label="Field badge bg picker"><input type="text" data-ig-fprop="bgColor" value="${esc(f.bgColor || '')}" placeholder="None, @field, or {{var.x}}" maxlength="80" spellcheck="false">${colorVarPickBtn('bgColor')}</span></label>
+                    <label class="ig-grid-span2">Text color<span class="ig-color-mini"><input type="color" data-ig-fcolor="color" value="${esc(hexOr(f.color, '#ffffff'))}" aria-label="Field color picker"><input type="text" data-ig-fprop="color" value="${esc(f.color || '')}" placeholder="Auto, @color|lighten:25, or {{var.x}}" maxlength="160" spellcheck="false">${colorVarPickBtn('color')}</span></label>
+                    <label class="ig-grid-span2">Pill background<span class="ig-color-mini"><input type="color" data-ig-fcolor="bgColor" value="${esc(hexOr(f.bgColor, '#0ea5e9'))}" aria-label="Field badge bg picker"><input type="text" data-ig-fprop="bgColor" value="${esc(f.bgColor || '')}" placeholder="None, @color|alpha:20, or {{var.x}}" maxlength="160" spellcheck="false">${colorVarPickBtn('bgColor')}</span></label>
                     <label class="ig-grid-span2">Inline icon<span class="ig-color-mini"><button type="button" data-ig-pick-icon="${idx}" style="flex:1;min-width:0;display:inline-flex;align-items:center;gap:0.35rem;justify-content:flex-start;flex-wrap:wrap;text-align:left;">${f.icon === 'none' ? '<span>Hidden</span>' : f.icon ? `<i class="${esc(f.icon)}"></i> <span>${esc(f.icon)}</span>` : setFieldIcon ? `<i class="${esc(setFieldIcon)}"></i> <span>Auto (${esc(setFieldIcon)})</span>` : '<span>Pick icon…</span>'}</button>${f.icon ? `<button type="button" class="ig-var-pick-btn" data-ig-clear-icon="${idx}" title="Reset icon to Auto / None">&times;</button>` : ''}</span></label>
                 </div>`;
 

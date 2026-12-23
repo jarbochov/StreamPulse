@@ -2,6 +2,7 @@
 
 const { DISPLAY_ROW_SCOPES, filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const COUNTER_STYLES = ['pips', 'hearts', 'stars', 'diamonds', 'squares', 'bars', 'icon', 'tally', 'tally-chalk', 'number'];
 const COUNTER_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy', 'chalkboard'];
@@ -132,12 +133,12 @@ const bound = (value, fallback, min, max) => (
 const VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
 const cleanColor = (value, fallback) => {
     const str = String(value || '').trim();
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return fallback;
 };
 const optionalColor = value => {
     const str = String(value || '').trim();
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return '';
 };
 

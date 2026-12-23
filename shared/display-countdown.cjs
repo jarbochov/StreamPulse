@@ -1,4 +1,5 @@
 const { BORDER_STYLES, BORDER_ANIM_TYPES } = require('./border-catalog.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const ANCHORS = ['center', 'top-left', 'top-center', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-center', 'bottom-right'];
 const DIGIT_ANIMATIONS = ['slide-down', 'slide-up', 'flip', 'pop', 'fade', 'none'];
@@ -13,7 +14,11 @@ const BG_MODES = ['transparent', 'solid', 'gradient', 'glass', 'image'];
 
 const num = (v, fb, min, max) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.max(min, Math.min(max, Number(v))) : fb);
 const str = (v, fb = '', max = 80) => String(v ?? fb).trim().slice(0, max);
-const hexColor = (v, fb = '') => (/^#[0-9a-f]{3,8}$/i.test(String(v || '').trim()) ? String(v).trim() : fb);
+const hexColor = (v, fb = '') => {
+    const s = String(v || '').trim();
+    if (/^#[0-9a-f]{3,8}$/i.test(s) || s === 'transparent' || isColorVarExpression(s)) return s;
+    return fb;
+};
 const oneOf = (v, list, fb) => (list.includes(v) ? v : fb);
 
 function defaultCountdownStages() {

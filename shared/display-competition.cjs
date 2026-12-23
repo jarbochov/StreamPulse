@@ -3,6 +3,7 @@
 const { normalizeCommonStyle } = require('./display-broadcast.cjs');
 const { normalizeRowScope } = require('./display-source.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const clamp = (v, fb, min, max) => {
     const n = Number(v);
@@ -17,7 +18,7 @@ const col = (v, fb) => {
     if (!s) return fb;
     if (s.toLowerCase() === 'transparent' || s.toLowerCase() === 'none') return 'transparent';
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
-    if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+    if (isColorVarExpression(s)) return s;
     if (/^rgba?\(/i.test(s)) return s;
     return fb;
 };

@@ -1,6 +1,7 @@
 'use strict';
 
 const borderCatalog = require('./border-catalog.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const THEME_OVERRIDE_KEYS = [
     'fontFamily',
@@ -68,11 +69,7 @@ const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const num = (value, fallback, min, max) => (Number.isFinite(Number(value)) && value !== '' && value != null
     ? Math.max(min, Math.min(max, Number(value)))
     : fallback);
-const isVarToken = value => {
-    const clean = String(value || '').trim();
-    return /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(clean)
-        || /^var:[a-z0-9_.-]+(?:\|[^\s]*)?$/i.test(clean);
-};
+const isVarToken = value => isColorVarExpression(value);
 const colorOrToken = (value, fallback) => {
     const clean = String(value || '').trim();
     if (clean.toLowerCase() === 'transparent' || clean.toLowerCase() === 'none') return 'transparent';

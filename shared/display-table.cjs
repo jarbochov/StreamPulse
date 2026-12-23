@@ -1,4 +1,5 @@
 const { resolveDisplayOwner, normalizeRowScope, filterSetEntriesByScope } = require('./display-source.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 const id = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const fieldPath = value => String(value || '').split('.').slice(0, 5).map(part => part === '$label' ? part : id(part)).filter(Boolean).join('.');
 const bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== '' ? Math.min(max, Math.max(min, Number(value))) : fallback;
@@ -21,7 +22,7 @@ function normalizeDisplayTable(input = {}) {
         showHeader: input.showHeader !== false,
         rowHeight: bound(input.rowHeight, 44, 20, 200),
         headerHeight: bound(input.headerHeight, 40, 20, 200),
-        alternateColor: /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(input.alternateColor || '') ? input.alternateColor : '#ffffff0a',
+        alternateColor: (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(input.alternateColor || '') || input.alternateColor === 'transparent' || isColorVarExpression(input.alternateColor)) ? String(input.alternateColor).trim() : '#ffffff0a',
         sortKey: fieldPath(input.sortKey),
         sortDirection: input.sortDirection === 'desc' ? 'desc' : 'asc',
         rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],

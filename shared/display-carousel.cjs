@@ -1,6 +1,7 @@
 'use strict';
 
 const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const CAROUSEL_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const CAROUSEL_LAYOUTS = [
@@ -91,13 +92,13 @@ const bound = (value, fallback, min, max) => (
 );
 const cleanColor = (value, fallback) => {
     const str = String(value || '').trim();
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return fallback;
 };
 const cleanOptionalColor = value => {
     const str = String(value || '').trim();
     if (!str) return '';
-    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === 'transparent' || isColorVarExpression(str)) return str;
     return '';
 };
 const cleanFont = (value, fallback = 'sans-serif') => {

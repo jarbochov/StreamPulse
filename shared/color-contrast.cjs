@@ -12,6 +12,34 @@ const NAMED_CSS_RGB = {
     indigo: [75, 0, 130], violet: [238, 130, 238], plum: [221, 160, 221], turquoise: [64, 224, 208]
 };
 
+const COLOR_MODIFIER_NAMES = new Set([
+    'lighten', 'tint', 'darken', 'shade',
+    'alpha', 'opacity', 'mix',
+    'hue', 'saturate', 'desaturate', 'mute',
+    'invert', 'contrast', 'autocontrast'
+]);
+
+const COLOR_MODIFIER_PRESETS = [
+    { id: 'exact', label: 'Exact', chain: '' },
+    { id: 'lighten', label: 'Lighter (+25%)', chain: 'lighten:25' },
+    { id: 'darken', label: 'Darker (-30%)', chain: 'darken:30' },
+    { id: 'glass', label: 'Glass (35%)', chain: 'alpha:35' },
+    { id: 'subtle', label: 'Subtle Tint (18%)', chain: 'alpha:18' },
+    { id: 'border', label: 'Highlight Border', chain: 'lighten:20|alpha:60' },
+    { id: 'analogous', label: 'Analogous (+30°)', chain: 'hue:30' },
+    { id: 'complement', label: 'Complement', chain: 'hue:180' },
+    { id: 'contrast', label: 'Auto Contrast', chain: 'contrast' }
+];
+
+function clamp255(n) {
+    return Math.max(0, Math.min(255, Math.round(Number(n) || 0)));
+}
+
+function clamp01(n) {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+}
+
 function parseCssColorRgba(raw) {
     const s = String(raw || '').trim().toLowerCase();
     if (!s || s === 'transparent' || s === 'none' || s === 'inherit' || s === 'auto') return null;
@@ -45,7 +73,7 @@ function parseCssColorRgba(raw) {
         let a = 1;
         if (rgbMatch[4] !== undefined) {
             a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
-            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+            a = clamp01(a);
         }
         return { r, g, b, a };
     }
@@ -57,7 +85,7 @@ function parseCssColorRgba(raw) {
         let a = 1;
         if (hslMatch[4] !== undefined) {
             a = hslMatch[4].endsWith('%') ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
-            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
+            a = clamp01(a);
         }
         const c = (1 - Math.abs(2 * lit - 1)) * sat;
         const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
@@ -66,6 +94,229 @@ function parseCssColorRgba(raw) {
         return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
     }
     return null;
+}
+
+function rgbaToHex(rgba) {
+    if (!rgba) return '';
+    const hex2 = n => clamp255(n).toString(16).padStart(2, '0');
+    const r = hex2(rgba.r);
+    const g = hex2(rgba.g);
+    const b = hex2(rgba.b);
+    const a = clamp01(rgba.a ?? 1);
+    if (a >= 0.996) return `#${r}${g}${b}`;
+    return `#${r}${g}${b}${hex2(a * 255)}`;
+}
+
+function rgbToHsl(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const l = (max + min) / 2;
+    let h = 0;
+    let s = 0;
+    if (max !== min) {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+        else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+        else h = ((rn - gn) / d + 4) * 60;
+    }
+    return { h, s, l };
+}
+
+function hslToRgb(h, s, l) {
+    const hn = ((h % 360) + 360) % 360;
+    const sn = clamp01(s);
+    const ln = clamp01(l);
+    const c = (1 - Math.abs(2 * ln - 1)) * sn;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = ln - c / 2;
+    const [r1, g1, b1] = hn < 60 ? [c, x, 0] : hn < 120 ? [x, c, 0] : hn < 180 ? [0, c, x] : hn < 240 ? [0, x, c] : hn < 300 ? [x, 0, c] : [c, 0, x];
+    return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255 };
+}
+
+function isColorModifierSegment(segment) {
+    const clean = String(segment || '').trim();
+    if (!clean) return false;
+    const colonIdx = clean.indexOf(':');
+    const name = (colonIdx >= 0 ? clean.slice(0, colonIdx) : clean).trim().toLowerCase();
+    return COLOR_MODIFIER_NAMES.has(name);
+}
+
+/**
+ * Splits a color expression into its base expression and any trailing/inline color modifier segments.
+ * Preserves non-modifier fallback segments such as `{{var.accent|#38bdf8|darken:30}}`.
+ */
+function splitColorModifierChain(expr) {
+    const raw = String(expr ?? '').trim();
+    if (!raw || !raw.includes('|')) return { base: raw, modifiers: [] };
+
+    const splitSegments = (inner) => {
+        const parts = inner.split('|');
+        const head = parts[0];
+        const fallbacks = [];
+        const mods = [];
+        for (let i = 1; i < parts.length; i++) {
+            const seg = parts[i].trim();
+            if (!seg) continue;
+            if (isColorModifierSegment(seg)) mods.push(seg);
+            else fallbacks.push(parts[i]);
+        }
+        return {
+            rebuilt: [head, ...fallbacks].join('|'),
+            modifiers: mods
+        };
+    };
+
+    // Case 1: Double-braced `{{var.foo|...}}` (optionally with trailing `|mod` outside braces)
+    const dblMatch = raw.match(/^\{\{([^{}]+)\}\}(.*)$/);
+    if (dblMatch) {
+        const inside = splitSegments(dblMatch[1]);
+        const trailing = dblMatch[2].trim();
+        const outerMods = [];
+        if (trailing.startsWith('|')) {
+            for (const seg of trailing.slice(1).split('|')) {
+                const s = seg.trim();
+                if (s && isColorModifierSegment(s)) outerMods.push(s);
+            }
+        }
+        const modifiers = [...inside.modifiers, ...outerMods];
+        return {
+            base: modifiers.length ? `{{${inside.rebuilt}}}` : raw,
+            modifiers
+        };
+    }
+
+    // Case 2: Single-braced `{var.foo|...}`
+    const sglMatch = raw.match(/^\{([^{}]+)\}(.*)$/);
+    if (sglMatch) {
+        const inside = splitSegments(sglMatch[1]);
+        const trailing = sglMatch[2].trim();
+        const outerMods = [];
+        if (trailing.startsWith('|')) {
+            for (const seg of trailing.slice(1).split('|')) {
+                const s = seg.trim();
+                if (s && isColorModifierSegment(s)) outerMods.push(s);
+            }
+        }
+        const modifiers = [...inside.modifiers, ...outerMods];
+        return {
+            base: modifiers.length ? `{${inside.rebuilt}}` : raw,
+            modifiers
+        };
+    }
+
+    // Case 3: `@field|mod1|mod2`, `var:key|mod1|mod2`, or literal `#hex|mod1`
+    const parsed = splitSegments(raw);
+    return {
+        base: parsed.modifiers.length ? parsed.rebuilt.trim() : raw,
+        modifiers: parsed.modifiers
+    };
+}
+
+function applyColorModifiers(baseColor, modifiersInput) {
+    const mods = Array.isArray(modifiersInput)
+        ? modifiersInput
+        : String(modifiersInput || '').split('|').map(s => s.trim()).filter(Boolean);
+    if (!mods.length) return String(baseColor || '').trim();
+    let cur = parseCssColorRgba(baseColor);
+    if (!cur) return String(baseColor || '').trim();
+
+    for (const rawMod of mods) {
+        const seg = String(rawMod || '').trim();
+        if (!seg) continue;
+        const parts = seg.split(':');
+        const name = parts[0].trim().toLowerCase();
+        const arg1 = parts[1] !== undefined ? parts[1].trim() : '';
+        const arg2 = parts[2] !== undefined ? parts[2].trim() : '';
+
+        if (name === 'lighten' || name === 'tint') {
+            const pct = Math.max(0, Math.min(100, arg1 === '' ? 20 : (parseFloat(arg1) || 0))) / 100;
+            cur = {
+                r: cur.r + (255 - cur.r) * pct,
+                g: cur.g + (255 - cur.g) * pct,
+                b: cur.b + (255 - cur.b) * pct,
+                a: cur.a
+            };
+        } else if (name === 'darken' || name === 'shade') {
+            const pct = Math.max(0, Math.min(100, arg1 === '' ? 25 : (parseFloat(arg1) || 0))) / 100;
+            cur = {
+                r: cur.r * (1 - pct),
+                g: cur.g * (1 - pct),
+                b: cur.b * (1 - pct),
+                a: cur.a
+            };
+        } else if (name === 'alpha' || name === 'opacity') {
+            const rawNum = arg1 === '' ? 50 : parseFloat(arg1);
+            if (Number.isFinite(rawNum)) {
+                const a = (rawNum > 1 || arg1.endsWith('%')) ? clamp01(rawNum / 100) : clamp01(rawNum);
+                cur = { ...cur, a };
+            }
+        } else if (name === 'mix') {
+            const target = parseCssColorRgba(arg1);
+            if (target) {
+                let pct;
+                if (arg2 !== '') {
+                    pct = Math.max(0, Math.min(100, parseFloat(arg2) || 0)) / 100;
+                } else if (target.a < 0.996) {
+                    // `#ffffffdd` style: use target color's alpha directly as blend weight
+                    pct = clamp01(target.a);
+                } else {
+                    pct = 0.3;
+                }
+                cur = {
+                    r: cur.r + (target.r - cur.r) * pct,
+                    g: cur.g + (target.g - cur.g) * pct,
+                    b: cur.b + (target.b - cur.b) * pct,
+                    a: cur.a
+                };
+            }
+        } else if (name === 'hue') {
+            const deg = arg1 === '' ? 180 : (parseFloat(arg1) || 0);
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h + deg, hsl.s, hsl.l);
+            cur = { ...rgb, a: cur.a };
+        } else if (name === 'saturate') {
+            const pct = Math.max(0, Math.min(100, arg1 === '' ? 20 : (parseFloat(arg1) || 0))) / 100;
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h, Math.min(1, hsl.s + pct), hsl.l);
+            cur = { ...rgb, a: cur.a };
+        } else if (name === 'desaturate' || name === 'mute') {
+            const pct = Math.max(0, Math.min(100, arg1 === '' ? 25 : (parseFloat(arg1) || 0))) / 100;
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h, Math.max(0, hsl.s - pct), hsl.l);
+            cur = { ...rgb, a: cur.a };
+        } else if (name === 'invert') {
+            cur = { r: 255 - cur.r, g: 255 - cur.g, b: 255 - cur.b, a: cur.a };
+        } else if (name === 'contrast' || name === 'autocontrast') {
+            const lightFb = arg1 && parseCssColorRgba(arg1) ? arg1 : '#f8fafc';
+            const darkFb = arg2 && parseCssColorRgba(arg2) ? arg2 : '#0f172a';
+            const picked = pickAutoContrastTextColor(rgbaToHex({ ...cur, a: 1 }), '', lightFb, darkFb);
+            const parsed = parseCssColorRgba(picked);
+            if (parsed) cur = { ...parsed, a: cur.a };
+        }
+    }
+    return rgbaToHex(cur);
+}
+
+/**
+ * Canonical validator for variable-bound color expressions (with optional `|modifier` chains).
+ * Rejects CSS injection characters (`;`, `<`, `>`, `url(`) while permitting `{{var.*|...}}`,
+ * `{var.*|...}`, `var:*|...`, `@field|...`, and literal `#hex|...`.
+ */
+function isColorVarExpression(raw) {
+    const clean = String(raw ?? '').trim();
+    if (!clean || clean.length > 160) return false;
+    if (/[;<>"'`\\]|url\s*\(/i.test(clean)) return false;
+    const { base, modifiers } = splitColorModifierChain(clean);
+    if (/^\{\{\s*[a-z0-9_.:-]+(?:\|[^{}<>;]*)?\s*\}\}$/i.test(base)) return true;
+    if (/^\{\s*var\.[a-z0-9_.:-]+(?:\|[^{}<>;]*)?\s*\}$/i.test(base)) return true;
+    if (/^var:[a-z0-9_.:-]+(?:\|[^\s<>;]*)?$/i.test(base)) return true;
+    if (/^@[a-z0-9_.-]{1,60}$/i.test(base)) return true;
+    if (modifiers.length > 0 && parseCssColorRgba(base)) return true;
+    return false;
 }
 
 function resolveSurfaceRgba(surface) {
@@ -108,7 +359,12 @@ function pickAutoContrastTextColor(surface, preferredColor = '', fallbackLight =
 }
 
 module.exports = {
+    COLOR_MODIFIER_PRESETS,
     parseCssColorRgba,
+    rgbaToHex,
+    splitColorModifierChain,
+    applyColorModifiers,
+    isColorVarExpression,
     resolveSurfaceRgba,
     pickAutoContrastTextColor
 };

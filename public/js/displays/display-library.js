@@ -101,6 +101,8 @@ const BROADCAST_FONTS = [
 ];
 const isColorVarToken = value => {
     const clean = String(value || '').trim();
+    if (!clean) return false;
+    if (window.OverlayShared?.isColorVarExpression) return window.OverlayShared.isColorVarExpression(clean);
     return /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(clean)
         || /^var:[a-z0-9_.-]+(?:\|[^\s]*)?$/i.test(clean);
 };

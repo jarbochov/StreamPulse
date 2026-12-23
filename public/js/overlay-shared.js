@@ -5594,6 +5594,385 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
+  // shared/color-contrast.cjs
+  var require_color_contrast = __commonJS({
+    "shared/color-contrast.cjs"(exports, module) {
+      "use strict";
+      var NAMED_CSS_RGB = {
+        white: [255, 255, 255],
+        black: [0, 0, 0],
+        red: [255, 0, 0],
+        green: [0, 128, 0],
+        blue: [0, 0, 255],
+        yellow: [255, 255, 0],
+        cyan: [0, 255, 255],
+        aqua: [0, 255, 255],
+        magenta: [255, 0, 255],
+        fuchsia: [255, 0, 255],
+        lime: [0, 255, 0],
+        orange: [255, 165, 0],
+        gold: [255, 215, 0],
+        pink: [255, 192, 203],
+        hotpink: [255, 105, 180],
+        coral: [255, 127, 80],
+        salmon: [250, 128, 114],
+        silver: [192, 192, 192],
+        gray: [128, 128, 128],
+        grey: [128, 128, 128],
+        lightgray: [211, 211, 211],
+        lightgrey: [211, 211, 211],
+        darkgray: [169, 169, 169],
+        darkgrey: [169, 169, 169],
+        ivory: [255, 255, 240],
+        beige: [245, 245, 220],
+        wheat: [245, 222, 179],
+        khaki: [240, 230, 140],
+        lavender: [230, 230, 250],
+        snow: [255, 250, 250],
+        mintcream: [245, 255, 250],
+        skyblue: [135, 206, 235],
+        navy: [0, 0, 128],
+        purple: [128, 0, 128],
+        teal: [0, 128, 128],
+        maroon: [128, 0, 0],
+        olive: [128, 128, 0],
+        indigo: [75, 0, 130],
+        violet: [238, 130, 238],
+        plum: [221, 160, 221],
+        turquoise: [64, 224, 208]
+      };
+      var COLOR_MODIFIER_NAMES = /* @__PURE__ */ new Set([
+        "lighten",
+        "tint",
+        "darken",
+        "shade",
+        "alpha",
+        "opacity",
+        "mix",
+        "hue",
+        "saturate",
+        "desaturate",
+        "mute",
+        "invert",
+        "contrast",
+        "autocontrast"
+      ]);
+      var COLOR_MODIFIER_PRESETS = [
+        { id: "exact", label: "Exact", chain: "" },
+        { id: "lighten", label: "Lighter (+25%)", chain: "lighten:25" },
+        { id: "darken", label: "Darker (-30%)", chain: "darken:30" },
+        { id: "glass", label: "Glass (35%)", chain: "alpha:35" },
+        { id: "subtle", label: "Subtle Tint (18%)", chain: "alpha:18" },
+        { id: "border", label: "Highlight Border", chain: "lighten:20|alpha:60" },
+        { id: "analogous", label: "Analogous (+30\xB0)", chain: "hue:30" },
+        { id: "complement", label: "Complement", chain: "hue:180" },
+        { id: "contrast", label: "Auto Contrast", chain: "contrast" }
+      ];
+      function clamp255(n) {
+        return Math.max(0, Math.min(255, Math.round(Number(n) || 0)));
+      }
+      function clamp01(n) {
+        const v = Number(n);
+        return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+      }
+      function parseCssColorRgba(raw) {
+        const s = String(raw || "").trim().toLowerCase();
+        if (!s || s === "transparent" || s === "none" || s === "inherit" || s === "auto") return null;
+        if (NAMED_CSS_RGB[s]) {
+          const [r, g, b] = NAMED_CSS_RGB[s];
+          return { r, g, b, a: 1 };
+        }
+        if (s.startsWith("#")) {
+          const hex = s.slice(1);
+          if (hex.length === 3 || hex.length === 4) {
+            const r = parseInt(hex[0] + hex[0], 16);
+            const g = parseInt(hex[1] + hex[1], 16);
+            const b = parseInt(hex[2] + hex[2], 16);
+            const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+          }
+          if (hex.length === 6 || hex.length === 8) {
+            const r = parseInt(hex.slice(0, 2), 16);
+            const g = parseInt(hex.slice(2, 4), 16);
+            const b = parseInt(hex.slice(4, 6), 16);
+            const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
+          }
+          return null;
+        }
+        const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+        if (rgbMatch) {
+          const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
+          const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
+          const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
+          let a = 1;
+          if (rgbMatch[4] !== void 0) {
+            a = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+            a = clamp01(a);
+          }
+          return { r, g, b, a };
+        }
+        const hslMatch = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+        if (hslMatch) {
+          const h = (Number(hslMatch[1]) % 360 + 360) % 360;
+          const sat = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
+          const lit = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
+          let a = 1;
+          if (hslMatch[4] !== void 0) {
+            a = hslMatch[4].endsWith("%") ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
+            a = clamp01(a);
+          }
+          const c = (1 - Math.abs(2 * lit - 1)) * sat;
+          const x = c * (1 - Math.abs(h / 60 % 2 - 1));
+          const m = lit - c / 2;
+          const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+          return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
+        }
+        return null;
+      }
+      function rgbaToHex(rgba) {
+        if (!rgba) return "";
+        const hex2 = (n) => clamp255(n).toString(16).padStart(2, "0");
+        const r = hex2(rgba.r);
+        const g = hex2(rgba.g);
+        const b = hex2(rgba.b);
+        const a = clamp01(rgba.a ?? 1);
+        if (a >= 0.996) return `#${r}${g}${b}`;
+        return `#${r}${g}${b}${hex2(a * 255)}`;
+      }
+      function rgbToHsl(r, g, b) {
+        const rn = r / 255;
+        const gn = g / 255;
+        const bn = b / 255;
+        const max = Math.max(rn, gn, bn);
+        const min = Math.min(rn, gn, bn);
+        const l = (max + min) / 2;
+        let h = 0;
+        let s = 0;
+        if (max !== min) {
+          const d = max - min;
+          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+          else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+          else h = ((rn - gn) / d + 4) * 60;
+        }
+        return { h, s, l };
+      }
+      function hslToRgb(h, s, l) {
+        const hn = (h % 360 + 360) % 360;
+        const sn = clamp01(s);
+        const ln = clamp01(l);
+        const c = (1 - Math.abs(2 * ln - 1)) * sn;
+        const x = c * (1 - Math.abs(hn / 60 % 2 - 1));
+        const m = ln - c / 2;
+        const [r1, g1, b1] = hn < 60 ? [c, x, 0] : hn < 120 ? [x, c, 0] : hn < 180 ? [0, c, x] : hn < 240 ? [0, x, c] : hn < 300 ? [x, 0, c] : [c, 0, x];
+        return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255 };
+      }
+      function isColorModifierSegment(segment) {
+        const clean = String(segment || "").trim();
+        if (!clean) return false;
+        const colonIdx = clean.indexOf(":");
+        const name = (colonIdx >= 0 ? clean.slice(0, colonIdx) : clean).trim().toLowerCase();
+        return COLOR_MODIFIER_NAMES.has(name);
+      }
+      function splitColorModifierChain2(expr) {
+        const raw = String(expr ?? "").trim();
+        if (!raw || !raw.includes("|")) return { base: raw, modifiers: [] };
+        const splitSegments = (inner) => {
+          const parts = inner.split("|");
+          const head = parts[0];
+          const fallbacks = [];
+          const mods = [];
+          for (let i = 1; i < parts.length; i++) {
+            const seg = parts[i].trim();
+            if (!seg) continue;
+            if (isColorModifierSegment(seg)) mods.push(seg);
+            else fallbacks.push(parts[i]);
+          }
+          return {
+            rebuilt: [head, ...fallbacks].join("|"),
+            modifiers: mods
+          };
+        };
+        const dblMatch = raw.match(/^\{\{([^{}]+)\}\}(.*)$/);
+        if (dblMatch) {
+          const inside = splitSegments(dblMatch[1]);
+          const trailing = dblMatch[2].trim();
+          const outerMods = [];
+          if (trailing.startsWith("|")) {
+            for (const seg of trailing.slice(1).split("|")) {
+              const s = seg.trim();
+              if (s && isColorModifierSegment(s)) outerMods.push(s);
+            }
+          }
+          const modifiers = [...inside.modifiers, ...outerMods];
+          return {
+            base: modifiers.length ? `{{${inside.rebuilt}}}` : raw,
+            modifiers
+          };
+        }
+        const sglMatch = raw.match(/^\{([^{}]+)\}(.*)$/);
+        if (sglMatch) {
+          const inside = splitSegments(sglMatch[1]);
+          const trailing = sglMatch[2].trim();
+          const outerMods = [];
+          if (trailing.startsWith("|")) {
+            for (const seg of trailing.slice(1).split("|")) {
+              const s = seg.trim();
+              if (s && isColorModifierSegment(s)) outerMods.push(s);
+            }
+          }
+          const modifiers = [...inside.modifiers, ...outerMods];
+          return {
+            base: modifiers.length ? `{${inside.rebuilt}}` : raw,
+            modifiers
+          };
+        }
+        const parsed = splitSegments(raw);
+        return {
+          base: parsed.modifiers.length ? parsed.rebuilt.trim() : raw,
+          modifiers: parsed.modifiers
+        };
+      }
+      function applyColorModifiers2(baseColor, modifiersInput) {
+        const mods = Array.isArray(modifiersInput) ? modifiersInput : String(modifiersInput || "").split("|").map((s) => s.trim()).filter(Boolean);
+        if (!mods.length) return String(baseColor || "").trim();
+        let cur = parseCssColorRgba(baseColor);
+        if (!cur) return String(baseColor || "").trim();
+        for (const rawMod of mods) {
+          const seg = String(rawMod || "").trim();
+          if (!seg) continue;
+          const parts = seg.split(":");
+          const name = parts[0].trim().toLowerCase();
+          const arg1 = parts[1] !== void 0 ? parts[1].trim() : "";
+          const arg2 = parts[2] !== void 0 ? parts[2].trim() : "";
+          if (name === "lighten" || name === "tint") {
+            const pct = Math.max(0, Math.min(100, arg1 === "" ? 20 : parseFloat(arg1) || 0)) / 100;
+            cur = {
+              r: cur.r + (255 - cur.r) * pct,
+              g: cur.g + (255 - cur.g) * pct,
+              b: cur.b + (255 - cur.b) * pct,
+              a: cur.a
+            };
+          } else if (name === "darken" || name === "shade") {
+            const pct = Math.max(0, Math.min(100, arg1 === "" ? 25 : parseFloat(arg1) || 0)) / 100;
+            cur = {
+              r: cur.r * (1 - pct),
+              g: cur.g * (1 - pct),
+              b: cur.b * (1 - pct),
+              a: cur.a
+            };
+          } else if (name === "alpha" || name === "opacity") {
+            const rawNum = arg1 === "" ? 50 : parseFloat(arg1);
+            if (Number.isFinite(rawNum)) {
+              const a = rawNum > 1 || arg1.endsWith("%") ? clamp01(rawNum / 100) : clamp01(rawNum);
+              cur = { ...cur, a };
+            }
+          } else if (name === "mix") {
+            const target = parseCssColorRgba(arg1);
+            if (target) {
+              let pct;
+              if (arg2 !== "") {
+                pct = Math.max(0, Math.min(100, parseFloat(arg2) || 0)) / 100;
+              } else if (target.a < 0.996) {
+                pct = clamp01(target.a);
+              } else {
+                pct = 0.3;
+              }
+              cur = {
+                r: cur.r + (target.r - cur.r) * pct,
+                g: cur.g + (target.g - cur.g) * pct,
+                b: cur.b + (target.b - cur.b) * pct,
+                a: cur.a
+              };
+            }
+          } else if (name === "hue") {
+            const deg = arg1 === "" ? 180 : parseFloat(arg1) || 0;
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h + deg, hsl.s, hsl.l);
+            cur = { ...rgb, a: cur.a };
+          } else if (name === "saturate") {
+            const pct = Math.max(0, Math.min(100, arg1 === "" ? 20 : parseFloat(arg1) || 0)) / 100;
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h, Math.min(1, hsl.s + pct), hsl.l);
+            cur = { ...rgb, a: cur.a };
+          } else if (name === "desaturate" || name === "mute") {
+            const pct = Math.max(0, Math.min(100, arg1 === "" ? 25 : parseFloat(arg1) || 0)) / 100;
+            const hsl = rgbToHsl(cur.r, cur.g, cur.b);
+            const rgb = hslToRgb(hsl.h, Math.max(0, hsl.s - pct), hsl.l);
+            cur = { ...rgb, a: cur.a };
+          } else if (name === "invert") {
+            cur = { r: 255 - cur.r, g: 255 - cur.g, b: 255 - cur.b, a: cur.a };
+          } else if (name === "contrast" || name === "autocontrast") {
+            const lightFb = arg1 && parseCssColorRgba(arg1) ? arg1 : "#f8fafc";
+            const darkFb = arg2 && parseCssColorRgba(arg2) ? arg2 : "#0f172a";
+            const picked = pickAutoContrastTextColor2(rgbaToHex({ ...cur, a: 1 }), "", lightFb, darkFb);
+            const parsed = parseCssColorRgba(picked);
+            if (parsed) cur = { ...parsed, a: cur.a };
+          }
+        }
+        return rgbaToHex(cur);
+      }
+      function isColorVarExpression(raw) {
+        const clean = String(raw ?? "").trim();
+        if (!clean || clean.length > 160) return false;
+        if (/[;<>"'`\\]|url\s*\(/i.test(clean)) return false;
+        const { base, modifiers } = splitColorModifierChain2(clean);
+        if (/^\{\{\s*[a-z0-9_.:-]+(?:\|[^{}<>;]*)?\s*\}\}$/i.test(base)) return true;
+        if (/^\{\s*var\.[a-z0-9_.:-]+(?:\|[^{}<>;]*)?\s*\}$/i.test(base)) return true;
+        if (/^var:[a-z0-9_.:-]+(?:\|[^\s<>;]*)?$/i.test(base)) return true;
+        if (/^@[a-z0-9_.-]{1,60}$/i.test(base)) return true;
+        if (modifiers.length > 0 && parseCssColorRgba(base)) return true;
+        return false;
+      }
+      function resolveSurfaceRgba(surface) {
+        if (!surface) return null;
+        if (typeof surface === "object" && surface.enabled) {
+          const stops = Array.isArray(surface.colors) && surface.colors.length ? surface.colors : [surface.from, surface.mid, surface.to].filter(Boolean);
+          const parsed = stops.map(parseCssColorRgba).filter(Boolean);
+          if (!parsed.length) return null;
+          const n = parsed.length;
+          return {
+            r: parsed.reduce((sum, c) => sum + c.r, 0) / n,
+            g: parsed.reduce((sum, c) => sum + c.g, 0) / n,
+            b: parsed.reduce((sum, c) => sum + c.b, 0) / n,
+            a: parsed.reduce((sum, c) => sum + c.a, 0) / n
+          };
+        }
+        return typeof surface === "string" ? parseCssColorRgba(surface) : null;
+      }
+      function pickAutoContrastTextColor2(surface, preferredColor = "", fallbackLight = "#f8fafc", fallbackDark = "#0f172a") {
+        const bg = resolveSurfaceRgba(surface);
+        if (!bg || bg.a < 0.35) return null;
+        const effR = bg.r * bg.a + 15 * (1 - bg.a);
+        const effG = bg.g * bg.a + 23 * (1 - bg.a);
+        const effB = bg.b * bg.a + 42 * (1 - bg.a);
+        const bgYiq = (effR * 299 + effG * 587 + effB * 114) / 1e3;
+        const bgIsLight = bgYiq >= 145;
+        const prefStr = String(preferredColor || "").trim();
+        if (!prefStr || prefStr === "transparent" || prefStr === "auto") {
+          return bgIsLight ? fallbackDark : fallbackLight;
+        }
+        const pref = parseCssColorRgba(prefStr);
+        if (!pref) return bgIsLight ? fallbackDark : fallbackLight;
+        const prefYiq = (pref.r * 299 + pref.g * 587 + pref.b * 114) / 1e3;
+        if (bgIsLight && prefYiq >= 145) return fallbackDark;
+        if (!bgIsLight && prefYiq < 115) return fallbackLight;
+        return prefStr;
+      }
+      module.exports = {
+        COLOR_MODIFIER_PRESETS,
+        parseCssColorRgba,
+        rgbaToHex,
+        splitColorModifierChain: splitColorModifierChain2,
+        applyColorModifiers: applyColorModifiers2,
+        isColorVarExpression,
+        resolveSurfaceRgba,
+        pickAutoContrastTextColor: pickAutoContrastTextColor2
+      };
+    }
+  });
+
   // shared/display-source.cjs
   var require_display_source = __commonJS({
     "shared/display-source.cjs"(exports, module) {
@@ -5711,6 +6090,7 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_table = __commonJS({
     "shared/display-table.cjs"(exports, module) {
       var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope, filterSetEntriesByScope: filterSetEntriesByScope4 } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var id = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => part === "$label" ? part : id(part)).filter(Boolean).join(".");
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== "" ? Math.min(max, Math.max(min, Number(value))) : fallback;
@@ -5733,7 +6113,7 @@ html.sp-fx-paused .sp-num-prev {
           showHeader: input.showHeader !== false,
           rowHeight: bound(input.rowHeight, 44, 20, 200),
           headerHeight: bound(input.headerHeight, 40, 20, 200),
-          alternateColor: /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(input.alternateColor || "") ? input.alternateColor : "#ffffff0a",
+          alternateColor: /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(input.alternateColor || "") || input.alternateColor === "transparent" || isColorVarExpression(input.alternateColor) ? String(input.alternateColor).trim() : "#ffffff0a",
           sortKey: fieldPath(input.sortKey),
           sortDirection: input.sortDirection === "desc" ? "desc" : "asc",
           rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
@@ -5819,6 +6199,7 @@ html.sp-fx-paused .sp-num-prev {
       "use strict";
       var { DISPLAY_ROW_SCOPES, filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
       var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
+      var { isColorVarExpression } = require_color_contrast();
       var COUNTER_STYLES = ["pips", "hearts", "stars", "diamonds", "squares", "bars", "icon", "tally", "tally-chalk", "number"];
       var COUNTER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy", "chalkboard"];
       var SOURCE_MODES = ["variables", "set"];
@@ -5939,15 +6320,14 @@ html.sp-fx-paused .sp-num-prev {
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       var optionalColor = (value) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return "";
       };
       function defaultDisplayCounter() {
@@ -6175,17 +6555,17 @@ html.sp-fx-paused .sp-num-prev {
       var { COUNTER_THEME_PRESETS, resolveCounterRows: resolveCounterRows2 } = require_display_counter();
       var { normalizeRowScope } = require_display_source();
       var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
+      var { isColorVarExpression } = require_color_contrast();
       var METER_STYLES = ["bar", "segmented", "ring", "vertical"];
       var METER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var METER_READOUTS = ["fraction", "percent", "both", "value", "none"];
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       function defaultDisplayMeter() {
@@ -6331,16 +6711,16 @@ html.sp-fx-paused .sp-num-prev {
     "shared/display-ticker.cjs"(exports, module) {
       "use strict";
       var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var TICKER_THEMES = ["esports", "sports", "modern", "arcade", "minimal"];
       var TICKER_SEPARATORS = ["dot", "diamond", "slash", "bar", "none"];
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       var TICKER_THEME_PRESETS = {
@@ -6510,17 +6890,17 @@ html.sp-fx-paused .sp-num-prev {
       "use strict";
       var { COUNTER_THEME_PRESETS } = require_display_counter();
       var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var BINGO_SIZES = [3, 4, 5];
       var BINGO_STAMP_STYLES = ["check", "x", "dauber", "fill", "star"];
       var BINGO_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy", "chalkboard"];
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       var DEFAULT_BINGO_ITEMS = [
@@ -6751,6 +7131,7 @@ html.sp-fx-paused .sp-num-prev {
     "shared/display-checklist.cjs"(exports, module) {
       "use strict";
       var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var CHECKLIST_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CHECKLIST_CHECK_STYLES = ["check", "box", "circle", "dot"];
       var CHECKLIST_SOURCE_MODES = ["custom", "set", "variables"];
@@ -6852,14 +7233,13 @@ html.sp-fx-paused .sp-num-prev {
         "Community custom games",
         "Raid a fellow streamer"
       ];
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanVarName = (value) => String(value || "").replace(/[^a-z0-9_.-]/gi, "").slice(0, 80);
       var cleanText = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       function isTruthyValue(val) {
@@ -7046,6 +7426,7 @@ html.sp-fx-paused .sp-num-prev {
     "shared/display-carousel.cjs"(exports, module) {
       "use strict";
       var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var CAROUSEL_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CAROUSEL_LAYOUTS = [
         "auto",
@@ -7118,7 +7499,6 @@ html.sp-fx-paused .sp-num-prev {
       var CAROUSEL_FIELD_STYLES = ["title", "subtitle", "badge", "stat", "image", "color"];
       var MAX_SLIDES = 30;
       var MAX_BLUEPRINT_FIELDS = 24;
-      var VAR_TOKEN_RE = /^(?:\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var cleanText = (value, limit = 160) => String(value ?? "").trim().slice(0, limit);
       var cleanUrl = (value) => {
@@ -7130,13 +7510,13 @@ html.sp-fx-paused .sp-num-prev {
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.min(max, Math.max(min, Number(value))) : fallback;
       var cleanColor = (value, fallback) => {
         const str = String(value || "").trim();
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return fallback;
       };
       var cleanOptionalColor = (value) => {
         const str = String(value || "").trim();
         if (!str) return "";
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || VAR_TOKEN_RE.test(str)) return str;
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(str) || str === "transparent" || isColorVarExpression(str)) return str;
         return "";
       };
       var cleanFont = (value, fallback = "sans-serif") => {
@@ -7684,6 +8064,7 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_countdown = __commonJS({
     "shared/display-countdown.cjs"(exports, module) {
       var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
+      var { isColorVarExpression } = require_color_contrast();
       var ANCHORS = ["center", "top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"];
       var DIGIT_ANIMATIONS = ["slide-down", "slide-up", "flip", "pop", "fade", "none"];
       var COLON_STYLES = ["solid", "blink", "pulse"];
@@ -7696,7 +8077,11 @@ html.sp-fx-paused .sp-num-prev {
       var BG_MODES = ["transparent", "solid", "gradient", "glass", "image"];
       var num = (v, fb, min, max) => Number.isFinite(Number(v)) && v !== "" && v != null ? Math.max(min, Math.min(max, Number(v))) : fb;
       var str = (v, fb = "", max = 80) => String(v ?? fb).trim().slice(0, max);
-      var hexColor = (v, fb = "") => /^#[0-9a-f]{3,8}$/i.test(String(v || "").trim()) ? String(v).trim() : fb;
+      var hexColor = (v, fb = "") => {
+        const s = String(v || "").trim();
+        if (/^#[0-9a-f]{3,8}$/i.test(s) || s === "transparent" || isColorVarExpression(s)) return s;
+        return fb;
+      };
       var oneOf = (v, list, fb) => list.includes(v) ? v : fb;
       function defaultCountdownStages() {
         return [
@@ -8083,11 +8468,16 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_speaker_badge = __commonJS({
     "shared/display-speaker-badge.cjs"(exports, module) {
       "use strict";
+      var { isColorVarExpression } = require_color_contrast();
       var SPEAKER_LAYOUTS = ["horizontal", "cspan-banner", "compact-pill", "vertical-card", "avatar-only"];
       var AVATAR_SHAPES = ["circle", "squircle", "square"];
       var text = (value, limit = 120) => String(value ?? "").trim().slice(0, limit);
       var num = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
-      var hexColor = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(String(value || "").trim()) ? String(value).trim() : fallback;
+      var hexColor = (value, fallback) => {
+        const s = String(value || "").trim();
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s) || s === "transparent" || isColorVarExpression(s)) return s;
+        return fallback;
+      };
       function defaultSpeakerBadge() {
         return {
           layout: "horizontal",
@@ -8233,6 +8623,7 @@ html.sp-fx-paused .sp-num-prev {
       "use strict";
       var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
       var { normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES2) ? BORDER_STYLES2 : ["solid"]);
       var VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES2) ? BORDER_ANIM_TYPES2 : ["none"]);
       var clamp = (v, fb, min, max) => {
@@ -8248,7 +8639,7 @@ html.sp-fx-paused .sp-num-prev {
         if (!s) return fb;
         if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
-        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (isColorVarExpression(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
         return fb;
       };
@@ -8557,6 +8948,7 @@ html.sp-fx-paused .sp-num-prev {
       var { normalizeCommonStyle } = require_display_broadcast();
       var { normalizeRowScope } = require_display_source();
       var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
+      var { isColorVarExpression } = require_color_contrast();
       var clamp = (v, fb, min, max) => {
         const n = Number(v);
         return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
@@ -8570,7 +8962,7 @@ html.sp-fx-paused .sp-num-prev {
         if (!s) return fb;
         if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
-        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (isColorVarExpression(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
         return fb;
       };
@@ -8773,6 +9165,7 @@ html.sp-fx-paused .sp-num-prev {
       "use strict";
       var { normalizeCommonStyle } = require_display_broadcast();
       var { normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
       var clamp = (v, fb, min, max) => {
         const n = Number(v);
         return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
@@ -8786,7 +9179,7 @@ html.sp-fx-paused .sp-num-prev {
         if (!s) return fb;
         if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
-        if (/^\{\{?\s*var\.[a-z0-9_.]+\s*\}?\}$/i.test(s)) return s;
+        if (isColorVarExpression(s)) return s;
         if (/^rgba?\(/i.test(s)) return s;
         return fb;
       };
@@ -9043,6 +9436,7 @@ html.sp-fx-paused .sp-num-prev {
     "shared/display-themes.cjs"(exports, module) {
       "use strict";
       var borderCatalog2 = require_border_catalog();
+      var { isColorVarExpression } = require_color_contrast();
       var THEME_OVERRIDE_KEYS = [
         "fontFamily",
         "fontWeight",
@@ -9104,10 +9498,7 @@ html.sp-fx-paused .sp-num-prev {
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var num = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
-      var isVarToken = (value) => {
-        const clean = String(value || "").trim();
-        return /^\{\{?\s*var\.[a-z0-9_.-]+(?:\|[^}]*)?\s*\}?\}$/i.test(clean) || /^var:[a-z0-9_.-]+(?:\|[^\s]*)?$/i.test(clean);
-      };
+      var isVarToken = (value) => isColorVarExpression(value);
       var colorOrToken = (value, fallback) => {
         const clean = String(value || "").trim();
         if (clean.toLowerCase() === "transparent" || clean.toLowerCase() === "none") return "transparent";
@@ -9433,10 +9824,15 @@ html.sp-fx-paused .sp-num-prev {
       var { normalizeSplits: normalizeSplits2, normalizeTimeline: normalizeTimeline2, normalizeComparison: normalizeComparison2, normalizeClock: normalizeClock2 } = require_display_timing();
       var { normalizeThemeOverrides } = require_display_themes();
       var { normalizeBadgeTransition: normalizeBadgeTransition2 } = require_badge_transitions();
+      var { isColorVarExpression } = require_color_contrast();
       var key = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
       var text = (value, limit = 80) => String(value ?? "").trim().slice(0, limit);
       var number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== "" && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
-      var color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || "") ? value : fallback;
+      var color = (value, fallback) => {
+        const clean = String(value || "").trim();
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || clean === "transparent" || isColorVarExpression(clean)) return clean;
+        return fallback;
+      };
       var DISPLAY_KINDS = [
         "inventory",
         "table",
@@ -9582,6 +9978,12 @@ html.sp-fx-paused .sp-num-prev {
     if (!set || !entries.length && (element.display?.setId || ["active", "slots", "group", "ordered"].includes(element.display?.rows))) return false;
     const config = definition.table;
     const style = definition.style;
+    const rc = (val, fb) => resolveColorToken(val, status, {}) || fb;
+    const bgColor = rc(style.background, "transparent");
+    const textColor = rc(style.color, "#eef4ff");
+    const borderColor = rc(style.borderColor, "transparent");
+    const headerBg = rc(style.cellBackground, "transparent");
+    const altBg = rc(config.alternateColor, "#ffffff0a");
     const rowHeight = Math.max(config.rowHeight, style.fontSize * 1.25 + style.borderWidth);
     const headerHeight = Math.max(config.headerHeight, style.fontSize * 1.25 + style.borderWidth);
     const root2 = document.createElement("div");
@@ -9598,16 +10000,16 @@ html.sp-fx-paused .sp-num-prev {
       boxSizing: "border-box",
       width: "100%",
       padding: px(style.padding),
-      background: style.background,
-      color: style.color,
+      background: bgColor,
+      color: textColor,
       fontSize: px(style.fontSize),
       lineHeight: "1.25",
-      fontFamily: style.fontFamily,
+      fontFamily: rc(style.fontFamily, "sans-serif"),
       borderRadius: px(style.radius),
-      border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${style.borderColor}` : "none",
+      border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${borderColor}` : "none",
       overflow: "hidden"
     });
-    applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor: style.borderColor, borderRadius: style.radius });
+    applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor, borderRadius: style.radius });
     const table = document.createElement("table");
     Object.assign(table.style, { width: "100%", tableLayout: "fixed", borderCollapse: "collapse", borderSpacing: "0", background: "transparent", color: "inherit", fontSize: "inherit", lineHeight: "inherit", fontFamily: "inherit" });
     const weights = config.columns.reduce((sum, column) => sum + column.width, 0);
@@ -9618,7 +10020,7 @@ html.sp-fx-paused .sp-num-prev {
       columns.append(col);
     }
     table.append(columns);
-    const rowDivider = style.borderWidth > 0 ? `1px solid ${style.borderColor}` : "none";
+    const rowDivider = style.borderWidth > 0 ? `1px solid ${borderColor}` : "none";
     const cellStyle = (cell, column, height2, isLastRow = false) => Object.assign(cell.style, {
       height: px(height2),
       maxHeight: px(height2),
@@ -9633,7 +10035,7 @@ html.sp-fx-paused .sp-num-prev {
     if (config.showHeader) {
       const thead = document.createElement("thead");
       const tr = document.createElement("tr");
-      tr.style.background = style.cellBackground;
+      tr.style.background = headerBg;
       for (const column of config.columns) {
         const th = document.createElement("th");
         th.scope = "col";
@@ -9648,7 +10050,7 @@ html.sp-fx-paused .sp-num-prev {
     for (const [index, entry] of entries.entries()) {
       const tr = document.createElement("tr");
       tr.dataset.displayRow = entry.id;
-      tr.style.background = index % 2 ? config.alternateColor : "transparent";
+      tr.style.background = index % 2 ? altBg : "transparent";
       const isLast = index === entries.length - 1;
       for (const column of config.columns) {
         const td = document.createElement("td");
@@ -17804,7 +18206,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const str = raw.trim();
     if (!str) return false;
     if (allowMember && str.startsWith("@")) return true;
-    return str.includes("{{") || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str);
+    if (str.includes("{{") || /(?<!\{)\{\s*var\./i.test(str) || COLON_VAR_RE.test(str)) return true;
+    return str.includes("|") && splitColorModifierChain(str).modifiers.length > 0;
   }
   function resolveMemberSelectColor(val, fieldKey, setObj, wantColorOnly = false) {
     if (!setObj?.fields?.length) return wantColorOnly ? "" : val;
@@ -17823,7 +18226,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function resolveColorToken(raw, status, context, member = null, setObj = null) {
     const str = String(raw ?? "").trim();
     if (!str) return "";
-    let candidate = str;
+    const { base, modifiers } = splitColorModifierChain(str);
+    let candidate = base;
     if (candidate.startsWith("@")) {
       if (!member) return "";
       let fk = candidate.slice(1).trim();
@@ -17839,10 +18243,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       candidate = val;
     }
     const normalized = normalizeColorVarExpression(candidate);
-    if (!normalized.includes("{{")) return normalized;
-    const expanded = expandVariables(normalized, status, context, false).trim();
-    if (!expanded || expanded.includes("{{") || COLON_VAR_RE.test(expanded)) return "";
-    return expanded;
+    let resolved = normalized;
+    if (normalized.includes("{{")) {
+      const expanded = expandVariables(normalized, status, context, false).trim();
+      if (!expanded || expanded.includes("{{") || COLON_VAR_RE.test(expanded)) return "";
+      resolved = expanded;
+    }
+    if (modifiers.length) {
+      return applyColorModifiers(resolved, modifiers);
+    }
+    return resolved;
   }
   function resolveStyleVariables(style, status, context, member = null, setObj = null) {
     if (status?.modules?.variableSettings === false) return style;
@@ -17895,16 +18305,18 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items, variableKey2, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
+  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items, import_color_contrast, variableKey2, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
   var init_variables = __esm({
     "public/js/overlay/variables.js"() {
       import_numeric_bindings2 = __toESM(require_numeric_bindings());
       import_variable_paths2 = __toESM(require_variable_paths());
       import_variable_set_items = __toESM(require_variable_set_items());
+      import_color_contrast = __toESM(require_color_contrast());
       init_displays();
       init_linked_placeholders();
       ({ variableKey: variableKey2 } = import_variable_paths2.default);
       ({ resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = import_variable_set_items.default);
+      ({ splitColorModifierChain, applyColorModifiers } = import_color_contrast.default);
       VARIABLE_GROUPS = [
         { label: "Viewers", items: [["viewers.current", "Current viewers"], ["viewers.peak", "Peak viewers"], ["viewers.average", "Average viewers"]] },
         { label: "Chat", items: [["chatters", "Chatters"], ["messages", "Messages"], ["followers", "Followers (current total)"], ["followers.session", "New followers this session"], ["subscribers", "Subscribers (current total)"], ["subscribers.session", "Subscribers seen this session"], ["emotes", "Different emotes used this session"], ["raids", "Raids this session"], ["highlights", "Saved highlights"], ["clips.pending", "Clip candidates waiting"]] },
@@ -18079,151 +18491,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       retrySetsAt = 0;
       SINGLE_BRACE_VAR_RE = /(?<!\{)\{\s*(var\.[a-zA-Z0-9_.-]+(?:\|[^{}]*?)?)\s*\}(?!\})/g;
       COLON_VAR_RE = /^var:([a-zA-Z0-9_.-]+)(?:\|(.*))?$/i;
-    }
-  });
-
-  // shared/color-contrast.cjs
-  var require_color_contrast = __commonJS({
-    "shared/color-contrast.cjs"(exports, module) {
-      "use strict";
-      var NAMED_CSS_RGB = {
-        white: [255, 255, 255],
-        black: [0, 0, 0],
-        red: [255, 0, 0],
-        green: [0, 128, 0],
-        blue: [0, 0, 255],
-        yellow: [255, 255, 0],
-        cyan: [0, 255, 255],
-        aqua: [0, 255, 255],
-        magenta: [255, 0, 255],
-        fuchsia: [255, 0, 255],
-        lime: [0, 255, 0],
-        orange: [255, 165, 0],
-        gold: [255, 215, 0],
-        pink: [255, 192, 203],
-        hotpink: [255, 105, 180],
-        coral: [255, 127, 80],
-        salmon: [250, 128, 114],
-        silver: [192, 192, 192],
-        gray: [128, 128, 128],
-        grey: [128, 128, 128],
-        lightgray: [211, 211, 211],
-        lightgrey: [211, 211, 211],
-        darkgray: [169, 169, 169],
-        darkgrey: [169, 169, 169],
-        ivory: [255, 255, 240],
-        beige: [245, 245, 220],
-        wheat: [245, 222, 179],
-        khaki: [240, 230, 140],
-        lavender: [230, 230, 250],
-        snow: [255, 250, 250],
-        mintcream: [245, 255, 250],
-        skyblue: [135, 206, 235],
-        navy: [0, 0, 128],
-        purple: [128, 0, 128],
-        teal: [0, 128, 128],
-        maroon: [128, 0, 0],
-        olive: [128, 128, 0],
-        indigo: [75, 0, 130],
-        violet: [238, 130, 238],
-        plum: [221, 160, 221],
-        turquoise: [64, 224, 208]
-      };
-      function parseCssColorRgba(raw) {
-        const s = String(raw || "").trim().toLowerCase();
-        if (!s || s === "transparent" || s === "none" || s === "inherit" || s === "auto") return null;
-        if (NAMED_CSS_RGB[s]) {
-          const [r, g, b] = NAMED_CSS_RGB[s];
-          return { r, g, b, a: 1 };
-        }
-        if (s.startsWith("#")) {
-          const hex = s.slice(1);
-          if (hex.length === 3 || hex.length === 4) {
-            const r = parseInt(hex[0] + hex[0], 16);
-            const g = parseInt(hex[1] + hex[1], 16);
-            const b = parseInt(hex[2] + hex[2], 16);
-            const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
-            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
-          }
-          if (hex.length === 6 || hex.length === 8) {
-            const r = parseInt(hex.slice(0, 2), 16);
-            const g = parseInt(hex.slice(2, 4), 16);
-            const b = parseInt(hex.slice(4, 6), 16);
-            const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
-            return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a } : null;
-          }
-          return null;
-        }
-        const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-        if (rgbMatch) {
-          const r = Math.max(0, Math.min(255, Number(rgbMatch[1])));
-          const g = Math.max(0, Math.min(255, Number(rgbMatch[2])));
-          const b = Math.max(0, Math.min(255, Number(rgbMatch[3])));
-          let a = 1;
-          if (rgbMatch[4] !== void 0) {
-            a = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
-            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
-          }
-          return { r, g, b, a };
-        }
-        const hslMatch = s.match(/^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-        if (hslMatch) {
-          const h = (Number(hslMatch[1]) % 360 + 360) % 360;
-          const sat = Math.max(0, Math.min(100, Number(hslMatch[2]))) / 100;
-          const lit = Math.max(0, Math.min(100, Number(hslMatch[3]))) / 100;
-          let a = 1;
-          if (hslMatch[4] !== void 0) {
-            a = hslMatch[4].endsWith("%") ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
-            a = Math.max(0, Math.min(1, Number.isFinite(a) ? a : 1));
-          }
-          const c = (1 - Math.abs(2 * lit - 1)) * sat;
-          const x = c * (1 - Math.abs(h / 60 % 2 - 1));
-          const m = lit - c / 2;
-          const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-          return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255, a };
-        }
-        return null;
-      }
-      function resolveSurfaceRgba(surface) {
-        if (!surface) return null;
-        if (typeof surface === "object" && surface.enabled) {
-          const stops = Array.isArray(surface.colors) && surface.colors.length ? surface.colors : [surface.from, surface.mid, surface.to].filter(Boolean);
-          const parsed = stops.map(parseCssColorRgba).filter(Boolean);
-          if (!parsed.length) return null;
-          const n = parsed.length;
-          return {
-            r: parsed.reduce((sum, c) => sum + c.r, 0) / n,
-            g: parsed.reduce((sum, c) => sum + c.g, 0) / n,
-            b: parsed.reduce((sum, c) => sum + c.b, 0) / n,
-            a: parsed.reduce((sum, c) => sum + c.a, 0) / n
-          };
-        }
-        return typeof surface === "string" ? parseCssColorRgba(surface) : null;
-      }
-      function pickAutoContrastTextColor2(surface, preferredColor = "", fallbackLight = "#f8fafc", fallbackDark = "#0f172a") {
-        const bg = resolveSurfaceRgba(surface);
-        if (!bg || bg.a < 0.35) return null;
-        const effR = bg.r * bg.a + 15 * (1 - bg.a);
-        const effG = bg.g * bg.a + 23 * (1 - bg.a);
-        const effB = bg.b * bg.a + 42 * (1 - bg.a);
-        const bgYiq = (effR * 299 + effG * 587 + effB * 114) / 1e3;
-        const bgIsLight = bgYiq >= 145;
-        const prefStr = String(preferredColor || "").trim();
-        if (!prefStr || prefStr === "transparent" || prefStr === "auto") {
-          return bgIsLight ? fallbackDark : fallbackLight;
-        }
-        const pref = parseCssColorRgba(prefStr);
-        if (!pref) return bgIsLight ? fallbackDark : fallbackLight;
-        const prefYiq = (pref.r * 299 + pref.g * 587 + pref.b * 114) / 1e3;
-        if (bgIsLight && prefYiq >= 145) return fallbackDark;
-        if (!bgIsLight && prefYiq < 115) return fallbackLight;
-        return prefStr;
-      }
-      module.exports = {
-        parseCssColorRgba,
-        resolveSurfaceRgba,
-        pickAutoContrastTextColor: pickAutoContrastTextColor2
-      };
     }
   });
 
@@ -18623,7 +18890,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (explicitBadgeColor) {
         span.style.color = explicitBadgeColor;
       } else {
-        const autoBadgeColor = autoContrast ? (0, import_color_contrast.pickAutoContrastTextColor)(pillBg, "") : null;
+        const autoBadgeColor = autoContrast ? (0, import_color_contrast2.pickAutoContrastTextColor)(pillBg, "") : null;
         span.style.color = autoBadgeColor || "#38bdf8";
       }
     } else {
@@ -18640,7 +18907,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       let resolvedColor = explicitColor;
       if (!resolvedColor) {
         const fieldSurface = spec.bgColor && spec.bgColor !== "transparent" ? spec.bgColor : ctx.inside ? "rgba(15,23,42,0.78)" : ctx.labelBg && ctx.labelBg !== "transparent" ? ctx.labelBg : ctx.surfaceBg;
-        resolvedColor = (autoContrast ? (0, import_color_contrast.pickAutoContrastTextColor)(fieldSurface, prefTextColor) : null) || defaultTextColor;
+        resolvedColor = (autoContrast ? (0, import_color_contrast2.pickAutoContrastTextColor)(fieldSurface, prefTextColor) : null) || defaultTextColor;
       }
       span.style.color = resolvedColor;
       if ((spec.role === "subtitle" || spec.role === "caption") && !spec.color && !subColor) {
@@ -18843,7 +19110,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const initSpacing = Number(cfg.initialsLetterSpacing) || 0;
       const avSurface = avBg && avBg !== "transparent" ? avBg : ctx.surfaceBg;
       const prefInit = st.color && st.color !== "transparent" ? st.color : "";
-      const autoInit = cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(avSurface, prefInit) : null;
+      const autoInit = cfg.autoTextContrast !== false ? (0, import_color_contrast2.pickAutoContrastTextColor)(avSurface, prefInit) : null;
       const initColor = cfg.initialsColor || cfg.labelColor || autoInit || prefInit || "#f8fafc";
       mono.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1;font-weight:${initWeight};font-size:${fontPx}px;color:${initColor};text-transform:${initTransform};letter-spacing:${initSpacing}px;user-select:none;box-sizing:border-box;`;
       if (initFont) mono.style.fontFamily = initFont;
@@ -18858,7 +19125,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const fontPx = Math.max(10, Math.round(innerSpan * sizePct));
       const avSurface = avBg && avBg !== "transparent" ? avBg : ctx.surfaceBg;
       const prefIcon = st.color && st.color !== "transparent" ? st.color : "";
-      const autoIcon = cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(avSurface, prefIcon) : null;
+      const autoIcon = cfg.autoTextContrast !== false ? (0, import_color_contrast2.pickAutoContrastTextColor)(avSurface, prefIcon) : null;
       const iconColor = cfg.fallbackIconColor || cfg.labelColor || autoIcon || prefIcon || "#f8fafc";
       wrap.style.cssText = `width:100%;height:100%;display:flex;align-items:center;justify-content:center;line-height:1;font-size:${fontPx}px;color:${iconColor};user-select:none;box-sizing:border-box;`;
       const i = document.createElement("i");
@@ -19448,7 +19715,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       badge.style.background = overflowBg;
       const explicitOverflowColor = resolveStripColor(cfg.labelColor, "");
       const prefOverflow = st.color && st.color !== "transparent" ? st.color : "";
-      badge.style.color = explicitOverflowColor || (cfg.autoTextContrast !== false ? (0, import_color_contrast.pickAutoContrastTextColor)(overflowBg, prefOverflow) : null) || prefOverflow || "#f8fafc";
+      badge.style.color = explicitOverflowColor || (cfg.autoTextContrast !== false ? (0, import_color_contrast2.pickAutoContrastTextColor)(overflowBg, prefOverflow) : null) || prefOverflow || "#f8fafc";
       badge.style.border = `${Math.max(1, avBorderW)}px solid ${resolveStripColor(rawAvBorderC, "rgba(255,255,255,0.28)")}`;
       badge.style.boxSizing = "border-box";
       if (layout === "overlap") badge.style.marginLeft = `-${overlap}px`;
@@ -19915,7 +20182,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_numeric_bindings3, import_variable_links3, import_color_contrast, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
+  var import_numeric_bindings3, import_variable_links3, import_color_contrast2, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
   var init_media = __esm({
     "public/js/overlay/media.js"() {
       init_fonts();
@@ -19924,7 +20191,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_variables();
       import_numeric_bindings3 = __toESM(require_numeric_bindings());
       import_variable_links3 = __toESM(require_variable_links());
-      import_color_contrast = __toESM(require_color_contrast());
+      import_color_contrast2 = __toESM(require_color_contrast());
       LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
       STREAMPULSE_EMBED_PATHS = /* @__PURE__ */ new Set([
         "/music.html",
@@ -23186,7 +23453,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_number_anim8 = __toESM(require_number_anim());
       init_badge_transitions();
       var import_badge_transitions6 = __toESM(require_badge_transitions());
-      var import_color_contrast2 = __toESM(require_color_contrast());
+      var import_color_contrast3 = __toESM(require_color_contrast());
       root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
@@ -23205,7 +23472,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_border_catalog2.default);
       Object.assign(root.OverlayShared, import_number_anim8.default, { applyNumberAnimation, cleanupNumberAnimation });
       Object.assign(root.OverlayShared, import_badge_transitions6.default, { applyBadgeTransitions, captureBadgeSnapshot, cleanupBadgeTransitions });
-      Object.assign(root.OverlayShared, import_color_contrast2.default);
+      Object.assign(root.OverlayShared, import_color_contrast3.default);
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });
     }
   });

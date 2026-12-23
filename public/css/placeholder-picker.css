@@ -21,9 +21,34 @@
 #sp-list .sp-number-fields label { display: grid; gap: .2rem; min-width: 0; }
 #sp-list .sp-number-fields select { background: var(--bg-inset); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: .45rem; }
 #sp-list .sp-number-fields input { box-sizing: border-box; min-width: 0; }
-#sp-list .preview { grid-row: 1 / span 2; grid-column: 2; align-self: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+#sp-list .preview { grid-row: 1 / span 2; grid-column: 2; align-self: center; max-width: 260px; color: var(--accent); display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 #sp-picker.is-color-mode .sp-fmt { display: none; }
-.sp-color-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); flex: none; }
+.sp-color-mod { display: none; margin-top: .55rem; padding: .55rem .65rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset, var(--panel)); }
+#sp-picker.is-color-filter .sp-color-mod { display: grid; gap: .45rem; }
+.sp-cmod-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.sp-cmod-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--text-muted)); }
+.sp-cmod-chain { font-size: .74rem; color: var(--accent); background: var(--bg-card, var(--panel)); border: 1px solid var(--border); border-radius: 5px; padding: .12rem .4rem; }
+#sp-picker .sp-cmod-reset { margin-left: auto; padding: .18rem .5rem; font-size: .72rem; }
+.sp-cmod-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+#sp-picker .sp-cmod-chip { padding: .22rem .55rem; font-size: .74rem; border-radius: 999px; background: var(--bg-card, var(--panel)); }
+#sp-picker .sp-cmod-chip.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg-card, var(--panel))); }
+.sp-cmod-tune { margin-top: .1rem; }
+.sp-cmod-tune > summary { cursor: pointer; font-size: .76rem; font-weight: 600; color: var(--muted, var(--text-muted)); list-style: none; display: inline-flex; align-items: center; gap: .35rem; }
+.sp-cmod-tune > summary::-webkit-details-marker { display: none; }
+.sp-cmod-tune > summary::before { content: ''; width: 5px; height: 5px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .15s ease; }
+.sp-cmod-tune[open] > summary::before { transform: rotate(45deg); }
+.sp-cmod-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .8rem; margin-top: .5rem; }
+.sp-cmod-grid label { display: grid; gap: .2rem; font-size: .73rem; color: var(--muted, var(--text-muted)); min-width: 0; }
+.sp-cmod-grid label span { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+.sp-cmod-grid label strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sp-cmod-grid input[type="range"] { width: 100%; padding: 0; border: 0; background: transparent; accent-color: var(--accent); cursor: pointer; }
+.sp-cmod-mix-row { display: flex; align-items: center; gap: .45rem; }
+#sp-picker .sp-cmod-mix-row input[type="color"] { width: 30px; height: 24px; padding: 1px; flex: none; cursor: pointer; }
+.sp-cmod-chk { display: flex !important; align-items: center; gap: .45rem; align-self: end; cursor: pointer; color: var(--text) !important; font-size: .78rem !important; }
+#sp-picker .sp-cmod-chk input[type="checkbox"] { width: auto; flex: none; margin: 0; }
+.sp-color-dot { position: relative; display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.38); flex: none; overflow: hidden; background-color: #1e293b; background-image: linear-gradient(45deg, rgba(255,255,255,0.22) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.22) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.22) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.22) 75%); background-size: 6px 6px; background-position: 0 0, 0 3px, 3px -3px, -3px 0; }
+.sp-color-dot > i { display: block; width: 100%; height: 100%; }
+.sp-color-arrow { color: var(--muted, var(--text-muted)); flex: none; }
 .sp-direct-items { margin: .25rem 0 .7rem; padding: .5rem .65rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset, var(--panel)); }
 .sp-direct-items > summary { cursor: pointer; font-size: .78rem; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .sp-direct-items > summary::-webkit-details-marker { display: none; }
@@ -38,5 +63,5 @@
     #sp-list > button, .sp-direct-insert { grid-template-columns: minmax(0, 1fr); }
     #sp-list .preview { grid-row: auto; grid-column: 1; justify-content: flex-start; max-width: 100%; }
     #sp-list .sep { margin-left: 0; }
-    #sp-list .sp-number-fields, .sp-direct-grid { grid-template-columns: 1fr; }
+    #sp-list .sp-number-fields, .sp-direct-grid, .sp-cmod-grid { grid-template-columns: 1fr; }
 }

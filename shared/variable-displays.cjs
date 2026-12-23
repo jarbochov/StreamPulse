@@ -13,10 +13,15 @@ const { normalizeLeaderboard, normalizeScoreBug, normalizeKpiStrip } = require('
 const { normalizeSplits, normalizeTimeline, normalizeComparison, normalizeClock } = require('./display-timing.cjs');
 const { normalizeThemeOverrides } = require('./display-themes.cjs');
 const { normalizeBadgeTransition } = require('./badge-transitions.cjs');
+const { isColorVarExpression } = require('./color-contrast.cjs');
 const key = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
 const text = (value, limit = 80) => String(value ?? '').trim().slice(0, limit);
 const number = (value, fallback, min, max) => Number.isFinite(Number(value)) && value !== '' && value != null ? Math.max(min, Math.min(max, Number(value))) : fallback;
-const color = (value, fallback) => /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value || '') ? value : fallback;
+const color = (value, fallback) => {
+    const clean = String(value || '').trim();
+    if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || clean === 'transparent' || isColorVarExpression(clean)) return clean;
+    return fallback;
+};
 
 const DISPLAY_KINDS = [
     'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
