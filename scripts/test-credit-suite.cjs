@@ -42,6 +42,52 @@ function requestRaw(port, method, reqPath, body) {
     });
 }
 
+function writeAudioEditFixture(file) {
+    const sampleRate = 48000;
+    const samples = sampleRate * 4;
+    const buffer = Buffer.alloc(44 + samples * 4);
+    buffer.write('RIFF', 0);
+    buffer.writeUInt32LE(buffer.length - 8, 4);
+    buffer.write('WAVEfmt ', 8);
+    buffer.writeUInt32LE(16, 16);
+    buffer.writeUInt16LE(1, 20);
+    buffer.writeUInt16LE(2, 22);
+    buffer.writeUInt32LE(sampleRate, 24);
+    buffer.writeUInt32LE(sampleRate * 4, 28);
+    buffer.writeUInt16LE(4, 32);
+    buffer.writeUInt16LE(16, 34);
+    buffer.write('data', 36);
+    buffer.writeUInt32LE(samples * 4, 40);
+    for (let i = 0; i < samples; i++) {
+        const value = Math.round(Math.sin(2 * Math.PI * 440 * i / sampleRate) * 8192);
+        buffer.writeInt16LE(value, 44 + i * 4);
+        buffer.writeInt16LE(value, 46 + i * 4);
+    }
+    fs.writeFileSync(file, buffer);
+}
+
+function audioEditProject() {
+    return engine.normalizeProject({
+        id: 'audio-edit-qa', name: 'Fictional Audio Editing',
+        canvas: { preset: 'custom', width: 640, height: 360, fps: 30 },
+        background: { type: 'solid', color1: '#101820FF' },
+        timing: { mode: 'duration', targetDurationSec: 12, leadInSec: 0, leadOutSec: 0, autoplay: false },
+        blocks: [{ id: 'opening', type: 'featured', presentation: 'card', title: 'Fictional Broadcast', duration: 12 }],
+        tracks: [{
+            id: 'music-track', layer: 'audio', clips: [{
+                id: 'music', name: 'Fictional Music', elementType: 'audio',
+                startSec: 1, durationSec: 8, mediaUrl: '/custom-overlay-assets/audio-edit.wav',
+                audioRate: 1.5, audioStartSec: 0.25, audioVolume: 80, audioLoop: true,
+                audioFadeInSec: 0.8, audioFadeOutSec: 0.8,
+                audioGainPoints: [
+                    { timeSec: 0, volume: 100 }, { timeSec: 2, volume: 20, curve: 'hold' },
+                    { timeSec: 4, volume: 70 }, { timeSec: 7, volume: 100 }
+                ]
+            }]
+        }]
+    });
+}
+
 describe('Credit Suite — Independent Cinematic Credits Module', () => {
     let tmpDir;
     let service;
@@ -1273,6 +1319,334 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         } finally {
             fs.rmSync(disabledDir, { recursive: true, force: true });
         }
+    });
+
+    it('audio editing preserves source position, fades and volume points through splits, trims and repeated cuts', () => {
+        const original = audioEditProject();
+        const before = JSON.stringify(original);
+        const solved = engine.solveTimeline(original);
+        for (const cut of [1.2, 4, 8.6]) {
+            const result = engine.editAudioTrack(original, solved, { trackId: 'music-track', clipId: 'music', action: 'split', timeSec: cut });
+            const project = engine.normalizeProject({ ...original, tracks: [{ ...original.tracks[0], clips: result.clips }] });
+            const edited = engine.solveTimeline(project);
+            assert.equal(result.clips.length, 2);
+            for (let t = 1.005; t < 8.999; t += 0.037) {
+                const a = engine.evaluateFrame(t, solved, original).activeAudio[0];
+                const b = engine.evaluateFrame(t, edited, project).activeAudio[0];
+                assert.ok(Math.abs(a.gain - b.gain) < 1e-6, `split at ${cut} must preserve gain at ${t}`);
+                assert.ok(Math.abs(a.mediaTime - b.mediaTime) < 1e-6, 'source position must include playback rate and original in-point');
+            }
+        }
+        const trimmed = engine.sliceAudioClip(original.tracks[0].clips[0], 8, 2, 6, 3);
+        assert.equal(trimmed.audioStartSec, 3.25);
+        assert.equal(trimmed.audioFadeOffsetSec, 2);
+        assert.equal(trimmed.audioFadeDurationSec, 8);
+        const trimmedAgain = engine.sliceAudioClip(trimmed, 4, 0.5, 3, 3.5);
+        assert.equal(trimmedAgain.audioStartSec, 4);
+        assert.equal(trimmedAgain.audioFadeOffsetSec, 2.5);
+        assert.equal(trimmedAgain.audioFadeDurationSec, 8);
+        const points = engine.normalizeAudioPoints([{ timeSec: 3, volume: 40 }, { timeSec: 1, volume: 30 }, { timeSec: 1, volume: 0, curve: 'hold' }, { timeSec: NaN, volume: 100 }]);
+        assert.deepEqual(points, [{ timeSec: 1, volume: 0, curve: 'hold' }, { timeSec: 3, volume: 40, curve: 'linear' }]);
+        assert.equal(engine.evaluateAudioAutomation(points, 2.999), 0);
+        assert.equal(engine.evaluateAudioAutomation(points, 3), 0.4);
+        const dense = Array.from({ length: 64 }, (_, i) => ({ timeSec: 1 + i / 10, volume: i % 2 ? 10 : 90, curve: 'linear' }));
+        const denseCut = engine.sliceAudioClip({ ...original.tracks[0].clips[0], audioGainPoints: dense }, 10, 0.5, 9.5, 0.5);
+        assert.equal(denseCut.audioGainPoints.length, 64, 'cut boundaries must not silently drop dense automation points');
+        assert.equal(JSON.stringify(original), before, 'editing helpers must never mutate the original or its shared arrays');
+    });
+
+    it('audio editing deletes ranges with optional track-only ripple and validates edits without moving visuals or other audio', () => {
+        const project = audioEditProject();
+        const baseClip = project.tracks[0].clips[0];
+        project.tracks[0].clips.push(engine.normalizeClip({ ...baseClip, id: 'later', startSec: 11, durationSec: 1 }));
+        project.tracks[0].clips.push(engine.normalizeClip({ ...baseClip, id: 'disabled', enabled: false, timingMode: 'block', anchorBlockId: 'opening', anchorOffsetSec: 8 }));
+        project.tracks.push(engine.normalizeTrack({ id: 'visual', layer: 'side', clips: [{ id: 'picture', startSec: 11, durationSec: 1 }] }));
+        project.tracks.push(engine.normalizeTrack({ id: 'sfx', layer: 'audio', clips: [{ id: 'stinger', audioRole: 'sfx', timingMode: 'block', anchorBlockId: 'opening', anchorOffsetSec: 8 }] }));
+        const before = JSON.stringify(project);
+        const solved = engine.solveTimeline(project);
+        const edit = extra => engine.editAudioTrack(project, solved, { trackId: 'music-track', clipId: 'music', action: 'delete', fromSec: 2, toSec: 4, ...extra });
+        const gap = edit({});
+        assert.equal(gap.clips[0].durationSec, 2);
+        assert.equal(gap.clips[1].startSec, 5);
+        assert.equal(gap.clips[1].audioStartSec, 6.25);
+        assert.equal(gap.clips.find(c => c.id === 'later').startSec, 11);
+        const ripple = edit({ ripple: true });
+        assert.equal(ripple.clips[1].startSec, 3, 'ripple splices the right source portion immediately after the left');
+        assert.equal(ripple.clips.find(c => c.id === 'later').startSec, 9);
+        assert.equal(ripple.clips.find(c => c.id === 'disabled').startSec, 6, 'disabled block-anchored audio also keeps its correct relative timing');
+        assert.equal(JSON.stringify(project), before);
+        const mixed = JSON.parse(before);
+        mixed.tracks[0].layer = 'side';
+        mixed.tracks[0].clips.push(engine.normalizeClip({ id: 'mixed-visual', elementType: 'image', startSec: 11, durationSec: 1 }));
+        const mixedEdit = engine.editAudioTrack(mixed, engine.solveTimeline(mixed), {
+            trackId: 'music-track', clipId: 'music', action: 'delete', fromSec: 2, toSec: 4, ripple: true
+        });
+        assert.equal(mixedEdit.clips.find(c => c.id === 'mixed-visual').startSec, 11, 'visual clips on a mixed track must not ripple with audio');
+        assert.equal(mixedEdit.clips.find(c => c.id === 'later').startSec, 9);
+        assert.throws(() => edit({ fromSec: -1 }), /range/);
+        assert.throws(() => edit({ fromSec: 0.005, toSec: 4 }), /fragment/);
+        assert.throws(() => edit({ toSec: 9 }), /range/);
+        assert.throws(() => engine.editAudioTrack(project, solved, { trackId: 'music-track', clipId: 'music', action: 'split', timeSec: 1 }), /playhead/);
+        project.tracks[0].locked = true;
+        assert.throws(() => edit({}), /Unlock/);
+        project.tracks[0].locked = false;
+        project.tracks[0].clips = Array.from({ length: 100 }, (_, i) => ({ ...baseClip, id: i ? `other-${i}` : 'music' }));
+        assert.throws(() => engine.editAudioTrack(project, engine.solveTimeline(project), { trackId: 'music-track', clipId: 'music', action: 'split', timeSec: 2 }), /100 clips/);
+        const short = engine.normalizeClip({ elementType: 'audio', durationSec: 0.01 });
+        assert.equal(short.durationSec, 0.01);
+    });
+
+    it('audio editing exports sample-level gain ramps, hard cuts and preserved fades with live-engine parity', t => {
+        const caps = exporter.getCapabilities().ffmpeg;
+        if (!caps.available) { t.skip('FFmpeg is unavailable'); return; }
+        const wav = path.join(tmpDir, 'custom-overlay-assets', 'audio-edit.wav');
+        writeAudioEditFixture(wav);
+        const clip = engine.normalizeClip({
+            id: 'rendered-audio', elementType: 'audio', durationSec: 2, mediaUrl: '/custom-overlay-assets/audio-edit.wav',
+            audioVolume: 80, audioLoop: true, audioRate: 1.5, audioStartSec: 0.2,
+            audioFadeInSec: 0.5, audioFadeOutSec: 0.5, audioFadeOffsetSec: 0.2, audioFadeDurationSec: 2.5,
+            audioGainPoints: [
+                { timeSec: 0, volume: 100, curve: 'hold' }, { timeSec: 0.5, volume: 0, curve: 'hold' },
+                { timeSec: 1, volume: 25 }, { timeSec: 1.5, volume: 100 }
+            ]
+        });
+        const args = exporter.buildFfmpegArgs('mp4', 15, path.join(tmpDir, 'gain-check.mp4'), { audioClips: [clip], durationSec: 3 });
+        const filter = args[args.indexOf('-filter_complex') + 1];
+        const { spawnSync } = require('node:child_process');
+        const decoded = spawnSync(caps.path, [
+            '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=16x16:d=3',
+            '-stream_loop', '-1', '-i', wav, '-filter_complex', filter,
+            '-map', '[aout]', '-f', 'f32le', '-acodec', 'pcm_f32le', '-'
+        ], { maxBuffer: 8 * 1024 * 1024 });
+        assert.equal(decoded.status, 0, decoded.stderr?.toString());
+        const project = engine.normalizeProject({ ...audioEditProject(), tracks: [{ id: 'rendered', layer: 'audio', clips: [clip] }] });
+        const solved = engine.solveTimeline(project);
+        for (const time of [0.1, 0.35, 0.49, 0.51, 0.9, 1.01, 1.25, 1.7, 1.85, 2.25, 2.75]) {
+            let squares = 0;
+            const from = Math.round((time - 0.005) * 48000);
+            const to = Math.round((time + 0.005) * 48000);
+            for (let sample = from; sample < to; sample++) squares += decoded.stdout.readFloatLE(sample * 8) ** 2;
+            const rms = Math.sqrt(squares / (to - from));
+            const gain = engine.evaluateFrame(time, solved, project).activeAudio[0]?.gain || 0;
+            assert.ok(Math.abs(rms - (0.25 / Math.sqrt(2)) * gain) < 0.01, `exported RMS at ${time}s (${rms}) must match live gain ${gain}`);
+        }
+        for (const [format, codec] of [['mp4', 'aac'], ['webm-alpha', 'libopus'], ['prores-alpha', 'pcm_s16le']]) {
+            const result = exporter.buildFfmpegArgs(format, 30, path.join(tmpDir, 'out'), { audioClips: [clip], durationSec: 2 });
+            assert.equal(result[result.indexOf('-c:a') + 1], codec);
+            assert.match(result[result.indexOf('-filter_complex') + 1], /aeval/);
+        }
+    });
+
+    it('audio editing works through real Studio controls, waveform gestures, undo, persistence and live OBS playback', async () => {
+        writeAudioEditFixture(path.join(tmpDir, 'custom-overlay-assets', 'audio-edit.wav'));
+        const fixture = audioEditProject();
+        Object.assign(fixture.tracks[0].clips[0], { durationSec: 6, audioGainPoints: [], audioFadeInSec: 0, audioFadeOutSec: 0 });
+        service.upsertProject(fixture, { setActive: true });
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            const instrument = () => {
+                window.__editAudioNodes = [];
+                const create = document.createElement;
+                document.createElement = function (tag, ...args) {
+                    const element = create.call(this, tag, ...args);
+                    if (String(tag).toLowerCase() === 'audio') window.__editAudioNodes.push(element);
+                    return element;
+                };
+                const raf = window.requestAnimationFrame;
+                window.__editRafRequests = 0;
+                window.requestAnimationFrame = function (callback) {
+                    window.__editRafRequests++;
+                    return raf.call(this, callback);
+                };
+            };
+            await page.evaluateOnNewDocument(instrument);
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.waitForSelector('[data-tl-clip="music"]');
+            await page.click('[data-tl-clip="music"]');
+            await page.waitForSelector('[data-audio-edit="split"]');
+            await page.evaluate(() => {
+                for (let i = 0; i < 4; i++) document.getElementById('cs-btn-step-fwd').click();
+            });
+            await page.click('[data-audio-edit="split"]');
+            const save = async () => {
+                await page.click('#cs-btn-save');
+                await page.waitForFunction(() => document.getElementById('cs-dirty-pill')?.textContent === 'Saved');
+                return (await requestRaw(port, 'GET', `/api/credit-suite/projects/${fixture.id}`)).body.project;
+            };
+            let saved = await save();
+            assert.equal(saved.tracks[0].clips.length, 2);
+            const rightId = saved.tracks[0].clips[1].id;
+            assert.equal(saved.tracks[0].clips[1].audioStartSec, 4.75);
+            assert.equal(saved.tracks[0].clips[1].startSec, 4);
+            await page.evaluate(() => document.getElementById('cs-btn-step-fwd').click());
+            await page.click('.cs-audio-points summary');
+            await page.click('[data-audio-add-point]');
+            await page.waitForSelector('[data-audio-point-row="1"]');
+            await page.evaluate(() => {
+                const input = document.querySelector('[data-audio-point-row="1"] [data-point-field="volume"]');
+                input.focus();
+                input.value = '25';
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            await page.select('[data-audio-point-row="1"] [data-point-field="curve"]', 'hold');
+            await page.evaluate(() => {
+                const input = document.querySelector('[data-audio-point-row="1"] [data-point-field="timeSec"]');
+                input.focus();
+                input.value = '1.25';
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            saved = await save();
+            assert.deepEqual(saved.tracks[0].clips[1].audioGainPoints[1], { timeSec: 1.25, volume: 25, curve: 'hold' }, 'consecutive numeric edits must not discard the previous field change');
+            await page.evaluate(() => {
+                window.__editScene = document.getElementById('cs-stage-scaler').firstElementChild;
+                window.__editAudioCount = window.__editAudioNodes.length;
+            });
+            const handle = await page.$(`[data-tl-clip="${rightId}"] [data-audio-point="1"]`);
+            const box = await handle.boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2 - 8, { steps: 4 });
+            await page.mouse.up();
+            assert.equal(await page.evaluate(() =>
+                window.__editScene === document.getElementById('cs-stage-scaler').firstElementChild
+                && window.__editAudioCount === window.__editAudioNodes.length), true, 'volume gestures must not rebuild the stage or recreate audio');
+            saved = await save();
+            assert.ok(saved.tracks[0].clips[1].audioGainPoints[1].volume > 40);
+            await page.click('#cs-btn-undo');
+            let undo = await save();
+            assert.equal(undo.tracks[0].clips[1].audioGainPoints[1].volume, 25, 'one Undo reverses the complete point gesture');
+            await page.click('#cs-btn-redo');
+            saved = await save();
+            assert.ok(saved.tracks[0].clips[1].audioGainPoints[1].volume > 40);
+            await page.reload({ waitUntil: 'networkidle0' });
+            await page.click(`[data-tl-clip="${rightId}"]`);
+            await page.waitForSelector('[data-audio-point-row="1"]');
+            const persisted = await page.$eval('[data-audio-point-row="1"] [data-point-field="volume"]', input => Number(input.value));
+            assert.equal(persisted, saved.tracks[0].clips[1].audioGainPoints[1].volume);
+            await page.evaluate(() => { window.__editRafRequests = 0; });
+            await new Promise(resolve => setTimeout(resolve, 250));
+            assert.ok(await page.evaluate(() => window.__editRafRequests < 3), 'paused editor must not add an animation loop for envelopes');
+            const live = await browser.newPage();
+            live.on('pageerror', error => errors.push(error.message));
+            await live.evaluateOnNewDocument(instrument);
+            await live.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${fixture.id}&autoplay=0`, { waitUntil: 'networkidle0' });
+            await live.waitForFunction(() => window.__creditSuiteReady && window.__creditSuiteAudioReady);
+            const audible = await live.evaluate(() => {
+                const frame = window.__creditSuiteSeek(6);
+                const meta = window.__creditSuiteGetMeta();
+                return {
+                    gain: frame.activeAudio[0].gain,
+                    actualGain: window.__editAudioNodes[1].volume,
+                    points: meta.audioClips[1].audioGainPoints,
+                    offset: meta.audioClips[1].audioStartSec
+                };
+            });
+            assert.ok(Math.abs(audible.gain - audible.actualGain) < 0.005);
+            assert.deepEqual(audible.points, saved.tracks[0].clips[1].audioGainPoints);
+            assert.equal(audible.offset, 4.75);
+            await live.close();
+            await page.bringToFront();
+            await page.click('[data-tl-clip="music"]');
+            const setRange = async () => page.evaluate(() => {
+                document.getElementById('cs-audio-range-in').value = '1';
+                document.getElementById('cs-audio-range-out').value = '2';
+            });
+            await setRange();
+            await page.click('[data-audio-edit="delete"]');
+            let cut = await save();
+            assert.deepEqual(cut.tracks[0].clips.map(clip => clip.startSec), [1, 3, 4], 'Delete leaves a silent gap and does not move later music');
+            await page.click('#cs-btn-undo');
+            await setRange();
+            await page.click('[data-audio-edit="ripple"]');
+            cut = await save();
+            assert.deepEqual(cut.tracks[0].clips.map(clip => clip.startSec), [1, 2, 3], 'Ripple Delete closes the gap on this audio track');
+            assert.deepEqual(cut.blocks, fixture.blocks, 'credit blocks must remain unchanged');
+            await page.click(`[data-tl-clip="${rightId}"]`);
+            await page.$eval('[data-c-num="audioFadeInSec"]', input => {
+                input.value = '0.5';
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            cut = await save();
+            const trim = await page.$(`[data-tl-clip="${rightId}"] [data-clip-trim="left"]`);
+            const trimBox = await trim.boundingBox();
+            const pps = await page.$eval('#cs-timeline-zoom', input => Number(input.value));
+            await page.evaluate(() => { window.__editScene = document.getElementById('cs-stage-scaler').firstElementChild; });
+            await page.mouse.move(trimBox.x + 5, trimBox.y + 5);
+            await page.mouse.down();
+            await page.mouse.move(trimBox.x + 5 + pps * 0.5, trimBox.y + 5, { steps: 3 });
+            assert.equal(await page.evaluate(() => window.__editScene === document.getElementById('cs-stage-scaler').firstElementChild), true, 'trimming must preview geometry without rebuilding the scene per pointer event');
+            await page.mouse.up();
+            const trimmed = await save();
+            assert.equal(trimmed.tracks[0].clips.at(-1).startSec, 3.5);
+            assert.equal(trimmed.tracks[0].clips.at(-1).durationSec, 2.5);
+            assert.equal(trimmed.tracks[0].clips.at(-1).audioStartSec, 5.5, 'left edge trim must advance source offset at the clip playback rate');
+            await page.click('[data-audio-reset-fades]');
+            const reapplied = await save();
+            const gainAt = project => engine.evaluateFrame(3.6, engine.solveTimeline(project), project).activeAudio[0].gain;
+            assert.ok(gainAt(reapplied) < gainAt(trimmed) * 0.3, 'reapplying fades must audibly move the fade-in back to the new clip edge');
+            await page.click('#cs-btn-undo');
+            assert.deepEqual((await save()).tracks[0].clips, trimmed.tracks[0].clips, 'reapplying fades must have its own undo step');
+            await page.click('#cs-btn-undo');
+            undo = await save();
+            assert.deepEqual(undo.tracks[0].clips, cut.tracks[0].clips, 'one Undo restores the entire trim');
+            const cancelHandle = await page.$(`[data-tl-clip="${rightId}"] [data-clip-trim="left"]`);
+            const cancelBox = await cancelHandle.boundingBox();
+            await page.mouse.move(cancelBox.x + 5, cancelBox.y + 5);
+            await page.mouse.down();
+            await page.mouse.move(cancelBox.x + 12, cancelBox.y + 5);
+            await page.evaluate(() => window.dispatchEvent(new window.PointerEvent('pointercancel', { pointerId: 1 })));
+            await page.mouse.up();
+            assert.equal(await page.$eval('#cs-dirty-pill', element => element.textContent), 'Saved', 'cancelled trim must not dirty or mutate the project');
+            await page.setViewport({ width: 390, height: 844 });
+            await page.waitForSelector('[data-audio-edit="split"]');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'new audio controls must not leak page width on mobile');
+            await page.evaluate(() => window.dispatchEvent(new window.PageTransitionEvent('pagehide')));
+            assert.equal(await page.evaluate(() => window.__editAudioNodes.every(audio => audio.paused)), true);
+            await page.goto(`http://127.0.0.1:${port}/docs.html#credit-suite`, { waitUntil: 'networkidle0' });
+            assert.match(await page.$eval('#credit-suite + .card', element => element.textContent), /Music Editing & Manual Volume Dips/);
+            await page.goto(`http://127.0.0.1:${port}/api.html`, { waitUntil: 'networkidle0' });
+            await page.type('#search', 'credit-suite');
+            await page.click('#expand-all');
+            assert.match(await page.$eval('#endpoints', element => element.innerText), /audioGainPoints/);
+            assert.deepEqual(errors, [], 'Studio, live overlay and in-app documentation must have zero pageerrors');
+        } finally {
+            await browser.close();
+        }
+    });
+
+    it('audio editing muxes large automated mixes through the actual export job and cleans temporary filters', async t => {
+        const caps = exporter.getCapabilities().ffmpeg;
+        if (!caps.available || !caps.encoders.libx264) { t.skip('H.264 FFmpeg encoder is unavailable'); return; }
+        writeAudioEditFixture(path.join(tmpDir, 'custom-overlay-assets', 'audio-edit.wav'));
+        const project = audioEditProject();
+        project.id = 'large-audio-edit-qa';
+        const source = project.tracks[0].clips[0];
+        const points = Array.from({ length: 64 }, (_, i) => ({ timeSec: i / 20, volume: i % 2 ? 10 : 80, curve: 'linear' }));
+        project.tracks[0].clips = Array.from({ length: 24 }, (_, i) => ({
+            ...source, id: `automated-${i}`, startSec: 0, durationSec: 0.5, audioVolume: 5,
+            audioGainPoints: points
+        }));
+        const args = exporter.buildFfmpegArgs('mp4', 1, path.join(tmpDir, 'large-graph.mp4'), {
+            audioClips: project.tracks[0].clips, durationSec: 0.5
+        });
+        assert.ok(args[args.indexOf('-filter_complex') + 1].length > 50000, 'fixture must exercise the oversized filter-script fallback');
+        service.upsertProject(project);
+        const job = exporter.startExport(project, { format: 'mp4', fps: 1, scale: 0.5, durationSec: 0.5 });
+        const deadline = Date.now() + 45000;
+        let current = job;
+        while (['queued', 'running'].includes(current.status) && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            current = exporter.getJob(job.id);
+        }
+        assert.equal(current.status, 'done', current.error || current.phase);
+        const info = exporter.getJobFile(job.id);
+        assert.ok(fs.statSync(info.filePath).size > 1000);
+        assert.equal(fs.readdirSync(service.exportsDir).some(file => file.startsWith('.audio-')), false, 'large filter script must be removed after export');
     });
 
     it('supports background music, block-synced timed SFX, FFmpeg audio muxing, and adding cards in Proofread tab', async () => {

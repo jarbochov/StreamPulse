@@ -1268,6 +1268,28 @@ See [Display Library](variable-displays.md) for layout behavior and Operator Mod
 
 ---
 
+## Credit Suite audio projects (`/api/credit-suite`)
+
+Audio edits are saved through the existing project API, not separate live cut/duck endpoints. Enable `credit_suite_enabled` in System Config first. `GET /api/credit-suite/projects/:id` returns `{ok:true,project}`; edit that complete project and send `PUT` (or `POST`) to the same URL with `{"project":{...},"setActive":true}`. The response is `{ok:true,project,state}` with the normalized saved project. A partial project is not a patch: preserve the existing canvas, blocks, tracks and other fields. `POST /api/credit-suite/projects` also creates a project; `DELETE /api/credit-suite/projects/:id` removes one.
+
+An audio track uses `layer:"audio"` and audio clips use `elementType:"audio"`. Relevant clip fields:
+
+| Field | Values / default |
+|---|---|
+| `startSec`, `durationSec` | Timeline position (0–36000s), length (0.01–36000s). Cutting pins affected clips to `timingMode:"timecode"` |
+| `mediaUrl`, `audioStartSec` | Asset Library URL; source-file in-point in seconds (0–1e9, default 0). Trims/splits advance this by elapsed clip seconds × `audioRate` |
+| `audioRate`, `audioLoop`, `audioMuted` | 0.25–4 (default 1), loop entire source file (default false), mute (default false) |
+| `audioVolume` | Master volume 0–100, default 80 |
+| `audioGainPoints` | Up to 64 numeric `{timeSec,volume,curve}` points. Time is 0–36000 seconds **relative to the clip**, gain is 0–100% of master Volume, `curve` is `"linear"` (default) or `"hold"` toward the next point. Points sort by time; duplicate times keep the last value. Empty/missing points mean constant 100%; outside the point range the nearest endpoint holds |
+| `audioFadeInSec`, `audioFadeOutSec` | 0–30s; default music 0.5/1.5, SFX 0/0. Each fade is capped at half its fade span |
+| `audioFadeOffsetSec`, `audioFadeDurationSec` | Editor-maintained original fade coordinates after cuts. Defaults 0/0 use the current clip's edges. Preserve these in round trips; resetting both to 0 deliberately reapplies the fade durations at current edges |
+
+For example, after fetching a project, set an audio clip's `audioGainPoints` to `[{"timeSec":0,"volume":100,"curve":"hold"},{"timeSec":10,"volume":100,"curve":"linear"},{"timeSec":12,"volume":25,"curve":"hold"},{"timeSec":20,"volume":25,"curve":"linear"},{"timeSec":22,"volume":100,"curve":"hold"}]` and save the complete project. This keeps full volume to 10s, ramps down over 2s, holds 25% until 20s, then restores full volume over 2s. A 70% master Volume makes that dip 17.5% output before fades. Use a held 0% segment for an abrupt silent cut.
+
+Studio **Split**, **Delete Range**, **Ripple Delete**, trims and point edits are non-destructive/undoable. Ripple affects only audio on the chosen track, including later disabled or block-anchored audio; it never shifts credit blocks, visual clips, or other tracks. Unaffected anchors stay intact. These are editor operations; no automatic ducking, external OBS music control or extra Companion action is introduced.
+
+OBS: use `/overlays/credit-suite.html?project=<id>`. Existing `GET`/`POST /api/credit-suite/play|pause|restart|stop|seek|jump|speed` controls follow the saved automation on seeks, resumes and loops. Video exports use the same gain model: `POST /api/credit-suite/export` with `{"projectId":"show-credits","format":"mp4","includeAudio":true}` returns a job; poll `GET /api/credit-suite/export/:jobId`, then download `/api/credit-suite/export/:jobId/download`. Formats with audio are MP4/AAC, WebM/Opus and ProRes/PCM. PNG/SRT exports have no audio. See [Credit Suite](credit-suite.md) for the UI workflow.
+
 ## Multiplayer Bingo (LAN) (`/api/multiplayer-bingo`)
 
 State responses default to complete archived card grids for compatibility. Add `?history=summary` to the root `GET` or any mutation returning `state` to request archive metadata without cell grids: `history[].cards` becomes `{id,name,color}[]` and `history[].pack` becomes `{id,name,size,claimMode}`; titles, dates, flags and standings are unchanged. For example, `POST /api/multiplayer-bingo/call?history=summary` with `{"prompt":0}` performs the normal caller action and returns `{ok:true,state}`. Fetch `GET /api/multiplayer-bingo/history/:id` for `{ok:true,entry}` with complete cards, or append `/pdf` for a printable export. Live state is journaled in `data/multiplayer-bingo-live.json` against the archive checkpoint in `data/multiplayer-bingo.json`; both files are included in full backups.

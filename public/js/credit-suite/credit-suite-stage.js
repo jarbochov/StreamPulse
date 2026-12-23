@@ -333,6 +333,9 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             syncProjectToRenderer(true);
         } else if (reason === 'project' || reason === 'project-structure' || reason === 'variables' || reason === 'fonts') {
             syncProjectToRenderer(false);
+        } else if (reason === 'audio-mix') {
+            const selected = state.getSelectedClip();
+            if (selected) renderer.updateAudioMix(selected.clip.id, selected.clip);
         } else if (reason === 'selection' || reason === 'ui') {
             applyBackdropAndGuides();
         }
@@ -340,6 +343,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
 
     return {
         renderer,
+        previewAudioMix: (clipId, values) => renderer.updateAudioMix(clipId, values),
         seek: t => renderer.seek(t),
         play: () => startPlaybackBuffered(),
         pause: () => { renderer.pause(); updatePlayButton(); },

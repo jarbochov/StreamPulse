@@ -1,5 +1,7 @@
 'use strict';
 
+const audioEditing = require('./credit-suite-audio.cjs');
+
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
  * Used identically by Node backend (server/services/credit-suite.js),
@@ -528,7 +530,7 @@ function normalizeClip(raw = {}, idx = 0) {
         enabled: c.enabled !== undefined ? Boolean(c.enabled) : true,
         timingMode: ['timecode', 'block'].includes(c.timingMode) ? c.timingMode : 'timecode',
         startSec: clamp(c.startSec, 0, 36000, 0),
-        durationSec: clamp(c.durationSec, 0.25, 36000, 10),
+        durationSec: clamp(c.durationSec, c.elementType === 'audio' ? audioEditing.MIN_AUDIO_SEC : 0.25, 36000, 10),
         anchorBlockId: String(c.anchorBlockId || '').slice(0, 64),
         anchorOffsetSec: clamp(c.anchorOffsetSec, -60, 60, 0),
         anchorSpanBlocks: clamp(c.anchorSpanBlocks, 1, 20, 1),
@@ -563,9 +565,12 @@ function normalizeClip(raw = {}, idx = 0) {
         audioVolume: clamp(c.audioVolume, 0, 100, 80),
         audioMuted: Boolean(c.audioMuted),
         audioLoop: Boolean(c.audioLoop),
-        audioStartSec: clamp(c.audioStartSec, 0, 36000, 0),
+        audioStartSec: clamp(c.audioStartSec, 0, 1e9, 0),
         audioFadeInSec: clamp(c.audioFadeInSec, 0, 30, c.audioRole === 'sfx' ? 0 : 0.5),
         audioFadeOutSec: clamp(c.audioFadeOutSec, 0, 30, c.audioRole === 'sfx' ? 0 : 1.5),
+        audioFadeOffsetSec: clamp(c.audioFadeOffsetSec, -36000, 36000, 0),
+        audioFadeDurationSec: clamp(c.audioFadeDurationSec, 0, 36000, 0),
+        audioGainPoints: audioEditing.normalizeAudioPoints(c.audioGainPoints),
         audioRate: clamp(c.audioRate, 0.25, 4, 1),
         slideshowImages: Array.isArray(c.slideshowImages)
             ? c.slideshowImages.slice(0, 40).map(sanitizeMediaUrl).filter(Boolean)
@@ -626,7 +631,8 @@ function normalizeTrack(raw = {}, idx = 0) {
         layer,
         visible: t.visible !== undefined ? Boolean(t.visible) : true,
         locked: Boolean(t.locked),
-        clips: Array.isArray(t.clips) ? t.clips.slice(0, 100).map((c, ci) => normalizeClip(c, ci)) : []
+        clips: Array.isArray(t.clips) ? t.clips.slice(0, 100).map((c, ci) =>
+            normalizeClip(layer === 'audio' ? { ...c, elementType: 'audio' } : c, ci)) : []
     };
 }
 
@@ -827,6 +833,46 @@ function clipPushZone(clip, track) {
     return 'none';
 }
 
+function resolveClipTiming(clip, blockTimings, enabledBlocks) {
+    let startSec = clip.startSec || 0;
+    const minDuration = clip.elementType === 'audio' ? audioEditing.MIN_AUDIO_SEC : 0.25;
+    let durationSec = Math.max(minDuration, clip.durationSec || 10);
+    if (clip.timingMode === 'block' && clip.anchorBlockId && blockTimings[clip.anchorBlockId]) {
+        const bt = blockTimings[clip.anchorBlockId];
+        const anchorStart = bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec;
+        let spanEnd = bt.kind === 'crawl' ? bt.focusEndSec : bt.endSec;
+        const spanN = Math.max(1, Number(clip.anchorSpanBlocks) || 1);
+        if (spanN > 1) {
+            const idx = enabledBlocks.findIndex(b => b.id === clip.anchorBlockId);
+            if (idx >= 0) {
+                const lastBlock = enabledBlocks[Math.min(enabledBlocks.length - 1, idx + spanN - 1)];
+                const lastBt = blockTimings[lastBlock.id];
+                if (lastBt) spanEnd = lastBt.kind === 'crawl' ? lastBt.focusEndSec : lastBt.endSec;
+            }
+        }
+        startSec = Math.max(0, anchorStart + (Number(clip.anchorOffsetSec) || 0));
+        durationSec = clip.elementType === 'audio' && clip.audioRole === 'sfx'
+            ? Math.max(minDuration, Number(clip.durationSec) || 2.5)
+            : Math.max(0.5, spanEnd - anchorStart);
+    }
+    return { startSec, durationSec, endSec: startSec + durationSec };
+}
+
+function editAudioTrack(project, solved, options) {
+    const track = project.tracks.find(t => t.id === options.trackId);
+    if (!track) throw new Error('Audio track not found.');
+    const blocks = project.blocks.filter(b => b.enabled !== false);
+    const timings = track.clips.map(clip => ({ clip, ...resolveClipTiming(clip, solved.blockTimings, blocks) }));
+    const ids = new Set(project.tracks.flatMap(t => t.clips.map(c => c.id)));
+    let counter = 0;
+    return audioEditing.editAudioClips(track, timings, options, originalId => {
+        let id;
+        do { id = `${originalId.slice(0, 40)}-cut-${++counter}`; } while (ids.has(id));
+        ids.add(id);
+        return id;
+    });
+}
+
 /**
  * Deterministic Timeline Solver.
  * Groups contiguous 'crawl' blocks into Crawl Runs and 'card' blocks into Card Segments.
@@ -996,31 +1042,7 @@ function solveTimeline(project, measuredHeights = {}) {
             if (!track.visible) continue;
             for (const clip of (track.clips || [])) {
                 if (clip.enabled === false) continue;
-                let startSec = clip.startSec || 0;
-                let durationSec = Math.max(0.25, clip.durationSec || 10);
-
-                if (clip.timingMode === 'block' && clip.anchorBlockId && blockTimings[clip.anchorBlockId]) {
-                    const bt = blockTimings[clip.anchorBlockId];
-                    const anchorStart = bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec;
-                    let spanEnd = bt.kind === 'crawl' ? bt.focusEndSec : bt.endSec;
-                    const spanN = Math.max(1, Number(clip.anchorSpanBlocks) || 1);
-                    if (spanN > 1) {
-                        const idx = enabledBlocks.findIndex(b => b.id === clip.anchorBlockId);
-                        if (idx >= 0) {
-                            const lastBlock = enabledBlocks[Math.min(enabledBlocks.length - 1, idx + spanN - 1)];
-                            const lastBt = blockTimings[lastBlock.id];
-                            if (lastBt) spanEnd = lastBt.kind === 'crawl' ? lastBt.focusEndSec : lastBt.endSec;
-                        }
-                    }
-                    startSec = Math.max(0, anchorStart + (Number(clip.anchorOffsetSec) || 0));
-                    if (clip.elementType === 'audio' && clip.audioRole === 'sfx') {
-                        durationSec = Math.max(0.25, Number(clip.durationSec) || 2.5);
-                    } else {
-                        durationSec = Math.max(0.5, spanEnd - anchorStart);
-                    }
-                }
-
-                const endSec = startSec + durationSec;
+                const { startSec, durationSec, endSec } = resolveClipTiming(clip, blockTimings, enabledBlocks);
                 if (endSec > maxClipEnd) maxClipEnd = endSec;
 
                 resolvedClips.push({
@@ -1527,7 +1549,7 @@ function evaluateEdgeAttachmentTransform(att, tSec) {
 }
 
 function computeAudioEnvelope(localTimeSec, durationSec, fadeInSec = 0, fadeOutSec = 0) {
-    const dur = Math.max(0.05, Number(durationSec) || 0.05);
+    const dur = Math.max(audioEditing.MIN_AUDIO_SEC, Number(durationSec) || audioEditing.MIN_AUDIO_SEC);
     const localT = Math.max(0, Math.min(dur, Number(localTimeSec) || 0));
     const fadeIn = Math.max(0, Math.min(Number(fadeInSec) || 0, dur * 0.5));
     const fadeOut = Math.max(0, Math.min(Number(fadeOutSec) || 0, dur * 0.5));
@@ -1622,7 +1644,9 @@ function evaluateFrame(tSec, solved, project) {
             const dur = rc.durationSec;
 
             if (isAudio) {
-                const env = computeAudioEnvelope(localT, dur, c.audioFadeInSec, c.audioFadeOutSec);
+                const env = computeAudioEnvelope(localT + (c.audioFadeOffsetSec || 0),
+                    c.audioFadeDurationSec || dur, c.audioFadeInSec, c.audioFadeOutSec);
+                const automation = audioEditing.evaluateAudioAutomation(c.audioGainPoints, localT);
                 const baseVol = Math.max(0, Math.min(1, (c.audioVolume ?? 80) / 100));
                 const isEndedSilent = ended && !isLooping;
                 const mediaTime = (Number(c.audioStartSec) || 0) + localT * (Number(c.audioRate) || 1);
@@ -1634,7 +1658,7 @@ function evaluateFrame(tSec, solved, project) {
                     localTime: localT,
                     duration: dur,
                     mediaTime,
-                    gain: (c.audioMuted || isEndedSilent) ? 0 : (baseVol * env),
+                    gain: (c.audioMuted || isEndedSilent) ? 0 : (baseVol * env * automation),
                     muted: Boolean(c.audioMuted || isEndedSilent)
                 });
                 continue;
@@ -2052,6 +2076,8 @@ function computeVideoSyncAction({
 }
 
 module.exports = {
+    ...audioEditing,
+    editAudioTrack,
     CANVAS_PRESETS,
     GOOGLE_FONT_LIST,
     SYSTEM_FONTS,

@@ -3,6 +3,8 @@
  * Handles Selected Block, Selected Track Clip, Global Theme/Timing/BG, and Export/Live Delivery.
  */
 
+import { mountAudioEditControls } from './credit-suite-audio-editor.js';
+
 function esc(str) {
     return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -1641,14 +1643,14 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-grid-2">
                         <div class="cs-field"><label>Offset (s)</label><input type="number" step="0.1" data-c-num="anchorOffsetSec" value="${clip.anchorOffsetSec || 0}"></div>
                         ${isSfx
-                            ? `<div class="cs-field"><label>SFX Duration (s)</label><input type="number" min="0.25" max="3600" step="0.1" data-c-num="durationSec" value="${clip.durationSec || 2.5}"></div>`
+                            ? `<div class="cs-field"><label>SFX Duration (s)</label><input type="number" min="0.01" max="3600" step="0.01" data-c-num="durationSec" value="${clip.durationSec || 2.5}"></div>`
                             : `<div class="cs-field"><label>Span Blocks</label><input type="number" min="1" max="20" data-c-num="anchorSpanBlocks" value="${clip.anchorSpanBlocks || 1}"></div>`
                         }
                     </div>
                 ` : `
                     <div class="cs-grid-2">
                         <div class="cs-field"><label>Start (s)</label><input type="number" min="0" step="0.1" data-c-num="startSec" value="${clip.startSec || 0}"></div>
-                        <div class="cs-field"><label>Duration (s)</label><input type="number" min="0.25" max="36000" step="0.25" data-c-num="durationSec" value="${clip.durationSec || 10}"></div>
+                        <div class="cs-field"><label>Duration (s)</label><input type="number" min="0.01" max="36000" step="0.01" data-c-num="durationSec" value="${clip.durationSec || 10}"></div>
                     </div>
                 `}
             </div>
@@ -1661,7 +1663,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-field"><label>Fade Out (s)</label><input type="number" min="0" max="30" step="0.25" data-c-num="audioFadeOutSec" value="${clip.audioFadeOutSec ?? 0}"></div>
                 </div>
                 <div class="cs-grid-2">
-                    <div class="cs-field"><label>In-Point Trim (s)</label><input type="number" min="0" max="36000" step="0.25" data-c-num="audioStartSec" value="${clip.audioStartSec || 0}"></div>
+                    <div class="cs-field"><label>In-Point Trim (s)</label><input type="number" min="0" max="1000000000" step="0.01" data-c-num="audioStartSec" value="${clip.audioStartSec || 0}"></div>
                     <div class="cs-field"><label>Playback Rate</label><input type="number" min="0.25" max="4" step="0.05" data-c-num="audioRate" value="${clip.audioRate || 1}"></div>
                 </div>
                 <div class="cs-grid-2">
@@ -1669,8 +1671,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <label class="cs-check-row"><input type="checkbox" data-c-chk="audioMuted" ${clip.audioMuted ? 'checked' : ''}> Mute Clip</label>
                 </div>
             </div>
+            <div class="cs-section" id="cs-audio-edit-controls"></div>
         `;
 
+        mountAudioEditControls({ host: bodyEl.querySelector('#cs-audio-edit-controls'), state, stage, track, clip });
         const updateClip = (fn, opts = {}) => state.mutateProject(p => {
             const tr = p.tracks.find(x => x.id === track.id);
             const c = tr?.clips.find(x => x.id === clip.id);
@@ -1709,7 +1713,14 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 if (el.value === '' || !Number.isFinite(parsed)) return;
                 const min = el.min !== '' ? Number(el.min) : -Infinity;
                 const max = el.max !== '' ? Number(el.max) : Infinity;
-                updateClip(c => { c[el.dataset.cNum] = Math.max(min, Math.min(max, parsed)); });
+                const field = el.dataset.cNum;
+                updateClip(c => {
+                    c[field] = Math.max(min, Math.min(max, parsed));
+                    if (field === 'audioFadeInSec' || field === 'audioFadeOutSec') {
+                        c.audioFadeOffsetSec = 0;
+                        c.audioFadeDurationSec = 0;
+                    }
+                }, { reason: ['audioVolume', 'audioFadeInSec', 'audioFadeOutSec'].includes(field) ? 'audio-mix' : 'project' });
             });
         });
         bodyEl.querySelectorAll('[data-c-chk]').forEach(el => {
@@ -2883,7 +2894,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
         }
         if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'themes', 'clipboard', 'fonts'].includes(reason)) {
             render();
-        } else if (reason === 'project' || reason === 'variables') {
+        } else if (reason === 'project' || reason === 'variables' || reason === 'audio-mix') {
             if (!isEditingTextIn(bodyEl)) {
                 render();
             }

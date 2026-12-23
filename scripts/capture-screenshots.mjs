@@ -13,10 +13,50 @@ import variableDisplaysShared from '../shared/variable-displays.cjs';
 import obsBordersFactory from '../server/services/obs-borders.js';
 import obsPatternsFactory from '../server/services/obs-patterns.js';
 import mpBingoShared from '../shared/multiplayer-bingo.cjs';
+import creditSuiteEngine from '../shared/credit-suite-engine.cjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const docsImgDir = path.join(__dirname, '..', 'docs', 'images');
+const dummyCreditSuite = creditSuiteEngine.normalizeProject({
+    id: 'fictional-credit-suite', name: 'Fictional Expedition Credits',
+    timing: { mode: 'duration', targetDurationSec: 40, autoplay: false },
+    blocks: [
+        { id: 'opening', type: 'featured', presentation: 'card', title: 'THE NEXT EXPEDITION', subtitle: 'A Fictional Studio Broadcast', duration: 5 },
+        { id: 'crew', type: 'role-split', presentation: 'crawl', title: 'Mission Crew', rows: [
+            { role: 'Mission Lead', name: 'Fictional Host' }, { role: 'Flight Director', name: 'Sample Producer' },
+            { role: 'Community Support', name: 'The Fictional Crew' }, { role: 'Signal & Sound', name: 'Demo Studio Team' }
+        ] },
+        { id: 'thanks', type: 'section', presentation: 'crawl', title: 'Special Thanks', content: 'Our Fictional Community\nEvery explorer who joined the journey' },
+        { id: 'closing', type: 'featured', presentation: 'card', title: 'UNTIL THE NEXT EXPEDITION', duration: 5 }
+    ],
+    tracks: [{ id: 'music', name: 'Background Music', layer: 'audio', clips: [{
+        id: 'fictional-bed', name: 'Fictional Music Bed', elementType: 'audio', startSec: 0, durationSec: 40,
+        mediaUrl: '/custom-overlay-assets/fictional-music.wav', audioVolume: 70, audioLoop: true,
+        audioFadeInSec: 1, audioFadeOutSec: 2,
+        audioGainPoints: [{ timeSec: 0, volume: 100 }, { timeSec: 12, volume: 100 },
+            { timeSec: 14, volume: 25, curve: 'hold' }, { timeSec: 22, volume: 25 },
+            { timeSec: 24, volume: 100 }, { timeSec: 40, volume: 100 }]
+    }] }]
+});
+let dummyCreditAudio = null;
+function getDummyCreditAudio() {
+    if (dummyCreditAudio) return dummyCreditAudio;
+    const samples = 24000;
+    const buffer = Buffer.alloc(44 + samples * 2);
+    buffer.write('RIFF', 0); buffer.writeUInt32LE(buffer.length - 8, 4);
+    buffer.write('WAVEfmt ', 8); buffer.writeUInt32LE(16, 16);
+    buffer.writeUInt16LE(1, 20); buffer.writeUInt16LE(1, 22);
+    buffer.writeUInt32LE(samples, 24); buffer.writeUInt32LE(samples * 2, 28);
+    buffer.writeUInt16LE(2, 32); buffer.writeUInt16LE(16, 34);
+    buffer.write('data', 36); buffer.writeUInt32LE(samples * 2, 40);
+    for (let i = 0; i < samples; i++) {
+        const envelope = 0.4 + 0.6 * Math.abs(Math.sin(i / samples * Math.PI * 8));
+        buffer.writeInt16LE(Math.round(Math.sin(i / samples * Math.PI * 880) * 8000 * envelope), 44 + i * 2);
+    }
+    dummyCreditAudio = buffer;
+    return buffer;
+}
 
 let baseUrl;
 const dummyCustomOverlay = {
@@ -1240,7 +1280,18 @@ async function run() {
     await page.setRequestInterception(true);
     page.on('request', req => {
         const url = req.url();
-        if (new URL(url).pathname === '/api/custom-overlays/assets' && captureAssetPicker) {
+        if (new URL(url).pathname.startsWith('/api/credit-suite')) {
+            const pathname = new URL(url).pathname;
+            const body = pathname === '/api/credit-suite'
+                ? { enabled: true, activeProjectId: dummyCreditSuite.id, projects: [dummyCreditSuite], revision: 1,
+                    themes: creditSuiteEngine.buildDefaultThemes(), canvasPresets: creditSuiteEngine.CANVAS_PRESETS, blockTypes: creditSuiteEngine.BLOCK_TYPES }
+                : pathname === '/api/credit-suite/data-sources'
+                    ? { listVariables: [], variableSets: [], sessionCategories: [] }
+                    : { ok: true, enabled: true, project: dummyCreditSuite };
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+        } else if (new URL(url).pathname === '/custom-overlay-assets/fictional-music.wav') {
+            req.respond({ status: 200, contentType: 'audio/wav', body: getDummyCreditAudio() });
+        } else if (new URL(url).pathname === '/api/custom-overlays/assets' && captureAssetPicker) {
             const names = ['Moon Harbor', 'Silver Meadow', 'Star Valley', 'Cloud Ridge', 'Aurora Coast', 'Lunar Summit', 'Orbit Garden', 'Violet Lagoon'];
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(names.map((label, index) => ({
                 name: `fictional-picker-${index}.svg`, label, kind: 'image', size: 1536,
@@ -2273,6 +2324,22 @@ async function run() {
             }
         }
     ];
+
+    targets.push({
+        url: `${baseUrl}/tools/credit-suite.html`,
+        file: 'credit-suite-audio.png',
+        action: async p => {
+            await p.setViewport({ width: 1600, height: 1100, deviceScaleFactor: 2 });
+            await p.waitForSelector('[data-tl-clip="fictional-bed"]');
+            await p.click('[data-tl-clip="fictional-bed"]');
+            await p.click('.cs-audio-points summary');
+            await p.evaluate(() => {
+                for (let i = 0; i < 16; i++) document.getElementById('cs-btn-step-fwd').click();
+                document.getElementById('cs-audio-edit-controls').scrollIntoView({ block: 'start' });
+            });
+            await new Promise(resolve => setTimeout(resolve, 300));
+        }
+    });
 
     const only = process.argv.find(arg => arg.startsWith('--only='))?.slice('--only='.length);
     const onlyList = only ? only.split(',').map(s => s.trim().endsWith('.png') ? s.trim() : `${s.trim()}.png`) : null;

@@ -3,8 +3,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
+const { promisify } = require('util');
 const AdmZip = require('adm-zip');
+const { buildAudioGainExpression } = require('../../shared/credit-suite-audio.cjs');
+const execFileAsync = promisify(execFile);
 
 const EXPORT_FORMATS = Object.freeze({
     mp4: { ext: '.mp4', mime: 'video/mp4', label: 'MP4 (H.264)', alpha: false, needsFfmpeg: true },
@@ -56,11 +59,13 @@ function createCreditSuiteExporter(options = {}) {
     const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
 
     let cachedCaps = null;
+    let audioFilterOptionPromise = null;
     const jobs = new Map();
 
     function getCapabilities(forceRefresh = false) {
         if (!cachedCaps || forceRefresh) {
             cachedCaps = detectFfmpegCapabilities();
+            audioFilterOptionPromise = null;
         }
         return {
             ffmpeg: cachedCaps,
@@ -175,8 +180,8 @@ function createCreditSuiteExporter(options = {}) {
             stages.push('atempo=0.5');
             r /= 0.5;
         }
-        if (Math.abs(r - 1) > 0.01) {
-            stages.push(`atempo=${r.toFixed(4)}`);
+        if (Math.abs(r - 1) > 1e-6) {
+            stages.push(`atempo=${r.toFixed(6)}`);
         }
         return stages;
     }
@@ -186,10 +191,11 @@ function createCreditSuiteExporter(options = {}) {
 
         const resolvedAudio = [];
         for (const ac of (Array.isArray(audioClips) ? audioClips : [])) {
+            if (ac?.audioMuted) continue;
             const filePath = resolveLocalAudioPath(ac?.mediaUrl);
             if (!filePath) continue;
-            const clipDur = Math.max(0.1, Number(ac.durationSec) || 0);
-            if (clipDur <= 0.05) continue;
+            const clipDur = Number(ac.durationSec) || 0;
+            if (clipDur < 0.01) continue;
             resolvedAudio.push({ ...ac, filePath, durationSec: clipDur });
         }
 
@@ -209,7 +215,7 @@ function createCreditSuiteExporter(options = {}) {
 
                 const rate = Math.max(0.25, Math.min(4, Number(ac.audioRate) || 1));
                 const startOff = Math.max(0, Number(ac.audioStartSec) || 0);
-                const clipDur = Math.max(0.1, Number(ac.durationSec) || 1);
+                const clipDur = Math.max(0.01, Number(ac.durationSec) || 1);
                 const sourceDur = clipDur * rate;
                 const fadeIn = Math.max(0, Math.min(Number(ac.audioFadeInSec) || 0, clipDur * 0.5));
                 const fadeOut = Math.max(0, Math.min(Number(ac.audioFadeOutSec) || 0, clipDur * 0.5));
@@ -218,13 +224,19 @@ function createCreditSuiteExporter(options = {}) {
 
                 const steps = [
                     'aformat=sample_rates=48000:channel_layouts=stereo',
-                    `atrim=start=${startOff.toFixed(3)}:duration=${sourceDur.toFixed(3)}`,
+                    `atrim=start=${startOff.toFixed(6)}:duration=${sourceDur.toFixed(6)}`,
                     'asetpts=PTS-STARTPTS',
-                    ...buildAtempoChain(rate)
+                    ...buildAtempoChain(rate),
+                    `apad=whole_dur=${clipDur.toFixed(6)}`,
+                    `atrim=duration=${clipDur.toFixed(6)}`
                 ];
-                if (fadeIn > 0.01) steps.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
-                if (fadeOut > 0.01) steps.push(`afade=t=out:st=${Math.max(0, clipDur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`);
-                steps.push(`volume=${vol.toFixed(4)}`);
+                if (ac.audioGainPoints?.length || ac.audioFadeOffsetSec || ac.audioFadeDurationSec) {
+                    steps.push(`aeval=exprs='val(ch)*(${buildAudioGainExpression(ac, clipDur)})':c=same`);
+                } else {
+                    if (fadeIn > 0.001) steps.push(`afade=t=in:st=0:d=${fadeIn.toFixed(6)}`);
+                    if (fadeOut > 0.001) steps.push(`afade=t=out:st=${Math.max(0, clipDur - fadeOut).toFixed(6)}:d=${fadeOut.toFixed(6)}`);
+                    steps.push(`volume=${vol.toFixed(6)}`);
+                }
                 if (delayMs > 0) steps.push(`adelay=${delayMs}|${delayMs}`);
 
                 const lbl = `a${idx}`;
@@ -332,6 +344,7 @@ function createCreditSuiteExporter(options = {}) {
         let ffmpegProc = null;
         let ffmpegDonePromise = null;
         let seqTmpDir = null;
+        let audioFilterFile = null;
 
         try {
             job.status = 'running';
@@ -439,6 +452,20 @@ function createCreditSuiteExporter(options = {}) {
                 fs.mkdirSync(seqTmpDir, { recursive: true });
             } else {
                 const args = buildFfmpegArgs(format, fps, job.filePath, { audioClips, durationSec });
+                const filterIndex = args.indexOf('-filter_complex');
+                if (filterIndex >= 0 && args[filterIndex + 1].length > 50000) {
+                    audioFilterFile = path.join(exportsDir, `.audio-${job.id}.txt`);
+                    fs.writeFileSync(audioFilterFile, args[filterIndex + 1]);
+                    // New FFmpeg builds load option values from files instead of filter_complex_script.
+                    audioFilterOptionPromise ||= execFileAsync(caps.path, ['-hide_banner', '-h', 'long'], {
+                        encoding: 'utf8', timeout: 3000, maxBuffer: 1024 * 1024
+                    }).then(({ stdout }) => /^\s*-filter_complex_script\b/m.test(stdout) ? '-filter_complex_script' : '-/filter_complex').catch(error => {
+                        audioFilterOptionPromise = null;
+                        throw error;
+                    });
+                    args.splice(filterIndex, 2, await audioFilterOptionPromise, audioFilterFile);
+                }
+                if (job.cancelled) return;
                 ffmpegProc = spawn(caps.path, args, { stdio: ['pipe', 'ignore', 'pipe'] });
                 job.ffmpegProc = ffmpegProc;
                 ffmpegProc.stdin.on('error', err => {
@@ -556,6 +583,9 @@ function createCreditSuiteExporter(options = {}) {
                 try { ffmpegProc.kill('SIGKILL'); } catch {}
             }
             job.ffmpegProc = null;
+            if (audioFilterFile) {
+                try { fs.unlinkSync(audioFilterFile); } catch {}
+            }
             if (seqTmpDir) {
                 try { fs.rmSync(seqTmpDir, { recursive: true, force: true }); } catch {}
             }

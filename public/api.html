@@ -1512,10 +1512,10 @@
                     details: 'Returns { enabled, activeProjectId, activeProjectName, projectsCount, playing, timeSec, durationSec, speedRate, markers, revision }. Remains readable when credit_suite_enabled is false so Companion/Studio can detect module state.'
                 },
                 {
-                    method: 'POST / PUT / DELETE', path: '/api/credit-suite/projects/:id',
+                    method: 'GET / POST / PUT / DELETE', path: '/api/credit-suite/projects/:id',
                     desc: 'Create, update, duplicate (/duplicate), or delete Credit Suite projects',
                     body: '{ "project": { "id": "show-credits", "name": "Show Credits", "canvas": { "width": 1920, "height": 1080, "fps": 60 }, "blocks": [], "tracks": [] }, "setActive": true }',
-                    details: 'Persists to data/credit-suite/projects.json and broadcasts credit-suite-update over WebSocket so live OBS overlays hot-reload immediately.'
+                    details: 'GET returns {ok:true,project}; PUT/POST with {project:<complete edited project>,setActive:true} returns {ok:true,project,state}. Fetch and preserve the complete project; partial bodies are not patches. Audio tracks use layer:"audio"; clips use elementType:"audio", mediaUrl, startSec, durationSec (minimum 0.01s), audioStartSec (source in-point), audioRate (0.25–4), audioVolume (0–100), audioLoop and audioMuted. audioGainPoints contains up to 64 numeric {timeSec,volume,curve} points: clip-local seconds, 0–100% of master volume, outgoing "linear" or "hold". Empty points give constant 100%; endpoint gain holds outside the point range. Example: [{timeSec:0,volume:100,curve:"hold"},{timeSec:10,volume:100,curve:"linear"},{timeSec:12,volume:25,curve:"hold"},{timeSec:20,volume:25,curve:"linear"},{timeSec:22,volume:100,curve:"hold"}] ramps down from 10–12s, holds low to 20s, and restores over 2s. Gain multiplies audioVolume and fades. Preserve editor-maintained audioFadeOffsetSec/audioFadeDurationSec after cuts; setting both to zero reapplies audioFadeInSec/audioFadeOutSec at current clip edges. Studio Split/Delete Range/Ripple Delete are non-destructive editor operations saved through this API; ripple affects audio on that track only and pins affected clips to timecode. Existing Companion transport follows saved automation. Persists in data/credit-suite/projects.json and broadcasts credit-suite-update to OBS overlays.'
                 },
                 {
                     method: 'POST / PUT / DELETE', path: '/api/credit-suite/themes/:id',
@@ -1536,7 +1536,7 @@
                     method: 'POST / GET / DELETE', path: '/api/credit-suite/export',
                     desc: 'Start, poll, cancel, or download frame-accurate video & still exports',
                     body: '{ "projectId": "cinematic-feature", "format": "webm-alpha", "fps": 60, "width": 1920, "height": 1080, "transparent": true }',
-                    details: 'Formats: "mp4" (H.264), "webm-alpha" (VP9 + true alpha), "prores-alpha" (ProRes 4444 .mov + true alpha), "png-sequence" (.zip), "full-png", and "section-pngs" (.zip). Poll GET /api/credit-suite/export/:jobId, download via /download, or fetch subtitles via GET /api/credit-suite/projects/:id/srt.'
+                    details: 'Formats: "mp4" (H.264/AAC), "webm-alpha" (VP9 + true alpha/Opus), "prores-alpha" (ProRes 4444 .mov + true alpha/PCM), "png-sequence" (.zip), "full-png", and "section-pngs" (.zip). includeAudio:true (default) includes the saved music/SFX, trims, manual linear/hold volume automation and preserved fades; false omits audio. PNG/SRT have no audio. Poll GET /api/credit-suite/export/:jobId, download via /download, or fetch subtitles via GET /api/credit-suite/projects/:id/srt.'
                 }
             ]
         },

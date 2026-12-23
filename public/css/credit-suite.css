@@ -1402,6 +1402,7 @@ details.cs-acc[open] > summary {
 .cs-tl-clip.kind-audio {
     background: rgba(20, 184, 166, 0.42);
     border-color: rgba(45, 212, 191, 0.75);
+    padding: 0;
 }
 
 .cs-tl-clip.kind-audio.role-sfx {
@@ -1422,6 +1423,121 @@ details.cs-acc[open] > summary {
     pointer-events: none;
     opacity: 0.45;
     z-index: 1;
+}
+
+.cs-tl-audio-row {
+    height: 72px;
+}
+
+.cs-tl-audio-row .cs-tl-clip > span {
+    align-self: flex-start;
+    margin-top: 2px;
+    margin-left: 7px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    pointer-events: none;
+}
+
+.cs-audio-envelope {
+    position: absolute;
+    left: 0;
+    bottom: 1px;
+    width: 100%;
+    height: 44px;
+    z-index: 3;
+    touch-action: none;
+    cursor: crosshair;
+}
+
+.cs-audio-envelope path {
+    stroke: #fef08a;
+    stroke-width: 1.5px;
+    pointer-events: stroke;
+}
+
+.cs-audio-envelope circle {
+    fill: #fef08a;
+    stroke: #171717;
+    stroke-width: 1px;
+    cursor: move;
+}
+
+.cs-audio-envelope circle:focus {
+    fill: white;
+    stroke: var(--accent, #58a6ff);
+    stroke-width: 2px;
+    outline: none;
+}
+
+.cs-audio-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+
+.cs-audio-help {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-muted);
+    margin: 4px 0;
+}
+
+.cs-audio-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cs-audio-points summary {
+    cursor: pointer;
+    font-size: 12px;
+    padding: 6px 0;
+}
+
+.cs-audio-controls > .cs-grid-2 {
+    align-items: end;
+}
+
+.cs-audio-point-list {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.cs-audio-point-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding: 8px 0;
+}
+
+.cs-audio-point-row label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--text-muted);
+    min-width: 0;
+}
+
+.cs-audio-point-row input,
+.cs-audio-point-row select {
+    width: 100%;
+    min-width: 0;
+}
+
+.cs-audio-error {
+    color: var(--danger, #f87171);
+    border: 1px solid currentColor;
+    border-radius: 6px;
+    padding: 8px;
+    font-size: 11px;
 }
 
 .cs-tl-clip > span {

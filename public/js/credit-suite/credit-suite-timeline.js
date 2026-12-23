@@ -1,3 +1,5 @@
+import { audioEnvelopeSvg, updateAudioEnvelope, mountAudioEnvelopeEditing } from './credit-suite-audio-editor.js';
+
 /**
  * StreamPulse Credit Suite — Bottom NLE Multi-Track Scrubbable Timeline
  */
@@ -37,6 +39,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
     let playheadEl = null;
     let dragMoveRaf = 0;
     let lastPointerEv = null;
+    const audioEditing = mountAudioEnvelopeEditing({ state, stage, grid: gridEl });
 
     durInput?.addEventListener('change', () => {
         const target = Math.max(5, Math.min(3600, Number(durInput.value) || 30));
@@ -106,16 +109,16 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         }
     }
 
-    function drawWaveforms() {
-        if (!gridEl) return;
-        gridEl.querySelectorAll('canvas.cs-tl-waveform[data-wf-url]').forEach(canvas => {
+    function drawWaveforms(root = gridEl) {
+        if (!root) return;
+        root.querySelectorAll('canvas.cs-tl-waveform[data-wf-url]').forEach(canvas => {
             const url = canvas.dataset.wfUrl;
             const entry = waveformCache.get(url);
             if (!entry) {
                 loadWaveformPeaks(url);
                 return;
             }
-            const w = Math.max(24, Math.round(canvas.clientWidth || 120));
+            const w = Math.max(24, Math.min(2048, Math.round(canvas.clientWidth || 120)));
             const h = Math.max(12, Math.round(canvas.clientHeight || 24));
             if (canvas.width !== w) canvas.width = w;
             if (canvas.height !== h) canvas.height = h;
@@ -384,7 +387,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 const startS = rc ? rc.startSec : (c.startSec || 0);
                 const durS = rc ? rc.durationSec : (c.durationSec || 5);
                 const left = startS * pps;
-                const w = Math.max(24, durS * pps);
+                const w = Math.max((isAudioTrack || c.elementType === 'audio') ? 1 : 24, durS * pps);
                 const isSel = (sel.kind === 'clip' && sel.id === c.id) || state.store.selectedClipIds?.has(c.id);
                 const badge = c.timingMode === 'block' ? '[Sync] ' : '';
                 const isAudioClip = isAudioTrack || c.elementType === 'audio';
@@ -394,9 +397,12 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 const wfCanvas = (isAudioClip && c.mediaUrl)
                     ? `<canvas class="cs-tl-waveform" data-wf-url="${esc(c.mediaUrl)}" data-wf-start="${c.audioStartSec || 0}" data-wf-dur="${durS}" data-wf-rate="${c.audioRate || 1}" data-wf-loop="${c.audioLoop ? '1' : '0'}"></canvas>`
                     : '';
+                const envelope = isAudioClip && isSel && state.store.selectedClipIds.size === 1
+                    ? audioEnvelopeSvg(c, durS, w) : '';
                 return `
                     <div class="cs-tl-clip ${kindClass}${extraCls} ${isSel ? 'selected' : ''}" data-tl-clip="${esc(c.id)}" data-tl-track="${esc(tr.id)}" style="left:${left.toFixed(1)}px;width:${w.toFixed(1)}px;" title="${esc(c.name)} (${startS.toFixed(1)}s – ${(startS + durS).toFixed(1)}s)">
                         ${wfCanvas}
+                        ${envelope}
                         <div class="cs-tl-trim left" data-clip-trim="left"></div>
                         <span>${badge}${esc(c.name || c.elementType)}</span>
                         <div class="cs-tl-trim right" data-clip-trim="right"></div>
@@ -405,7 +411,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
             }).join('');
 
             return `
-                <div class="cs-tl-row">
+                <div class="cs-tl-row ${isAudioTrack || tr.clips.some(clip => clip.elementType === 'audio') ? 'cs-tl-audio-row' : ''}">
                     <div class="cs-tl-label">
                         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(tr.name)}</span>
                         <button type="button" class="cs-btn cs-btn-sm" data-quick-clip="${esc(tr.id)}" data-quick-kind="${isAudioTrack ? 'audio' : 'image'}" title="Add ${isAudioTrack ? 'audio clip' : 'clip'} to ${esc(tr.name)}">+</button>
@@ -511,6 +517,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 const tr = proj.tracks.find(t => t.id === tid);
                 const clip = tr?.clips.find(c => c.id === cid);
                 if (!clip) return;
+                if (tr.locked) return;
 
                 const groupEntries = (alreadyMulti && trimSide === 'move')
                     ? getSelectedClipEntries()
@@ -523,9 +530,12 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                     startX: ev.clientX,
                     origStart: rc ? rc.startSec : (clip.startSec || 0),
                     origDur: rc ? rc.durationSec : (clip.durationSec || 5),
+                    originalClip: JSON.parse(JSON.stringify(clip)),
+                    isAudio: clip.elementType === 'audio' || tr.layer === 'audio',
                     groupEntries,
                     recorded: false
                 };
+                if (clipDrag.isAudio && groupEntries.length === 1) stage.pause();
             });
         });
 
@@ -601,6 +611,33 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         }
         if (clipDrag) {
             const dxSec = (ev.clientX - clipDrag.startX) / pxPerSec();
+            if (clipDrag.isAudio && clipDrag.groupEntries.length === 1) {
+                const { originalClip, origStart, origDur } = clipDrag;
+                let updated;
+                if (clipDrag.mode === 'move') {
+                    updated = { ...originalClip, timingMode: 'timecode', startSec: Math.max(0, Math.min(36000, origStart + dxSec)), durationSec: origDur };
+                } else {
+                    const rate = originalClip.audioRate || 1;
+                    const earliest = Math.max(-origStart, -(originalClip.audioStartSec || 0) / rate, origDur - 36000);
+                    const from = clipDrag.mode === 'left' ? Math.max(earliest, Math.min(origDur - 0.01, dxSec)) : 0;
+                    const to = clipDrag.mode === 'right' ? Math.max(0.01, Math.min(36000, origDur + dxSec)) : origDur;
+                    updated = window.StreamPulseCreditSuiteEngine.sliceAudioClip(originalClip, origDur, from, to, origStart + from);
+                }
+                clipDrag.pendingClip = updated;
+                const element = gridEl.querySelector(`[data-tl-clip="${CSS.escape(clipDrag.clipId)}"]`);
+                if (element) {
+                    element.style.left = `${updated.startSec * pxPerSec()}px`;
+                    element.style.width = `${Math.max(1, updated.durationSec * pxPerSec())}px`;
+                    updateAudioEnvelope(element, updated, updated.durationSec);
+                    const canvas = element.querySelector('.cs-tl-waveform');
+                    if (canvas) {
+                        canvas.dataset.wfStart = String(updated.audioStartSec || 0);
+                        canvas.dataset.wfDur = String(updated.durationSec);
+                        drawWaveforms(element);
+                    }
+                }
+                return;
+            }
             const recordUndo = !clipDrag.recorded;
             clipDrag.recorded = true;
             state.mutateProject(p => {
@@ -648,7 +685,9 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
             cancelAnimationFrame(dragMoveRaf);
             dragMoveRaf = 0;
         }
+        if (!cancelled && lastPointerEv) processPointerMove();
         lastPointerEv = null;
+        const audioDrag = clipDrag?.isAudio && clipDrag.groupEntries.length === 1 ? clipDrag : null;
         if (marquee) {
             const mRect = marquee.rect;
             marquee.box.remove();
@@ -673,6 +712,12 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         cardResize = null;
         crawlResize = null;
         clipDrag = null;
+        if (audioDrag?.pendingClip && !cancelled) {
+            state.mutateProject(project => {
+                const clip = project.tracks.find(track => track.id === audioDrag.trackId)?.clips.find(item => item.id === audioDrag.clipId);
+                if (clip) Object.assign(clip, audioDrag.pendingClip);
+            }, { reason: 'project-structure' });
+        } else if (audioDrag) render();
     }
 
     const handlePointerUp = () => finishPointerInteraction(false);
@@ -684,13 +729,14 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
 
     state.subscribe(reason => {
         if (marquee || state.store.studioView !== 'studio') return;
-        if (['init', 'project-switched', 'solved', 'selection', 'timeline-zoom'].includes(reason)) {
+        if (['init', 'project-switched', 'solved', 'selection', 'timeline-zoom', 'audio-mix'].includes(reason)) {
             render();
         }
     });
 
     function destroy() {
         finishPointerInteraction(true);
+        audioEditing.destroy();
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
         window.removeEventListener('pointercancel', handlePointerCancel);

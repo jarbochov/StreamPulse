@@ -2365,6 +2365,17 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         buildScene();
     }
 
+    function updateAudioMix(clipId, values) {
+        if (destroyed) return;
+        const rc = solved?.resolvedClips.find(entry => entry.clip.id === clipId);
+        if (!rc || (rc.layer !== 'audio' && rc.clip.elementType !== 'audio')) return;
+        for (const key of ['audioVolume', 'audioMuted', 'audioFadeInSec', 'audioFadeOutSec', 'audioFadeOffsetSec', 'audioFadeDurationSec']) {
+            if (Object.hasOwn(values, key)) rc.clip[key] = values[key];
+        }
+        if (Object.hasOwn(values, 'audioGainPoints')) rc.clip.audioGainPoints = engine.normalizeAudioPoints(values.audioGainPoints);
+        if (!playing) renderAtTime(currentTime);
+    }
+
     function setVariables(nextVars, { skipRebuild = false } = {}) {
         variables = nextVars || {};
         if (project && !skipRebuild) buildScene();
@@ -2478,6 +2489,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     return {
         viewport,
         setProject,
+        updateAudioMix,
         setVariables,
         play,
         pause,
