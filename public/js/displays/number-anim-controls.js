@@ -9,6 +9,7 @@ const MODES = [
     ['odometer', 'Odometer Roll'],
     ['flip', '3D Split-Flap Flip'],
     ['pop', 'Pop / Bounce'],
+    ['fade', 'Crossfade'],
     ['scramble', 'Slot-Spin Scramble']
 ];
 
@@ -75,7 +76,7 @@ export function renderNumberAnimControls(rawCfg = {}, options = {}) {
                     </div>
                     <div class="control-field">
                         <label>Duration (ms)</label>
-                        <input class="input" type="number" min="150" max="8000" step="50" value="${esc(na.durationMs ?? 900)}" data-na-num="durationMs">
+                        <input class="input" type="number" min="150" max="15000" step="50" value="${esc(na.durationMs ?? 900)}" data-na-num="durationMs">
                     </div>
                     <div class="control-field">
                         <label>Easing</label>
@@ -123,7 +124,7 @@ export function renderNumberAnimControls(rawCfg = {}, options = {}) {
                 <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;">
                     <label class="check-row"><input type="checkbox" data-na-bool="flashOnChange" data-na-rerender="1"${flashOn ? ' checked' : ''}><span>Glow &amp; color flash</span></label>
                     <label class="check-row"><input type="checkbox" data-na-bool="scalePulse"${na.scalePulse !== false ? ' checked' : ''}><span>Scale bounce</span></label>
-                    <label class="check-row"><input type="checkbox" data-na-bool="autoScaleDuration"${na.autoScaleDuration !== false ? ' checked' : ''}><span>Auto-scale speed</span></label>
+                    <label class="check-row"><input type="checkbox" data-na-bool="autoScaleDuration"${na.autoScaleDuration === true ? ' checked' : ''}><span>Auto-scale speed</span></label>
                     <label class="check-row"><input type="checkbox" data-na-bool="animateOnLoad"${na.animateOnLoad === true ? ' checked' : ''}><span>Count up from 0 on load</span></label>
                 </div>
             ` : ''}
@@ -138,7 +139,7 @@ export function handleNumberAnimInput(event, getContainerCfg, { rerender, onChan
     const defaults = window.OverlayShared?.defaultNumberAnim ? window.OverlayShared.defaultNumberAnim() : {
         enabled: false, mode: 'odometer', durationMs: 900, easing: 'ease-out', direction: 'auto',
         animateOnLoad: false, flashOnChange: true, flashColor: '#22c55e', flashDownColor: '#f43f5e',
-        scalePulse: true, autoScaleDuration: true, decimals: 'auto', thousandsSep: 'auto'
+        scalePulse: true, autoScaleDuration: false, decimals: 'auto', thousandsSep: 'auto'
     };
     parent.numberAnim = { ...defaults, ...(parent.numberAnim || {}) };
     const na = parent.numberAnim;

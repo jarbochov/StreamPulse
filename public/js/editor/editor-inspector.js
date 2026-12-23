@@ -284,6 +284,7 @@ const NUMBER_ANIM_MODE_LABELS = {
     odometer: 'Odometer',
     flip: '3D Flip',
     pop: 'Pop',
+    fade: 'Fade',
     scramble: 'Scramble'
 };
 
@@ -379,7 +380,7 @@ export function textAnimationsSection(el) {
             || (na.direction && na.direction !== 'auto')
             || (na.decimals && String(na.decimals) !== 'auto')
             || (na.thousandsSep && na.thousandsSep !== 'auto')
-            || na.autoScaleDuration === false;
+            || na.autoScaleDuration === true;
         const advBadge = hasCustomAdv
             ? '<span class="badge-pill">Custom</span>'
             : '<span class="badge-pill is-muted">Auto</span>';
@@ -393,8 +394,9 @@ export function textAnimationsSection(el) {
                         ['odometer', 'Odometer Roll'],
                         ['flip', '3D Split-Flap Flip'],
                         ['pop', 'Pop / Bounce'],
+                        ['fade', 'Crossfade'],
                         ['scramble', 'Slot-Spin Scramble']
-                    ])}${F.number('numberAnim.durationMs', 'Duration (ms)', na.durationMs ?? 900, { min: 150, max: 8000, step: 50 })}</div>
+                    ])}${F.number('numberAnim.durationMs', 'Duration (ms)', na.durationMs ?? 900, { min: 150, max: 15000, step: 50 })}</div>
                     <div class="field"><span>Test animation</span><span class="sp-chip-row"><button type="button" class="sp-quick-chip" data-num-anim-test="25">+$25</button><button type="button" class="sp-quick-chip" data-num-anim-test="250">+$250</button><button type="button" class="sp-quick-chip" data-num-anim-test="-10">-10</button><button type="button" class="sp-quick-chip" data-num-anim-test="reset">Reset</button></span></div>
                     ${F.check('numberAnim.flashOnChange', 'Glow &amp; color flash on change', naFlash)}
                     ${naFlash ? `<div class="grid2">${F.color('numberAnim.flashColor', 'Increase color', na.flashColor || '#22c55e')}${F.color('numberAnim.flashDownColor', 'Decrease color', na.flashDownColor || '#f43f5e')}</div>` : ''}
@@ -423,7 +425,7 @@ export function textAnimationsSection(el) {
                             ['space', 'Space (1 000)'],
                             ['none', 'None (1000)']
                         ])}</div>
-                        ${F.check('numberAnim.autoScaleDuration', 'Auto-scale speed for small bumps', na.autoScaleDuration !== false)}
+                        ${F.check('numberAnim.autoScaleDuration', 'Auto-scale speed for small bumps', na.autoScaleDuration === true)}
                     </details>
                     <span class="hint">Works with <code>{{donations.total}}</code>, <code>{{goal.&lt;id&gt;.current_text}}</code>, <code>{{var.*}}</code>, and <code>{{rep.*}}</code>. Keeps $, commas, and labels steady.</span>
                 ` : '<p class="hint">Smoothly counts up or rolls digits whenever a placeholder value changes — great for donation totals and live stats.</p>'}

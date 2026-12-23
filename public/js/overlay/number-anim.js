@@ -112,6 +112,14 @@ function ensureNumberAnimStyles() {
     62% { transform: scale(0.93); opacity: 1; }
     100% { transform: scale(1); opacity: 1; }
 }
+@keyframes sp-num-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes sp-num-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
 html.sp-fx-paused .sp-num-anim,
 html.sp-fx-paused .sp-num-cur,
 html.sp-fx-paused .sp-num-prev {
@@ -275,9 +283,9 @@ function renderSlotDigits(wrap, nextDigits, prevDigits, mode, dir, slotDurMs, an
     const nextStr = String(nextDigits || '');
     const prevStr = String(prevDigits || '');
     const sameLen = digitsEl._isSlotMode && digitsEl.children.length === nextStr.length && prevStr.length === nextStr.length;
-    const durNum = Math.max(120, Math.min(1400, Math.round(slotDurMs || 380)));
+    const durNum = Math.max(100, Math.min(15000, Math.round(slotDurMs || 380)));
     const dur = `${durNum}ms`;
-    const maxStagger = Math.min(160, Math.round(durNum * 0.45));
+    const maxStagger = Math.min(180, Math.round(durNum * 0.35));
     const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
     let maxFinishMs = 0;
 
@@ -295,6 +303,12 @@ function renderSlotDigits(wrap, nextDigits, prevDigits, mode, dir, slotDurMs, an
             return {
                 inAnim: `sp-num-flip-${k}-in ${dur} ${ease}${delay} both`,
                 outAnim: `sp-num-flip-${k}-out ${dur} ${ease}${delay} both`
+            };
+        }
+        if (mode === 'fade') {
+            return {
+                inAnim: `sp-num-fade-in ${dur} ease${delay} both`,
+                outAnim: `sp-num-fade-out ${dur} ease${delay} both`
             };
         }
         // pop
@@ -480,10 +494,10 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
             state.targetValue = targetValue;
             state.lastTargetText = targetFormatted.full;
             state.lastRenderedDigits = targetFormatted.numberText;
-            if (cfg.mode === 'odometer' || cfg.mode === 'flip' || cfg.mode === 'pop') {
+            if (cfg.mode === 'odometer' || cfg.mode === 'flip' || cfg.mode === 'pop' || cfg.mode === 'fade') {
                 wrap._prefixEl.textContent = targetFormatted.prefix;
                 wrap._suffixEl.textContent = targetFormatted.suffix;
-                renderSlotDigits(wrap, targetFormatted.numberText, '', cfg.mode, 'up', 0, false);
+                renderSlotDigits(wrap, targetFormatted.numberText, '', cfg.mode, 'up', 0, false, state);
             } else {
                 renderStaticText(wrap, targetFormatted);
             }
@@ -502,10 +516,10 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
         state.targetValue = targetValue;
         state.lastTargetText = targetFormatted.full;
         state.lastRenderedDigits = targetFormatted.numberText;
-        if (cfg.mode === 'odometer' || cfg.mode === 'flip' || cfg.mode === 'pop') {
+        if (cfg.mode === 'odometer' || cfg.mode === 'flip' || cfg.mode === 'pop' || cfg.mode === 'fade') {
             wrap._prefixEl.textContent = targetFormatted.prefix;
             wrap._suffixEl.textContent = targetFormatted.suffix;
-            renderSlotDigits(wrap, targetFormatted.numberText, '', cfg.mode, 'up', 0, false);
+            renderSlotDigits(wrap, targetFormatted.numberText, '', cfg.mode, 'up', 0, false, state);
         } else {
             renderStaticText(wrap, targetFormatted);
         }
@@ -625,30 +639,31 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
     }
 
     // ------------------------------------------------------------
-    // MODES 3, 4, 5: Odometer / 3D Split-Flap Flip / Pop Bounce
+    // MODES 3, 4, 5, 6: Odometer / 3D Split-Flap Flip / Pop / Fade
     // ------------------------------------------------------------
-    // For smooth feel across both small bumps (+1) and big jumps (+$250),
-    // render stepped ticks over the duration while each changed digit animates via GPU-composited slot transitions!
+    // Honor the full totalDurationMs cleanly across both single-step bumps and multi-step count-up rolls.
     const fromFormatted = formatAnimatedNumber(fromValue, parsed, cfg);
     const prevDigitsSeed = state.lastRenderedDigits || fromFormatted.numberText;
     wrap._prefixEl.textContent = targetFormatted.prefix;
     wrap._suffixEl.textContent = targetFormatted.suffix;
 
-    // Decide whether to do a crisp single transition (small bump or short duration) or multi-step roll
     const delta = Math.abs(targetValue - fromValue);
-    const maxSteps = cfg.mode === 'pop' ? 8 : 6;
-    const desiredSteps = delta <= 1 || totalDurationMs <= 420
+    const effectiveDecimals = cfg.decimals && cfg.decimals !== 'auto'
+        ? Math.max(0, Math.min(3, Number(cfg.decimals) || 0))
+        : (parsed?.decimals ?? 0);
+    const maxMeaningfulSteps = effectiveDecimals > 0 ? 32 : Math.max(1, Math.min(32, Math.round(delta)));
+    const targetStepCadenceMs = 175;
+    const desiredSteps = delta <= 1 || totalDurationMs <= 360
         ? 1
-        : Math.min(maxSteps, Math.max(2, Math.round(totalDurationMs / 170)));
+        : Math.min(maxMeaningfulSteps, Math.max(2, Math.round(totalDurationMs / targetStepCadenceMs)));
 
     if (desiredSteps <= 1) {
-        // First ensure starting slots exist so changed digits roll cleanly from prev -> next
         if (!wrap._digitsEl._isSlotMode) {
             renderSlotDigits(wrap, prevDigitsSeed, '', cfg.mode, dir, 0, false, state);
         }
         const runSingleRoll = () => {
             state.rafId = 0;
-            renderSlotDigits(wrap, targetFormatted.numberText, prevDigitsSeed, cfg.mode, dir, Math.min(720, totalDurationMs), false, state);
+            renderSlotDigits(wrap, targetFormatted.numberText, prevDigitsSeed, cfg.mode, dir, totalDurationMs, false, state);
             state.currentValue = targetValue;
             state.lastRenderedDigits = targetFormatted.numberText;
             persistHistory();
@@ -661,13 +676,16 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
         return true;
     }
 
-    // Multi-step progressive slot roll: steps smoothly toward targetValue so big marathon jumps visibly count through intermediate values!
+    // Multi-step progressive slot roll spread evenly across the full totalDurationMs.
+    // Reserve the final roll's duration so the last digit settles right as totalDurationMs completes.
     if (!wrap._digitsEl._isSlotMode) {
         renderSlotDigits(wrap, prevDigitsSeed, '', cfg.mode, dir, 0, false, state);
     }
     const startTime = performance.now();
     const stepInterval = totalDurationMs / desiredSteps;
-    let lastStepIndex = -1;
+    const finalRollMs = Math.max(140, Math.min(Math.round(totalDurationMs * 0.42), Math.round(stepInterval * 1.25)));
+    const scheduleSpanMs = Math.max(1, totalDurationMs - finalRollMs);
+    let lastStepIndex = 0;
     let currentDigits = prevDigitsSeed;
 
     const tick = (now) => {
@@ -679,8 +697,12 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
             persistHistory();
             return;
         }
-        const elapsed = now - startTime;
-        const stepIdx = Math.min(desiredSteps, Math.floor(elapsed / stepInterval) + 1);
+        const elapsed = Math.max(0, now - startTime);
+        const rawProgress = Math.min(1, elapsed / scheduleSpanMs);
+        // Step 1 kicks off near t=0 after first frame so motion starts immediately, and step desiredSteps lands at scheduleSpanMs.
+        const stepIdx = rawProgress >= 1
+            ? desiredSteps
+            : Math.min(desiredSteps - 1, Math.max(1, Math.ceil(rawProgress * desiredSteps)));
         if (stepIdx !== lastStepIndex) {
             lastStepIndex = stepIdx;
             const rawT = stepIdx / desiredSteps;
@@ -691,8 +713,8 @@ export function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
                 wrap._prefixEl.textContent = formatted.prefix;
                 wrap._suffixEl.textContent = formatted.suffix;
                 const slotMs = stepIdx >= desiredSteps
-                    ? Math.max(220, Math.min(520, Math.round(stepInterval * 1.45)))
-                    : Math.max(130, Math.min(280, Math.round(stepInterval * 0.92)));
+                    ? finalRollMs
+                    : Math.max(110, Math.round((scheduleSpanMs / desiredSteps) * 0.96));
                 renderSlotDigits(wrap, formatted.numberText, currentDigits, cfg.mode, dir, slotMs, false, state);
                 currentDigits = formatted.numberText;
             }

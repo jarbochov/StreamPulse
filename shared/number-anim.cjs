@@ -1,6 +1,6 @@
 'use strict';
 
-const NUMBER_ANIM_MODES = ['count', 'odometer', 'flip', 'pop', 'scramble'];
+const NUMBER_ANIM_MODES = ['count', 'odometer', 'flip', 'pop', 'fade', 'scramble'];
 const NUMBER_ANIM_EASINGS = ['ease-out', 'expo', 'smooth', 'linear'];
 const NUMBER_ANIM_DIRECTIONS = ['auto', 'up', 'down'];
 const NUMBER_ANIM_DECIMALS = ['auto', '0', '1', '2', '3'];
@@ -32,7 +32,7 @@ function defaultNumberAnim(overrides = {}) {
         flashColor: '#22c55e',
         flashDownColor: '#f43f5e',
         scalePulse: true,
-        autoScaleDuration: true,
+        autoScaleDuration: false,
         decimals: 'auto',
         thousandsSep: 'auto',
         ...overrides
@@ -46,7 +46,7 @@ function normalizeNumberAnim(input = {}, overrides = {}) {
     return {
         enabled: src.enabled === true,
         mode: NUMBER_ANIM_MODES.includes(src.mode) ? src.mode : def.mode,
-        durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 8000)),
+        durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 15000)),
         easing: NUMBER_ANIM_EASINGS.includes(src.easing) ? src.easing : def.easing,
         direction: NUMBER_ANIM_DIRECTIONS.includes(src.direction) ? src.direction : def.direction,
         animateOnLoad: src.animateOnLoad === true,
@@ -54,7 +54,7 @@ function normalizeNumberAnim(input = {}, overrides = {}) {
         flashColor: cleanColor(src.flashColor, def.flashColor),
         flashDownColor: cleanColor(src.flashDownColor, def.flashDownColor),
         scalePulse: src.scalePulse !== false,
-        autoScaleDuration: src.autoScaleDuration !== false,
+        autoScaleDuration: src.autoScaleDuration === true,
         decimals: NUMBER_ANIM_DECIMALS.includes(decRaw) ? decRaw : def.decimals,
         thousandsSep: NUMBER_ANIM_SEPARATORS.includes(src.thousandsSep) ? src.thousandsSep : def.thousandsSep
     };
@@ -181,7 +181,7 @@ function evaluateNumberEasing(name, t) {
  * so a +1 bump feels snappy while a +$500 jump gets the full dramatic roll.
  */
 function resolveNumberDurationMs(cfg, fromVal, toVal) {
-    const base = Math.max(150, Math.min(8000, Number(cfg?.durationMs) || 900));
+    const base = Math.max(150, Math.min(15000, Number(cfg?.durationMs) || 900));
     if (!cfg?.autoScaleDuration) return base;
     const delta = Math.abs((Number(toVal) || 0) - (Number(fromVal) || 0));
     if (delta <= 0) return base;

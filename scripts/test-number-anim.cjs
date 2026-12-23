@@ -87,7 +87,8 @@ test('normalizeNumberAnim clamps bounds and validates enums', () => {
     });
     assert.equal(norm.enabled, true);
     assert.equal(norm.mode, 'odometer');
-    assert.equal(norm.durationMs, 8000);
+    assert.equal(norm.durationMs, 15000);
+    assert.equal(norm.autoScaleDuration, false);
     assert.equal(norm.easing, 'expo');
     assert.equal(norm.direction, 'down');
     assert.equal(norm.decimals, '2');
@@ -290,10 +291,24 @@ test('Browser runtime animates all 5 modes plus KPI Strip, Counter, and Meter wi
             shared.cleanupNode(dupHost);
             dupHost.remove();
 
-            return { modeResults, loadFinal, kpiInit, kpiFinal, ctrFinal, mtrFinal, dupAfterNone, dupRawPreserved, dupAfterPulse };
+            // Verify longer durationMs (700ms) is genuinely honored and does not finish prematurely
+            const slowHost = document.createElement('div');
+            stage.appendChild(slowHost);
+            shared.applyNumberAnimation(slowHost, '0', { enabled: true, mode: 'odometer', durationMs: 700, animateOnLoad: false });
+            shared.applyNumberAnimation(slowHost, '90', { enabled: true, mode: 'odometer', durationMs: 700, animateOnLoad: false });
+            await new Promise(r => setTimeout(r, 220));
+            const slowMid = slowHost._numAnimState?.currentValue ?? 90;
+            await new Promise(r => setTimeout(r, 680));
+            const slowEnd = slowHost.textContent;
+            shared.cleanupNode(slowHost);
+            slowHost.remove();
+
+            return { modeResults, loadFinal, kpiInit, kpiFinal, ctrFinal, mtrFinal, dupAfterNone, dupRawPreserved, dupAfterPulse, slowMid, slowEnd };
         }, NUMBER_ANIM_MODES);
 
         assert.deepEqual(errors, []);
+        assert.ok(result.slowMid < 90, `expected odometer 700ms animation to still be mid-flight at 220ms, got ${result.slowMid}`);
+        assert.equal(result.slowEnd, '90');
         assert.equal(result.dupAfterNone, '90');
         assert.equal(result.dupRawPreserved, '90');
         assert.equal(result.dupAfterPulse, '90');

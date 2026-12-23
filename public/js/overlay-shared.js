@@ -446,7 +446,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var require_number_anim = __commonJS({
     "shared/number-anim.cjs"(exports, module) {
       "use strict";
-      var NUMBER_ANIM_MODES = ["count", "odometer", "flip", "pop", "scramble"];
+      var NUMBER_ANIM_MODES = ["count", "odometer", "flip", "pop", "fade", "scramble"];
       var NUMBER_ANIM_EASINGS = ["ease-out", "expo", "smooth", "linear"];
       var NUMBER_ANIM_DIRECTIONS = ["auto", "up", "down"];
       var NUMBER_ANIM_DECIMALS = ["auto", "0", "1", "2", "3"];
@@ -474,7 +474,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           flashColor: "#22c55e",
           flashDownColor: "#f43f5e",
           scalePulse: true,
-          autoScaleDuration: true,
+          autoScaleDuration: false,
           decimals: "auto",
           thousandsSep: "auto",
           ...overrides
@@ -487,7 +487,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         return {
           enabled: src.enabled === true,
           mode: NUMBER_ANIM_MODES.includes(src.mode) ? src.mode : def.mode,
-          durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 8e3)),
+          durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 15e3)),
           easing: NUMBER_ANIM_EASINGS.includes(src.easing) ? src.easing : def.easing,
           direction: NUMBER_ANIM_DIRECTIONS.includes(src.direction) ? src.direction : def.direction,
           animateOnLoad: src.animateOnLoad === true,
@@ -495,7 +495,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           flashColor: cleanColor(src.flashColor, def.flashColor),
           flashDownColor: cleanColor(src.flashDownColor, def.flashDownColor),
           scalePulse: src.scalePulse !== false,
-          autoScaleDuration: src.autoScaleDuration !== false,
+          autoScaleDuration: src.autoScaleDuration === true,
           decimals: NUMBER_ANIM_DECIMALS.includes(decRaw) ? decRaw : def.decimals,
           thousandsSep: NUMBER_ANIM_SEPARATORS.includes(src.thousandsSep) ? src.thousandsSep : def.thousandsSep
         };
@@ -584,7 +584,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
         return 1 - Math.pow(1 - x, 3);
       }
       function resolveNumberDurationMs2(cfg, fromVal, toVal) {
-        const base = Math.max(150, Math.min(8e3, Number(cfg?.durationMs) || 900));
+        const base = Math.max(150, Math.min(15e3, Number(cfg?.durationMs) || 900));
         if (!cfg?.autoScaleDuration) return base;
         const delta = Math.abs((Number(toVal) || 0) - (Number(fromVal) || 0));
         if (delta <= 0) return base;
@@ -713,6 +713,14 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     0% { transform: scale(1.38); opacity: 0.25; }
     62% { transform: scale(0.93); opacity: 1; }
     100% { transform: scale(1); opacity: 1; }
+}
+@keyframes sp-num-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes sp-num-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
 }
 html.sp-fx-paused .sp-num-anim,
 html.sp-fx-paused .sp-num-cur,
@@ -860,9 +868,9 @@ html.sp-fx-paused .sp-num-prev {
     const nextStr = String(nextDigits || "");
     const prevStr = String(prevDigits || "");
     const sameLen = digitsEl._isSlotMode && digitsEl.children.length === nextStr.length && prevStr.length === nextStr.length;
-    const durNum = Math.max(120, Math.min(1400, Math.round(slotDurMs || 380)));
+    const durNum = Math.max(100, Math.min(15e3, Math.round(slotDurMs || 380)));
     const dur = `${durNum}ms`;
-    const maxStagger = Math.min(160, Math.round(durNum * 0.45));
+    const maxStagger = Math.min(180, Math.round(durNum * 0.35));
     const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
     let maxFinishMs = 0;
     const animsFor = (delayMs) => {
@@ -879,6 +887,12 @@ html.sp-fx-paused .sp-num-prev {
         return {
           inAnim: `sp-num-flip-${k}-in ${dur} ${ease}${delay} both`,
           outAnim: `sp-num-flip-${k}-out ${dur} ${ease}${delay} both`
+        };
+      }
+      if (mode === "fade") {
+        return {
+          inAnim: `sp-num-fade-in ${dur} ease${delay} both`,
+          outAnim: `sp-num-fade-out ${dur} ease${delay} both`
         };
       }
       return {
@@ -1037,10 +1051,10 @@ html.sp-fx-paused .sp-num-prev {
         state.targetValue = targetValue;
         state.lastTargetText = targetFormatted.full;
         state.lastRenderedDigits = targetFormatted.numberText;
-        if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop") {
+        if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop" || cfg.mode === "fade") {
           wrap._prefixEl.textContent = targetFormatted.prefix;
           wrap._suffixEl.textContent = targetFormatted.suffix;
-          renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false);
+          renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false, state);
         } else {
           renderStaticText(wrap, targetFormatted);
         }
@@ -1057,10 +1071,10 @@ html.sp-fx-paused .sp-num-prev {
       state.targetValue = targetValue;
       state.lastTargetText = targetFormatted.full;
       state.lastRenderedDigits = targetFormatted.numberText;
-      if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop") {
+      if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop" || cfg.mode === "fade") {
         wrap._prefixEl.textContent = targetFormatted.prefix;
         wrap._suffixEl.textContent = targetFormatted.suffix;
-        renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false);
+        renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false, state);
       } else {
         renderStaticText(wrap, targetFormatted);
       }
@@ -1170,15 +1184,17 @@ html.sp-fx-paused .sp-num-prev {
     wrap._prefixEl.textContent = targetFormatted.prefix;
     wrap._suffixEl.textContent = targetFormatted.suffix;
     const delta = Math.abs(targetValue - fromValue);
-    const maxSteps = cfg.mode === "pop" ? 8 : 6;
-    const desiredSteps = delta <= 1 || totalDurationMs <= 420 ? 1 : Math.min(maxSteps, Math.max(2, Math.round(totalDurationMs / 170)));
+    const effectiveDecimals = cfg.decimals && cfg.decimals !== "auto" ? Math.max(0, Math.min(3, Number(cfg.decimals) || 0)) : parsed?.decimals ?? 0;
+    const maxMeaningfulSteps = effectiveDecimals > 0 ? 32 : Math.max(1, Math.min(32, Math.round(delta)));
+    const targetStepCadenceMs = 175;
+    const desiredSteps = delta <= 1 || totalDurationMs <= 360 ? 1 : Math.min(maxMeaningfulSteps, Math.max(2, Math.round(totalDurationMs / targetStepCadenceMs)));
     if (desiredSteps <= 1) {
       if (!wrap._digitsEl._isSlotMode) {
         renderSlotDigits(wrap, prevDigitsSeed, "", cfg.mode, dir, 0, false, state);
       }
       const runSingleRoll = () => {
         state.rafId = 0;
-        renderSlotDigits(wrap, targetFormatted.numberText, prevDigitsSeed, cfg.mode, dir, Math.min(720, totalDurationMs), false, state);
+        renderSlotDigits(wrap, targetFormatted.numberText, prevDigitsSeed, cfg.mode, dir, totalDurationMs, false, state);
         state.currentValue = targetValue;
         state.lastRenderedDigits = targetFormatted.numberText;
         persistHistory();
@@ -1195,7 +1211,9 @@ html.sp-fx-paused .sp-num-prev {
     }
     const startTime = performance.now();
     const stepInterval = totalDurationMs / desiredSteps;
-    let lastStepIndex = -1;
+    const finalRollMs = Math.max(140, Math.min(Math.round(totalDurationMs * 0.42), Math.round(stepInterval * 1.25)));
+    const scheduleSpanMs = Math.max(1, totalDurationMs - finalRollMs);
+    let lastStepIndex = 0;
     let currentDigits = prevDigitsSeed;
     const tick = (now) => {
       if (!host.isConnected || isAnimationSuppressed()) {
@@ -1206,8 +1224,9 @@ html.sp-fx-paused .sp-num-prev {
         persistHistory();
         return;
       }
-      const elapsed = now - startTime;
-      const stepIdx = Math.min(desiredSteps, Math.floor(elapsed / stepInterval) + 1);
+      const elapsed = Math.max(0, now - startTime);
+      const rawProgress = Math.min(1, elapsed / scheduleSpanMs);
+      const stepIdx = rawProgress >= 1 ? desiredSteps : Math.min(desiredSteps - 1, Math.max(1, Math.ceil(rawProgress * desiredSteps)));
       if (stepIdx !== lastStepIndex) {
         lastStepIndex = stepIdx;
         const rawT = stepIdx / desiredSteps;
@@ -1217,7 +1236,7 @@ html.sp-fx-paused .sp-num-prev {
         if (formatted.numberText !== currentDigits) {
           wrap._prefixEl.textContent = formatted.prefix;
           wrap._suffixEl.textContent = formatted.suffix;
-          const slotMs = stepIdx >= desiredSteps ? Math.max(220, Math.min(520, Math.round(stepInterval * 1.45))) : Math.max(130, Math.min(280, Math.round(stepInterval * 0.92)));
+          const slotMs = stepIdx >= desiredSteps ? finalRollMs : Math.max(110, Math.round(scheduleSpanMs / desiredSteps * 0.96));
           renderSlotDigits(wrap, formatted.numberText, currentDigits, cfg.mode, dir, slotMs, false, state);
           currentDigits = formatted.numberText;
         }
