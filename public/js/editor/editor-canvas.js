@@ -1130,6 +1130,11 @@ export function renderCanvas(only) {
             } else if (canReuseText) {
                 node._sig = signature;
                 setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content), el);
+            } else if (el.type === 'data-display' && node.querySelector(':scope > .sp-variable-display')) {
+                node._sig = signature;
+                if (!shared.renderVariableDisplay(node, el, effectiveLiveStatus())) {
+                    node.replaceChildren(placeholder('Saved Display: choose a design and a populated source in Content'));
+                }
             } else if (el.type === 'text' && el.cycle?.enabled && node._cycleHandle && node._content === el.content && node._src === el.src && node._cycleSig === JSON.stringify(el.cycle)) {
                 node._sig = signature;
                 const resetIndex = Boolean(node._pendingCycleReset);
