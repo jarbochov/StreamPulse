@@ -191,17 +191,7 @@
             if (overrideSpeed > 0) renderer.setSpeedRate(overrideSpeed);
             renderer.setProject(currentProject, { bgOverride, chromaOverride });
             applyResponsiveScale();
-
-            if (!isExport && !isStatic) {
-                if (currentProject.timing?.autoplay !== false) {
-                    renderer.seek(0);
-                    renderer.play();
-                } else {
-                    renderer.seek(0);
-                }
-            } else {
-                renderer.seek(0);
-            }
+            renderer.seek(0);
         }
 
         let unloading = false;
@@ -340,7 +330,17 @@
                     try { await document.fonts.ready; } catch {}
                 }
                 renderer?.remeasureAndResolve();
-                if (isExport) await renderer?.seekAsync(0);
+                if (!isExport && !isStatic && renderer?.preloadAudioReady) {
+                    try { await renderer.preloadAudioReady({ timeoutMs: 2500 }); } catch {}
+                }
+                if (isExport) {
+                    await renderer?.seekAsync(0);
+                } else if (!isStatic && currentProject?.timing?.autoplay !== false) {
+                    renderer?.seek(0);
+                    renderer?.play();
+                } else {
+                    renderer?.seek(0);
+                }
                 window.__creditSuiteReady = true;
                 connectWs();
             })

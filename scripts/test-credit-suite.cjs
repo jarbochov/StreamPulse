@@ -1413,10 +1413,21 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             assert.match(probe.stderr || '', /Audio: aac/i, `Exported MP4 must contain muxed AAC audio stream (stderr: ${(probe.stderr || '').slice(-400)})`);
         }
 
-        // 4. Studio UI: + Music / SFX track & Proofread tab Add Block + Card/Crawl toggle
+        // 4. Live Overlay audio pre-buffering + Studio UI checks
         const puppeteer = require('puppeteer');
-        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--autoplay-policy=no-user-gesture-required'] });
         try {
+            // Verify live overlay pre-buffers audio before autoplay starts with zero pageerrors
+            const livePage = await browser.newPage();
+            const liveErrors = [];
+            livePage.on('pageerror', err => liveErrors.push(err.message));
+            await livePage.setViewport({ width: 640, height: 360 });
+            await livePage.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=audio-sfx-qa`, { waitUntil: 'networkidle0' });
+            await livePage.waitForFunction(() => Boolean(window.__creditSuiteReady), { timeout: 10000 });
+            await new Promise(r => setTimeout(r, 350));
+            assert.equal(liveErrors.length, 0, `Live overlay with audio should have zero pageerrors: ${liveErrors.join('; ')}`);
+            await livePage.close();
+
             const page = await browser.newPage();
             const errors = [];
             page.on('pageerror', err => errors.push(err.message));

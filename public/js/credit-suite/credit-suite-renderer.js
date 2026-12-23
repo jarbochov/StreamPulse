@@ -435,15 +435,186 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     const clipDomMap = new Map();
     const audioDomMap = new Map();
 
+    function disposeAudioEntry(entry) {
+        if (!entry) return;
+        try {
+            if (entry.onCanPlay) entry.el.removeEventListener('canplay', entry.onCanPlay);
+            entry.el.pause();
+            entry.el.removeAttribute('src');
+            entry.el.load();
+        } catch {}
+    }
+
     function releaseAudioElements() {
         for (const entry of audioDomMap.values()) {
-            try {
-                entry.el.pause();
-                entry.el.removeAttribute('src');
-                entry.el.load();
-            } catch {}
+            disposeAudioEntry(entry);
         }
         audioDomMap.clear();
+    }
+
+    function createOrReuseAudioEntry(clip, prevMap) {
+        const prev = prevMap?.get(clip.id);
+        if (prev && prev.url === clip.mediaUrl) {
+            prevMap.delete(clip.id);
+            prev.clip = clip;
+            prev.el.loop = Boolean(clip.audioLoop);
+            prev.el.muted = Boolean(clip.audioMuted);
+            try { prev.el.playbackRate = Math.max(0.25, (clip.audioRate || 1) * speedRate); } catch {}
+            return prev;
+        }
+        const a = document.createElement('audio');
+        a.preload = 'auto';
+        a.crossOrigin = 'anonymous';
+        a.loop = Boolean(clip.audioLoop);
+        a.muted = Boolean(clip.audioMuted);
+        a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
+        a.src = clip.mediaUrl;
+        try { a.playbackRate = Math.max(0.25, (clip.audioRate || 1) * speedRate); } catch {}
+        // Kick off pre-buffering immediately so audio is ready before Play or SFX trigger
+        try { a.load(); } catch {}
+
+        const entry = {
+            el: a,
+            url: clip.mediaUrl,
+            clip,
+            active: false,
+            playPending: false,
+            autoplayBlocked: false,
+            lastSeekAt: 0,
+            lastActiveSpec: null,
+            onCanPlay: null
+        };
+        entry.onCanPlay = () => {
+            if (destroyed || deterministic || !playing || !entry.active || !entry.lastActiveSpec) return;
+            syncAudioEntry(entry, entry.lastActiveSpec);
+        };
+        a.addEventListener('canplay', entry.onCanPlay);
+        return entry;
+    }
+
+    function syncAudioEntry(entry, aa) {
+        const a = entry.el;
+        const clip = aa.clip || entry.clip;
+        entry.lastActiveSpec = aa;
+
+        const nextMuted = Boolean(aa.muted);
+        if (a.muted !== nextMuted) a.muted = nextMuted;
+        const nextVol = Math.max(0, Math.min(1, Number(aa.gain) || 0));
+        if (Math.abs((a.volume ?? 1) - nextVol) > 0.004) {
+            try { a.volume = nextVol; } catch {}
+        }
+        const targetRate = Math.max(0.25, Math.min(4, (Number(clip.audioRate) || 1) * speedRate));
+        if (Math.abs((a.playbackRate || 1) - targetRate) > 0.01) {
+            try { a.playbackRate = targetRate; } catch {}
+        }
+        const loop = Boolean(clip.audioLoop);
+        if (Boolean(a.loop) !== loop) {
+            try { a.loop = loop; } catch {}
+        }
+
+        const safeMediaTime = Math.max(0, Number(aa.mediaTime) || 0);
+        const dur = a.duration;
+        const hasDur = Number.isFinite(dur) && dur > 0;
+        const atNonLoopEnd = !loop && hasDur && safeMediaTime >= dur - 0.04;
+        let targetT = safeMediaTime;
+        if (hasDur) {
+            targetT = loop
+                ? (((safeMediaTime % dur) + dur) % dur)
+                : Math.min(Math.max(0, dur - 0.02), safeMediaTime);
+        }
+        const cur = Number.isFinite(a.currentTime) ? a.currentTime : 0;
+        const rawDiff = Math.abs(cur - targetT);
+        const drift = (loop && hasDur) ? Math.min(rawDiff, Math.max(0, dur - rawDiff)) : rawDiff;
+
+        if (!playing || atNonLoopEnd) {
+            if (!a.paused) {
+                try { a.pause(); } catch {}
+            }
+            if (!atNonLoopEnd && a.readyState >= 1 && !a.seeking && drift > 0.08) {
+                try { a.currentTime = targetT; } catch {}
+            }
+            return;
+        }
+
+        if (entry.autoplayBlocked || entry.playPending) return;
+
+        const now = performance.now();
+        if (a.paused) {
+            if (a.readyState >= 1 && !a.seeking && (drift > 0.08 || (a.ended && targetT < (hasDur ? dur - 0.1 : Infinity)))) {
+                try {
+                    a.currentTime = targetT;
+                    entry.lastSeekAt = now;
+                } catch {}
+            }
+            entry.playPending = true;
+            try {
+                const p = a.play();
+                if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                        entry.playPending = false;
+                        entry.autoplayBlocked = false;
+                        entry.lastSeekAt = performance.now();
+                        // If initial buffering delayed start, snap once to the live timeline position
+                        if (!destroyed && playing && entry.active && entry.lastActiveSpec && a.readyState >= 2 && !a.seeking) {
+                            const liveMediaT = Math.max(0, Number(entry.lastActiveSpec.mediaTime) || 0);
+                            const d = a.duration;
+                            const hasD = Number.isFinite(d) && d > 0;
+                            const liveTarget = hasD
+                                ? (loop ? (((liveMediaT % d) + d) % d) : Math.min(Math.max(0, d - 0.02), liveMediaT))
+                                : liveMediaT;
+                            const curPos = Number.isFinite(a.currentTime) ? a.currentTime : 0;
+                            const postDiff = Math.abs(curPos - liveTarget);
+                            const postDrift = (loop && hasD) ? Math.min(postDiff, Math.max(0, d - postDiff)) : postDiff;
+                            if (postDrift > 0.25) {
+                                try {
+                                    a.currentTime = liveTarget;
+                                    entry.lastSeekAt = performance.now();
+                                } catch {}
+                            }
+                        }
+                    }).catch(err => {
+                        entry.playPending = false;
+                        if (err && err.name === 'NotAllowedError') {
+                            entry.autoplayBlocked = true;
+                        }
+                    });
+                } else {
+                    entry.playPending = false;
+                    entry.lastSeekAt = now;
+                }
+            } catch (err) {
+                entry.playPending = false;
+                if (err && err.name === 'NotAllowedError') entry.autoplayBlocked = true;
+            }
+            return;
+        }
+
+        // Already playing smoothly: only re-sync on significant drift with cooldown so playback never clicks/stutters
+        if (a.readyState >= 3 && !a.seeking && (now - entry.lastSeekAt) > 1500 && drift > 0.85) {
+            try {
+                a.currentTime = targetT;
+                entry.lastSeekAt = now;
+            } catch {}
+        }
+    }
+
+    function handleAudioGestureUnlock() {
+        if (destroyed || deterministic || !audioDomMap.size) return;
+        let hadBlocked = false;
+        for (const entry of audioDomMap.values()) {
+            if (entry.autoplayBlocked) {
+                entry.autoplayBlocked = false;
+                hadBlocked = true;
+            }
+        }
+        if (hadBlocked && playing) {
+            renderAtTime(currentTime);
+        }
+    }
+
+    if (!deterministic && typeof window !== 'undefined') {
+        window.addEventListener('pointerdown', handleAudioGestureUnlock, { passive: true });
+        window.addEventListener('keydown', handleAudioGestureUnlock, { passive: true });
     }
 
     function releaseVideosIn(rootEl) {
@@ -1462,9 +1633,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         applyThemeCssVars();
         applyEdgeFadeMask();
 
-        // Release all prior video decoders, audio elements & pattern canvases before clearing DOM
+        // Release all prior video decoders & pattern canvases before clearing DOM
+        // Preserve matching audio elements so editing text/styles never forces re-buffering!
         disposePatterns();
-        releaseAudioElements();
+        const prevAudioMap = new Map(audioDomMap);
+        audioDomMap.clear();
         releaseVideosIn(creditsCol);
         releaseVideosIn(behindLayer);
         releaseVideosIn(sideLayer);
@@ -1531,14 +1704,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 if (!deterministic) {
                     for (const clip of (track.clips || [])) {
                         if (clip.enabled === false || !clip.mediaUrl) continue;
-                        const a = document.createElement('audio');
-                        a.src = clip.mediaUrl;
-                        a.preload = 'metadata';
-                        a.loop = Boolean(clip.audioLoop);
-                        a.muted = Boolean(clip.audioMuted);
-                        a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
-                        try { a.playbackRate = (clip.audioRate || 1) * speedRate; } catch {}
-                        audioDomMap.set(clip.id, { el: a, clip, active: false });
+                        audioDomMap.set(clip.id, createOrReuseAudioEntry(clip, prevAudioMap));
                     }
                 }
                 continue;
@@ -1548,14 +1714,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 if (clip.enabled === false) continue;
                 if (clip.elementType === 'audio') {
                     if (!deterministic && clip.mediaUrl) {
-                        const a = document.createElement('audio');
-                        a.src = clip.mediaUrl;
-                        a.preload = 'metadata';
-                        a.loop = Boolean(clip.audioLoop);
-                        a.muted = Boolean(clip.audioMuted);
-                        a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
-                        try { a.playbackRate = (clip.audioRate || 1) * speedRate; } catch {}
-                        audioDomMap.set(clip.id, { el: a, clip, active: false });
+                        audioDomMap.set(clip.id, createOrReuseAudioEntry(clip, prevAudioMap));
                     }
                     continue;
                 }
@@ -1563,6 +1722,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 host.appendChild(clipEntry.el);
                 clipDomMap.set(clip.id, clipEntry);
             }
+        }
+        // Dispose any audio elements no longer referenced by visible tracks
+        for (const staleEntry of prevAudioMap.values()) {
+            disposeAudioEntry(staleEntry);
         }
 
         syncZonesAndMeasure();
@@ -1845,28 +2008,16 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 const entry = audioDomMap.get(aa.clip.id);
                 if (!entry) continue;
                 entry.active = true;
-                const a = entry.el;
-                const nextMuted = Boolean(aa.muted);
-                if (a.muted !== nextMuted) a.muted = nextMuted;
-                const nextVol = Math.max(0, Math.min(1, Number(aa.gain) || 0));
-                if (Math.abs((a.volume ?? 1) - nextVol) > 0.004) {
-                    try { a.volume = nextVol; } catch {}
-                }
-                syncVideoElement(a, {
-                    mediaTime: aa.mediaTime,
-                    targetRate: (aa.clip.audioRate || 1) * speedRate,
-                    loop: Boolean(aa.clip.audioLoop),
-                    autoplay: true,
-                    activeWindow: true,
-                    playDriftTolerance: 0.35,
-                    pauseDriftTolerance: 0.04
-                });
+                syncAudioEntry(entry, aa);
             }
             for (const [id, entry] of audioDomMap.entries()) {
                 if (!activeAudioIds || !activeAudioIds.has(id)) {
+                    entry.lastActiveSpec = null;
                     if (entry.active || !entry.el.paused) {
                         entry.active = false;
-                        if (!entry.el.paused) entry.el.pause();
+                        if (!entry.el.paused) {
+                            try { entry.el.pause(); } catch {}
+                        }
                     }
                 }
             }
@@ -1935,10 +2086,15 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         const wasPlaying = playing;
         playing = true;
         lastRafMs = 0;
+        for (const entry of audioDomMap.values()) {
+            entry.autoplayBlocked = false;
+            entry.lastSeekAt = 0;
+        }
         if (!wasPlaying) onStateChange(true);
         if (!document.hidden || deterministic) {
+            // Sync immediately inside user-gesture stack so Safari/Chrome start audio cleanly on click/Space
+            renderAtTime(currentTime);
             if (!rafId) rafId = requestAnimationFrame(tick);
-            syncAmbientVideos(currentTime);
         } else {
             pausedByHidden = true;
         }
@@ -1994,7 +2150,37 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function seek(tSec) {
+        for (const entry of audioDomMap.values()) {
+            entry.lastSeekAt = 0;
+        }
         return renderAtTime(Number(tSec) || 0);
+    }
+
+    async function preloadAudioReady({ timeoutMs = 2500 } = {}) {
+        if (deterministic || !audioDomMap.size) return;
+        const pending = [];
+        for (const entry of audioDomMap.values()) {
+            const a = entry.el;
+            if (!a || entry.clip?.audioMuted || a.readyState >= 3) continue;
+            pending.push(new Promise(resolve => {
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    a.removeEventListener('canplay', finish);
+                    a.removeEventListener('canplaythrough', finish);
+                    a.removeEventListener('error', finish);
+                    resolve();
+                };
+                const timer = setTimeout(finish, timeoutMs);
+                a.addEventListener('canplay', finish, { once: true });
+                a.addEventListener('canplaythrough', finish, { once: true });
+                a.addEventListener('error', finish, { once: true });
+                try { if (a.networkState === 0) a.load(); } catch {}
+            }));
+        }
+        if (pending.length) await Promise.all(pending);
     }
 
     function setSpeedRate(rate) {
@@ -2117,6 +2303,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         destroyed = true;
         if (!deterministic) {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('pointerdown', handleAudioGestureUnlock);
+                window.removeEventListener('keydown', handleAudioGestureUnlock);
+            }
         }
         pause();
         disposePatterns();
@@ -2146,6 +2336,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         refit: () => applyAutoFitNames(creditsCol),
         remeasureAndResolve,
         ensureFontsReady,
+        preloadAudioReady,
         prepareStaticSheet,
         listStaticBlocks,
         prepareStaticBlock,
