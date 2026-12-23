@@ -30,6 +30,7 @@
   "variable_settings_enabled": true,
   "multiplayer_bingo_enabled": false,
   "promo_creator_enabled": false,
+  "credit_suite_enabled": false,
   "hashtags_enabled": true,
   "hashtag_max_length": 50,
   "chat_log_enabled": true,

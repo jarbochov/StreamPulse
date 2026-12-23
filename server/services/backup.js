@@ -231,6 +231,7 @@ function buildBackupFileSpecs({
         { src: path.join(dataDir, 'checklist-state.json'), dest: 'data/checklist-state.json' },
         { src: path.join(dataDir, 'palettes.json'), dest: 'data/palettes.json' },
         { src: path.join(dataDir, 'operator-profiles.json'), dest: 'data/operator-profiles.json' },
+        { src: path.join(dataDir, 'credit-suite', 'projects.json'), dest: 'data/credit-suite/projects.json' },
         { src: randomizerPresetsPath, dest: 'data/randomizer-presets.json' },
         { src: randomizerButtonPresetsPath, dest: 'data/randomizer-button-presets.json' },
         { src: randomizerQuotePresetsPath, dest: 'data/randomizer-quote-presets.json' },

@@ -3,7 +3,7 @@
 Build one stream announcement and export it for every social platform—Square (`1:1`), Landscape (`16:9`), and Portrait (`9:16`)—as PNGs or 6-second looping MP4s.
 
 > [!NOTE]
-> Opt-in module. Enable **Promo Creator** under **System Config → Modules & Services → Production & Exports**, then open **Tools → Production & Exports → Promo Creator**.
+> Opt-in module (disabled by default). Enable **Promo Creator** under **System Config → Modules & Services → Production & Exports** (`promo_creator_enabled: true`), then open **Tools → Production & Exports → Promo Creator**.
 
 ![Promo Creator designing a sample stream announcement](images/promo-creator.png)
 

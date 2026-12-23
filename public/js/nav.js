@@ -206,7 +206,7 @@
             konamiIdx = key === KONAMI_SEQ[0] ? 1 : 0;
         }
     });
-    let moduleState = { chatbot: true, clips: true, weather: true, music: true, hashtags: true, polls: true, versus: true, trivia: false, subathon: false, obsBorders: true, obsPatterns: true, obsLayout: false, multiplayerBingo: false, promoCreator: false };
+    let moduleState = { chatbot: true, clips: true, weather: true, music: true, hashtags: true, polls: true, versus: true, trivia: false, subathon: false, obsBorders: true, obsPatterns: true, obsLayout: false, multiplayerBingo: false, promoCreator: false, creditSuite: false };
     try {
         const cached = localStorage.getItem(MODULE_STORAGE_KEY);
         if (cached) {
@@ -267,6 +267,7 @@
             { label: 'Hashtag Tools', href: '/manage-hashtags.html', module: 'hashtags' },
             { heading: 'Production & Exports' },
             { label: 'Promo Creator', href: '/promo-creator.html', module: 'promoCreator' },
+            { label: 'Credit Suite', href: '/tools/credit-suite.html', module: 'creditSuite' },
             { heading: 'OBS Studios' },
             { label: 'OBS Border Studio', href: '/tools/obs-borders.html', module: 'obsBorders' },
             { label: 'OBS Pattern Studio', href: '/tools/obs-patterns.html', module: 'obsPatterns' },
@@ -384,6 +385,7 @@
 
         // 4. Production & Exports
         list.push({ label: 'Promo Creator', href: '/promo-creator.html', group: 'Production & Exports', module: 'promoCreator', keywords: 'promo creator announcement graphic export png mp4 social' });
+        list.push({ label: 'Credit Suite', href: '/tools/credit-suite.html', group: 'Production & Exports', module: 'creditSuite', keywords: 'credit suite cinema film credits crawl timeline scroll mp4 webm prores alpha overlay' });
 
         // 5. OBS Studios
         list.push({ label: 'OBS Border Studio (Beta)', href: '/tools/obs-borders.html', group: 'OBS Studios', module: 'obsBorders', keywords: 'obs border studio shader filter metal lua outset bevel rounded corners' });
@@ -1245,6 +1247,10 @@
             }
             if (event.detail.promo_creator_enabled !== undefined && moduleState.promoCreator !== (event.detail.promo_creator_enabled === true)) {
                 moduleState.promoCreator = event.detail.promo_creator_enabled === true;
+                changed = true;
+            }
+            if (event.detail.credit_suite_enabled !== undefined && moduleState.creditSuite !== (event.detail.credit_suite_enabled === true)) {
+                moduleState.creditSuite = event.detail.credit_suite_enabled === true;
                 changed = true;
             }
             if (changed) {

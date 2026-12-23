@@ -91,6 +91,9 @@ const { renderPatternStamps } = require('./server/services/obs-pattern-baker');
 const { createObsPatternsRoutes } = require('./server/routes/obs-patterns');
 const { createPalettesService } = require('./server/services/palettes');
 const { createPalettesRoutes } = require('./server/routes/palettes');
+const { createCreditSuiteService } = require('./server/services/credit-suite');
+const { createCreditSuiteExporter } = require('./server/services/credit-suite-exporter');
+const { createCreditSuiteRoutes } = require('./server/routes/credit-suite');
 const { createRateLimiter } = require('./server/services/rate-limit');
 const { createGameInfoService, infoKey, GAME_INFO_VERSION } = require('./server/services/game-info');
 const { createShareBundleService } = require('./server/services/share-bundle');
@@ -1191,6 +1194,10 @@ function applyRuntimeConfig(nextConfig) {
     variablesStore.setVariableSettingsEnabled(isVariableSettingsEnabled(config));
     obsBordersService?.syncResolvedManifest();
     obsPatternsService?.syncResolvedManifest();
+    if (config.credit_suite_enabled !== true) {
+        try { creditSuiteExporter?.cancelAll?.(); } catch {}
+        try { creditSuiteService?.pauseIfDisabled?.(); } catch {}
+    }
 
     const prevMusicConfig = { ...MUSIC_CONFIG, push: { ...(MUSIC_CONFIG.push || {}) } };
     const nextMusicConfig = config.music || { enabled: false, source: 'apple_music', poll_seconds: 5 };
@@ -1409,6 +1416,28 @@ handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsBordersService,
     isObsLayoutEnabled: () => config.obs_layout_enabled === true,
     isLoopbackRequest: isObsControlAuthorized
+});
+const creditSuiteService = createCreditSuiteService({
+    dataDir: DATA_DIR,
+    isEnabled: () => config.credit_suite_enabled === true,
+    onChange: payload => broadcastToOverlays('credit-suite-update', payload),
+    onTransport: snap => broadcastToOverlays('credit-suite-transport', snap),
+    getVariablesState: () => ({
+        variables: typeof variablesStore?.list === 'function' ? variablesStore.list() : [],
+        sets: typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : []
+    }),
+    getSessionData: () => chatData || null
+});
+const creditSuiteExporter = createCreditSuiteExporter({
+    exportsDir: creditSuiteService.exportsDir,
+    getBaseUrl: () => `http://127.0.0.1:${PORT}`,
+    onProgress: job => broadcastToOverlays('credit-suite-export-progress', job)
+});
+const handleCreditSuiteRoutes = createCreditSuiteRoutes({
+    creditSuiteService,
+    creditSuiteExporter,
+    isCreditSuiteEnabled: () => config.credit_suite_enabled === true,
+    isAuthorizedExportRequest: isObsControlAuthorized
 });
 
 
@@ -1785,6 +1814,7 @@ function handleRestoreReload({ previousConfig }) {
         obsBordersService.syncSlotPresentations(obsLayoutService.getState().sourceSlots);
     } catch (err) { console.warn('[Restore] OBS layout reload failed:', err.message); }
     try { obsPatternsService.reload(); } catch (err) { console.warn('[Restore] OBS patterns reload failed:', err.message); }
+    try { creditSuiteService.reload(); } catch (err) { console.warn('[Restore] Credit Suite reload failed:', err.message); }
     variableDisplays.reload();
     multiplayerBingo.reload();
     migrateSavedBadges();
@@ -2015,6 +2045,7 @@ const server = createHttpServer(async (req, res) => {
     if (await handleObsPatternsRoutes(req, res, url, pathname)) return;
     if (await handlePalettesRoutes(req, res, url, pathname)) return;
     if (await handleObsLayoutRoutes(req, res, url, pathname)) return;
+    if (await handleCreditSuiteRoutes(req, res, url, pathname)) return;
 
     // Static file serving via cascading static router
     if (staticRouter.handleRequest(req, res)) {
