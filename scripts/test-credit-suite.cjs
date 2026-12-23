@@ -71,6 +71,7 @@ function audioEditProject() {
         id: 'audio-edit-qa', name: 'Fictional Audio Editing',
         canvas: { preset: 'custom', width: 640, height: 360, fps: 30 },
         background: { type: 'solid', color1: '#101820FF' },
+        theme: { headingFont: 'Arial', contentFont: 'Arial' },
         timing: { mode: 'duration', targetDurationSec: 12, leadInSec: 0, leadOutSec: 0, autoplay: false },
         blocks: [{ id: 'opening', type: 'featured', presentation: 'card', title: 'Fictional Broadcast', duration: 12 }],
         tracks: [{
@@ -95,12 +96,13 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
     let server;
     let port;
     let transportEvents;
+    let mockVarsState;
 
     before(async () => {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-credit-suite-'));
         transportEvents = [];
 
-        const mockVarsState = {
+        mockVarsState = {
             variables: [
                 { key: 'vip_list', label: 'VIP List', type: 'list', items: ['Alice', 'Bob', 'Charlie'] },
                 { key: 'brand_heading_font', name: 'Brand Heading Font', group: 'Brand', type: 'font', value: 'ArcadeCustomFont' }
@@ -128,6 +130,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             dataDir: tmpDir,
             onTransport: snap => transportEvents.push(snap),
             getVariablesState: () => mockVarsState,
+            getVariableStatus: () => ({ stream: { title: 'Fictional Contributors' } }),
             getSessionData: () => mockSession
         });
 
@@ -974,6 +977,268 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         }
     });
 
+    it('validates and persists variable bindings without replacing saved fallback settings', () => {
+        const project = engine.normalizeProject({
+            id: 'variable-schema',
+            variableBindings: { 'theme.headingSize': '{{var.size}}', 'timing.autoplay': '{{var.auto}}', '__proto__.polluted': '{{var.bad}}', 'blocks.0.id': '{{var.bad}}' },
+            theme: { headingSize: 44, numberAnim: { enabled: true, mode: 'count', durationMs: 200 } },
+            blocks: [{
+                id: 'thanks', type: 'featured', title: 'Thanks {{var.brand.name}}', mediaUrl: '{{var.brand.image}}',
+                variableBindings: { duration: '{{var.hold}}', 'style.opacity': '{{var.opacity}}', id: '{{var.bad}}' },
+                duration: 12, style: { opacity: 0.8 }
+            }],
+            tracks: [{ id: 'media', clips: [{ id: 'photo', elementType: 'image', mediaUrl: '{{var.brand.image}}', variableBindings: { x: '{{var.x}}' } }] }]
+        });
+        const values = { size: '9999', auto: 'false', hold: 'nonsense', opacity: '0', x: '0', 'brand.name': '<Fictional>', 'brand.image': 'javascript:alert(1)' };
+        const resolve = text => text.replace(/\{\{var\.([^}]+)\}\}/g, (_, key) => values[key] ?? '');
+        const resolved = engine.resolveProjectVariables(project, resolve);
+        assert.equal(resolved.theme.headingSize, 160);
+        assert.equal(resolved.timing.autoplay, false);
+        assert.equal(resolved.blocks[0].duration, 12);
+        assert.equal(resolved.blocks[0].style.opacity, 0.05);
+        assert.equal(resolved.blocks[0].title, 'Thanks <Fictional>');
+        assert.equal(resolved.tracks[0].clips[0].x, 0);
+        assert.equal(resolved.tracks[0].clips[0].mediaUrl, '');
+        assert.equal(project.theme.headingSize, 44);
+        assert.equal(project.blocks[0].mediaUrl, '{{var.brand.image}}');
+        assert.deepEqual(Object.keys(project.variableBindings), ['theme.headingSize', 'timing.autoplay']);
+        assert.equal(project.blocks[0].variableBindings.id, undefined);
+        const saved = service.upsertProject(project);
+        assert.deepEqual(saved.variableBindings, project.variableBindings);
+        service.reload();
+        assert.deepEqual(service.getProject(saved.id).blocks[0].variableBindings, project.blocks[0].variableBindings);
+        assert.equal(service.getProject(saved.id).theme.numberAnim.mode, 'count');
+    });
+
+    it('shares the project placeholder picker and updates live text, images, numeric settings and currency animations without resetting unrelated media', async () => {
+        const original = mockVarsState.variables;
+        const image1 = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="40" height="40"%3E%3Crect width="40" height="40" fill="red"/%3E%3C/svg%3E';
+        const image2 = image1.replace('red', 'blue');
+        mockVarsState.variables = [
+            ...original,
+            { name: 'headline', key: 'brand.headline', group: 'Brand', type: 'text', value: 'Fictional Supporters' },
+            { name: 'funds', key: 'funds', type: 'number', value: 1000 },
+            { name: 'size', key: 'size', type: 'number', value: 48 },
+            { name: 'hold', key: 'hold', type: 'number', value: 60 },
+            { name: 'photo', key: 'photo', type: 'image', value: image1 }
+        ];
+        const project = service.upsertProject({
+            id: 'variables-browser', name: 'Fictional Variable Credits',
+            timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+            theme: { headingFont: 'Arial', contentFont: 'Arial', numberAnim: { enabled: true, mode: 'count', durationMs: 150, flashOnChange: false, scalePulse: false } },
+            blocks: [{
+                id: 'supporters', type: 'featured', title: '{{var.brand.headline}}', content: 'Total {{var.funds|number:2:comma:%24:}}',
+                duration: 60, variableBindings: { duration: '{{var.hold}}' }
+            }],
+            tracks: [{ id: 'visual', layer: 'above', clips: [
+                { id: 'photo', elementType: 'image', mediaUrl: '{{var.photo}}', durationSec: 60 },
+                { id: 'video', elementType: 'video', mediaUrl: '/custom-overlay-assets/fixture-video.mp4', durationSec: 60 },
+                { id: 'counter', elementType: 'counter', counterValue: '{{var.funds|number:2:comma:%24:}}', durationSec: 60 }
+            ] }]
+        }, { setActive: true });
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.waitForFunction(() => document.querySelector('.cs-block-title')?.textContent === 'Fictional Supporters');
+            await page.$eval('[data-b="title"]', field => field.select());
+            await page.click('[data-b="title"] + .cs-variable-pick');
+            await page.waitForSelector('#sp-picker[open] [data-token="var.brand.headline"]');
+            await page.click('#sp-picker [data-token="var.brand.headline"]');
+            await page.click('[data-b-subtab="style"]');
+            await page.$eval('[data-bs-optnum="headingSize"]', field => {
+                let ancestor = field.parentElement;
+                while (ancestor) {
+                    if (ancestor.tagName === 'DETAILS') ancestor.open = true;
+                    ancestor = ancestor.parentElement;
+                }
+            });
+            await page.click('[data-bs-optnum="headingSize"] + .cs-variable-pick');
+            await page.waitForSelector('#sp-picker[open] [data-token="var.size"]');
+            await page.click('#sp-picker [data-token="var.size"]');
+            await page.waitForFunction(() => document.querySelector('[data-bs-optnum="headingSize"]')?.disabled);
+            await page.click('[data-cs-insp-tab="theme"]');
+            await page.click('[data-p-num="theme.headingSize"] + .cs-variable-pick');
+            await page.waitForSelector('#sp-picker[open] [data-token="var.size"]');
+            await page.click('#sp-picker [data-token="var.size"]');
+            await page.waitForFunction(() => document.querySelector('[data-p-num="theme.headingSize"]')?.disabled);
+            assert.equal(await page.$eval('[data-p-num="theme.headingSize"]', field => field.value), '48');
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent?.toLowerCase().includes('saved'));
+            assert.equal(service.getProject(project.id).variableBindings['theme.headingSize'], '{{var.size}}');
+            assert.equal(service.getProject(project.id).blocks[0].variableBindings['style.headingSize'], '{{var.size}}');
+            assert.ok(await page.$('.cs-number-controls [data-na-field="mode"]'));
+
+            const result = await page.evaluate(async ({ project, variables, image2 }) => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                const { resolveCreditVariable } = await import('/js/credit-suite/credit-suite-variables.js');
+                const status = { customVars: JSON.parse(JSON.stringify(variables)) };
+                const mount = document.createElement('div');
+                document.body.append(mount);
+                const renderer = createCreditSuiteRenderer(mount, { resolveVariable: value => resolveCreditVariable(value, status) });
+                window.__variableRenderer = renderer;
+                window.__variableMount = mount;
+                renderer.setProject(project);
+                renderer.seek(1);
+                renderer.play();
+                const video = mount.querySelector('[data-clip-id="video"] video');
+                const unchangedClip = mount.querySelector('[data-clip-id="video"]');
+                const observer = new window.MutationObserver(() => {});
+                observer.observe(mount, { childList: true, subtree: true, attributes: true, characterData: true });
+                renderer.setVariables({ unrelated: 'ignored' });
+                const unrelatedMutations = observer.takeRecords().length;
+                observer.disconnect();
+                status.customVars.find(item => item.name === 'funds').value = 2500;
+                status.customVars.find(item => item.name === 'photo').value = image2;
+                status.customVars.find(item => item.name === 'hold').value = 10;
+                renderer.setVariables({});
+                const data = {
+                    retainedVideo: mount.querySelector('[data-clip-id="video"] video') === video,
+                    retainedClip: mount.querySelector('[data-clip-id="video"]') === unchangedClip,
+                    unrelatedMutations,
+                    time: renderer.getTime(),
+                    hold: renderer.getProject().blocks[0].duration,
+                    image: mount.querySelector('[data-clip-id="photo"] img').getAttribute('src'),
+                    animated: Boolean(mount.querySelector('[data-clip-id="counter"] .sp-num-anim')),
+                    stillPlaying: renderer.isPlaying()
+                };
+                return data;
+            }, { project, variables: mockVarsState.variables, image2 });
+            assert.equal(result.retainedVideo, true);
+            assert.equal(result.retainedClip, true);
+            assert.equal(result.unrelatedMutations, 0);
+            assert.equal(result.stillPlaying, true);
+            assert.equal(result.time, 1);
+            assert.equal(result.hold, 60);
+            assert.equal(result.image, image2);
+            assert.equal(result.animated, true);
+            await page.waitForFunction(() => window.__variableMount.querySelector('[data-clip-id="counter"] .cs-clip-counter-val')?.textContent === '$2,500.00');
+            const restarted = await page.evaluate(() => {
+                const renderer = window.__variableRenderer;
+                renderer.pause();
+                const hosts = [...window.__variableMount.querySelectorAll('[data-sp-num-anim="1"]')];
+                const noActiveAnimations = hosts.every(host => !host._numAnimState);
+                renderer.seek(0);
+                const duration = renderer.getProject().blocks[0].duration;
+                renderer.destroy();
+                return { duration, noActiveAnimations };
+            });
+            assert.equal(restarted.duration, 10);
+            assert.equal(restarted.noActiveAnimations, true);
+            const modes = await page.evaluate(async () => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                const results = [];
+                for (const mode of ['count', 'odometer', 'flip', 'pop', 'fade', 'scramble']) {
+                    let value = '$1,000.00';
+                    const project = {
+                        id: `number-${mode}`, timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+                        theme: { numberAnim: { enabled: true, mode, durationMs: 150, autoScaleDuration: false, flashOnChange: false, scalePulse: false } },
+                        blocks: [{ id: 'card', type: 'featured', title: 'Fictional Campaign', content: '{{var.amount}}', duration: 10 }]
+                    };
+                    const mount = document.createElement('div');
+                    document.body.append(mount);
+                    const renderer = createCreditSuiteRenderer(mount, { resolveVariable: text => text.replace('{{var.amount}}', value) });
+                    renderer.setProject(project);
+                    renderer.seek(1);
+                    renderer.play();
+                    value = '$2,500.00';
+                    renderer.setVariables({});
+                    const deadline = window.performance.now() + 2000;
+                    while (mount.querySelector('.cs-featured-body')?.textContent !== value && window.performance.now() < deadline) {
+                        await new Promise(resolve => setTimeout(resolve, 20));
+                    }
+                    renderer.pause();
+                    results.push({ mode, text: mount.querySelector('.cs-featured-body')?.textContent, active: [...mount.querySelectorAll('[data-sp-num-anim="1"]')].some(host => Boolean(host._numAnimState)) });
+                    renderer.destroy();
+                    mount.remove();
+                    const staticMount = document.createElement('div');
+                    document.body.append(staticMount);
+                    const snapshot = createCreditSuiteRenderer(staticMount, { deterministic: true, resolveVariable: text => text.replace('{{var.amount}}', value) });
+                    snapshot.setProject(project);
+                    snapshot.seek(1);
+                    results.push({ mode: `${mode}-export`, text: staticMount.querySelector('.cs-featured-body')?.textContent, active: Boolean(staticMount.querySelector('.sp-num-anim')) });
+                    snapshot.destroy();
+                    staticMount.remove();
+                }
+                return results;
+            });
+            for (const result of modes) {
+                assert.equal(result.text, '$2,500.00', result.mode);
+                assert.equal(result.active, false, result.mode);
+            }
+            await page.evaluate(async () => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                const mount = document.createElement('div');
+                document.body.append(mount);
+                const renderer = createCreditSuiteRenderer(mount);
+                renderer.setProject({
+                    theme: { headingFont: 'Arial', contentFont: 'Arial', numberAnim: { enabled: true, mode: 'count', animateOnLoad: true, durationMs: 900 } },
+                    timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+                    blocks: [
+                        { id: 'intro', type: 'featured', title: 'Fictional Intro', duration: 2 },
+                        { id: 'total', type: 'featured', content: '$500.00', duration: 4 }
+                    ]
+                });
+                renderer.play();
+                const target = mount.querySelector('[data-block-id="total"] .cs-featured-body');
+                if (target._numAnimState) throw new Error('Hidden cards must not animate numbers.');
+                renderer.seek(2.5);
+                if (!target._numAnimState) throw new Error('Initial number animation must start when the card appears.');
+                renderer.pause();
+                if (target._numAnimState) throw new Error('Pausing must cancel deferred animations.');
+                renderer.destroy();
+                mount.remove();
+            });
+            const snapshot = service.resolveProject(service.getProject(project.id));
+            const snapshotTitle = snapshot.blocks[0].title;
+            mockVarsState.variables.find(item => item.name === 'headline').value = 'New Live Title';
+            const snapshotPage = await browser.newPage();
+            snapshotPage.on('pageerror', error => errors.push(error.message));
+            await snapshotPage.evaluateOnNewDocument(snapshot => { window.__creditSuiteProjectSnapshot = snapshot; }, { ...snapshot, tracks: [] });
+            await snapshotPage.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${project.id}&export=1`, { waitUntil: 'networkidle0' });
+            await snapshotPage.waitForFunction(() => window.__creditSuiteReady);
+            assert.equal(await snapshotPage.$eval('.cs-block-title', element => element.textContent), snapshotTitle);
+            await snapshotPage.close();
+            assert.deepEqual(errors, []);
+        } finally {
+            await browser.close();
+            mockVarsState.variables = original;
+        }
+    });
+
+    it('captures variable playback settings until restart and resolves grouped text in SRT', () => {
+        const original = mockVarsState.variables;
+        try {
+            mockVarsState.variables = [
+                { name: 'hold', type: 'number', value: 20 },
+                { name: 'label', group: 'Brand', type: 'template', value: '{{stream.title}}' }
+            ];
+            const project = service.upsertProject({
+                id: 'capture-variables', timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+                blocks: [{ id: 'card', type: 'featured', title: '{{var.brand.label}}', duration: 20, variableBindings: { duration: '{{var.hold}}' } }]
+            });
+            assert.equal(service.controlTransport('restart', { projectId: project.id }).durationSec, 20);
+            mockVarsState.variables[0].value = 10;
+            assert.equal(service.getTransportSnapshot().durationSec, 20);
+            assert.match(service.generateSrt(project.id), /Fictional Contributors/i);
+            assert.equal(service.controlTransport('restart').durationSec, 10);
+            service.controlTransport('seek', { t: 10, play: false });
+            mockVarsState.variables[0].value = 15;
+            assert.equal(service.controlTransport('play').durationSec, 15);
+            assert.equal(service.controlTransport('stop').timeSec, 0);
+            const audioProject = audioEditProject();
+            audioProject.tracks[0].clips[0].variableBindings = { audioStartSec: '{{var.trim}}' };
+            assert.throws(() => engine.editAudioTrack(audioProject, engine.solveTimeline(audioProject), { trackId: 'music-track', action: 'split', timeSec: 3 }), /Unlink variable-bound/);
+        } finally {
+            service.controlTransport('stop');
+            mockVarsState.variables = original;
+        }
+    });
+
     it('streams video asset uploads directly to disk with a 1 GB video cap and 100 MB standard cap', async () => {
         const { createOverlayRoutes } = require('../server/routes/overlays');
         const assetsDir = path.join(tmpDir, 'streamed-assets');
@@ -1654,6 +1919,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         const audioProj = engine.normalizeProject({
             id: 'audio-sfx-qa',
             name: 'Audio & SFX QA',
+            theme: { headingFont: 'Arial', contentFont: 'Arial' },
             canvas: { preset: '720p', width: 640, height: 360, fps: 15 },
             timing: { mode: 'speed', speedPxPerSec: 120, leadInSec: 0, leadOutSec: 0 },
             blocks: [

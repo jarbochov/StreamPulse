@@ -4,6 +4,9 @@
  * and /tools/credit-suite.html (Interactive Studio Stage).
  */
 
+import { replaceCreditLiveNode, reuseCreditMedia } from './credit-suite-live.js';
+import { createCreditNumberReadouts } from './credit-suite-numbers.js';
+
 function escHtml(str) {
     return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -379,6 +382,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     const onClipSelect = typeof options.onClipSelect === 'function' ? options.onClipSelect : () => {};
 
     let project = null;
+    let templateProject = null;
+    let playbackSnapshot = null;
+    let variableSignature = '';
+    let expressions = [];
+    const numbers = createCreditNumberReadouts();
     let variables = options.variables || {};
     let solved = null;
     let currentTime = 0;
@@ -1404,7 +1412,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             el.appendChild(box);
         } else if (type === 'meter') {
             const rawVal = resolvePlaceholders(clip.counterValue || '75', variables).replace(/,/g, '').trim();
-            const valNum = Number(rawVal) || 0;
+            const parsed = window.OverlayShared?.parseFormattedNumber?.(rawVal);
+            const valNum = parsed?.hasNumber ? parsed.value : (Number(rawVal) || 0);
             const maxNum = Math.max(1, Number(clip.counterMax) || 100);
             const pct = Math.max(0, Math.min(100, (valNum / maxNum) * 100));
             const box = document.createElement('div');
@@ -1716,6 +1725,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function buildScene() {
         if (!project) return;
+        cleanupNumbers(viewport);
         ensureFontAwesome();
         const hadCachedAssets = cachedAssetFontNames.size > 0;
         lastFontsPromise = ensureFontsLoaded(project, variables, document, () => {
@@ -1823,6 +1833,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         emitAudioLoadStatus();
 
         syncZonesAndMeasure();
+        applyNumbers(viewport);
         onSolved(solved);
         renderAtTime(currentTime);
     }
@@ -1968,6 +1979,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 if (entry.active) {
                     entry.active = false;
                     entry.el.classList.remove('active');
+                    numbers.settle(entry.el);
                 }
             }
         }
@@ -2051,6 +2063,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 if (entry.active) {
                     entry.active = false;
                     entry.el.classList.remove('active');
+                    numbers.settle(entry.el);
                     for (const v of entry.videos) {
                         if (!v.paused) v.pause();
                     }
@@ -2117,6 +2130,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             }
         }
 
+        if (playing && !deterministic) numbers.activate(numberIsVisible);
         onTimeUpdate(frame);
         return frame;
     }
@@ -2180,10 +2194,22 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function play() {
         if (destroyed || !project) return;
+        if (!playbackSnapshot || currentTime === 0 || currentTime >= (solved?.totalDurationSec || Infinity)) {
+            const next = resolveProject();
+            if (JSON.stringify(project) !== JSON.stringify(next)) {
+                project = next;
+                buildScene();
+            }
+            playbackSnapshot = project;
+        }
         pausedByHidden = false;
         if (solved && currentTime >= solved.totalDurationSec) currentTime = 0;
         const wasPlaying = playing;
         playing = true;
+        if (!wasPlaying) {
+            if (currentTime === 0) numbers.clear();
+            applyNumbers(viewport);
+        }
         playAnchorWallMs = performance.now();
         playAnchorTimeSec = currentTime;
         for (const entry of audioDomMap.values()) {
@@ -2201,6 +2227,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function pause() {
+        settleNumbers();
         pausedByHidden = false;
         const wasPlaying = playing;
         playing = false;
@@ -2222,6 +2249,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     function handleVisibilityChange() {
         if (destroyed || deterministic) return;
         if (document.hidden) {
+            settleNumbers();
             if (playing) {
                 pausedByHidden = true;
                 if (rafId) {
@@ -2252,6 +2280,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function seek(tSec) {
         const next = Math.max(0, Number(tSec) || 0);
+        if (next === 0 && playbackSnapshot) {
+            playbackSnapshot = null;
+            const previous = project;
+            project = resolveProject();
+            if (JSON.stringify(previous) !== JSON.stringify(project)) patchLiveScene(previous);
+        }
         playAnchorWallMs = performance.now();
         playAnchorTimeSec = next;
         for (const entry of audioDomMap.values()) {
@@ -2358,8 +2392,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function setProject(nextProject, opts = {}) {
-        project = engine.normalizeProject(nextProject);
+        templateProject = engine.normalizeProject(nextProject);
         if (opts.variables !== undefined) variables = opts.variables || {};
+        expressions = engine.variableExpressions(templateProject);
+        variableSignature = JSON.stringify(expressions.map(resolveValue));
+        project = resolveProject();
+        playbackSnapshot = null;
         if (opts.bgOverride !== undefined) bgOverride = opts.bgOverride;
         if (opts.chromaOverride !== undefined) chromaOverride = opts.chromaOverride;
         buildScene();
@@ -2378,7 +2416,109 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function setVariables(nextVars, { skipRebuild = false } = {}) {
         variables = nextVars || {};
-        if (project && !skipRebuild) buildScene();
+        if (!project || skipRebuild) return;
+        const signature = JSON.stringify(expressions.map(resolveValue));
+        if (signature === variableSignature) return;
+        variableSignature = signature;
+        const previous = project;
+        project = resolveProject();
+        if (playbackSnapshot) engine.keepPlaybackSettings(project, playbackSnapshot);
+        if (JSON.stringify(previous) !== JSON.stringify(project)) patchLiveScene(previous);
+    }
+
+    function resolveValue(value) {
+        if (options.resolveVariable) return options.resolveVariable(value);
+        if (value.startsWith('var:')) {
+            const [key, ...fallback] = value.slice(4).split('|');
+            return variables[key] ?? variables[`var.${key}`] ?? fallback.join('|');
+        }
+        return resolvePlaceholders(value, variables);
+    }
+
+    function resolveProject() {
+        return engine.resolveProjectVariables(templateProject, resolveValue);
+    }
+
+    function cleanupNumbers(root) {
+        numbers.cleanup(root);
+    }
+
+    function settleNumbers() {
+        numbers.settle(viewport);
+    }
+
+    function applyNumbers(root) {
+        numbers.apply(root, project, { playing, deterministic, isVisible: numberIsVisible });
+    }
+
+    function numberIsVisible(prefix) {
+        const split = prefix.indexOf(':');
+        const id = prefix.slice(split + 1);
+        if (prefix.startsWith('clip:')) return Boolean(clipDomMap.get(id)?.active);
+        const card = cardDomMap.get(id);
+        if (card) return card.active;
+        const timing = solved?.blockTimings[id];
+        return timing && currentTime >= timing.startSec && currentTime <= timing.endSec;
+    }
+
+    function patchLiveScene(previous) {
+        const structural = previous.blocks.some((block, index) =>
+            block.enabled !== project.blocks[index]?.enabled || block.presentation !== project.blocks[index]?.presentation) ||
+            previous.tracks.some((track, index) => track.visible !== project.tracks[index]?.visible ||
+                track.clips.some((clip, ci) => clip.enabled !== project.tracks[index]?.clips[ci]?.enabled));
+        if (structural) { buildScene(); return; }
+        const themeChanged = JSON.stringify(previous.theme) !== JSON.stringify(project.theme);
+        if (themeChanged) {
+            applyThemeCssVars();
+            lastFontsPromise = ensureFontsLoaded(project, variables, document, () => { if (!destroyed) remeasureAndResolve(); });
+        }
+        applyEdgeFadeMask();
+        if (JSON.stringify(previous.background) !== JSON.stringify(project.background)) {
+            const oldBackground = document.createElement('div');
+            oldBackground.append(...bgLayer.childNodes);
+            buildBackground();
+            const mediaMap = reuseCreditMedia(oldBackground, bgLayer);
+            bgVideos.forEach(record => { record.el = mediaMap.get(record.el) || record.el; });
+            bgMediaEl = mediaMap.get(bgMediaEl) || bgMediaEl;
+            releaseVideosIn(oldBackground);
+        }
+        const replacements = new Map();
+        for (const block of project.blocks) {
+            const before = previous.blocks.find(item => item.id === block.id);
+            if (!themeChanged && JSON.stringify(before) === JSON.stringify(block)) continue;
+            const current = creditsCol.querySelector(`.cs-block[data-block-id="${CSS.escape(block.id)}"]`);
+            if (!current) continue;
+            cleanupNumbers(current);
+            const next = buildBlockElement(block);
+            for (const [from, to] of replaceCreditLiveNode(current, next)) replacements.set(from, to);
+            applyNumbers(next);
+        }
+        for (const track of project.tracks) {
+            for (const clip of track.clips) {
+                const entry = clipDomMap.get(clip.id);
+                if (!entry || (!themeChanged && JSON.stringify(entry.clip) === JSON.stringify(clip))) continue;
+                cleanupNumbers(entry.el);
+                entry.pattern?.destroy?.();
+                const next = buildClipElement(track, clip);
+                next.active = entry.active;
+                if (next.active) next.el.classList.add('active');
+                const mediaMap = replaceCreditLiveNode(entry.el, next.el);
+                next.videos = next.videos.map(video => mediaMap.get(video) || video);
+                next.innerMedia = mediaMap.get(next.innerMedia) || next.innerMedia;
+                clipDomMap.set(clip.id, next);
+                applyNumbers(next.el);
+            }
+        }
+        const byVideo = new Map();
+        for (const record of inlineVideos) {
+            record.el = replacements.get(record.el) || record.el;
+            if (record.el.isConnected) byVideo.set(record.el, record);
+        }
+        inlineVideos = [...byVideo.values()];
+        edgeMascots = edgeMascots.filter(record => record.el.isConnected);
+        syncZonesAndMeasure();
+        onSolved(solved);
+        renderAtTime(currentTime);
     }
 
     function remeasureAndResolve() {
@@ -2418,6 +2558,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             applyBlockZoneLayout(blkEl, 'center');
             creditsCol.appendChild(blkEl);
         }
+        applyNumbers(creditsCol);
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
         return { width: project.canvas.width, height: Math.max(project.canvas.height, creditsCol.scrollHeight + 80) };
@@ -2452,6 +2593,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         const blkEl = buildBlockElement(blk);
         applyBlockZoneLayout(blkEl, 'center');
         creditsCol.appendChild(blkEl);
+        applyNumbers(creditsCol);
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
         return { width: project.canvas.width, height: Math.max(project.canvas.height, creditsCol.scrollHeight + 80) };
@@ -2466,6 +2608,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function destroy() {
         destroyed = true;
+        cleanupNumbers(viewport);
+        numbers.clear();
         if (!deterministic) {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
             if (typeof window !== 'undefined') {

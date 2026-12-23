@@ -2,6 +2,8 @@
  * StreamPulse Credit Suite — Reactive Studio State, History, & API Client
  */
 
+import { createCreditSuiteVariableFeed } from './credit-suite-variables.js';
+
 const PREFS_KEY = 'streampulse.credit-suite.prefs';
 
 function loadPrefs() {
@@ -65,8 +67,13 @@ export function createCreditSuiteState() {
         styleClipboard: null,
         ws: null
     };
+    const variableFeed = createCreditSuiteVariableFeed({
+        getProject: () => store.project,
+        onChange: () => emit('variables')
+    });
 
     function emit(reason = 'change') {
+        if (['init', 'project', 'project-structure', 'project-switched', 'audio-mix'].includes(reason)) variableFeed.configure();
         for (const fn of listeners) {
             try { fn(reason, store); } catch (err) { console.error('[CreditSuite listener]', err); }
         }
@@ -369,6 +376,7 @@ export function createCreditSuiteState() {
             const vData = await varRes.json();
             store.variablesMap = flattenVariables(vData);
             store.fontVariables = extractFontVariables(vData);
+            variableFeed.setPayload({ ...vData, values: { ...store.variablesMap, ...vData.values } });
         }
         if (assetsRes?.ok) {
             const aData = await assetsRes.json();
@@ -604,6 +612,7 @@ export function createCreditSuiteState() {
         ws.onmessage = ev => {
             try {
                 const msg = JSON.parse(ev.data);
+                if (msg.type !== 'variables-update') variableFeed.handleMessage(msg);
                 if (msg.type === 'credit-suite-export-progress' && msg.data) {
                     if (!store.activeExportJob || store.activeExportJob.id === msg.data.id) {
                         store.activeExportJob = msg.data;
@@ -618,6 +627,8 @@ export function createCreditSuiteState() {
                                 if (d) {
                                     store.variablesMap = flattenVariables(d);
                                     store.fontVariables = extractFontVariables(d);
+                                    variableFeed.setPayload({ ...d, values: { ...store.variablesMap, ...d.values } });
+                                    variableFeed.configure();
                                     emit('variables');
                                 }
                             })
@@ -642,7 +653,7 @@ export function createCreditSuiteState() {
         'borderStyle', 'borderWidth', 'borderRadius', 'borderAnim', 'borderAnimSpeed',
         'borderColor', 'borderColor2', 'shadow',
         'filterBrightness', 'filterContrast', 'filterSaturate', 'filterBlur', 'filterGrayscale',
-        'opacity'
+        'opacity', 'numberAnim'
     ];
 
     function copySelectedStyle() {
@@ -658,7 +669,9 @@ export function createCreditSuiteState() {
                     paddingTop: block.paddingTop ?? '',
                     paddingBottom: block.paddingBottom ?? '',
                     paddingH: block.paddingH ?? ''
-                }
+                },
+                variableBindings: Object.fromEntries(Object.entries(block.variableBindings || {}).filter(([path]) =>
+                    path.startsWith('style.') || ['paddingTop', 'paddingBottom', 'paddingH'].includes(path)))
             };
             emit('clipboard');
             return store.styleClipboard;
@@ -673,7 +686,8 @@ export function createCreditSuiteState() {
             store.styleClipboard = {
                 kind: 'clip',
                 sourceLabel: String(c.name || c.elementType || 'Clip').slice(0, 48),
-                clipStyle: clone(clipStyle)
+                clipStyle: clone(clipStyle),
+                variableBindings: Object.fromEntries(Object.entries(c.variableBindings || {}).filter(([path]) => CLIP_STYLE_KEYS.includes(path.split('.')[0])))
             };
             emit('clipboard');
             return store.styleClipboard;
@@ -685,6 +699,30 @@ export function createCreditSuiteState() {
         const cb = store.styleClipboard;
         if (!cb || !store.project) return null;
         const engine = window.StreamPulseCreditSuiteEngine;
+        const applyBindings = (target, kind) => {
+            const current = target.variableBindings || {};
+            for (const path of Object.keys(current)) {
+                if (kind === 'block' ? path.startsWith('style.') || /^padding(Top|Bottom|H)$/.test(path) : CLIP_STYLE_KEYS.includes(path.split('.')[0])) delete current[path];
+            }
+            const aliases = {
+                headingFont: 'fontFamily', contentFont: 'fontFamily', headingSize: 'fontSize', contentSize: 'fontSize',
+                headingWeight: 'fontWeight', contentWeight: 'fontWeight', headingColor: 'textColor', contentColor: 'textColor',
+                align: 'textAlign', bgColor: 'fillColor', bgRadius: 'borderRadius'
+            };
+            const reverse = { fontFamily: 'contentFont', fontSize: 'contentSize', fontWeight: 'contentWeight', textColor: 'contentColor', textAlign: 'align', fillColor: 'bgColor', borderRadius: 'bgRadius' };
+            for (const [path, token] of Object.entries(cb.variableBindings || {})) {
+                let destination = path;
+                if (cb.kind !== kind) {
+                    if (kind === 'clip') {
+                        if (!path.startsWith('style.')) continue;
+                        const key = path.slice(6);
+                        destination = aliases[key] || key;
+                    } else destination = `style.${reverse[path] || path}`;
+                }
+                if (engine.bindingPath(target, destination)) current[destination] = token;
+            }
+            target.variableBindings = current;
+        };
 
         const block = getSelectedBlock();
         if (block) {
@@ -729,8 +767,10 @@ export function createCreditSuiteState() {
                     if (cs.borderAnim !== undefined) nextStyle.borderAnim = cs.borderAnim;
                     if (cs.borderAnimSpeed !== undefined) nextStyle.borderAnimSpeed = cs.borderAnimSpeed;
                     if (cs.opacity !== undefined) nextStyle.opacity = Math.max(0.05, Number(cs.opacity) || 1);
+                    if (cs.numberAnim) nextStyle.numberAnim = clone(cs.numberAnim);
                     target.style = engine?.normalizeBlockStyle ? engine.normalizeBlockStyle(nextStyle) : nextStyle;
                 }
+                applyBindings(target, 'block');
             }, { reason: 'project-structure' });
             return { applied: 1, sourceLabel: cb.sourceLabel };
         }
@@ -748,7 +788,7 @@ export function createCreditSuiteState() {
                         count++;
                         if (cb.kind === 'clip' && cb.clipStyle) {
                             for (const k of CLIP_STYLE_KEYS) {
-                                if (cb.clipStyle[k] !== undefined) c[k] = cb.clipStyle[k];
+                                if (cb.clipStyle[k] !== undefined) c[k] = typeof cb.clipStyle[k] === 'object' ? clone(cb.clipStyle[k]) : cb.clipStyle[k];
                             }
                         } else if (cb.kind === 'block' && cb.style) {
                             const bs = cb.style;
@@ -771,7 +811,9 @@ export function createCreditSuiteState() {
                             c.borderAnim = bs.borderAnim || 'none';
                             c.borderAnimSpeed = Number(bs.borderAnimSpeed) || 3;
                             if (bs.opacity !== undefined) c.opacity = Number(bs.opacity);
+                            if (bs.numberAnim) c.numberAnim = clone(bs.numberAnim);
                         }
+                        applyBindings(c, 'clip');
                     }
                 }
             }, { reason: 'project-structure' });
@@ -783,6 +825,7 @@ export function createCreditSuiteState() {
 
     function disconnectWs() {
         clearTimeout(varFetchTimer);
+        variableFeed.destroy();
         const ws = store.ws;
         store.ws = null;
         if (ws) {
@@ -793,6 +836,7 @@ export function createCreditSuiteState() {
 
     return {
         store,
+        variableFeed,
         subscribe,
         emit,
         mutateProject,

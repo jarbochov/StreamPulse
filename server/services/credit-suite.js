@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const engine = require('../../shared/credit-suite-engine.cjs');
+const { createCreditVariableResolver } = require('./credit-suite-variables');
 
 function createCreditSuiteService(options = {}) {
     const dataDir = options.dataDir || path.resolve(__dirname, '../../data');
@@ -15,6 +16,28 @@ function createCreditSuiteService(options = {}) {
     const isEnabled = typeof options.isEnabled === 'function' ? options.isEnabled : () => true;
     const getVariablesState = typeof options.getVariablesState === 'function' ? options.getVariablesState : () => ({ variables: [], sets: [] });
     const getSessionData = typeof options.getSessionData === 'function' ? options.getSessionData : () => null;
+    const getVariableStatus = typeof options.getVariableStatus === 'function' ? options.getVariableStatus : () => ({});
+    const resolvedProjects = new WeakMap();
+    let playbackProject = null;
+    let playbackRevision = 0;
+
+    function resolveProject(project) {
+        let cached = resolvedProjects.get(project);
+        if (!cached) {
+            cached = { expressions: engine.variableExpressions(project), signature: '', resolved: project };
+            resolvedProjects.set(project, cached);
+        }
+        if (!cached.expressions.length) return project;
+        const payload = getVariablesState();
+        const builtin = engine.expressionDependencies(cached.expressions, payload.variables).some(value => /\{\{\s*(?!var[.:])[a-z]/i.test(value));
+        const resolve = createCreditVariableResolver(payload, builtin ? getVariableStatus() : {});
+        const signature = JSON.stringify(cached.expressions.map(resolve));
+        if (signature !== cached.signature) {
+            cached.resolved = engine.resolveProjectVariables(project, resolve);
+            cached.signature = signature;
+        }
+        return cached.resolved;
+    }
 
     let loaded = false;
     let state = {
@@ -37,11 +60,12 @@ function createCreditSuiteService(options = {}) {
     const solvedCache = new Map();
     function getSolvedForProject(proj) {
         if (!proj) return { totalDurationSec: 0, markers: [] };
-        const key = `${proj.id}:${state.revision}`;
+        const resolved = playbackProject?.id === proj.id && playbackRevision === state.revision ? playbackProject : resolveProject(proj);
+        const key = `${proj.id}:${state.revision}:${resolvedProjects.get(proj)?.signature || ''}:${resolved === playbackProject ? 'playback' : ''}`;
         let cached = solvedCache.get(key);
         if (!cached) {
             if (solvedCache.size > 24) solvedCache.clear();
-            cached = engine.solveTimeline(proj);
+            cached = engine.solveTimeline(resolved);
             solvedCache.set(key, cached);
         }
         return cached;
@@ -152,7 +176,8 @@ function createCreditSuiteService(options = {}) {
         const elapsed = Math.max(0, (Date.now() - transport.startedAtMs) / 1000) * (transport.speedRate || 1);
         const nextT = transport.timeSec + elapsed;
         if (dur > 0 && nextT >= dur) {
-            if (proj?.timing?.loop || proj?.timing?.endBehavior === 'loop') {
+            const effective = playbackProject?.id === proj?.id ? playbackProject : resolveProject(proj);
+            if (effective?.timing?.loop || effective?.timing?.endBehavior === 'loop') {
                 return nextT % dur;
             }
             // Non-looping playback naturally finished: stop cleanly so Companion & Operator reflect real state
@@ -338,9 +363,18 @@ function createCreditSuiteService(options = {}) {
             transport.projectId = proj.id;
             transport.timeSec = 0;
             transport.playing = false;
+            playbackProject = null;
+        }
+        const command = String(action || '').toLowerCase();
+        const current = getCurrentTransportTime();
+        const freshPlay = (command === 'play' || command === 'toggle') && !transport.playing &&
+            (current === 0 || current >= getSolvedForProject(proj).totalDurationSec);
+        if (command === 'restart' || command === 'stop' || freshPlay) {
+            playbackProject = command === 'stop' ? null : resolveProject(proj);
+            playbackRevision = state.revision;
+            solvedCache.clear();
         }
         const solved = getSolvedForProject(proj);
-        const current = getCurrentTransportTime();
 
         switch (String(action || '').toLowerCase()) {
             case 'play':
@@ -719,6 +753,7 @@ function createCreditSuiteService(options = {}) {
         getState,
         getStatus,
         getProject,
+        resolveProject,
         upsertProject,
         duplicateProject,
         deleteProject,
@@ -736,7 +771,7 @@ function createCreditSuiteService(options = {}) {
             ensureLoaded();
             const proj = state.projects.find(p => p.id === id);
             if (!proj) throw makeNotFoundError(`Credit project "${id}" not found`);
-            return engine.generateSrt(proj);
+            return engine.generateSrt(resolveProject(proj));
         },
         resetDefaults,
         reload

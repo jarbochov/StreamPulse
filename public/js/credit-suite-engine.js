@@ -188,10 +188,321 @@ var StreamPulseCreditSuiteEngine = (() => {
     }
   });
 
+  // shared/variable-paths.cjs
+  var require_variable_paths = __commonJS({
+    "shared/variable-paths.cjs"(exports, module) {
+      function variableGroupKey(group) {
+        return String(group || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+      }
+      function variableKey(variable) {
+        const group = !variable.setId && !variable.hidden && variableGroupKey(variable.group);
+        return group ? `${group}.${variable.name}` : variable.name;
+      }
+      var isVariableKey = (key) => typeof key === "string" && /^(?:[a-z0-9_]{1,60}\.)?[a-z0-9_]{1,40}$/.test(key);
+      module.exports = { variableGroupKey, variableKey, isVariableKey };
+    }
+  });
+
+  // shared/credit-suite-variables.cjs
+  var require_credit_suite_variables = __commonJS({
+    "shared/credit-suite-variables.cjs"(exports, module) {
+      "use strict";
+      var { variableKey } = require_variable_paths();
+      var BLOCKED = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor", "id", "type", "elementType", "layer", "createdAt", "updatedAt", "variableBindings", "dataSource", "anchorBlockId", "sourceKey"]);
+      var TOKEN = /\{\{[^{}]+\}\}|^var:[a-z0-9_.-]+(?:\|.*)?$/i;
+      function bindingPath(object, path) {
+        const parts = String(path).split(".");
+        if (parts.length > 5 || parts.some((key2) => BLOCKED.has(key2))) return null;
+        let owner = object;
+        for (const key2 of parts.slice(0, -1)) {
+          if (!owner || !Object.hasOwn(owner, key2) || Array.isArray(owner[key2])) return null;
+          owner = owner[key2];
+        }
+        const key = parts.at(-1);
+        return owner && Object.hasOwn(owner, key) && ["string", "number", "boolean"].includes(typeof owner[key]) ? { owner, key } : null;
+      }
+      function preserveBindings(raw, normalized) {
+        const bindings = {};
+        for (const [path, token] of Object.entries(raw?.variableBindings || {}).slice(0, 256)) {
+          if (typeof token !== "string" || token.length > 2048 || !TOKEN.test(token) || !bindingPath(normalized, path)) continue;
+          bindings[path] = token;
+        }
+        if (Object.keys(bindings).length) normalized.variableBindings = bindings;
+        return normalized;
+      }
+      function isVariableValue(value) {
+        return typeof value === "string" && TOKEN.test(value);
+      }
+      function hasTimingBindings(clip) {
+        return Object.keys(clip.variableBindings || {}).some((path) => /^(startSec|durationSec|timingMode|anchorOffsetSec|anchorSpanBlocks|audioStartSec|audioRate)$/.test(path));
+      }
+      function coerceValue(value, fallback) {
+        if (value === "" || value === null || value === void 0 || typeof value === "string" && !value.trim()) return fallback;
+        if (typeof fallback === "number") {
+          const number = Number(value);
+          return Number.isFinite(number) ? number : fallback;
+        }
+        if (typeof fallback === "boolean") {
+          if (/^(true|1|yes|on)$/i.test(String(value).trim())) return true;
+          if (/^(false|0|no|off)$/i.test(String(value).trim())) return false;
+          return fallback;
+        }
+        return String(value);
+      }
+      function resolveProjectVariables(raw, resolve, normalize) {
+        const project = JSON.parse(JSON.stringify(raw));
+        function visit(object) {
+          if (!object || typeof object !== "object") return;
+          for (const [key, value] of Object.entries(object)) {
+            if (BLOCKED.has(key)) continue;
+            if (isVariableValue(value)) object[key] = resolve(value);
+            else if (value && typeof value === "object") visit(value);
+          }
+          for (const [path, token] of Object.entries(object.variableBindings || {})) {
+            const target = bindingPath(object, path);
+            if (target) target.owner[target.key] = coerceValue(resolve(token), target.owner[target.key]);
+          }
+        }
+        visit(project);
+        return normalize(project);
+      }
+      function variableExpressions(project) {
+        const found = /* @__PURE__ */ new Set();
+        function visit(object) {
+          if (!object || typeof object !== "object") return;
+          for (const [key, value] of Object.entries(object)) {
+            if (key !== "variableBindings" && BLOCKED.has(key)) continue;
+            if (isVariableValue(value)) found.add(value);
+            else if (value && typeof value === "object") visit(value);
+          }
+        }
+        visit(project);
+        return [...found];
+      }
+      function expressionDependencies(expressions, variables = []) {
+        const templates = (Array.isArray(variables) ? variables : Object.values(variables)).filter((variable) => variable.type === "template");
+        return expressions.map((expression) => {
+          let text = expression.replace(/^var:/, "var.");
+          const visited = /* @__PURE__ */ new Set();
+          for (let depth = 0; depth < 3; depth++) {
+            for (const variable of templates) {
+              if (!visited.has(variable) && text.includes(`var.${variableKey(variable)}`)) {
+                visited.add(variable);
+                text += ` ${variable.value || ""}`;
+              }
+            }
+          }
+          return text;
+        });
+      }
+      function keepPlaybackSettings(next, previous) {
+        next.canvas = previous.canvas;
+        next.timing = previous.timing;
+        const copy = (target, source, keys) => {
+          if (!source) return;
+          for (const key of keys) target[key] = source[key];
+        };
+        const media = ["mediaAutoplay", "mediaLoop", "mediaMuted", "mediaVolume", "mediaStartSec", "mediaRate"];
+        copy(next.background, previous.background, media);
+        for (const block of next.blocks) {
+          copy(block, previous.blocks.find((item) => item.id === block.id), [
+            "duration",
+            "transitionIn",
+            "transitionOut",
+            "transitionSec",
+            "transitionInSec",
+            "transitionOutSec",
+            ...media
+          ]);
+        }
+        for (const track of next.tracks) {
+          const old = previous.tracks.find((item) => item.id === track.id);
+          for (const clip of track.clips) {
+            const prior = old?.clips.find((item) => item.id === clip.id);
+            const keys = Object.keys(clip).filter((key) => /^(audio|video)/.test(key));
+            copy(clip, prior, [...keys, "timingMode", "startSec", "durationSec", "anchorOffsetSec", "anchorSpanBlocks", "enterSec", "exitSec", "slideshowIntervalSec"]);
+            if (clip.elementType === "audio" && prior) clip.mediaUrl = prior.mediaUrl;
+          }
+        }
+        return next;
+      }
+      module.exports = { bindingPath, preserveBindings, isVariableValue, hasTimingBindings, coerceValue, resolveProjectVariables, variableExpressions, expressionDependencies, keepPlaybackSettings };
+    }
+  });
+
+  // shared/number-anim.cjs
+  var require_number_anim = __commonJS({
+    "shared/number-anim.cjs"(exports, module) {
+      "use strict";
+      var NUMBER_ANIM_MODES = ["count", "odometer", "flip", "pop", "fade", "scramble"];
+      var NUMBER_ANIM_EASINGS = ["ease-out", "expo", "smooth", "linear"];
+      var NUMBER_ANIM_DIRECTIONS = ["auto", "up", "down"];
+      var NUMBER_ANIM_DECIMALS = ["auto", "0", "1", "2", "3"];
+      var NUMBER_ANIM_SEPARATORS = ["auto", "comma", "space", "none"];
+      var VAR_OR_COLOR_RE = /^(?:#[a-f0-9]{6}(?:[a-f0-9]{2})?|rgba?\([^)]+\)|transparent|\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
+      function clampNum(value, fallback, min, max) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || value === "" || value === null || value === void 0) return fallback;
+        return Math.min(max, Math.max(min, n));
+      }
+      function cleanColor(value, fallback) {
+        const str = String(value ?? "").trim();
+        if (!str) return fallback;
+        return VAR_OR_COLOR_RE.test(str) ? str : fallback;
+      }
+      function defaultNumberAnim(overrides = {}) {
+        return {
+          enabled: false,
+          mode: "odometer",
+          durationMs: 900,
+          easing: "ease-out",
+          direction: "auto",
+          animateOnLoad: false,
+          flashOnChange: true,
+          flashColor: "#22c55e",
+          flashDownColor: "#f43f5e",
+          scalePulse: true,
+          autoScaleDuration: false,
+          decimals: "auto",
+          thousandsSep: "auto",
+          ...overrides
+        };
+      }
+      function normalizeNumberAnim(input = {}, overrides = {}) {
+        const def = defaultNumberAnim(overrides);
+        const src = input && typeof input === "object" ? input : {};
+        const decRaw = src.decimals !== void 0 && src.decimals !== null ? String(src.decimals) : def.decimals;
+        return {
+          enabled: src.enabled === true,
+          mode: NUMBER_ANIM_MODES.includes(src.mode) ? src.mode : def.mode,
+          durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 15e3)),
+          easing: NUMBER_ANIM_EASINGS.includes(src.easing) ? src.easing : def.easing,
+          direction: NUMBER_ANIM_DIRECTIONS.includes(src.direction) ? src.direction : def.direction,
+          animateOnLoad: src.animateOnLoad === true,
+          flashOnChange: src.flashOnChange !== false,
+          flashColor: cleanColor(src.flashColor, def.flashColor),
+          flashDownColor: cleanColor(src.flashDownColor, def.flashDownColor),
+          scalePulse: src.scalePulse !== false,
+          autoScaleDuration: src.autoScaleDuration === true,
+          decimals: NUMBER_ANIM_DECIMALS.includes(decRaw) ? decRaw : def.decimals,
+          thousandsSep: NUMBER_ANIM_SEPARATORS.includes(src.thousandsSep) ? src.thousandsSep : def.thousandsSep
+        };
+      }
+      function parseFormattedNumber(input) {
+        const text = String(input ?? "");
+        const scanText = text.includes("{{") ? text.replace(/\{\{[^{}]*\}\}/g, (m) => " ".repeat(m.length)) : text;
+        const re = /(-?)([$€£¥₹₿₩]?)(-?)(\d{1,3}(?:[,\u00a0 ]\d{3})+|\d+)(?:\.(\d+))?/;
+        const match = re.exec(scanText);
+        if (!match) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        const [full, signBefore, currency, signAfter, intRaw, fracRaw = ""] = match;
+        const startIdx = match.index;
+        const endIdx = startIdx + full.length;
+        const nextChar = text[endIdx] || "";
+        const prevChar = startIdx > 0 ? text[startIdx - 1] : "";
+        if (!currency && (nextChar === ":" || prevChar === ":")) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        const isNeg = Boolean(signBefore || signAfter);
+        const signBeforeCurrency = Boolean(signBefore) || !signAfter;
+        const cleanInt = intRaw.replace(/[,\u00a0 ]/g, "");
+        const numericStr = `${isNeg ? "-" : ""}${cleanInt}${fracRaw ? `.${fracRaw}` : ""}`;
+        const value = Number(numericStr);
+        if (!Number.isFinite(value)) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        let sepStyle = "none";
+        if (intRaw.includes(",")) sepStyle = "comma";
+        else if (/[ \u00a0]/.test(intRaw)) sepStyle = "space";
+        return {
+          hasNumber: true,
+          text,
+          prefix: text.slice(0, startIdx),
+          currency: currency || "",
+          signBeforeCurrency,
+          suffix: text.slice(endIdx),
+          value,
+          decimals: fracRaw.length,
+          sepStyle,
+          rawNumberPart: `${isNeg ? "-" : ""}${intRaw}${fracRaw ? `.${fracRaw}` : ""}`
+        };
+      }
+      function addThousandsSep(intDigits, sepChar) {
+        if (!sepChar) return intDigits;
+        return intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, sepChar);
+      }
+      function formatAnimatedNumber(value, parsed, cfg = {}) {
+        const safeVal = Number.isFinite(Number(value)) ? Number(value) : 0;
+        const decimals = cfg.decimals && cfg.decimals !== "auto" ? Math.max(0, Math.min(3, Number(cfg.decimals) || 0)) : parsed?.decimals ?? 0;
+        const sepMode = cfg.thousandsSep && cfg.thousandsSep !== "auto" ? cfg.thousandsSep : parsed?.sepStyle || "none";
+        const sepChar = sepMode === "comma" ? "," : sepMode === "space" ? " " : "";
+        const isNeg = safeVal < 0;
+        const absVal = Math.abs(safeVal);
+        const fixed = absVal.toFixed(decimals);
+        const isZero = Number(fixed) === 0;
+        const [intPart, fracPart] = fixed.split(".");
+        const groupedInt = addThousandsSep(intPart, sepChar);
+        const unsignedNum = fracPart !== void 0 ? `${groupedInt}.${fracPart}` : groupedInt;
+        const sign = isNeg && !isZero ? "-" : "";
+        const currency = parsed?.currency || "";
+        const basePrefix = parsed?.prefix || "";
+        const suffix = parsed?.suffix || "";
+        let prefix;
+        let numberText;
+        if (parsed?.signBeforeCurrency === false && currency) {
+          prefix = `${basePrefix}${currency}`;
+          numberText = `${sign}${unsignedNum}`;
+        } else {
+          prefix = `${basePrefix}${sign}${currency}`;
+          numberText = unsignedNum;
+        }
+        return {
+          full: `${prefix}${numberText}${suffix}`,
+          prefix,
+          numberText,
+          suffix
+        };
+      }
+      function evaluateNumberEasing(name, t) {
+        const x = Math.max(0, Math.min(1, Number(t) || 0));
+        if (name === "linear") return x;
+        if (name === "expo") return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+        if (name === "smooth") return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        return 1 - Math.pow(1 - x, 3);
+      }
+      function resolveNumberDurationMs(cfg, fromVal, toVal) {
+        const base = Math.max(150, Math.min(15e3, Number(cfg?.durationMs) || 900));
+        if (!cfg?.autoScaleDuration) return base;
+        const delta = Math.abs((Number(toVal) || 0) - (Number(fromVal) || 0));
+        if (delta <= 0) return base;
+        if (delta <= 1) return Math.min(base, Math.max(180, Math.round(base * 0.42)));
+        if (delta < 10) return Math.min(base, Math.max(220, Math.round(base * 0.62)));
+        if (delta < 100) return Math.min(base, Math.max(260, Math.round(base * 0.82)));
+        return base;
+      }
+      module.exports = {
+        NUMBER_ANIM_MODES,
+        NUMBER_ANIM_EASINGS,
+        NUMBER_ANIM_DIRECTIONS,
+        NUMBER_ANIM_DECIMALS,
+        NUMBER_ANIM_SEPARATORS,
+        defaultNumberAnim,
+        normalizeNumberAnim,
+        parseFormattedNumber,
+        formatAnimatedNumber,
+        evaluateNumberEasing,
+        resolveNumberDurationMs
+      };
+    }
+  });
+
   // shared/credit-suite-engine.cjs
   var require_credit_suite_engine = __commonJS({
     "shared/credit-suite-engine.cjs"(exports, module) {
       var audioEditing = require_credit_suite_audio();
+      var variableEditing = require_credit_suite_variables();
+      var { normalizeNumberAnim } = require_number_anim();
       var CANVAS_PRESETS = Object.freeze([
         { id: "1080p", label: "1080p HD (16:9)", width: 1920, height: 1080 },
         { id: "4k", label: "4K UHD (16:9)", width: 3840, height: 2160 },
@@ -459,6 +770,7 @@ var StreamPulseCreditSuiteEngine = (() => {
         const s = String(raw || "").trim();
         if (!s) return fallback;
         if (/^var:[a-zA-Z0-9_.-]+(\|.*)?$/.test(s)) return s;
+        if (variableEditing.isVariableValue(s)) return s.slice(0, 2048);
         if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return s;
         if (/^(rgba?|hsla?)\([^)]+\)$/i.test(s)) return s;
         if (s === "transparent") return s;
@@ -466,6 +778,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       }
       function sanitizeMediaUrl(raw) {
         const s = String(raw || "").trim();
+        if (variableEditing.isVariableValue(s)) return s.slice(0, 2048);
         if (!s || s.includes("..") || s.includes("\\")) return "";
         if (s.startsWith("/custom-overlay-assets/") || s.startsWith("/uploads/") || s.startsWith("/api/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:image/")) {
           return s.slice(0, 1024);
@@ -483,6 +796,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       function normalizeBlockStyle(raw = {}) {
         const s = raw && typeof raw === "object" ? raw : {};
         return {
+          ...s.numberAnim ? { numberAnim: normalizeNumberAnim(s.numberAnim) } : {},
           headingFont: String(s.headingFont || "").trim().slice(0, 120),
           contentFont: String(s.contentFont || "").trim().slice(0, 120),
           headingSize: s.headingSize === "" || s.headingSize === void 0 || s.headingSize === null ? "" : clamp(s.headingSize, 10, 240, ""),
@@ -616,7 +930,7 @@ var StreamPulseCreditSuiteEngine = (() => {
           edgeAttachment: normalizeEdgeAttachment(b.edgeAttachment),
           style: normalizeBlockStyle(b.style)
         };
-        return base;
+        return variableEditing.preserveBindings(b, base);
       }
       function normalizePatternFields(raw = {}, defaultSpeed = 0.6) {
         const r = raw && typeof raw === "object" ? raw : {};
@@ -662,7 +976,8 @@ var StreamPulseCreditSuiteEngine = (() => {
       function normalizeClip(raw = {}, idx = 0) {
         const c = raw && typeof raw === "object" ? raw : {};
         const elementType = CLIP_ELEMENT_TYPES.includes(c.elementType) ? c.elementType : "image";
-        return {
+        return variableEditing.preserveBindings(c, {
+          ...c.numberAnim ? { numberAnim: normalizeNumberAnim(c.numberAnim) } : {},
           id: sanitizeId(c.id, `clip-${idx + 1}`),
           name: String(c.name || `${elementType[0].toUpperCase()}${elementType.slice(1)} ${idx + 1}`).trim().slice(0, 100),
           elementType,
@@ -753,7 +1068,7 @@ var StreamPulseCreditSuiteEngine = (() => {
           filterBlur: clamp(c.filterBlur, 0, 40, 0),
           filterGrayscale: clamp(c.filterGrayscale, 0, 100, 0),
           caption: String(c.caption || "").slice(0, 240)
-        };
+        });
       }
       function normalizeTrack(raw = {}, idx = 0) {
         const t = raw && typeof raw === "object" ? raw : {};
@@ -773,7 +1088,8 @@ var StreamPulseCreditSuiteEngine = (() => {
         const fallback = STARTER_THEMES["hollywood-classic"];
         const id = sanitizeId(t.id || t.name, `theme-${fallbackIndex + 1}`);
         const bg = t.background && typeof t.background === "object" ? t.background : {};
-        return {
+        return variableEditing.preserveBindings(t, {
+          numberAnim: normalizeNumberAnim(t.numberAnim),
           id,
           name: String(t.name || "Custom Theme").trim().slice(0, 64) || "Custom Theme",
           builtin: Boolean(t.builtin),
@@ -801,7 +1117,7 @@ var StreamPulseCreditSuiteEngine = (() => {
             angle: clamp(bg.angle, 0, 360, fallback.background?.angle ?? 180),
             ...normalizePatternFields(bg, 0.5)
           }
-        };
+        });
       }
       function buildDefaultThemes() {
         return Object.values(STARTER_THEMES).map((t, i) => normalizeThemePreset({ ...t, builtin: true }, i));
@@ -818,7 +1134,7 @@ var StreamPulseCreditSuiteEngine = (() => {
           normalizeTrack({ id: "trk-side", name: "Side Media & Visuals", layer: "side", clips: [] }, 0),
           normalizeTrack({ id: "trk-behind", name: "Backdrop Layer", layer: "behind", clips: [] }, 1)
         ];
-        return {
+        return variableEditing.preserveBindings(p, {
           id: sanitizeId(p.id || p.name, `credits-${fallbackIndex + 1}`),
           name: String(p.name || "Untitled Credit Sequence").trim().slice(0, 100) || "Untitled Credit Sequence",
           description: String(p.description || "").trim().slice(0, 300),
@@ -865,6 +1181,7 @@ var StreamPulseCreditSuiteEngine = (() => {
             resetOnVisible: p.timing?.resetOnVisible !== void 0 ? Boolean(p.timing.resetOnVisible) : true
           },
           theme: {
+            numberAnim: normalizeNumberAnim(p.theme?.numberAnim),
             preset: themePresetId,
             headingFont: String(p.theme?.headingFont || preset.headingFont).trim().slice(0, 120),
             contentFont: String(p.theme?.contentFont || preset.contentFont).trim().slice(0, 120),
@@ -895,7 +1212,7 @@ var StreamPulseCreditSuiteEngine = (() => {
           },
           blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => normalizeBlock(b, bi)) : [],
           tracks
-        };
+        });
       }
       function estimateBlockHeight(block, project) {
         if (!block || !block.enabled) return 0;
@@ -972,6 +1289,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       function editAudioTrack(project, solved, options) {
         const track = project.tracks.find((t) => t.id === options.trackId);
         if (!track) throw new Error("Audio track not found.");
+        if (track.clips.some(variableEditing.hasTimingBindings)) throw new Error("Unlink variable-bound timing or source trim settings on this audio track before cutting or splicing.");
         const blocks = project.blocks.filter((b) => b.enabled !== false);
         const timings = track.clips.map((clip) => ({ clip, ...resolveClipTiming(clip, solved.blockTimings, blocks) }));
         const ids = new Set(project.tracks.flatMap((t) => t.clips.map((c) => c.id)));
@@ -2081,6 +2399,8 @@ ${text}`);
       }
       module.exports = {
         ...audioEditing,
+        ...variableEditing,
+        resolveProjectVariables: (project, resolve) => variableEditing.resolveProjectVariables(project, resolve, normalizeProject),
         editAudioTrack,
         CANVAS_PRESETS,
         GOOGLE_FONT_LIST,

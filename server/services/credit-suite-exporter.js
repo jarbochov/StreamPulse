@@ -357,6 +357,7 @@ function createCreditSuiteExporter(options = {}) {
             });
             page = await browser.newPage();
             await page.setViewport({ width, height, deviceScaleFactor: 1 });
+            await page.evaluateOnNewDocument(snapshot => { window.__creditSuiteProjectSnapshot = snapshot; }, project);
 
             const params = new URLSearchParams({
                 project: project.id,

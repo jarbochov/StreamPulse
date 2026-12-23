@@ -53,6 +53,7 @@
     <script src="/js/credit-suite-engine.js"></script>
     <script type="module">
         import { createCreditSuiteRenderer } from '/js/credit-suite/credit-suite-renderer.js';
+        import { createCreditSuiteVariableFeed } from '/js/credit-suite/credit-suite-variables.js';
 
         const params = new URLSearchParams(window.location.search);
         const requestedProjectId = params.get('project') || '';
@@ -82,6 +83,14 @@
         let ws = null;
         let wsRetry = null;
         let preloadPromise = Promise.resolve();
+        const variableFeed = createCreditSuiteVariableFeed({
+            getProject: () => currentProject,
+            live: !isExport && !isStatic,
+            onChange: () => {
+                renderer?.setVariables(variablesMap);
+                applyResponsiveScale();
+            }
+        });
 
         function flattenVariables(data) {
             const out = {};
@@ -126,8 +135,9 @@
                 scaler.style.transform = '';
                 return;
             }
-            const cw = currentProject.canvas.width || 1920;
-            const ch = currentProject.canvas.height || 1080;
+            const canvas = renderer?.getProject()?.canvas || currentProject.canvas;
+            const cw = canvas.width || 1920;
+            const ch = canvas.height || 1080;
             const sx = window.innerWidth / cw;
             const sy = window.innerHeight / ch;
             const s = Math.min(sx, sy);
@@ -138,14 +148,16 @@
 
         function applyProjectOverrides(raw) {
             const p = JSON.parse(JSON.stringify(raw));
-            if (overrideW > 0) p.canvas.width = overrideW;
-            if (overrideH > 0) p.canvas.height = overrideH;
-            if (overrideAutoplay !== null) p.timing.autoplay = overrideAutoplay;
+            if (overrideW > 0) { p.canvas.width = overrideW; delete p.variableBindings?.['canvas.width']; }
+            if (overrideH > 0) { p.canvas.height = overrideH; delete p.variableBindings?.['canvas.height']; }
+            if (overrideAutoplay !== null) { p.timing.autoplay = overrideAutoplay; delete p.variableBindings?.['timing.autoplay']; }
             if (['clear', 'hold', 'loop'].includes(overrideEnd)) {
+                delete p.variableBindings?.['timing.endBehavior'];
+                delete p.variableBindings?.['timing.loop'];
                 p.timing.endBehavior = overrideEnd;
                 if (overrideLoop === null) p.timing.loop = overrideEnd === 'loop';
             }
-            if (overrideLoop !== null) p.timing.loop = overrideLoop;
+            if (overrideLoop !== null) { p.timing.loop = overrideLoop; delete p.variableBindings?.['timing.loop']; }
             return p;
         }
 
@@ -158,6 +170,7 @@
                     const nextMap = flattenVariables(data);
                     const changed = JSON.stringify(nextMap) !== JSON.stringify(variablesMap);
                     variablesMap = nextMap;
+                    variableFeed.setPayload({ ...data, values: { ...nextMap, ...data.values } });
                     if (updateRenderer && changed && renderer) renderer.setVariables(variablesMap);
                 }
             } catch {}
@@ -180,16 +193,27 @@
                 moduleDisabled = true;
                 return;
             }
-            const raw = requestedProjectId
+            const raw = window.__creditSuiteProjectSnapshot || (requestedProjectId
                 ? data.project
-                : ((data.projects || []).find(p => p.id === data.activeProjectId) || data.projects?.[0]);
+                : ((data.projects || []).find(p => p.id === data.activeProjectId) || data.projects?.[0]));
             if (!raw) throw new Error('No Credit Suite project available');
 
             currentProject = applyProjectOverrides(raw);
+            if (window.__creditSuiteProjectSnapshot) {
+                const detach = object => {
+                    if (!object || typeof object !== 'object') return;
+                    delete object.variableBindings;
+                    Object.values(object).forEach(detach);
+                };
+                detach(currentProject);
+            }
+            variableFeed.configure();
+            await variableFeed.refresh();
             if (!renderer) {
                 renderer = createCreditSuiteRenderer(scaler, {
                     interactive: false,
                     deterministic: isExport,
+                    resolveVariable: variableFeed.resolve,
                     variables: variablesMap,
                     bgOverride,
                     chromaOverride
@@ -221,6 +245,7 @@
             ws.onmessage = ev => {
                 try {
                     const msg = JSON.parse(ev.data);
+                    variableFeed.handleMessage(msg);
                     if (msg.type === 'credit-suite-update') {
                         const payload = msg.data || {};
                         // Ignore theme-only broadcasts or edits to unrelated projects to prevent live on-air flicker
@@ -234,6 +259,7 @@
                             const wasPlaying = renderer.isPlaying();
                             const prevTime = isActiveSwitch ? 0 : renderer.getTime();
                             currentProject = applyProjectOverrides(updated);
+                            variableFeed.configure();
                             renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
                             applyResponsiveScale();
                             renderer.seek(prevTime);
@@ -241,9 +267,6 @@
                         }
                     } else if (msg.type === 'credit-suite-transport') {
                         applyTransportMessage(msg.data || {});
-                    } else if (msg.type === 'variables-update') {
-                        clearTimeout(varReloadTimer);
-                        varReloadTimer = setTimeout(() => loadVariables({ updateRenderer: true }), 200);
                     }
                 } catch {}
             };
@@ -262,9 +285,10 @@
                 if (visible) {
                     const startAfterPreload = () => {
                         if (!renderer || !currentProject) return;
-                        if (currentProject.timing?.resetOnVisible !== false) {
+                        const timing = renderer.getProject()?.timing || currentProject.timing;
+                        if (timing?.resetOnVisible !== false) {
                             renderer.seek(0);
-                            if (currentProject.timing?.autoplay !== false) renderer.play();
+                            if (timing?.autoplay !== false) renderer.play();
                         } else if (wasPlayingBeforeObsHide) {
                             renderer.play();
                         }
@@ -305,9 +329,9 @@
                 }));
             return {
                 durationSec: s?.totalDurationSec || 10,
-                width: currentProject?.canvas?.width || 1920,
-                height: currentProject?.canvas?.height || 1080,
-                fps: currentProject?.canvas?.fps || 60,
+                width: renderer?.getProject()?.canvas?.width || 1920,
+                height: renderer?.getProject()?.canvas?.height || 1080,
+                fps: renderer?.getProject()?.canvas?.fps || 60,
                 audioClips
             };
         };
@@ -327,6 +351,7 @@
                 ws = null;
             }
             renderer?.destroy();
+            variableFeed.destroy();
         });
 
         // Bootstrap: load variables first so initial buildScene runs only once with zero flash
@@ -352,7 +377,7 @@
                 if (overlayRoot) overlayRoot.style.visibility = '';
                 if (isExport) {
                     await renderer?.seekAsync(0);
-                } else if (!isStatic && currentProject?.timing?.autoplay !== false) {
+                } else if (!isStatic && renderer?.getProject()?.timing?.autoplay !== false) {
                     renderer?.seek(0);
                     renderer?.play();
                 } else {

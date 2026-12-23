@@ -4,6 +4,7 @@
  */
 
 import { mountAudioEditControls } from './credit-suite-audio-editor.js';
+import { mountCreditVariableControls, mountCreditNumberControls } from './credit-suite-variable-controls.js';
 
 function esc(str) {
     return String(str ?? '')
@@ -479,6 +480,7 @@ function countClipStyleOverrides(clip) {
 }
 
 export function mountCreditSuiteInspector({ state, stage }) {
+    const previewUrl = value => window.StreamPulseCreditSuiteEngine.sanitizeMediaUrl(state.variableFeed.resolve(value || ''));
     const tabBtns = document.querySelectorAll('[data-cs-insp-tab]');
     const bodyEl = document.getElementById('cs-inspector-body');
     let inlineSortable = null;
@@ -897,6 +899,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             ${logos.map((lg, i) => `
                                 <div class="cs-inline-row">
                                     <input type="text" data-logo-lbl="${i}" value="${esc(lg.label)}" placeholder="Label">
+                                    <input type="text" data-logo-url="${i}" value="${esc(lg.url)}" placeholder="Image URL or placeholder">
                                     <button type="button" class="cs-btn cs-btn-sm" data-logo-asset="${i}">Img</button>
                                     <button type="button" class="cs-btn cs-btn-sm" data-logo-icon="${i}">Icon</button>
                                     <button type="button" class="cs-mini-icon-btn danger" data-logo-del="${i}">&times;</button>
@@ -1359,6 +1362,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 b.paddingTop = '';
                 b.paddingBottom = '';
                 b.paddingH = '';
+                for (const path of Object.keys(b.variableBindings || {})) {
+                    if (path.startsWith('style.') || /^padding(Top|Bottom|H)$/.test(path)) delete b.variableBindings[path];
+                }
             }, { reason: 'project-structure' });
         });
 
@@ -1415,7 +1421,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             btn.disabled = true;
             if (hint) hint.textContent = 'Reading video length…';
             try {
-                const rawDur = await probeVideoDuration(liveBlock.mediaUrl);
+                const rawDur = await probeVideoDuration(previewUrl(liveBlock.mediaUrl));
                 const startOff = Math.max(0, Number(liveBlock.mediaStartSec) || 0);
                 const rate = Math.max(0.25, Number(liveBlock.mediaRate) || 1);
                 const effective = Math.max(0.5, Math.min(3600, Math.round((Math.max(0.5, rawDur - startOff) / rate) * 10) / 10));
@@ -1536,6 +1542,12 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         bodyEl.querySelectorAll('[data-logo-lbl]').forEach(el => {
             el.addEventListener('input', () => updateBlock(b => { if (b.logos[Number(el.dataset.logoLbl)]) b.logos[Number(el.dataset.logoLbl)].label = el.value; }, { undoGroup: `lg:${block.id}:${el.dataset.logoLbl}` }));
+        });
+        bodyEl.querySelectorAll('[data-logo-url]').forEach(el => {
+            el.addEventListener('input', () => updateBlock(b => {
+                const logo = b.logos[Number(el.dataset.logoUrl)];
+                if (logo) { logo.url = el.value; logo.iconClass = ''; }
+            }, { undoGroup: `logo-url:${block.id}:${el.dataset.logoUrl}` }));
         });
         bodyEl.querySelectorAll('[data-logo-asset]').forEach(el => {
             el.addEventListener('click', () => {
@@ -1755,7 +1767,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             if (!liveClip?.mediaUrl) return;
             if (hint) hint.textContent = 'Reading audio length…';
             try {
-                const rawDur = await probeAudioDuration(liveClip.mediaUrl);
+                const rawDur = await probeAudioDuration(previewUrl(liveClip.mediaUrl));
                 const startOff = Math.max(0, Number(liveClip.audioStartSec) || 0);
                 const rate = Math.max(0.25, Number(liveClip.audioRate) || 1);
                 const eff = Math.max(0.25, Math.min(36000, Math.round((Math.max(0.25, rawDur - startOff) / rate) * 10) / 10));
@@ -1938,8 +1950,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-inline-list" style="margin-bottom:6px;">
                         ${(clip.slideshowImages || []).map((url, idx) => `
                             <div class="cs-inline-row">
-                                <img src="${esc(url)}" alt="" style="width:24px;height:18px;object-fit:cover;border-radius:3px;flex-shrink:0;">
-                                <span style="flex:1;min-width:0;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(String(url).split('/').pop() || url)}</span>
+                                <img src="${esc(previewUrl(url))}" alt="" style="width:24px;height:18px;object-fit:cover;border-radius:3px;flex-shrink:0;">
+                                <input type="text" data-slide-url="${idx}" value="${esc(url)}" placeholder="Image URL or placeholder" aria-label="Slideshow image ${idx + 1} URL">
                                 <button type="button" class="cs-mini-icon-btn danger" data-slide-del="${idx}" title="Remove image">&times;</button>
                             </div>
                         `).join('')}
@@ -2217,7 +2229,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             btn.disabled = true;
             if (hint) hint.textContent = 'Reading video length…';
             try {
-                const rawDur = await probeVideoDuration(liveClip.mediaUrl);
+                const rawDur = await probeVideoDuration(previewUrl(liveClip.mediaUrl));
                 const startOff = Math.max(0, Number(liveClip.videoStartSec) || 0);
                 const rate = Math.max(0.25, Number(liveClip.videoRate) || 1);
                 const effective = Math.max(0.25, Math.min(36000, Math.round((Math.max(0.25, rawDur - startOff) / rate) * 10) / 10));
@@ -2270,6 +2282,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         bodyEl.querySelector('#cs-add-slide-img')?.addEventListener('click', () => {
             openAssetPickerModal(state, { kind: 'image', onPick: url => updateClip(c => { c.slideshowImages = [...(c.slideshowImages || []), url]; }, { reason: 'project-structure' }) });
+        });
+        bodyEl.querySelectorAll('[data-slide-url]').forEach(el => {
+            el.addEventListener('input', () => updateClip(c => { c.slideshowImages[Number(el.dataset.slideUrl)] = el.value; }, { undoGroup: `slide-url:${clip.id}:${el.dataset.slideUrl}` }));
         });
         bodyEl.querySelectorAll('[data-slide-del]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -2562,6 +2577,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         const snapshotCurrentTheme = name => ({
             name,
+            numberAnim: th.numberAnim,
+            variableBindings: Object.fromEntries(Object.entries(proj.variableBindings || {})
+                .filter(([path]) => /^(theme|background)\./.test(path))
+                .map(([path, token]) => [path.replace(/^theme\./, ''), token])),
             headingFont: th.headingFont,
             contentFont: th.contentFont,
             headingSize: th.headingSize,
@@ -2641,6 +2660,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 if (!preset) return;
                 state.mutateProject(p => {
                     Object.assign(p.theme, {
+                        numberAnim: preset.numberAnim,
                         preset: preset.id,
                         headingFont: preset.headingFont,
                         contentFont: preset.contentFont,
@@ -2661,6 +2681,12 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     });
                     if (preset.background && ['solid', 'gradient', 'transparent', 'pattern', 'chroma'].includes(preset.background.type)) {
                         Object.assign(p.background, preset.background);
+                    }
+                    for (const path of Object.keys(p.variableBindings || {})) {
+                        if (/^(theme|background)\./.test(path)) delete p.variableBindings[path];
+                    }
+                    for (const [path, token] of Object.entries(preset.variableBindings || {})) {
+                        p.variableBindings = { ...p.variableBindings, [path.startsWith('background.') ? path : `theme.${path}`]: token };
                     }
                 }, { reason: 'project-structure' });
             };
@@ -2709,7 +2735,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
     }
 
     function renderExportInspector() {
-        const proj = state.store.project;
+        const proj = window.StreamPulseCreditSuiteEngine.resolveProjectVariables(state.store.project, state.variableFeed.resolve);
         const caps = state.store.capabilities;
         const hasFfmpeg = Boolean(caps?.ffmpeg?.available);
         const job = state.store.activeExportJob;
@@ -2825,7 +2851,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         bodyEl.querySelector('#cs-cancel-export')?.addEventListener('click', () => state.cancelExport());
         bodyEl.querySelector('#cs-copy-plain')?.addEventListener('click', ev => {
-            const txt = window.StreamPulseCreditSuiteEngine.generatePlainText(proj);
+            const txt = window.StreamPulseCreditSuiteEngine.generatePlainText(
+                window.StreamPulseCreditSuiteEngine.resolveProjectVariables(proj, state.variableFeed.resolve));
             copyTextWithFeedback(txt, ev.currentTarget);
         });
         bodyEl.querySelector('#cs-copy-obs-url')?.addEventListener('click', ev => {
@@ -2876,6 +2903,16 @@ export function mountCreditSuiteInspector({ state, stage }) {
             }
         }
 
+        if (tab !== 'export') {
+            mountCreditVariableControls(bodyEl, state);
+            const block = state.getSelectedBlock();
+            const clip = state.getSelectedClip()?.clip;
+            if (tab === 'theme') mountCreditNumberControls(bodyEl, state, { find: project => project.theme });
+            else if (block) mountCreditNumberControls(bodyEl, state, { find: project => project.blocks.find(item => item.id === block.id)?.style });
+            else if (clip && clip.elementType !== 'audio') mountCreditNumberControls(bodyEl, state, {
+                find: project => project.tracks.flatMap(track => track.clips).find(item => item.id === clip.id)
+            });
+        }
         if (openAccTitles.size) {
             bodyEl.querySelectorAll('details.cs-acc').forEach(det => {
                 const title = det.querySelector('summary')?.textContent?.trim();

@@ -36,6 +36,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     const renderer = createCreditSuiteRenderer(scalerEl, {
         interactive: true,
         deterministic: false,
+        resolveVariable: value => state.variableFeed.resolve(value),
         onSolved: solved => {
             state.setSolved(solved);
             fitStage();
@@ -96,7 +97,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     }
 
     function fitStage() {
-        const proj = state.store.project;
+        const proj = renderer.getProject() || state.store.project;
         if (!proj || !areaEl || !frameEl || !scalerEl) return;
         const cw = proj.canvas.width || 1920;
         const ch = proj.canvas.height || 1080;
@@ -140,7 +141,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         }
         const sel = state.getSelectedClip();
         if (sel?.clip && sel.clip.enabled !== false && sel.clip.elementType !== 'audio' && sel.track?.layer !== 'audio') {
-            const c = sel.clip;
+            const c = renderer.getProject()?.tracks.flatMap(track => track.clips).find(clip => clip.id === sel.clip.id) || sel.clip;
             html += `
                 <div class="cs-clip-gizmo" id="cs-active-gizmo" style="left:${c.x}%;top:${c.y}%;width:${c.width}%;height:${c.height}%;">
                     <div class="cs-gizmo-handle" data-dir="nw"></div>
@@ -158,6 +159,11 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
 
         const gizmo = overlayEl.querySelector('#cs-active-gizmo');
         if (gizmo && sel?.clip) {
+            if (['x', 'y', 'width', 'height'].some(key => sel.clip.variableBindings?.[key])) {
+                gizmo.title = 'Unlink variable-bound geometry in the inspector before dragging or resizing.';
+                gizmo.querySelectorAll('.cs-gizmo-handle').forEach(handle => { handle.hidden = true; });
+                return;
+            }
             gizmo.addEventListener('pointerdown', ev => {
                 ev.preventDefault();
                 ev.stopPropagation();
@@ -331,7 +337,10 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     state.subscribe(reason => {
         if (reason === 'init' || reason === 'project-switched') {
             syncProjectToRenderer(true);
-        } else if (reason === 'project' || reason === 'project-structure' || reason === 'variables' || reason === 'fonts') {
+        } else if (reason === 'variables') {
+            if (state.store.studioView === 'studio') renderer.setVariables(state.store.variablesMap);
+            else needsStageSync = true;
+        } else if (reason === 'project' || reason === 'project-structure' || reason === 'fonts') {
             syncProjectToRenderer(false);
         } else if (reason === 'audio-mix') {
             const selected = state.getSelectedClip();

@@ -158,7 +158,7 @@ function createCreditSuiteRoutes({
                     sendError(res, 'Project not found', 404);
                     return true;
                 }
-                const job = creditSuiteExporter.startExport(proj, {
+                const job = creditSuiteExporter.startExport(creditSuiteService.resolveProject(proj), {
                     format: body.format || 'mp4',
                     width: body.width,
                     height: body.height,

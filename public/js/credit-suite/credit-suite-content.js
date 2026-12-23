@@ -4,6 +4,8 @@
  * (headings, subtitles, names, roles, text, and asset thumbnails — zero formatting controls).
  */
 
+import { mountCreditVariableControls } from './credit-suite-variable-controls.js';
+
 const SVG_GRIP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const SVG_TRASH = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
 
@@ -52,6 +54,7 @@ function copyText(text, btnEl) {
 }
 
 export function mountCreditSuiteContent({ state, blocksApi }) {
+    const previewUrl = value => window.StreamPulseCreditSuiteEngine.sanitizeMediaUrl(state.variableFeed.resolve(value || ''));
     const viewEl = document.getElementById('cs-content-view');
     const searchEl = document.getElementById('cs-content-search');
     const filterEl = document.getElementById('cs-content-filter');
@@ -170,7 +173,8 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
 
     copyBtn?.addEventListener('click', ev => {
         if (!state.store.project) return;
-        const txt = window.StreamPulseCreditSuiteEngine.generatePlainText(state.store.project);
+        const engine = window.StreamPulseCreditSuiteEngine;
+        const txt = engine.generatePlainText(engine.resolveProjectVariables(state.store.project, state.variableFeed.resolve));
         copyText(txt, ev.currentTarget);
     });
 
@@ -273,8 +277,8 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
                     ? `<div class="cs-cr-thumb-icon"><i class="${esc(b.mediaIcon || 'fa-solid fa-film')}"></i></div>`
                     : (b.mediaUrl
                         ? (b.mediaKind === 'video'
-                            ? `<video class="cs-cr-thumb" src="${esc(b.mediaUrl)}" muted preload="metadata"></video>`
-                            : `<img class="cs-cr-thumb" src="${esc(b.mediaUrl)}" alt="">`)
+                            ? `<video class="cs-cr-thumb" src="${esc(previewUrl(b.mediaUrl))}" muted preload="metadata"></video>`
+                            : `<img class="cs-cr-thumb" src="${esc(previewUrl(b.mediaUrl))}" alt="">`)
                         : `<div class="cs-cr-thumb-empty">No ${esc(b.mediaKind || 'image')}</div>`);
                 inner += `
                     <div class="cs-cr-asset-row">
@@ -295,7 +299,7 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
                     <div class="cs-cr-logos">
                         ${logos.map((lg, li) => `
                             <div class="cs-cr-logo-chip">
-                                ${lg.url ? `<img src="${esc(lg.url)}" alt="">` : `<i class="${esc(lg.iconClass || 'fa-solid fa-star')}"></i>`}
+                                ${lg.url ? `<img src="${esc(previewUrl(lg.url))}" alt="">` : `<i class="${esc(lg.iconClass || 'fa-solid fa-star')}"></i>`}
                                 <input type="text" data-cr-llbl="${esc(b.id)}:${li}" value="${esc(lg.label || '')}" placeholder="Label">
                                 <button type="button" class="cs-mini-icon-btn danger" data-cr-ldel="${esc(b.id)}:${li}" title="Remove">&times;</button>
                             </div>
@@ -336,12 +340,12 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
             : isMedia
                 ? (c.mediaUrl
                     ? (c.elementType === 'video'
-                        ? `<video class="cs-cr-thumb" src="${esc(c.mediaUrl)}" muted preload="metadata"></video>`
-                        : `<img class="cs-cr-thumb" src="${esc(c.mediaUrl)}" alt="">`)
+                        ? `<video class="cs-cr-thumb" src="${esc(previewUrl(c.mediaUrl))}" muted preload="metadata"></video>`
+                        : `<img class="cs-cr-thumb" src="${esc(previewUrl(c.mediaUrl))}" alt="">`)
                     : `<div class="cs-cr-thumb-empty">No ${esc(c.elementType)}</div>`)
                 : isSlideshow
                     ? (slides[0]
-                        ? `<img class="cs-cr-thumb" src="${esc(slides[0])}" alt="">`
+                        ? `<img class="cs-cr-thumb" src="${esc(previewUrl(slides[0]))}" alt="">`
                         : `<div class="cs-cr-thumb-empty">0 slides</div>`)
                     : (iconForClip ? `<div class="cs-cr-thumb-icon"><i class="${esc(iconForClip)}"></i></div>` : '');
 
@@ -408,6 +412,8 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
                 clipsEl.innerHTML = allClips.map(({ tr, c }) => renderClipCard(tr, c)).join('');
             }
         }
+
+        mountCreditVariableControls(viewEl, state);
 
         // Bind direct block field edits
         const editBlock = (bid, fn, opts = {}) => state.mutateProject(p => {

@@ -1,6 +1,8 @@
 'use strict';
 
 const audioEditing = require('./credit-suite-audio.cjs');
+const variableEditing = require('./credit-suite-variables.cjs');
+const { normalizeNumberAnim } = require('./number-anim.cjs');
 
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
@@ -294,6 +296,7 @@ function sanitizeColor(raw, fallback = '#FFFFFFFF') {
     const s = String(raw || '').trim();
     if (!s) return fallback;
     if (/^var:[a-zA-Z0-9_.-]+(\|.*)?$/.test(s)) return s;
+    if (variableEditing.isVariableValue(s)) return s.slice(0, 2048);
     if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return s;
     if (/^(rgba?|hsla?)\([^)]+\)$/i.test(s)) return s;
     if (s === 'transparent') return s;
@@ -302,6 +305,7 @@ function sanitizeColor(raw, fallback = '#FFFFFFFF') {
 
 function sanitizeMediaUrl(raw) {
     const s = String(raw || '').trim();
+    if (variableEditing.isVariableValue(s)) return s.slice(0, 2048);
     if (!s || s.includes('..') || s.includes('\\')) return '';
     if (
         s.startsWith('/custom-overlay-assets/') ||
@@ -329,6 +333,7 @@ function easeOutCubic(t) {
 function normalizeBlockStyle(raw = {}) {
     const s = raw && typeof raw === 'object' ? raw : {};
     return {
+        ...(s.numberAnim ? { numberAnim: normalizeNumberAnim(s.numberAnim) } : {}),
         headingFont: String(s.headingFont || '').trim().slice(0, 120),
         contentFont: String(s.contentFont || '').trim().slice(0, 120),
         headingSize: s.headingSize === '' || s.headingSize === undefined || s.headingSize === null ? '' : clamp(s.headingSize, 10, 240, ''),
@@ -475,7 +480,7 @@ function normalizeBlock(raw = {}, idx = 0) {
         edgeAttachment: normalizeEdgeAttachment(b.edgeAttachment),
         style: normalizeBlockStyle(b.style)
     };
-    return base;
+    return variableEditing.preserveBindings(b, base);
 }
 
 function normalizePatternFields(raw = {}, defaultSpeed = 0.6) {
@@ -523,7 +528,8 @@ function normalizePatternFields(raw = {}, defaultSpeed = 0.6) {
 function normalizeClip(raw = {}, idx = 0) {
     const c = raw && typeof raw === 'object' ? raw : {};
     const elementType = CLIP_ELEMENT_TYPES.includes(c.elementType) ? c.elementType : 'image';
-    return {
+    return variableEditing.preserveBindings(c, {
+        ...(c.numberAnim ? { numberAnim: normalizeNumberAnim(c.numberAnim) } : {}),
         id: sanitizeId(c.id, `clip-${idx + 1}`),
         name: String(c.name || `${elementType[0].toUpperCase()}${elementType.slice(1)} ${idx + 1}`).trim().slice(0, 100),
         elementType,
@@ -616,7 +622,7 @@ function normalizeClip(raw = {}, idx = 0) {
         filterBlur: clamp(c.filterBlur, 0, 40, 0),
         filterGrayscale: clamp(c.filterGrayscale, 0, 100, 0),
         caption: String(c.caption || '').slice(0, 240)
-    };
+    });
 }
 
 function normalizeTrack(raw = {}, idx = 0) {
@@ -641,7 +647,8 @@ function normalizeThemePreset(raw = {}, fallbackIndex = 0) {
     const fallback = STARTER_THEMES['hollywood-classic'];
     const id = sanitizeId(t.id || t.name, `theme-${fallbackIndex + 1}`);
     const bg = t.background && typeof t.background === 'object' ? t.background : {};
-    return {
+    return variableEditing.preserveBindings(t, {
+        numberAnim: normalizeNumberAnim(t.numberAnim),
         id,
         name: String(t.name || 'Custom Theme').trim().slice(0, 64) || 'Custom Theme',
         builtin: Boolean(t.builtin),
@@ -669,7 +676,7 @@ function normalizeThemePreset(raw = {}, fallbackIndex = 0) {
             angle: clamp(bg.angle, 0, 360, fallback.background?.angle ?? 180),
             ...normalizePatternFields(bg, 0.5)
         }
-    };
+    });
 }
 
 function buildDefaultThemes() {
@@ -693,7 +700,7 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
             normalizeTrack({ id: 'trk-behind', name: 'Backdrop Layer', layer: 'behind', clips: [] }, 1)
         ];
 
-    return {
+    return variableEditing.preserveBindings(p, {
         id: sanitizeId(p.id || p.name, `credits-${fallbackIndex + 1}`),
         name: String(p.name || 'Untitled Credit Sequence').trim().slice(0, 100) || 'Untitled Credit Sequence',
         description: String(p.description || '').trim().slice(0, 300),
@@ -742,6 +749,7 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
             resetOnVisible: p.timing?.resetOnVisible !== undefined ? Boolean(p.timing.resetOnVisible) : true
         },
         theme: {
+            numberAnim: normalizeNumberAnim(p.theme?.numberAnim),
             preset: themePresetId,
             headingFont: String(p.theme?.headingFont || preset.headingFont).trim().slice(0, 120),
             contentFont: String(p.theme?.contentFont || preset.contentFont).trim().slice(0, 120),
@@ -772,7 +780,7 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
         },
         blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => normalizeBlock(b, bi)) : [],
         tracks
-    };
+    });
 }
 
 /**
@@ -861,6 +869,7 @@ function resolveClipTiming(clip, blockTimings, enabledBlocks) {
 function editAudioTrack(project, solved, options) {
     const track = project.tracks.find(t => t.id === options.trackId);
     if (!track) throw new Error('Audio track not found.');
+    if (track.clips.some(variableEditing.hasTimingBindings)) throw new Error('Unlink variable-bound timing or source trim settings on this audio track before cutting or splicing.');
     const blocks = project.blocks.filter(b => b.enabled !== false);
     const timings = track.clips.map(clip => ({ clip, ...resolveClipTiming(clip, solved.blockTimings, blocks) }));
     const ids = new Set(project.tracks.flatMap(t => t.clips.map(c => c.id)));
@@ -2077,6 +2086,8 @@ function computeVideoSyncAction({
 
 module.exports = {
     ...audioEditing,
+    ...variableEditing,
+    resolveProjectVariables: (project, resolve) => variableEditing.resolveProjectVariables(project, resolve, normalizeProject),
     editAudioTrack,
     CANVAS_PRESETS,
     GOOGLE_FONT_LIST,

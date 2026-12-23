@@ -1781,3 +1781,49 @@ details.cs-acc[open] > summary {
         min-height: 360px;
     }
 }
+.cs-variable-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+.cs-variable-field > input:not([type="checkbox"]):not([type="color"]),
+.cs-variable-field > textarea,
+.cs-variable-field > select {
+    flex: 1 1 70px;
+    min-width: 0;
+    width: 0;
+}
+.cs-variable-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 10px;
+}
+.cs-variable-pick.bound { color: var(--accent); }
+.cs-variable-note {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+    color: var(--accent);
+    font-size: 10px;
+}
+.cs-number-controls .dl-theme-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+}
+.cs-number-controls .control-field { min-width: 0; }
+.cs-number-controls .micro-head {
+    color: var(--text-muted);
+    font-size: 11px;
+    margin-bottom: 8px;
+}

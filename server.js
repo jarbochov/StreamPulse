@@ -1426,7 +1426,14 @@ const creditSuiteService = createCreditSuiteService({
         variables: typeof variablesStore?.list === 'function' ? variablesStore.list() : [],
         sets: typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : []
     }),
-    getSessionData: () => chatData || null
+    getSessionData: () => chatData || null,
+    getVariableStatus: () => ({
+        ...buildStatusSnapshot(),
+        gamePlan: buildGamePlanSnapshot(),
+        weather: publicWeather(),
+        goalItems: buildGoalsSnapshot().items || [],
+        timerData: { fetchedAt: Date.now(), timers: timerService.buildTimersSnapshot().timers }
+    })
 });
 const creditSuiteExporter = createCreditSuiteExporter({
     exportsDir: creditSuiteService.exportsDir,

@@ -1290,6 +1290,27 @@ Studio **Split**, **Delete Range**, **Ripple Delete**, trims and point edits are
 
 OBS: use `/overlays/credit-suite.html?project=<id>`. Existing `GET`/`POST /api/credit-suite/play|pause|restart|stop|seek|jump|speed` controls follow the saved automation on seeks, resumes and loops. Video exports use the same gain model: `POST /api/credit-suite/export` with `{"projectId":"show-credits","format":"mp4","includeAudio":true}` returns a job; poll `GET /api/credit-suite/export/:jobId`, then download `/api/credit-suite/export/:jobId/download`. Formats with audio are MP4/AAC, WebM/Opus and ProRes/PCM. PNG/SRT exports have no audio. See [Credit Suite](credit-suite.md) for the UI workflow.
 
+### Credit Suite placeholders and setting bindings
+
+The same complete-project `PUT`/`POST /api/credit-suite/projects/:id` request saves expressions directly in text and media URL fields, e.g. `"title":"Thanks {{var.brand.sponsor|Our Community}}"`, `"mediaUrl":"{{var.brand.logo}}"`, or `"counterValue":"{{var.total|number:2:comma:%24:}}"`. Responses retain these expressions, not their current resolved values. Full grouped keys and the standard picker formats/Variable Set selectors are supported. Existing `var:<key>|<fallback>` font/color expressions remain valid.
+
+Add a `variableBindings` object on the project, individual block or individual clip for typed settings. Keys are relative dot paths into that owner; values are placeholder expressions (maximum 256 bindings per owner, 2048 characters per expression, five path segments). For example:
+
+```json
+{
+  "variableBindings": {
+    "theme.headingSize": "{{var.brand.heading_size}}",
+    "timing.speedPxPerSec": "{{var.roll_speed}}"
+  }
+}
+```
+
+Keep the corresponding literal setting in the project as its fallback. A block can use `{"variableBindings":{"duration":"{{var.card_hold}}","style.headingColor":"{{var.brand.accent}}"}}`; an audio clip can use `{"variableBindings":{"audioVolume":"{{var.music_level}}","audioMuted":"{{var.music_muted}}"}}`. Finite numeric values are clamped using existing field bounds; empty/invalid numbers retain the saved value. Booleans accept true/false, 1/0, yes/no or on/off (case-insensitive). Unknown paths and structural paths (IDs, types, arrays or data-source identities) are ignored. Media values are URL-validated after resolution.
+
+`theme.numberAnim` configures shared number animation globally; optional `block.style.numberAnim` and `clip.numberAnim` override it. Omit an override to inherit. Settings: `enabled` (false), `mode` (`count|odometer|flip|pop|fade|scramble`, default `odometer`), `durationMs` (150–15000, default 900), `easing` (`ease-out|expo|smooth|linear`), `direction` (`auto|up|down`), `animateOnLoad` (false), `flashOnChange` (true), `flashColor` (`#22c55e`), `flashDownColor` (`#f43f5e`), `scalePulse` (true), `autoScaleDuration` (false), `decimals` (`auto|0|1|2|3`), and `thousandsSep` (`auto|comma|space|none`). A currency prefix/suffix comes from the formatted text/placeholder; animation keeps it intact.
+
+No new transport endpoints or variable names are introduced. Existing `GET`/`POST` transport controls use the resolved saved timing; content/appearance changes update live, while timing/canvas/audio-video playback settings and audio URLs are captured for the current roll. Restart or return to zero to recapture. Exports capture one resolved project, use deterministic final number formatting, and do not subscribe to live changes. SRT export expands placeholders. Responses/errors/status codes for project, transport and export endpoints are unchanged.
+
 ## Multiplayer Bingo (LAN) (`/api/multiplayer-bingo`)
 
 State responses default to complete archived card grids for compatibility. Add `?history=summary` to the root `GET` or any mutation returning `state` to request archive metadata without cell grids: `history[].cards` becomes `{id,name,color}[]` and `history[].pack` becomes `{id,name,size,claimMode}`; titles, dates, flags and standings are unchanged. For example, `POST /api/multiplayer-bingo/call?history=summary` with `{"prompt":0}` performs the normal caller action and returns `{ok:true,state}`. Fetch `GET /api/multiplayer-bingo/history/:id` for `{ok:true,entry}` with complete cards, or append `/pdf` for a printable export. Live state is journaled in `data/multiplayer-bingo-live.json` against the archive checkpoint in `data/multiplayer-bingo.json`; both files are included in full backups.

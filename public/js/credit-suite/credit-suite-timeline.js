@@ -467,6 +467,10 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 ev.stopPropagation();
                 if (trimId || crawlTrimId) ev.preventDefault();
                 if (crawlTrimId) {
+                    if (proj.variableBindings?.['timing.speedPxPerSec'] || proj.variableBindings?.['timing.targetDurationSec']) {
+                        el.title = 'Unlink variable-bound reading speed or target duration before stretching the crawl.';
+                        return;
+                    }
                     const run = solved.crawlRuns.find(r => r.id === crawlTrimId);
                     if (run) {
                         crawlResize = {
@@ -482,6 +486,10 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 state.setSelection('block', bid);
                 if (trimId) {
                     const blk = proj.blocks.find(b => b.id === trimId);
+                    if (blk?.variableBindings?.duration) {
+                        el.title = 'Unlink the variable-bound card duration in the inspector before trimming.';
+                        return;
+                    }
                     if (blk) {
                         cardResize = {
                             blockId: trimId,
@@ -522,6 +530,13 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
                 const groupEntries = (alreadyMulti && trimSide === 'move')
                     ? getSelectedClipEntries()
                     : [{ trackId: tid, clipId: cid, startSec: rc ? rc.startSec : (clip.startSec || 0), durationSec: rc ? rc.durationSec : (clip.durationSec || 5) }];
+                if (groupEntries.some(entry => {
+                    const selected = proj.tracks.find(track => track.id === entry.trackId)?.clips.find(item => item.id === entry.clipId);
+                    return selected && window.StreamPulseCreditSuiteEngine.hasTimingBindings(selected);
+                })) {
+                    el.title = 'Unlink variable-bound timing or source trim settings before moving or trimming these clips.';
+                    return;
+                }
 
                 clipDrag = {
                     trackId: tid,
