@@ -326,8 +326,8 @@ function easeOutCubic(t) {
 function normalizeBlockStyle(raw = {}) {
     const s = raw && typeof raw === 'object' ? raw : {};
     return {
-        headingFont: String(s.headingFont || '').trim().slice(0, 80),
-        contentFont: String(s.contentFont || '').trim().slice(0, 80),
+        headingFont: String(s.headingFont || '').trim().slice(0, 120),
+        contentFont: String(s.contentFont || '').trim().slice(0, 120),
         headingSize: s.headingSize === '' || s.headingSize === undefined || s.headingSize === null ? '' : clamp(s.headingSize, 10, 240, ''),
         contentSize: s.contentSize === '' || s.contentSize === undefined || s.contentSize === null ? '' : clamp(s.contentSize, 10, 180, ''),
         headingWeight: String(s.headingWeight || '').slice(0, 16),
@@ -465,7 +465,7 @@ function normalizeBlock(raw = {}, idx = 0) {
                 label: String(lg?.label ?? '').slice(0, 120)
             }))
             : [],
-        logoHeight: clamp(b.logoHeight, 24, 240, 64),
+        logoHeight: clamp(b.logoHeight, 24, 600, 64),
         logoGap: clamp(b.logoGap, 8, 160, 48),
         logoMono: Boolean(b.logoMono),
         logoTint: b.logoTint ? sanitizeColor(b.logoTint, '#FFFFFFFF') : '',
@@ -563,7 +563,7 @@ function normalizeClip(raw = {}, idx = 0) {
         slideshowIntervalSec: clamp(c.slideshowIntervalSec, 1, 60, 4),
         text: String(c.text ?? '').slice(0, 4000),
         subtext: String(c.subtext ?? '').slice(0, 1000),
-        fontFamily: String(c.fontFamily || '').slice(0, 80),
+        fontFamily: String(c.fontFamily || '').slice(0, 120),
         fontSize: clamp(c.fontSize, 10, 240, 36),
         fontWeight: String(c.fontWeight || '400').slice(0, 16),
         textAlign: ['left', 'center', 'right'].includes(c.textAlign) ? c.textAlign : 'center',
@@ -626,8 +626,8 @@ function normalizeThemePreset(raw = {}, fallbackIndex = 0) {
         id,
         name: String(t.name || 'Custom Theme').trim().slice(0, 64) || 'Custom Theme',
         builtin: Boolean(t.builtin),
-        headingFont: String(t.headingFont || fallback.headingFont).trim().slice(0, 80),
-        contentFont: String(t.contentFont || fallback.contentFont).trim().slice(0, 80),
+        headingFont: String(t.headingFont || fallback.headingFont).trim().slice(0, 120),
+        contentFont: String(t.contentFont || fallback.contentFont).trim().slice(0, 120),
         headingSize: clamp(t.headingSize, 12, 160, fallback.headingSize),
         contentSize: clamp(t.contentSize, 10, 120, fallback.contentSize),
         headingWeight: String(t.headingWeight || fallback.headingWeight).slice(0, 16),
@@ -724,8 +724,8 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
         },
         theme: {
             preset: themePresetId,
-            headingFont: String(p.theme?.headingFont || preset.headingFont).trim().slice(0, 80),
-            contentFont: String(p.theme?.contentFont || preset.contentFont).trim().slice(0, 80),
+            headingFont: String(p.theme?.headingFont || preset.headingFont).trim().slice(0, 120),
+            contentFont: String(p.theme?.contentFont || preset.contentFont).trim().slice(0, 120),
             headingSize: clamp(p.theme?.headingSize, 12, 160, preset.headingSize),
             contentSize: clamp(p.theme?.contentSize, 10, 120, preset.contentSize),
             headingWeight: String(p.theme?.headingWeight || preset.headingWeight).slice(0, 16),
@@ -741,8 +741,8 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
             subtitleColor: sanitizeColor(p.theme?.subtitleColor, preset.subtitleColor),
             dividerColor: sanitizeColor(p.theme?.dividerColor, preset.dividerColor),
             paddingV: clamp(p.theme?.paddingV, 0, 300, 40),
-            paddingH: clamp(p.theme?.paddingH, 0, 400, 96),
-            maxColumnWidth: clamp(p.theme?.maxColumnWidth, 400, 3840, 1180),
+            paddingH: clamp(p.theme?.paddingH, 0, 400, 64),
+            maxColumnWidth: clamp(p.theme?.maxColumnWidth, 400, 3840, 1440),
             autoReflow: {
                 enabled: p.theme?.autoReflow?.enabled !== undefined ? Boolean(p.theme.autoReflow.enabled) : true,
                 mode: ['per-section', 'glide'].includes(p.theme?.autoReflow?.mode) ? p.theme.autoReflow.mode : 'per-section',

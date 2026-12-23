@@ -38,7 +38,9 @@ export function createCreditSuiteState() {
         capabilities: null,
         dataSources: { listVariables: [], variableSets: [], sessionCategories: [] },
         variablesMap: {},
+        fontVariables: [],
         assets: [],
+        assetFonts: [],
         selection: { kind: null, id: null, trackId: null },
         selectedClipIds: new Set(),
         studioView: prefs.studioView === 'content' ? 'content' : 'studio',
@@ -305,6 +307,36 @@ export function createCreditSuiteState() {
         return out;
     }
 
+    function extractFontVariables(data) {
+        const list = Array.isArray(data?.variables) ? data.variables : Object.values(data?.variables || {});
+        const out = [];
+        const seen = new Set();
+        for (const v of list) {
+            if (!v || v.type !== 'font' || v.hidden || v.setId) continue;
+            const key = String(v.key || v.name || '').trim();
+            if (!key || seen.has(key.toLowerCase())) continue;
+            seen.add(key.toLowerCase());
+            const label = v.group ? `${v.group} / ${v.name || key}` : (v.name || key);
+            out.push({ key, token: `var:${key}`, label, value: String(v.value || '').trim() });
+        }
+        return out;
+    }
+
+    function syncAssetFontsFromAssets(assetsList) {
+        const seen = new Set();
+        const fonts = [];
+        for (const a of (Array.isArray(assetsList) ? assetsList : [])) {
+            if (!a || a.kind !== 'font') continue;
+            const family = String(a.family || a.label || (a.name ? a.name.replace(/\.[a-z0-9]+$/i, '') : '')).replace(/['"]/g, '').trim();
+            if (!family) continue;
+            const k = family.toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            fonts.push({ family, url: a.url || '', name: a.name || family });
+        }
+        store.assetFonts = fonts;
+    }
+
     async function loadInitial() {
         const [suiteRes, dsRes, varRes, assetsRes] = await Promise.all([
             fetch('/api/credit-suite'),
@@ -332,11 +364,17 @@ export function createCreditSuiteState() {
         }
 
         if (dsRes?.ok) store.dataSources = await dsRes.json();
-        if (varRes?.ok) store.variablesMap = flattenVariables(await varRes.json());
+        if (varRes?.ok) {
+            const vData = await varRes.json();
+            store.variablesMap = flattenVariables(vData);
+            store.fontVariables = extractFontVariables(vData);
+        }
         if (assetsRes?.ok) {
             const aData = await assetsRes.json();
             store.assets = Array.isArray(aData) ? aData : (aData.assets || []);
+            syncAssetFontsFromAssets(store.assets);
         }
+        try { await window.OverlayShared?.loadAssetFonts?.(true); } catch {}
         emit('init');
     }
 
@@ -546,10 +584,13 @@ export function createCreditSuiteState() {
 
     async function refreshAssets() {
         try {
-            const res = await fetch('/api/custom-overlays/assets');
+            const res = await fetch('/api/custom-overlays/assets', { cache: 'no-store' });
             if (res.ok) {
                 const aData = await res.json();
                 store.assets = Array.isArray(aData) ? aData : (aData.assets || []);
+                syncAssetFontsFromAssets(store.assets);
+                try { await window.OverlayShared?.loadAssetFonts?.(true); } catch {}
+                emit('fonts');
             }
         } catch {}
     }
@@ -575,6 +616,7 @@ export function createCreditSuiteState() {
                             .then(d => {
                                 if (d) {
                                     store.variablesMap = flattenVariables(d);
+                                    store.fontVariables = extractFontVariables(d);
                                     emit('variables');
                                 }
                             })

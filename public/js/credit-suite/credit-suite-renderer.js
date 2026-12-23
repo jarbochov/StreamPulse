@@ -50,6 +50,37 @@ function resolveColorOrVar(val, vars = {}, fallback = '#FFFFFFFF') {
     return s;
 }
 
+function resolveFontOrVar(val, vars = {}, fallback = '') {
+    let s = String(val || '').trim();
+    if (!s) return fallback;
+    if (s.includes('{{')) {
+        s = resolvePlaceholders(s, vars).trim();
+    } else if (s.startsWith('var:')) {
+        const rest = s.slice(4);
+        const pipe = rest.indexOf('|');
+        const key = (pipe >= 0 ? rest.slice(0, pipe) : rest).trim();
+        const def = pipe >= 0 ? rest.slice(pipe + 1).trim() : fallback;
+        const found = vars[key] ?? vars[`var.${key}`];
+        s = found && String(found).trim() ? String(found).trim() : (def || fallback);
+    }
+    return s.replace(/[;<>{}\\]/g, '').trim() || fallback;
+}
+
+function extractPrimaryFontFamily(fontVal) {
+    const s = String(fontVal || '').trim();
+    if (!s) return '';
+    return s.split(',')[0].replace(/^['"]+|['"]+$/g, '').trim();
+}
+
+function formatFontStack(rawFont, vars = {}, fallbackStack = 'Georgia, serif', fallbackName = '') {
+    const resolved = resolveFontOrVar(rawFont, vars, fallbackName);
+    if (!resolved) return fallbackStack;
+    if (resolved.includes(',')) return resolved;
+    const clean = resolved.replace(/['"]/g, '').trim();
+    if (!clean) return fallbackStack;
+    return `'${clean}', ${fallbackStack}`;
+}
+
 function applyAlphaToColor(color, alpha = 1) {
     const a = Math.max(0, Math.min(1, Number(alpha)));
     const s = String(color || '').trim();
@@ -195,13 +226,90 @@ function applyElementBorder(el, opts = {}, vars = {}, boxDims = null) {
     }
 }
 
-function collectUsedFonts(project) {
+let cachedAssetFontNames = new Set();
+let assetFontsLoadPromise = null;
+let fallbackAssetFontsSig = '';
+
+function recordAssetFontsList(fonts, doc = document) {
+    const nextNames = new Set();
+    const valid = [];
+    for (const f of (Array.isArray(fonts) ? fonts : [])) {
+        if (!f || (f.kind && f.kind !== 'font')) continue;
+        const fam = String(f.family || f.label || (f.name ? f.name.replace(/\.[a-z0-9]+$/i, '') : '')).replace(/['"]/g, '').trim();
+        if (!fam) continue;
+        nextNames.add(fam.toLowerCase());
+        if (f.url) valid.push({ family: fam, url: f.url });
+    }
+    cachedAssetFontNames = nextNames;
+    // Ensure @font-face rules are present in doc even if OverlayShared was not loaded
+    if (valid.length && doc && doc.head && !doc.getElementById('asset-font-faces')) {
+        const sig = valid.map(f => `${f.family}|${f.url}`).join('\n');
+        if (sig !== fallbackAssetFontsSig) {
+            fallbackAssetFontsSig = sig;
+            let style = doc.getElementById('cs-asset-font-faces');
+            if (!style) {
+                style = doc.createElement('style');
+                style.id = 'cs-asset-font-faces';
+                doc.head.appendChild(style);
+            }
+            style.textContent = valid
+                .map(f => `@font-face { font-family: '${f.family.replace(/'/g, '')}'; src: url('${f.url}'); font-display: swap; }`)
+                .join('\n');
+        }
+    }
+    return nextNames;
+}
+
+function loadProjectAssetFonts(doc = document, force = false) {
+    if (!force && assetFontsLoadPromise) return assetFontsLoadPromise;
+    assetFontsLoadPromise = (async () => {
+        try {
+            if (window.OverlayShared && typeof window.OverlayShared.loadAssetFonts === 'function') {
+                const loaded = await window.OverlayShared.loadAssetFonts(force);
+                return recordAssetFontsList(loaded, doc);
+            }
+            if (window.OverlayFonts && typeof window.OverlayFonts.getAssetFonts === 'function') {
+                const loaded = await window.OverlayFonts.getAssetFonts();
+                return recordAssetFontsList(loaded, doc);
+            }
+            if (typeof fetch === 'function') {
+                const res = await fetch('/api/custom-overlays/assets', { cache: 'no-store' });
+                if (res.ok) {
+                    const data = await res.json();
+                    const list = (Array.isArray(data) ? data : (data?.assets || [])).filter(a => a && a.kind === 'font');
+                    return recordAssetFontsList(list, doc);
+                }
+            }
+        } catch {}
+        return cachedAssetFontNames;
+    })();
+    return assetFontsLoadPromise;
+}
+
+function getKnownAssetFontNames() {
+    const names = new Set(cachedAssetFontNames);
+    if (Array.isArray(window.OverlayShared?.assetFonts)) {
+        for (const f of window.OverlayShared.assetFonts) {
+            const fam = String(f?.family || f?.label || '').replace(/['"]/g, '').trim();
+            if (fam) names.add(fam.toLowerCase());
+        }
+    }
+    return names;
+}
+
+function collectUsedFonts(project, vars = {}) {
     const engine = getEngine();
-    const sys = new Set(engine.SYSTEM_FONTS.map(f => f.toLowerCase()));
+    const sys = new Set([
+        ...engine.SYSTEM_FONTS.map(f => f.toLowerCase()),
+        ...((window.OverlayFonts?.system || []).map(f => String(f).toLowerCase()))
+    ]);
+    const assetNames = getKnownAssetFontNames();
     const fonts = new Set();
     const add = f => {
-        const clean = String(f || '').trim();
-        if (clean && !sys.has(clean.toLowerCase())) fonts.add(clean);
+        const resolved = resolveFontOrVar(f, vars, '');
+        const clean = extractPrimaryFontFamily(resolved);
+        const low = clean.toLowerCase();
+        if (clean && !sys.has(low) && !assetNames.has(low)) fonts.add(clean);
     };
     add(project.theme?.headingFont);
     add(project.theme?.contentFont);
@@ -217,14 +325,17 @@ function collectUsedFonts(project) {
     return [...fonts];
 }
 
-function ensureFontsLoaded(project, doc = document) {
-    const fonts = collectUsedFonts(project);
-    if (!fonts.length) return;
+function applyGoogleFontsLink(project, vars = {}, doc = document) {
+    const fonts = collectUsedFonts(project, vars);
+    let link = doc.getElementById('cs-google-fonts');
+    if (!fonts.length) {
+        if (link) link.remove();
+        return;
+    }
     const families = fonts
         .map(f => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,700`)
         .join('&');
     const href = `https://fonts.googleapis.com/css2?${families}&display=swap`;
-    let link = doc.getElementById('cs-google-fonts');
     if (!link) {
         link = doc.createElement('link');
         link.id = 'cs-google-fonts';
@@ -232,6 +343,21 @@ function ensureFontsLoaded(project, doc = document) {
         doc.head.appendChild(link);
     }
     if (link.href !== href) link.href = href;
+}
+
+function ensureFontsLoaded(project, vars = {}, doc = document, onAssetFontsReady = null) {
+    // Load project-wide Asset Library @font-face declarations first, then sync Google Fonts link
+    // excluding uploaded asset fonts & system fonts so uploaded custom fonts never trigger broken Google requests.
+    const hadCache = cachedAssetFontNames.size > 0 || (Array.isArray(window.OverlayShared?.assetFonts) && window.OverlayShared.assetFonts.length > 0);
+    if (hadCache) {
+        applyGoogleFontsLink(project, vars, doc);
+    }
+    return loadProjectAssetFonts(doc).then(() => {
+        applyGoogleFontsLink(project, vars, doc);
+        if (typeof onAssetFontsReady === 'function') onAssetFontsReady();
+    }).catch(() => {
+        applyGoogleFontsLink(project, vars, doc);
+    });
 }
 
 function ensureFontAwesome(doc = document) {
@@ -271,6 +397,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     let inlineVideos = [];
     let edgeMascots = [];
     let destroyed = false;
+    let lastFontsPromise = Promise.resolve();
     let lastCutoutSig = '';
     let lastColW = '';
     let lastColLeft = '';
@@ -449,8 +576,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         const th = project.theme || {};
         viewport.style.width = `${project.canvas.width}px`;
         viewport.style.height = `${project.canvas.height}px`;
-        viewport.style.setProperty('--cs-heading-font', `'${th.headingFont || 'Cinzel'}', Georgia, serif`);
-        viewport.style.setProperty('--cs-content-font', `'${th.contentFont || 'Cormorant Garamond'}', Georgia, serif`);
+        viewport.style.setProperty('--cs-heading-font', formatFontStack(th.headingFont, variables, 'Georgia, serif', 'Cinzel'));
+        viewport.style.setProperty('--cs-content-font', formatFontStack(th.contentFont, variables, 'Georgia, serif', 'Cormorant Garamond'));
         viewport.style.setProperty('--cs-heading-size', `${th.headingSize || 40}px`);
         viewport.style.setProperty('--cs-content-size', `${th.contentSize || 28}px`);
         viewport.style.setProperty('--cs-heading-weight', th.headingWeight || '700');
@@ -488,20 +615,25 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
         const inner = document.createElement('div');
         inner.className = 'cs-block-inner';
+        const hasBg = Boolean(st.bgColor && Number(st.bgOpacity) > 0);
+        const bgPad = (hasBg || st.borderWidth > 0) ? (st.bgPadding !== undefined ? Number(st.bgPadding) : 28) : 0;
+        const cardPadH = (hasBg || st.borderWidth > 0) ? Math.round(bgPad * 1.25) * 2 : 0;
         if (st.maxWidth) {
             inner.classList.add('cs-has-custom-width');
             inner.style.maxWidth = `${st.maxWidth}px`;
             el.dataset.customWidth = String(st.maxWidth);
         }
         if (block.type === 'media' && block.mediaKind !== 'icon' && Number(block.mediaWidth) > 0) {
-            el.dataset.mediaWidth = String(block.mediaWidth);
+            el.dataset.mediaWidth = String(Math.min(project.canvas.width, Number(block.mediaWidth) + cardPadH));
+        } else if (block.type === 'split-row' && block.mediaKind !== 'icon' && Number(block.mediaWidth) > 0) {
+            const mw = Number(block.mediaWidth);
+            const textRoom = Math.min(520, Math.max(260, Math.round(mw * 0.45)));
+            el.dataset.mediaWidth = String(Math.min(project.canvas.width, mw + 42 + textRoom + cardPadH));
         }
         if (st.opacity !== undefined && Number(st.opacity) < 1) {
             inner.style.opacity = String(st.opacity);
         }
-        const hasBg = Boolean(st.bgColor && Number(st.bgOpacity) > 0);
         if (hasBg || st.borderWidth > 0) {
-            const bgPad = st.bgPadding !== undefined ? Number(st.bgPadding) : 28;
             inner.style.padding = `${bgPad}px ${Math.round(bgPad * 1.25)}px`;
             if (hasBg) {
                 inner.style.background = applyAlphaToColor(resolveColorOrVar(st.bgColor, variables, 'transparent'), st.bgOpacity);
@@ -516,9 +648,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             borderRadius: st.bgRadius,
             borderAnim: st.borderAnim,
             borderAnimSpeed: st.borderAnimSpeed
-        }, variables, { width: Math.min(project.canvas.width, Number(st.maxWidth) || th.maxColumnWidth || 1180), height: 220 });
+        }, variables, { width: Math.min(project.canvas.width, Number(st.maxWidth) || th.maxColumnWidth || 1440), height: 220 });
 
-        if (st.contentFont) inner.style.fontFamily = `'${st.contentFont}', Georgia, serif`;
+        if (st.contentFont) inner.style.fontFamily = formatFontStack(st.contentFont, variables, 'Georgia, serif');
         if (st.contentSize) inner.style.fontSize = `${st.contentSize}px`;
         if (st.contentWeight) inner.style.fontWeight = st.contentWeight;
         if (st.contentColor) inner.style.color = resolveColorOrVar(st.contentColor, variables, '');
@@ -540,7 +672,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 const h = document.createElement('div');
                 h.className = 'cs-block-title';
                 h.textContent = titleText;
-                if (st.headingFont) h.style.fontFamily = `'${st.headingFont}', Georgia, serif`;
+                if (st.headingFont) h.style.fontFamily = formatFontStack(st.headingFont, variables, 'Georgia, serif');
                 if (st.headingSize) h.style.fontSize = `${st.headingSize}px`;
                 if (st.headingWeight) h.style.fontWeight = st.headingWeight;
                 if (st.headingColor) h.style.color = resolveColorOrVar(st.headingColor, variables, '');
@@ -560,7 +692,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
         const buildInlineMediaNode = (widthCss, heightPx) => {
             const frame = document.createElement('div');
-            frame.className = 'cs-inline-media-frame';
+            frame.className = heightPx > 0 ? 'cs-inline-media-frame has-explicit-height' : 'cs-inline-media-frame';
             frame.style.width = widthCss;
             if (heightPx > 0) frame.style.height = `${heightPx}px`;
             frame.style.borderRadius = `${block.mediaRadius ?? 12}px`;
@@ -958,7 +1090,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         } else if (type === 'text') {
             const body = document.createElement('div');
             body.className = 'cs-clip-text-body';
-            body.style.fontFamily = clip.fontFamily ? `'${clip.fontFamily}', sans-serif` : 'var(--cs-heading-font)';
+            body.style.fontFamily = clip.fontFamily ? formatFontStack(clip.fontFamily, variables, 'sans-serif') : 'var(--cs-heading-font)';
             body.style.fontSize = `${clip.fontSize || 36}px`;
             body.style.fontWeight = clip.fontWeight || '400';
             body.style.textAlign = clip.textAlign || 'center';
@@ -976,7 +1108,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 ? `linear-gradient(${clip.fillAngle ?? 135}deg, ${resolveColorOrVar(clip.fillColor, variables)}, ${resolveColorOrVar(clip.fillColor2, variables)})`
                 : resolveColorOrVar(clip.fillColor, variables, '#111827CC');
             badge.style.color = resolveColorOrVar(clip.textColor, variables, '#FFFFFFFF');
-            if (clip.fontFamily) badge.style.fontFamily = `'${clip.fontFamily}', sans-serif`;
+            if (clip.fontFamily) badge.style.fontFamily = formatFontStack(clip.fontFamily, variables, 'sans-serif');
             badge.style.fontSize = `${clip.fontSize || 24}px`;
             badge.style.fontWeight = clip.fontWeight || '400';
             applyClipTextOverrides(badge);
@@ -989,7 +1121,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 ? `linear-gradient(${clip.fillAngle ?? 135}deg, ${resolveColorOrVar(clip.fillColor, variables)}, ${resolveColorOrVar(clip.fillColor2, variables)})`
                 : resolveColorOrVar(clip.fillColor, variables, '#111827CC');
             box.style.color = resolveColorOrVar(clip.textColor, variables, '#FFFFFFFF');
-            if (clip.fontFamily) box.style.fontFamily = `'${clip.fontFamily}', sans-serif`;
+            if (clip.fontFamily) box.style.fontFamily = formatFontStack(clip.fontFamily, variables, 'sans-serif');
             box.style.fontSize = `${clip.fontSize || 32}px`;
             applyClipTextOverrides(box);
             box.innerHTML = `<div class="cs-clip-counter-val">${escHtml(resolvePlaceholders(clip.counterValue || '0', variables))}</div><div class="cs-clip-counter-lbl">${escHtml(resolvePlaceholders(clip.counterLabel || 'TOTAL', variables))}</div>`;
@@ -1005,7 +1137,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 ? `linear-gradient(${clip.fillAngle ?? 135}deg, ${resolveColorOrVar(clip.fillColor, variables)}, ${resolveColorOrVar(clip.fillColor2, variables)})`
                 : resolveColorOrVar(clip.fillColor, variables, '#111827CC');
             box.style.color = resolveColorOrVar(clip.textColor, variables, '#FFFFFFFF');
-            if (clip.fontFamily) box.style.fontFamily = `'${clip.fontFamily}', sans-serif`;
+            if (clip.fontFamily) box.style.fontFamily = formatFontStack(clip.fontFamily, variables, 'sans-serif');
             box.style.fontSize = `${clip.fontSize || 28}px`;
             applyClipTextOverrides(box);
             box.innerHTML = `<div class="cs-clip-meter-head"><span>${escHtml(resolvePlaceholders(clip.counterLabel || 'Progress', variables))}</span><span>${Math.round(pct)}%</span></div><div class="cs-clip-meter-track"><div class="cs-clip-meter-fill" style="width:${pct}%"></div></div>`;
@@ -1029,7 +1161,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             const heading = resolvePlaceholders(clip.text, variables);
             if (heading) {
                 const h = document.createElement('div');
-                h.style.fontFamily = clip.fontFamily ? `'${clip.fontFamily}', sans-serif` : 'var(--cs-heading-font)';
+                h.style.fontFamily = clip.fontFamily ? formatFontStack(clip.fontFamily, variables, 'sans-serif') : 'var(--cs-heading-font)';
                 h.style.fontSize = `${clip.fontSize || 34}px`;
                 h.style.fontWeight = clip.fontWeight || '400';
                 h.style.letterSpacing = '0.1em';
@@ -1173,7 +1305,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function getZoneLayoutHelper() {
         const canvasW = project.canvas.width;
-        const maxColW = Math.min(canvasW, project.theme?.maxColumnWidth || 1180);
+        const maxColW = Math.min(canvasW, project.theme?.maxColumnWidth || 1440);
         const reflowCfg = project.theme?.autoReflow || {};
         const isPerSection = reflowCfg.enabled !== false && reflowCfg.mode !== 'glide';
         const splitRatio = Math.max(35, Math.min(65, Number(reflowCfg.splitRatio) || 50)) / 100;
@@ -1183,6 +1315,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         const applyBlockZoneLayout = (blkEl, zone, clearanceTopPx = 0, zoneBounds = null) => {
             const prevW = blkEl.style.width;
             blkEl.classList.remove('cs-zone-center', 'cs-zone-left', 'cs-zone-right');
+            blkEl.style.flexShrink = '0';
             blkEl.style.marginTop = clearanceTopPx > 0 ? `${clearanceTopPx}px` : '';
             blkEl.style.marginRight = '';
             blkEl.style.marginLeft = '';
@@ -1245,9 +1378,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 }
                 const maxSide = wantedInnerW > maxColW ? Math.min(canvasW, wantedInnerW) : maxColW;
                 const availSide = Math.max(280, Math.min(maxSide, Math.round(clearWidth)));
+                const sidePad = wantedInnerW > (availSide - 40) ? Math.max(0, Math.floor((availSide - Math.min(availSide, wantedInnerW)) / 2)) : 20;
                 blkEl.style.width = `${availSide}px`;
-                blkEl.style.paddingLeft = '20px';
-                blkEl.style.paddingRight = '20px';
+                blkEl.style.paddingLeft = `${sidePad}px`;
+                blkEl.style.paddingRight = `${sidePad}px`;
                 if (z === 'right') blkEl.style.marginRight = `${safeOuterPx}px`;
                 if (z === 'left') blkEl.style.marginLeft = `${safeOuterPx}px`;
             }
@@ -1307,7 +1441,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     function buildScene() {
         if (!project) return;
         ensureFontAwesome();
-        ensureFontsLoaded(project);
+        const hadCachedAssets = cachedAssetFontNames.size > 0;
+        lastFontsPromise = ensureFontsLoaded(project, variables, document, () => {
+            if (!hadCachedAssets && !destroyed && project && solved) {
+                remeasureAndResolve();
+            }
+        });
         applyThemeCssVars();
         applyEdgeFadeMask();
 
@@ -1335,9 +1474,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
         // Initial timeline pass to group runs & cards
         const prelim = engine.solveTimeline(project);
-        const { canvasW, maxColW, isPerSection, applyBlockZoneLayout } = getZoneLayoutHelper();
+        const { canvasW, applyBlockZoneLayout } = getZoneLayoutHelper();
 
-        const initW = isPerSection ? `${canvasW}px` : `${maxColW}px`;
+        const initW = `${canvasW}px`;
         creditsCol.style.width = initW;
         lastColW = initW;
 
@@ -1831,12 +1970,15 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         sideLayer.innerHTML = '';
         aboveLayer.innerHTML = '';
         creditsCol.innerHTML = '';
-        creditsCol.style.width = `${Math.min(project.canvas.width, project.theme?.maxColumnWidth || 1180)}px`;
+        const { applyBlockZoneLayout } = getZoneLayoutHelper();
+        creditsCol.style.width = `${project.canvas.width}px`;
         creditsCol.style.left = 'auto';
         creditsCol.style.padding = `${project.theme?.paddingV ?? 48}px 0`;
         for (const blk of (project.blocks || [])) {
             if (!blk.enabled) continue;
-            creditsCol.appendChild(buildBlockElement(blk));
+            const blkEl = buildBlockElement(blk);
+            applyBlockZoneLayout(blkEl, 'center');
+            creditsCol.appendChild(blkEl);
         }
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
@@ -1862,16 +2004,26 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         sideLayer.innerHTML = '';
         aboveLayer.innerHTML = '';
         creditsCol.innerHTML = '';
-        creditsCol.style.width = `${Math.min(project.canvas.width, project.theme?.maxColumnWidth || 1180)}px`;
+        const { applyBlockZoneLayout } = getZoneLayoutHelper();
+        creditsCol.style.width = `${project.canvas.width}px`;
         creditsCol.style.left = 'auto';
         creditsCol.style.minHeight = `${project.canvas.height}px`;
         creditsCol.style.display = 'flex';
         creditsCol.style.alignItems = 'center';
         creditsCol.style.justifyContent = 'center';
-        creditsCol.appendChild(buildBlockElement(blk));
+        const blkEl = buildBlockElement(blk);
+        applyBlockZoneLayout(blkEl, 'center');
+        creditsCol.appendChild(blkEl);
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
         return { width: project.canvas.width, height: Math.max(project.canvas.height, creditsCol.scrollHeight + 80) };
+    }
+
+    async function ensureFontsReady() {
+        await lastFontsPromise;
+        if (document.fonts && document.fonts.ready) {
+            try { await document.fonts.ready; } catch {}
+        }
     }
 
     function destroy() {
@@ -1905,6 +2057,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         getProject: () => project,
         refit: () => applyAutoFitNames(creditsCol),
         remeasureAndResolve,
+        ensureFontsReady,
         prepareStaticSheet,
         listStaticBlocks,
         prepareStaticBlock,

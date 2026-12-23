@@ -197,7 +197,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 0.22em 2.2em;
     width: 100%;
-    max-width: 1040px;
+    max-width: 100%;
     margin: 0.35em auto 0;
     align-items: baseline;
 }
@@ -259,7 +259,7 @@
 
 .cs-paragraph-body {
     white-space: pre-wrap;
-    max-width: 920px;
+    max-width: 100%;
     margin: 0.25em auto 0;
     font-size: 0.88em;
     opacity: 0.9;
@@ -336,7 +336,8 @@
     align-items: center;
     justify-content: center;
     gap: 42px;
-    max-width: 1040px;
+    width: 100%;
+    max-width: 100%;
     margin: 0.35em auto;
     text-align: left;
 }
@@ -346,7 +347,8 @@
 }
 
 .cs-split-media {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    max-width: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -615,10 +617,15 @@
 .cs-inline-media-frame > img,
 .cs-inline-media-frame > video {
     width: 100%;
-    height: 100%;
+    height: auto;
     display: block;
     position: relative;
     z-index: 2;
+}
+
+.cs-inline-media-frame.has-explicit-height > img,
+.cs-inline-media-frame.has-explicit-height > video {
+    height: 100%;
 }
 
 .cs-inline-media-frame > .cs-clip-blur-bg {

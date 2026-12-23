@@ -464,14 +464,87 @@ export function mountCreditSuiteInspector({ state, stage }) {
         btn.addEventListener('click', () => state.setInspectorTab(btn.dataset.csInspTab));
     });
 
-    function fontOptionsHtml(current, allowInherit = false) {
-        const fonts = window.StreamPulseCreditSuiteEngine.GOOGLE_FONT_LIST;
-        let html = allowInherit ? `<option value="" ${!current ? 'selected' : ''}>Inherit Global Theme</option>` : '';
-        for (const f of fonts) {
-            html += `<option value="${esc(f)}" ${current === f ? 'selected' : ''}>${esc(f)}</option>`;
+    function getProjectFontCatalog() {
+        const engine = window.StreamPulseCreditSuiteEngine || {};
+        const seen = new Set();
+
+        const uploaded = [];
+        const rawUploaded = [
+            ...(Array.isArray(state.store.assetFonts) ? state.store.assetFonts : []),
+            ...(Array.isArray(window.OverlayShared?.assetFonts) ? window.OverlayShared.assetFonts : [])
+        ];
+        for (const f of rawUploaded) {
+            const fam = String(f?.family || f?.label || (f?.name ? f.name.replace(/\.[a-z0-9]+$/i, '') : '')).replace(/['"]/g, '').trim();
+            const key = fam.toLowerCase();
+            if (fam && !seen.has(key)) {
+                seen.add(key);
+                uploaded.push(fam);
+            }
         }
-        if (current && !fonts.includes(current)) {
-            html += `<option value="${esc(current)}" selected>${esc(current)} (Custom)</option>`;
+
+        const systemSet = new Set([
+            ...((window.OverlayFonts?.system || []).map(f => String(f).trim())),
+            ...((engine.SYSTEM_FONTS || []).map(f => String(f).trim()))
+        ].filter(f => f && !['sans-serif', 'serif', 'monospace'].includes(f.toLowerCase())));
+
+        const system = [];
+        for (const f of systemSet) {
+            const key = f.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                system.push(f);
+            }
+        }
+
+        const google = [];
+        const rawGoogle = [
+            ...(engine.GOOGLE_FONT_LIST || []),
+            ...(window.OverlayFonts?.google || []),
+            ...(window.OverlayShared?.GOOGLE_FONTS || [])
+        ];
+        for (const f of rawGoogle) {
+            const clean = String(f || '').replace(/['"]/g, '').trim();
+            const key = clean.toLowerCase();
+            if (clean && !seen.has(key)) {
+                seen.add(key);
+                google.push(clean);
+            }
+        }
+
+        const variables = Array.isArray(state.store.fontVariables) ? state.store.fontVariables : [];
+        return { uploaded, variables, google, system };
+    }
+
+    function fontOptionsHtml(current, allowInherit = false) {
+        const { uploaded, variables, google, system } = getProjectFontCatalog();
+        const cur = String(current || '');
+        let matched = !cur && allowInherit;
+
+        const renderOpt = (value, label, previewFamily = '') => {
+            const isSel = cur === value;
+            if (isSel) matched = true;
+            const styleAttr = previewFamily ? ` style="font-family:'${esc(previewFamily)}', sans-serif;"` : '';
+            return `<option value="${esc(value)}"${styleAttr}${isSel ? ' selected' : ''}>${esc(label)}</option>`;
+        };
+
+        let html = allowInherit ? `<option value="" ${!cur ? 'selected' : ''}>Inherit Global Theme</option>` : '';
+        if (uploaded.length) {
+            html += `<optgroup label="Uploaded Fonts (Asset Library)">${uploaded.map(f => renderOpt(f, f, f)).join('')}</optgroup>`;
+        }
+        if (variables.length) {
+            html += `<optgroup label="Font Variables">${variables.map(v => {
+                const preview = v.value ? ` (${v.value.split(',')[0].replace(/['"]/g, '').trim()})` : '';
+                return renderOpt(v.token, `${v.label}${preview}`);
+            }).join('')}</optgroup>`;
+        }
+        if (google.length) {
+            html += `<optgroup label="Google Fonts">${google.map(f => renderOpt(f, f, f)).join('')}</optgroup>`;
+        }
+        if (system.length) {
+            html += `<optgroup label="System Fonts">${system.map(f => renderOpt(f, f, f)).join('')}</optgroup>`;
+        }
+        if (cur && !matched) {
+            html += `<option value="${esc(cur)}" selected>${esc(cur)} (Custom)</option>`;
         }
         return html;
     }
@@ -721,6 +794,26 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             <div class="cs-field"><label>Width (px)</label><input type="number" min="40" max="3840" data-b-num="mediaWidth" value="${block.mediaWidth || 320}"></div>
                             <div class="cs-field"><label>Height (0=Auto)</label><input type="number" min="0" max="2160" data-b-num="mediaHeight" value="${block.mediaHeight || 0}"></div>
                         </div>
+                        ${block.mediaKind !== 'icon' ? (() => {
+                            const cw = proj.canvas?.width || 1920;
+                            const presets = block.type === 'split-row'
+                                ? [[360, '360px'], [560, '560px'], [840, '840px'], [Math.round(cw * 0.55), '55%']]
+                                : [[Math.round(cw * 0.4), '40%'], [Math.round(cw * 0.65), '65%'], [Math.round(cw * 0.85), '85%'], [cw, `Full (${cw}px)`]];
+                            const bt = state.store.solved?.blockTimings?.[block.id];
+                            const pushedZone = (bt && (bt.zone === 'left' || bt.zone === 'right') && block.zoneOverride === 'auto') ? bt.zone : '';
+                            return `
+                                <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:-4px;">
+                                    <span style="font-size:10px;color:var(--text-muted);margin-right:2px;">Quick Width:</span>
+                                    ${presets.map(([px, lbl]) => `<button type="button" class="cs-btn cs-btn-sm" data-set-media-w="${px}">${esc(lbl)}</button>`).join('')}
+                                </div>
+                                ${pushedZone ? `
+                                    <div style="margin-top:6px;padding:7px 9px;border-radius:6px;border:1px solid var(--border);background:var(--bg-inset);font-size:11px;color:var(--text-muted);display:flex;flex-direction:column;gap:6px;">
+                                        <span>Auto-Reflow is currently placing this block in the <strong>${pushedZone}</strong> column beside a Side Clip, which caps its width.</span>
+                                        <button type="button" class="cs-btn cs-btn-sm cs-btn-primary" id="cs-force-block-center" style="align-self:flex-start;">Force Full Width (Center)</button>
+                                    </div>
+                                ` : ''}
+                            `;
+                        })() : ''}
                         ${block.mediaKind !== 'icon' ? `
                             <div class="cs-grid-2">
                                 <div class="cs-field">
@@ -769,7 +862,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             <button type="button" class="cs-btn cs-btn-sm cs-btn-primary" id="cs-add-logo">+ Logo</button>
                         </div>
                         <div class="cs-grid-2">
-                            <div class="cs-field"><label>Height (px)</label><input type="number" min="24" max="240" data-b-num="logoHeight" value="${block.logoHeight || 64}"></div>
+                            <div class="cs-field"><label>Height (px)</label><input type="number" min="24" max="600" data-b-num="logoHeight" value="${block.logoHeight || 64}"></div>
                             <div class="cs-field"><label>Gap (px)</label><input type="number" min="8" max="160" data-b-num="logoGap" value="${block.logoGap || 48}"></div>
                         </div>
                         <label class="cs-check-row"><input type="checkbox" data-b-chk="logoMono" ${block.logoMono ? 'checked' : ''}> Desaturate / Monochrome Logos</label>
@@ -885,6 +978,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             <div class="cs-section">
                 <div class="cs-section-head">
                     <span>Typography Overrides</span>
+                    <a href="/assets.html" target="_blank" rel="noopener" class="cs-btn cs-btn-sm" title="Upload custom .ttf, .otf, .woff, or .woff2 fonts in Asset Library">Manage Fonts</a>
                 </div>
                 <div class="cs-grid-2">
                     <div class="cs-field"><label>Heading Font</label><select data-bs="headingFont">${fontOptionsHtml(st.headingFont, true)}</select></div>
@@ -1140,13 +1234,30 @@ export function mountCreditSuiteInspector({ state, stage }) {
             });
         });
         bodyEl.querySelectorAll('[data-b-num]').forEach(el => {
-            el.addEventListener('change', () => {
+            const key = el.dataset.bNum;
+            const liveNumKeys = new Set(['mediaWidth', 'mediaHeight', 'mediaRadius', 'logoHeight', 'logoGap', 'spacerHeight', 'dividerWidth']);
+            const applyVal = (useGroup = false) => {
                 const min = el.min !== '' ? Number(el.min) : -Infinity;
                 const max = el.max !== '' ? Number(el.max) : Infinity;
                 const parsed = Number(el.value);
                 if (el.value === '' || !Number.isFinite(parsed)) return;
-                updateBlock(b => { b[el.dataset.bNum] = Math.max(min, Math.min(max, parsed)); });
+                const clamped = Math.max(min, Math.min(max, parsed));
+                updateBlock(b => { b[key] = clamped; }, useGroup ? { undoGroup: `bn:${block.id}:${key}` } : {});
+            };
+            if (liveNumKeys.has(key)) {
+                el.addEventListener('input', () => applyVal(true));
+            }
+            el.addEventListener('change', () => applyVal(false));
+        });
+        bodyEl.querySelectorAll('[data-set-media-w]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const px = Number(btn.dataset.setMediaW);
+                if (!Number.isFinite(px) || px < 40) return;
+                updateBlock(b => { b.mediaWidth = px; }, { reason: 'project-structure' });
             });
+        });
+        bodyEl.querySelector('#cs-force-block-center')?.addEventListener('click', () => {
+            updateBlock(b => { b.zoneOverride = 'center'; }, { reason: 'project-structure' });
         });
         bodyEl.querySelectorAll('[data-b-optnum]').forEach(el => {
             el.addEventListener('change', () => {
@@ -1178,8 +1289,16 @@ export function mountCreditSuiteInspector({ state, stage }) {
             });
         });
         bodyEl.querySelectorAll('[data-bs-optnum]').forEach(el => {
+            const key = el.dataset.bsOptnum;
+            if (key === 'maxWidth') {
+                el.addEventListener('input', () => {
+                    const parsed = el.value === '' ? '' : Number(el.value);
+                    if (parsed !== '' && (!Number.isFinite(parsed) || parsed < 200)) return;
+                    updateBlock(b => { b.style = b.style || {}; b.style[key] = parsed; }, { undoGroup: `bso:${block.id}:${key}` });
+                });
+            }
             el.addEventListener('change', () => {
-                updateBlock(b => { b.style = b.style || {}; b.style[el.dataset.bsOptnum] = el.value === '' ? '' : Number(el.value); });
+                updateBlock(b => { b.style = b.style || {}; b.style[key] = el.value === '' ? '' : Number(el.value); });
             });
         });
         bodyEl.querySelectorAll('[data-bs-color]').forEach(el => {
@@ -1518,7 +1637,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
 
             <div class="cs-section">
                 <div class="cs-section-head">
-                    <span>Stage Placement</span>
+                    <span>Stage Placement (${Math.round(((Number(clip.width) || 0) / 100) * (proj.canvas?.width || 1920))}&times;${Math.round(((Number(clip.height) || 0) / 100) * (proj.canvas?.height || 1080))} px)</span>
                     <div style="display:flex;gap:3px;">
                         <button type="button" class="cs-btn cs-btn-sm" data-place="left">Left</button>
                         <button type="button" class="cs-btn cs-btn-sm" data-place="right">Right</button>
@@ -1640,6 +1759,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 <div class="cs-section">
                     <div class="cs-section-head">
                         <span>Typography &amp; Color Overrides</span>
+                        ${t !== 'icon' ? '<a href="/assets.html" target="_blank" rel="noopener" class="cs-btn cs-btn-sm" title="Upload custom .ttf, .otf, .woff, or .woff2 fonts in Asset Library">Manage Fonts</a>' : ''}
                     </div>
                     ${t !== 'icon' ? `
                         <div class="cs-grid-2">
@@ -2114,7 +2234,13 @@ export function mountCreditSuiteInspector({ state, stage }) {
             </div>
 
             <div class="cs-section">
-                <div class="cs-section-head">Global Typography &amp; Colors</div>
+                <div class="cs-section-head">
+                    <span>Global Typography &amp; Colors</span>
+                    <div style="display:flex;gap:4px;">
+                        <button type="button" class="cs-btn cs-btn-sm" id="cs-refresh-fonts" title="Reload uploaded fonts from Asset Library">Refresh</button>
+                        <a href="/assets.html" target="_blank" rel="noopener" class="cs-btn cs-btn-sm" title="Upload custom .ttf, .otf, .woff, or .woff2 fonts in Asset Library">Manage Fonts</a>
+                    </div>
+                </div>
                 <div class="cs-grid-2">
                     <div class="cs-field"><label>Heading Font</label><select data-p="theme.headingFont">${fontOptionsHtml(th.headingFont)}</select></div>
                     <div class="cs-field"><label>Content Font</label><select data-p="theme.contentFont">${fontOptionsHtml(th.contentFont)}</select></div>
@@ -2122,8 +2248,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-field"><label>Content Size</label><input type="number" min="10" max="120" data-p-num="theme.contentSize" value="${th.contentSize}"></div>
                     <div class="cs-field"><label>Section Gap</label><input type="number" min="0" max="300" data-p-num="theme.sectionSpacing" value="${th.sectionSpacing}"></div>
                     <div class="cs-field"><label>Line Height</label><input type="number" min="1" max="3.2" step="0.05" data-p-num="theme.lineHeight" value="${th.lineHeight}"></div>
-                    <div class="cs-field"><label>Column Width (px)</label><input type="number" min="400" max="3840" step="20" data-p-num="theme.maxColumnWidth" value="${th.maxColumnWidth ?? 1180}"></div>
-                    <div class="cs-field"><label>Side Padding (px)</label><input type="number" min="0" max="400" step="4" data-p-num="theme.paddingH" value="${th.paddingH ?? 96}"></div>
+                    <div class="cs-field"><label>Column Width (px)</label><input type="number" min="400" max="3840" step="20" data-p-num="theme.maxColumnWidth" value="${th.maxColumnWidth ?? 1440}"></div>
+                    <div class="cs-field"><label>Side Padding (px)</label><input type="number" min="0" max="400" step="4" data-p-num="theme.paddingH" value="${th.paddingH ?? 64}"></div>
                 </div>
                 <div class="cs-grid-3">
                     <div class="cs-field"><label>Text</label><input type="color" data-p-color="theme.textColor" value="${toColorHex6(th.textColor, '#f3f4f6')}"></div>
@@ -2165,7 +2291,21 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 );
             });
         });
+        bodyEl.querySelector('#cs-refresh-fonts')?.addEventListener('click', () => {
+            state.refreshAssets();
+        });
         bodyEl.querySelectorAll('[data-p-num]').forEach(el => {
+            const path = el.dataset.pNum;
+            const livePaths = new Set(['theme.maxColumnWidth', 'theme.paddingH', 'theme.headingSize', 'theme.contentSize', 'theme.sectionSpacing']);
+            if (livePaths.has(path)) {
+                el.addEventListener('input', () => {
+                    const parsed = Number(el.value);
+                    const min = el.min !== '' ? Number(el.min) : -Infinity;
+                    const max = el.max !== '' ? Number(el.max) : Infinity;
+                    if (el.value === '' || !Number.isFinite(parsed) || parsed < min || parsed > max) return;
+                    state.mutateProject(p => setNested(p, path, parsed), { undoGroup: `pn:${path}` });
+                });
+            }
             el.addEventListener('change', () => {
                 const parsed = Number(el.value);
                 if (el.value === '' || !Number.isFinite(parsed)) return;
@@ -2173,7 +2313,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 const max = el.max !== '' ? Number(el.max) : Infinity;
                 const clamped = Math.max(min, Math.min(max, parsed));
                 el.value = String(clamped);
-                state.mutateProject(p => setNested(p, el.dataset.pNum, clamped));
+                state.mutateProject(p => setNested(p, path, clamped));
             });
         });
         bodyEl.querySelectorAll('[data-p-chk]').forEach(el => {
@@ -2508,9 +2648,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
             }
             return;
         }
-        if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'themes', 'clipboard'].includes(reason)) {
+        if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'themes', 'clipboard', 'fonts'].includes(reason)) {
             render();
-        } else if (reason === 'project') {
+        } else if (reason === 'project' || reason === 'variables') {
             if (!isEditingTextIn(bodyEl)) {
                 render();
             }

@@ -300,7 +300,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     state.subscribe(reason => {
         if (reason === 'init' || reason === 'project-switched') {
             syncProjectToRenderer(true);
-        } else if (reason === 'project' || reason === 'project-structure' || reason === 'variables') {
+        } else if (reason === 'project' || reason === 'project-structure' || reason === 'variables' || reason === 'fonts') {
             syncProjectToRenderer(false);
         } else if (reason === 'selection' || reason === 'ui') {
             applyBackdropAndGuides();

@@ -56,7 +56,8 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
 
         const mockVarsState = {
             variables: [
-                { key: 'vip_list', label: 'VIP List', type: 'list', items: ['Alice', 'Bob', 'Charlie'] }
+                { key: 'vip_list', label: 'VIP List', type: 'list', items: ['Alice', 'Bob', 'Charlie'] },
+                { key: 'brand_heading_font', name: 'Brand Heading Font', group: 'Brand', type: 'font', value: 'ArcadeCustomFont' }
             ],
             sets: [
                 {
@@ -101,12 +102,27 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             dataDir: tmpDir
         });
 
+        const mockAssets = [
+            {
+                id: 'font-arcade',
+                kind: 'font',
+                name: 'ArcadeCustomFont.woff2',
+                family: 'ArcadeCustomFont',
+                url: '/custom-overlay-assets/ArcadeCustomFont.woff2'
+            }
+        ];
+
         server = http.createServer(async (req, res) => {
             const url = new URL(req.url, 'http://127.0.0.1');
             if (await handleCreditSuiteRoutes(req, res, url, url.pathname)) return;
             if (url.pathname === '/api/variables') {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(mockVarsState));
+                return;
+            }
+            if (url.pathname === '/api/custom-overlays/assets') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(mockAssets));
                 return;
             }
             if (staticRouter.handleRequest(req, res)) return;
@@ -1049,6 +1065,153 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
 
             assert.ok(widths.roleW >= 1640, `Role-Split with maxWidth=1650 should render at ~1650px (got ${widths.roleW}px)`);
             assert.ok(widths.mediaW >= 1910, `Media block with mediaWidth=1920 should render full-bleed ~1920px (got ${widths.mediaW}px)`);
+        } finally {
+            await browser.close();
+        }
+    });
+
+    it('uses project-wide Asset Library fonts, Font Variables, and removes hidden width caps across media/split-row/static sheets', async () => {
+        const freshDefault = engine.normalizeProject({ name: 'Spacious Default QA' });
+        assert.equal(freshDefault.theme.maxColumnWidth, 1440, 'default sequence column width should be 1440px');
+        assert.equal(freshDefault.theme.paddingH, 64, 'default sequence horizontal padding should be 64px');
+
+        const wideSvg = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="%2338bdf8"/></svg>';
+        service.upsertProject({
+            id: 'fonts-and-widths-qa',
+            name: 'Fonts & Widths QA',
+            canvas: { preset: '1080p', width: 1920, height: 1080, fps: 30 },
+            theme: {
+                headingFont: 'var:brand_heading_font',
+                contentFont: 'Teko',
+                maxColumnWidth: 1600,
+                paddingH: 40
+            },
+            timing: { mode: 'speed', speedPxPerSec: 120, leadInSec: 0, leadOutSec: 0 },
+            blocks: [
+                {
+                    id: 'fw-role',
+                    type: 'role-split',
+                    presentation: 'card',
+                    title: 'CUSTOM FONT HEADING',
+                    duration: 3,
+                    rows: [{ id: 'r1', role: 'Lead', name: 'Alex Rivera', checked: true }]
+                },
+                {
+                    id: 'fw-media-auto',
+                    type: 'media',
+                    presentation: 'card',
+                    title: '',
+                    duration: 3,
+                    mediaKind: 'image',
+                    mediaUrl: wideSvg,
+                    mediaWidth: 1600,
+                    mediaHeight: 0,
+                    style: { bgColor: '#0F172AFF', bgOpacity: 0.75, bgPadding: 28 }
+                },
+                {
+                    id: 'fw-split',
+                    type: 'split-row',
+                    presentation: 'card',
+                    title: 'WIDE SPLIT ROW',
+                    content: 'Paired media expands cleanly past old 1040px sub-cap.',
+                    duration: 3,
+                    mediaKind: 'image',
+                    mediaUrl: wideSvg,
+                    mediaWidth: 900,
+                    mediaHeight: 0
+                },
+                {
+                    id: 'fw-para',
+                    type: 'paragraph',
+                    presentation: 'card',
+                    title: 'WIDE PARAGRAPH',
+                    content: 'Paragraph block fills the active column width without the old 920px hardcoded cap.',
+                    duration: 3
+                }
+            ]
+        });
+
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            // 1. Studio font picker verification
+            const studioPage = await browser.newPage();
+            const studioErrors = [];
+            studioPage.on('pageerror', err => studioErrors.push(err.message));
+            await studioPage.setViewport({ width: 1440, height: 900 });
+            await studioPage.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await studioPage.waitForSelector('[data-cs-insp-tab="theme"]', { timeout: 6000 });
+            await studioPage.click('[data-cs-insp-tab="theme"]');
+            await studioPage.waitForSelector('select[data-p="theme.headingFont"]', { timeout: 6000 });
+
+            const pickerState = await studioPage.evaluate(() => {
+                const sel = document.querySelector('select[data-p="theme.headingFont"]');
+                const groups = [...sel.querySelectorAll('optgroup')].map(g => ({
+                    label: g.label,
+                    values: [...g.querySelectorAll('option')].map(o => o.value)
+                }));
+                const manageLink = document.querySelector('a[href="/assets.html"][target="_blank"]');
+                return { groups, hasManageLink: Boolean(manageLink) };
+            });
+
+            assert.equal(studioErrors.length, 0, `Studio should have zero pageerrors: ${studioErrors.join('; ')}`);
+            assert.equal(pickerState.hasManageLink, true, 'Typography section should link to /assets.html with native target="_blank"');
+            const uploadedGrp = pickerState.groups.find(g => /Uploaded Fonts/i.test(g.label));
+            const varGrp = pickerState.groups.find(g => /Font Variables/i.test(g.label));
+            const googleGrp = pickerState.groups.find(g => /Google Fonts/i.test(g.label));
+            assert.ok(uploadedGrp?.values.includes('ArcadeCustomFont'), 'Uploaded Asset Library font must appear in picker');
+            assert.ok(varGrp?.values.includes('var:brand_heading_font'), 'Font variable must appear in picker');
+            assert.ok(googleGrp?.values.includes('Teko') && googleGrp?.values.includes('Cinzel'), 'Full project-wide Google Fonts + Credit Suite fonts must appear');
+            await studioPage.close();
+
+            // 2. Live/Export Overlay font resolution + zero width caps + static sheet verification
+            const ovPage = await browser.newPage();
+            const ovErrors = [];
+            ovPage.on('pageerror', err => ovErrors.push(err.message));
+            await ovPage.setViewport({ width: 1920, height: 1080, deviceScaleFactor: 1 });
+            await ovPage.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=fonts-and-widths-qa&export=1`, { waitUntil: 'networkidle0' });
+            await ovPage.waitForFunction(() => Boolean(window.__creditSuiteReady), { timeout: 10000 });
+
+            const overlayCheck = await ovPage.evaluate(async () => {
+                await window.__creditSuiteSeek(1.2);
+                const vp = document.querySelector('.cs-viewport');
+                const headingVar = vp ? getComputedStyle(vp).getPropertyValue('--cs-heading-font').trim() : '';
+                const assetStyle = document.getElementById('asset-font-faces')?.textContent || document.getElementById('cs-asset-font-faces')?.textContent || '';
+                const googleHref = document.getElementById('cs-google-fonts')?.href || '';
+                const roleW = Math.round(document.querySelector('[data-block-id="fw-role"] .cs-role-table')?.getBoundingClientRect().width || 0);
+
+                await window.__creditSuiteSeek(4.2);
+                const mediaFrame = document.querySelector('[data-block-id="fw-media-auto"] .cs-inline-media-frame');
+                const mediaImg = mediaFrame?.querySelector('img');
+                const mediaW = Math.round(mediaFrame?.getBoundingClientRect().width || 0);
+                const mediaImgH = Math.round(mediaImg?.getBoundingClientRect().height || 0);
+
+                await window.__creditSuiteSeek(7.2);
+                const splitMediaW = Math.round(document.querySelector('[data-block-id="fw-split"] .cs-split-media')?.getBoundingClientRect().width || 0);
+                const splitRowW = Math.round(document.querySelector('[data-block-id="fw-split"] .cs-split-row')?.getBoundingClientRect().width || 0);
+
+                await window.__creditSuiteSeek(10.2);
+                const paraW = Math.round(document.querySelector('[data-block-id="fw-para"] .cs-paragraph-body')?.getBoundingClientRect().width || 0);
+
+                await window.__creditSuitePrepareStaticSheet();
+                const staticMediaW = Math.round(document.querySelector('[data-block-id="fw-media-auto"] .cs-inline-media-frame')?.getBoundingClientRect().width || 0);
+
+                return { headingVar, assetStyle, googleHref, roleW, mediaW, mediaImgH, splitMediaW, splitRowW, paraW, staticMediaW };
+            });
+
+            assert.equal(ovErrors.length, 0, `Overlay should have zero pageerrors: ${ovErrors.join('; ')}`);
+            assert.match(overlayCheck.headingVar, /ArcadeCustomFont/, `var:brand_heading_font should resolve to ArcadeCustomFont (got ${overlayCheck.headingVar})`);
+            assert.match(overlayCheck.assetStyle, /@font-face[\s\S]*ArcadeCustomFont/, 'Uploaded Asset Library font @font-face must be injected');
+            assert.ok(!overlayCheck.googleHref.includes('ArcadeCustomFont'), `Uploaded Asset Library font must NOT be requested from Google Fonts (href: ${overlayCheck.googleHref})`);
+            assert.ok(overlayCheck.googleHref.includes('Teko'), `Google Font Teko should be requested (href: ${overlayCheck.googleHref})`);
+            assert.ok(overlayCheck.roleW >= 1480, `Role-Split should fill 1600px column without old 1040px CSS cap (got ${overlayCheck.roleW}px)`);
+            assert.ok(overlayCheck.mediaW >= 1580, `Auto-height media with card padding should render at ~1600px (got ${overlayCheck.mediaW}px)`);
+            assert.ok(overlayCheck.mediaImgH >= 850, `Auto-height 16:9 media at 1600px wide should scale proportionally ~900px tall (got ${overlayCheck.mediaImgH}px)`);
+            assert.ok(overlayCheck.splitMediaW >= 880, `Split-row mediaWidth=900 should render ~900px wide (got ${overlayCheck.splitMediaW}px)`);
+            assert.ok(overlayCheck.splitRowW >= 1300, `Split-row should expand past old 1040px CSS cap (got ${overlayCheck.splitRowW}px)`);
+            assert.ok(overlayCheck.paraW >= 1480, `Paragraph should fill 1600px column without old 920px CSS cap (got ${overlayCheck.paraW}px)`);
+            assert.ok(overlayCheck.staticMediaW >= 1580, `Static sheet export should preserve full 1600px media width (got ${overlayCheck.staticMediaW}px)`);
+            await ovPage.close();
         } finally {
             await browser.close();
         }

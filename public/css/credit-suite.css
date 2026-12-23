@@ -411,6 +411,7 @@ body.cs-studio-body {
     color: var(--text, #e6edf3);
     font-size: 12px;
     font-weight: 600;
+    text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.14s, border-color 0.14s, color 0.14s;

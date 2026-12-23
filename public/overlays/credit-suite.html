@@ -49,6 +49,7 @@
     <script src="/js/pattern-catalog.js"></script>
     <script src="/js/patterns-shared.js"></script>
     <script src="/js/overlay-shared.js"></script>
+    <script src="/js/overlay-theme.js"></script>
     <script src="/js/credit-suite-engine.js"></script>
     <script type="module">
         import { createCreditSuiteRenderer } from '/js/credit-suite/credit-suite-renderer.js';
@@ -315,6 +316,9 @@
                 if (moduleDisabled) {
                     window.__creditSuiteReady = true;
                     return;
+                }
+                if (renderer?.ensureFontsReady) {
+                    try { await renderer.ensureFontsReady(); } catch {}
                 }
                 if (document.fonts && document.fonts.ready) {
                     try { await document.fonts.ready; } catch {}
