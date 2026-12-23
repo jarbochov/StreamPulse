@@ -884,6 +884,72 @@ test('Trivia clear endpoints stop pending transitions without resetting played q
     }
 });
 
+test('answer-only overlay reveals each playback once, including same-question replay and replacing a pending delay', async t => {
+    const http = require('node:http');
+    const puppeteer = require('puppeteer');
+    const { createStaticRouter } = require('../server/static-router');
+    const dir = fs.mkdtempSync(path.join(__dirname, '..', 'data', '.test-trivia-replay-'));
+    const service = createTriviaService({ dataDir: dir });
+    service.updateSettings({ defaultDuration: 0, manualTransition: true, autoAdvance: false, soundEnabled: false });
+    const question = service.addQuestion({ question: 'Fictional replay question?', choices: ['One', 'Two'], correctIndex: 0 });
+    const route = createTriviaRoutes({ triviaService: service });
+    const rootDir = path.resolve(__dirname, '..');
+    const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
+    let reveals = 0;
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture.local');
+        if (url.pathname === '/api/trivia/question/reveal') reveals++;
+        if (await route(req, res, url.pathname, url)) return;
+        if (url.pathname.startsWith('/api/')) {
+            res.setHeader('content-type', 'application/json');
+            res.end('{}');
+        } else if (!router.handleRequest(req, res)) {
+            res.writeHead(404); res.end();
+        }
+    });
+    let browser;
+    t.after(async () => {
+        await browser?.close();
+        service.destroy();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await puppeteer.launch({ headless: true });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setRequestInterception(true);
+    page.on('request', request => request.url().startsWith(origin) || request.url().startsWith('data:')
+        ? request.continue() : request.abort());
+    await page.evaluateOnNewDocument(() => { window.WebSocket = class { send() {} close() {} }; });
+    await page.goto(`${origin}/overlays/trivia.html?view=answer&triggerReveal=1`, { waitUntil: 'networkidle0' });
+    const first = service.startQuestion(question.id);
+    await page.evaluate(state => window.render(state), first);
+    await page.waitForFunction('currentState.status === "reveal"');
+    assert.equal(reveals, 1);
+    await page.evaluate(state => window.render(state), first);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(reveals, 1, 'repeated snapshots cannot reveal the same playback twice');
+    const replay = service.startQuestion(question.id);
+    assert.notEqual(replay.activeQuestion.startedAt, first.activeQuestion.startedAt);
+    await page.evaluate(state => window.render(state), replay);
+    await page.waitForFunction('currentState.status === "reveal"');
+    assert.equal(reveals, 2, 'same bank question can reveal again on a new start');
+    const pending = service.startQuestion(question.id);
+    pending.settings.answerTriggerDelay = 5;
+    await page.evaluate(state => window.render(state), pending);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const replacement = service.startQuestion(question.id);
+    replacement.settings.answerTriggerDelay = 0.02;
+    await page.evaluate(state => window.render(state), replacement);
+    await page.waitForFunction('currentState.status === "reveal"', { timeout: 1000 });
+    assert.equal(reveals, 3, 'a new playback replaces the old pending delay rather than inheriting it');
+    assert.deepEqual(errors, []);
+});
+
 test('Trivia Studio preserves unsaved toggles during live updates; overlay sound respects saved controls and URL overrides', async t => {
     const { createServer } = require('node:http');
     const { createStaticRouter } = require('../server/static-router');

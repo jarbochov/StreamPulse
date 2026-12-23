@@ -248,19 +248,18 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
         browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
         const page = await browser.newPage();
         const errors = [];
-        let confirmLoad = true;
         page.on('pageerror', error => errors.push(error.message));
-        page.on('dialog', dialog => {
-            if (dialog.type() === 'prompt') dialog.accept('Fictional saved item');
-            else if (confirmLoad) dialog.accept();
-            else dialog.dismiss();
-        });
         await page.setRequestInterception(true);
         page.on('request', request => {
             if (new URL(request.url()).origin === origin) request.continue();
             else request.respond({ status: 200, body: '' });
         });
         await page.goto(`${origin}/polls.html`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => {
+            window.fixtureConfirmLoad = true;
+            window.StreamPulse.confirm = async () => window.fixtureConfirmLoad;
+            window.StreamPulse.prompt = async () => 'Fictional saved item';
+        });
         await page.click('#tab-btn-tourney');
         await page.waitForSelector('#save-tourney-template', { visible: true });
         await page.click('#save-tourney-template');
@@ -321,10 +320,10 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
         await page.waitForFunction(() => document.getElementById('entrant1-votes').textContent === 'Grand Champion');
         assert.equal(service.getPollTournament().status, 'COMPLETED');
         await page.click('#tab-btn-templates');
-        confirmLoad = false;
+        await page.evaluate(() => { window.fixtureConfirmLoad = false; });
         await page.click(`[data-template-id="${template.id}"] [data-library-action="delete-template"]`);
         assert.equal(service.getTournamentPresets({ isPoll: true }).length, 2, 'cancelled deletion preserves template');
-        confirmLoad = true;
+        await page.evaluate(() => { window.fixtureConfirmLoad = true; });
         await page.click(`[data-template-id="${template.id}"] [data-library-action="delete-template"]`);
         await page.waitForFunction(id => !document.querySelector(`[data-template-id="${id}"]`), {}, template.id);
         await page.click(`[data-history-id="${checkpoint.id}"] [data-library-action="delete-history"]`);
@@ -434,9 +433,12 @@ test('Poll Manager and overlay show a 16-player losers bracket without disruptin
         const page = await browser.newPage();
         await page.setViewport({ width: 1280, height: 720 });
         await page.goto(`${origin}/polls.html`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(() => {
+            window.StreamPulse.confirm = async () => true;
+            window.StreamPulse.prompt = async () => 'Fictional saved item';
+        });
         await page.click('#tab-btn-tourney');
         await page.waitForSelector('button[onclick="repairPollBracket()"]', { visible: true });
-        page.once('dialog', dialog => dialog.accept());
         await page.$eval('button[onclick="repairPollBracket()"]', button => button.click());
         await page.waitForSelector('#bracket-nav-losers', { visible: true });
         assert.throws(() => service.startTournamentMatch('lb_1_1', { isPoll: true }), /End the current poll/);

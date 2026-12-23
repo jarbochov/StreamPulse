@@ -358,7 +358,7 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
         if (!list.length) continue;
         if (livePools.has(pool.id)) {
             for (const exclName of list) {
-                if (!shouldUnmute.has(exclName)) exclusiveMute.add(exclName);
+                exclusiveMute.add(exclName);
             }
         } else if (pool.restoreExclusiveAudio && autoMutedExclusive) {
             for (const exclName of list) {
@@ -369,14 +369,13 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
     // Standalone scene-level audio rules (for non-slot scenes like resizable app captures)
     const sceneRuleMuteRestore = new Set();
     for (const rule of (Array.isArray(sceneAudioRules) ? sceneAudioRules : [])) {
-        if (!rule || rule.enabled === false) continue;
+        if (!rule) continue;
         const ruleScenes = Array.isArray(rule.scenes) ? rule.scenes : [];
-        const isActive = sceneSet.size > 0 && ruleScenes.some(sc => sceneSet.has(sc));
+        const isActive = rule.enabled !== false && sceneSet.size > 0 && ruleScenes.some(sc => sceneSet.has(sc));
         if (isActive) {
             for (const unmuteName of (Array.isArray(rule.unmuteSources) ? rule.unmuteSources : [])) {
                 if (!unmuteName) continue;
                 shouldUnmute.add(unmuteName);
-                exclusiveMute.delete(unmuteName);
                 exclusiveRestore.delete(unmuteName);
                 sceneRuleMuteRestore.delete(unmuteName);
                 if (plannedNames.has(unmuteName)) {
@@ -391,7 +390,7 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
                 }
             }
             for (const muteName of (Array.isArray(rule.muteSources) ? rule.muteSources : [])) {
-                if (!muteName || shouldUnmute.has(muteName)) continue;
+                if (!muteName) continue;
                 exclusiveMute.add(muteName);
             }
         } else if (rule.restoreOnExit !== false) {
@@ -411,7 +410,13 @@ function computeAudioMutePlan(slots, { activeSlotIds = null, currentScene = '', 
     }
     for (const exclName of exclusiveMute) {
         exclusiveRestore.delete(exclName);
-        if (!plannedNames.has(exclName)) {
+        const existing = plan.find(p => p.inputName === exclName);
+        if (existing) {
+            existing.muted = true;
+            existing.exclusive = true;
+            delete existing.sceneRule;
+            delete existing.sceneRuleRestore;
+        } else {
             plan.push({ inputName: exclName, muted: true, exclusive: true });
             plannedNames.add(exclName);
         }

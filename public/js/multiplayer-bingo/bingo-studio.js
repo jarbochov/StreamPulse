@@ -81,7 +81,7 @@ function esc(s) {
 }
 
 async function api(url, opts = {}) {
-    const res = await fetch(url, {
+    const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}history=summary`, {
         headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
         ...opts
     });

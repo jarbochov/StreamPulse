@@ -1345,10 +1345,16 @@
             return !hidden && obsActive && obsVisible;
         }
 
+        function revealPlaybackKey() {
+            const question = currentState?.activeQuestion;
+            if (!question) return null;
+            return JSON.stringify([question.id || currentState.currentIndex || 0, question.startedAt || 0]);
+        }
+
         async function executeRevealFromOverlay(qId) {
             if (!triggerRevealParam || !isOverlayActiveOnAir()) return;
             if (!currentState || currentState.status !== 'question' || !currentState.activeQuestion) return;
-            const liveQId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
+            const liveQId = revealPlaybackKey();
             if (liveQId !== qId || revealTriggerInFlight || lastTriggeredQuestionId === qId) return;
             revealTriggerInFlight = true;
             lastTriggeredQuestionId = qId;
@@ -1356,14 +1362,15 @@
                 const res = await fetch('/api/trivia/question/reveal', { method: 'POST' });
                 if (res.ok) {
                     const next = await res.json();
-                    if (next && next.status) render(next);
+                    if (next && next.status && revealPlaybackKey() === qId) render(next);
                 } else {
-                    lastTriggeredQuestionId = null;
+                    if (lastTriggeredQuestionId === qId) lastTriggeredQuestionId = null;
                 }
             } catch {
-                lastTriggeredQuestionId = null;
+                if (lastTriggeredQuestionId === qId) lastTriggeredQuestionId = null;
             } finally {
                 revealTriggerInFlight = false;
+                if (revealPlaybackKey() !== qId) void maybeTriggerRevealFromOverlay();
             }
         }
 
@@ -1376,7 +1383,7 @@
                 cancelPendingRevealTrigger();
                 return;
             }
-            const qId = currentState.activeQuestion.id || String(currentState.currentIndex ?? 0);
+            const qId = revealPlaybackKey();
             if (revealTriggerInFlight || lastTriggeredQuestionId === qId || pendingTriggerQuestionId === qId) return;
             const delaySec = resolveAnswerTriggerDelaySec();
             if (delaySec <= 0) {
@@ -1796,12 +1803,13 @@
                 }
             }
 
-            if (q && q.id && lastTriggeredQuestionId && lastTriggeredQuestionId !== q.id) {
+            const playbackKey = revealPlaybackKey();
+            if (lastTriggeredQuestionId && lastTriggeredQuestionId !== playbackKey) {
                 lastTriggeredQuestionId = null;
             }
             if (data.status !== 'question') {
                 cancelPendingRevealTrigger();
-            } else if (q && q.id && pendingTriggerQuestionId && pendingTriggerQuestionId !== q.id) {
+            } else if (pendingTriggerQuestionId && pendingTriggerQuestionId !== playbackKey) {
                 cancelPendingRevealTrigger();
             }
 

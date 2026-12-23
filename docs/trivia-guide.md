@@ -50,6 +50,10 @@ Gameplay controls apply with **Save Settings**. Disable **Enable Chat Voting** f
 - **Reset**: Click **Reset Session** to return the overlay to an idle state.
 - **Clear Question**: In Manual Transition mode, hide the current question and stop pending transitions without resetting the bank or played marks. This is separate from Reset.
 
+### Answer-only scene reveal
+
+Add `/overlays/trivia.html?view=answer&triggerReveal=1` as the Browser Source in your answer scene. Set **Answer-Only Trigger Delay** in Studio, or append `&triggerDelay=3` for a three-second per-source override. Activation schedules one reveal for that question playback; restarting the same question permits another reveal. A new playback replaces any pending delay. Hidden sources and preview URLs do not trigger reveals.
+
 ---
 
 ## 3. Overlay Theming & Interactive Live Preview

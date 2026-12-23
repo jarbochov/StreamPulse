@@ -24,7 +24,12 @@ async function resolveTarget(obsService, target, cache = new Map()) {
         items = await find(items);
         if (!items) throw new Error('Saved group is no longer in this scene. Rebind this state.');
     }
-    const matches = items.filter(item => item.sourceName === target.sourceName
+    const hasSourceName = typeof target.sourceName === 'string' && target.sourceName.trim() !== '';
+    const hasSceneItemId = Number.isInteger(target.sceneItemId);
+    if (!hasSourceName && !hasSceneItemId) {
+        throw new Error('Provide a source name or scene item ID to resolve the target.');
+    }
+    const matches = items.filter(item => (!hasSourceName || item.sourceName === target.sourceName)
         && (target.sceneItemId == null || item.sceneItemId === target.sceneItemId));
     if (matches.length !== 1) throw new Error('Scene item is missing or ambiguous. Rebind this state to the intended item.');
     return matches[0];

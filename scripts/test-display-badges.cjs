@@ -180,5 +180,78 @@ test('standalone library badge builder preserves rich fields, previews and mount
     await page.waitForFunction(() => document.querySelector('#dirty-state').textContent === 'Saved');
     assert.equal(badge.kind, 'badge');
     assert.equal(badge.badge.imageGroup.showLabels, true);
+
+    await page.evaluate(async () => {
+        const { createThemeManager } = await import('/js/displays/theme-manager.js');
+        const themes = [
+            { id: 'theme-one', name: 'Fictional One', bgMode: 'gradient', bgGradientAngle: 135, blur: 4 },
+            { id: 'theme-two', name: 'Fictional Two', bgMode: 'gradient', bgGradientAngle: 90, blur: 8 }
+        ];
+        const fixture = window.themeManagerFixture = {
+            confirmations: [], shouldDiscard: false, deferNextConfirmation: false, resolveConfirmation: null, manager: null
+        };
+        fixture.manager = createThemeManager({
+            getThemes: () => themes,
+            getDefaultThemeId: () => '',
+            getDisplays: () => [],
+            request: async () => ({}),
+            styledConfirm: async (...args) => {
+                fixture.confirmations.push(args);
+                if (fixture.deferNextConfirmation) {
+                    fixture.deferNextConfirmation = false;
+                    return new Promise(resolve => { fixture.resolveConfirmation = resolve; });
+                }
+                return fixture.shouldDiscard;
+            },
+            onThemesChanged: async () => {}
+        });
+        fixture.manager.open('theme-one');
+    });
+    await page.$eval('[data-theme-field="name"]', node => {
+        node.value = 'Edited Fictional One';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('[data-theme-select="theme-two"]');
+    await page.waitForFunction(() => window.themeManagerFixture.confirmations.length === 1);
+    assert.equal(await page.$eval('[data-theme-field="name"]', node => node.value), 'Edited Fictional One', 'canceling a theme switch preserves the unsaved draft');
+    assert.equal(await page.evaluate(() => window.themeManagerFixture.confirmations[0][2].confirmText), 'Discard Changes');
+    await page.evaluate(() => { window.themeManagerFixture.shouldDiscard = true; });
+    await page.click('[data-theme-select="theme-two"]');
+    await page.waitForFunction(() => document.querySelector('[data-theme-field="name"]')?.value === 'Fictional Two');
+    await page.$eval('[data-theme-field="name"]', node => {
+        node.value = 'Edited Fictional Two';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.evaluate(() => { window.themeManagerFixture.shouldDiscard = false; });
+    await page.click('[data-theme-act="new"]');
+    await page.waitForFunction(() => window.themeManagerFixture.confirmations.length === 3);
+    assert.equal(await page.$eval('[data-theme-field="name"]', node => node.value), 'Edited Fictional Two', 'canceling New Theme preserves the current draft');
+    assert.equal(await page.$eval('[data-theme-select="theme-two"]', node => node.classList.contains('is-active')), true, 'canceling New Theme preserves the selected theme');
+
+    await page.evaluate(() => { window.themeManagerFixture.deferNextConfirmation = true; });
+    await page.click('[data-theme-select="theme-one"]');
+    await page.waitForFunction(() => window.themeManagerFixture.resolveConfirmation !== null);
+    await page.$eval('[data-theme-field="name"]', node => {
+        node.value = 'Newer Fictional Edit';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.evaluate(() => window.themeManagerFixture.resolveConfirmation(true));
+    await page.waitForFunction(() => document.querySelector('[data-theme-field="name"]')?.value === 'Newer Fictional Edit');
+    assert.equal(await page.$eval('[data-theme-select="theme-two"]', node => node.classList.contains('is-active')), true, 'an accepted stale prompt cannot replace newer edits or selection');
+
+    await page.$eval('[data-theme-field="blur"]', node => {
+        node.value = '24';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(await page.$eval('[data-theme-preview]', node => node.style.backdropFilter), 'blur(24px)', 'theme blur updates the live preview');
+    await page.$eval('[data-theme-field="bgGradientAngle"]', node => {
+        node.value = '200';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(await page.$eval('[data-theme-gradient-angle-readout]', node => node.textContent), '200°', 'gradient angle readout tracks slider input');
+    await page.evaluate(() => { window.themeManagerFixture.shouldDiscard = true; });
+    await page.click('[data-theme-act="new"]');
+    await page.waitForFunction(() => document.querySelector('[data-theme-field="name"]')?.value === 'Theme 3');
+    await page.evaluate(() => window.themeManagerFixture.manager.close());
     assert.deepEqual(errors, []);
 });

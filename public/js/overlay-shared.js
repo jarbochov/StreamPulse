@@ -1712,13 +1712,22 @@ html.sp-fx-paused .sp-num-prev {
       });
     }
   }
-  function cleanupNode(node) {
-    if (!node) return;
+  function cleanupNode(node, seen = /* @__PURE__ */ new Set()) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (typeof node._cleanup === "function") {
+      const cleanup = node._cleanup;
+      node._cleanup = null;
+      try {
+        cleanup();
+      } catch {
+      }
+    }
     if (node._igResizeObserver) {
       node._igResizeObserver.disconnect();
       node._igResizeObserver = null;
     }
-    node.querySelectorAll?.(".sp-saved-badge").forEach((child) => cleanupNode(child));
+    node.querySelectorAll?.(".sp-variable-display, .sp-saved-badge").forEach((child) => cleanupNode(child, seen));
     if (node._alertHandle) {
       const handle = node._alertHandle;
       node._alertHandle = null;
@@ -14156,8 +14165,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     window.addEventListener("pointerdown", unlock, { capture: true, passive: true });
     window.addEventListener("keydown", unlock, { capture: true, passive: true });
   }
-  function scheduleCountdownTone(ctx, kind, volumePct) {
-    if (!ctx || ctx.state !== "running") return;
+  function scheduleCountdownTone(ctx, kind, volumePct, owner = null, generation = 0) {
+    if (!ctx || ctx.state !== "running" || owner && (owner.disposed || document.hidden || owner.audioGeneration !== generation)) return;
     const vol = Math.max(0.01, Math.min(1, (Number(volumePct) || 65) / 100)) * 0.35;
     const now = ctx.currentTime;
     const tone = (freq, dur, type = "sine", startOffset = 0, endFreq = null, gainMul = 1) => {
@@ -14171,6 +14180,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       gain.gain.exponentialRampToValueAtTime(1e-4, now + startOffset + dur);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      if (owner) {
+        owner.activeOscillators.add(osc);
+        osc.addEventListener("ended", () => owner.activeOscillators.delete(osc), { once: true });
+      }
       osc.start(now + startOffset);
       osc.stop(now + startOffset + dur + 0.02);
     };
@@ -14196,16 +14209,27 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       tone(440, 0.42, "sine", 0.18, 880, 0.85);
     }
   }
-  function playCountdownTone(kind, volumePct = 65) {
-    if (!kind || kind === "none" || volumePct <= 0) return;
+  function playCountdownTone(kind, volumePct = 65, owner = null) {
+    if (!kind || kind === "none" || volumePct <= 0 || owner && (owner.disposed || document.hidden)) return;
     const ctx = getAudioCtx();
     if (!ctx) return;
+    const generation = owner?.audioGeneration || 0;
     if (ctx.state === "running") {
-      scheduleCountdownTone(ctx, kind, volumePct);
+      scheduleCountdownTone(ctx, kind, volumePct, owner, generation);
     } else if (ctx.state === "suspended") {
-      ctx.resume().then(() => scheduleCountdownTone(ctx, kind, volumePct)).catch(() => {
+      ctx.resume().then(() => scheduleCountdownTone(ctx, kind, volumePct, owner, generation)).catch(() => {
       });
     }
+  }
+  function stopCountdownSounds(owner) {
+    owner.audioGeneration++;
+    for (const osc of owner.activeOscillators) {
+      try {
+        osc.stop();
+      } catch {
+      }
+    }
+    owner.activeOscillators.clear();
   }
   function resolveTimerRemaining(timerState, nowMs) {
     if (!timerState) return null;
@@ -14282,11 +14306,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const preview = status?.countdownPreview || null;
     const isPreview = Boolean(preview);
     const boundTimerId = element?.display?.timerId || cfg.timerId || "";
-    const timersMap = status?.timers || {};
+    const timersMap = status?.timerData?.timers || status?.timers || {};
     const liveTimer = boundTimerId ? timersMap[boundTimerId] : null;
     let ctx = host._spCountdownCtx;
     if (!ctx || !host.contains(ctx.root)) {
-      host.innerHTML = "";
+      for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
+      host.replaceChildren();
       const root2 = document.createElement("div");
       root2.className = "sp-variable-display sp-display-countdown";
       root2.innerHTML = `
@@ -14323,6 +14348,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         lastWholeSec: null,
         zeroReachedAt: 0,
         playedZeroSound: false,
+        activeOscillators: /* @__PURE__ */ new Set(),
+        audioGeneration: 0,
         rafId: 0,
         disposed: false
       };
@@ -14334,21 +14361,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             cancelAnimationFrame(ctx.rafId);
             ctx.rafId = 0;
           }
+          stopCountdownSounds(ctx);
         } else if (!ctx.rafId) {
           paintFrame(Date.now());
         }
       };
       document.addEventListener("visibilitychange", onVisibility);
-      const prevCleanup = host._spCleanup;
-      host._spCleanup = () => {
+      root2._cleanup = () => {
         ctx.disposed = true;
         document.removeEventListener("visibilitychange", onVisibility);
         if (ctx.rafId) {
           cancelAnimationFrame(ctx.rafId);
           ctx.rafId = 0;
         }
-        delete host._spCountdownCtx;
-        if (typeof prevCleanup === "function") prevCleanup();
+        stopCountdownSounds(ctx);
+        if (host._spCountdownCtx === ctx) delete host._spCountdownCtx;
       };
     }
     ctx.cfg = cfg;
@@ -14428,7 +14455,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const wholeSec = Math.ceil(remainingMs / 1e3);
       if (running && wholeSec > 0 && ctx.lastWholeSec !== null && wholeSec < ctx.lastWholeSec) {
         if (escState.tickSound && escState.tickSound !== "none") {
-          playCountdownTone(escState.tickSound, c.soundVolume);
+          playCountdownTone(escState.tickSound, c.soundVolume, ctx);
         }
       }
       ctx.lastWholeSec = wholeSec;
@@ -14436,7 +14463,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (!ctx.zeroReachedAt) ctx.zeroReachedAt = nowMs;
         if (!ctx.playedZeroSound && c.zeroSound && c.zeroSound !== "none" && (running || !ctx.isPreview)) {
           ctx.playedZeroSound = true;
-          playCountdownTone(c.zeroSound, c.soundVolume);
+          playCountdownTone(c.zeroSound, c.soundVolume, ctx);
         }
       } else {
         ctx.zeroReachedAt = 0;
@@ -14613,6 +14640,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_display_countdown = __toESM(require_display_countdown());
       init_fonts();
       init_styles();
+      init_lifecycle();
       stylesInjected2 = false;
       sharedAudioCtx = null;
       audioUnlockInstalled = false;
@@ -16185,11 +16213,26 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (analog && cfg.showSeconds && cfg.secondMotion === "sweep") {
       let rafId = 0;
       const loop = () => {
+        rafId = 0;
+        if (document.hidden || !root2.isConnected) return;
         renderTick();
         rafId = requestAnimationFrame(loop);
       };
-      rafId = requestAnimationFrame(loop);
-      root2._cleanup = () => cancelAnimationFrame(rafId);
+      const onVisibility = () => {
+        if (document.hidden) {
+          if (rafId) cancelAnimationFrame(rafId);
+          rafId = 0;
+        } else if (!rafId && root2.isConnected) {
+          renderTick();
+          rafId = requestAnimationFrame(loop);
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+      if (!document.hidden) rafId = requestAnimationFrame(loop);
+      root2._cleanup = () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        document.removeEventListener("visibilitychange", onVisibility);
+      };
     } else {
       const iv = setInterval(renderTick, 1e3);
       root2._cleanup = () => clearInterval(iv);
@@ -16795,7 +16838,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!status.broadcastState) status.broadcastState = broadcastStateCache;
-    if (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars)) {
+    if (status.modules?.variableSets !== false && (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars))) {
       try {
         const response = await fetch("/api/variables", { cache: "no-store" });
         if (response.ok) {
@@ -16837,7 +16880,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
               collectReferencedVarNames(item, out);
             }
           }
-        } else if ((k === "variableName" || k === "listVariable" || k === "variable" || k === "maxVariable" || k === "capVariable") && typeof v === "string" && v.trim()) {
+        } else if ((k === "variableName" || k === "listVariable" || k === "variable" || k === "maxVariable" || k === "capVariable" || ["scoreAVar", "scoreBVar", "nameAVar", "nameBVar", "roundVar"].includes(k)) && typeof v === "string" && v.trim()) {
           out.add(v.trim().toLowerCase());
         } else {
           collectReferencedVarNames(v, out);
@@ -16881,7 +16924,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const setIds = /* @__PURE__ */ new Set();
     if (definition?.catalogId) setIds.add(definition.catalogId);
     if (binding?.setId) setIds.add(binding.setId);
-    if (definition?.table?.setId) setIds.add(definition.table.setId);
+    const collectSetIds = (value) => {
+      if (!value || typeof value !== "object") return;
+      if (typeof value.setId === "string" && value.setId) setIds.add(value.setId);
+      for (const child of Object.values(value)) collectSetIds(child);
+    };
+    collectSetIds(definition);
+    collectSetIds(binding);
+    if (definition?.kind === "carousel" && definition.carousel?.sourceMode === "set") {
+      const targetId = binding?.setId || definition.catalogId || "";
+      if (!variableSets.some((set) => set?.id === targetId) && variableSets[0]?.id) {
+        setIds.add(variableSets[0].id);
+      }
+    }
     const refs = /* @__PURE__ */ new Set();
     collectReferencedVarNames(definition, refs);
     collectReferencedVarNames(binding, refs);
@@ -16898,12 +16953,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     if (!setIds.size) return null;
-    for (const s of variableSets) {
-      if (!setIds.has(s.id)) continue;
-      for (const f of s.fields || []) {
-        if (f?.targetSet) setIds.add(f.targetSet);
+    let previousSize;
+    do {
+      previousSize = setIds.size;
+      for (const s of variableSets) {
+        if (!setIds.has(s.id)) continue;
+        for (const f of s.fields || []) {
+          if (f?.targetSet) setIds.add(f.targetSet);
+        }
       }
-    }
+    } while (setIds.size !== previousSize);
     return variableSets.filter((s) => setIds.has(s.id));
   }
   function renderVariableDisplay(host, element, status = {}) {
@@ -18147,7 +18206,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     return JSON.stringify(table);
   }
   async function loadLiveExtras(status, elements = null) {
-    if (status.modules?.variableSets !== false) await loadDisplayLibrary(status, elements);
+    await loadDisplayLibrary(status, elements);
     try {
       const needsSets = !Array.isArray(elements) || elements.some((el) => el.type === "alert" || /\{\{\s*var\./i.test(JSON.stringify(el)));
       if (needsSets && status.modules?.variableSets !== false && !Array.isArray(status.variableSets) && Date.now() >= retrySetsAt) {
@@ -18170,7 +18229,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       let needTimers = true, needGoals = true, needPlan = true, needWeather = true;
       if (Array.isArray(elements)) {
         const raw = elements.map((el) => `${el.type || ""} ${el.content || ""} ${el.progress?.label || ""} ${(el.items || []).join(" ")}`).join(" ");
-        needTimers = /\btimer\./i.test(raw);
+        needTimers = /\btimer\./i.test(raw) || elements.some((el) => {
+          if (el.type !== "data-display") return false;
+          const definition = status.variableDisplays?.find((display) => display.id === el.display?.displayId);
+          return definition?.kind === "countdown" && Boolean(el.display?.timerId || definition.countdown?.timerId);
+        });
         needGoals = /\bgoal\./i.test(raw);
         needPlan = elements.some((el) => el.type === "game-list") || /\bplan\./i.test(raw);
         needWeather = /\bweather\./i.test(raw);

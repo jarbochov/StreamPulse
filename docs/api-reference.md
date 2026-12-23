@@ -1270,6 +1270,8 @@ See [Display Library](variable-displays.md) for layout behavior and Operator Mod
 
 ## Multiplayer Bingo (LAN) (`/api/multiplayer-bingo`)
 
+State responses default to complete archived card grids for compatibility. Add `?history=summary` to the root `GET` or any mutation returning `state` to request archive metadata without cell grids: `history[].cards` becomes `{id,name,color}[]` and `history[].pack` becomes `{id,name,size,claimMode}`; titles, dates, flags and standings are unchanged. For example, `POST /api/multiplayer-bingo/call?history=summary` with `{"prompt":0}` performs the normal caller action and returns `{ok:true,state}`. Fetch `GET /api/multiplayer-bingo/history/:id` for `{ok:true,entry}` with complete cards, or append `/pdf` for a printable export. Live state is journaled in `data/multiplayer-bingo-live.json` against the archive checkpoint in `data/multiplayer-bingo.json`; both files are included in full backups.
+
 Opt-in LAN multiplayer Bingo studio (`multiplayer_bingo_enabled`, persisted in `data/multiplayer-bingo.json`) with Prompt Packs, Independent & Lockout claim modes, Host LAN IP share links, Four Corners wins, Host Caller, and Confirm Mode.
 
 ### Host & Companion Endpoints

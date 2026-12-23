@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const { once } = require('node:events');
 const { createMusicService } = require('../server/services/music');
 const { createMusicRoutes } = require('../server/routes/music');
 
@@ -12,6 +13,73 @@ const PNG_1X1 = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     'base64'
 );
+
+test('shipped music bridge retains same-album artwork across failed pushes and restores artwork after server restart', { timeout: 15000 }, async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-music-bridge-runtime-'));
+    const config = { music: { enabled: true, source: 'push' } };
+    const create = () => createMusicService({ dataDir: dir, getConfig: () => config });
+    let service = create();
+    let track = 'Fictional Track A';
+    let failed = false;
+    let restarted = false;
+    const pushes = [];
+    let complete;
+    const finished = new Promise(resolve => { complete = resolve; });
+    const server = http.createServer(async (req, res) => {
+        res.setHeader('content-type', 'application/json');
+        if (req.url === '/requests/status.json') {
+            res.end(JSON.stringify({ state: 'playing', length: 60, position: 0.1,
+                information: { category: { meta: { title: track, artist: 'Fictional Artist', album: 'Shared Album' } } } }));
+        } else if (req.url === '/art') {
+            res.end(PNG_1X1);
+        } else if (req.url === '/api/music/update') {
+            const chunks = [];
+            for await (const chunk of req) chunks.push(chunk);
+            const payload = JSON.parse(Buffer.concat(chunks).toString());
+            if (payload.state === 'stopped') { res.end('{}'); return; }
+            pushes.push(payload);
+            if (payload.track.endsWith('B') && !failed) {
+                failed = true;
+                res.writeHead(503);
+                res.end('{}');
+                return;
+            }
+            const music = service.updateState(payload);
+            res.end(JSON.stringify({ music }));
+            if (payload.track.endsWith('A')) track = 'Fictional Track B';
+            else if (!restarted) {
+                service.stopPolling();
+                service = create();
+                restarted = true;
+            } else if (music.artworkUrl) complete();
+        } else {
+            res.writeHead(404);
+            res.end('{}');
+        }
+    });
+    let child;
+    t.after(async () => {
+        if (child && child.exitCode === null) {
+            child.kill('SIGTERM');
+            await once(child, 'exit');
+        }
+        service.stopPolling();
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    child = spawn(process.execPath, [path.join(__dirname, 'music-bridge.mjs'),
+        '--url', `http://127.0.0.1:${port}`, '--source', 'vlc',
+        '--vlc-host', '127.0.0.1', '--vlc-port', String(port), '--poll', '1', '--heartbeat', '1'
+    ], { stdio: 'ignore' });
+    await finished;
+    assert.equal(failed, true);
+    const sameAlbumPushes = pushes.filter(payload => payload.track.endsWith('B') && payload.artworkBase64);
+    assert.equal(sameAlbumPushes.length, 3, 'changed track, failed-push retry, and restart recovery all supply artwork');
+    assert.ok(service.getState().artworkUrl);
+});
 
 test('Music push service handles track updates, base64 artwork, heartbeat dedupe, auth token, and stale expiry', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-music-bridge-'));

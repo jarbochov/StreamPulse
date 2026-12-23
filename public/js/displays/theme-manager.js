@@ -122,7 +122,7 @@ function syncThemePreview(previewEl, t) {
         const gSpec = {
             enabled: true,
             type: t.bgGradientType || 'linear',
-            angle: Number(t.bgGradientAngle) || 135,
+            angle: Number(t.bgGradientAngle ?? 135),
             from: t.background,
             to: t.bgGradientTo,
             animate: Boolean(t.bgGradientAnimate),
@@ -146,6 +146,9 @@ function syncThemePreview(previewEl, t) {
     previewEl.style.color = t.color;
     previewEl.style.fontFamily = t.fontFamily;
     previewEl.style.borderRadius = `${Number(t.radius) || 0}px`;
+    const blur = Math.max(0, Math.min(32, Number(t.blur) || 0));
+    previewEl.style.backdropFilter = blur ? `blur(${blur}px)` : '';
+    previewEl.style.webkitBackdropFilter = blur ? `blur(${blur}px)` : '';
 
     const titleEl = previewEl.querySelector('[data-tp-title]');
     if (titleEl) {
@@ -233,7 +236,48 @@ export function createThemeManager({
 }) {
     let modalEl = null;
     let activeThemeDraft = null;
+    let activeThemeBaseline = null;
+    let activeThemeIsNew = false;
+    let draftSwitchPromptOpen = false;
     let modalError = '';
+
+    function cloneTheme(theme) {
+        return JSON.parse(JSON.stringify(theme));
+    }
+
+    function setActiveThemeDraft(theme, isNew = false) {
+        activeThemeDraft = theme ? { ...DEFAULT_THEME, ...cloneTheme(theme) } : null;
+        activeThemeIsNew = Boolean(isNew);
+        activeThemeBaseline = activeThemeDraft && !activeThemeIsNew ? cloneTheme(activeThemeDraft) : null;
+    }
+
+    function isActiveThemeDirty() {
+        return Boolean(activeThemeDraft && (
+            activeThemeIsNew
+            || JSON.stringify(activeThemeDraft) !== JSON.stringify(activeThemeBaseline)
+        ));
+    }
+
+    async function confirmDraftSwitch(nextName) {
+        if (!isActiveThemeDirty()) return true;
+        if (draftSwitchPromptOpen) return false;
+        const draftAtPrompt = activeThemeDraft;
+        const snapshotAtPrompt = JSON.stringify(draftAtPrompt);
+        draftSwitchPromptOpen = true;
+        let discard = false;
+        try {
+            discard = Boolean(await styledConfirm(
+                'Discard Unsaved Theme Changes?',
+                `Discard unsaved changes to "${draftAtPrompt.name || 'this theme'}" and ${nextName}?`,
+                { danger: true, confirmText: 'Discard Changes' }
+            ));
+        } finally {
+            draftSwitchPromptOpen = false;
+        }
+        return discard
+            && activeThemeDraft === draftAtPrompt
+            && JSON.stringify(activeThemeDraft) === snapshotAtPrompt;
+    }
 
     function close() {
         if (modalEl) {
@@ -243,6 +287,8 @@ export function createThemeManager({
             modalEl = null;
         }
         activeThemeDraft = null;
+        activeThemeBaseline = null;
+        activeThemeIsNew = false;
         modalError = '';
     }
 
@@ -344,8 +390,8 @@ export function createThemeManager({
                                 </select>
                             </label>
                             <label class="field-label">
-                                <span>Gradient Angle (${Number(d.bgGradientAngle) || 0}°)</span>
-                                <input type="range" data-theme-field="bgGradientAngle" min="0" max="360" step="5" value="${Number(d.bgGradientAngle) || 135}">
+                                <span>Gradient Angle (<span data-theme-gradient-angle-readout>${Number(d.bgGradientAngle ?? 135)}°</span>)</span>
+                                <input type="range" data-theme-field="bgGradientAngle" min="0" max="360" step="5" value="${Number(d.bgGradientAngle ?? 135)}">
                             </label>
                             <label class="check-row" style="align-self:end;padding-bottom:6px;">
                                 <input type="checkbox" data-theme-bool="bgGradientAnimate" ${d.bgGradientAnimate ? 'checked' : ''}>
@@ -437,7 +483,7 @@ export function createThemeManager({
         const initial = (selectThemeId && themes.find(t => t.id === selectThemeId))
             || themes[0]
             || { ...DEFAULT_THEME };
-        activeThemeDraft = { ...DEFAULT_THEME, ...JSON.parse(JSON.stringify(initial)) };
+        setActiveThemeDraft(initial);
         modalError = '';
 
         modalEl = document.createElement('div');
@@ -484,8 +530,8 @@ export function createThemeManager({
             const row = e.target.closest('[data-theme-select]');
             if (row) {
                 const found = (getThemes() || []).find(t => t.id === row.dataset.themeSelect);
-                if (found) {
-                    activeThemeDraft = { ...DEFAULT_THEME, ...JSON.parse(JSON.stringify(found)) };
+                if (found && found.id !== activeThemeDraft?.id && await confirmDraftSwitch(`switch to "${found.name}"`)) {
+                    setActiveThemeDraft(found);
                     modalError = '';
                     renderModal();
                 }
@@ -496,12 +542,14 @@ export function createThemeManager({
             const act = actBtn.dataset.themeAct;
             modalError = '';
             if (act === 'new') {
-                activeThemeDraft = { ...DEFAULT_THEME, name: `Theme ${(getThemes() || []).length + 1}` };
+                if (!await confirmDraftSwitch('start a new theme')) return;
+                setActiveThemeDraft({ ...DEFAULT_THEME, name: `Theme ${(getThemes() || []).length + 1}` }, true);
                 renderModal();
                 return;
             }
             if (act === 'duplicate' && activeThemeDraft) {
-                activeThemeDraft = { ...JSON.parse(JSON.stringify(activeThemeDraft)), id: '', name: `${activeThemeDraft.name} Copy`.slice(0, 80) };
+                if (!await confirmDraftSwitch('create a duplicate')) return;
+                setActiveThemeDraft({ ...cloneTheme(activeThemeDraft), id: '', name: `${activeThemeDraft.name} Copy`.slice(0, 80) }, true);
                 renderModal();
                 return;
             }
@@ -512,7 +560,7 @@ export function createThemeManager({
                         method: 'POST',
                         body: JSON.stringify(activeThemeDraft)
                     });
-                    activeThemeDraft = { ...DEFAULT_THEME, ...JSON.parse(JSON.stringify(res.theme)) };
+                    setActiveThemeDraft(res.theme);
                     await onThemesChanged(res);
                     renderModal();
                 } catch (err) {
@@ -549,7 +597,7 @@ export function createThemeManager({
                     const res = await request(`/api/variable-displays/themes/${encodeURIComponent(activeThemeDraft.id)}`, { method: 'DELETE' });
                     await onThemesChanged(res);
                     const remaining = getThemes() || [];
-                    activeThemeDraft = remaining[0] ? { ...DEFAULT_THEME, ...JSON.parse(JSON.stringify(remaining[0])) } : null;
+                    setActiveThemeDraft(remaining[0] || null);
                     renderModal();
                 } catch (err) {
                     modalError = err?.message || 'Could not delete theme.';
@@ -578,6 +626,10 @@ export function createThemeManager({
             activeThemeDraft[field] = ['borderWidth', 'radius', 'blur', 'bgGradientAngle'].includes(field)
                 ? Number(fieldEl.value)
                 : fieldEl.value;
+            if (field === 'bgGradientAngle') {
+                const readout = modalEl.querySelector('[data-theme-gradient-angle-readout]');
+                if (readout) readout.textContent = `${activeThemeDraft.bgGradientAngle}°`;
+            }
             if (field === 'fontFamily') window.OverlayShared?.loadGoogleFont?.(fieldEl.value);
             const previewEl = modalEl.querySelector('[data-theme-preview]');
             if (previewEl) syncThemePreview(previewEl, activeThemeDraft);
@@ -603,6 +655,10 @@ export function createThemeManager({
             activeThemeDraft[field] = ['borderWidth', 'radius', 'blur', 'bgGradientAngle'].includes(field)
                 ? Number(fieldEl.value)
                 : fieldEl.value;
+            if (field === 'bgGradientAngle') {
+                const readout = modalEl.querySelector('[data-theme-gradient-angle-readout]');
+                if (readout) readout.textContent = `${activeThemeDraft.bgGradientAngle}°`;
+            }
             if (field === 'fontFamily') window.OverlayShared?.loadGoogleFont?.(fieldEl.value);
             const previewEl = modalEl.querySelector('[data-theme-preview]');
             if (previewEl) syncThemePreview(previewEl, activeThemeDraft);

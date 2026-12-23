@@ -120,7 +120,7 @@ function createStatusService({
         const ssnSocket = getSsnSocket();
 
         return {
-            serverPort: Number(config.port) || Number(process.env.PORT) || 3000,
+            serverPort: Number(process.env.PORT) || Number(config.port) || 3000,
             customVars: variablesStore.list(),
             variableDisplaysRevision: getVariableDisplaysRevision(),
             external: getExternalData(),

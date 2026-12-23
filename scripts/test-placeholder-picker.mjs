@@ -71,6 +71,24 @@ try {
     assert.equal(await page.$('#sp-list [data-token="var.accent"]'), null);
     assert.equal(await page.$eval('#sp-list [data-token="var.schedule_2_player.field.color"] .preview', el => el.textContent.trim()), 'Unassigned');
     assert.equal(await page.evaluate(() => window.nativeBefore === document.querySelector('#native')), true);
+    await page.click('.sp-cmod-tune summary');
+    await page.evaluate(() => {
+        const input = document.querySelector('[data-sp-cmod-mix-color]');
+        window.mixColorInputBefore = input;
+        input.value = '#224466';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.evaluate(() => {
+        const input = document.querySelector('[data-sp-cmod-mix-color]');
+        input.value = '#446688';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(await page.evaluate(() => {
+        const input = document.querySelector('[data-sp-cmod-mix-color]');
+        return input === window.mixColorInputBefore && input.isConnected && input.value === '#446688';
+    }), true, 'native blend-color input stays mounted across continuous edits');
+    assert.match(await page.$eval('.sp-cmod-chain', el => el.textContent), /mix:#446688:30/);
+    assert.equal(await page.$eval('[data-sp-cmod-range="mixPct"]', el => el.value), '30');
     await page.click('#sp-close');
     await page.evaluate(() => window.PlaceholderPicker.open({ filter: 'image', getStatus: () => window.fixtureStatus, onPick() {} }));
     for (const token of ['game.cover', 'music.cover', 'tier_list.item_image', 'weather.icon.url', 'weather.h1.icon.url', 'weather.harbor.d1.icon.url', 'var.theme.logo', 'var.schedule_1_player.field.avatar']) {

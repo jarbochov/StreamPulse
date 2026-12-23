@@ -49,7 +49,7 @@ export async function loadDisplayLibrary(status, elements) {
     if (!status.checklistState) status.checklistState = checklistStateCache;
     if (!status.carouselState) status.carouselState = carouselStateCache;
     if (!status.broadcastState) status.broadcastState = broadcastStateCache;
-    if (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars)) {
+    if (status.modules?.variableSets !== false && (!Array.isArray(status.variableSets) || !Array.isArray(status.customVars))) {
         try {
             const response = await fetch('/api/variables', { cache: 'no-store' });
             if (response.ok) {
@@ -91,7 +91,7 @@ function collectReferencedVarNames(value, out) {
                         collectReferencedVarNames(item, out);
                     }
                 }
-            } else if ((k === 'variableName' || k === 'listVariable' || k === 'variable' || k === 'maxVariable' || k === 'capVariable') && typeof v === 'string' && v.trim()) {
+            } else if ((k === 'variableName' || k === 'listVariable' || k === 'variable' || k === 'maxVariable' || k === 'capVariable' || ['scoreAVar', 'scoreBVar', 'nameAVar', 'nameBVar', 'roundVar'].includes(k)) && typeof v === 'string' && v.trim()) {
                 out.add(v.trim().toLowerCase());
             } else {
                 collectReferencedVarNames(v, out);
@@ -141,7 +141,19 @@ function scopedVariableSets(definition, binding, variableSets) {
     const setIds = new Set();
     if (definition?.catalogId) setIds.add(definition.catalogId);
     if (binding?.setId) setIds.add(binding.setId);
-    if (definition?.table?.setId) setIds.add(definition.table.setId);
+    const collectSetIds = value => {
+        if (!value || typeof value !== 'object') return;
+        if (typeof value.setId === 'string' && value.setId) setIds.add(value.setId);
+        for (const child of Object.values(value)) collectSetIds(child);
+    };
+    collectSetIds(definition);
+    collectSetIds(binding);
+    if (definition?.kind === 'carousel' && definition.carousel?.sourceMode === 'set') {
+        const targetId = binding?.setId || definition.catalogId || '';
+        if (!variableSets.some(set => set?.id === targetId) && variableSets[0]?.id) {
+            setIds.add(variableSets[0].id);
+        }
+    }
     const refs = new Set();
     collectReferencedVarNames(definition, refs);
     collectReferencedVarNames(binding, refs);
@@ -158,12 +170,16 @@ function scopedVariableSets(definition, binding, variableSets) {
         }
     }
     if (!setIds.size) return null;
-    for (const s of variableSets) {
-        if (!setIds.has(s.id)) continue;
-        for (const f of s.fields || []) {
-            if (f?.targetSet) setIds.add(f.targetSet);
+    let previousSize;
+    do {
+        previousSize = setIds.size;
+        for (const s of variableSets) {
+            if (!setIds.has(s.id)) continue;
+            for (const f of s.fields || []) {
+                if (f?.targetSet) setIds.add(f.targetSet);
+            }
         }
-    }
+    } while (setIds.size !== previousSize);
     return variableSets.filter(s => setIds.has(s.id));
 }
 

@@ -686,11 +686,26 @@ export function renderDisplayClock(host, element, status, definition) {
     if (analog && cfg.showSeconds && cfg.secondMotion === 'sweep') {
         let rafId = 0;
         const loop = () => {
+            rafId = 0;
+            if (document.hidden || !root.isConnected) return;
             renderTick();
             rafId = requestAnimationFrame(loop);
         };
-        rafId = requestAnimationFrame(loop);
-        root._cleanup = () => cancelAnimationFrame(rafId);
+        const onVisibility = () => {
+            if (document.hidden) {
+                if (rafId) cancelAnimationFrame(rafId);
+                rafId = 0;
+            } else if (!rafId && root.isConnected) {
+                renderTick();
+                rafId = requestAnimationFrame(loop);
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        if (!document.hidden) rafId = requestAnimationFrame(loop);
+        root._cleanup = () => {
+            if (rafId) cancelAnimationFrame(rafId);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
     } else {
         const iv = setInterval(renderTick, 1000);
         root._cleanup = () => clearInterval(iv);

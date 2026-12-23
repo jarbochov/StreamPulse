@@ -127,8 +127,11 @@ function sanitizeCard(card) {
 
 module.exports = function createMultiplayerBingoService({ dataDir, onChange = () => {} } = {}) {
     const file = dataDir ? path.join(dataDir, 'multiplayer-bingo.json') : null;
+    const liveFile = dataDir ? path.join(dataDir, 'multiplayer-bingo-live.json') : null;
+    let checkpointVersion = '';
+    let historySummaries = null;
 
-    function normalizeState(raw) {
+    function normalizeState(raw, existingHistory = null) {
         const base = defaultState();
         if (!raw || typeof raw !== 'object') return base;
         const packs = Array.isArray(raw.packs) && raw.packs.length
@@ -179,7 +182,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 });
             }
         }
-        const history = Array.isArray(raw.history)
+        const history = existingHistory || (Array.isArray(raw.history)
             ? raw.history.slice(0, 50).filter(h => h && typeof h === 'object' && h.id).map(h => ({
                 id: String(h.id),
                 title: String(h.title || h.pack?.name || 'Bingo Game').trim().slice(0, 120) || 'Bingo Game',
@@ -191,7 +194,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
                 standings: Array.isArray(h.standings) ? copy(h.standings) : [],
                 cards: Array.isArray(h.cards) ? copy(h.cards) : []
             }))
-            : [];
+            : []);
         return {
             activePackId,
             packs: uniquePacks,
@@ -213,10 +216,23 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
     }
 
     function readDisk() {
+        checkpointVersion = '';
         if (!file || !fs.existsSync(file)) return defaultState();
         try {
-            return normalizeState(JSON.parse(fs.readFileSync(file, 'utf8')));
+            const checkpoint = fs.readFileSync(file, 'utf8');
+            const raw = JSON.parse(checkpoint);
+            checkpointVersion = typeof raw.liveJournalVersion === 'string' && raw.liveJournalVersion
+                ? crypto.createHash('sha256').update(checkpoint).digest('hex') : '';
+            let live = null;
+            try {
+                const candidate = JSON.parse(fs.readFileSync(liveFile, 'utf8'));
+                if (checkpointVersion && candidate.baseVersion === checkpointVersion && candidate.state && typeof candidate.state === 'object') {
+                    live = candidate.state;
+                }
+            } catch { /* A missing or interrupted live journal leaves the checkpoint intact. */ }
+            return normalizeState({ ...raw, ...live, history: raw.history });
         } catch {
+            checkpointVersion = '';
             return defaultState();
         }
     }
@@ -253,20 +269,49 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
     }
 
     function persist(next) {
-        state = normalizeState(next);
-        revision++;
+        const historyChanged = next.history !== state.history;
+        const normalized = normalizeState(next, historyChanged ? null : state.history);
         if (file) {
             fs.mkdirSync(path.dirname(file), { recursive: true });
-            const temp = `${file}.tmp`;
-            fs.writeFileSync(temp, JSON.stringify(state, null, 2));
-            fs.renameSync(temp, file);
+            const checkpointNeeded = !checkpointVersion || historyChanged;
+            const target = checkpointNeeded ? file : liveFile;
+            const { history: _history, ...liveState } = normalized;
+            const content = checkpointNeeded
+                ? JSON.stringify({ ...normalized, liveJournalVersion: crypto.randomBytes(12).toString('hex') }, null, 2)
+                : JSON.stringify({ baseVersion: checkpointVersion, state: liveState });
+            const temp = `${target}.tmp`;
+            fs.writeFileSync(temp, content);
+            fs.renameSync(temp, target);
+            if (checkpointNeeded) checkpointVersion = crypto.createHash('sha256').update(content).digest('hex');
         }
+        state = normalized;
+        if (historyChanged) historySummaries = null;
+        revision++;
         onChange(getSanitizedState());
     }
 
     return {
         getRevision: () => revision,
-        getState: () => ({ ...copy(state), activePack: copy(getActivePack()), revision }),
+        getState() {
+            const { history, ...live } = state;
+            const snapshot = { ...copy(live), activePack: copy(getActivePack()), revision };
+            let snapshotHistory;
+            Object.defineProperty(snapshot, 'history', {
+                enumerable: true, configurable: true,
+                get() { return snapshotHistory ||= copy(history); }
+            });
+            return snapshot;
+        },
+        getHistorySummaries() {
+            if (!historySummaries) {
+                historySummaries = state.history.map(({ cards, pack, ...entry }) => ({
+                    ...entry,
+                    pack: { id: pack.id, name: pack.name, size: pack.size, claimMode: pack.claimMode },
+                    cards: cards.map(({ id, name, color }) => ({ id, name, color }))
+                }));
+            }
+            return copy(historySummaries);
+        },
         getSanitizedState,
         getPublicStatus() {
             const pack = getActivePack();
@@ -297,6 +342,7 @@ module.exports = function createMultiplayerBingoService({ dataDir, onChange = ()
         },
         reload() {
             state = readDisk();
+            historySummaries = null;
             revision++;
             onChange(getSanitizedState());
         },

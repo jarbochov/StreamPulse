@@ -79,4 +79,12 @@ Bind Stream Deck buttons to `/api/multiplayer-bingo/*` for hands-free live showr
 - **Export PDF**: Click **Export PDF** on the Live tab (or on any archived game in **Results History**) to download a print-ready PDF containing the final standings table, winner highlight, called prompts, and every player's full visual Bingo grid with stamped squares and winning lines highlighted.
 - **API & Companion**: `GET` / `POST /api/multiplayer-bingo/finalize`, `GET /api/multiplayer-bingo/export/pdf`, `GET /api/multiplayer-bingo/history`, `GET /api/multiplayer-bingo/history/:id/pdf`, and `DELETE /api/multiplayer-bingo/history/:id`.
 
+### Live-state persistence and compact responses
+
+Archives remain in `data/multiplayer-bingo.json`. Ordinary live actions atomically save only the small current state to `data/multiplayer-bingo-live.json`; they do not reserialize or rewrite archived card grids. The journal is tied to its checkpoint, so reset/finalize/restore cannot apply a journal from a different checkpoint. Both files are included in full backups; copy them together when manually moving data.
+
+The Host Studio and Companion request `?history=summary` on state reads and live controls. For example, `GET /api/multiplayer-bingo?history=summary` returns the usual admin state, but each archived game's `cards` contains only `{id,name,color}`, and `pack` contains `{id,name,size,claimMode}`. Titles, dates, rules and standings remain available. The same optional query works with `GET`/`POST` live controls and other mutations returning `state`; action bodies and all other response fields are unchanged. Omitting it preserves the complete existing response.
+
+Use `GET /api/multiplayer-bingo/history/:id` for `{ok:true,entry}` with all archived cells, or its `/pdf` URL to print them. The full history list remains available from `GET /api/multiplayer-bingo/history`.
+
 For single-board Stream Bingo cards embedded inside Custom Overlays, see [Display Library](variable-displays.md#bingo-card-displays). Explore more [StreamPulse features](features.md) or [Bitfocus Companion controls](companion.md).

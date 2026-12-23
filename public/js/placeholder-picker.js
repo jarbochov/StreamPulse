@@ -165,8 +165,19 @@
             const mixColor = event.target.closest('[data-sp-cmod-mix-color]');
             if (mixColor) {
                 colorModState.mixColor = mixColor.value;
-                if (colorModState.mixPct === 0) colorModState.mixPct = 30;
-                render();
+                if (colorModState.mixPct === 0) {
+                    colorModState.mixPct = 30;
+                    const mixRange = dialog.querySelector('[data-sp-cmod-range="mixPct"]');
+                    if (mixRange) {
+                        mixRange.value = '30';
+                        const strong = mixRange.closest('label')?.querySelector('strong');
+                        if (strong) strong.textContent = '30%';
+                    }
+                }
+                const chainEl = dialog.querySelector('.sp-cmod-chain');
+                const chain = buildColorModChain();
+                if (chainEl) chainEl.textContent = chain ? `|${chain}` : 'Exact color (no modifier)';
+                renderColorListOnly();
             }
         });
         $('sp-color-mod').addEventListener('change', event => {

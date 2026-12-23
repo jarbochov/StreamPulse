@@ -382,7 +382,7 @@ async function run() {
         await page.waitForSelector('.docs-hero');
         await page.waitForSelector('section.cover.show .cover-hero');
         assert.ok(await page.$('section.cover.show a[href="#/quickstart"]'), 'Hero should lead to desktop downloads');
-        assert.ok(await page.$('section.cover.show a[href="#/changelog"]'), 'Hero should retain the changelog');
+        assert.ok(await page.$('.site-header a[href="#/changelog"]'), 'Changelog should remain available in site navigation');
         await page.setViewport({ width: 390, height: 844 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Hero should fit a phone viewport');
         assert.ok(searchPaths.includes('/changelog'), 'Changelog should be available in public search');

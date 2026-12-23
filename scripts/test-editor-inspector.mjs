@@ -885,6 +885,9 @@ try {
         const cardNode = state.nodes.get('strip-img');
         const cardsCount = cardNode?.querySelectorAll('.sp-image-group-card').length || 0;
         const cardInitials = [...(cardNode?.querySelectorAll('.sp-image-group-initials') || [])].map(s => s.textContent);
+        const cardInitialsTransform = cardNode?.querySelector('.sp-image-group-initials')
+            ? getComputedStyle(cardNode.querySelector('.sp-image-group-initials')).textTransform
+            : '';
         const cardSubs = [...(cardNode?.querySelectorAll('.sp-image-group-sub') || [])].map(s => s.textContent);
         const overflowBadge = cardNode?.querySelector('.sp-image-group-overflow')?.textContent || '';
 
@@ -976,7 +979,7 @@ try {
         return {
             firstSrc, updatedSrc, stripImgs, stripLabels, hasGroupSelect,
             hasDeprecatedModeToggle, layoutControlsInLayoutTab, typographyInStyleTab, textEffectsInStyleTab, noSingleObjectFit,
-            cardsCount, cardInitials, cardSubs, overflowBadge,
+            cardsCount, cardInitials, cardInitialsTransform, cardSubs, overflowBadge,
             bannersCount, badgesText, inlineRows, bannerFieldsCount, bannerCardHasRing, labelAnimActive, staggerTop,
             overlapMargin, chipsCount, hasLead, fontVariableOption, fonts, inheritedFont, updatedFont, savedFontToken, textOnlyControls
         };
@@ -992,7 +995,8 @@ try {
     assert.equal(imageChecks.textEffectsInStyleTab, false, 'Saved badge text effects are not duplicated in the placement inspector');
     assert.equal(imageChecks.noSingleObjectFit, true, 'Group strip hides single-image objectFit control');
     assert.equal(imageChecks.cardsCount, 2, 'Cards layout renders maxItems capped cards');
-    assert.deepEqual(imageChecks.cardInitials, ['MO'], 'Initials fallback renders monogram when avatar URL is blank');
+    assert.deepEqual(imageChecks.cardInitials, ['Mo'], 'Initials fallback renders monogram text when avatar URL is blank');
+    assert.equal(imageChecks.cardInitialsTransform, 'uppercase', 'Initials fallback presents the monogram in uppercase');
     assert.deepEqual(imageChecks.cardSubs, ['Host', 'Mod'], 'Cards layout renders subField subtitles');
     assert.equal(imageChecks.overflowBadge, '+1', 'Overflow badge displays count of remaining active members');
     assert.equal(imageChecks.bannersCount, 2, 'Banners layout renders nameplate banners');

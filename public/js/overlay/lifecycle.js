@@ -39,10 +39,16 @@ function cleanupMedia(rootNode) {
     }
 }
 
-function cleanupNode(node) {
-    if (!node) return;
+function cleanupNode(node, seen = new Set()) {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (typeof node._cleanup === 'function') {
+        const cleanup = node._cleanup;
+        node._cleanup = null;
+        try { cleanup(); } catch {}
+    }
     if (node._igResizeObserver) { node._igResizeObserver.disconnect(); node._igResizeObserver = null; }
-    node.querySelectorAll?.('.sp-saved-badge').forEach(child => cleanupNode(child));
+    node.querySelectorAll?.('.sp-variable-display, .sp-saved-badge').forEach(child => cleanupNode(child, seen));
     if (node._alertHandle) {
         const handle = node._alertHandle;
         node._alertHandle = null;

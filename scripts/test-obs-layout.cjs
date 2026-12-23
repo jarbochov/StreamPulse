@@ -3665,6 +3665,7 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-pool-excl-'));
     const svc = createObsLayoutService({ dataDir: dir });
     const muteState = { 'Elgato Audio': true, Music: false };
+    const attachedSlotScenes = ['Slot: Capture'];
     const items = [
         { sceneItemId: 1, sourceName: 'Elgato', sceneItemEnabled: true, sceneItemTransform: { positionX: 960, positionY: 540, alignment: 0, boundsAlignment: 0, boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0 } }
     ];
@@ -3683,10 +3684,10 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
     const obsService = {
         getStatus: () => ({ connected: true, currentProgramScene: currentScene }),
         async callRequest(type, params = {}) {
-            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Gameplay' }, { sceneName: 'Just Chatting' }, { sceneName: 'Intermission' }, { sceneName: 'Slot: Capture' }] };
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Gameplay' }, { sceneName: 'Just Chatting' }, { sceneName: 'Intermission' }, ...attachedSlotScenes.map(sceneName => ({ sceneName }))] };
             if (type === 'GetSceneItemList') {
                 if (params.sceneName === 'Slot: Capture') return { sceneItems: items.map(i => ({ ...i })) };
-                if (params.sceneName === 'Gameplay') return { sceneItems: [{ sceneItemId: 10, sourceName: 'Slot: Capture', sceneItemEnabled: true }] };
+                if (params.sceneName === 'Gameplay') return { sceneItems: attachedSlotScenes.map((sourceName, index) => ({ sceneItemId: 10 + index, sourceName, sceneItemEnabled: true })) };
                 if (params.sceneName === 'Just Chatting') return { sceneItems: [{ sceneItemId: 11, sourceName: 'Slot: Capture', sceneItemEnabled: true }] };
                 return { sceneItems: [] };
             }
@@ -3787,6 +3788,33 @@ test('source pool mutually exclusive audio mutes excluded inputs, yields on exte
         await handler.syncSlotAudioForScene('Just Chatting');
         assert.equal(muteState['Elgato Audio'], true);
         assert.equal(muteState.Music, false);
+
+        // Deleting an active pool restores the excluded input and clears its slot reference.
+        currentScene = 'Gameplay';
+        await handler.syncSlotAudioForScene('Gameplay');
+        assert.equal(muteState.Music, true);
+        const deletedPool = await fetch(`${base}/api/obs-layout/source-pools/pool-cap`, { method: 'DELETE' }).then(r => r.json());
+        assert.equal(deletedPool.ok, true);
+        assert.equal(muteState.Music, false);
+        assert.equal(svc.getState().sourcePools.some(pool => pool.id === 'pool-cap'), false);
+        assert.equal(svc.getState().sourceSlots[0].poolId, null);
+
+        svc.saveSourcePool({
+            id: 'pool-no-restore', name: 'No Restore Pool',
+            exclusiveAudioSources: ['Music'], restoreExclusiveAudio: false,
+            sources: [{ sourceName: 'Elgato', audioSources: ['Elgato Audio'], audioMode: 'follow' }]
+        }, 'pool-no-restore');
+        svc.saveSourceSlot({
+            id: 'slot-no-restore', name: 'No Restore Slot', slotScene: 'Slot: No Restore',
+            poolId: 'pool-no-restore', selectedSource: 'Elgato',
+            sources: [{ sourceName: 'Elgato', audioSources: ['Elgato Audio'], audioMode: 'follow' }]
+        }, 'slot-no-restore');
+        attachedSlotScenes.push('Slot: No Restore');
+        await handler.syncSlotAudioForScene('Gameplay');
+        assert.equal(muteState.Music, true);
+        const deletedNoRestorePool = await fetch(`${base}/api/obs-layout/source-pools/pool-no-restore`, { method: 'DELETE' }).then(r => r.json());
+        assert.equal(deletedNoRestorePool.ok, true);
+        assert.equal(muteState.Music, true, 'restoreExclusiveAudio=false must not unmute when the pool is deleted');
     } finally {
         server.close();
         fs.rmSync(dir, { recursive: true, force: true });
@@ -3849,9 +3877,163 @@ test('standalone scene audio rules mute, unmute, restore on exit, and respect en
     const disabledPlan = computeAudioMutePlan([], {
         currentScene: 'App Capture',
         sceneAudioRules: [{ ...rule, enabled: false }],
-        autoMutedExclusive: new Set()
+        autoMutedExclusive: new Set(['Music']),
+        autoUnmutedExclusive: new Set(['Safari Audio'])
     });
-    assert.deepEqual(disabledPlan, []);
+    assert.deepEqual(disabledPlan, [
+        { inputName: 'Music', muted: false, exclusiveRestore: true },
+        { inputName: 'Safari Audio', muted: true, sceneRuleRestore: true }
+    ]);
+
+    const noRestorePlan = computeAudioMutePlan([], {
+        currentScene: 'Just Chatting',
+        sceneAudioRules: [{ ...rule, restoreOnExit: false }],
+        pools: [{ id: 'pool-no-restore', exclusiveAudioSources: ['Pool Music'], restoreExclusiveAudio: false }],
+        autoMutedExclusive: new Set(['Music', 'Pool Music']),
+        autoUnmutedExclusive: new Set(['Safari Audio'])
+    });
+    assert.deepEqual(noRestorePlan, [], 'restoreOnExit=false and restoreExclusiveAudio=false leave prior automation effects alone');
+
+    const activeMuteWins = computeAudioMutePlan([{
+        id: 'slot-live',
+        slotScene: 'Slot: Live',
+        poolId: 'pool-live',
+        selectedSource: 'Camera',
+        sources: [{ sourceName: 'Camera', audioMode: 'follow', audioSources: ['Music'] }]
+    }], {
+        currentScene: 'App Capture',
+        sceneAudioRules: [
+            { ...rule, id: 'unmute-music', muteSources: [], unmuteSources: ['Music'] },
+            { ...rule, id: 'mute-music', muteSources: ['Music'], unmuteSources: [] }
+        ],
+        pools: [{ id: 'pool-live', exclusiveAudioSources: ['Music'], restoreExclusiveAudio: true }],
+        autoMutedExclusive: new Set(),
+        autoUnmutedExclusive: new Set()
+    });
+    assert.deepEqual(activeMuteWins, [{ inputName: 'Music', muted: true, exclusive: true }],
+        'active pool or scene-rule mute requirements override linked audio and every active unmute rule');
+
+    const activePoolMuteWins = computeAudioMutePlan([{
+        id: 'slot-live',
+        slotScene: 'Slot: Live',
+        poolId: 'pool-live',
+        selectedSource: 'Camera',
+        sources: [{ sourceName: 'Camera', audioMode: 'follow', audioSources: ['Music'] }]
+    }], {
+        currentScene: 'Gameplay',
+        pools: [{ id: 'pool-live', exclusiveAudioSources: ['Music'], restoreExclusiveAudio: true }],
+        autoMutedExclusive: new Set(),
+        autoUnmutedExclusive: new Set()
+    });
+    assert.deepEqual(activePoolMuteWins, [{ inputName: 'Music', muted: true, exclusive: true }],
+        'an active pool exclusivity rule overrides a linked slot that would otherwise unmute the same input');
+
+    const restoreStillBlocked = computeAudioMutePlan([], {
+        currentScene: 'App Capture',
+        sceneAudioRules: [
+            { ...rule, id: 'old-rule', scenes: ['Old Scene'], muteSources: [], unmuteSources: ['Music'] },
+            { ...rule, id: 'active-mute', scenes: ['App Capture'], muteSources: ['Music'], unmuteSources: [] }
+        ],
+        autoMutedExclusive: new Set(),
+        autoUnmutedExclusive: new Set(['Music'])
+    });
+    assert.deepEqual(restoreStillBlocked, [{ inputName: 'Music', muted: true, exclusive: true }],
+        'an active rule mute blocks a pending restore from another rule');
+
+    const poolRestoreStillBlocked = computeAudioMutePlan([{
+        id: 'slot-live',
+        slotScene: 'Slot: Live',
+        poolId: 'pool-active',
+        selectedSource: 'Camera',
+        sources: [{ sourceName: 'Camera', audioMode: 'follow', audioSources: ['Music'] }]
+    }], {
+        currentScene: 'Gameplay',
+        pools: [
+            { id: 'pool-deleted', exclusiveAudioSources: ['Music'], restoreExclusiveAudio: true },
+            { id: 'pool-active', exclusiveAudioSources: ['Music'], restoreExclusiveAudio: true }
+        ],
+        autoMutedExclusive: new Set(['Music']),
+        autoUnmutedExclusive: new Set()
+    });
+    assert.deepEqual(poolRestoreStillBlocked, [{ inputName: 'Music', muted: true, exclusive: true }],
+        'a restore pending for one pool cannot unmute an input still required by another active pool');
+});
+
+test('scene audio rule disable and delete restore active rule effects through the API', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-scene-audio-cleanup-'));
+    const svc = createObsLayoutService({ dataDir: dir });
+    const muteState = { Music: false };
+    const writes = [];
+    const obsService = {
+        getStatus: () => ({ connected: true, currentProgramScene: 'App Capture' }),
+        async callRequest(type, params = {}) {
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'App Capture' }] };
+            if (type === 'GetSceneItemList') return { sceneItems: [] };
+            if (type === 'SetInputMute') {
+                writes.push({ ...params });
+                muteState[params.inputName] = Boolean(params.inputMuted);
+            }
+            return {};
+        }
+    };
+    const handler = createObsLayoutRoutes({ obsLayoutService: svc, obsService, isObsLayoutEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!(await handler(req, res, url, url.pathname))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const created = await fetch(`${base}/api/obs-layout/scene-audio-rules`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'app-audio', name: 'App Capture', scenes: ['App Capture'],
+                muteSources: ['Music'], unmuteSources: [], restoreOnExit: true
+            })
+        }).then(r => r.json());
+        assert.equal(created.ok, true);
+        assert.equal(muteState.Music, true);
+
+        const disabled = await fetch(`${base}/api/obs-layout/scene-audio-rules/toggle`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'app-audio', mode: 'disable' })
+        }).then(r => r.json());
+        assert.equal(disabled.ok, true);
+        assert.equal(muteState.Music, false, 'disabling restores the active rule effect');
+        assert.equal(disabled.audioChanges.some(change => change.sceneRuleRestore || change.exclusiveRestore), true);
+
+        await fetch(`${base}/api/obs-layout/scene-audio-rules/toggle`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'app-audio', mode: 'enable' })
+        });
+        assert.equal(muteState.Music, true);
+        const deleted = await fetch(`${base}/api/obs-layout/scene-audio-rules?id=app-audio`, { method: 'DELETE' }).then(r => r.json());
+        assert.equal(deleted.ok, true);
+        assert.equal(muteState.Music, false, 'deleting restores the active rule effect');
+        assert.ok(writes.some(write => write.inputName === 'Music' && write.inputMuted === false));
+
+        const noRestore = await fetch(`${base}/api/obs-layout/scene-audio-rules`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: 'no-restore', name: 'No Restore', scenes: ['App Capture'],
+                muteSources: ['Music'], unmuteSources: [], restoreOnExit: false
+            })
+        }).then(r => r.json());
+        assert.equal(noRestore.ok, true);
+        assert.equal(muteState.Music, true);
+        writes.length = 0;
+        const noRestoreDisabled = await fetch(`${base}/api/obs-layout/scene-audio-rules/toggle`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: 'no-restore', mode: 'disable' })
+        }).then(r => r.json());
+        assert.equal(noRestoreDisabled.ok, true);
+        assert.equal(muteState.Music, true, 'restoreOnExit=false must not unmute on disable');
+        assert.equal(writes.length, 0);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        svc.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test('browser source resolution reflow: normalizeBrowserSize, transform, saved layouts, and source states', async () => {
@@ -3951,6 +4133,18 @@ test('browser source resolution reflow: normalizeBrowserSize, transform, saved l
         });
         assert.equal(inputSettings['Ticker Browser'].url, 'http://localhost:3000/overlays/display.html?id=1', 'overlay:true preserves existing URL');
 
+        calls.length = 0;
+        const unnamedBrowserSize = await fetch(`${base}/api/obs-layout/transform`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sceneName: 'Main', containerName: 'Main', sceneItemId: 42,
+                browserSize: { width: 900, height: 160 }
+            })
+        }).then(r => r.json());
+        assert.equal(unnamedBrowserSize.ok, true, 'sceneItemId resolves the Browser Source when sourceName is omitted');
+        assert.equal(inputSettings['Ticker Browser'].width, 900);
+        assert.equal(inputSettings['Ticker Browser'].height, 160);
+
         // 2. Saved Layout persists browserSize and applies it via layouts/apply
         const savedLayout = await fetch(`${base}/api/obs-layout/layouts`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -4028,20 +4222,32 @@ test('hiding a bordered source slot fades border and source in lockstep before d
         sources: [{ sourceName: 'Cam A', fit: 'fill', audioSources: ['Cam Mic'], audioMode: 'follow' }]
     });
     obsBordersService.setSourceAssignment({ sourceName: 'Frame: Main Cam [neon]', profileId: 'dual-gradient' });
-    obsBordersService.registerFrameSlotWrapper('Frame: Main Cam [neon]', 'Slot: Main Cam');
+    const wrapperChain = ['Frame: Main Cam [neon]', ...Array.from({ length: 14 }, (_, index) => `Frame: Nested ${index + 1}`)];
+    for (let index = 0; index < wrapperChain.length; index++) {
+        obsBordersService.registerFrameSlotWrapper(wrapperChain[index], wrapperChain[index + 1] || 'Slot: Main Cam');
+    }
+    for (let index = 1; index <= 8; index++) {
+        const wrapper = `Frame: Unrelated ${index}`;
+        obsBordersService.setSourceAssignment({ sourceName: wrapper, profileId: 'dual-gradient' });
+        obsBordersService.registerFrameSlotWrapper(wrapper, `Slot: Unrelated ${index}`);
+    }
 
     // Verify frameSlotWrappers survives reload
     const reloadedBorders = createObsBordersService({ dataDir: dir });
-    assert.equal(reloadedBorders.getState().frameSlotWrappers['Frame: Main Cam [neon]'], 'Slot: Main Cam');
+    assert.equal(reloadedBorders.getState().frameSlotWrappers['Frame: Main Cam [neon]'], 'Frame: Nested 1');
 
+    const wrapperScenes = wrapperChain.map((wrapper, index) => [wrapper, [{
+        sceneItemId: 10 + index,
+        sourceName: wrapperChain[index + 1] || 'Slot: Main Cam',
+        sceneItemEnabled: true,
+        sceneItemTransform: {}
+    }]]);
     const scenes = new Map([
         ['Slot: Main Cam', [
             { sceneItemId: 1, sourceName: 'Cam A', sceneItemEnabled: true, sceneItemTransform: { boundsType: 'OBS_BOUNDS_SCALE_OUTER', boundsWidth: 1920, boundsHeight: 1080, positionX: 0, positionY: 0 } },
             { sceneItemId: 2, sourceName: 'Cam Mic', sceneItemEnabled: true, sceneItemTransform: {} }
         ]],
-        ['Frame: Main Cam [neon]', [
-            { sceneItemId: 10, sourceName: 'Slot: Main Cam', sceneItemEnabled: true, sceneItemTransform: {} }
-        ]]
+        ...wrapperScenes
     ]);
     const events = [];
     const obsService = {
@@ -4079,20 +4285,30 @@ test('hiding a bordered source slot fades border and source in lockstep before d
         const hideRes = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=`).then(r => r.json());
         assert.equal(hideRes.ok, true);
         const nudgeIdx = events.findIndex(e => e.type === 'SetSourceFilterSettings' && e.params.sourceName === 'Frame: Main Cam [neon]');
+        const nudgedFrames = events.filter(e => e.type === 'SetSourceFilterSettings').map(e => e.params.sourceName);
         const muteIdx = events.findIndex(e => e.type === 'SetInputMute' && e.params.inputName === 'Cam Mic' && e.params.inputMuted === true);
         const disableCamIdx = events.findIndex(e => e.type === 'SetSceneItemEnabled' && e.params.sceneItemId === 1 && e.params.sceneItemEnabled === false);
         assert.ok(nudgeIdx >= 0, 'StreamPulse Border must be nudged on Frame wrapper');
+        assert.deepEqual(nudgedFrames, ['Frame: Main Cam [neon]'], 'Hidden transition only nudges the wrapper containing the changed slot');
         assert.ok(muteIdx >= 0, 'linked follow audio must mute');
         assert.ok(disableCamIdx > nudgeIdx, 'video child must stay enabled until after StreamPulse Border starts fading');
         assert.ok(events[disableCamIdx].t - events[nudgeIdx].t >= 250, 'video child disable waits for the 300ms border fade');
         assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, false);
 
-        // 2. Re-show Cam A: Cam A is enabled BEFORE border is nudged to fade back in
+        // 2. Register active borders throughout a deep wrapper chain; every affected filter is nudged.
         events.length = 0;
+        for (const wrapper of wrapperChain.slice(1)) {
+            obsBordersService.setSourceAssignment({ sourceName: wrapper, profileId: 'dual-gradient' });
+        }
         const showRes = await fetch(`${base}/api/obs-layout/source-slots/select?id=slot-cam&sourceName=${encodeURIComponent('Cam A')}`).then(r => r.json());
         assert.equal(showRes.ok, true);
         const enableCamIdx = events.findIndex(e => e.type === 'SetSceneItemEnabled' && e.params.sceneItemId === 1 && e.params.sceneItemEnabled === true);
         const showNudgeIdx = events.findIndex(e => e.type === 'SetSourceFilterSettings' && e.params.sourceName === 'Frame: Main Cam [neon]');
+        assert.deepEqual(
+            events.filter(e => e.type === 'SetSourceFilterSettings').map(e => e.params.sourceName).sort(),
+            wrapperChain.slice().sort(),
+            'every active border wrapper containing the changed slot is nudged, regardless of chain depth'
+        );
         assert.ok(enableCamIdx >= 0 && showNudgeIdx > enableCamIdx, 're-show enables video child before nudging border fade-in');
 
         // 3. Rapid toggle: start hiding, then re-select Cam A 60ms later -> Cam A stays enabled!
@@ -4104,7 +4320,101 @@ test('hiding a bordered source slot fades border and source in lockstep before d
         assert.equal(reshowRes.ok, true);
         assert.equal(scenes.get('Slot: Main Cam').find(i => i.sceneItemId === 1).sceneItemEnabled, true, 'cancelled hide must never disable re-selected source');
 
-        // 4. Layout with recallSlots: false (or ?skipSlots=1) moves items without changing Source Slots or audio
+        obsLayoutService.saveLayout({
+            id: 'layout-stale-slot',
+            name: 'Stale Slot',
+            sceneName: 'Gameplay',
+            slotSelections: [
+                { slotId: 'slot-cam', sourceName: '' },
+                { slotId: 'deleted-slot', sourceName: '' }
+            ],
+            items: []
+        });
+        events.length = 0;
+        const staleRecall = await fetch(`${base}/api/obs-layout/layouts/apply?id=layout-stale-slot`).then(r => r.json());
+        assert.equal(staleRecall.ok, undefined);
+        assert.match(staleRecall.error, /missing source slot/);
+        assert.equal(obsLayoutService.getState().sourceSlots.find(s => s.id === 'slot-cam').selectedSource, 'Cam A');
+        assert.equal(events.some(e => e.type === 'SetSceneItemEnabled' || e.type === 'SetSourceFilterSettings'), false,
+            'invalid recalled references are rejected before any slot or border writes');
+
+        const invalidLayoutSelections = [
+            [{ slotId: 'missing-slot', sourceName: '' }],
+            [{ slotId: 'slot-cam', sourceName: 'Not In Slot' }],
+            [{ slotId: 'slot-cam', sourceName: '' }, { slotId: 'slot-cam', sourceName: 'Cam A' }],
+            [{ slotId: 'slot-cam' }]
+        ];
+        for (const [index, slotSelections] of invalidLayoutSelections.entries()) {
+            const id = `invalid-layout-selection-${index}`;
+            const response = await fetch(`${base}/api/obs-layout/layouts`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, name: id, sceneName: 'Gameplay', slotSelections, items: [] })
+            }).then(r => r.json());
+            assert.equal(response.ok, undefined, `invalid slot selections should be rejected: ${JSON.stringify(slotSelections)}`);
+            assert.equal(obsLayoutService.getState().layouts.some(layout => layout.id === id), false,
+                'invalid layout references must not be persisted');
+        }
+        for (const [index, invalidBody] of [
+            { sceneName: 'Gameplay', items: [{ sceneItemId: 55 }] },
+            { sceneName: '', items: [{ sourceName: 'Frame: Main Cam [neon]' }] }
+        ].entries()) {
+            const id = `invalid-layout-item-${index}`;
+            const response = await fetch(`${base}/api/obs-layout/layouts`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, name: id, ...invalidBody })
+            }).then(r => r.json());
+            assert.equal(response.ok, undefined, 'structurally invalid saved-layout references should be rejected');
+            assert.equal(obsLayoutService.getState().layouts.some(layout => layout.id === id), false,
+                'structurally invalid saved layouts must not be persisted');
+        }
+
+        // 4. Preflight every referenced slot scene before persisting any selection or writing to OBS.
+        obsLayoutService.saveSourceSlot({
+            id: 'slot-other', name: 'Other Slot', slotScene: 'Slot: Other',
+            selectedSource: 'Other A',
+            sources: [{ sourceName: 'Other A' }, { sourceName: 'Other B' }]
+        });
+        scenes.set('Slot: Other', [
+            { sceneItemId: 31, sourceName: 'Other A', sceneItemEnabled: true, sceneItemTransform: {} }
+        ]);
+        obsLayoutService.saveLayout({
+            id: 'layout-missing-slot-input',
+            name: 'Missing Slot Input',
+            sceneName: 'Gameplay',
+            slotSelections: [
+                { slotId: 'slot-cam', sourceName: '' },
+                { slotId: 'slot-other', sourceName: 'Other B' }
+            ],
+            items: []
+        });
+        events.length = 0;
+        const missingSlotInput = await fetch(`${base}/api/obs-layout/layouts/apply?id=layout-missing-slot-input`).then(r => r.json());
+        assert.match(missingSlotInput.error, /missing: Other B/);
+        assert.equal(obsLayoutService.getState().sourceSlots.find(s => s.id === 'slot-cam').selectedSource, 'Cam A');
+        assert.equal(events.some(e => ['SetSceneItemEnabled', 'SetSceneItemTransform', 'SetSourceFilterSettings'].includes(e.type)), false,
+            'a missing scene input in a later slot must abort before earlier selections write');
+
+        // 5. A stale scene-item reference must also abort before valid slot selections persist.
+        scenes.set('Gameplay', [{
+            sceneItemId: 55, sourceName: 'Frame: Main Cam [neon]', sceneItemEnabled: true, sceneItemTransform: {}
+        }]);
+        obsLayoutService.saveLayout({
+            id: 'layout-stale-item',
+            name: 'Stale Item',
+            sceneName: 'Gameplay',
+            slotSelections: [{ slotId: 'slot-cam', sourceName: '' }],
+            items: [{ sourceName: 'Frame: Main Cam [neon]', sceneItemId: 999, containerName: 'Gameplay', visible: false }]
+        });
+        events.length = 0;
+        const staleItem = await fetch(`${base}/api/obs-layout/layouts/apply?id=layout-stale-item`).then(r => r.json());
+        assert.match(staleItem.error, /missing or ambiguous/);
+        assert.equal(obsLayoutService.getState().sourceSlots.find(s => s.id === 'slot-cam').selectedSource, 'Cam A');
+        assert.equal(events.some(e => ['SetSceneItemEnabled', 'SetSceneItemTransform', 'SetSourceFilterSettings'].includes(e.type)), false,
+            'stale layout items must be rejected before slot selection persistence or OBS writes');
+
+        // 6. Layout with recallSlots: false (or ?skipSlots=1) moves items without changing Source Slots or audio
         const layoutNoSlots = obsLayoutService.saveLayout({
             id: 'layout-move-only',
             name: 'Move Only',

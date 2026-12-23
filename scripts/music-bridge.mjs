@@ -9,7 +9,6 @@
 //   node streampulse-music-bridge.mjs --url https://host:3000 --token SECRET --source vlc --vlc-password pass --insecure
 
 import { execFile } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -81,7 +80,7 @@ const tempArtFile = path.join(os.tmpdir(), `streampulse-bridge-art-${process.pid
 
 let lastTrackKey = '';
 let lastState = '';
-let lastArtworkHash = '';
+let lastArtworkBase64 = '';
 let lastPushAt = 0;
 let pollInFlight = false;
 let shuttingDown = false;
@@ -239,7 +238,9 @@ function pushUpdate(payload) {
             let resBody = '';
             res.on('data', chunk => { resBody += chunk; });
             res.on('end', () => {
-                if (res.statusCode >= 200 && res.statusCode < 300) resolve(resBody);
+                if (res.statusCode >= 200 && res.statusCode < 300) {
+                    try { resolve(JSON.parse(resBody)); } catch { resolve(null); }
+                }
                 else reject(new Error(`HTTP ${res.statusCode}: ${resBody.slice(0, 160)}`));
             });
         });
@@ -269,24 +270,26 @@ async function tick() {
             bridgeHost: hostLabel
         };
 
+        let nextArtworkBase64 = lastArtworkBase64;
         if (trackChanged) {
             const artBuf = source === 'vlc' ? await readVlcArtwork() : await readAppleArtwork();
             if (artBuf) {
-                const hash = crypto.createHash('sha256').update(artBuf).digest('hex');
-                if (hash !== lastArtworkHash || !connectedOnce) {
-                    payload.artworkBase64 = artBuf.toString('base64');
-                    lastArtworkHash = hash;
-                }
+                nextArtworkBase64 = artBuf.toString('base64');
+                payload.artworkBase64 = nextArtworkBase64;
             } else {
                 payload.clearArtwork = true;
-                lastArtworkHash = '';
+                nextArtworkBase64 = '';
             }
         } else if (current.state === 'stopped') {
             lastTrackKey = '';
-            lastArtworkHash = '';
+            nextArtworkBase64 = '';
         }
 
-        await pushUpdate(payload);
+        const response = await pushUpdate(payload);
+        if (current.state !== 'stopped' && !payload.artworkBase64 && nextArtworkBase64 && response?.music?.artworkUrl === '') {
+            await pushUpdate({ ...payload, artworkBase64: nextArtworkBase64 });
+        }
+        lastArtworkBase64 = nextArtworkBase64;
         connectedOnce = true;
         lastPushAt = Date.now();
         if (trackChanged) {

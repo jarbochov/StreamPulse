@@ -281,6 +281,23 @@ test('Status avoids loading or publishing variable set rosters', () => {
     assert.equal(reads, 0);
 });
 
+test('Status serverPort matches environment-first listener configuration', (t) => {
+    const { createStatusService } = require('../server/services/status');
+    const previous = process.env.PORT;
+    t.after(() => {
+        if (previous === undefined) delete process.env.PORT;
+        else process.env.PORT = previous;
+    });
+    const service = createStatusService({
+        sessionsDir: __dirname, backupsDir: __dirname,
+        getConfig: () => ({ port: 3000 })
+    });
+    process.env.PORT = '4000';
+    assert.equal(service.buildStatusSnapshot().serverPort, 4000);
+    delete process.env.PORT;
+    assert.equal(service.buildStatusSnapshot().serverPort, 3000);
+});
+
 test('Chatbot obtains live sets on demand without status roster payloads', async () => {
     const bundle = require('esbuild').buildSync({
         entryPoints: [path.join(__dirname, '../public/js/overlay/index.js')],

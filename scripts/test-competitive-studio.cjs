@@ -169,17 +169,17 @@ test('unsupported elimination sizes are rejected before POST without replacing t
         await page.goto(STUDIO_URL, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => document.getElementById('t-entrant-1').textContent === 'Nova Team');
         const result = await page.evaluate(async () => {
-            const alerts = [];
-            window.alert = value => alerts.push(value);
+            const validationToasts = [];
             for (const [format, count] of [['double', 17], ['single', 33]]) {
                 document.getElementById('tourney-format').value = format;
                 document.getElementById('tourney-entrants-text').value = Array.from({ length: count }, (_, i) => `Fictional Entrant ${i + 1}`).join('\n');
                 await handleCreateTournament({ preventDefault() {} });
+                validationToasts.push(document.getElementById('toast').textContent);
             }
-            return { alerts, posts: competitiveFixture.requests.filter(r => r.url === '/api/tournament/create').length, activeId: activeTourneyData.id };
+            return { validationToasts, posts: competitiveFixture.requests.filter(r => r.url === '/api/tournament/create').length, activeId: activeTourneyData.id };
         });
-        assert.match(result.alerts[0], /up to 16 entrants/);
-        assert.match(result.alerts[1], /up to 32 entrants/);
+        assert.match(result.validationToasts[0], /up to 16 entrants/);
+        assert.match(result.validationToasts[1], /up to 32 entrants/);
         assert.equal(result.posts, 0);
         assert.equal(result.activeId, tournament.id);
         await page.evaluate(async () => {

@@ -182,6 +182,33 @@
         }).join('\0');
     const triggerPageVarRotations = pageId => varRotEngine.triggerPage(pageId);
     const effectiveStatus = () => varRotEngine.effectiveStatus(liveStatus);
+    let pendingTimerDisplayRefresh = false;
+    function refreshTimerDisplays() {
+        if (!currentOverlay) return;
+        if (isHidden()) {
+            pendingTimerDisplayRefresh = true;
+            return;
+        }
+        pendingTimerDisplayRefresh = false;
+        const status = effectiveStatus();
+        for (const element of pageElements(currentOverlay)) {
+            if (element.type !== 'data-display') continue;
+            const definition = status.variableDisplays?.find(display => display.id === element.display?.displayId);
+            if (definition?.kind !== 'countdown') continue;
+            const node = elementNodes.get(element.id);
+            if (node?.isConnected) shared.renderVariableDisplay(node, element, status);
+        }
+    }
+    function currentTimerSnapshots(now) {
+        const data = liveStatus.timerData;
+        const drift = Math.max(0, now - (data?.fetchedAt || now));
+        return Object.fromEntries(Object.entries(data?.timers || {}).map(([id, timer]) => {
+            if (timer.state !== 'running') return [id, timer];
+            return [id, timer.kind === 'countdown'
+                ? { ...timer, remainingMs: Math.max(0, (timer.remainingMs || 0) - drift) }
+                : { ...timer, elapsedMs: (timer.elapsedMs || 0) + drift }];
+        }));
+    }
 
     function syncImageNode(node, element) {
         if (element.imageGroup?.enabled && shared.renderImageGroupStrip) {
@@ -1517,6 +1544,7 @@
             const before = shared.variableSnapshot(effectiveStatus(), variableContext());
             liveStatus = { ...liveStatus, ...(await response.json()) };
             await shared.loadLiveExtras(liveStatus, currentOverlay?.elements);
+            refreshTimerDisplays();
             // Re-rendering restarts typewriters, videos and embeds, so only do it when a placeholder value changed.
             if (currentOverlay && shared.variableSnapshot(effectiveStatus(), variableContext()) !== before) render(currentOverlay);
         } catch {}
@@ -1707,6 +1735,23 @@
                     liveStatus.poll = message.data;
                     tickPlaceholders();
                 }
+                else if (message.type === 'timers-snapshot' && message.data?.timers) {
+                    liveStatus = { ...liveStatus, timerData: { fetchedAt: Date.now(), timers: message.data.timers } };
+                    refreshTimerDisplays();
+                }
+                else if (message.type === 'timer-update' && message.data?.timer?.id) {
+                    const now = Date.now();
+                    const timers = { ...currentTimerSnapshots(now), [message.data.timer.id]: message.data.timer };
+                    liveStatus = { ...liveStatus, timerData: { fetchedAt: now, timers } };
+                    refreshTimerDisplays();
+                }
+                else if (message.type === 'timer-delete' && message.data?.id) {
+                    const now = Date.now();
+                    const timers = currentTimerSnapshots(now);
+                    delete timers[message.data.id];
+                    liveStatus = { ...liveStatus, timerData: { fetchedAt: now, timers } };
+                    refreshTimerDisplays();
+                }
                 else if (message.type === 'custom-overlay-page' && message.data?.id === overlayId) {
                     if (!resolvePage(currentOverlay, pageParam)) {
                         const nextPage = resolvePage(currentOverlay, message.data.page);
@@ -1739,7 +1784,12 @@
                     shared.setDisplayLibrary(message.data);
                     liveStatus.variableDisplays = message.data.displays;
                     liveStatus.variableDisplaysRevision = message.data.revision;
-                    if (currentOverlay) render(currentOverlay);
+                    if (currentOverlay) {
+                        render(currentOverlay);
+                        if (currentOverlay.elements?.some(el => el.type === 'data-display' && message.data.displays?.some(display => display.id === el.display?.displayId && display.kind === 'countdown'))) {
+                            shared.loadLiveExtras(liveStatus, currentOverlay.elements).then(refreshTimerDisplays);
+                        }
+                    }
                 }
                 else if (message.type === 'variables-update' && message.data) {
                     const before = shared.variableSnapshot(effectiveStatus(), variableContext());
@@ -1805,6 +1855,7 @@
             });
         } else {
             refreshStatus();
+            if (pendingTimerDisplayRefresh) refreshTimerDisplays();
             tickPlaceholders();
             root.querySelectorAll('video').forEach(v => {
                 if (v._pausedByHidden) {

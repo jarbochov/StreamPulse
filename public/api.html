@@ -167,7 +167,7 @@
                     method: 'GET', path: '/api/status',
                     desc: 'Server health, connections, session stats, hourly volume, and module states',
                     companion: true,
-                    details: 'Returns uptime, SSN connection state, Twitch token status, session counters, sessionActive flag, hourly volume, and feature modules. After restart, a successful Twitch offline check recovers the automatic end grace deadline from the saved stream end. lifecycle.state is ending with lifecycle.endsAt while grace remains; an expired deadline triggers normal auto-end. Failed checks do not confirm offline status. overlayClients counts registered top-level overlay pages (not dashboards/editors, embedded previews or preview=true URLs); websocketClients counts all live transport connections. An overlay opened in a normal browser tab counts like an OBS source, not as an inventory of configured OBS sources.'
+                    details: 'Returns uptime, serverPort (PORT environment override, then config.port, then 3000), SSN connection state, Twitch token status, session counters, sessionActive flag, hourly volume, and feature modules. Remote embed rewriting uses the same serverPort as the listener, including Docker PORT overrides. After restart, a successful Twitch offline check recovers the automatic end grace deadline from the saved stream end. lifecycle.state is ending with lifecycle.endsAt while grace remains; an expired deadline triggers normal auto-end. Failed checks do not confirm offline status. overlayClients counts registered top-level overlay pages (not dashboards/editors, embedded previews or preview=true URLs); websocketClients counts all live transport connections. An overlay opened in a normal browser tab counts like an OBS source, not as an inventory of configured OBS sources.'
                 },
                 {
                     method: 'GET', path: '/api/start-session',
@@ -562,7 +562,7 @@
                 {
                     method: 'POST', path: '/api/music/update',
                     desc: 'Push now-playing metadata & album artwork from a remote bridge or embedded host',
-                    details: 'Accepts JSON { state: "playing"|"paused"|"stopped", track, artist, album, year, duration, position, artworkBase64?, artworkUrl?, clearArtwork?, bridgeSource?, bridgeHost? } (alias: POST /api/music/push). If config.music.push.token is configured, supply Authorization: Bearer <token>, X-StreamPulse-Token, or ?token=. Artwork up to 2MB is cached to data/music-artwork.png and served at /api/music/artwork. Steady-state heartbeats update position without rebroadcasting unchanged tracks.'
+                    details: 'Accepts JSON { state: "playing"|"paused"|"stopped", track, artist, album, year, duration, position, artworkBase64?, artworkUrl?, clearArtwork?, bridgeSource?, bridgeHost? } (alias: POST /api/music/push). If config.music.push.token is configured, supply Authorization: Bearer <token>, X-StreamPulse-Token, or ?token=. Artwork up to 2MB is cached to data/music-artwork.png and served at /api/music/artwork. Include artwork on every track change even when consecutive tracks share an album image. Steady-state heartbeats update position without rebroadcasting unchanged tracks. The response includes music.artworkUrl; the downloaded bridge resends cached artwork if a heartbeat reports it missing after restart.'
                 },
                 {
                     method: 'GET', path: '/api/music/bridge.mjs',
@@ -801,7 +801,8 @@
                 {
                     method: 'GET', path: '/api/multiplayer-bingo',
                     desc: 'Full Multiplayer Bingo admin state, player tokens, and LAN network info',
-                    details: 'Returns the complete Multiplayer Bingo state from data/multiplayer-bingo.json including activePackId, activePack, packs, session (cards with private player tokens, claims, calledPrompts, pendingCalls, flags), appearance, revision, enabled, and network ({ lanOrigin, lanIps }) so the Host Studio can generate ready-to-share LAN player URLs (http://<lan-ip>:<port>/bingo-play.html?t=<token>).'
+                    params: [{ name: 'history', desc: 'Compact archive metadata instead of full archived cell grids (also supported on mutations returning state)', values: 'summary', default: 'full history' }],
+                    details: 'Returns the complete Multiplayer Bingo checkpoint plus its current live-state journal: activePackId, activePack, packs, session (cards with private player tokens, claims, calledPrompts, pendingCalls, flags), history, appearance, revision, enabled, and network ({ lanOrigin, lanIps }). Optional ?history=summary retains archive titles, dates, rules and standings, but history[].cards contains only {id,name,color} and history[].pack only {id,name,size,claimMode}. Other fields and action bodies stay unchanged. Studio and Companion use this option on reads and live controls. Example: POST /api/multiplayer-bingo/call?history=summary with {prompt:0} returns {ok:true,state}. GET /api/multiplayer-bingo/history/:id still returns {ok:true,entry} with every archived cell; omitting the option preserves complete legacy responses. Full backups include both data/multiplayer-bingo.json and data/multiplayer-bingo-live.json; move them together.'
                 },
                 {
                     method: 'GET', path: '/api/multiplayer-bingo/overlay',
@@ -1710,7 +1711,7 @@
                         { name: 'pathType', desc: 'Override motion path geometry', values: 'direct | arc | elbow-hv | elbow-vh', default: 'preset' },
                         { name: 'easing', desc: 'Override easing curve', values: 'linear | ease-in | ease-out | ease-in-out | back', default: 'preset' },
                         { name: 'reverseReturn', desc: 'Reverse previous layout\'s custom path when returning (0 disables)', values: '1 | 0', default: '1' },
-                        { name: 'skipSlots', desc: 'Leave Source Slots and linked audio unchanged when applying (alias: recallSlots=0)', values: '1 | 0', default: '0' }
+                        { name: 'skipSlots', desc: 'Leave Source Slots and linked audio unchanged when applying (alias: recallSlots=0). Otherwise all saved slot/source references are validated before any slot selection changes.', values: '1 | 0', default: '0' }
                     ],
                     body: '{ "id": "talking-focus", "durationMs": 450 }',
                     details: 'Animates included scene items; unrelated items continue independently. Captures retain item IDs, container names, alignment and native crop; legacy names must resolve uniquely. Saved canvas_slide rules trigger only when actual item visibility changes. Save a hidden layout A and a visible layout B; give B its Show rule and A its Hide rule, then apply A followed by B. Items visible in both use normal movement. Overall duration/easing overrides do not replace per-side Show/Hide timing. Canvas-edge motion requires stable source UUIDs and the current streampulse-aspect.lua, downloaded via /api/obs-layout/lua?download=1 and reloaded in OBS Tools → Scripts. Check /api/obs-layout/source-states/status?checkHelper=1 → capabilities.itemFade.available/reason. Missing/outdated helpers or unsupported group-child targets fail with {error} rather than fallback. Real rotated/cropped/flipped OBS bounds and canvas dimensions determine offscreen positions. Saved poses and native transitions are restored; interruption retains the in-flight pose, while helper shutdown/errors roll back. Returns { ok, applied, cancelled, itemsAnimated, transitionType, pathType, durationMs }; durationMs describes normal movement. Companion Apply saved scene layout honors the same rules without another action. Shared source filters still affect other occurrences.'
@@ -1742,7 +1743,7 @@
                 {
                     method: 'DELETE', path: '/api/obs-layout/source-pools/:id',
                     desc: 'Delete a Source Pool without deleting linked slots or OBS sources',
-                    details: 'Unlinks poolId from any slots that referenced the pool and returns {ok:true,state}.'
+                    details: 'Unlinks poolId from any slots that referenced the pool and returns {ok:true,state,audioChanges}. Reconciles linked audio after removal; restoreExclusiveAudio:true restores excluded inputs unless another active pool or rule still requires them muted. Does not delete OBS sources or scenes.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/source-slots',
@@ -1870,7 +1871,7 @@
                     desc: 'List, save, or delete standalone Scene Audio Rules (non-slot scenes)',
                     params: [{ name:'id', desc:'Rule ID (for DELETE)', values:'string', default:'required for DELETE' }],
                     body: '{ "name":"App Capture (Safari)", "scenes":["App Capture"], "muteSources":["Music"], "unmuteSources":["Safari Audio"], "restoreOnExit":true, "enabled":true }',
-                    details: 'Auto-mutes or auto-unmutes OBS audio inputs whenever any listed scene (including nested scenes) is live, independent of Source Slots. GET returns {sceneAudioRules}. POST saves and reconciles audio (pass syncObs:false to skip immediate OBS writes). DELETE ?id=... removes the rule and reconciles audio.'
+                    details: 'Auto-mutes or auto-unmutes OBS audio inputs whenever any listed scene (including nested scenes) is live, independent of Source Slots. GET returns {sceneAudioRules}. POST saves and reconciles audio (pass syncObs:false to skip immediate OBS writes). DELETE ?id=... removes the rule and reconciles audio. Disabling/deleting an active rule honors restoreOnExit: undo its mute/unmute actions unless another active rule or pool still owns that input. This is inverse-action restoration, not a snapshot of the original OBS mute state.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/scene-audio-rules/toggle',
@@ -3457,7 +3458,7 @@
                         { name: 'manualTransition', desc: 'Wait for manual host reveal instead of auto-revealing', values: '0 | 1 | true | false', default: 'setting' }
                     ],
                     body: '{ "index": 0, "duration": 0, "manualTransition": true }',
-                    details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS displays the unrevealed question & choices right away and triggers POST /api/trivia/question/reveal after settings.answerTriggerDelay seconds (default 0, overridable via &triggerDelay=<seconds>).'
+                    details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS displays the unrevealed question & choices right away and triggers POST /api/trivia/question/reveal after settings.answerTriggerDelay seconds (default 0, overridable via &triggerDelay=<seconds>). Each id/startedAt playback triggers once; restarting the same question can reveal again, and replaces a prior pending delay. Hidden sources and preview URLs do not trigger reveals.'
                 },
                 {
                     method: 'GET / POST', path: '/api/trivia/question/reveal',

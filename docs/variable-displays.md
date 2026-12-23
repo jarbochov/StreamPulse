@@ -15,6 +15,7 @@ Keep your entire show visually cohesive without re-styling every widget by hand.
 - **What Themes Control:** Typography (`fontFamily` from uploaded/Google/system fonts or `Var` bindings, configurable `fontWeight` starting at normal `400`), background mode (`solid`, `gradient`, or `transparent`), primary/secondary/muted text colors, surface & accent colors, border width (`0` for borderless), all 31 border styles, border glow, all 17 border animations, corner radius, blur, and drop shadow.
 - **Live-Linked vs Detached:** Link any display to a theme via the builder's theme bar—editing the theme updates every linked display live in OBS. Tweaking an individual display setting records a local override (with a one-click **Reset overrides** button), or click **Apply & Detach** to bake the theme's values into the display as a standalone starting point.
 - **Default Theme:** Mark any theme as your **Default Theme** so newly created displays inherit your show's look automatically.
+- **Editing safely:** Switching themes or creating another theme asks before discarding unsaved edits. Blur and gradient-angle controls update their preview immediately; the native blend-color picker stays open while adjusting a color.
 - **Transparent & Pure Text-Only Mode:** Every broadcast and display kind supports `bgMode: "transparent"`, `borderWidth: 0` (cleanly removing outer borders, inner dividers, blur, and card shadows), configurable text shadows for legibility over gameplay, and a 1-click **Pure White Text (Transparent)** preset.
 
 <div class="doc-gallery doc-gallery--2">
@@ -184,6 +185,8 @@ Use **Showcase Carousel** to cycle smoothly through sponsor cards, team rosters,
 ## Escalating Countdown displays
 
 Use **Escalating Countdown** (`kind: "countdown"`) to bind to any existing StreamPulse timer (or pass `?timer=<timerId>` in the OBS URL) and smoothly grow the timer across configurable stages as it approaches `00:00`:
+
+Inside a Custom Overlay, select the named timer on the saved design; start, pause, adjust and reset it from Timer Manager, Operator or Companion. The placement follows that live timer without reloading. Score-variable and Variable Set roster changes likewise update their bound displays without a forced refresh. Removing or replacing a display disposes its local timers and listeners.
 
 - **Configurable Escalation Stages & Linked Boundaries**: Defaults to 3 stages (**10:00 → 1:00** gentle grow, **1:00 → 0:10** dramatic build-up, **0:10 → 0:00** full-screen takeover), with up to 6 custom stages—each with `MM:SS` time ranges, fit-to-canvas screen size `%` growth (optionally linked so Stage 1's end automatically matches Stage 2's start), per-stage colors, glow intensity, screen vignette, motion (`Pulse`, `Heartbeat`, `Shake`), and per-stage tick sound with 1-click audition buttons.
 - **9-Point Position Glide, Digit Roll & Digital Colon**: Choose a **Start position** and optional **Move to (end position)** across all 9 canvas points (e.g. `Top Right → Center`), smooth per-digit **Slide Down (Odometer)**, **Slide Up**, **3D Flip**, **Pop/Punch**, **Fade**, or **Instant** transitions, auto-trimmed single-number seconds under 1:00, and **Colon (`:`) style** (`Static`, `Digital Blink`, or `Smooth Pulse`).

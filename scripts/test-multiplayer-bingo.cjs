@@ -622,6 +622,108 @@ test('5x5 pack with freeSpace and 24 prompts never generates ghost Square N cell
     }
 });
 
+test('live stamps preserve archival checkpoints, survive reload, and ignore journals from a different checkpoint', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-bingo-journal-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    let service = createMultiplayerBingo({ dataDir: dir });
+    const player = service.addPlayer({ name: 'Fictional Player' }).card;
+    const archived = service.finalizeGame().entry;
+    service.resetBoard();
+    const checkpointPath = path.join(dir, 'multiplayer-bingo.json');
+    const checkpoint = fs.readFileSync(checkpointPath, 'utf8');
+    service.toggleCell(player.id, 0, { isHost: true, forceState: true });
+    assert.equal(fs.readFileSync(checkpointPath, 'utf8'), checkpoint, 'live actions must not rewrite archived cards');
+    service = createMultiplayerBingo({ dataDir: dir });
+    assert.equal(service.findCardByToken(player.token).session.claims[player.order[0]].cardId, player.id);
+    assert.deepEqual(service.getHistoryEntry(archived.id), archived);
+    service.reset();
+    service = createMultiplayerBingo({ dataDir: dir });
+    assert.equal(service.getState().session.cards.length, 0, 'old journal cannot resurrect players after reset');
+    assert.equal(service.getState().history.length, 0);
+});
+
+test('failed live journal writes leave Bingo memory, revision and disk unchanged', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-bingo-journal-failure-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const service = createMultiplayerBingo({ dataDir: dir });
+    const player = service.addPlayer({ name: 'Fictional Player' }).card;
+    const before = JSON.stringify(service.getState());
+    const write = fs.writeFileSync;
+    fs.writeFileSync = function (file, ...args) {
+        if (String(file).endsWith('multiplayer-bingo-live.json.tmp')) throw new Error('Fixture disk failure');
+        return write.call(this, file, ...args);
+    };
+    try {
+        assert.throws(() => service.toggleCell(player.id, 0, { isHost: true }), /Fixture disk failure/);
+    } finally {
+        fs.writeFileSync = write;
+    }
+    assert.equal(JSON.stringify(service.getState()), before);
+    const restored = createMultiplayerBingo({ dataDir: dir });
+    assert.equal(restored.findCardByToken(player.token).session.claims[player.order[0]], undefined);
+});
+
+test('legacy Bingo checkpoints migrate without reviving a journal when an older backup is restored', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-bingo-legacy-journal-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const service = createMultiplayerBingo({ dataDir: dir });
+    const player = service.addPlayer({ name: 'Fictional Player' }).card;
+    const file = path.join(dir, 'multiplayer-bingo.json');
+    const legacy = JSON.stringify(service.getState());
+    fs.writeFileSync(file, legacy);
+    service.reload();
+    service.toggleCell(player.id, 0, { isHost: true, forceState: true });
+    service.toggleCell(player.id, 1, { isHost: true, forceState: true });
+    const checkpoint = fs.readFileSync(file, 'utf8');
+    const journal = fs.readFileSync(path.join(dir, 'multiplayer-bingo-live.json'), 'utf8');
+    service.reset();
+    fs.writeFileSync(file, checkpoint);
+    fs.writeFileSync(path.join(dir, 'multiplayer-bingo-live.json'), journal);
+    service.reload();
+    assert.equal(service.getState().session.cards.length, 1);
+    assert.equal(Object.keys(service.getState().session.claims).length, 2, 'checkpoint and live journal restore together');
+    fs.writeFileSync(file, legacy);
+    service.reload();
+    assert.equal(Object.keys(service.getState().session.claims).length, 0, 'old backup without a journal ignores leftover newer journal');
+});
+
+test('compact Bingo reads and controls never materialize full archived grids', async t => {
+    const service = createMultiplayerBingo();
+    service.addPlayer({ name: 'Fictional Player' });
+    service.finalizeGame();
+    const getState = service.getState;
+    let archiveReads = 0;
+    service.getState = () => {
+        const snapshot = getState();
+        const descriptor = Object.getOwnPropertyDescriptor(snapshot, 'history');
+        Object.defineProperty(snapshot, 'history', {
+            ...descriptor,
+            get() {
+                archiveReads++;
+                return descriptor.get();
+            }
+        });
+        return snapshot;
+    };
+    const route = createRoutes(service, { isMultiplayerBingoEnabled: () => true });
+    const server = http.createServer(async (req, res) => {
+        if (!await route(req, res, new URL(req.url, 'http://fixture.local'))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}/api/multiplayer-bingo`;
+    for (const suffix of ['?history=summary', '/flags?history=summary&locked=1']) {
+        const response = await fetch(`${base}${suffix}`);
+        assert.equal(response.status, 200);
+        const data = await response.json();
+        assert.equal((data.state || data).history[0].cards[0].cells, undefined);
+        assert.equal(archiveReads, 0, 'compact responses must not copy full archives before replacing them');
+    }
+    const full = await (await fetch(base)).json();
+    assert.ok(full.history[0].cards[0].cells.length, 'default response still includes complete archived cards');
+    assert.equal(archiveReads, 1);
+});
+
 test('finalizeGame archives token-free history, locks board, and PDF export endpoints return valid PDFs', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-mp-bingo-pdf-'));
     const service = createMultiplayerBingo({ dataDir: dir });
@@ -663,6 +765,16 @@ test('finalizeGame archives token-free history, locks board, and PDF export endp
     assert.equal(JSON.stringify(finRes.entry).includes(p2.card.token), false, 'archived history never stores player tokens');
     assert.equal(finRes.entry.standings[0].name, 'Nova');
     assert.equal(finRes.entry.standings[0].bingoCount, 1);
+    const compact = await (await fetch(`${base}/api/multiplayer-bingo?history=summary`)).json();
+    assert.equal(compact.history[0].cards.length, 2);
+    assert.equal(compact.history[0].cards[0].cells, undefined, 'studio summaries exclude archived cell grids');
+    const detailed = await (await fetch(`${base}/api/multiplayer-bingo/history/${finRes.entry.id}`)).json();
+    assert.equal(detailed.entry.cards[0].cells.length, 9, 'detail endpoint retains complete archived cards');
+    const compatible = await (await fetch(`${base}/api/multiplayer-bingo`)).json();
+    assert.equal(compatible.history[0].cards[0].cells.length, 9, 'default admin API stays backward compatible');
+    const action = await (await fetch(`${base}/api/multiplayer-bingo/flags?history=summary&locked=1`)).json();
+    assert.equal(action.state.session.locked, true);
+    assert.equal(action.state.history[0].cards[0].cells, undefined, 'live control responses also support compact archives');
 
     // Export live PDF & archived history PDF both return valid PDF bytes
     const livePdfRes = await fetch(`${base}/api/multiplayer-bingo/export/pdf`);

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import puppeteer from 'puppeteer';
 
 // Real runtime/shared code and DOM; deterministic media, socket, and poll boundaries.
@@ -58,9 +59,23 @@ const transitionFixture = {
         { id: 'own-c', type: 'text', page: 'c', content: 'C', x: 70, y: 300, width: 20, height: 20 }
     ]
 };
+const displayFixture = {
+    id: 'display-fixture', name: 'Fictional displays', canvas: { width: 640, height: 360 },
+    elements: [{ id: 'countdown', type: 'data-display', x: 0, y: 0, width: 640, height: 360, display: { displayId: 'live-countdown' } }]
+};
+const countdownDefinition = { id: 'live-countdown', kind: 'countdown', countdown: { timerId: 'fixture-timer', previewDurationSec: 600 } };
+const fixtureTimer = { id: 'fixture-timer', kind: 'countdown', state: 'paused', remainingMs: 30000, startingRemainingMs: 30000, totalMs: 60000 };
+const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const sharedBundle = (await build({
+    absWorkingDir: rootDir, entryPoints: ['public/js/overlay/index.js'], bundle: true, write: false,
+    format: 'iife', target: 'es2020', legalComments: 'none',
+    banner: { js: "if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {" },
+    footer: { js: '}' }
+})).outputFiles[0].text;
 const sources = new Map(await Promise.all(['overlay-runtime.js', 'overlay-shared.js', 'motion-easing.js'].map(async name =>
     [`/js/${name}`, await readFile(new URL(`../public/js/${name}`, import.meta.url), 'utf8')]
 )));
+sources.set('/js/overlay-shared.js', sharedBundle);
 for (const name of ['displays/badge-model.js', 'editor/editor-state.js', 'editor/editor-canvas.js', 'editor/editor-speakers.js', 'editor-geometry.js']) {
     sources.set(`/js/${name}`, await readFile(new URL(`../public/js/${name}`, import.meta.url), 'utf8'));
 }
@@ -79,9 +94,13 @@ const server = createServer((request, response) => {
         response.setHeader('Content-Type', path.endsWith('.css') ? 'text/css' : 'text/javascript');
         response.end(sources.get(path));
     } else if (path === '/api/custom-overlays/fixture') response.end(JSON.stringify(overlay));
+    else if (path === '/api/custom-overlays/display-fixture') response.end(JSON.stringify(displayFixture));
     else if (path === '/api/custom-overlays/transition-fixture') response.end(JSON.stringify(transitionFixture));
     else if (path === '/api/custom-overlays/transition-fixture/page') receiveInitialSnapshot(() => response.end(JSON.stringify({ page: 'a' })));
     else if (path === '/api/status') response.end(JSON.stringify({ stream: { title: `Fictional title ${++statusVersion}` } }));
+    else if (path === '/api/variable-displays') response.end(JSON.stringify({ displays: [countdownDefinition], revision: 1 }));
+    else if (path === '/api/variables') response.end(JSON.stringify({ sets: [], variables: [] }));
+    else if (path === '/api/timers') response.end(JSON.stringify({ timers: { 'fixture-timer': fixtureTimer } }));
     else if (path === '/api/custom-overlays/assets') response.end('[]');
     else if (path === '/fixture.webm') { response.writeHead(204); response.end(); }
     else {
@@ -91,7 +110,7 @@ const server = createServer((request, response) => {
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const profile = resolve(tmpdir(), `.overlay-runtime-browser-${process.pid}`);
+const profile = resolve(rootDir, `.overlay-runtime-browser-${process.pid}`);
 let browser;
 try {
     await mkdir(profile, { recursive: true });
@@ -338,6 +357,278 @@ try {
     assert.equal(await page.$('.alert-card'), null, 'explicit clear must not recreate a preview');
     await clear('alert-clear');
     assert.equal(await page.evaluate(() => window.testState.alerts.length), clearedCount);
+
+    const displayPage = await browser.newPage();
+    displayPage.on('pageerror', error => errors.push(error.message));
+    await displayPage.setRequestInterception(true);
+    displayPage.on('request', request => {
+        if (new URL(request.url()).origin === origin) request.continue();
+        else request.respond({ status: 200, contentType: 'text/css', body: '' });
+    });
+    await displayPage.goto(`${origin}/?id=display-fixture`);
+    await displayPage.evaluate(() => {
+        const nativeSetInterval = window.setInterval.bind(window);
+        const nativeClearInterval = window.clearInterval.bind(window);
+        window.testDisplays = { intervals: new Set() };
+        window.setInterval = (fn, ms, ...args) => {
+            const id = nativeSetInterval(fn, ms, ...args);
+            window.testDisplays.intervals.add(id);
+            return id;
+        };
+        window.clearInterval = id => {
+            window.testDisplays.intervals.delete(id);
+            nativeClearInterval(id);
+        };
+        class Socket extends window.EventTarget {
+            static OPEN = 1;
+            readyState = 1;
+            constructor() { super(); window.testDisplays.socket = this; }
+            send() {}
+            close() {}
+        }
+        window.WebSocket = Socket;
+        window.testDisplays.message = (type, data) => window.testDisplays.socket.dispatchEvent(
+            new window.MessageEvent('message', { data: JSON.stringify({ type, data }) })
+        );
+    });
+    await displayPage.addScriptTag({ url: `${origin}/js/motion-easing.js` });
+    await displayPage.addScriptTag({ url: `${origin}/js/overlay-shared.js` });
+    await displayPage.addScriptTag({ url: `${origin}/js/overlay-runtime.js` });
+    await displayPage.waitForFunction(() => document.querySelector('[data-element-id="countdown"]')?._spCountdownCtx?.liveTimer?.remainingMs === 30000);
+    await displayPage.evaluate(() => {
+        const timer = { id: 'fixture-timer', kind: 'countdown', state: 'running', startedAt: Date.now(), startingRemainingMs: 20000, remainingMs: 20000, totalMs: 60000 };
+        window.testDisplays.message('timer-update', { timer });
+    });
+    await displayPage.waitForFunction(() => document.querySelector('[data-element-id="countdown"]')?._spCountdownCtx?.liveTimer?.state === 'running');
+    const timerActions = await displayPage.evaluate(() => {
+        const ctx = document.querySelector('[data-element-id="countdown"]')._spCountdownCtx;
+        const base = { id: 'fixture-timer', kind: 'countdown', totalMs: 60000 };
+        const apply = timer => {
+            window.testDisplays.message('timer-update', { timer: { ...base, ...timer } });
+            return { state: ctx.liveTimer.state, remainingMs: ctx.liveTimer.remainingMs, running: Boolean(ctx.rafId) };
+        };
+        return [
+            apply({ state: 'paused', remainingMs: 15000 }),
+            apply({ state: 'idle', remainingMs: 60000 }),
+            apply({ state: 'paused', remainingMs: 42000 }),
+            apply({ state: 'running', startedAt: Date.now(), startingRemainingMs: 42000, remainingMs: 42000 })
+        ];
+    });
+    assert.deepEqual(timerActions, [
+        { state: 'paused', remainingMs: 15000, running: false },
+        { state: 'idle', remainingMs: 60000, running: false },
+        { state: 'paused', remainingMs: 42000, running: false },
+        { state: 'running', remainingMs: 42000, running: true }
+    ], 'pause, reset, adjustment and start snapshots update the existing countdown');
+    const hiddenTimerUpdate = await displayPage.evaluate(() => {
+        const ctx = document.querySelector('[data-element-id="countdown"]')._spCountdownCtx;
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        window.testDisplays.message('timer-update', { timer: { id: 'fixture-timer', kind: 'countdown', state: 'paused', remainingMs: 10000, totalMs: 60000 } });
+        const hidden = ctx.liveTimer.state;
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        const resumed = ctx.liveTimer.state;
+        delete document.hidden;
+        return { hidden, resumed };
+    });
+    assert.deepEqual(hiddenTimerUpdate, { hidden: 'running', resumed: 'paused' }, 'hidden countdowns defer updates until visible');
+    await displayPage.evaluate(() => window.testDisplays.message('timer-delete', { id: 'fixture-timer' }));
+    await displayPage.waitForFunction(() => !document.querySelector('[data-element-id="countdown"]')?._spCountdownCtx?.liveTimer);
+    await displayPage.evaluate(timer => window.testDisplays.message('timers-snapshot', { timers: { 'fixture-timer': timer } }), fixtureTimer);
+    await displayPage.waitForFunction(() => document.querySelector('[data-element-id="countdown"]')?._spCountdownCtx?.liveTimer?.state === 'paused');
+    await displayPage.evaluate(() => {
+        window.testDisplays.countdown = document.querySelector('[data-element-id="countdown"]')._spCountdownCtx;
+        window.testDisplays.message('variable-displays-update', {
+            revision: 2, displays: [{ id: 'live-countdown', kind: 'clock', clock: { mode: 'digital' } }]
+        });
+    });
+    await displayPage.waitForFunction(() => document.querySelector('[data-element-id="countdown"] .sp-bc-root'));
+    assert.equal(await displayPage.evaluate(() => window.testDisplays.countdown.disposed), true, 'switching away from countdown disposes its context');
+    await displayPage.evaluate(definition => {
+        window.testDisplays.clock = document.querySelector('[data-element-id="countdown"] .sp-bc-root');
+        window.testDisplays.intervalsBeforeRemoval = window.testDisplays.intervals.size;
+        window.testDisplays.message('variable-displays-update', { revision: 3, displays: [definition] });
+    }, countdownDefinition);
+    await displayPage.waitForFunction(() => document.querySelector('[data-element-id="countdown"]')?._spCountdownCtx?.liveTimer);
+    assert.equal(await displayPage.evaluate(() => window.testDisplays.clock._cleanup), null, 'switching from clock calls its root cleanup');
+    assert.equal(await displayPage.evaluate(() => window.testDisplays.intervals.size), await displayPage.evaluate(() => window.testDisplays.intervalsBeforeRemoval - 1), 'switching from clock clears its interval');
+    await displayPage.evaluate(() => {
+        const timer = { id: 'fixture-timer', kind: 'countdown', state: 'running', startedAt: Date.now(), startingRemainingMs: 20000, remainingMs: 20000, totalMs: 60000 };
+        window.testDisplays.message('timer-update', { timer });
+        window.testDisplays.removedCountdown = document.querySelector('[data-element-id="countdown"]')._spCountdownCtx;
+    });
+    await displayPage.waitForFunction(() => window.testDisplays.removedCountdown.rafId !== 0);
+    await displayPage.evaluate(() => {
+        window.testDisplays.message('custom-overlay-update', {
+            id: 'display-fixture', overlay: { id: 'display-fixture', canvas: { width: 640, height: 360 }, elements: [] }
+        });
+    });
+    await displayPage.waitForFunction(() => !document.querySelector('[data-element-id="countdown"]'));
+    assert.deepEqual(await displayPage.evaluate(() => [window.testDisplays.removedCountdown.disposed, window.testDisplays.removedCountdown.rafId]), [true, 0], 'removing a running countdown disposes its frame');
+
+    const disabledModuleLoad = await displayPage.evaluate(async () => {
+        const originalFetch = window.fetch;
+        const requests = [];
+        window.fetch = async url => {
+            requests.push(url);
+            return { ok: true, json: async () => ({ timers: { 'fixture-timer': { remainingMs: 12000 } } }) };
+        };
+        try {
+            const state = { modules: { variableSets: false }, variableDisplaysRevision: 3 };
+            await window.OverlayShared.loadLiveExtras(state, [{ type: 'data-display', display: { displayId: 'live-countdown' } }]);
+            return { requests, timer: state.timerData?.timers?.['fixture-timer']?.remainingMs };
+        } finally {
+            window.fetch = originalFetch;
+        }
+    });
+    assert.deepEqual(disabledModuleLoad, { requests: ['/api/timers'], timer: 12000 }, 'countdown timers load even with variable sets disabled');
+
+    const displayUpdates = await displayPage.evaluate(() => {
+        const shared = window.OverlayShared;
+        const host = document.createElement('div');
+        document.body.append(host);
+        const style = { borderWidth: 0 };
+        const element = { width: 640, height: 200, display: { displayId: 'score' } };
+        const state = {
+            variableDisplays: [{ id: 'score', kind: 'score-bug', scoreBug: { sourceMode: 'variables', scoreAVar: 'score', showSeries: false, style } }],
+            variableSets: [], customVars: [{ name: 'score', value: 1 }], modules: { variableSets: true }
+        };
+        shared.renderVariableDisplay(host, element, state);
+        state.customVars[0].value = 2;
+        shared.renderVariableDisplay(host, element, state);
+        const score = host.textContent;
+        state.variableDisplays = [{ id: 'timeline', kind: 'timeline', timeline: { sourceMode: 'set', setId: 'teams', style } }];
+        element.display.displayId = 'timeline';
+        state.variableSets = [
+            { id: 'teams', roster: [{ id: 'one', label: 'Old' }] },
+            { id: 'unrelated', roster: [{ id: 'other', label: 'Unchanged' }] }
+        ];
+        shared.renderVariableDisplay(host, element, state);
+        state.variableSets[0].roster[0].label = 'New';
+        shared.renderVariableDisplay(host, element, state);
+        const timeline = host.textContent;
+        const timelineNode = host.firstElementChild;
+        state.variableSets[1].roster[0].label = 'Updated';
+        shared.renderVariableDisplay(host, element, state);
+        const retained = host.firstElementChild === timelineNode;
+        state.variableDisplays = [{ id: 'carousel', kind: 'carousel', carousel: { sourceMode: 'set', titleField: 'label', autoPlay: false, textFit: 'none' } }];
+        element.display.displayId = 'carousel';
+        shared.renderVariableDisplay(host, element, state);
+        state.variableSets[0].roster[0].label = 'Latest';
+        shared.renderVariableDisplay(host, element, state);
+        const carousel = host.textContent;
+        shared.cleanupNode(host);
+        host.remove();
+        return { score, timeline, retained, carousel };
+    });
+    assert.match(displayUpdates.score, /ALPHA\s*2/, 'score variable changes invalidate the display signature');
+    assert.match(displayUpdates.timeline, /New/, 'nested source set changes invalidate the display signature');
+    assert.equal(displayUpdates.retained, true, 'unrelated sets do not rebuild the display');
+    assert.match(displayUpdates.carousel, /Latest/, 'carousel fallback set changes invalidate the display signature');
+    const soundPage = await browser.newPage();
+    soundPage.on('pageerror', error => errors.push(error.message));
+    await soundPage.setRequestInterception(true);
+    soundPage.on('request', request => {
+        if (new URL(request.url()).origin === origin) request.continue();
+        else request.respond({ status: 200, contentType: 'text/css', body: '' });
+    });
+    await soundPage.goto(`${origin}/?sound-fixture`);
+    await soundPage.addScriptTag({ url: `${origin}/js/overlay-shared.js` });
+    const soundLifecycle = await soundPage.evaluate(async () => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        let resume;
+        let audio;
+        let starts = 0;
+        let stops = 0;
+        let unlock;
+        const resetUnlock = () => { unlock = new Promise(resolve => { resume = resolve; }); };
+        resetUnlock();
+        window.AudioContext = class {
+            constructor() { audio = this; this.state = 'suspended'; this.currentTime = 0; this.destination = {}; }
+            resume() { return unlock; }
+            createOscillator() {
+                return {
+                    frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+                    connect() {}, addEventListener() {}, start() { starts++; },
+                    stop(when) { if (when === undefined) stops++; }
+                };
+            }
+            createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+        };
+        const makeCountdown = () => {
+            const host = document.createElement('div');
+            document.body.append(host);
+            const state = {
+                variableDisplays: [{ id: 'sound', kind: 'countdown', countdown: { timerId: 't', zeroSound: 'fanfare' } }],
+                timers: { t: { id: 't', kind: 'countdown', state: 'completed', remainingMs: 0, totalMs: 1000 } }
+            };
+            window.OverlayShared.renderVariableDisplay(host, { display: { displayId: 'sound' } }, state);
+            return host;
+        };
+        const removed = makeCountdown();
+        window.OverlayShared.cleanupNode(removed);
+        removed.remove();
+        audio.state = 'running';
+        resume();
+        await Promise.resolve();
+        const afterRemoval = starts;
+
+        audio.state = 'suspended';
+        resetUnlock();
+        const hidden = makeCountdown();
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new window.Event('visibilitychange'));
+        audio.state = 'running';
+        resume();
+        await Promise.resolve();
+        const afterHidden = starts;
+        window.OverlayShared.cleanupNode(hidden);
+        hidden.remove();
+        const active = makeCountdown();
+        const started = starts;
+        window.OverlayShared.cleanupNode(active);
+        window.OverlayShared.cleanupNode(active);
+        active.remove();
+        delete document.hidden;
+        return { afterRemoval, afterHidden, started, stops };
+    });
+    assert.deepEqual(soundLifecycle, { afterRemoval: 0, afterHidden: 0, started: 4, stops: 4 }, 'removed or hidden countdowns cannot play queued or scheduled completion sounds');
+    await soundPage.close();
+    await displayPage.bringToFront();
+    const sweepLifecycle = await displayPage.evaluate(() => {
+        const oldRequest = window.requestAnimationFrame;
+        const oldCancel = window.cancelAnimationFrame;
+        const pending = new Map();
+        let nextId = 0;
+        window.requestAnimationFrame = fn => { const id = ++nextId; pending.set(id, fn); return id; };
+        window.cancelAnimationFrame = id => pending.delete(id);
+        const host = document.createElement('div');
+        document.body.append(host);
+        try {
+            const state = { variableDisplays: [{ id: 'sweep', kind: 'clock', clock: { mode: 'analog', showSeconds: true, secondMotion: 'sweep', style: { borderWidth: 0 } } }] };
+            window.OverlayShared.renderVariableDisplay(host, { display: { displayId: 'sweep' } }, state);
+            const visible = pending.size;
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            document.dispatchEvent(new window.Event('visibilitychange'));
+            const hidden = pending.size;
+            Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+            document.dispatchEvent(new window.Event('visibilitychange'));
+            const resumed = pending.size;
+            window.OverlayShared.cleanupNode(host);
+            const cleaned = pending.size;
+            return { visible, hidden, resumed, cleaned };
+        } finally {
+            host.remove();
+            delete document.hidden;
+            window.requestAnimationFrame = oldRequest;
+            window.cancelAnimationFrame = oldCancel;
+        }
+    });
+    assert.deepEqual(sweepLifecycle, { visible: 1, hidden: 0, resumed: 1, cleaned: 0 }, 'sweep clocks pause when hidden and dispose their frame');
+    await displayPage.close();
 
     const transitionPage = await browser.newPage();
     if (cpuRate > 1) await (await transitionPage.createCDPSession()).send('Emulation.setCPUThrottlingRate', { rate: cpuRate });

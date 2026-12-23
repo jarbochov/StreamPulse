@@ -1,5 +1,5 @@
 const os = require('os');
-const { readRequestBody, sendJson, sendError } = require('./helpers');
+const { readRequestBody, sendJson: writeJson, sendError } = require('./helpers');
 const { generatePdf } = require('../services/pdf');
 const { buildBingoResultsPdfHtml } = require('../services/multiplayer-bingo-pdf');
 
@@ -60,6 +60,16 @@ function parseBoolParam(val) {
 
 module.exports = function createMultiplayerBingoRoutes(service, { isMultiplayerBingoEnabled = () => false, getNetworkInterfaces = os.networkInterfaces } = {}) {
     return async (req, res, url) => {
+        const summaryHistory = url.searchParams.get('history') === 'summary';
+        const sendJson = (response, data) => {
+            const snapshot = data.state || data;
+            if (summaryHistory && snapshot.session && Object.hasOwn(snapshot, 'history')) {
+                Object.defineProperty(snapshot, 'history', {
+                    enumerable: true, configurable: true, value: service.getHistorySummaries()
+                });
+            }
+            writeJson(response, data);
+        };
         // 1. Scoped LAN Player endpoints (token-only access to a single player's card)
         const playMatch = url.pathname.match(/^\/api\/bingo\/play\/([a-f0-9]{12,48})(?:\/(toggle))?$/i);
         if (playMatch) {
@@ -99,11 +109,10 @@ module.exports = function createMultiplayerBingoRoutes(service, { isMultiplayerB
         try {
             // GET /api/multiplayer-bingo -> full admin state (includes player tokens for host Copy URL)
             if (sub === '' && req.method === 'GET') {
-                sendJson(res, {
-                    ...service.getState(),
+                sendJson(res, Object.assign(service.getState(), {
                     enabled: isMultiplayerBingoEnabled(),
                     network: detectLanNetwork(req, getNetworkInterfaces)
-                });
+                }));
                 return true;
             }
             // GET /api/multiplayer-bingo/overlay -> sanitized state (no tokens) for OBS overlay

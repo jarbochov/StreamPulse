@@ -505,11 +505,12 @@ module.exports = function createObsLayoutRoutes({
 
                 const browserSize = normalizeBrowserSize(body.browserSize);
                 if (browserSize) {
-                    let targetSourceName = String(body.sourceName || '').trim();
-                    if (!targetSourceName) {
-                        const resolvedTarget = await resolveTarget(obsService, { sceneName, containerName, sceneItemId });
-                        targetSourceName = String(resolvedTarget?.sourceName || '').trim();
-                    }
+                    const requestedSourceName = String(body.sourceName || '').trim();
+                    const resolvedTarget = await resolveTarget(obsService, {
+                        sceneName, containerName, sceneItemId,
+                        ...(requestedSourceName ? { sourceName: requestedSourceName } : {})
+                    });
+                    const targetSourceName = String(resolvedTarget?.sourceName || '').trim();
                     if (!targetSourceName) throw new Error('Missing sourceName for browser resolution update');
                     await applyBrowserSize(targetSourceName, browserSize);
                 }
@@ -1403,6 +1404,19 @@ module.exports = function createObsLayoutRoutes({
             // POST /api/obs-layout/layouts — save a multi-element Scene Layout Preset
             if (pathname === '/api/obs-layout/layouts' && req.method === 'POST') {
                 const body = JSON.parse(await readRequestBody(req, 128 * 1024) || '{}');
+                if (Object.prototype.hasOwnProperty.call(body, 'slotSelections')) {
+                    if (!Array.isArray(body.slotSelections)) throw new Error('Layout slot selections must be an array');
+                    sourceSlotRoutes.validateSlotSelections(body.slotSelections);
+                }
+                if (Object.prototype.hasOwnProperty.call(body, 'items')) {
+                    if (!Array.isArray(body.items)) throw new Error('Layout items must be an array');
+                    if (body.items.some(item => !item || typeof item.sourceName !== 'string' || !item.sourceName.trim())) {
+                        throw new Error('Every layout item must include a source name');
+                    }
+                    if (body.items.length && !String(body.sceneName || '').trim()) {
+                        throw new Error('A layout with scene items must include a scene name');
+                    }
+                }
                 sendJson(res, { ok: true, ...obsLayoutService.saveLayout(body) });
                 return true;
             }
@@ -1443,32 +1457,14 @@ module.exports = function createObsLayoutRoutes({
                     || body.skipSlots === true
                     || body.recallSlots === false;
                 const shouldRecallSlots = !skipSlotsParam && layout.recallSlots !== false && (layout.slotSelections || []).length > 0;
-                if (shouldRecallSlots) {
-                    for (const selection of layout.slotSelections) {
-                        const slot = obsLayoutService.getState().sourceSlots.find(candidate => candidate.id === selection.slotId);
-                        if (!slot) throw new Error(`Layout references missing source slot "${selection.slotId}"`);
-                        await sourceSlotRoutes.selectSlotSource(slot, selection.sourceName, { skipConflict: true, skipAudio: true, emptyMode: selection.emptyMode });
-                        if (typeof selection.audioMuted === 'boolean') {
-                            obsLayoutService.setSourceSlotAudio(slot.id, { audioMuted: selection.audioMuted });
-                        }
-                    }
-                    await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || [], { currentScene: layout.sceneName });
-                }
-
                 const animEntries = [];
                 const tokens = [];
                 const cache = new Map();
-                const reserved = layout.items.map(savedItem => {
-                    const token = savedItem.sceneItemId == null ? null : motionEngine.reserve({ ...savedItem, sceneName: layout.sceneName });
-                    if (token) tokens.push(token);
-                    return { savedItem, token };
-                });
                 try {
                 const resolved = [];
-                for (const reservedItem of reserved) {
-                    if (reservedItem.token?.cancelled) continue;
-                    const match = await resolveTarget(obsService, { ...reservedItem.savedItem, sceneName: layout.sceneName }, cache);
-                    resolved.push({ ...reservedItem, match });
+                for (const savedItem of layout.items) {
+                    const match = await resolveTarget(obsService, { ...savedItem, sceneName: layout.sceneName }, cache);
+                    resolved.push({ savedItem, match });
                 }
                 let needsEdgeHelper = false;
                 for (const { savedItem, match } of resolved) {
@@ -1484,6 +1480,16 @@ module.exports = function createObsLayoutRoutes({
                 if (needsEdgeHelper) {
                     const capability = await obsLayoutService.getItemFadeCapability({ checkHelper: true });
                     if (!capability.available) throw new Error(`Canvas-edge animations require the updated OBS Lua helper. ${capability.reason}`);
+                }
+                if (shouldRecallSlots) {
+                    await sourceSlotRoutes.selectSlotSources(layout.slotSelections, { skipAudio: true });
+                    await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || [], { currentScene: layout.sceneName });
+                }
+                for (const reservedItem of resolved) {
+                    reservedItem.token = reservedItem.savedItem.sceneItemId == null
+                        ? null
+                        : motionEngine.reserve({ ...reservedItem.savedItem, sceneName: layout.sceneName });
+                    if (reservedItem.token) tokens.push(reservedItem.token);
                 }
                 for (const reservedItem of resolved) {
                     const { savedItem } = reservedItem;
@@ -1573,8 +1579,10 @@ module.exports = function createObsLayoutRoutes({
         const pools = st.sourcePools || [];
         const sceneAudioRules = st.sceneAudioRules || [];
         const hasSceneMutes = slots.some(sl => Array.isArray(sl.mutedScenes) && sl.mutedScenes.length > 0);
-        const hasExclusiveAudio = pools.some(p => Array.isArray(p.exclusiveAudioSources) && p.exclusiveAudioSources.length > 0);
-        const hasSceneAudioRules = sceneAudioRules.some(r => r && r.enabled !== false);
+        const hasExclusiveAudio = sourceSlotRoutes.hasPendingExclusiveRestores()
+            || pools.some(p => Array.isArray(p.exclusiveAudioSources) && p.exclusiveAudioSources.length > 0);
+        const hasSceneAudioRules = sourceSlotRoutes.hasPendingSceneRuleRestores()
+            || sceneAudioRules.some(r => r && r.enabled !== false);
         if (!hasSceneMutes && !hasExclusiveAudio && !hasSceneAudioRules) return [];
         return sourceSlotRoutes.applyAudioMutePlan(slots, { currentScene: sceneName });
     };

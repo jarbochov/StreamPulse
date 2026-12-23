@@ -982,7 +982,7 @@ function variableSnapshot(status, context) {
 let pendingSets = null;
 let retrySetsAt = 0;
 async function loadLiveExtras(status, elements = null) {
-    if (status.modules?.variableSets !== false) await loadDisplayLibrary(status, elements);
+    await loadDisplayLibrary(status, elements);
     try {
         const needsSets = !Array.isArray(elements) || elements.some(el => el.type === 'alert' || /\{\{\s*var\./i.test(JSON.stringify(el)));
         if (needsSets && status.modules?.variableSets !== false && !Array.isArray(status.variableSets) && Date.now() >= retrySetsAt) {
@@ -1001,7 +1001,11 @@ async function loadLiveExtras(status, elements = null) {
         let needTimers = true, needGoals = true, needPlan = true, needWeather = true;
         if (Array.isArray(elements)) {
             const raw = elements.map(el => `${el.type || ''} ${el.content || ''} ${el.progress?.label || ''} ${(el.items || []).join(' ')}`).join(' ');
-            needTimers = /\btimer\./i.test(raw);
+            needTimers = /\btimer\./i.test(raw) || elements.some(el => {
+                if (el.type !== 'data-display') return false;
+                const definition = status.variableDisplays?.find(display => display.id === el.display?.displayId);
+                return definition?.kind === 'countdown' && Boolean(el.display?.timerId || definition.countdown?.timerId);
+            });
             needGoals = /\bgoal\./i.test(raw);
             needPlan = elements.some(el => el.type === 'game-list') || /\bplan\./i.test(raw);
             needWeather = /\bweather\./i.test(raw);

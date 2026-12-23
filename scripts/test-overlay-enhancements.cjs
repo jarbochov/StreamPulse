@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { PATTERNS, PATTERN_CATEGORIES, PALETTES, drawProceduralPattern } = require('../public/js/patterns-shared.js');
+const { DISPLAY_KINDS } = require('../shared/variable-displays.cjs');
 
 test('Shared patterns module: exports, categories and canvas drawing', () => {
     assert.equal(Array.isArray(PATTERNS), true);
@@ -637,13 +638,16 @@ test('Custom Overlay Editor: Reorganized element picker and search filter', () =
         'text', 'random-text', 'markdown',
         'image', 'video', 'slideshow', 'igdb-artwork',
         'shape', 'icon', 'pattern', 'procedural-pattern', 'cutout', 'obs-frame',
-        'alert', 'speaker-badge', 'poll', 'game-list', 'progress', 'qr', 'embed'
+        'alert', 'data-display', 'poll', 'game-list', 'progress', 'qr', 'embed'
     ];
     for (const elType of expectedElements) {
         assert.ok(html.includes(`data-add="${elType}"`), `Picker must contain element ${elType}`);
         const elRegex = new RegExp(`data-add="${elType}"[^>]*data-keywords=`);
         assert.ok(elRegex.test(html), `Element ${elType} must have data-keywords attribute for searching`);
     }
+    const savedDisplayItem = html.match(/<button[^>]*data-add="data-display"[^>]*>/)?.[0] || '';
+    assert.match(savedDisplayItem, /data-keywords="[^"]*\bspeaker\b/, 'Saved Display search includes speaker badges');
+    assert.ok(DISPLAY_KINDS.includes('speaker-badge'), 'Speaker badges remain available as saved Display Library designs');
 
     // Check section grouping
     assert.ok(html.includes('Text &amp; Copy'), 'Picker must contain Text & Copy section');

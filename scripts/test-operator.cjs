@@ -336,9 +336,14 @@ test('Operator Mode Variables tab & Live Board card: single event binding and bo
         // Switch to Variables tab and verify Add Entry only adds 1 item (no duplicate event binding)
         await page.click('[data-domain-tab="variables"]');
         await page.waitForSelector('#op-add-entry', { timeout: 10000 });
+        const savedRosterReload = page.waitForResponse(response => {
+            const url = new URL(response.url());
+            return url.pathname === '/api/variables' && response.request().method() === 'GET';
+        }, { timeout: 10000 });
         await page.click('#op-add-entry');
         await page.waitForFunction(() => document.querySelectorAll('#op-table-host tbody tr').length === 2, { timeout: 5000 });
-        await new Promise(r => setTimeout(r, 200));
+        await savedRosterReload;
+        await page.waitForNetworkIdle({ idleTime: 150, timeout: 5000 });
         const rowCount = await page.$$eval('#op-table-host tbody tr', rows => rows.length);
         assert.equal(rowCount, 2, 'Clicking Add Entry once must add exactly 1 row');
 
@@ -347,7 +352,7 @@ test('Operator Mode Variables tab & Live Board card: single event binding and bo
         await page.waitForSelector('#op-table-host .op-set-cards-grid .op-entry-card', { timeout: 5000 });
         const cardCount = await page.$$eval('#op-table-host .op-entry-card', cards => cards.length);
         assert.equal(cardCount, 2, 'Card view should render 1 card per visible entry');
-        await page.click('#op-table-host .op-entry-card[data-op-row="host_1"] [data-op-assign-slot="1"]');
+        await page.locator('#op-table-host .op-entry-card[data-op-row="host_1"] [data-op-assign-slot="1"]').click();
         await page.waitForFunction(
             () => document.querySelector('#op-table-host .op-entry-card[data-op-row="host_1"]')?.classList.contains('is-slotted'),
             { timeout: 5000 }
