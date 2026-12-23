@@ -177,46 +177,73 @@ module.exports = function createCropResetRoutes({
 
         // Smart Auto Reset: mirrors /api/obs-layout/auto-crop target resolution and restores native uncropped framing
         if (mode === 'auto') {
-            const slotId = field('slotId');
+            let slotId = field('slotId');
             const reqSource = field('sourceName') || field('source');
             const restoreNative = !(body.restoreNative === false || url.searchParams.get('restoreNative') === '0');
             const layoutState = obsLayoutService.getState();
             const resetTargets = [];
+            let frameTarget = '';
+            if (!slotId && reqSource && layoutState.sourceSlots?.length) {
+                let slot = layoutState.sourceSlots.find(s => s.slotScene === reqSource);
+                if (!slot) {
+                    const nested = await obsService.callRequest('GetSceneItemList', { sceneName: reqSource }).catch(() => null);
+                    if (nested?.sceneItems?.length === 1) {
+                        slot = layoutState.sourceSlots.find(s => s.slotScene === nested.sceneItems[0].sourceName);
+                        if (slot) frameTarget = reqSource;
+                    }
+                }
+                if (slot) slotId = slot.id;
+            }
 
             if (slotId) {
                 const slot = (layoutState.sourceSlots || []).find(entry => entry.id === slotId);
                 if (!slot) throw Object.assign(new Error('Source Slot not found'), { statusCode: 404 });
-                const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene).catch(() => []) : [];
+                const wrappers = frameTarget ? [frameTarget]
+                    : resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene) : [];
                 const gpuCandidates = [...new Set([...wrappers, slot.slotScene])];
                 for (const target of gpuCandidates) {
                     const r = await restoreGpuTarget(target, { restoreNative, requireExisting: false });
                     if (r) resetTargets.push({ kind: 'gpu', sourceName: target, aspect: r.aspect });
                 }
                 // Also reset saved crop on the slot's active input (or specified sourceName) if any
-                const inputName = reqSource || slot.selectedSource;
+                const inputName = field('slotId') ? reqSource || slot.selectedSource : slot.selectedSource;
                 if (inputName && slot.sources.some(s => s.sourceName === inputName)) {
                     const srcCfg = slot.sources.find(s => s.sourceName === inputName);
                     const hasSlotCrop = Object.keys(ZERO_CROP).some(k => Number(srcCfg?.[k]) > 0)
                         || (restoreNative && (Number(srcCfg?.zoom) !== 1 || Number(srcCfg?.panX) || Number(srcCfg?.panY)));
                     if (hasSlotCrop) {
                         const patch = restoreNative ? { ...ZERO_CROP, zoom: 1, panX: 0, panY: 0 } : ZERO_CROP;
-                        const updatedSources = slot.sources.map(s => s.sourceName === inputName ? { ...s, ...patch } : s);
-                        const savedSlot = obsLayoutService.saveSourceSlot({ ...slot, sources: updatedSources }, slot.id);
-                        const updatedSrc = savedSlot.sourceSlot.sources.find(s => s.sourceName === inputName);
+                        const item = await resolveTarget(obsService, {
+                            sceneName: slot.slotScene, containerName: slot.slotScene, sourceName: inputName
+                        });
+                        const latest = obsLayoutService.getState().sourceSlots.find(s => s.id === slot.id);
+                        const latestInput = latest?.sources.find(s => s.sourceName === inputName);
+                        if (!latest || latest.slotScene !== slot.slotScene || !latestInput
+                            || Object.keys(patch).some(k => latestInput[k] !== srcCfg[k])) {
+                            throw Object.assign(new Error('Source Slot changed during reset; refresh and try again'), { statusCode: 409 });
+                        }
+                        const updatedSources = latest.sources.map(s => s.sourceName === inputName ? { ...s, ...patch } : s);
                         try {
-                            const item = await resolveTarget(obsService, {
+                            const savedSlot = obsLayoutService.saveSourceSlot({ ...latest, sources: updatedSources }, slot.id);
+                            const updatedSrc = savedSlot.sourceSlot.sources.find(s => s.sourceName === inputName);
+                            await obsService.callRequest('SetSceneItemTransform', {
                                 sceneName: slot.slotScene,
-                                containerName: slot.slotScene,
-                                sourceName: inputName
+                                sceneItemId: item.sceneItemId,
+                                sceneItemTransform: slotTransform ? slotTransform(savedSlot.sourceSlot, updatedSrc) : ZERO_CROP
                             });
-                            if (item && updatedSrc) {
-                                await obsService.callRequest('SetSceneItemTransform', {
-                                    sceneName: slot.slotScene,
-                                    sceneItemId: item.sceneItemId,
-                                    sceneItemTransform: slotTransform ? slotTransform(savedSlot.sourceSlot, updatedSrc) : ZERO_CROP
-                                });
-                            }
-                        } catch { /* input may not be placed */ }
+                        } catch (error) {
+                            try {
+                                const current = obsLayoutService.getState().sourceSlots.find(s => s.id === slot.id);
+                                const input = current?.sources.find(s => s.sourceName === inputName);
+                                if (input && Object.keys(patch).every(k => input[k] === patch[k])) {
+                                    const previous = Object.fromEntries(Object.keys(patch).map(k => [k, srcCfg[k]]));
+                                    obsLayoutService.saveSourceSlot({
+                                        ...current, sources: current.sources.map(s => s.sourceName === inputName ? { ...s, ...previous } : s)
+                                    }, current.id);
+                                }
+                            } catch { /* best-effort restore */ }
+                            throw error;
+                        }
                         resetTargets.push({ kind: 'slot', slotId: slot.id, sourceName: inputName });
                     }
                 }
@@ -258,20 +285,25 @@ module.exports = function createCropResetRoutes({
             if (!reqSource) throw new Error('Missing sourceName');
             const restoreNative = body.restoreNative === true || url.searchParams.get('restoreNative') === '1';
             const stateSources = obsLayoutService.getState().sources || {};
-            let targets = [reqSource];
-            if (!stateSources[reqSource] && resolveFrameWrappers) {
-                const wrappers = await resolveFrameWrappers(reqSource).catch(() => []);
-                if (wrappers.length) targets = wrappers;
-            }
+            const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(reqSource) : [];
+            const targets = [...new Set([...wrappers, reqSource])];
             const results = [];
             for (const target of targets) {
-                results.push(await restoreGpuTarget(target, { restoreNative, requireExisting: true }));
+                const result = await restoreGpuTarget(target, { restoreNative, requireExisting: !wrappers.length });
+                if (result) results.push(result);
+            }
+            if (!results.length) {
+                const hasSettings = targets.some(target => stateSources[target]);
+                throw Object.assign(new Error(hasSettings
+                    ? 'An enabled StreamPulse Aspect filter is required on the selected source or Frame wrapper'
+                    : 'No StreamPulse Aspect settings exist for this source or Frame wrapper'), { statusCode: hasSettings ? 409 : 404 });
             }
             sendJson(res, {
                 ok: true,
                 mode,
                 sourceName: results[0].sourceName,
                 aspect: results[0].aspect,
+                ...(wrappers.length ? { redirectedFrom: reqSource, targets: results.map(({ sourceName, aspect }) => ({ sourceName, aspect })) } : {}),
                 state: obsLayoutService.getState()
             });
             return true;

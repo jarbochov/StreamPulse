@@ -139,11 +139,14 @@ test('crop reset targets exactly one GPU source, scene placement or slot input',
             cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0
         };
         const origGetFilter = obsService.callRequest.bind(obsService);
+        let frameGpuAvailable = true;
+        let failInputReset = false;
         obsService.callRequest = async (type, params) => {
             if (type === 'GetSceneList') return { scenes: Object.keys(items).map(sceneName => ({ sceneName })) };
             if (type === 'GetSourceFilterList' && params.sourceName === 'Frame: Game 1') {
-                return { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] };
+                return { filters: frameGpuAvailable ? [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] : [] };
             }
+            if (type === 'SetSceneItemTransform' && params.sceneName === 'Slot: Game 1' && failInputReset) throw new Error('OBS rejected input reset');
             return origGetFilter(type, params);
         };
         const autoSlot = await post({ mode: 'auto', slotId: 'game-slot', restoreNative: true });
@@ -156,6 +159,39 @@ test('crop reset targets exactly one GPU source, scene placement or slot input',
         assert.equal(restoredFrameAspect.zoom, 1);
         assert.equal(restoredFrameAspect.panX, 0);
         assert.equal(restoredFrameAspect.ratio, 'native');
+
+        service.setSourceAspect('Slot: Game 1', { ratio: 'native', cropLeft: 0 });
+        service.setSourceAspect('Frame: Game 1', { cropLeft: 120, cropRight: 80 });
+        const gpuSlot = await post({ mode: 'gpu', sourceName: 'Slot: Game 1' });
+        assert.equal(gpuSlot.status, 200, 'a neutral Slot record must not hide its cropped Frame wrapper');
+        assert.equal(service.getState().sources['Frame: Game 1'].cropLeft, 0);
+        assert.equal(service.getState().sources['Frame: Game 1'].cropRight, 0);
+        assert.equal(service.getState().sources.Other.cropLeft, 9);
+
+        frameGpuAvailable = false;
+        const gameSlot = service.getState().sourceSlots.find(s => s.id === 'game-slot');
+        service.saveSourceSlot({ ...gameSlot, sources: [{ ...gameSlot.sources[0], cropLeft: 80, cropRight: 40, zoom: 1.2 }] }, gameSlot.id);
+        transforms['Slot: Game 1:11'] = { cropLeft: 80, cropRight: 40, cropTop: 0, cropBottom: 0 };
+        failInputReset = true;
+        const rejected = await post({ mode: 'auto', sourceName: 'Frame: Game 1' });
+        assert.notEqual(rejected.status, 200, 'OBS failures must not be reported as a successful crop reset');
+        assert.equal(service.getState().sourceSlots.find(s => s.id === 'game-slot').sources[0].cropLeft, 80);
+        failInputReset = false;
+        const fallback = await fetch(`${base}?mode=auto&sourceName=${encodeURIComponent('Frame: Game 1')}`).then(r => r.json());
+        assert.equal(fallback.ok, true);
+        assert.ok(fallback.resetTargets.some(t => t.kind === 'slot' && t.sourceName === 'RetroTINK'));
+        assert.equal(service.getState().sourceSlots.find(s => s.id === 'game-slot').sources[0].cropLeft, 0);
+        assert.equal(transforms['Slot: Game 1:11'].cropLeft, 0);
+        const currentGameSlot = service.getState().sourceSlots.find(s => s.id === 'game-slot');
+        service.saveSourceSlot({ ...currentGameSlot, sources: [{ ...currentGameSlot.sources[0], cropLeft: 24, zoom: 1.4, panX: 6 }] }, currentGameSlot.id);
+        transforms['Slot: Game 1:11'].cropLeft = 24;
+        const slotAlias = await post({ mode: 'auto', sourceName: 'Slot: Game 1', restoreNative: false });
+        assert.equal(slotAlias.status, 200);
+        const input = service.getState().sourceSlots.find(s => s.id === 'game-slot').sources[0];
+        assert.equal(input.cropLeft, 0);
+        assert.equal(input.zoom, 1.4, 'crop-only reset must preserve intentional zoom and pan');
+        assert.equal(input.panX, 6);
+        assert.equal(transforms['Slot: Game 1:11'].cropLeft, 0);
     } finally {
         await new Promise(resolve => server.close(resolve));
         service.dispose();

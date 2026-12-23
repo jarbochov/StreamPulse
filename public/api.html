@@ -1962,18 +1962,20 @@
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/crop/reset',
-                    desc: 'Reset one explicitly selected OBS crop layer without scanning',
+                    desc: 'Reset Edge Crop & Auto-Trim or an advanced native crop target without scanning',
                     companion: true,
                     params: [
-                        { name:'mode', desc:'Crop layer to reset', values:'gpu | placement | slot', default:'required' },
-                        { name:'sourceName', desc:'Exact GPU source, scene item source, or Slot input (GPU also accepts source)', values:'string', default:'required' },
+                        { name:'mode', desc:'Auto resolves source / Slot / Frame crop; GPU resets edge crop; Placement is native item crop only', values:'auto | gpu | placement | slot', default:'required' },
+                        { name:'sourceName', desc:'Source, Slot scene, Frame wrapper, placement source or Slot input; source alias accepted for Auto/GPU', values:'string', default:'required unless Auto uses slotId' },
                         { name:'sceneName', desc:'Scene containing the placement', values:'string', default:'placement only' },
                         { name:'containerName', desc:'Group containing the placement; defaults to sceneName', values:'string', default:'optional' },
                         { name:'sceneItemId', desc:'Exact scene item ID', values:'integer', default:'placement only' },
-                        { name:'slotId', desc:'Saved Source Slot ID', values:'string', default:'slot only' }
+                        { name:'slotId', desc:'Saved Source Slot ID; Auto defaults to its active input', values:'string', default:'Auto or slot' },
+                        { name:'restoreNative', desc:'Also restore native ratio, zoom and pan; query 0/1 or JSON boolean', values:'boolean', default:'true for Auto; false for GPU' },
+                        { name:'resetWrapper', desc:'Slot mode also clears its GPU wrapper crop; POST false skips this', values:'boolean', default:'true' }
                     ],
-                    body: '{ "mode":"placement", "sceneName":"Gameplay", "sourceName":"Retro", "sceneItemId":42 }',
-                    details: 'GET accepts the same query parameters, e.g. ?mode=slot&slotId=slot-main&sourceName=Camera. GPU resets only saved edge crop on the exact source and affects every use; Frame wrappers are not automatically resolved. It requires saved Aspect settings and an enabled StreamPulse Aspect filter. Placement resets one scene/group item; slot resets one matching item and its saved input crop. Other crop layers, zoom, position and selection are preserved. Returns {ok:true,mode,sourceName,aspect,state} for GPU or {ok:true,mode,sceneName,containerName,sourceName,sceneItemId,state?} for placement/slot. Missing saved target: 404; missing enabled filter or concurrent Slot crop edit: 409; OBS disconnected: 503. Invalid or ambiguous targets fail. Rollback after a failed save or OBS disconnect is best-effort; inspect the item and saved settings before retrying.'
+                    body: '{ "mode":"auto", "slotId":"slot-main", "restoreNative":true }',
+                    details: 'Recommended for Edge Crop & Auto-Trim (px): GET ?mode=auto&sourceName=Slot%3A%20Game, or POST the example body. Auto resolves Slot scenes and Frame wrappers, clearing GPU crop and saved active-input crop without re-detecting bars. GPU-only mode also resolves Frame wrappers for a Slot with neutral saved settings; it requires saved Aspect settings and an enabled filter, affecting all uses of its targets. Placement resets one exact scene/group item, not GPU edge crop; slot resets that input and its saved crop. Auto returns {ok:true,mode,slotId?,sourceName?,restoreNative,resetTargets,state}; resetTargets entries identify kind:"gpu"|"slot"|"placement" and the corresponding source/slot/item. GPU returns {ok:true,mode,sourceName,aspect,state,redirectedFrom?,targets?}, with redirected targets [{sourceName,aspect}]. Placement/slot returns {ok:true,mode,sceneName,containerName,sourceName,sceneItemId,state?}. Missing GPU settings: 404; missing enabled filter or concurrent Slot edit: 409; OBS disconnected: 503. Invalid/ambiguous targets and failed OBS input writes return errors, not false success. Saved input crop rollback is best-effort; multi-target resets are not atomic.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/auto-crop',
