@@ -442,6 +442,805 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     }
   });
 
+  // shared/number-anim.cjs
+  var require_number_anim = __commonJS({
+    "shared/number-anim.cjs"(exports, module) {
+      "use strict";
+      var NUMBER_ANIM_MODES = ["count", "odometer", "flip", "pop", "scramble"];
+      var NUMBER_ANIM_EASINGS = ["ease-out", "expo", "smooth", "linear"];
+      var NUMBER_ANIM_DIRECTIONS = ["auto", "up", "down"];
+      var NUMBER_ANIM_DECIMALS = ["auto", "0", "1", "2", "3"];
+      var NUMBER_ANIM_SEPARATORS = ["auto", "comma", "space", "none"];
+      var VAR_OR_COLOR_RE = /^(?:#[a-f0-9]{6}(?:[a-f0-9]{2})?|rgba?\([^)]+\)|transparent|\{\{[a-z0-9_.:-]{1,80}\}\}|@[a-z0-9_-]{1,60})$/i;
+      function clampNum(value, fallback, min, max) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || value === "" || value === null || value === void 0) return fallback;
+        return Math.min(max, Math.max(min, n));
+      }
+      function cleanColor(value, fallback) {
+        const str = String(value ?? "").trim();
+        if (!str) return fallback;
+        return VAR_OR_COLOR_RE.test(str) ? str : fallback;
+      }
+      function defaultNumberAnim(overrides = {}) {
+        return {
+          enabled: false,
+          mode: "odometer",
+          durationMs: 900,
+          easing: "ease-out",
+          direction: "auto",
+          animateOnLoad: false,
+          flashOnChange: true,
+          flashColor: "#22c55e",
+          flashDownColor: "#f43f5e",
+          scalePulse: true,
+          autoScaleDuration: true,
+          decimals: "auto",
+          thousandsSep: "auto",
+          ...overrides
+        };
+      }
+      function normalizeNumberAnim2(input = {}, overrides = {}) {
+        const def = defaultNumberAnim(overrides);
+        const src = input && typeof input === "object" ? input : {};
+        const decRaw = src.decimals !== void 0 && src.decimals !== null ? String(src.decimals) : def.decimals;
+        return {
+          enabled: src.enabled === true,
+          mode: NUMBER_ANIM_MODES.includes(src.mode) ? src.mode : def.mode,
+          durationMs: Math.round(clampNum(src.durationMs, def.durationMs, 150, 8e3)),
+          easing: NUMBER_ANIM_EASINGS.includes(src.easing) ? src.easing : def.easing,
+          direction: NUMBER_ANIM_DIRECTIONS.includes(src.direction) ? src.direction : def.direction,
+          animateOnLoad: src.animateOnLoad === true,
+          flashOnChange: src.flashOnChange !== false,
+          flashColor: cleanColor(src.flashColor, def.flashColor),
+          flashDownColor: cleanColor(src.flashDownColor, def.flashDownColor),
+          scalePulse: src.scalePulse !== false,
+          autoScaleDuration: src.autoScaleDuration !== false,
+          decimals: NUMBER_ANIM_DECIMALS.includes(decRaw) ? decRaw : def.decimals,
+          thousandsSep: NUMBER_ANIM_SEPARATORS.includes(src.thousandsSep) ? src.thousandsSep : def.thousandsSep
+        };
+      }
+      function parseFormattedNumber3(input) {
+        const text = String(input ?? "");
+        const re = /(-?)([$€£¥₹₿₩]?)(-?)(\d{1,3}(?:[,\u00a0 ]\d{3})+|\d+)(?:\.(\d+))?/;
+        const match = re.exec(text);
+        if (!match) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        const [full, signBefore, currency, signAfter, intRaw, fracRaw = ""] = match;
+        const startIdx = match.index;
+        const endIdx = startIdx + full.length;
+        const nextChar = text[endIdx] || "";
+        const prevChar = startIdx > 0 ? text[startIdx - 1] : "";
+        if (!currency && (nextChar === ":" || prevChar === ":")) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        const isNeg = Boolean(signBefore || signAfter);
+        const signBeforeCurrency = Boolean(signBefore) || !signAfter;
+        const cleanInt = intRaw.replace(/[,\u00a0 ]/g, "");
+        const numericStr = `${isNeg ? "-" : ""}${cleanInt}${fracRaw ? `.${fracRaw}` : ""}`;
+        const value = Number(numericStr);
+        if (!Number.isFinite(value)) {
+          return { hasNumber: false, text, prefix: text, suffix: "", value: NaN, decimals: 0, sepStyle: "none", currency: "", signBeforeCurrency: true };
+        }
+        let sepStyle = "none";
+        if (intRaw.includes(",")) sepStyle = "comma";
+        else if (/[ \u00a0]/.test(intRaw)) sepStyle = "space";
+        return {
+          hasNumber: true,
+          text,
+          prefix: text.slice(0, startIdx),
+          currency: currency || "",
+          signBeforeCurrency,
+          suffix: text.slice(endIdx),
+          value,
+          decimals: fracRaw.length,
+          sepStyle,
+          rawNumberPart: `${isNeg ? "-" : ""}${intRaw}${fracRaw ? `.${fracRaw}` : ""}`
+        };
+      }
+      function addThousandsSep(intDigits, sepChar) {
+        if (!sepChar) return intDigits;
+        return intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, sepChar);
+      }
+      function formatAnimatedNumber3(value, parsed, cfg = {}) {
+        const safeVal = Number.isFinite(Number(value)) ? Number(value) : 0;
+        const decimals = cfg.decimals && cfg.decimals !== "auto" ? Math.max(0, Math.min(3, Number(cfg.decimals) || 0)) : parsed?.decimals ?? 0;
+        const sepMode = cfg.thousandsSep && cfg.thousandsSep !== "auto" ? cfg.thousandsSep : parsed?.sepStyle || "none";
+        const sepChar = sepMode === "comma" ? "," : sepMode === "space" ? " " : "";
+        const isNeg = safeVal < 0;
+        const absVal = Math.abs(safeVal);
+        const fixed = absVal.toFixed(decimals);
+        const isZero = Number(fixed) === 0;
+        const [intPart, fracPart] = fixed.split(".");
+        const groupedInt = addThousandsSep(intPart, sepChar);
+        const unsignedNum = fracPart !== void 0 ? `${groupedInt}.${fracPart}` : groupedInt;
+        const sign = isNeg && !isZero ? "-" : "";
+        const currency = parsed?.currency || "";
+        const basePrefix = parsed?.prefix || "";
+        const suffix = parsed?.suffix || "";
+        let prefix;
+        let numberText;
+        if (parsed?.signBeforeCurrency === false && currency) {
+          prefix = `${basePrefix}${currency}`;
+          numberText = `${sign}${unsignedNum}`;
+        } else {
+          prefix = `${basePrefix}${sign}${currency}`;
+          numberText = unsignedNum;
+        }
+        return {
+          full: `${prefix}${numberText}${suffix}`,
+          prefix,
+          numberText,
+          suffix
+        };
+      }
+      function evaluateNumberEasing2(name, t) {
+        const x = Math.max(0, Math.min(1, Number(t) || 0));
+        if (name === "linear") return x;
+        if (name === "expo") return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+        if (name === "smooth") return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        return 1 - Math.pow(1 - x, 3);
+      }
+      function resolveNumberDurationMs2(cfg, fromVal, toVal) {
+        const base = Math.max(150, Math.min(8e3, Number(cfg?.durationMs) || 900));
+        if (!cfg?.autoScaleDuration) return base;
+        const delta = Math.abs((Number(toVal) || 0) - (Number(fromVal) || 0));
+        if (delta <= 0) return base;
+        if (delta <= 1) return Math.min(base, Math.max(180, Math.round(base * 0.42)));
+        if (delta < 10) return Math.min(base, Math.max(220, Math.round(base * 0.62)));
+        if (delta < 100) return Math.min(base, Math.max(260, Math.round(base * 0.82)));
+        return base;
+      }
+      module.exports = {
+        NUMBER_ANIM_MODES,
+        NUMBER_ANIM_EASINGS,
+        NUMBER_ANIM_DIRECTIONS,
+        NUMBER_ANIM_DECIMALS,
+        NUMBER_ANIM_SEPARATORS,
+        defaultNumberAnim,
+        normalizeNumberAnim: normalizeNumberAnim2,
+        parseFormattedNumber: parseFormattedNumber3,
+        formatAnimatedNumber: formatAnimatedNumber3,
+        evaluateNumberEasing: evaluateNumberEasing2,
+        resolveNumberDurationMs: resolveNumberDurationMs2
+      };
+    }
+  });
+
+  // public/js/overlay/number-anim.js
+  function ensureNumberAnimStyles() {
+    if (stylesInjected || typeof document === "undefined") return;
+    if (document.getElementById("sp-number-anim-styles")) {
+      stylesInjected = true;
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = "sp-number-anim-styles";
+    style.textContent = `
+.sp-num-anim {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: inherit;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+    max-width: 100%;
+    transition: color 220ms ease, text-shadow 260ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+.sp-num-prefix,
+.sp-num-suffix {
+    display: inline;
+    white-space: pre;
+}
+.sp-num-digits {
+    display: inline-flex;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+}
+.sp-num-slot {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    height: 1.16em;
+    line-height: 1.16em;
+    perspective: 420px;
+}
+.sp-num-slot.is-sep {
+    overflow: visible;
+}
+.sp-num-cur,
+.sp-num-prev {
+    display: inline-block;
+    will-change: transform, opacity;
+}
+.sp-num-prev {
+    position: absolute;
+    inset: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+.sp-num-anim.is-flash {
+    color: var(--sp-num-flash-color, currentColor) !important;
+    text-shadow: 0 0 14px color-mix(in srgb, var(--sp-num-flash-color, #22c55e) 72%, transparent);
+}
+.sp-num-anim.is-pulse {
+    animation: sp-num-scale-pulse 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sp-num-scale-pulse {
+    0% { transform: scale(1); }
+    32% { transform: scale(1.09); }
+    100% { transform: scale(1); }
+}
+@keyframes sp-num-roll-up-in {
+    from { transform: translate3d(0, 108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes sp-num-roll-up-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, -108%, 0); opacity: 0; }
+}
+@keyframes sp-num-roll-down-in {
+    from { transform: translate3d(0, -108%, 0); opacity: 0.15; }
+    to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes sp-num-roll-down-out {
+    from { transform: translate3d(0, 0, 0); opacity: 1; }
+    to { transform: translate3d(0, 108%, 0); opacity: 0; }
+}
+@keyframes sp-num-flip-up-in {
+    from { transform: rotateX(88deg); opacity: 0.12; }
+    to { transform: rotateX(0deg); opacity: 1; }
+}
+@keyframes sp-num-flip-up-out {
+    from { transform: rotateX(0deg); opacity: 1; }
+    to { transform: rotateX(-88deg); opacity: 0; }
+}
+@keyframes sp-num-flip-down-in {
+    from { transform: rotateX(-88deg); opacity: 0.12; }
+    to { transform: rotateX(0deg); opacity: 1; }
+}
+@keyframes sp-num-flip-down-out {
+    from { transform: rotateX(0deg); opacity: 1; }
+    to { transform: rotateX(88deg); opacity: 0; }
+}
+@keyframes sp-num-pop-in {
+    0% { transform: scale(1.38); opacity: 0.25; }
+    62% { transform: scale(0.93); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+html.sp-fx-paused .sp-num-anim,
+html.sp-fx-paused .sp-num-cur,
+html.sp-fx-paused .sp-num-prev {
+    animation: none !important;
+    transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .sp-num-anim,
+    .sp-num-cur,
+    .sp-num-prev {
+        animation: none !important;
+        transition: none !important;
+    }
+}`;
+    document.head.appendChild(style);
+    stylesInjected = true;
+  }
+  function isAnimationSuppressed() {
+    if (typeof document === "undefined") return true;
+    if (document.hidden) return true;
+    if (document.documentElement?.classList?.contains("sp-fx-paused")) return true;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return true;
+    return false;
+  }
+  function resolveDirection(cfgDir, fromVal, toVal) {
+    if (cfgDir === "up" || cfgDir === "down") return cfgDir;
+    return toVal >= fromVal ? "up" : "down";
+  }
+  function cancelStateTimers(state) {
+    if (!state) return;
+    if (state.rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+    if (state.flashTimer) {
+      clearTimeout(state.flashTimer);
+      state.flashTimer = 0;
+    }
+    if (state.pulseTimer) {
+      clearTimeout(state.pulseTimer);
+      state.pulseTimer = 0;
+    }
+    if (state.prevCleanupTimer) {
+      clearTimeout(state.prevCleanupTimer);
+      state.prevCleanupTimer = 0;
+    }
+  }
+  function cleanupNumberAnimation(host) {
+    if (!host) return;
+    const state = host._numAnimState;
+    if (state) {
+      cancelStateTimers(state);
+      if (state.historyMap && state.historyKey) {
+        state.historyMap.set(state.historyKey, {
+          text: state.lastTargetText,
+          value: state.currentValue,
+          renderedNumberText: state.lastRenderedDigits
+        });
+      }
+      host._numAnimState = null;
+    }
+    if (host._numAnimWrap) {
+      host._numAnimWrap.remove();
+      host._numAnimWrap = null;
+    }
+    if (typeof host.querySelectorAll === "function") {
+      host.querySelectorAll('[data-sp-num-anim="1"]').forEach((child) => {
+        if (child !== host && child._numAnimState) cleanupNumberAnimation(child);
+      });
+    }
+  }
+  function ensureDomStructure(host) {
+    let wrap = host._numAnimWrap;
+    if (!wrap || wrap.parentNode !== host) {
+      for (const child of [...host.childNodes]) {
+        if (child.nodeType === 1 && (child.classList.contains("sp-border-layer") || child.classList.contains("sp-fx-canvas") || child.classList.contains("sp-ht-wrap"))) continue;
+        child.remove();
+      }
+      host._textNode = null;
+      wrap = document.createElement("span");
+      wrap.className = "sp-num-anim";
+      const prefixEl = document.createElement("span");
+      prefixEl.className = "sp-num-prefix";
+      const digitsEl = document.createElement("span");
+      digitsEl.className = "sp-num-digits";
+      const suffixEl = document.createElement("span");
+      suffixEl.className = "sp-num-suffix";
+      wrap.append(prefixEl, digitsEl, suffixEl);
+      wrap._prefixEl = prefixEl;
+      wrap._digitsEl = digitsEl;
+      wrap._suffixEl = suffixEl;
+      host.insertBefore(wrap, host.firstChild);
+      host._numAnimWrap = wrap;
+    }
+    return wrap;
+  }
+  function triggerFlash(wrap, state, cfg, isUp) {
+    if (state.flashTimer) {
+      clearTimeout(state.flashTimer);
+      state.flashTimer = 0;
+    }
+    if (state.pulseTimer) {
+      clearTimeout(state.pulseTimer);
+      state.pulseTimer = 0;
+    }
+    wrap.classList.remove("is-flash", "is-pulse");
+    if (!cfg.flashOnChange && !cfg.scalePulse) return;
+    if (cfg.scalePulse) void wrap.offsetWidth;
+    if (cfg.flashOnChange) {
+      const flashColor = isUp ? cfg.flashColor : cfg.flashDownColor;
+      if (flashColor && flashColor !== "transparent") {
+        wrap.style.setProperty("--sp-num-flash-color", flashColor);
+        wrap.classList.add("is-flash");
+        const holdMs = Math.max(380, Math.min(1800, Math.round((cfg.durationMs || 900) * 0.85)));
+        state.flashTimer = setTimeout(() => {
+          state.flashTimer = 0;
+          wrap.classList.remove("is-flash");
+        }, holdMs);
+      }
+    }
+    if (cfg.scalePulse) {
+      wrap.classList.add("is-pulse");
+      state.pulseTimer = setTimeout(() => {
+        state.pulseTimer = 0;
+        wrap.classList.remove("is-pulse");
+      }, 450);
+    }
+  }
+  function renderStaticText(wrap, formatted) {
+    if (wrap._prefixEl.textContent !== formatted.prefix) wrap._prefixEl.textContent = formatted.prefix;
+    if (wrap._suffixEl.textContent !== formatted.suffix) wrap._suffixEl.textContent = formatted.suffix;
+    const digitsEl = wrap._digitsEl;
+    if (digitsEl._isSlotMode) {
+      digitsEl.replaceChildren();
+      digitsEl._isSlotMode = false;
+    }
+    if (digitsEl.textContent !== formatted.numberText) digitsEl.textContent = formatted.numberText;
+  }
+  function isDigitChar(ch) {
+    return ch >= "0" && ch <= "9";
+  }
+  function renderSlotDigits(wrap, nextDigits, prevDigits, mode, dir, slotDurMs, animateAll = false, state = null) {
+    const digitsEl = wrap._digitsEl;
+    const nextStr = String(nextDigits || "");
+    const prevStr = String(prevDigits || "");
+    const sameLen = digitsEl._isSlotMode && digitsEl.children.length === nextStr.length && prevStr.length === nextStr.length;
+    const durNum = Math.max(120, Math.min(1400, Math.round(slotDurMs || 380)));
+    const dur = `${durNum}ms`;
+    const maxStagger = Math.min(160, Math.round(durNum * 0.45));
+    const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
+    let maxFinishMs = 0;
+    const animsFor = (delayMs) => {
+      const delay = delayMs > 0 ? ` ${delayMs}ms` : "";
+      if (mode === "odometer") {
+        const k = dir === "down" ? "down" : "up";
+        return {
+          inAnim: `sp-num-roll-${k}-in ${dur} ${ease}${delay} both`,
+          outAnim: `sp-num-roll-${k}-out ${dur} ${ease}${delay} both`
+        };
+      }
+      if (mode === "flip") {
+        const k = dir === "down" ? "down" : "up";
+        return {
+          inAnim: `sp-num-flip-${k}-in ${dur} ${ease}${delay} both`,
+          outAnim: `sp-num-flip-${k}-out ${dur} ${ease}${delay} both`
+        };
+      }
+      return {
+        inAnim: `sp-num-pop-in ${dur} ${ease}${delay} both`,
+        outAnim: ""
+      };
+    };
+    const schedulePrevCleanup = () => {
+      if (!maxFinishMs) return;
+      const cleanAllPrev = () => {
+        if (state) state.prevCleanupTimer = 0;
+        digitsEl.querySelectorAll(".sp-num-prev").forEach((n) => n.remove());
+      };
+      if (state) {
+        if (state.prevCleanupTimer) clearTimeout(state.prevCleanupTimer);
+        state.prevCleanupTimer = setTimeout(cleanAllPrev, maxFinishMs + 60);
+      } else {
+        setTimeout(cleanAllPrev, maxFinishMs + 60);
+      }
+    };
+    if (!sameLen) {
+      digitsEl.replaceChildren();
+      digitsEl._isSlotMode = true;
+      const offset = nextStr.length - prevStr.length;
+      let changedCount2 = 0;
+      for (let i = 0; i < nextStr.length; i++) {
+        const ch = nextStr[i];
+        const prevCh = i - offset >= 0 && i - offset < prevStr.length ? prevStr[i - offset] : "";
+        const digit = isDigitChar(ch);
+        const slot = document.createElement("span");
+        slot.className = `sp-num-slot${digit ? "" : " is-sep"}`;
+        const changed = digit && (animateAll || prevStr !== "" && ch !== prevCh);
+        if (changed) {
+          const stagger = Math.min(maxStagger, (nextStr.length - 1 - i) * 24);
+          const { inAnim, outAnim } = animsFor(stagger);
+          if (outAnim && prevCh) {
+            const prevSpan = document.createElement("span");
+            prevSpan.className = "sp-num-prev";
+            prevSpan.setAttribute("aria-hidden", "true");
+            prevSpan.textContent = prevCh;
+            prevSpan.style.animation = outAnim;
+            prevSpan.addEventListener("animationend", () => prevSpan.remove(), { once: true });
+            slot.appendChild(prevSpan);
+            maxFinishMs = Math.max(maxFinishMs, durNum + stagger);
+          }
+          const curSpan = document.createElement("span");
+          curSpan.className = "sp-num-cur";
+          curSpan.textContent = ch;
+          curSpan.style.animation = inAnim;
+          slot.appendChild(curSpan);
+          changedCount2++;
+        } else {
+          const curSpan = document.createElement("span");
+          curSpan.className = "sp-num-cur";
+          curSpan.textContent = ch;
+          slot.appendChild(curSpan);
+        }
+        digitsEl.appendChild(slot);
+      }
+      schedulePrevCleanup();
+      return changedCount2;
+    }
+    const slots = digitsEl.children;
+    let changedCount = 0;
+    for (let i = 0; i < nextStr.length; i++) {
+      const ch = nextStr[i];
+      const prevCh = prevStr[i];
+      if (!animateAll && ch === prevCh) continue;
+      const slot = slots[i];
+      if (!slot) continue;
+      const digit = isDigitChar(ch);
+      slot.className = `sp-num-slot${digit ? "" : " is-sep"}`;
+      slot.replaceChildren();
+      if (!digit) {
+        const curSpan2 = document.createElement("span");
+        curSpan2.className = "sp-num-cur";
+        curSpan2.textContent = ch;
+        slot.appendChild(curSpan2);
+        continue;
+      }
+      const stagger = Math.min(maxStagger, (nextStr.length - 1 - i) * 24);
+      const { inAnim, outAnim } = animsFor(stagger);
+      if (outAnim && prevCh) {
+        const prevSpan = document.createElement("span");
+        prevSpan.className = "sp-num-prev";
+        prevSpan.setAttribute("aria-hidden", "true");
+        prevSpan.textContent = prevCh;
+        prevSpan.style.animation = outAnim;
+        prevSpan.addEventListener("animationend", () => prevSpan.remove(), { once: true });
+        slot.appendChild(prevSpan);
+        maxFinishMs = Math.max(maxFinishMs, durNum + stagger);
+      }
+      const curSpan = document.createElement("span");
+      curSpan.className = "sp-num-cur";
+      curSpan.textContent = ch;
+      curSpan.style.animation = inAnim;
+      slot.appendChild(curSpan);
+      changedCount++;
+    }
+    schedulePrevCleanup();
+    return changedCount;
+  }
+  function applyNumberAnimation(host, rawText, rawCfg, options = {}) {
+    if (!host) return false;
+    ensureNumberAnimStyles();
+    const cfg = (0, import_number_anim.normalizeNumberAnim)(rawCfg);
+    const text = String(rawText ?? "");
+    const parsed = (0, import_number_anim.parseFormattedNumber)(text);
+    host.dataset.spNumAnim = "1";
+    host._rawText = text;
+    if (!parsed.hasNumber) {
+      cancelStateTimers(host._numAnimState);
+      const wrap2 = ensureDomStructure(host);
+      renderStaticText(wrap2, { prefix: "", numberText: text, suffix: "" });
+      return false;
+    }
+    const historyMap = options.historyMap instanceof Map ? options.historyMap : null;
+    const historyKey = options.key ? String(options.key) : "";
+    const prevHistory = historyMap && historyKey ? historyMap.get(historyKey) : null;
+    let state = host._numAnimState;
+    const isFirstMount = !state && !prevHistory;
+    if (!state) {
+      state = {
+        rafId: 0,
+        flashTimer: 0,
+        pulseTimer: 0,
+        currentValue: prevHistory && Number.isFinite(prevHistory.value) ? prevHistory.value : parsed.value,
+        targetValue: parsed.value,
+        lastTargetText: prevHistory ? prevHistory.text : "",
+        lastRenderedDigits: prevHistory ? prevHistory.renderedNumberText : "",
+        historyMap,
+        historyKey
+      };
+      host._numAnimState = state;
+    } else {
+      state.historyMap = historyMap;
+      state.historyKey = historyKey;
+    }
+    const wrap = ensureDomStructure(host);
+    const targetValue = parsed.value;
+    const targetFormatted = (0, import_number_anim.formatAnimatedNumber)(targetValue, parsed, cfg);
+    const hasExplicitFrom = options.forceFromValue !== void 0 && Number.isFinite(Number(options.forceFromValue));
+    let fromValue = hasExplicitFrom ? Number(options.forceFromValue) : state.currentValue;
+    const configSig = `${cfg.mode}|${cfg.decimals}|${cfg.thousandsSep}|${cfg.direction}`;
+    if (!hasExplicitFrom && !isFirstMount && state.targetValue === targetValue && state.lastTargetText === targetFormatted.full && state.lastConfigSig === configSig) {
+      if (historyMap && historyKey) {
+        historyMap.set(historyKey, { text: targetFormatted.full, value: state.currentValue, renderedNumberText: state.lastRenderedDigits });
+      }
+      return true;
+    }
+    state.lastConfigSig = configSig;
+    if (isFirstMount && !hasExplicitFrom) {
+      if (!cfg.animateOnLoad || targetValue === 0 || isAnimationSuppressed()) {
+        cancelStateTimers(state);
+        state.currentValue = targetValue;
+        state.targetValue = targetValue;
+        state.lastTargetText = targetFormatted.full;
+        state.lastRenderedDigits = targetFormatted.numberText;
+        if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop") {
+          wrap._prefixEl.textContent = targetFormatted.prefix;
+          wrap._suffixEl.textContent = targetFormatted.suffix;
+          renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false);
+        } else {
+          renderStaticText(wrap, targetFormatted);
+        }
+        if (historyMap && historyKey) {
+          historyMap.set(historyKey, { text: targetFormatted.full, value: targetValue, renderedNumberText: targetFormatted.numberText });
+        }
+        return true;
+      }
+      fromValue = 0;
+    }
+    if (isAnimationSuppressed() || !hasExplicitFrom && fromValue === targetValue) {
+      cancelStateTimers(state);
+      state.currentValue = targetValue;
+      state.targetValue = targetValue;
+      state.lastTargetText = targetFormatted.full;
+      state.lastRenderedDigits = targetFormatted.numberText;
+      if (cfg.mode === "odometer" || cfg.mode === "flip" || cfg.mode === "pop") {
+        wrap._prefixEl.textContent = targetFormatted.prefix;
+        wrap._suffixEl.textContent = targetFormatted.suffix;
+        renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, "up", 0, false);
+      } else {
+        renderStaticText(wrap, targetFormatted);
+      }
+      if (historyMap && historyKey) {
+        historyMap.set(historyKey, { text: targetFormatted.full, value: targetValue, renderedNumberText: targetFormatted.numberText });
+      }
+      return true;
+    }
+    cancelStateTimers(state);
+    state.targetValue = targetValue;
+    state.lastTargetText = targetFormatted.full;
+    const isUp = targetValue >= fromValue;
+    const dir = resolveDirection(cfg.direction, fromValue, targetValue);
+    const totalDurationMs = (0, import_number_anim.resolveNumberDurationMs)(cfg, fromValue, targetValue);
+    const persistHistory = () => {
+      if (historyMap && historyKey) {
+        historyMap.set(historyKey, {
+          text: targetFormatted.full,
+          value: state.currentValue,
+          renderedNumberText: state.lastRenderedDigits
+        });
+      }
+    };
+    triggerFlash(wrap, state, cfg, isUp);
+    if (cfg.mode === "count") {
+      const startTime2 = performance.now();
+      const step = (now) => {
+        if (!host.isConnected || isAnimationSuppressed()) {
+          state.rafId = 0;
+          state.currentValue = targetValue;
+          state.lastRenderedDigits = targetFormatted.numberText;
+          renderStaticText(wrap, targetFormatted);
+          persistHistory();
+          return;
+        }
+        const rawT = Math.min(1, (now - startTime2) / totalDurationMs);
+        const eased = (0, import_number_anim.evaluateNumberEasing)(cfg.easing, rawT);
+        const val = rawT >= 1 ? targetValue : fromValue + (targetValue - fromValue) * eased;
+        state.currentValue = val;
+        const formatted = rawT >= 1 ? targetFormatted : (0, import_number_anim.formatAnimatedNumber)(val, parsed, cfg);
+        state.lastRenderedDigits = formatted.numberText;
+        renderStaticText(wrap, formatted);
+        persistHistory();
+        if (rawT < 1) {
+          state.rafId = requestAnimationFrame(step);
+        } else {
+          state.rafId = 0;
+        }
+      };
+      state.rafId = requestAnimationFrame(step);
+      return true;
+    }
+    if (cfg.mode === "scramble") {
+      const startTime2 = performance.now();
+      const targetDigits = targetFormatted.numberText;
+      const digitIndices = [];
+      for (let i = 0; i < targetDigits.length; i++) {
+        if (isDigitChar(targetDigits[i])) digitIndices.push(i);
+      }
+      let lastFrameAt = 0;
+      const frameIntervalMs = 34;
+      const step = (now) => {
+        if (!host.isConnected || isAnimationSuppressed()) {
+          state.rafId = 0;
+          state.currentValue = targetValue;
+          state.lastRenderedDigits = targetDigits;
+          renderStaticText(wrap, targetFormatted);
+          persistHistory();
+          return;
+        }
+        const rawT = Math.min(1, (now - startTime2) / totalDurationMs);
+        if (rawT >= 1) {
+          state.rafId = 0;
+          state.currentValue = targetValue;
+          state.lastRenderedDigits = targetDigits;
+          wrap._prefixEl.textContent = targetFormatted.prefix;
+          wrap._suffixEl.textContent = targetFormatted.suffix;
+          renderSlotDigits(wrap, targetDigits, "", "pop", dir, 260, true);
+          persistHistory();
+          return;
+        }
+        if (now - lastFrameAt >= frameIntervalMs) {
+          lastFrameAt = now;
+          const lockedCount = Math.floor((0, import_number_anim.evaluateNumberEasing)(cfg.easing, rawT) * digitIndices.length);
+          const chars = targetDigits.split("");
+          for (let d = lockedCount; d < digitIndices.length; d++) {
+            const idx = digitIndices[d];
+            chars[idx] = String(Math.floor(Math.random() * 10));
+          }
+          const frameStr = chars.join("");
+          state.currentValue = fromValue + (targetValue - fromValue) * rawT;
+          state.lastRenderedDigits = frameStr;
+          renderStaticText(wrap, {
+            prefix: targetFormatted.prefix,
+            numberText: frameStr,
+            suffix: targetFormatted.suffix
+          });
+          persistHistory();
+        }
+        state.rafId = requestAnimationFrame(step);
+      };
+      state.rafId = requestAnimationFrame(step);
+      return true;
+    }
+    const fromFormatted = (0, import_number_anim.formatAnimatedNumber)(fromValue, parsed, cfg);
+    const prevDigitsSeed = state.lastRenderedDigits || fromFormatted.numberText;
+    wrap._prefixEl.textContent = targetFormatted.prefix;
+    wrap._suffixEl.textContent = targetFormatted.suffix;
+    const delta = Math.abs(targetValue - fromValue);
+    const maxSteps = cfg.mode === "pop" ? 8 : 6;
+    const desiredSteps = delta <= 1 || totalDurationMs <= 420 ? 1 : Math.min(maxSteps, Math.max(2, Math.round(totalDurationMs / 170)));
+    if (desiredSteps <= 1) {
+      if (!wrap._digitsEl._isSlotMode) {
+        renderSlotDigits(wrap, prevDigitsSeed, "", cfg.mode, dir, 0, false, state);
+      }
+      const runSingleRoll = () => {
+        state.rafId = 0;
+        renderSlotDigits(wrap, targetFormatted.numberText, prevDigitsSeed, cfg.mode, dir, Math.min(720, totalDurationMs), false, state);
+        state.currentValue = targetValue;
+        state.lastRenderedDigits = targetFormatted.numberText;
+        persistHistory();
+      };
+      if (!host.isConnected && typeof requestAnimationFrame === "function") {
+        state.rafId = requestAnimationFrame(runSingleRoll);
+      } else {
+        runSingleRoll();
+      }
+      return true;
+    }
+    if (!wrap._digitsEl._isSlotMode) {
+      renderSlotDigits(wrap, prevDigitsSeed, "", cfg.mode, dir, 0, false, state);
+    }
+    const startTime = performance.now();
+    const stepInterval = totalDurationMs / desiredSteps;
+    let lastStepIndex = -1;
+    let currentDigits = prevDigitsSeed;
+    const tick = (now) => {
+      if (!host.isConnected || isAnimationSuppressed()) {
+        state.rafId = 0;
+        state.currentValue = targetValue;
+        state.lastRenderedDigits = targetFormatted.numberText;
+        renderSlotDigits(wrap, targetFormatted.numberText, "", cfg.mode, dir, 0, false, state);
+        persistHistory();
+        return;
+      }
+      const elapsed = now - startTime;
+      const stepIdx = Math.min(desiredSteps, Math.floor(elapsed / stepInterval) + 1);
+      if (stepIdx !== lastStepIndex) {
+        lastStepIndex = stepIdx;
+        const rawT = stepIdx / desiredSteps;
+        const eased = (0, import_number_anim.evaluateNumberEasing)(cfg.easing, rawT);
+        const val = stepIdx >= desiredSteps ? targetValue : fromValue + (targetValue - fromValue) * eased;
+        const formatted = stepIdx >= desiredSteps ? targetFormatted : (0, import_number_anim.formatAnimatedNumber)(val, parsed, cfg);
+        if (formatted.numberText !== currentDigits) {
+          wrap._prefixEl.textContent = formatted.prefix;
+          wrap._suffixEl.textContent = formatted.suffix;
+          const slotMs = stepIdx >= desiredSteps ? Math.max(220, Math.min(520, Math.round(stepInterval * 1.45))) : Math.max(130, Math.min(280, Math.round(stepInterval * 0.92)));
+          renderSlotDigits(wrap, formatted.numberText, currentDigits, cfg.mode, dir, slotMs, false, state);
+          currentDigits = formatted.numberText;
+        }
+        state.currentValue = val;
+        state.lastRenderedDigits = currentDigits;
+        persistHistory();
+      }
+      if (stepIdx < desiredSteps) {
+        state.rafId = requestAnimationFrame(tick);
+      } else {
+        state.rafId = 0;
+      }
+    };
+    state.rafId = requestAnimationFrame(tick);
+    return true;
+  }
+  var import_number_anim, stylesInjected;
+  var init_number_anim = __esm({
+    "public/js/overlay/number-anim.js"() {
+      import_number_anim = __toESM(require_number_anim());
+      stylesInjected = false;
+    }
+  });
+
   // public/js/overlay/lifecycle.js
   function cleanupMedia(rootNode) {
     if (!rootNode) return;
@@ -569,6 +1368,9 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       }
       node._textAnimHandle = null;
     }
+    if (node._numAnimState || node._numAnimWrap || node.dataset?.spNumAnim === "1" || node.querySelector?.('[data-sp-num-anim="1"]')) {
+      cleanupNumberAnimation(node);
+    }
     if (node._blurFillCleanup) {
       try {
         node._blurFillCleanup();
@@ -625,6 +1427,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
   var init_lifecycle = __esm({
     "public/js/overlay/lifecycle.js"() {
       init_environment();
+      init_number_anim();
     }
   });
 
@@ -4592,6 +5395,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
     "shared/display-counter.cjs"(exports, module) {
       "use strict";
       var { DISPLAY_ROW_SCOPES, filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
       var COUNTER_STYLES = ["pips", "hearts", "stars", "diamonds", "squares", "bars", "icon", "tally", "tally-chalk", "number"];
       var COUNTER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy", "chalkboard"];
       var SOURCE_MODES = ["variables", "set"];
@@ -4763,6 +5567,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           fontSize: 16,
           fontFamily: "sans-serif",
           animate: "pop",
+          numberAnim: normalizeNumberAnim2(),
           maxRows: 12
         };
       }
@@ -4819,6 +5624,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 64)),
           fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, "") || def.fontFamily,
           animate: input.animate === "none" ? "none" : "pop",
+          numberAnim: normalizeNumberAnim2(input.numberAnim),
           maxRows: Math.round(bound(input.maxRows, def.maxRows, 1, 50))
         };
       }
@@ -4945,6 +5751,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       "use strict";
       var { COUNTER_THEME_PRESETS, resolveCounterRows: resolveCounterRows2 } = require_display_counter();
       var { normalizeRowScope } = require_display_source();
+      var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
       var METER_STYLES = ["bar", "segmented", "ring", "vertical"];
       var METER_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var METER_READOUTS = ["fraction", "percent", "both", "value", "none"];
@@ -4994,6 +5801,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           rowGap: 10,
           fontSize: 15,
           fontFamily: "sans-serif",
+          numberAnim: normalizeNumberAnim2(),
           maxRows: 12
         };
       }
@@ -5046,6 +5854,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           rowGap: Math.round(bound(input.rowGap, def.rowGap, 0, 48)),
           fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 64)),
           fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, "") || def.fontFamily,
+          numberAnim: normalizeNumberAnim2(input.numberAnim),
           maxRows: Math.round(bound(input.maxRows, def.maxRows, 1, 50))
         };
       }
@@ -7324,6 +8133,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
       "use strict";
       var { normalizeCommonStyle } = require_display_broadcast();
       var { normalizeRowScope } = require_display_source();
+      var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
       var clamp = (v, fb, min, max) => {
         const n = Number(v);
         return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
@@ -7516,6 +8326,7 @@ if (!window.OverlayShared?.[Symbol.for('StreamPulse.OverlayShared')]) {
           columns: Math.round(clamp(src.columns, 3, 1, 6)),
           dividers: src.dividers !== false,
           flashOnChange: src.flashOnChange !== false,
+          numberAnim: normalizeNumberAnim2(src.numberAnim),
           valueSize: Math.round(clamp(src.valueSize, 26, 14, 56)),
           labelSize: Math.round(clamp(src.labelSize, 11, 9, 24)),
           items,
@@ -8831,7 +9642,22 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
     }
     return svg;
   }
-  function buildMarkersNode(value, cap, cfg, prevValue) {
+  function populateCounterReadout(container, value, cap, mode, numAnimCfg, historyMap, historyKey) {
+    if (numAnimCfg?.enabled && historyMap) {
+      const vText = Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+      const valSpan = document.createElement("span");
+      applyNumberAnimation(valSpan, vText, numAnimCfg, { historyMap, key: historyKey });
+      container.appendChild(valSpan);
+      if (cap != null && mode !== "value") {
+        const sep = document.createElement("span");
+        sep.textContent = mode === "of" ? ` of ${cap}` : ` / ${cap}`;
+        container.appendChild(sep);
+      }
+      return;
+    }
+    container.textContent = (0, import_display_counter.formatCounterReadout)(value, cap, mode);
+  }
+  function buildMarkersNode(value, cap, cfg, prevValue, numAnimCtx = null) {
     const wrap = document.createElement("div");
     wrap.className = "sp-counter-markers";
     const isTally = cfg.style === "tally" || cfg.style === "tally-chalk";
@@ -8851,10 +9677,13 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
     });
     if (cfg.style === "number") {
       const num = document.createElement("span");
-      num.className = `sp-counter-number-only${animate ? " sp-counter-marker is-pop" : ""}`;
+      const useNumAnim = Boolean(cfg.numberAnim?.enabled && numAnimCtx?.historyMap);
+      num.className = `sp-counter-number-only${animate && !useNumAnim ? " sp-counter-marker is-pop" : ""}`;
       const readoutMode = cfg.readout === "none" ? cap != null ? "fraction" : "value" : cfg.readout;
-      num.textContent = (0, import_display_counter.formatCounterReadout)(value, cap, readoutMode);
+      populateCounterReadout(num, value, cap, readoutMode, cfg.numberAnim, numAnimCtx?.historyMap, numAnimCtx ? `${numAnimCtx.key}:big` : "");
       Object.assign(num.style, {
+        display: "inline-flex",
+        alignItems: "baseline",
         fontSize: `${Math.max(14, Math.round(cfg.markerSize * 1.15))}px`,
         fontWeight: "inherit",
         fontVariantNumeric: "tabular-nums",
@@ -8998,6 +9827,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
     const rows = (0, import_display_counter.resolveCounterRows)(definition, binding, status);
     if (!rows.length) return false;
     const prevMap = host._counterPrevValues instanceof Map ? host._counterPrevValues : /* @__PURE__ */ new Map();
+    const numHistory = host._counterNumAnimHistory instanceof Map ? host._counterNumAnimHistory : host._counterNumAnimHistory = /* @__PURE__ */ new Map();
     const nextMap = /* @__PURE__ */ new Map();
     const rootCfg = resolveRowConfig(baseCfg, status, null);
     const root2 = document.createElement("div");
@@ -9075,13 +9905,15 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
         minWidth: "0",
         flexWrap: "nowrap"
       });
-      const markersNode = buildMarkersNode(row.value, row.cap, cfg, prevVal);
+      const markersNode = buildMarkersNode(row.value, row.cap, cfg, prevVal, { historyMap: numHistory, key: row.key });
       let readoutEl = null;
       if (showReadout) {
         readoutEl = document.createElement("span");
         readoutEl.className = "sp-counter-readout";
-        readoutEl.textContent = (0, import_display_counter.formatCounterReadout)(row.value, row.cap, cfg.readout);
+        populateCounterReadout(readoutEl, row.value, row.cap, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:readout`);
         Object.assign(readoutEl.style, {
+          display: "inline-flex",
+          alignItems: "baseline",
           color: cfg.readoutColor,
           fontWeight: "inherit",
           fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.92))}px`,
@@ -9132,6 +9964,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
       init_fonts();
       init_icons();
       init_styles();
+      init_number_anim();
       clipIdCounter = 0;
       SVG_NS = "http://www.w3.org/2000/svg";
       MAX_RENDER_MARKERS = 100;
@@ -9244,7 +10077,37 @@ html.sp-fx-paused .sp-meter-ring-fg {
       fontFamily
     };
   }
-  function createRingVisual(row, cfg) {
+  function populateMeterReadout(container, row, mode, numAnimCfg, historyMap, keyPrefix) {
+    if (!numAnimCfg?.enabled || !historyMap) {
+      container.textContent = (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, mode);
+      return;
+    }
+    const vText = Number.isInteger(row.value) ? String(row.value) : String(Math.round(row.value * 100) / 100);
+    const pText = `${Math.round(row.pct)}%`;
+    if (mode === "percent") {
+      applyNumberAnimation(container, pText, { ...numAnimCfg, decimals: "0" }, { historyMap, key: `${keyPrefix}:pct` });
+      return;
+    }
+    if (mode === "value") {
+      applyNumberAnimation(container, vText, numAnimCfg, { historyMap, key: `${keyPrefix}:val` });
+      return;
+    }
+    const valSpan = document.createElement("span");
+    applyNumberAnimation(valSpan, vText, numAnimCfg, { historyMap, key: `${keyPrefix}:val` });
+    container.appendChild(valSpan);
+    if (mode === "both") {
+      const mid = document.createElement("span");
+      mid.textContent = ` / ${row.cap} \xB7 `;
+      const pctSpan = document.createElement("span");
+      applyNumberAnimation(pctSpan, pText, { ...numAnimCfg, decimals: "0" }, { historyMap, key: `${keyPrefix}:pct` });
+      container.append(mid, pctSpan);
+    } else {
+      const capSpan = document.createElement("span");
+      capSpan.textContent = ` / ${row.cap}`;
+      container.appendChild(capSpan);
+    }
+  }
+  function createRingVisual(row, cfg, numHistory = null) {
     const size = Math.max(48, Number(cfg.ringSize) || 96);
     const stroke = Math.max(6, Math.round(size * 0.11));
     const r = (size - stroke) / 2;
@@ -9281,9 +10144,12 @@ html.sp-fx-paused .sp-meter-ring-fg {
     if (cfg.readout !== "none") {
       const center = document.createElement("span");
       center.className = "sp-meter-readout";
-      center.textContent = cfg.readout === "percent" || cfg.readout === "both" ? `${Math.round(row.pct)}%` : (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, cfg.readout);
+      const centerMode = cfg.readout === "percent" || cfg.readout === "both" ? "percent" : cfg.readout;
+      populateMeterReadout(center, row, centerMode, cfg.numberAnim, numHistory, `${row.key}:ring`);
       Object.assign(center.style, {
         position: "absolute",
+        display: "inline-flex",
+        alignItems: "baseline",
         fontWeight: "inherit",
         fontSize: `${Math.max(12, Math.round(size * 0.22))}px`,
         fontVariantNumeric: "tabular-nums",
@@ -9300,6 +10166,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
     const rows = (0, import_display_meter.resolveMeterRows)(definition, binding, status);
     if (!rows.length) return false;
     const prevMap = host._meterPrevPct instanceof Map ? host._meterPrevPct : /* @__PURE__ */ new Map();
+    const numHistory = host._meterNumAnimHistory instanceof Map ? host._meterNumAnimHistory : host._meterNumAnimHistory = /* @__PURE__ */ new Map();
     const nextMap = /* @__PURE__ */ new Map();
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-meter-display";
@@ -9348,7 +10215,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
       applyDisplayBorderEffects(rowEl, definition.meter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
       const readoutText = (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, cfg.readout);
       if (isRing) {
-        rowEl.appendChild(createRingVisual(row, cfg));
+        rowEl.appendChild(createRingVisual(row, cfg, numHistory));
         if (cfg.showLabel) {
           const lbl = document.createElement("span");
           lbl.className = "sp-meter-label";
@@ -9359,8 +10226,8 @@ html.sp-fx-paused .sp-meter-ring-fg {
         if (cfg.readout === "both") {
           const sub = document.createElement("span");
           sub.className = "sp-meter-readout";
-          sub.textContent = `${row.value} / ${row.cap}`;
-          Object.assign(sub.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", opacity: "0.85" });
+          populateMeterReadout(sub, row, "fraction", cfg.numberAnim, numHistory, `${row.key}:sub`);
+          Object.assign(sub.style, { display: "inline-flex", alignItems: "baseline", color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", opacity: "0.85" });
           rowEl.appendChild(sub);
         }
       } else if (isVertical) {
@@ -9396,8 +10263,8 @@ html.sp-fx-paused .sp-meter-ring-fg {
         if (readoutText) {
           const rd = document.createElement("span");
           rd.className = "sp-meter-readout";
-          rd.textContent = readoutText;
-          Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", fontWeight: "inherit" });
+          populateMeterReadout(rd, row, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:v`);
+          Object.assign(rd.style, { display: "inline-flex", alignItems: "baseline", color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: "tabular-nums", fontWeight: "inherit" });
           rowEl.appendChild(rd);
         }
       } else {
@@ -9414,8 +10281,8 @@ html.sp-fx-paused .sp-meter-ring-fg {
           if (readoutText) {
             const rd = document.createElement("span");
             rd.className = "sp-meter-readout";
-            rd.textContent = readoutText;
-            Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: "inherit", fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" });
+            populateMeterReadout(rd, row, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:h`);
+            Object.assign(rd.style, { display: "inline-flex", alignItems: "baseline", color: cfg.readoutColor, fontWeight: "inherit", fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" });
             header.appendChild(rd);
           }
           rowEl.appendChild(header);
@@ -9499,6 +10366,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
       init_variables();
       init_fonts();
       init_styles();
+      init_number_anim();
       SVG_NS2 = "http://www.w3.org/2000/svg";
     }
   });
@@ -12144,9 +13012,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 
   // public/js/overlay/display-countdown.js
   function ensureCountdownStyles() {
-    if (stylesInjected || typeof document === "undefined") return;
+    if (stylesInjected2 || typeof document === "undefined") return;
     if (document.getElementById("sp-display-countdown-styles")) {
-      stylesInjected = true;
+      stylesInjected2 = true;
       return;
     }
     const style = document.createElement("style");
@@ -12396,7 +13264,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-fx-paused .sp-cd-zero-wrap { animation-play-state: paused !important; }
 `;
     document.head.appendChild(style);
-    stylesInjected = true;
+    stylesInjected2 = true;
   }
   function getAudioCtx() {
     if (typeof window === "undefined") return null;
@@ -12882,13 +13750,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     paintFrame(Date.now());
     return true;
   }
-  var import_display_countdown, stylesInjected, sharedAudioCtx, audioUnlockInstalled, ANCHOR_VECTORS;
+  var import_display_countdown, stylesInjected2, sharedAudioCtx, audioUnlockInstalled, ANCHOR_VECTORS;
   var init_display_countdown = __esm({
     "public/js/overlay/display-countdown.js"() {
       import_display_countdown = __toESM(require_display_countdown());
       init_fonts();
       init_styles();
-      stylesInjected = false;
+      stylesInjected2 = false;
       sharedAudioCtx = null;
       audioUnlockInstalled = false;
       ANCHOR_VECTORS = {
@@ -13762,6 +14630,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       alignItems: "stretch"
     });
     const palette = applyBroadcastSurface(card, cfg.style, status);
+    const liveState = status.broadcastState?.[definition.id] || {};
+    const previewDelta = status.preview && Number.isFinite(Number(liveState.previewDelta)) ? Number(liveState.previewDelta) : 0;
+    const numHistory = host._kpiNumAnimHistory instanceof Map ? host._kpiNumAnimHistory : host._kpiNumAnimHistory = /* @__PURE__ */ new Map();
+    const prevTextMap = host._kpiPrevText instanceof Map ? host._kpiPrevText : host._kpiPrevText = /* @__PURE__ */ new Map();
     cfg.items.forEach((item, idx) => {
       let rawVal = item.valueTemplate || "0";
       if (item.sourceType === "variable" && item.variableName) {
@@ -13777,6 +14649,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
       } else {
         rawVal = expandVariables(rawVal, status);
+      }
+      let displayText = `${item.prefix}${rawVal}${item.suffix}`;
+      if (previewDelta !== 0 && item.sourceType !== "timer") {
+        const parsed = (0, import_number_anim5.parseFormattedNumber)(displayText);
+        if (parsed.hasNumber) {
+          displayText = (0, import_number_anim5.formatAnimatedNumber)(parsed.value + previewDelta, parsed, cfg.numberAnim || {}).full;
+        }
       }
       const cell = document.createElement("div");
       const cellAccent = item.accent ? resolveBroadcastColor(item.accent, palette.accent, status) : palette.accent;
@@ -13794,7 +14673,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         textAlign: "center"
       });
       const valEl = document.createElement("div");
-      valEl.textContent = `${item.prefix}${rawVal}${item.suffix}`;
       Object.assign(valEl.style, {
         fontSize: `clamp(14px, ${cfg.valueSize}px, 8cqw)`,
         fontWeight: String(cfg.style.fontWeight || "400"),
@@ -13802,6 +14680,23 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         color: item.accent ? cellAccent : palette.color,
         lineHeight: "1.1"
       });
+      const slotKey = item.id || `kpi_${idx}`;
+      if (cfg.numberAnim?.enabled) {
+        applyNumberAnimation(valEl, displayText, cfg.numberAnim, { historyMap: numHistory, key: slotKey });
+      } else {
+        valEl.textContent = displayText;
+        const prevTxt = prevTextMap.get(slotKey);
+        if (cfg.flashOnChange && prevTxt !== void 0 && prevTxt !== displayText) {
+          valEl.style.transition = "color 380ms ease, text-shadow 380ms ease";
+          valEl.style.color = cellAccent;
+          valEl.style.textShadow = `0 0 12px ${cellAccent}`;
+          requestAnimationFrame(() => {
+            valEl.style.color = item.accent ? cellAccent : palette.color;
+            valEl.style.textShadow = "";
+          });
+        }
+      }
+      prevTextMap.set(slotKey, displayText);
       const lblEl = document.createElement("div");
       lblEl.textContent = expandVariables(item.label, status);
       Object.assign(lblEl.style, {
@@ -13818,12 +14713,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_display_competition, import_display_source3;
+  var import_display_competition, import_display_source3, import_number_anim5;
   var init_display_competition = __esm({
     "public/js/overlay/display-competition.js"() {
       import_display_competition = __toESM(require_display_competition());
       import_display_source3 = __toESM(require_display_source());
+      import_number_anim5 = __toESM(require_number_anim());
       init_display_broadcast();
+      init_number_anim();
       init_variables();
     }
   });
@@ -15240,7 +16137,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
     const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : definition?.id ? status.broadcastState?.[definition.id] || broadcastStateCache[definition.id] || null : null;
     const referencedBadge = definition?.kind === "carousel" && definition.carousel?.cardMode === "badge" && definition.carousel?.badgeDisplayId ? status.variableDisplays?.find((d) => d.id === definition.carousel.badgeDisplayId && d.kind === "badge") || null : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
+    const resolvedKpiValues = definition?.kind === "kpi-strip" ? (definition.kpiStrip?.items || []).map((it) => {
+      if (it?.sourceType === "template") return expandVariables(it.valueTemplate || "", status);
+      if (it?.sourceType === "timer" && it.timerId) {
+        const t = status.timers?.[it.timerId];
+        return t ? t.kind === "countdown" ? t.remainingMs : t.elapsedMs : null;
+      }
+      return null;
+    }) : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
@@ -20179,7 +21084,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const mode = el.textFit;
     if (mode !== "shrink" && mode !== "fit" || !node.isConnected || el.random?.marquee) return;
     const base = Number(el.style?.fontSize) || 32;
-    const effectiveProbe = probeText != null ? probeText : node._textAnimWrap && typeof node._rawText === "string" ? node._rawText : null;
+    const effectiveProbe = probeText != null ? probeText : (node._textAnimWrap || node._numAnimWrap) && typeof node._rawText === "string" ? node._rawText : null;
     const textKey = effectiveProbe != null ? effectiveProbe : node._textNode ? node._textNode.nodeValue : node.textContent;
     const fitKey = `${el.width}x${el.height}|${mode}|${base}|${el.style?.fontFamily}|${el.columns || 1}|${el.style?.padding || 0}|${textKey}`;
     if (node._fitKey === fitKey && node._fittedFontSize) {
@@ -21318,6 +22223,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_displays();
       init_display_counter();
       init_display_countdown();
+      init_number_anim();
+      var import_number_anim8 = __toESM(require_number_anim());
       root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cleanupNode, alertSample, ALERT_SAMPLE, ALERT_SAMPLE_IMAGE, setEffectsPaused, isListKey, isListFormat, LIST_FORMAT_PRESETS, applyBorderEffects, applyDisplayBorderEffects, BORDER_STYLES, BORDER_ANIM_TYPES, TEXT_ANIM_TYPES, applyBorderGradient, applyTextAnimation, resolveBorderRadius, hasBoxFill, textEffectStyle, wrapMarquee, fitText, refreshTextSources, pruneSourceCaches, textSourceState, textSourceKey, elementContent, elementItems, qrUrl, renderIcon, prepareAlertNode, playAlert, playBuiltinSound, playSoundValue, resolveSoundUrl, zzfxSamples, BUILTIN_SOUNDS, renderGameList, renderSpeakerBadge, matchesPeriodFilter, matchesPeriodToken, mountSlideshow, slideshowItems, mountPattern, mountTextCycle, resolveCycleLines, createVarRotationEngine, decorationStyle, gradientCss, gradientStops, gradientStyle, renderProgress, GOOGLE_FONTS, VARIABLE_GROUPS, variableGroups, variableTable, formatDuration, formatDate, applyFormat, isDateKey, FORMAT_PRESETS, hasTicking, loadLiveExtras, assetFonts, loadAssetFonts, expandVariables, resolveColorToken, resolveStyleVariables, variableSnapshot, renderMarkdown, loadGoogleFont, parseYouTubeUrl, embedUrl, renderImageGroupStrip, applyMediaFilter: root.OverlayFilters?.applyMediaFilter || applyMediaFilter, shadowClipStyle });
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
@@ -21334,6 +22241,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_display_broadcast5.default, import_display_competition3.default, import_display_timing3.default);
       Object.assign(root.OverlayShared, { variableKey: import_variable_paths3.default.variableKey, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, blurFillShadowCss, normalizeBlurFill, syncBlurFillMedia });
       Object.assign(root.OverlayShared, import_border_catalog2.default);
+      Object.assign(root.OverlayShared, import_number_anim8.default, { applyNumberAnimation, cleanupNumberAnimation });
       Object.defineProperty(root.OverlayShared, Symbol.for("StreamPulse.OverlayShared"), { value: true });
     }
   });

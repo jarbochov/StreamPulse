@@ -147,7 +147,7 @@ function fitText(node, el, probeText) {
     const mode = el.textFit;
     if ((mode !== 'shrink' && mode !== 'fit') || !node.isConnected || el.random?.marquee) return;
     const base = Number(el.style?.fontSize) || 32;
-    const effectiveProbe = probeText != null ? probeText : (node._textAnimWrap && typeof node._rawText === 'string' ? node._rawText : null);
+    const effectiveProbe = probeText != null ? probeText : ((node._textAnimWrap || node._numAnimWrap) && typeof node._rawText === 'string' ? node._rawText : null);
     const textKey = effectiveProbe != null ? effectiveProbe : (node._textNode ? node._textNode.nodeValue : node.textContent);
     const fitKey = `${el.width}x${el.height}|${mode}|${base}|${el.style?.fontFamily}|${el.columns || 1}|${el.style?.padding || 0}|${textKey}`;
     if (node._fitKey === fitKey && node._fittedFontSize) {

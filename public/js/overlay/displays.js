@@ -17,7 +17,7 @@ import { renderDisplayClock, renderDisplayComparison, renderDisplaySplits, rende
 import { renderSpeakerBadge } from './speakers.js';
 import { applyDisplayBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
-import { resolveColorToken } from './variables.js';
+import { expandVariables, resolveColorToken } from './variables.js';
 
 const { variableKey } = variablePaths;
 
@@ -264,7 +264,17 @@ export function renderVariableDisplay(host, element, status = {}) {
     const referencedBadge = definition?.kind === 'carousel' && definition.carousel?.cardMode === 'badge' && definition.carousel?.badgeDisplayId
         ? (status.variableDisplays?.find(d => d.id === definition.carousel.badgeDisplayId && d.kind === 'badge') || null)
         : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, status.modules?.variableSets, kindLiveState]);
+    const resolvedKpiValues = definition?.kind === 'kpi-strip'
+        ? (definition.kpiStrip?.items || []).map(it => {
+            if (it?.sourceType === 'template') return expandVariables(it.valueTemplate || '', status);
+            if (it?.sourceType === 'timer' && it.timerId) {
+                const t = status.timers?.[it.timerId];
+                return t ? (t.kind === 'countdown' ? t.remainingMs : t.elapsedMs) : null;
+            }
+            return null;
+        })
+        : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);

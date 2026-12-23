@@ -3,6 +3,7 @@ const path = require('path');
 const { normalizeNumericBindings } = require('../../shared/numeric-bindings.cjs');
 const { normalizeDisplayBinding } = require('../../shared/variable-displays.cjs');
 const { normalizeRowScope } = require('../../shared/display-source.cjs');
+const { normalizeNumberAnim } = require('../../shared/number-anim.cjs');
 const { sanitizeOverlayId } = require('./game-plan');
 const { safeWriteFileSync: defaultSafeWrite } = require('../routes/helpers');
 const { settings: normalizePollSettings } = require('../../public/js/poll-widget');
@@ -1047,6 +1048,9 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 durationMs: Math.max(50, Math.min(2000, Math.round(Number(element.cycle.durationMs) || 350))),
                 skipEmpty: element.cycle.skipEmpty !== false
             }
+        } : {}),
+        ...(type === 'text' && element.numberAnim?.enabled ? {
+            numberAnim: normalizeNumberAnim(element.numberAnim)
         } : {}),
         type,
         display: type === 'data-display' ? normalizeDisplayBinding(element.display) : undefined,

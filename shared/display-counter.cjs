@@ -1,6 +1,7 @@
 'use strict';
 
 const { DISPLAY_ROW_SCOPES, filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { normalizeNumberAnim } = require('./number-anim.cjs');
 
 const COUNTER_STYLES = ['pips', 'hearts', 'stars', 'diamonds', 'squares', 'bars', 'icon', 'tally', 'tally-chalk', 'number'];
 const COUNTER_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy', 'chalkboard'];
@@ -180,6 +181,7 @@ function defaultDisplayCounter() {
         fontSize: 16,
         fontFamily: 'sans-serif',
         animate: 'pop',
+        numberAnim: normalizeNumberAnim(),
         maxRows: 12
     };
 }
@@ -245,6 +247,7 @@ function normalizeDisplayCounter(input = {}) {
         fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 64)),
         fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, '') || def.fontFamily,
         animate: input.animate === 'none' ? 'none' : 'pop',
+        numberAnim: normalizeNumberAnim(input.numberAnim),
         maxRows: Math.round(bound(input.maxRows, def.maxRows, 1, 50))
     };
 }

@@ -2,6 +2,7 @@
 
 const { COUNTER_THEME_PRESETS, resolveCounterRows } = require('./display-counter.cjs');
 const { normalizeRowScope } = require('./display-source.cjs');
+const { normalizeNumberAnim } = require('./number-anim.cjs');
 
 const METER_STYLES = ['bar', 'segmented', 'ring', 'vertical'];
 const METER_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
@@ -58,6 +59,7 @@ function defaultDisplayMeter() {
         rowGap: 10,
         fontSize: 15,
         fontFamily: 'sans-serif',
+        numberAnim: normalizeNumberAnim(),
         maxRows: 12
     };
 }
@@ -115,6 +117,7 @@ function normalizeDisplayMeter(input = {}) {
         rowGap: Math.round(bound(input.rowGap, def.rowGap, 0, 48)),
         fontSize: Math.round(bound(input.fontSize, def.fontSize, 10, 64)),
         fontFamily: cleanText(input.fontFamily, 120).replace(/[;<>]/g, '') || def.fontFamily,
+        numberAnim: normalizeNumberAnim(input.numberAnim),
         maxRows: Math.round(bound(input.maxRows, def.maxRows, 1, 50))
     };
 }

@@ -6,6 +6,7 @@ import {
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
 import { applyDisplayBorderEffects } from './styles.js';
+import { applyNumberAnimation } from './number-anim.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -113,7 +114,38 @@ function resolveMeterRowConfig(cfg, status, member, pct) {
     };
 }
 
-function createRingVisual(row, cfg) {
+function populateMeterReadout(container, row, mode, numAnimCfg, historyMap, keyPrefix) {
+    if (!numAnimCfg?.enabled || !historyMap) {
+        container.textContent = formatMeterReadout(row.value, row.cap, row.pct, mode);
+        return;
+    }
+    const vText = Number.isInteger(row.value) ? String(row.value) : String(Math.round(row.value * 100) / 100);
+    const pText = `${Math.round(row.pct)}%`;
+    if (mode === 'percent') {
+        applyNumberAnimation(container, pText, { ...numAnimCfg, decimals: '0' }, { historyMap, key: `${keyPrefix}:pct` });
+        return;
+    }
+    if (mode === 'value') {
+        applyNumberAnimation(container, vText, numAnimCfg, { historyMap, key: `${keyPrefix}:val` });
+        return;
+    }
+    const valSpan = document.createElement('span');
+    applyNumberAnimation(valSpan, vText, numAnimCfg, { historyMap, key: `${keyPrefix}:val` });
+    container.appendChild(valSpan);
+    if (mode === 'both') {
+        const mid = document.createElement('span');
+        mid.textContent = ` / ${row.cap} · `;
+        const pctSpan = document.createElement('span');
+        applyNumberAnimation(pctSpan, pText, { ...numAnimCfg, decimals: '0' }, { historyMap, key: `${keyPrefix}:pct` });
+        container.append(mid, pctSpan);
+    } else {
+        const capSpan = document.createElement('span');
+        capSpan.textContent = ` / ${row.cap}`;
+        container.appendChild(capSpan);
+    }
+}
+
+function createRingVisual(row, cfg, numHistory = null) {
     const size = Math.max(48, Number(cfg.ringSize) || 96);
     const stroke = Math.max(6, Math.round(size * 0.11));
     const r = (size - stroke) / 2;
@@ -156,11 +188,12 @@ function createRingVisual(row, cfg) {
     if (cfg.readout !== 'none') {
         const center = document.createElement('span');
         center.className = 'sp-meter-readout';
-        center.textContent = cfg.readout === 'percent' || cfg.readout === 'both'
-            ? `${Math.round(row.pct)}%`
-            : formatMeterReadout(row.value, row.cap, row.pct, cfg.readout);
+        const centerMode = (cfg.readout === 'percent' || cfg.readout === 'both') ? 'percent' : cfg.readout;
+        populateMeterReadout(center, row, centerMode, cfg.numberAnim, numHistory, `${row.key}:ring`);
         Object.assign(center.style, {
             position: 'absolute',
+            display: 'inline-flex',
+            alignItems: 'baseline',
             fontWeight: 'inherit',
             fontSize: `${Math.max(12, Math.round(size * 0.22))}px`,
             fontVariantNumeric: 'tabular-nums',
@@ -179,6 +212,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
     if (!rows.length) return false;
 
     const prevMap = host._meterPrevPct instanceof Map ? host._meterPrevPct : new Map();
+    const numHistory = host._meterNumAnimHistory instanceof Map ? host._meterNumAnimHistory : (host._meterNumAnimHistory = new Map());
     const nextMap = new Map();
 
     const root = document.createElement('div');
@@ -240,7 +274,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
         const readoutText = formatMeterReadout(row.value, row.cap, row.pct, cfg.readout);
 
         if (isRing) {
-            rowEl.appendChild(createRingVisual(row, cfg));
+            rowEl.appendChild(createRingVisual(row, cfg, numHistory));
             if (cfg.showLabel) {
                 const lbl = document.createElement('span');
                 lbl.className = 'sp-meter-label';
@@ -251,8 +285,8 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
             if (cfg.readout === 'both') {
                 const sub = document.createElement('span');
                 sub.className = 'sp-meter-readout';
-                sub.textContent = `${row.value} / ${row.cap}`;
-                Object.assign(sub.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', opacity: '0.85' });
+                populateMeterReadout(sub, row, 'fraction', cfg.numberAnim, numHistory, `${row.key}:sub`);
+                Object.assign(sub.style, { display: 'inline-flex', alignItems: 'baseline', color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', opacity: '0.85' });
                 rowEl.appendChild(sub);
             }
         } else if (isVertical) {
@@ -286,8 +320,8 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
             if (readoutText) {
                 const rd = document.createElement('span');
                 rd.className = 'sp-meter-readout';
-                rd.textContent = readoutText;
-                Object.assign(rd.style, { color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', fontWeight: 'inherit' });
+                populateMeterReadout(rd, row, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:v`);
+                Object.assign(rd.style, { display: 'inline-flex', alignItems: 'baseline', color: cfg.readoutColor, fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.85))}px`, fontVariantNumeric: 'tabular-nums', fontWeight: 'inherit' });
                 rowEl.appendChild(rd);
             }
         } else {
@@ -305,8 +339,8 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
                 if (readoutText) {
                     const rd = document.createElement('span');
                     rd.className = 'sp-meter-readout';
-                    rd.textContent = readoutText;
-                    Object.assign(rd.style, { color: cfg.readoutColor, fontWeight: 'inherit', fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' });
+                    populateMeterReadout(rd, row, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:h`);
+                    Object.assign(rd.style, { display: 'inline-flex', alignItems: 'baseline', color: cfg.readoutColor, fontWeight: 'inherit', fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.9))}px`, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' });
                     header.appendChild(rd);
                 }
                 rowEl.appendChild(header);

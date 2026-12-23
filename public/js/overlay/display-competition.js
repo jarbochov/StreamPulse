@@ -4,7 +4,9 @@ import {
     normalizeScoreBug
 } from '../../../shared/display-competition.cjs';
 import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
+import { formatAnimatedNumber, parseFormattedNumber } from '../../../shared/number-anim.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
+import { applyNumberAnimation } from './number-anim.js';
 import { expandVariables, formatDuration } from './variables.js';
 
 // ============================================================
@@ -333,6 +335,10 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
         alignItems: 'stretch'
     });
     const palette = applyBroadcastSurface(card, cfg.style, status);
+    const liveState = status.broadcastState?.[definition.id] || {};
+    const previewDelta = status.preview && Number.isFinite(Number(liveState.previewDelta)) ? Number(liveState.previewDelta) : 0;
+    const numHistory = host._kpiNumAnimHistory instanceof Map ? host._kpiNumAnimHistory : (host._kpiNumAnimHistory = new Map());
+    const prevTextMap = host._kpiPrevText instanceof Map ? host._kpiPrevText : (host._kpiPrevText = new Map());
 
     cfg.items.forEach((item, idx) => {
         let rawVal = item.valueTemplate || '0';
@@ -349,6 +355,14 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
             }
         } else {
             rawVal = expandVariables(rawVal, status);
+        }
+
+        let displayText = `${item.prefix}${rawVal}${item.suffix}`;
+        if (previewDelta !== 0 && item.sourceType !== 'timer') {
+            const parsed = parseFormattedNumber(displayText);
+            if (parsed.hasNumber) {
+                displayText = formatAnimatedNumber(parsed.value + previewDelta, parsed, cfg.numberAnim || {}).full;
+            }
         }
 
         const cell = document.createElement('div');
@@ -368,7 +382,6 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
         });
 
         const valEl = document.createElement('div');
-        valEl.textContent = `${item.prefix}${rawVal}${item.suffix}`;
         Object.assign(valEl.style, {
             fontSize: `clamp(14px, ${cfg.valueSize}px, 8cqw)`,
             fontWeight: String(cfg.style.fontWeight || '400'),
@@ -376,6 +389,23 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
             color: item.accent ? cellAccent : palette.color,
             lineHeight: '1.1'
         });
+        const slotKey = item.id || `kpi_${idx}`;
+        if (cfg.numberAnim?.enabled) {
+            applyNumberAnimation(valEl, displayText, cfg.numberAnim, { historyMap: numHistory, key: slotKey });
+        } else {
+            valEl.textContent = displayText;
+            const prevTxt = prevTextMap.get(slotKey);
+            if (cfg.flashOnChange && prevTxt !== undefined && prevTxt !== displayText) {
+                valEl.style.transition = 'color 380ms ease, text-shadow 380ms ease';
+                valEl.style.color = cellAccent;
+                valEl.style.textShadow = `0 0 12px ${cellAccent}`;
+                requestAnimationFrame(() => {
+                    valEl.style.color = item.accent ? cellAccent : palette.color;
+                    valEl.style.textShadow = '';
+                });
+            }
+        }
+        prevTextMap.set(slotKey, displayText);
         const lblEl = document.createElement('div');
         lblEl.textContent = expandVariables(item.label, status);
         Object.assign(lblEl.style, {

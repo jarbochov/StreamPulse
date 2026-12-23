@@ -439,9 +439,18 @@
         }
     }
 
-    function setNodeText(node, text) {
+    function setNodeText(node, text, element = null) {
         const str = String(text ?? '');
         node._rawText = str;
+        if (element?.type === 'text' && element.numberAnim?.enabled && shared.applyNumberAnimation) {
+            if (node._textAnimHandle?.stop) { try { node._textAnimHandle.stop(); } catch {} node._textAnimHandle = null; }
+            if (node._textAnimWrap) { node._textAnimWrap.remove(); node._textAnimWrap = null; node._textAnimSig = ''; }
+            shared.applyNumberAnimation(node, str, element.numberAnim);
+            return;
+        }
+        if (node._numAnimState || node._numAnimWrap) {
+            shared.cleanupNumberAnimation?.(node);
+        }
         if (node._textAnimWrap) {
             if (node._textNode) node._textNode.nodeValue = '';
             if (shared.applyTextAnimation && node._lastTextAnimStyle) {
@@ -505,7 +514,7 @@
                 const nextText = expandInlineText(shared.elementContent(element) || '');
                 if (node._lastTickText !== nextText) {
                     node._lastTickText = nextText;
-                    setNodeText(node, nextText);
+                    setNodeText(node, nextText, element);
                     changed = true;
                 }
             }
@@ -897,7 +906,7 @@
                     existingNode._cycleHandle = null;
                     existingNode.replaceChildren();
                 }
-                setNodeText(existingNode, expandInlineText(shared.elementContent(element) || ''));
+                setNodeText(existingNode, expandInlineText(shared.elementContent(element) || ''), element);
             }
 
             const tickSource = element.type === 'progress' ? `${element.content} ${element.progress?.label}` : shared.elementContent(element);
@@ -1095,7 +1104,7 @@
             } else if (element.type === 'text' && element.cycle?.enabled) {
                 setCycleNode(node, element);
             } else {
-                setNodeText(node, expandInlineText(shared.elementContent(element) || ''));
+                setNodeText(node, expandInlineText(shared.elementContent(element) || ''), element);
             }
             const tickSource = element.type === 'progress' ? `${element.content} ${element.progress?.label}` : shared.elementContent(element);
             if (element.type === 'poll' || (['text', 'markdown', 'progress'].includes(element.type) && shared.hasTicking(tickSource))) tickingNodes.push({ node, element });

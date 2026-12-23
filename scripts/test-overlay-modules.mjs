@@ -56,6 +56,9 @@ try {
         assert.deepEqual(await page.evaluate(() => Object.keys(window.OverlayShared).sort()), [
             ...publicKeys,
             'applyDisplayBorderEffects', 'playCountdownTone',
+            'NUMBER_ANIM_MODES', 'NUMBER_ANIM_EASINGS', 'NUMBER_ANIM_DIRECTIONS', 'NUMBER_ANIM_DECIMALS', 'NUMBER_ANIM_SEPARATORS',
+            'defaultNumberAnim', 'normalizeNumberAnim', 'parseFormattedNumber', 'formatAnimatedNumber', 'evaluateNumberEasing', 'resolveNumberDurationMs',
+            'applyNumberAnimation', 'cleanupNumberAnimation',
             'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields',
             'DISPLAY_KINDS', 'DISPLAY_ROW_SCOPES', 'DISPLAY_ROW_SCOPE_OPTIONS', 'normalizeRowScope', 'filterSetEntriesByScope', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
             'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows',

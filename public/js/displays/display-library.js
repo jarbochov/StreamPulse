@@ -1069,6 +1069,19 @@ function renderBroadcastPreviewTestBar() {
             </div>`);
         return;
     }
+    if (kind === 'kpi-strip') {
+        const delta = Number(live.previewDelta) || 0;
+        const deltaTxt = delta === 0 ? 'Live values' : `${delta > 0 ? '+' : ''}${delta}`;
+        setBar(`
+            <span class="display-muted">Test count-up: ${deltaTxt}</span>
+            <div class="counter-preview-test-btns">
+                <button type="button" class="btn btn-sm" data-broadcast-preview="kpi-minus-10">-10</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="kpi-plus-25">+25</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="kpi-plus-250">+250</button>
+                <button type="button" class="btn btn-sm" data-broadcast-preview="reset">Reset</button>
+            </div>`);
+        return;
+    }
     if (kind === 'clock') {
         const cfg = state.draft.clock || {};
         const effMode = live.mode || cfg.mode || 'digital';
@@ -1185,8 +1198,9 @@ function schedulePreview() {
         if (isBroadcastKind(state.draft.kind)) renderBroadcastPreviewTestBar();
         const stage = $('#display-preview');
         const isNumericPreview = state.draft.kind === 'counter' || state.draft.kind === 'meter';
+        const isKpiPreview = state.draft.kind === 'kpi-strip';
         const isCountdownPreview = state.draft.kind === 'countdown';
-        const keepHostSelector = isNumericPreview ? ':scope > .counter-preview-host' : isCountdownPreview ? ':scope > .countdown-preview-host' : '';
+        const keepHostSelector = (isNumericPreview || isKpiPreview) ? ':scope > .counter-preview-host' : isCountdownPreview ? ':scope > .countdown-preview-host' : '';
         const existingPersistentHost = keepHostSelector ? stage.querySelector(keepHostSelector) : null;
         if (!existingPersistentHost) {
             window.OverlayShared?.cleanupNode?.(stage);
@@ -1197,7 +1211,7 @@ function schedulePreview() {
             return;
         }
         const host = existingPersistentHost || document.createElement('div');
-        if (isNumericPreview) host.className = 'counter-preview-host';
+        if (isNumericPreview || isKpiPreview) host.className = 'counter-preview-host';
         else if (isCountdownPreview) host.className = 'countdown-preview-host';
         host.style.cssText = 'width:100%;height:100%;min-width:0;min-height:0;';
         const native = state.draft.kind === 'badge'
@@ -2194,6 +2208,11 @@ function installEvents() {
             else if (act === 'complete') { done.add(cur); live.completed = [...done]; live.activeIndex = Math.min(count - 1, cur + 1); }
         } else if (kind === 'comparison') {
             if (act === 'swap') live.swapped = !live.swapped;
+        } else if (kind === 'kpi-strip') {
+            const cur = Number(live.previewDelta) || 0;
+            if (act === 'kpi-plus-25') live.previewDelta = cur + 25;
+            else if (act === 'kpi-plus-250') live.previewDelta = cur + 250;
+            else if (act === 'kpi-minus-10') live.previewDelta = cur - 10;
         } else if (kind === 'clock') {
             const cfg = state.draft.clock || {};
             const modes = ['digital', 'analog', 'analog-digital'];

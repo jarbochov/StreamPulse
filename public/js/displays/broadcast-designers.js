@@ -2,6 +2,7 @@
 
 import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
+import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
 
 const KIND_PROP = {
     'lower-third': 'lowerThird',
@@ -330,6 +331,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                         <label class="check-row"><input type="checkbox" data-bc-bool="flashOnChange" ${cfg.flashOnChange ? 'checked' : ''}><span>Flash on Update</span></label>
                     </div>
                 </div>
+                ${renderNumberAnimControls(cfg.numberAnim, { compactHeading: true })}
                 <div class="inspector-section">
                     <div class="micro-head">Metrics</div>
                     <div style="display:grid;gap:8px;">
@@ -585,6 +587,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
         const handleUpdate = e => {
             const cfg = getCfg();
             if (!cfg) return;
+            if (handleNumberAnimInput(e, () => getCfg(), { rerender: renderDesign, onChange })) return;
             const t = e.target;
             if (t.dataset.bcStatField) {
                 const set = new Set(cfg.statFields || []);

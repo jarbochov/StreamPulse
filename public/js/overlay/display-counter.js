@@ -7,6 +7,7 @@ import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
 import { ensureFontAwesome, sanitizeIconClass } from './icons.js';
 import { applyDisplayBorderEffects } from './styles.js';
+import { applyNumberAnimation } from './number-anim.js';
 
 let clipIdCounter = 0;
 
@@ -361,7 +362,23 @@ function createTallyGroup(filledInGroup, totalInGroup, isChalk, color, emptyStro
     return svg;
 }
 
-function buildMarkersNode(value, cap, cfg, prevValue) {
+function populateCounterReadout(container, value, cap, mode, numAnimCfg, historyMap, historyKey) {
+    if (numAnimCfg?.enabled && historyMap) {
+        const vText = Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+        const valSpan = document.createElement('span');
+        applyNumberAnimation(valSpan, vText, numAnimCfg, { historyMap, key: historyKey });
+        container.appendChild(valSpan);
+        if (cap != null && mode !== 'value') {
+            const sep = document.createElement('span');
+            sep.textContent = mode === 'of' ? ` of ${cap}` : ` / ${cap}`;
+            container.appendChild(sep);
+        }
+        return;
+    }
+    container.textContent = formatCounterReadout(value, cap, mode);
+}
+
+function buildMarkersNode(value, cap, cfg, prevValue, numAnimCtx = null) {
     const wrap = document.createElement('div');
     wrap.className = 'sp-counter-markers';
     const isTally = cfg.style === 'tally' || cfg.style === 'tally-chalk';
@@ -384,10 +401,13 @@ function buildMarkersNode(value, cap, cfg, prevValue) {
 
     if (cfg.style === 'number') {
         const num = document.createElement('span');
-        num.className = `sp-counter-number-only${animate ? ' sp-counter-marker is-pop' : ''}`;
+        const useNumAnim = Boolean(cfg.numberAnim?.enabled && numAnimCtx?.historyMap);
+        num.className = `sp-counter-number-only${animate && !useNumAnim ? ' sp-counter-marker is-pop' : ''}`;
         const readoutMode = cfg.readout === 'none' ? (cap != null ? 'fraction' : 'value') : cfg.readout;
-        num.textContent = formatCounterReadout(value, cap, readoutMode);
+        populateCounterReadout(num, value, cap, readoutMode, cfg.numberAnim, numAnimCtx?.historyMap, numAnimCtx ? `${numAnimCtx.key}:big` : '');
         Object.assign(num.style, {
+            display: 'inline-flex',
+            alignItems: 'baseline',
             fontSize: `${Math.max(14, Math.round(cfg.markerSize * 1.15))}px`,
             fontWeight: 'inherit',
             fontVariantNumeric: 'tabular-nums',
@@ -560,6 +580,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
     if (!rows.length) return false;
 
     const prevMap = host._counterPrevValues instanceof Map ? host._counterPrevValues : new Map();
+    const numHistory = host._counterNumAnimHistory instanceof Map ? host._counterNumAnimHistory : (host._counterNumAnimHistory = new Map());
     const nextMap = new Map();
 
     const rootCfg = resolveRowConfig(baseCfg, status, null);
@@ -653,14 +674,16 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
             flexWrap: 'nowrap'
         });
 
-        const markersNode = buildMarkersNode(row.value, row.cap, cfg, prevVal);
+        const markersNode = buildMarkersNode(row.value, row.cap, cfg, prevVal, { historyMap: numHistory, key: row.key });
 
         let readoutEl = null;
         if (showReadout) {
             readoutEl = document.createElement('span');
             readoutEl.className = 'sp-counter-readout';
-            readoutEl.textContent = formatCounterReadout(row.value, row.cap, cfg.readout);
+            populateCounterReadout(readoutEl, row.value, row.cap, cfg.readout, cfg.numberAnim, numHistory, `${row.key}:readout`);
             Object.assign(readoutEl.style, {
+                display: 'inline-flex',
+                alignItems: 'baseline',
                 color: cfg.readoutColor,
                 fontWeight: 'inherit',
                 fontSize: `${Math.max(12, Math.round(cfg.fontSize * 0.92))}px`,

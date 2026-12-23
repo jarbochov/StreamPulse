@@ -72,7 +72,7 @@ export const RERENDER_PATHS = new Set([
     'style.borderWidth', 'style.borderStyle', 'style.borderGlow.enabled', 'style.borderGlow.neon',
     'style.borderGlow.inner', 'style.borderAnimation.type', 'style.borderAnimation.mode',
     'style.shadow.blur', 'style.innerShadow.blur', 'style.innerShadow.spread',
-    'style.textStroke.width', 'style.textShadow.blur', 'style.textAnimation.type', 'style.background', 'video.sound', 'alert.videoSound',
+    'style.textStroke.width', 'style.textShadow.blur', 'style.textAnimation.type', 'numberAnim.enabled', 'numberAnim.mode', 'numberAnim.flashOnChange', 'style.background', 'video.sound', 'alert.videoSound',
     'alert.layout', 'alert.hideText', 'alert.hideMessage', 'alert.alertMode', 'slideshow.source', 'slideshow.advance', 'slideshow.transition',
     'slideshow.kinds', 'textFit', 'columns', 'random.typewriter', 'random.marquee',
     'progress.showLabel', 'gameList.showCovers', 'gameList.showTitles', 'gameList.showStatusBadge',
@@ -327,7 +327,53 @@ export function textEffectsSection(el) {
             ] }
         ])}
         ${taType !== 'none' ? `<div class="grid2">${F.select('style.textAnimation.mode', 'Playback', ta.mode === 'once' ? 'once' : 'loop', [['loop', 'Loop continuously'], ['once', 'Once on load']])}${F.number('style.textAnimation.delay', 'Start delay (sec)', ta.delay ?? 0, { min: 0, max: 30, step: 0.1 })}</div>
-        <div class="grid2">${F.number('style.textAnimation.speed', 'Cycle (sec)', ta.speed ?? 3, { min: 0.3, max: 30, step: 0.2 })}${F.number('style.textAnimation.intensity', 'Intensity (%)', ta.intensity ?? 50, { min: 10, max: 100, step: 5 })}</div>` : ''}`, false);
+        <div class="grid2">${F.number('style.textAnimation.speed', 'Cycle (sec)', ta.speed ?? 3, { min: 0.3, max: 30, step: 0.2 })}${F.number('style.textAnimation.intensity', 'Intensity (%)', ta.intensity ?? 50, { min: 10, max: 100, step: 5 })}</div>` : ''}
+        ${el.type === 'text' ? (() => {
+            const na = el.numberAnim || {};
+            const naOn = na.enabled === true;
+            const naMode = na.mode || 'odometer';
+            const naFlash = na.flashOnChange !== false;
+            return `<div class="sub-head" style="margin-top:.65rem;padding-top:.55rem;">Number / Donation Animation</div>
+            ${F.check('numberAnim.enabled', 'Animate numeric changes (count-up / digit roll)', naOn)}
+            ${naOn ? `
+                <div class="grid2">${F.select('numberAnim.mode', 'Style', naMode, [
+                    ['count', 'Smooth Count-Up'],
+                    ['odometer', 'Odometer Roll'],
+                    ['flip', '3D Split-Flap Flip'],
+                    ['pop', 'Pop / Bounce'],
+                    ['scramble', 'Slot-Spin Scramble']
+                ])}${F.number('numberAnim.durationMs', 'Duration (ms)', na.durationMs ?? 900, { min: 150, max: 8000, step: 50 })}</div>
+                <div class="grid2">${F.select('numberAnim.easing', 'Easing', na.easing || 'ease-out', [
+                    ['ease-out', 'Ease Out'],
+                    ['expo', 'Expo (Snappy)'],
+                    ['smooth', 'Smooth In-Out'],
+                    ['linear', 'Linear']
+                ])}${F.select('numberAnim.direction', 'Roll direction', na.direction || 'auto', [
+                    ['auto', 'Auto (Up +, Down -)'],
+                    ['up', 'Always Up'],
+                    ['down', 'Always Down']
+                ])}</div>
+                <div class="grid2">${F.select('numberAnim.decimals', 'Decimals', String(na.decimals ?? 'auto'), [
+                    ['auto', 'Auto (match value)'],
+                    ['0', '0 (1,250)'],
+                    ['1', '1 (1,250.5)'],
+                    ['2', '2 (1,250.00)'],
+                    ['3', '3 (1,250.000)']
+                ])}${F.select('numberAnim.thousandsSep', 'Thousands sep', na.thousandsSep || 'auto', [
+                    ['auto', 'Auto (match value)'],
+                    ['comma', 'Comma (1,000)'],
+                    ['space', 'Space (1 000)'],
+                    ['none', 'None (1000)']
+                ])}</div>
+                ${F.check('numberAnim.flashOnChange', 'Glow &amp; color flash on change', naFlash)}
+                ${naFlash ? `<div class="grid2">${F.color('numberAnim.flashColor', 'Increase color', na.flashColor || '#22c55e')}${F.color('numberAnim.flashDownColor', 'Decrease color', na.flashDownColor || '#f43f5e')}</div>` : ''}
+                ${F.check('numberAnim.scalePulse', 'Subtle scale bounce on update', na.scalePulse !== false)}
+                ${F.check('numberAnim.autoScaleDuration', 'Auto-scale speed for small bumps', na.autoScaleDuration !== false)}
+                ${F.check('numberAnim.animateOnLoad', 'Count up from 0 on initial load', na.animateOnLoad === true)}
+                <div class="field"><span>Preview bump</span><span class="sp-chip-row"><button type="button" class="sp-quick-chip" data-num-anim-test="25">+$25</button><button type="button" class="sp-quick-chip" data-num-anim-test="250">+$250</button><button type="button" class="sp-quick-chip" data-num-anim-test="-10">-10</button><button type="button" class="sp-quick-chip" data-num-anim-test="reset">Reset</button></span></div>
+                <span class="hint">Works automatically with placeholders like <code>{{donations.total}}</code>, <code>{{goal.&lt;id&gt;.current_text}}</code>, <code>{{var.*}}</code>, and <code>{{rep.*}}</code>. Keeps $, commas, and labels rock-steady.</span>
+            ` : ''}`;
+        })() : ''}`, false);
 }
 
 export function iconEffectsSection(el) {
@@ -2553,7 +2599,7 @@ export function initInspectorEvents() {
                 changed(true);
                 return;
             }
-            if (['style.borderWidth', 'style.borderStyle', 'style.borderRadiusCorners.enabled', 'style.borderGlow.enabled', 'style.borderGlow.neon', 'style.borderAnimation.type', 'style.borderAnimation.mode', 'style.shadow.blur', 'style.innerShadow.blur', 'style.innerShadow.spread', 'style.textAnimation.type'].includes(path)) renderProperties();
+            if (['style.borderWidth', 'style.borderStyle', 'style.borderRadiusCorners.enabled', 'style.borderGlow.enabled', 'style.borderGlow.neon', 'style.borderAnimation.type', 'style.borderAnimation.mode', 'style.shadow.blur', 'style.innerShadow.blur', 'style.innerShadow.spread', 'style.textAnimation.type', 'numberAnim.enabled', 'numberAnim.mode', 'numberAnim.flashOnChange'].includes(path)) renderProperties();
             if (path === 'speakerBadge.layout') {
                 const el = primary();
                 if (el?.speakerBadge) {
@@ -2968,6 +3014,28 @@ export function initInspectorEvents() {
                 renderCanvas();
                 renderProperties();
                 changed(true);
+                return;
+            }
+            const numAnimTestBtn = target.closest('[data-num-anim-test]');
+            if (numAnimTestBtn) {
+                const rawAct = numAnimTestBtn.dataset.numAnimTest;
+                for (const el of selectedElements()) {
+                    if (el.type !== 'text' || !el.numberAnim?.enabled) continue;
+                    const node = state.nodes.get(el.id);
+                    if (!node || !shared.applyNumberAnimation || !shared.parseFormattedNumber || !shared.formatAnimatedNumber) continue;
+                    const rawContent = shared.elementContent ? shared.elementContent(el) : (el.content || '');
+                    const baseRaw = (prefs.live && shared.expandVariables
+                        ? shared.expandVariables(rawContent, effectiveLiveStatus(), variableContext())
+                        : rawContent) || '';
+                    let parsed = shared.parseFormattedNumber(baseRaw);
+                    if (!parsed.hasNumber) parsed = shared.parseFormattedNumber('$1,250.00');
+                    const curVal = node._numAnimState && Number.isFinite(node._numAnimState.targetValue)
+                        ? node._numAnimState.targetValue
+                        : parsed.value;
+                    const nextVal = rawAct === 'reset' ? parsed.value : curVal + Number(rawAct || 0);
+                    const nextFormatted = shared.formatAnimatedNumber(nextVal, parsed, el.numberAnim);
+                    shared.applyNumberAnimation(node, nextFormatted.full, el.numberAnim, { forceFromValue: curVal });
+                }
                 return;
             }
             const textShadowPreset = target.closest('[data-text-shadow-preset]');

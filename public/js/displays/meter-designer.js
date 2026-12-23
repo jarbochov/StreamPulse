@@ -1,6 +1,7 @@
 'use strict';
 
 import { rowScopeOptionsHtml } from './display-form.js';
+import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -144,6 +145,7 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
                 <div class="control-field toggle-field" style="align-self:end;"><input id="meter-show-label" type="checkbox" data-meter-check="showLabel"${cfg.showLabel ? ' checked' : ''}><label for="meter-show-label">Show label</label></div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="meter-trail" type="checkbox" data-meter-check="trail"${cfg.trail ? ' checked' : ''}><label for="meter-trail">Damage-drain trail</label></div>
             </div>
+            ${renderNumberAnimControls(cfg.numberAnim, { title: '3. Readout Number Animation', subtitle: 'Animate meter value and percentage readouts in lockstep with smooth count-up, odometer roll, 3D flip, pop, or slot-spin scramble.' })}
         `;
     }
 
@@ -240,6 +242,7 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
         root.addEventListener('input', event => {
             const cfg = ensureMeter();
             if (!cfg) return;
+            if (handleNumberAnimInput(event, ensureMeter, { rerender: renderDesign, onChange })) return;
             const t = event.target;
             if (t.dataset.meterColor) {
                 cfg[t.dataset.meterColor] = t.value;
@@ -262,6 +265,7 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
             const draft = getDraft();
             const cfg = ensureMeter();
             if (!draft || !cfg) return;
+            if (handleNumberAnimInput(event, ensureMeter, { rerender: renderDesign, onChange })) return;
             const t = event.target;
             if (t.dataset.meterSet === 'catalogId') { draft.catalogId = t.value; cfg.valueField = ''; renderDesign(); onChange(); return; }
             if (t.dataset.meterCheck) { cfg[t.dataset.meterCheck] = t.checked; render(); onChange(); return; }

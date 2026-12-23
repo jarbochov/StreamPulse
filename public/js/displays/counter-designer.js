@@ -1,6 +1,7 @@
 'use strict';
 
 import { rowScopeOptionsHtml } from './display-form.js';
+import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
@@ -380,6 +381,7 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                     </select>
                 </div>
             </div>
+            ${renderNumberAnimControls(cfg.numberAnim, { title: 'Number & Readout Animation', subtitle: 'Animate big numbers and numeric readouts with smooth count-up, odometer roll, 3D flip, pop, or slot-spin scramble.' })}
         `;
     }
 
@@ -490,6 +492,7 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
         root.addEventListener('input', event => {
             const cfg = ensureCounter();
             if (!cfg) return;
+            if (handleNumberAnimInput(event, ensureCounter, { rerender: renderAppearance, onChange })) return;
             const target = event.target;
             if (target.dataset.counterColor) {
                 const key = target.dataset.counterColor;
@@ -532,6 +535,7 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
             const draft = getDraft();
             const cfg = ensureCounter();
             if (!draft || !cfg) return;
+            if (handleNumberAnimInput(event, ensureCounter, { rerender: renderAppearance, onChange })) return;
             const target = event.target;
             if (target.dataset.counterSet === 'catalogId') {
                 draft.catalogId = target.value;

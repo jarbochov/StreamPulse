@@ -1,4 +1,5 @@
 import { root } from './environment.js';
+import { cleanupNumberAnimation } from './number-anim.js';
 
 
 function cleanupMedia(rootNode) {
@@ -57,6 +58,9 @@ function cleanupNode(node) {
     if (node._cycleHandle?.stop) { try { node._cycleHandle.stop(); } catch {} node._cycleHandle = null; }
     if (node._typeTimer) { clearInterval(node._typeTimer); node._typeTimer = null; }
     if (node._textAnimHandle?.stop) { try { node._textAnimHandle.stop(); } catch {} node._textAnimHandle = null; }
+    if (node._numAnimState || node._numAnimWrap || node.dataset?.spNumAnim === '1' || node.querySelector?.('[data-sp-num-anim="1"]')) {
+        cleanupNumberAnimation(node);
+    }
     if (node._blurFillCleanup) { try { node._blurFillCleanup(); } catch {} node._blurFillCleanup = null; }
     node._blurFillShadowFilter = '';
     node._textAnimWrap = null;

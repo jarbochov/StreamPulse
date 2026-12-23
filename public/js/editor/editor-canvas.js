@@ -589,9 +589,18 @@ export function previewEditorTransition(beforeMap, {
 }
 export const previewEditorStateMorph = previewEditorTransition;
 
-function setNodeText(node, text) {
+function setNodeText(node, text, element = null) {
     const str = String(text ?? '');
     node._rawText = str;
+    if (element?.type === 'text' && element.numberAnim?.enabled && shared.applyNumberAnimation) {
+        if (node._textAnimHandle?.stop) { try { node._textAnimHandle.stop(); } catch {} node._textAnimHandle = null; }
+        if (node._textAnimWrap) { node._textAnimWrap.remove(); node._textAnimWrap = null; node._textAnimSig = ''; }
+        shared.applyNumberAnimation(node, str, element.numberAnim);
+        return;
+    }
+    if (node._numAnimState || node._numAnimWrap) {
+        shared.cleanupNumberAnimation?.(node);
+    }
     if (node._textAnimWrap) {
         if (node._textNode) node._textNode.nodeValue = '';
         if (shared.applyTextAnimation && node._lastTextAnimStyle) {
@@ -875,7 +884,7 @@ export function buildContent(node, el, playback) {
     } else if (el.type === 'text' && el.cycle?.enabled && shared.mountTextCycle) {
         shared.mountTextCycle(node, el, { expand: expandInlineText });
     } else if (el.type === 'text') {
-        setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content));
+        setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content), el);
     } else if (el.type === 'slideshow') {
         node._slideHandle?.stop();
         if (shared.mountSlideshow) node._slideHandle = shared.mountSlideshow(node, el, { preview: true, animate: true, initialState: playback?.slideshow });
@@ -927,7 +936,7 @@ export const contentSignature = (el, live) =>
         el.type, el.content, el.src, el.items, el.source, el.textFit, el.columns, el.display,
         el.headingSpan, el.headingScale, sourceSignature(el), el.progress,
         el.style.color, el.style.fontFamily, el.style.fontWeight, el.style.textStroke,
-        el.style.textShadow, el.qr, el.style.fill, el.random?.typewriter, el.random?.marquee, el.cycle,
+        el.style.textShadow, el.qr, el.style.fill, el.random?.typewriter, el.random?.marquee, el.cycle, el.numberAnim,
         el.style.objectFit, el.style.focusX, el.style.focusY, el.style.blurFill,
         usesLivePlaceholders(el) || el.type === 'data-display' || Boolean(el.source && el.source.mode !== 'inline') ? live : ''
     ]);
@@ -954,7 +963,7 @@ export function tickPlaceholders() {
                 if (shared.applyMediaFilter) shared.applyMediaFilter(node, el);
             }
         } else {
-            setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content));
+            setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content), el);
         }
         if (el.textFit && el.textFit !== 'none' && shared.fitText) shared.fitText(node, el);
     }
@@ -1120,7 +1129,7 @@ export function renderCanvas(only) {
                 node._sig = signature;
             } else if (canReuseText) {
                 node._sig = signature;
-                setNodeText(node, expand(shared.elementContent ? shared.elementContent(el) : el.content));
+                setNodeText(node, expandInlineText(shared.elementContent ? shared.elementContent(el) : el.content), el);
             } else if (el.type === 'text' && el.cycle?.enabled && node._cycleHandle && node._content === el.content && node._src === el.src && node._cycleSig === JSON.stringify(el.cycle)) {
                 node._sig = signature;
                 const resetIndex = Boolean(node._pendingCycleReset);

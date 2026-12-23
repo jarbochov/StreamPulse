@@ -2,6 +2,7 @@
 
 const { normalizeCommonStyle } = require('./display-broadcast.cjs');
 const { normalizeRowScope } = require('./display-source.cjs');
+const { normalizeNumberAnim } = require('./number-anim.cjs');
 
 const clamp = (v, fb, min, max) => {
     const n = Number(v);
@@ -213,6 +214,7 @@ function normalizeKpiStrip(input = {}) {
         columns: Math.round(clamp(src.columns, 3, 1, 6)),
         dividers: src.dividers !== false,
         flashOnChange: src.flashOnChange !== false,
+        numberAnim: normalizeNumberAnim(src.numberAnim),
         valueSize: Math.round(clamp(src.valueSize, 26, 14, 56)),
         labelSize: Math.round(clamp(src.labelSize, 11, 9, 24)),
         items,
