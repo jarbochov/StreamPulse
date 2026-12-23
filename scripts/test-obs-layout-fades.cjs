@@ -37,7 +37,7 @@ function mockObs() {
         }
     };
 }
-function helperFixture(t, { onCommand, ...options } = {}) {
+function helperFixture(t, { onCommand, capabilities = {}, ...options } = {}) {
     const responsePath = path.join(fixture(t), 'response.json');
     let bridge;
     const publications = [];
@@ -50,7 +50,7 @@ function helperFixture(t, { onCommand, ...options } = {}) {
             const snapshot = bridge.snapshot();
             if (!snapshot) return;
             publications.push(snapshot);
-            if (snapshot.probe) reply(snapshot);
+            if (snapshot.probe) reply(snapshot, [], capabilities);
             if (snapshot.commands.length) onCommand?.(snapshot, reply, responsePath);
         }
     });
@@ -62,6 +62,111 @@ test('independent source states persist Fade without enabling Move+Fade', () => 
     const raw = { ...target, name: 'Fictional Closeup', transitionType: 'fade', transform: { positionX: 125, cropLeft: 5 } };
     assert.equal(normalizeSourceState(raw).transitionType, 'fade');
     assert.equal(normalizeSourceState({ ...raw, transitionType: 'move-fade' }).transitionType, 'move');
+});
+
+test('directional bridge gates old helpers and publishes target and phase settings before completion callbacks', async t => {
+    const old = helperFixture(t);
+    const layoutMorph = { order: 'move-aspect', aspectDurationMs: 600, aspect: { ratio: '16:9', anchor: 'c' } };
+    await assert.rejects(old.bridge.animate({ ...target, to: {} }, { layoutMorph }, () => true), /updated OBS Lua helper/);
+    assert.equal(old.bridge.snapshot(), undefined);
+    let started = false, finished = false;
+    const { bridge, publications } = helperFixture(t, { capabilities: { layoutMorph: true }, onCommand(snapshot, reply) {
+        assert.equal(started, true);
+        reply(snapshot, snapshot.commands.map(cmd => ({ id: cmd.id, cancelled: true, aspect: { ratio: 'custom', customW: 1400, customH: 1080 } })));
+    } });
+    const result = await bridge.animate({ ...target, to: { positionX: 50 }, targetVisible: true }, {
+        durationMs: 300, easing: 'ease-in-out', pathType: 'elbow-vh',
+        layoutMorph: { ...layoutMorph, onStart() { started = true; }, onFinish(result) {
+            finished = true; assert.equal(result.aspect.customW, 1400);
+        } }
+    }, () => true);
+    assert.equal(result.cancelled, true);
+    assert.equal(finished, true);
+    const command = publications.find(snapshot => snapshot.commands.length).commands[0];
+    assert.equal(command.mode, 'layout_morph');
+    assert.equal(command.order, 'move-aspect');
+    assert.equal(command.durationMs, 300);
+    assert.equal(command.aspectDurationMs, 600);
+    assert.equal(command.aspect.targetRatio, 16 / 9);
+    assert.equal(command.pathType, 'elbow-vh');
+    assert.equal(bridge.snapshot(), undefined);
+});
+
+test('a visibility change after directional preflight still applies Aspect before native Show', async () => {
+    const obs = mockObs(), events = [];
+    const call = obs.callRequest;
+    obs.callRequest = async (type, data) => {
+        if (type === 'GetSceneItemEnabled') return { sceneItemEnabled: false };
+        if (type === 'SetSceneItemEnabled') events.push('show');
+        return call(type, data);
+    };
+    const engine = createMotion({ obsService: obs, itemFade() { assert.fail('hidden entrance must not start directional movement'); } });
+    await engine.animate([{ ...target, targetVisible: true, to: { positionX: 100 },
+        layoutMorph: { onVisibilityChange() { events.push('aspect'); } } }], { layoutRecall: true });
+    assert.deepEqual(events, ['aspect', 'show']);
+});
+
+test('direction API preserves independent reverse rules and recalls preflight before changes with cancellation fencing', async t => {
+    const service = createLayout({ dataDir: fixture(t) }), obs = mockObs();
+    t.after(() => service.dispose());
+    const request = obs.callRequest;
+    obs.callRequest = async (type, data) => type === 'GetSourceFilterList'
+        ? { filters: [{ filterName: 'StreamPulse Aspect', filterKind: 'streampulse_aspect_filter', filterEnabled: true }] }
+        : request(type, data);
+    const item = { ...target, visible: true, transform: { positionX: 100 }, aspect: { ratio: '16:9', anchor: 'c' } };
+    const origin = service.saveLayout({ id: 'origin', sceneName: target.sceneName, pathType: 'elbow-hv', items: [{ ...item, aspect: { ratio: '1:1' } }] }).layout;
+    const dest = service.saveLayout({ id: 'dest', sceneName: target.sceneName, durationMs: 300, pathType: 'direct', items: [item] }).layout;
+    service.setActiveLayoutForScene(target.sceneName, origin.id);
+    service.setSourceAspect(target.sourceName, { ratio: '1:1' });
+    let helperAvailable = true, manualEdit = false;
+    const nativeCalls = [];
+    const route = createLayoutRoutes({ obsService: obs, isObsLayoutEnabled: () => true, obsLayoutService: {
+        ...service,
+        getItemFadeCapability: async () => ({ available: true, layoutMorph: helperAvailable }),
+        animateItemFade: async (entry, options) => {
+            nativeCalls.push({ entry, options });
+            options.layoutMorph.onStart();
+            if (manualEdit) service.setSourceAspect(target.sourceName, { ratio: '16:9', zoom: 2 });
+            options.layoutMorph.onFinish({ cancelled: true, aspect: { ratio: 'custom', customW: 1400, customH: 1080 } });
+            return { cancelled: true };
+        }
+    } });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        await route(req, res, url, url.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const base = `http://127.0.0.1:${server.address().port}/api/obs-layout`;
+    const forward = await fetch(`${base}/layouts/transition`, { method: 'POST', body: JSON.stringify({
+        id: dest.id, fromLayoutId: origin.id, order: 'aspect-move', aspectDurationMs: 200
+    }) });
+    assert.equal(forward.status, 200);
+    assert.equal((await fetch(`${base}/layouts/transition?id=origin&fromLayoutId=dest&order=move-aspect&aspectDurationMs=600`)).status, 200);
+    assert.equal(service.getState().layouts.find(l => l.id === dest.id).transitions[0].order, 'aspect-move');
+    assert.equal(service.getState().layouts.find(l => l.id === origin.id).transitions[0].order, 'move-aspect');
+    assert.deepEqual(obs.writes, [], 'editing rules must not mutate OBS');
+    assert.equal((await fetch(`${base}/layouts/transition?id=dest&fromLayoutId=dest&order=together`)).status, 400);
+    assert.equal((await fetch(`${base}/layouts/apply?id=dest`)).status, 200);
+    assert.equal(nativeCalls.length, 1);
+    assert.equal(nativeCalls[0].options.layoutMorph.order, 'aspect-move');
+    assert.equal(nativeCalls[0].options.pathType, 'direct');
+    assert.ok(!nativeCalls[0].entry.motion?.pathType, 'explicit direction must not inherit reverse elbow');
+    assert.equal(service.getState().sources[target.sourceName].customW, 1400, 'interruption persists the actual partial Aspect');
+    assert.equal(service.getState().activeLayoutsByScene[target.sceneName].id, origin.id);
+    manualEdit = true;
+    await fetch(`${base}/layouts/apply?id=dest`);
+    assert.equal(service.getState().sources[target.sourceName].zoom, 2, 'old job cannot overwrite a newer manual Aspect request');
+    helperAvailable = false;
+    const before = JSON.stringify(service.getState().sources), writes = obs.writes.length;
+    const rejected = await fetch(`${base}/layouts/apply?id=dest`);
+    assert.equal(rejected.status, 400);
+    assert.match((await rejected.json()).error, /updated streampulse-aspect/);
+    assert.equal(obs.writes.length, writes);
+    assert.equal(JSON.stringify(service.getState().sources), before);
+    assert.equal((await fetch(`${base}/layouts/transition?id=dest&fromLayoutId=origin&remove=1`)).status, 200);
+    assert.equal((await fetch(`${base}/layouts/apply?id=dest&durationMs=0`)).status, 200, 'default behavior does not require the new helper');
+    assert.equal(nativeCalls.length, 2);
 });
 
 test('layout visibility uses native Show/Hide without moving outgoing items or fading shared sources', async () => {
@@ -578,6 +683,7 @@ obs.obs_data_get_int=function(data,key) return data[key] or 0 end
 obs.obs_data_get_double=obs.obs_data_get_int
 obs.obs_data_set_bool=function(data,key,value) data[key]=value end
 obs.obs_data_set_string=obs.obs_data_set_bool obs.obs_data_set_int=obs.obs_data_set_bool
+obs.obs_data_set_double=obs.obs_data_set_bool obs.obs_data_set_obj=obs.obs_data_set_bool
 obs.obs_data_release=function() end
 obs.obs_data_array_count=function(data) return #data end
 obs.obs_data_array_item=function(data,index) return data[index+1] end
@@ -600,7 +706,8 @@ local function command(id,it,opts)
     return {id=id,slot=opts.slot or 0,sceneName=opts.sceneName or root.name,containerName=opts.containerName or root.name,
         sceneItemId=it.id,sourceName=it.src.name,sourceUuid=opts.uuid or it.src.uuid,transform=opts.patch or {positionX=125},
         durationMs=opts.duration or 400,applyVisibility=opts.visible~=nil,targetVisible=opts.visible,
-        expiresAt=clock+10000,cancel=opts.cancel==true,mode=opts.mode,easing=opts.easing,direction=opts.direction,nativeKind=opts.nativeKind}
+        expiresAt=clock+10000,cancel=opts.cancel==true,mode=opts.mode,easing=opts.easing,direction=opts.direction,nativeKind=opts.nativeKind,
+        aspect=opts.aspect,order=opts.order,aspectDurationMs=opts.aspectDurationMs,pathType=opts.pathType,pathCurve=opts.pathCurve,waypoints=opts.waypoints}
 end
 local function send(cmds,opts)
     opts=opts or {}
@@ -804,6 +911,88 @@ fade_unload()
 assert(primary.visible and primary.info.pos.x==before_unload) restored(primary) no_jobs()
 assert(not fade_available)
 print("Lua native Fade and canvas-edge lifecycle fixtures passed")
+fade_api_checked=false
+-- Directional aspect / placement jobs use one native clock and never hide a visible item.
+local function close(a,b) assert(math.abs(a-b)<0.001,tostring(a).." ~= "..tostring(b)) end
+local function setup_morph()
+    primary.info={pos={x=400,y=300},scale={x=0.5,y=0.5},bounds={x=0,y=0},rot=0,alignment=0,bounds_type=0,crop_to_bounds=false}
+    primary.crop={left=0,right=0,top=0,bottom=0}
+    primary.visible=true
+    local data={base_w=1920,base_h=1080,cur_w=1080,cur_h=1080,cur_ratio=1,cur_pan_x=0,cur_pan_y=0,cur_zoom=1,
+        cur_cl=0,cur_cr=0,cur_ct=0,cur_cb=0,cur_rot_steps=0,cur_flip_h=0,cur_flip_v=0}
+    morph_filters[camera.name]=data
+    obs.obs_source_get_width=function() return data.cur_w+38 end
+    obs.obs_source_get_height=function() return data.cur_h+38 end
+    return data
+end
+local aspect={targetRatio=16/9,anchor="c",zoom=1}
+local patch={positionX=1000,positionY=600,scaleX=0.4,scaleY=0.4,alignment=0,boundsType="OBS_BOUNDS_NONE"}
+local function morph_command(id,order,extra)
+    local cmd=command(id,primary,{mode="layout_morph",order=order,aspect=aspect,aspectDurationMs=200,
+        duration=300,easing="linear",pathType="direct",patch=patch})
+    for k,v in pairs(extra or {}) do cmd[k]=v end
+    return cmd
+end
+local data=setup_morph()
+send({morph_command("aspect-first","aspect-move")})
+assert(next(fade_jobs),"native morph failed to start: "..tostring((fade_results[#fade_results] or {}).error))
+tick(100) close(primary.info.pos.x,400) close(data.cur_ratio,1+(16/9-1)/2) assert(primary.visible)
+tick(100) close(primary.info.pos.x,400) close(data.cur_ratio,16/9)
+tick(150) close(primary.info.pos.x,700) close(data.cur_ratio,16/9)
+tick(150) close(primary.info.pos.x,1000) close(primary.info.scale.x,0.4) no_jobs() restored(primary)
+data=setup_morph()
+send({morph_command("move-first","move-aspect")})
+tick(150) close(primary.info.pos.x,700) close(data.cur_ratio,1)
+tick(150) close(primary.info.pos.x,1000) close(data.cur_ratio,1)
+tick(100) close(primary.info.pos.x,1000) close(data.cur_ratio,1+(16/9-1)/2)
+tick(100) no_jobs() restored(primary) close(data.cur_ratio,16/9)
+data=setup_morph()
+send({morph_command("combined","together",{durationMs=200})})
+tick(100)
+close(primary.info.pos.x,700)
+close((data.cur_w+38)*primary.info.scale.x,(1118*0.5+1958*0.4)/2)
+tick(100) no_jobs() restored(primary)
+-- Non-center OBS alignment is compensated around the selected Aspect Anchor.
+data=setup_morph()
+primary.info.alignment=5 primary.info.pos={x=100,y=100}
+patch.alignment=5
+send({morph_command("pinned","aspect-move")})
+local pin_x=100+1118*0.5/2
+tick(100) close(primary.info.pos.x+(data.cur_w+38)*primary.info.scale.x/2,pin_x)
+local cancelled=morph_command("pinned","aspect-move") cancelled.cancel=true
+send({cancelled})
+no_jobs() restored(primary) assert(next(morph_jobs)==nil,"cancelled Aspect ownership leaked")
+local held=data.cur_ratio
+assert(held>1 and held<16/9)
+assert(fade_results[#fade_results].aspect.ratio=="custom","cancellation must report its actual aspect for persistence")
+assert(morph_hold_filter(data,camera.name,{targetRatio=16/9,zoom=1}),"old manifest restarted an interrupted morph")
+close(data.cur_ratio,held)
+assert(not morph_hold_filter(data,camera.name,{targetRatio=1,zoom=1}),"new Aspect request remained frozen")
+assert(morph_frozen[camera.name]==nil)
+send({morph_command("retarget","aspect-move",{aspect={targetRatio=1,anchor="c",zoom=1}})})
+close(data.cur_ratio,held)
+tick(200) close(data.cur_ratio,1)
+tick(300) no_jobs() restored(primary)
+assert(morph_frozen[camera.name]==nil,"completed morph retained a freeze")
+data=setup_morph()
+primary.info.alignment=5 primary.info.scale.x=-0.5 primary.info.pos={x=100,y=100}
+patch.scaleX=-0.4 patch.alignment=5
+send({morph_command("flipped-pin","aspect-move")})
+local flipped_pin=100-1118*0.5/2
+tick(100) close(primary.info.pos.x-(data.cur_w+38)*math.abs(primary.info.scale.x)/2,flipped_pin)
+tick(400) no_jobs() restored(primary)
+close(primary.info.pos.x,1000) close(primary.info.scale.x,-0.4)
+patch.scaleX=0.4
+data=setup_morph()
+send({morph_command("zero","aspect-move",{durationMs=0,aspectDurationMs=0})})
+no_jobs() restored(primary) close(primary.info.pos.x,1000)
+data=setup_morph()
+send({morph_command("removed-filter","move-aspect")})
+morph_filters[camera.name]=nil
+tick(20) no_jobs() restored(primary)
+assert(fade_results[#fade_results].error,"filter removal must fail, not finish a partial layout")
+assert(next(morph_frozen)==nil,"removed filter retained frozen state")
+print("Lua directional aspect sequencing, pinning and cleanup fixtures passed")
 `;
 
 test('generated Lua executes native item-local lifecycle against isolated OBS API fixtures', t => {
@@ -864,7 +1053,10 @@ assert(dimreply.id=="probe-two" and dimreply.width==0 and dimreply.error~="")
 assert(camera.refs==1 and dimension_filter.refs==1,"missing-filter probe leaked source references")
 `;
     const script = `${nativeProbe}\n${luaMock}\n${lua}\nlocal DIMENSION_RESPONSE_PATH = "fictional-dimensions.json"\n${dimensionsLua}\n${dimensionTests}\n${luaLifecycleTests}`;
-    const command = nativeProbe ? { error: { code: 'ENOENT' } } : spawnSync('lua', ['-'], { input: script, encoding: 'utf8' });
+    const scriptPath = path.join(fixture(t), 'native-fixtures.lua');
+    fs.writeFileSync(scriptPath, script);
+    const processOptions = { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] };
+    const command = nativeProbe ? { error: { code: 'ENOENT' } } : spawnSync('lua', [scriptPath], processOptions);
     let result = command;
     if (command.error?.code === 'ENOENT') {
         if (process.platform !== 'darwin' || !fs.existsSync(embeddedRuntime)) {
@@ -885,7 +1077,8 @@ lib.lua_tolstring.restype = ctypes.c_char_p
 lib.lua_close.argtypes = [ctypes.c_void_p]
 state = lib.luaL_newstate()
 lib.luaL_openlibs(state)
-code = sys.stdin.buffer.read()
+with open(sys.argv[1], 'rb') as source:
+    code = source.read()
 rc = lib.luaL_loadbuffer(state, code, len(code), b'isolated-item-fade-fixtures')
 if rc == 0:
     rc = lib.lua_pcall(state, 0, 0, 0)
@@ -894,8 +1087,8 @@ if rc:
 lib.lua_close(state)
 sys.exit(1 if rc else 0)
 `;
-        result = spawnSync('python3', ['-c', python], {
-            input: script, encoding: 'utf8',
+        result = spawnSync('python3', ['-c', python, scriptPath], {
+            ...processOptions,
             env: {
                 ...process.env,
                 DYLD_LIBRARY_PATH: path.dirname(embeddedRuntime), DYLD_FRAMEWORK_PATH: path.dirname(embeddedRuntime)

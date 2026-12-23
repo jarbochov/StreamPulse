@@ -180,7 +180,11 @@ function sceneItemScreenRect(tx = {}) {
 
     const posX = Number(tx.positionX) || 0;
     const posY = Number(tx.positionY) || 0;
-    const { ax, ay } = alignmentRatios(tx.alignment);
+    let { ax, ay } = alignmentRatios(tx.alignment);
+    if (!hasBounds) {
+        if (Number(tx.scaleX) < 0) ax = 1 - ax;
+        if (Number(tx.scaleY) < 0) ay = 1 - ay;
+    }
     const left = posX - ax * width;
     const top = posY - ay * height;
     return {
@@ -211,6 +215,7 @@ function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'l
     const newAspect = targetSrcW / targetSrcH;
 
     if (resizeMode === 'fit-slot') {
+        const boundsAnchor = alignmentRatios(currentTx.alignment);
         const width = Math.max(1, rect.width);
         const height = Math.max(1, rect.height);
         const pin = ANCHORS[anchor] || ANCHORS.c;
@@ -220,8 +225,8 @@ function computeAnchoredTransform(currentTx, newSrcW, newSrcH, { resizeMode = 'l
             + (pin.ay === 0 ? 4 : pin.ay === 1 ? 8 : 0);
         return {
             patch: {
-                positionX: Number((left + rect.ax * width).toFixed(3)),
-                positionY: Number((top + rect.ay * height).toFixed(3)),
+                positionX: Number((left + boundsAnchor.ax * width).toFixed(3)),
+                positionY: Number((top + boundsAnchor.ay * height).toFixed(3)),
                 boundsType: 'OBS_BOUNDS_SCALE_INNER',
                 boundsAlignment,
                 boundsWidth: Number(width.toFixed(3)),
@@ -333,9 +338,13 @@ function rectToObsTransformPatch(currentTx, desiredRect) {
     const cropB = Number(currentTx.cropBottom) || 0;
     const effSrcW = Math.max(1, sw - cropL - cropR);
     const effSrcH = Math.max(1, sh - cropT - cropB);
-    const { ax, ay } = alignmentRatios(currentTx.alignment);
+    let { ax, ay } = alignmentRatios(currentTx.alignment);
     const boundsType = String(currentTx.boundsType || 'OBS_BOUNDS_NONE');
     const hasBounds = boundsType !== 'OBS_BOUNDS_NONE' && Number(currentTx.boundsWidth) > 0 && Number(currentTx.boundsHeight) > 0;
+    if (!hasBounds) {
+        if (Number(currentTx.scaleX) < 0) ax = 1 - ax;
+        if (Number(currentTx.scaleY) < 0) ay = 1 - ay;
+    }
 
     const w = Math.max(8, Number(desiredRect.width) || 100);
     const h = Math.max(8, Number(desiredRect.height) || 100);

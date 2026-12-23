@@ -1,5 +1,6 @@
 const { PROTOCOL, HELPER_VERSION } = require('./obs-layout-fades');
 const buildEdgeLua = require('./obs-layout-edge-lua');
+const buildMorphLua = require('./obs-layout-morph-lua');
 
 function toLuaStringLiteral(value) {
     return '"' + String(value || '')
@@ -23,6 +24,8 @@ local fade_tick_running = false
 local fade_available, fade_reason = false, ""
 local fade_api_checked = false
 local fade_tick
+local morph_filters, morph_jobs, morph_frozen = {}, {}, {}
+local morph_cleanup
 local function fade_now() return obs.os_gettime_ns() / 1000000 end
 local function fade_count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
 local function atomic_write(target, content)
@@ -58,7 +61,7 @@ local function fade_check_api()
     local required = {
         "obs_data_create_from_json", "obs_data_get_json", "obs_data_get_obj", "obs_data_get_array",
         "obs_data_has_user_value", "obs_data_get_bool", "obs_data_get_string", "obs_data_get_int",
-        "obs_data_get_double", "obs_data_set_bool", "obs_data_set_string", "obs_data_set_int",
+        "obs_data_get_double", "obs_data_set_bool", "obs_data_set_string", "obs_data_set_int", "obs_data_set_double", "obs_data_set_obj",
         "obs_data_create", "obs_data_release", "obs_data_array_count", "obs_data_array_item",
         "obs_data_array_create", "obs_data_array_push_back", "obs_data_array_release", "obs_data_set_array",
         "obs_get_source_by_name", "obs_source_get_uuid", "obs_source_get_name", "obs_source_get_ref",
@@ -86,6 +89,21 @@ local function fade_check_api()
     obs.obs_source_release(tr)
     return true, ""
 end
+local function fade_write_aspect(row, aspect)
+    if not aspect then return end
+    local data = obs.obs_data_create()
+    local ok, err = pcall(function()
+        obs.obs_data_set_string(data, "ratio", aspect.ratio)
+        for _, name in ipairs({"customW","customH","cropLeft","cropRight","cropTop","cropBottom","rotation","panX","panY","zoom","durationMs"}) do
+            obs.obs_data_set_double(data, name, aspect[name])
+        end
+        obs.obs_data_set_bool(data, "flipH", aspect.flipH)
+        obs.obs_data_set_bool(data, "flipV", aspect.flipV)
+        obs.obs_data_set_obj(row, "aspect", data)
+    end)
+    obs.obs_data_release(data)
+    if not ok then error(err) end
+end
 local function fade_reply()
     if fade_session == "" then return end
     local data = obs.obs_data_create()
@@ -98,6 +116,7 @@ local function fade_reply()
         obs.obs_data_set_string(data, "helperId", fade_helper_id)
         obs.obs_data_set_string(data, "probe", fade_probe)
         obs.obs_data_set_bool(data, "available", fade_available)
+        obs.obs_data_set_bool(data, "layoutMorph", type(obs.obs_source_get_width) == "function" and type(obs.obs_source_get_height) == "function")
         obs.obs_data_set_string(data, "reason", fade_reason)
         arr = obs.obs_data_array_create()
         for _, result in ipairs(fade_results) do
@@ -107,6 +126,7 @@ local function fade_reply()
                 obs.obs_data_set_bool(row, "cancelled", result.cancelled == true)
                 obs.obs_data_set_bool(row, "recoveryFailed", result.recoveryFailed == true)
                 if result.error then obs.obs_data_set_string(row, "error", result.error) end
+                fade_write_aspect(row, result.aspect)
                 obs.obs_data_array_push_back(arr, row)
             end)
             obs.obs_data_release(row)
@@ -121,10 +141,10 @@ local function fade_reply()
         atomic_write(FADE_RESPONSE_PATH, text)
     end
 end
-local function fade_result(id, cancelled, err, recovery_failed)
+local function fade_result(id, cancelled, err, recovery_failed, aspect)
     if fade_seen[id] then return end
     fade_seen[id] = true
-    table.insert(fade_results, {id = id, cancelled = cancelled, error = err, recoveryFailed = recovery_failed})
+    table.insert(fade_results, {id = id, cancelled = cancelled, error = err, recoveryFailed = recovery_failed, aspect = aspect})
     local slot = fade_slots[id]
     if slot ~= nil then
         local ack = obs.obs_data_create()
@@ -136,6 +156,7 @@ local function fade_result(id, cancelled, err, recovery_failed)
                 obs.obs_data_set_bool(ack, "cancelled", cancelled == true)
                 obs.obs_data_set_bool(ack, "recoveryFailed", recovery_failed == true)
                 if err then obs.obs_data_set_string(ack, "error", err) end
+                fade_write_aspect(ack, aspect)
                 return obs.obs_data_get_json(ack)
             end)
             pcall(obs.obs_data_release, ack)
@@ -170,6 +191,7 @@ local function fade_cleanup(job, rollback)
         local ok, err = pcall(fn)
         if not ok and not first_error then first_error = tostring(err) end
     end
+    if job.morph then safely(function() morph_cleanup(job, rollback) end) end
     -- Release every acquired reference even if an individual restoration fails.
     local fades = job.fades
     job.fades = nil
@@ -207,7 +229,7 @@ local function fade_finish(job, cancelled, err)
     if cleanup_error then
         fade_available, fade_reason = false, "Could not restore native item transitions: " .. cleanup_error
     end
-    pcall(fade_result, job.id, cancelled, err or cleanup_error, cleanup_error ~= nil)
+    pcall(fade_result, job.id, cancelled, err or cleanup_error, cleanup_error ~= nil, job.result_aspect)
     pcall(fade_reply)
 end
 local function fade_apply_pose(job)
@@ -234,6 +256,7 @@ local function fade_apply_pose(job)
     obs.obs_sceneitem_set_crop(job.item, crop)
 end
 ${buildEdgeLua()}
+${buildMorphLua()}
 local function fade_show_or_finish(job)
     fade_apply_pose(job)
     if job.target_visible then
@@ -253,7 +276,9 @@ fade_tick = function()
             if os.time() * 1000 > job.expires then error("Item Fade command expired; original item state restored") end
             if not fade_valid(job) then error("Scene item was removed or renamed during Item Fade") end
             if obs.obs_sceneitem_locked(job.item) then error("Scene item was locked during Item Fade") end
-            if job.visibility_motion then
+            if job.morph then
+                morph_tick(job)
+            elseif job.visibility_motion then
                 edge_tick(job)
             elseif fade_now() - job.started >= job.duration then
                 local tr = job.phase == "hide" and job.fades[2] or job.fades[1]
@@ -385,7 +410,10 @@ local function fade_start(cmd)
         job.hide_ms = obs.obs_sceneitem_get_transition_duration(job.item, false)
         local duration = math.max(0, math.min(3000, obs.obs_data_get_int(cmd, "durationMs")))
         local mode = obs.obs_data_get_string(cmd, "mode")
-        if mode == "canvas_slide" or mode == "native_visibility" then
+        if mode == "layout_morph" then
+            fade_jobs[id] = job
+            morph_start(job, cmd, duration)
+        elseif mode == "canvas_slide" or mode == "native_visibility" then
             fade_jobs[id] = job
             edge_start(job, cmd, duration)
         else

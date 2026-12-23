@@ -111,6 +111,9 @@ export function createStateMotionEditor(hooks) {
             top: a.top + (b.top - a.top) * t + point.y - (y0 + (y1 - y0) * t),
             width: a.width + (b.width - a.width) * t, height: a.height + (b.height - a.height) * t,
             rotation: (Number(from.transform.rotation) || 0) + ((Number(to.transform.rotation) || 0) - (Number(from.transform.rotation) || 0)) * t,
+            alignment: progress >= 1 ? b.alignment : a.alignment,
+            anchorX: progress >= 1 ? b.anchorX : a.anchorX,
+            anchorY: progress >= 1 ? b.anchorY : a.anchorY,
             visible: progress < 1 ? from.visible || to.visible : to.visible,
             opacity: (progress < 1 ? from.visible || to.visible : to.visible) ? 1 : 0
         };

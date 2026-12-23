@@ -306,6 +306,15 @@
                         </div>
                     </div>
 
+                    <div class="ol-field">
+                        <label for="ol-positional-alignment">OBS Positional Alignment</label>
+                        <select id="ol-positional-alignment" class="input">
+                            <option value="5">Top Left</option><option value="4">Top Center</option><option value="6">Top Right</option>
+                            <option value="1">Middle Left</option><option value="0">Center</option><option value="2">Middle Right</option>
+                            <option value="9">Bottom Left</option><option value="8">Bottom Center</option><option value="10">Bottom Right</option>
+                        </select>
+                        <p class="ol-state-help">Changes the OBS position reference without moving the picture. Separate from Aspect Anchor and Align to Canvas. Re-save layouts to retain it.</p>
+                    </div>
                     <div id="ol-border-readout" style="font-size:11px;color:var(--text-muted);background:var(--bg-inset);padding:6px 8px;border-radius:6px;border:1px solid var(--border);" hidden></div>
 
                     <div class="ol-micro-head"><span>Align to Canvas</span></div>
@@ -489,6 +498,18 @@
                         </div>
                     </div>
 
+                    <section class="ol-card-section" id="ol-direction-sequence" hidden>
+                        <div class="ol-micro-head"><span>Direction: <span id="ol-direction-label"></span></span></div>
+                        <div class="ol-grid2">
+                            <div class="ol-field"><label for="ol-direction-order">Aspect / Move Order</label><select class="input" id="ol-direction-order">
+                                <option value="together">Together</option><option value="aspect-move">Aspect, then Move</option><option value="move-aspect">Move, then Aspect</option>
+                            </select></div>
+                            <div class="ol-field"><label for="ol-direction-aspect-duration">Aspect Duration (ms)</label><input id="ol-direction-aspect-duration" class="input" type="number" min="0" max="3000" step="50" value="450"></div>
+                        </div>
+                        <p class="ol-state-help">Applies only from this saved From layout to this To layout (Move/Cut). Movement uses Layout Timing below; sequential durations add together. Reverse direction is independent. Requires the updated OBS Lua helper and GPU Aspect on participating sources. Show/Hide timing stays separate.</p>
+                        <div class="ol-toolbar-group"><button type="button" class="btn btn-primary btn-sm" id="ol-direction-save">Save Direction</button><button type="button" class="btn btn-secondary btn-sm" id="ol-direction-reset">Use Default</button></div>
+                        <div class="ol-state-help" id="ol-direction-status" role="status"></div>
+                    </section>
                     <details class="ol-inspector-advanced ol-motion-card" id="ol-layout-timing-card" data-motion-card="timing" open>
                         <summary><span>Layout Timing</span><span class="ol-pill" id="ol-layout-timing-summary">Move · 450ms</span></summary>
                         <p class="ol-state-help">Duration, easing and path for moving into the <strong>To</strong> layout. Layers set to <strong>Scene Default</strong> use these; Save Path stores them with that layout.</p>

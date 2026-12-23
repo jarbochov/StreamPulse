@@ -62,6 +62,24 @@ The Border filter also avoids querying source dimensions from its width/height c
 
 The Stage stays pinned while you scroll through Layers or the Inspector. On narrower screens it becomes a compact canvas above the controls; scroll inside the Stage if its preview or editing bars exceed the available height.
 
+### Positional alignment and directional Aspect / Move sequencing
+
+**Transform → OBS Positional Alignment** exposes all nine native anchors. Changing it compensates X/Y so the picture stays in place, including rotated, flipped and cropped items or bounding boxes. It follows staged editing / Live Sync and Undo. This is different from **Aspect Anchor**, which pins the chosen point while the GPU framing changes, and **Align to Canvas**, which deliberately moves an item. For center-pinned cameras, choose Center positional alignment and Center Aspect Anchor, then update **each** saved layout; changing OBS alone does not rewrite existing snapshots.
+
+In **Motion**, select two saved layouts in the same scene using **From** and **To**. Choose **Aspect / Move Order**, set **Aspect Duration**, then **Save Direction**:
+
+- **Together** runs both clocks concurrently; the longer duration determines completion.
+- **Aspect, then Move** finishes the aspect change around its anchor before moving/resizing.
+- **Move, then Aspect** finishes movement/resizing first, then changes aspect around its destination anchor.
+
+**Layout Timing** supplies movement duration, easing and path; a direction supplies aspect duration (0–3000ms). Sequential durations add: 250ms aspect + 450ms movement = 700ms, plus any per-item delay once. Cut makes movement instant without discarding the aspect duration. Both tracks use the destination easing; aspect progress is clamped for overshoot easing. An explicit direction uses the destination path rather than automatic reverse-path inference. Scrubbing and Play Preview show the phase geometry locally without OBS requests. Saving a direction changes only its definition, never live OBS.
+
+Swap From/To and save another order/duration for the reverse direction. **Use Default** removes just that direction. Runtime selection uses the scene's **previous successfully applied layout**, not the preview From selector or guessed geometry. If that origin is unknown, or there is no matching rule, existing combined behavior is retained. First apply A, then B, to use A → B. Existing Companion **Apply scene layout** and Operator controls automatically honor these rules; their duration override changes movement only.
+
+Directional sequencing currently supports **Move / Cut** on items remaining visible with saved GPU Aspect settings. Fade / Move + Fade overrides are rejected before changes, not substituted. Show/Hide retains its own behavior and timing. Download and reload the updated **streampulse-aspect.lua** in **OBS → Tools → Scripts** and attach StreamPulse Aspect to participating sources. Readiness is `GET /api/obs-layout/source-states/status?checkHelper=1` → `capabilities.itemFade.layoutMorph: true`. Older helpers fail clearly before slot or pose changes. Each simultaneously controlled occurrence needs a distinct Aspect-filtered Frame wrapper; Aspect filters are source-global. Up to 32 sources can run concurrently.
+
+Aspect and placement share one native OBS timer job, with no per-frame HTTP requests or manifest writes; the animation timer stops when idle. Cancellation keeps the actual in-flight pose/aspect for retargeting, without rewriting saved endpoints. No new Companion action IDs or variables are needed. Direction definitions persist on their destination layout in `data/obs-layout.json`; see the in-app API reference for `/api/obs-layout/layouts/transition`.
+
 ### Layout entrances and exits
 
 Keep sources in their intended on-canvas positions. In the selected layer's **Motion → Show / Hide Animation** controls, choose **Independent for a specific layout** and pick the saved layout:

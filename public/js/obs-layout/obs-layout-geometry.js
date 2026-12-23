@@ -10,6 +10,29 @@ export const WRITABLE_TRANSFORM_FIELDS = [
     'cropLeft', 'cropRight', 'cropTop', 'cropBottom'
 ];
 
+export function positionalAxes(tx, alignment = tx.alignment ?? 5) {
+    let ax = alignment & 1 ? 0 : alignment & 2 ? 1 : 0.5;
+    let ay = alignment & 4 ? 0 : alignment & 8 ? 1 : 0.5;
+    if (!tx.boundsType || tx.boundsType === 'OBS_BOUNDS_NONE') {
+        if (tx.scaleX < 0) ax = 1 - ax;
+        if (tx.scaleY < 0) ay = 1 - ay;
+    }
+    return [ax, ay];
+}
+
+export function positionalAlignmentPatch(item, alignment) {
+    if (![0, 1, 2, 4, 5, 6, 8, 9, 10].includes(alignment)) throw new Error('Invalid OBS positional alignment');
+    const tx = getStagedWritableTransform(item);
+    const [ax, ay] = positionalAxes(tx);
+    const [bx, by] = positionalAxes(tx, alignment);
+    const dx = (bx - ax) * item.rect.width, dy = (by - ay) * item.rect.height;
+    const angle = (Number(tx.rotation) || 0) * Math.PI / 180;
+    const positionX = (Number(tx.positionX) || 0) + dx * Math.cos(angle) - dy * Math.sin(angle);
+    const positionY = (Number(tx.positionY) || 0) + dx * Math.sin(angle) + dy * Math.cos(angle);
+    return { alignment, positionX, positionY,
+        rect: { ...item.rect, left: positionX - bx * item.rect.width, top: positionY - by * item.rect.height, ax: bx, ay: by } };
+}
+
 const FITTED_BOUNDS = new Set(['OBS_BOUNDS_SCALE_INNER', 'OBS_BOUNDS_SCALE_OUTER', 'OBS_BOUNDS_SCALE_TO_WIDTH', 'OBS_BOUNDS_SCALE_TO_HEIGHT', 'OBS_BOUNDS_MAX_ONLY']);
 
 /** Rendered image rectangle inside an OBS bounding box, or null when the image fills the box. */
@@ -91,9 +114,7 @@ export function rectToObsPatch(item, rect) {
     const sh = Math.max(1, Number(tx.sourceHeight) || 1080);
     const effW = Math.max(1, sw - (Number(tx.cropLeft) || 0) - (Number(tx.cropRight) || 0));
     const effH = Math.max(1, sh - (Number(tx.cropTop) || 0) - (Number(tx.cropBottom) || 0));
-    const bits = Number.isFinite(Number(tx.alignment)) ? Number(tx.alignment) : 5;
-    const ax = (bits & 1) ? 0 : (bits & 2) ? 1 : 0.5;
-    const ay = (bits & 4) ? 0 : (bits & 8) ? 1 : 0.5;
+    const [ax, ay] = positionalAxes(tx);
     const hasBounds = String(tx.boundsType || 'OBS_BOUNDS_NONE') !== 'OBS_BOUNDS_NONE' && Number(tx.boundsWidth) > 0 && Number(tx.boundsHeight) > 0;
     const patch = {
         positionX: Number((rect.left + ax * rect.width).toFixed(3)),
@@ -208,11 +229,26 @@ export function evalLocalPathPoint(x0, y0, x1, y1, t, { pathType = 'direct', pat
     return { x: x0 + dx * t, y: y0 + dy * t };
 }
 
+export function aspectSourceSize(item, cfg = {}) {
+    if (!(item.nativeWidth > 0 && item.nativeHeight > 0)) return null;
+    const w = Math.max(2, item.nativeWidth - (cfg.cropLeft || 0) - (cfg.cropRight || 0));
+    const h = Math.max(2, item.nativeHeight - (cfg.cropTop || 0) - (cfg.cropBottom || 0));
+    const quarter = cfg.rotation === 90 || cfg.rotation === 270;
+    const parts = String(cfg.ratio || 'native').split(':').map(Number);
+    let ratio = cfg.ratio === 'custom' ? cfg.customW / cfg.customH
+        : parts.length === 2 ? parts[0] / parts[1] : quarter ? h / w : w / h;
+    if (quarter) ratio = 1 / ratio;
+    const sw = ratio < w / h ? Math.max(2, h * ratio) : w;
+    const sh = ratio > w / h ? Math.max(2, w / ratio) : h;
+    return { width: Math.round(quarter ? sh : sw), height: Math.round(quarter ? sw : sh), ratio };
+}
+
 export function getSavedItemTargetRect(curItem, savedItem) {
     const t = savedItem?.transform || {};
     const tx = curItem.transform || {};
-    const sw = Math.max(1, Number(tx.sourceWidth) || 1920);
-    const sh = Math.max(1, Number(tx.sourceHeight) || 1080);
+    const aspect = savedItem?.aspect && aspectSourceSize(curItem, savedItem.aspect);
+    const sw = aspect ? aspect.width + (curItem.borderPad || 0) * 2 : Math.max(1, Number(tx.sourceWidth) || 1920);
+    const sh = aspect ? aspect.height + (curItem.borderPad || 0) * 2 : Math.max(1, Number(tx.sourceHeight) || 1080);
     const effW = Math.max(1, sw - (Number(t.cropLeft ?? tx.cropLeft) || 0) - (Number(t.cropRight ?? tx.cropRight) || 0));
     const effH = Math.max(1, sh - (Number(t.cropTop ?? tx.cropTop) || 0) - (Number(t.cropBottom ?? tx.cropBottom) || 0));
     const hasBounds = String(t.boundsType || tx.boundsType || 'OBS_BOUNDS_NONE') !== 'OBS_BOUNDS_NONE' && Number(t.boundsWidth) > 0 && Number(t.boundsHeight) > 0;
@@ -223,11 +259,10 @@ export function getSavedItemTargetRect(curItem, savedItem) {
         ? Number(t.boundsHeight)
         : (Number.isFinite(Number(t.scaleY)) ? Math.abs(Number(t.scaleY)) * effH : curItem.rect.height);
     const bits = Number.isFinite(Number(t.alignment ?? tx.alignment)) ? Number(t.alignment ?? tx.alignment) : 5;
-    const ax = (bits & 1) ? 0 : (bits & 2) ? 1 : 0.5;
-    const ay = (bits & 4) ? 0 : (bits & 8) ? 1 : 0.5;
+    const [ax, ay] = positionalAxes({ ...tx, ...t }, bits);
     const left = (Number.isFinite(Number(t.positionX)) ? Number(t.positionX) : curItem.rect.left + ax * curItem.rect.width) - ax * width;
     const top = (Number.isFinite(Number(t.positionY)) ? Number(t.positionY) : curItem.rect.top + ay * curItem.rect.height) - ay * height;
-    return { left, top, width, height };
+    return { left, top, width, height, alignment: bits, anchorX: ax, anchorY: ay, rotation: Number(t.rotation ?? tx.rotation) || 0 };
 }
 
 export function findNearest(val, targets, tol = 10) {

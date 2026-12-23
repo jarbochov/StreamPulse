@@ -97,6 +97,10 @@ module.exports = function createLayoutMotion({ obsService, itemFade = null, befo
             if (!current()) return { cancelled: true };
             const fromVisible = typeof visible?.sceneItemEnabled === 'boolean' ? visible.sceneItemEnabled : entry.fromVisible !== false;
             const targetVisible = entry.targetVisible;
+            if (options.layoutRecall && entry.layoutMorph && (!fromVisible || !targetVisible)) {
+                await entry.layoutMorph.onVisibilityChange?.();
+                if (!current()) return { cancelled: true };
+            }
             const rule = entry.visibilityTransition;
             if (rule && [rule.showKind, rule.hideKind].includes('canvas_slide')
                 && typeof targetVisible === 'boolean' && fromVisible !== targetVisible) {
@@ -134,6 +138,14 @@ module.exports = function createLayoutMotion({ obsService, itemFade = null, befo
             if (options.itemLocal && transition === 'fade') {
                 if (!itemFade) throw new Error('Item Fade requires the current StreamPulse OBS Lua helper. Download and reload streampulse-aspect.lua in OBS Tools → Scripts.');
                 return await itemFade(entry, options, current);
+            }
+            if (options.layoutRecall && entry.layoutMorph && fromVisible && targetVisible) {
+                if (!itemFade) throw new Error('Directional layout transitions require the updated StreamPulse OBS Lua helper.');
+                const waitMs = Math.max(0, Math.min(2000, Number(entry.motion?.delayMs) || 0));
+                if (waitMs) await pause(waitMs);
+                if (!current()) return { cancelled: true };
+                return await itemFade(entry, { ...options, layoutMorph: entry.layoutMorph,
+                    durationMs: transition === 'cut' ? 0 : options.durationMs }, current);
             }
             if (options.itemLocal && !['move', 'cut'].includes(transition)) {
                 throw new Error(`Unsupported independent source-state transition: ${transition}`);

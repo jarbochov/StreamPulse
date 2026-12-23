@@ -8,6 +8,100 @@ const { computeAspectCrop, computeAnchoredTransform, sceneItemScreenRect, rectTo
 const createObsLayoutService = require('../server/services/obs-layout');
 const createObsLayoutRoutes = require('../server/routes/obs-layout');
 
+test('all positional alignments preserve rotated cropped, flipped and bounded scene-item corners', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-geometry.js'), 'utf8');
+    const { positionalAlignmentPatch } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const corner = (tx, rect, x, y) => {
+        let ax = tx.alignment & 1 ? 0 : tx.alignment & 2 ? 1 : 0.5;
+        let ay = tx.alignment & 4 ? 0 : tx.alignment & 8 ? 1 : 0.5;
+        if (tx.boundsType === 'OBS_BOUNDS_NONE') {
+            if (tx.scaleX < 0) ax = 1 - ax;
+            if (tx.scaleY < 0) ay = 1 - ay;
+        }
+        const r = tx.rotation * Math.PI / 180, dx = (x - ax) * rect.width, dy = (y - ay) * rect.height;
+        return [tx.positionX + dx * Math.cos(r) - dy * Math.sin(r), tx.positionY + dx * Math.sin(r) + dy * Math.cos(r)];
+    };
+    for (const rotation of [0, 30, 90, 270]) for (const bounds of [false, true]) {
+        const transform = { sourceWidth: 1920, sourceHeight: 1080, cropLeft: 130, cropRight: 50, cropTop: 20,
+            scaleX: -0.5, scaleY: 0.6, rotation, alignment: 5, positionX: 123, positionY: 234,
+            boundsType: bounds ? 'OBS_BOUNDS_SCALE_INNER' : 'OBS_BOUNDS_NONE', boundsWidth: 700, boundsHeight: 500 };
+        const rect = sceneItemScreenRect(transform);
+        for (const alignment of [0, 1, 2, 4, 5, 6, 8, 9, 10]) {
+            const patch = positionalAlignmentPatch({ transform, rect }, alignment);
+            for (const [x, y] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+                const before = corner(transform, rect, x, y), after = corner({ ...transform, ...patch }, patch.rect, x, y);
+                assert.ok(before.every((v, i) => Math.abs(v - after[i]) < 1e-8), `${rotation}/${bounds}/${alignment} shifted a corner`);
+            }
+        }
+    }
+});
+
+test('directional preview follows separate native phase clocks and saved Aspect dimensions', async () => {
+    const geometry = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-geometry.js'), 'utf8');
+    const uri = `data:text/javascript;base64,${Buffer.from(geometry).toString('base64')}`;
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/obs-layout/obs-layout-direction-preview.js'), 'utf8').replace("'./obs-layout-geometry.js'", JSON.stringify(uri));
+    const { createDirectionalPreview } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+    const { getSavedItemTargetRect } = await import(uri);
+    const item = { nativeWidth: 1920, nativeHeight: 1080, borderPad: 19, transform: { sourceWidth: 1118, sourceHeight: 1118 } };
+    const from = { aspect: { ratio: '1:1', anchor: 'c' }, transform: { alignment: 0, positionX: 400, positionY: 300, scaleX: 0.5, scaleY: 0.5 } };
+    const to = { aspect: { ratio: '16:9', anchor: 'c' }, transform: { alignment: 0, positionX: 1000, positionY: 600, scaleX: 0.4, scaleY: 0.4 } };
+    const start = getSavedItemTargetRect(item, from), end = getSavedItemTargetRect(item, to);
+    assert.equal(end.width, 1958 * 0.4, 'target uses saved wide Aspect, not current square GPU output');
+    const center = sample => sample.left + sample.width / 2;
+    for (const order of ['aspect-move', 'move-aspect', 'together']) {
+        const plan = createDirectionalPreview({ item, from, to, start, end,
+            rule: { order, aspectDurationMs: 200 }, moveMs: 300, easing: 'linear', path: { pathType: 'direct' } });
+        assert.equal(plan.duration, order === 'together' ? 300 : 500);
+        if (order === 'aspect-move') {
+            assert.equal(center(plan.sample(100)), 400);
+            assert.equal(center(plan.sample(200)), 400);
+            assert.equal(center(plan.sample(350)), 700);
+        } else if (order === 'move-aspect') {
+            assert.equal(center(plan.sample(150)), 700);
+            assert.equal(center(plan.sample(400)), 1000);
+            assert.ok(plan.sample(300).width < end.width);
+        }
+        const final = plan.sample(plan.duration);
+        for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(final[key] - end[key]) < 1e-8);
+    }
+});
+
+test('layout directions validate, survive recapture and reload, and prune deleted origins', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-layout-directions-'));
+    const service = createObsLayoutService({ dataDir: dir });
+    t.after(() => { service.dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
+    const a = service.saveLayout({ id: 'a', name: 'A', sceneName: 'Main', items: [] }).layout;
+    const b = service.saveLayout({ id: 'b', name: 'B', sceneName: 'Main', items: [] }).layout;
+    service.saveLayout({ id: 'other', sceneName: 'Other', items: [] });
+    const forward = { fromLayoutId: a.id, order: 'aspect-move', aspectDurationMs: 200 };
+    const reverse = { fromLayoutId: b.id, order: 'move-aspect', aspectDurationMs: 600 };
+    service.saveLayout({ ...b, transitions: [forward] });
+    service.saveLayout({ ...a, transitions: [reverse] });
+    service.saveLayout({ ...b, transitions: undefined, name: 'Recaptured B' });
+    assert.deepEqual(service.getState().layouts.find(l => l.id === b.id).transitions, [forward]);
+    for (const transitions of [[{ ...forward, fromLayoutId: b.id }], [{ ...forward, fromLayoutId: 'other' }],
+        [{ ...forward, fromLayoutId: 'missing' }], [forward, forward], [{ ...forward, order: 'invalid' }],
+        [{ ...forward, aspectDurationMs: -1 }], [{ ...forward, aspectDurationMs: 3001 }]]) {
+        assert.throws(() => service.saveLayout({ ...b, transitions }));
+    }
+    const reloaded = createObsLayoutService({ dataDir: dir });
+    assert.deepEqual(reloaded.getState().layouts.find(l => l.id === a.id).transitions, [reverse]);
+    reloaded.dispose();
+    const storedPath = path.join(dir, 'obs-layout.json');
+    const stored = JSON.parse(fs.readFileSync(storedPath, 'utf8'));
+    stored.layouts.find(l => l.id === b.id).transitions.push({ ...forward, order: 'invalid' }, { ...forward, fromLayoutId: 'other' });
+    fs.writeFileSync(storedPath, JSON.stringify(stored));
+    const repaired = createObsLayoutService({ dataDir: dir });
+    assert.deepEqual(repaired.getState().layouts.find(l => l.id === b.id).transitions, [forward], 'bad stored rules must not discard valid layouts');
+    repaired.dispose();
+    service.saveLayout({ ...a, sceneName: 'Other', transitions: undefined });
+    assert.deepEqual(service.getState().layouts.find(l => l.id === b.id).transitions, [], 'moving an origin prunes old scene routes');
+    service.saveLayout({ ...a, transitions: [] });
+    service.saveLayout({ ...b, transitions: [forward] });
+    service.deleteLayout(a.id);
+    assert.deepEqual(service.getState().layouts.find(l => l.id === b.id).transitions, []);
+});
+
 test('crop reset targets exactly one GPU source, scene placement or slot input', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-crop-reset-'));
     const service = createObsLayoutService({ dataDir: dir });
@@ -428,7 +522,7 @@ test('OBS Layout math computes exact aspect crops and 9-point anchored resize tr
     const flipped = { sourceWidth: 1920, sourceHeight: 1080, scaleX: -0.5, scaleY: 0.5, positionX: 123, positionY: 456, alignment: 5, boundsType: 'OBS_BOUNDS_NONE' };
     const flippedFit = computeAnchoredTransform(flipped, 1440, 1080, { resizeMode: 'fit-slot', anchor: 'br' });
     assert.deepEqual([flippedFit.patch.boundsWidth, flippedFit.patch.boundsHeight], [960, 540]);
-    assert.deepEqual([flippedFit.patch.positionX, flippedFit.patch.positionY], [123, 456]);
+    assert.deepEqual([flippedFit.patch.positionX, flippedFit.patch.positionY], [-837, 456], 'positive bounds retain the flipped image placement');
     assert.equal('scaleX' in flippedFit.patch, false, 'fit does not explicitly change the flip');
 });
 
@@ -1271,7 +1365,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await new Promise(resolve => setTimeout(resolve, 180));
     assert.notEqual(await page.$(`[data-state-row="${sourceState.id}"]`), null, 'a late response cannot restore an older scene selection');
     assert.equal(await page.$(`[data-state-row="${otherSceneState.id}"]`), null);
-    assert.equal(await page.$eval('#ol-x', input => input.value), '100', 'late scene data cannot replace the selected scene geometry');
+    assert.equal(await page.$eval('#ol-x', input => input.value), '-440', 'late scene data cannot replace the selected flipped scene geometry');
     sceneReadDelay = 0;
     rejectNextScene = true;
     await page.select('#ol-scene-select', 'Other');
@@ -1503,7 +1597,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'Apply exits local preview instead of masking the live result');
     assert.equal(await page.evaluate(() => {
         const canvas = document.getElementById('ol-canvas');
-        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - 800) < 1;
+        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - (-10)) < 1;
     }), true, 'Apply displays the applied item rather than the other state being edited');
     assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemTransform.positionX, 100, 'other occurrence of the same nested scene stays unchanged');
     await page.exposeFunction('fixtureNativeX', () => sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX);
@@ -1526,7 +1620,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.$eval('#ol-x', input => input.value), '150', 'quick state application preserves the separate staged scene draft');
     assert.equal(await page.evaluate(() => {
         const canvas = document.getElementById('ol-canvas');
-        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - 800) < 1;
+        return Math.abs(parseFloat(canvas.querySelector('[data-id="11"]').style.left) * 1920 / canvas.getBoundingClientRect().width - (-10)) < 1;
     }), true, 'the applied native pose remains visible even when the scene has a different staged pose');
     await page.click('[data-left-tab="layers"]');
     assert.equal(await page.$('[data-act="up"], [data-act="down"]'), null, 'layer order has no arrow buttons');
@@ -1576,10 +1670,10 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.ok(writes.length > liveWrites, 'normal stage dragging with Live Sync must write to OBS');
     assert.notEqual((await readDistances()).left, distanceBeforeDrag, 'distances follow source dragging');
-    assert.ok(Math.abs(sources.find(item => item.sceneItemId === 11).sceneItemTransform.positionX - Number(await page.$eval('#ol-x', input => input.value))) <= 0.5, 'OBS receives the final dragged position');
+    assert.ok(Math.abs(sceneItemScreenRect(sources.find(item => item.sceneItemId === 11).sceneItemTransform).left - Number(await page.$eval('#ol-x', input => input.value))) <= 0.5, 'OBS receives the final dragged position');
     const synced = sources.find(item => item.sceneItemId === 11).sceneItemTransform;
     assert.equal(Number.isInteger(synced.positionX) && Number.isInteger(synced.positionY), true, 'manual dragging writes whole canvas pixels, not fractional preview pixels');
-    const finalX = synced.positionX;
+    const finalX = sceneItemScreenRect(synced).left;
     assert.equal(await page.$eval('#ol-lock-aspect', el => el.getAttribute('aria-pressed')), 'true', 'aspect lock defaults to ON');
     const ratioBeforeResize = Number(await page.$eval('#ol-w', i => i.value)) / Number(await page.$eval('#ol-h', i => i.value));
     const resizeHandle = await (await page.$('.ol-item-box[data-id="11"] [data-h="e"]')).boundingBox();
@@ -1599,7 +1693,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(peakLiveWrites, 1, 'coalesced updates never overlap HTTP writes for the dragged item');
     await page.$eval('#ol-rot', input => { input.value = '45'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForNetworkIdle({ idleTime: 100 });
-    assert.ok(Math.abs(synced.positionX - finalX) <= 0.5, 'later edits cannot replay a stale drag position');
+    assert.ok(Math.abs(sceneItemScreenRect(synced).left - finalX) <= 0.5, 'later edits cannot replay a stale drag position');
     assert.equal(synced.rotation, 45);
     rejectNextTransform = true;
     await page.$eval('#ol-x', input => { input.value = '600.4'; input.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -1609,7 +1703,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.match(await page.$eval('#ol-pending-label', node => node.textContent), /OBS rejected the edit: Fictional OBS write failure/, 'the pending banner shows why OBS rejected the move');
     await page.$eval('#ol-x', input => { input.value = '650'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForNetworkIdle({ idleTime: 100 });
-    assert.equal(synced.positionX, 650, 'the live queue recovers after an OBS write fails');
+    assert.equal(sceneItemScreenRect(synced).left, 650, 'the live queue recovers after an OBS write fails');
     assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), true);
     assert.equal(sources.find(item => item.sceneItemId === 12).sceneItemTransform.positionX, 100, 'live edits never change a duplicate occurrence');
     transformReply = new Promise(resolve => { releaseTransform = resolve; });
@@ -1627,7 +1721,7 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.$eval('#ol-x', input => { input.value = '700'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.equal(synced.rotation, 45, 'resuming Live Sync preserves the newer staged rotation');
-    assert.equal(synced.positionX, 700);
+    assert.equal(sceneItemScreenRect(synced).left, 700);
     await page.click('#ol-live-sync');
     await page.$eval('#ol-x', input => { input.value = '750'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     const beforeConfirmation = writes.length;
@@ -1644,20 +1738,20 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('#ol-btn-apply-pending');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.includes('1 failed'));
     assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'Live Sync bypasses confirmation for Apply');
-    assert.equal(synced.positionX, 700, 'failed confirmation cannot claim the reviewed pose was applied');
+    assert.equal(sceneItemScreenRect(synced).left, 700, 'failed confirmation cannot claim the reviewed pose was applied');
     assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), false, 'failed staged Apply preserves its draft');
     await page.click('#ol-live-sync');
     await page.click('#ol-btn-apply-pending');
     await page.click('#ol-confirm-ok');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent === 'Applied 1 source change to OBS.');
-    assert.equal(synced.positionX, 750);
+    assert.equal(sceneItemScreenRect(synced).left, 750);
     assert.equal(await page.$eval('#ol-pending-bar', node => node.hidden), true);
     await page.click('#ol-confirm-apply');
     await page.$eval('#ol-x', input => { input.value = '800'; input.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.click('#ol-btn-apply-pending');
     await page.waitForNetworkIdle({ idleTime: 100 });
     assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'explicit Apply skips the modal only when Confirm Apply is unchecked');
-    assert.equal(synced.positionX, 800);
+    assert.equal(sceneItemScreenRect(synced).left, 800);
     const beforeUndo = writes.length;
     await page.click('#ol-btn-undo');
     assert.equal(writes.length, beforeUndo, 'Undo cannot bypass Live Sync-off staging');
@@ -1683,18 +1777,18 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('#ol-state-apply');
     await page.click('#ol-confirm-ok');
     await page.waitForFunction(() => document.getElementById('ol-notice').textContent.startsWith('Applied "Draft target"'));
-    assert.equal(synced.positionX, poseX + 30);
+    assert.equal(sceneItemScreenRect(synced).left, poseX + 30);
     assert.equal(service.getState().sourceStates.length, stateCount, 'Apply never silently saves a draft');
     await page.click('#ol-live-sync');
     await page.click('#ol-state-edit-pose');
-    const poseHandle = await (await page.$('[data-state-pose-handle="e"]')).boundingBox();
+    const poseHandle = await (await page.$('[data-state-pose-handle="ne"]')).boundingBox();
     const poseWidth = await page.$eval('#ol-state-pose-w', input => Number(input.value));
     await page.mouse.move(poseHandle.x + poseHandle.width / 2, poseHandle.y + poseHandle.height / 2);
     await page.mouse.down();
     await page.mouse.move(poseHandle.x + poseHandle.width / 2 + 25, poseHandle.y + poseHandle.height / 2, { steps: 8 });
     await page.mouse.up();
     await page.waitForNetworkIdle({ idleTime: 100 });
-    assert.ok(Number(await page.$eval('#ol-state-pose-w', input => input.value)) > poseWidth, 'Source State resize gestures reach target editing');
+    assert.ok(Number(await page.$eval('#ol-state-pose-w', input => input.value)) > poseWidth, 'Source State resize gestures reach target editing using its visible corner');
     assert.ok(Math.abs(Math.abs(synced.scaleX) * 1080 - Math.round(Math.abs(synced.scaleX) * 1080)) < 1e-9, 'Source State resize also writes a whole-pixel native width');
     assert.equal(await page.$eval('#ol-confirm-modal', node => node.hidden), true, 'Source State live editing never confirms');
     assert.ok(synced.scaleX < 0);
@@ -1744,6 +1838,71 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     assert.equal(await page.$eval(eyeSelector, button => button.classList.contains('is-active')), true, 'a rejected toggle restores the eye rather than silently pretending it succeeded');
     assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemEnabled, true);
     assert.equal(visibilityCommands.length, 2);
+    await page.click('[data-layer-id="11"]');
+    await page.click('[data-insp-tab="transform"]');
+    if (await page.$eval('#ol-live-sync', input => input.checked)) await page.click('#ol-live-sync');
+    const boxRect = () => page.$eval('.ol-item-box[data-id="11"]', box => {
+        const r = box.getBoundingClientRect(), canvas = box.parentElement.getBoundingClientRect();
+        return [r.x - canvas.x, r.y - canvas.y, r.width, r.height];
+    });
+    const originalBox = await boxRect(), beforeAlignment = writes.length;
+    const oldAlignment = await page.$eval('#ol-positional-alignment', input => input.value);
+    const nextAlignment = oldAlignment === '0' ? '10' : '0';
+    assert.equal(await page.$$eval('#ol-positional-alignment option', options => options.length), 9);
+    await page.select('#ol-positional-alignment', nextAlignment);
+    const alignedBox = await boxRect();
+    assert.ok(alignedBox.every((v, i) => Math.abs(v - originalBox[i]) < 0.02),
+        `changing native alignment preserves the rotated picture: ${JSON.stringify({ originalBox, alignedBox, oldAlignment, nextAlignment })}`);
+    assert.equal(writes.length, beforeAlignment, 'staged alignment must not change OBS');
+    await page.click('#ol-btn-undo');
+    assert.equal(await page.$eval('#ol-positional-alignment', input => input.value), oldAlignment);
+    await page.click('#ol-live-sync');
+    await page.select('#ol-positional-alignment', nextAlignment);
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(sources.find(item => item.sceneItemId === 11).sceneItemTransform.alignment, Number(nextAlignment));
+    assert.ok((await boxRect()).every((v, i) => Math.abs(v - originalBox[i]) < 1), 'Live Sync preserves the rotated picture too');
+    await page.click('[data-insp-tab="motion"]');
+    await page.select('#ol-motion-from-select', 'scene-from');
+    await page.select('#ol-motion-target-select', 'scene-to');
+    await page.select('#ol-direction-order', 'aspect-move');
+    await page.$eval('#ol-direction-aspect-duration', input => { input.value = '250'; input.dispatchEvent(new Event('change', { bubbles: true })); });
+    const beforeDirection = writes.length;
+    await page.click('#ol-direction-save');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(service.getState().layouts.find(l => l.id === 'scene-to').transitions[0].order, 'aspect-move');
+    assert.equal(writes.length, beforeDirection, 'saving a direction never recalls a layout');
+    await page.select('#ol-motion-from-select', 'scene-to');
+    await page.select('#ol-motion-target-select', 'scene-from');
+    await page.select('#ol-direction-order', 'move-aspect');
+    await page.click('#ol-direction-save');
+    await page.waitForNetworkIdle({ idleTime: 100 });
+    assert.equal(service.getState().layouts.find(l => l.id === 'scene-from').transitions[0].order, 'move-aspect');
+    assert.equal(service.getState().layouts.find(l => l.id === 'scene-to').transitions[0].order, 'aspect-move');
+    for (const id of ['scene-from', 'scene-to']) {
+        const saved = service.getState().layouts.find(l => l.id === id);
+        service.saveLayout({ ...saved, items: saved.items.map(item => ({ ...item,
+            aspect: { ratio: id === 'scene-from' ? '1:1' : '16:9', anchor: 'c' } })) });
+    }
+    await page.reload();
+    await page.waitForSelector('[data-layer-id="11"]');
+    await page.click('[data-insp-tab="motion"]');
+    await page.select('#ol-motion-from-select', 'scene-from');
+    await page.select('#ol-motion-target-select', 'scene-to');
+    const savedTo = service.getState().layouts.find(l => l.id === 'scene-to');
+    const total = savedTo.durationMs + 250 + (savedTo.items[0].motion?.delayMs || 0);
+    const scrub = pct => page.$eval('#ol-motion-scrub', (input, value) => {
+        input.value = String(value); input.dispatchEvent(new Event('input', { bubbles: true }));
+    }, pct);
+    const localCenter = () => boxRect().then(([x, y, w, h]) => [x + w / 2, y + h / 2]);
+    const beforePhasePreview = writes.length;
+    await scrub(0);
+    const startCenter = await localCenter();
+    const startWidth = (await boxRect())[2];
+    await scrub(((savedTo.items[0].motion?.delayMs || 0) + 125) / total * 100);
+    assert.match(await page.$eval('#ol-motion-scrub-time', el => el.textContent), new RegExp(`/ ${total}ms$`));
+    assert.ok((await localCenter()).every((v, i) => Math.abs(v - startCenter[i]) < 0.1), 'aspect-first scrub holds its rotated world anchor before movement');
+    assert.ok(Math.abs((await boxRect())[2] - startWidth) > 1, 'aspect phase changes shape rather than being a no-op');
+    assert.equal(writes.length, beforePhasePreview, 'directional phase previews never write to OBS');
     assert.deepEqual(errors, []);
 });
 

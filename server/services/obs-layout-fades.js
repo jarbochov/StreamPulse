@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { writableTransform } = require('../../shared/obs-layout-state.cjs');
+const { normalizeAspectConfig, resolveTargetRatio } = require('../../shared/obs-layout.cjs');
 
 const PROTOCOL = 1;
 const HELPER_VERSION = 'item-fade-2';
@@ -111,7 +112,7 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
                 emit();
                 const result = await waitFor(response => response?.probe === id ? response : undefined, timeoutMs);
                 helperId = result.helperId || '';
-                const value = result.available === true && helperId ? { available: true, reason: '' }
+                const value = result.available === true && helperId ? { available: true, reason: '', ...(result.layoutMorph === true ? { layoutMorph: true } : {}) }
                     : unavailable(`${result.reason || 'This OBS Lua runtime does not support native item Fade.'} ${HELP}`);
                 cached = { at: now(), value };
                 return value;
@@ -130,6 +131,7 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
     async function animate(entry, options, current) {
         const cap = await capability(true);
         if (!cap.available) throw new Error(cap.reason);
+        if (options.layoutMorph && !cap.layoutMorph) throw new Error(`Directional layout transitions require the updated OBS Lua helper. ${HELP}`);
         if (!current()) return { cancelled: true };
         if (!entry.sourceUuid) throw new Error('OBS did not expose a stable source UUID for this item. Update OBS before using Item Fade.');
         if (commands.size + recoveries.size >= 32) throw new Error('Too many concurrent or recovering Item Fade commands (maximum 32)');
@@ -149,12 +151,26 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
             expiresAt: now() + 10000, cancel: false
         };
         if (options.visibilityMotion) Object.assign(command, options.visibilityMotion);
+        if (options.layoutMorph) {
+            const aspect = normalizeAspectConfig(options.layoutMorph.aspect);
+            Object.assign(command, {
+                mode: 'layout_morph', order: options.layoutMorph.order,
+                aspectDurationMs: Math.max(0, Math.min(3000, Number(options.layoutMorph.aspectDurationMs) || 0)),
+                aspect: { ...aspect, targetRatio: aspect.ratio === 'native' ? 0 : resolveTargetRatio(aspect) },
+                easing: options.easing || 'ease-in-out',
+                pathType: entry.motion?.pathType || options.pathType || 'direct',
+                pathCurve: entry.motion?.pathCurve ?? options.pathCurve ?? 0.28,
+                waypoints: entry.motion?.waypoints?.length ? entry.motion.waypoints
+                    : options.pathControlPoint ? [options.pathControlPoint] : []
+            });
+        }
         const pending = { command, key: key(entry), uncertain: false };
         commands.set(id, pending);
         let cancelled = false;
         let sent = false;
         let acknowledged = false;
         try {
+            options.layoutMorph?.onStart?.();
             emit();
             sent = true;
             const result = await waitFor(response => {
@@ -165,6 +181,7 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
                 return readResult(command, response);
             }, commandTimeoutMs);
             acknowledged = result.recoveryFailed !== true;
+            options.layoutMorph?.onFinish?.(result);
             if (result.error) throw new Error(result.error);
             if (!acknowledged) throw new Error('OBS could not restore the original item transitions. Reload the helper and verify the item in OBS before retrying.');
             return { cancelled: cancelled || result.cancelled === true || !current() };

@@ -1,4 +1,4 @@
-import { ANCHOR_RATIOS, computeContentRect, computeScaledBorderBoxes } from './obs-layout-geometry.js';
+import { ANCHOR_RATIOS, computeContentRect, computeScaledBorderBoxes, positionalAxes } from './obs-layout-geometry.js';
 import { esc } from './obs-layout-modals.js';
 
 const SVG_EYE_ON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -64,7 +64,8 @@ export function renderStageCanvas({
     items.forEach((item, idx) => {
         if (!previewFocus.visible(item)) return;
         const stateSim = sourceStatePreview?.sceneItemId === item.sceneItemId ? sourceStatePreview : null;
-        const observed = sourceStatesStudio?.editing ? { ...item._origRect, visible: item._origVisible, rotation: item._origTransform?.rotation || 0 } : null;
+        const observed = sourceStatesStudio?.editing ? { ...item._origRect, visible: item._origVisible,
+            rotation: item._origTransform?.rotation || 0, alignment: item._origTransform?.alignment ?? 5 } : null;
         const sim = stateSim || layoutEntrances.previewFor(item) || previewAnimPositions?.[item.sceneItemId] || observed;
         const r = sim || item.rect;
         const box = document.createElement('div');
@@ -77,6 +78,8 @@ export function renderStageCanvas({
         box.style.width = `${Math.max(4, r.width * canvasScale)}px`;
         box.style.height = `${Math.max(4, r.height * canvasScale)}px`;
         box.style.zIndex = String(10 + idx);
+        const [ax, ay] = positionalAxes(item.transform || {}, sim?.alignment);
+        box.style.transformOrigin = `${(sim?.anchorX ?? ax) * 100}% ${(sim?.anchorY ?? ay) * 100}%`;
         if (sim && sim.opacity !== undefined) box.style.opacity = String(sim.opacity);
         if (sim?.rotation ?? item.transform?.rotation) {
             box.style.transform = `rotate(${sim?.rotation ?? item.transform.rotation}deg)`;

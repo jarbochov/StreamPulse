@@ -6,6 +6,7 @@ const { normalizeSourceSlot, normalizeSourcePool, normalizeSceneAudioRule, norma
 const createItemFadeBridge = require('./obs-layout-fades');
 const buildItemFadeLua = require('./obs-layout-fade-lua');
 const createDimensionProbe = require('./obs-layout-dimensions');
+const { normalizeLayoutTransitions, readLayoutTransitions, validateLayoutTransitions, pruneLayoutTransitions } = require('./obs-layout-sequences');
 const { writableTransform, normalizeBrowserSize } = require('../../shared/obs-layout-state.cjs');
 const {
     ASPECT_PRESETS,
@@ -301,6 +302,7 @@ filter_def.get_properties = function()
 end
 
 filter_def.update = function(data, settings)
+    if data and data.morph_name and not morph_jobs[data.morph_name] then morph_frozen[data.morph_name] = nil end
     -- Only reload aspect rules on filter update; scene-item transitions apply safely on timer thread
     pcall(reload_aspect_rules, nil, false)
 end
@@ -356,6 +358,9 @@ end
 
 filter_def.destroy = function(data)
     if data == nil then return end
+    if data.morph_name and morph_filters[data.morph_name] == data then
+        morph_filters[data.morph_name], morph_frozen[data.morph_name] = nil, nil
+    end
     if data.effect ~= nil then
         table.insert(pending_destroy_effects, data.effect)
         data.effect = nil
@@ -390,7 +395,18 @@ filter_def.video_tick = function(data, seconds)
 
     local parent = obs.obs_filter_get_parent(data.context)
     local sname = (parent and obs.obs_source_get_name(parent)) or obs.obs_source_get_name(target) or ""
+    if data.morph_name and data.morph_name ~= sname and morph_filters[data.morph_name] == data then
+        morph_filters[data.morph_name], morph_frozen[data.morph_name] = nil, nil
+    end
+    data.morph_name = sname
+    morph_filters[sname] = data
+    local controlled = morph_jobs[sname]
+    if controlled and controlled.morph then
+        morph_set_filter(data, controlled.morph.cur)
+        return
+    end
     local rule = source_rules[sname]
+    if morph_hold_filter(data, sname, rule) then return end
 
     local want_cl = 0
     local want_cr = 0
@@ -777,6 +793,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             pathCurve: Math.max(-1, Math.min(1, Number(src.pathCurve ?? 0.28) || 0)),
             pathControlPoint,
             easing: EASINGS.includes(src.easing) ? src.easing : 'ease-in-out',
+            transitions: normalizeLayoutTransitions(src.transitions, id),
             items
         };
     }
@@ -791,8 +808,9 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             }
         }
         const layouts = Array.isArray(raw.layouts)
-            ? raw.layouts.slice(0, 100).map((l, i) => normalizeLayout(l, i))
+            ? raw.layouts.slice(0, 100).map((l, i) => normalizeLayout({ ...l, transitions: readLayoutTransitions(l?.transitions, l?.id) }, i))
             : [];
+        pruneLayoutTransitions(layouts);
         const itemTransitions = {};
         const sourceStates = [];
         const sourcePools = [];
@@ -1007,7 +1025,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
     function getPublicState() {
         return {
             ...copy(state),
-            features: { canvasEdgeAnimations: true, canvasEdgeVisibility: true },
+            features: { canvasEdgeAnimations: true, canvasEdgeVisibility: true, directionalLayoutTransitions: true },
             manifestPath,
             luaScriptPath
         };
@@ -1023,7 +1041,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
         getItemFadeCapability: ({ checkHelper = false } = {}) => checkHelper
             ? itemFade.capability(true)
             : itemFade.status({ configured: state.sourceStates.some(item => item.transitionType === 'fade' || item.transitions.some(rule => rule.transitionType === 'fade'))
-                || state.layouts.some(layout => layout.items.some(item => [item.itemTransition?.showKind, item.itemTransition?.hideKind].includes('canvas_slide'))) }),
+                || state.layouts.some(layout => layout.transitions.length || layout.items.some(item => [item.itemTransition?.showKind, item.itemTransition?.hideKind].includes('canvas_slide'))) }),
         animateItemFade: (entry, options, current) => itemFade.animate(entry, options, current),
         beforeItemMotion: entry => itemFade.beforeMotion(entry),
         dispose: () => itemFade.dispose(),
@@ -1318,10 +1336,15 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             return getPublicState();
         },
         saveLayout(input, idOverride = '') {
+            const previous = state.layouts.find(l => l.id === (idOverride || input.id));
+            if (previous && input.transitions === undefined) input = { ...input,
+                transitions: input.sceneName === previous.sceneName ? previous.transitions : [] };
             const layout = normalizeLayout({ ...input, ...(idOverride ? { id: idOverride } : {}) }, state.layouts.length);
+            validateLayoutTransitions(layout, state.layouts);
             const idx = state.layouts.findIndex(l => l.id === layout.id);
             if (idx >= 0) state.layouts[idx] = layout;
             else state.layouts.push(layout);
+            pruneLayoutTransitions(state.layouts);
             if (state.activeLayoutsByScene && typeof state.activeLayoutsByScene === 'object') {
                 for (const [sc, entry] of Object.entries(state.activeLayoutsByScene)) {
                     if (entry?.id !== layout.id) continue;
@@ -1364,6 +1387,7 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
                 err.statusCode = 404;
                 throw err;
             }
+            pruneLayoutTransitions(state.layouts);
             if (state.activeLayoutsByScene && typeof state.activeLayoutsByScene === 'object') {
                 for (const [sc, entry] of Object.entries(state.activeLayoutsByScene)) {
                     if (entry?.id === id) delete state.activeLayoutsByScene[sc];

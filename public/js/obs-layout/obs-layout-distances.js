@@ -4,11 +4,15 @@ const SIDES = ['left', 'top', 'right', 'bottom'];
 const round = value => Math.round(value * 10) / 10 || 0;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-export function measureCanvasDistances(rect, width, height, rotation = 0) {
+export function measureCanvasDistances(rect, width, height, rotation = 0, alignment = 0, anchorX, anchorY) {
     const angle = rotation * Math.PI / 180;
     const halfWidth = (Math.abs(rect.width * Math.cos(angle)) + Math.abs(rect.height * Math.sin(angle))) / 2;
     const halfHeight = (Math.abs(rect.width * Math.sin(angle)) + Math.abs(rect.height * Math.cos(angle))) / 2;
-    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const ax = anchorX ?? (alignment & 1 ? 0 : alignment & 2 ? 1 : 0.5);
+    const ay = anchorY ?? (alignment & 4 ? 0 : alignment & 8 ? 1 : 0.5);
+    const dx = (0.5 - ax) * rect.width, dy = (0.5 - ay) * rect.height;
+    const x = rect.left + ax * rect.width + dx * Math.cos(angle) - dy * Math.sin(angle);
+    const y = rect.top + ay * rect.height + dx * Math.sin(angle) + dy * Math.cos(angle);
     const bounds = { left: x - halfWidth, top: y - halfHeight, right: x + halfWidth, bottom: y + halfHeight };
     return { left: round(bounds.left), top: round(bounds.top), right: round(width - bounds.right), bottom: round(height - bounds.bottom), bounds };
 }
@@ -57,11 +61,11 @@ export function createCanvasDistances({ toggle, canvas, getCanvas, getSelection 
         if (!(width > 0 && height > 0 && scale > 0)) return;
         mount();
         root.hidden = false;
-        const { rect, rotation = 0 } = selected;
-        const next = [rect.left, rect.top, rect.width, rect.height, rotation, width, height, scale].join(':');
+        const { rect, rotation = 0, alignment = 0, anchorX, anchorY } = selected;
+        const next = [rect.left, rect.top, rect.width, rect.height, rotation, alignment, anchorX, anchorY, width, height, scale].join(':');
         if (signature === next) return;
         signature = next;
-        const distances = measureCanvasDistances(rect, width, height, rotation);
+        const distances = measureCanvasDistances(rect, width, height, rotation, alignment, anchorX, anchorY);
         const w = width * scale, h = height * scale;
         svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
         const b = distances.bounds;

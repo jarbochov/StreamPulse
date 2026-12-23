@@ -6,6 +6,8 @@ import { createPreviewFocus } from './obs-layout-preview-focus.js';
 import { createLayoutEntrances, matchesLayoutItem, hasCanvasEntrance, canvasEdgeRect } from './obs-layout-entrances.js';
 import { createCanvasDistances } from './obs-layout-distances.js';
 import { createMotionCards } from './obs-layout-motion-cards.js';
+import { createLayoutDirectionEditor } from './obs-layout-directions.js';
+import { createDirectionalPreview } from './obs-layout-direction-preview.js';
 import { snapCanvasRect, resizeRectProportionally, snapProportionalRect } from './obs-layout-pixels.js';
 import { createSourceSlotsStudio } from './obs-layout-slots.js';
 import { createSourceSlotsManager } from './obs-layout-slots-manager.js';
@@ -18,6 +20,8 @@ import {
     getEffectiveSnapBox,
     rectToObsPatch,
     getStagedWritableTransform,
+    positionalAlignmentPatch,
+    positionalAxes,
     evalLocalEasing,
     evalLocalPathPoint,
     getSavedItemTargetRect,
@@ -137,6 +141,14 @@ let sourceStatesStudio = null;
 let sourceStatePreview = null;
 
 const $ = id => document.getElementById(id);
+const layoutDirections = createLayoutDirectionEditor({
+    api, getContext: () => {
+        const to = getTargetLayout();
+        return { from: getFromLayout(), to: to && { ...to, transitionType: $('ol-trans-type')?.value || to.transitionType } };
+    },
+    setState: state => { studioState = { ...studioState, ...state }; renderLayoutsList(); renderInspector(); },
+    onDraftChange: () => { stopPreviewPlayback(); playbackPlan = null; applyScrubPercent(Number($('ol-motion-scrub')?.value) || 0); }
+});
 const previewFocus = createPreviewFocus({
     getScene: () => currentScene, getItems: () => items, getSelected: getSelectedItem,
     hasBackdrop: () => Boolean($('ol-show-backdrop')?.checked && backdropDataUrl),
@@ -165,9 +177,13 @@ const canvasDistances = createCanvasDistances({
         const item = getSelectedItem();
         if (!item || !previewFocus.visible(item)) return null;
         const state = sourceStatePreview?.sceneItemId === item.sceneItemId ? sourceStatePreview : null;
-        const observed = sourceStatesStudio?.editing ? { ...item._origRect, rotation: item._origTransform?.rotation || 0 } : null;
+        const observed = sourceStatesStudio?.editing ? { ...item._origRect, rotation: item._origTransform?.rotation || 0,
+            alignment: item._origTransform?.alignment ?? 5 } : null;
         const preview = state || layoutEntrances.previewFor(item) || previewAnimPositions?.[item.sceneItemId] || observed;
-        return { rect: preview || item.rect, rotation: preview?.rotation ?? item.transform?.rotation ?? 0 };
+        const [ax, ay] = positionalAxes(item.transform || {}, preview?.alignment);
+        return { rect: preview || item.rect, rotation: preview?.rotation ?? item.transform?.rotation ?? 0,
+            alignment: preview?.alignment ?? item.transform?.alignment ?? 5,
+            anchorX: preview?.anchorX ?? ax, anchorY: preview?.anchorY ?? ay };
     }
 });
 
@@ -390,6 +406,7 @@ function getStartRectForItem(curItem) {
 }
 
 function getOrInitItemMotion(sourceName, layout) {
+    if (itemMotionDrafts[sourceName]?.autoReversed && layoutDirections.value) delete itemMotionDrafts[sourceName];
     if (!itemMotionDrafts[sourceName]) {
         const saved = (layout?.items || []).find(i => i.sourceName === sourceName);
         const m = saved?.motion || {};
@@ -402,7 +419,7 @@ function getOrInitItemMotion(sourceName, layout) {
 
         // If Target (B) has no custom path of its own, auto-reverse From (A) path for seamless B->A symmetry!
         const fromL = getFromLayout();
-        if (!hasOwn && fromL && fromL.id !== layout?.id) {
+        if (!hasOwn && fromL && fromL.id !== layout?.id && !layoutDirections.value) {
             const prevItem = (fromL.items || []).find(i => i.sourceName === sourceName);
             const pm = prevItem?.motion || {};
             const prevPt = pm.pathType || (fromL.pathType && fromL.pathType !== "direct" ? fromL.pathType : "");
@@ -468,6 +485,7 @@ function updateShowHideScopeUI() {
 }
 
 function updateMotionModeUI() {
+    layoutDirections.render();
     motionCards?.refresh();
     const layout = getTargetLayout();
     const fromL = getFromLayout();
@@ -603,7 +621,7 @@ function buildPreviewAnimPlan() {
     const curve = (Number($("ol-path-curve")?.value) || 28) / 100;
 
     const animItems = [];
-    let maxEnd = dur;
+    let maxEnd = 0;
     for (const saved of (layout.items || [])) {
         const cur = items.find(i => matchesLayoutItem(saved, i, currentScene));
         if (!cur || !saved.transform) continue;
@@ -611,7 +629,6 @@ function buildPreviewAnimPlan() {
         const toRect = getSavedItemTargetRect(cur, saved);
         const draft = getOrInitItemMotion(cur.sourceName, layout);
         const delayMs = Math.max(0, Number(draft.delayMs) || 0);
-        maxEnd = Math.max(maxEnd, delayMs + dur);
         const cls = classifyLayerMotion(cur, layout);
         const side = cls.kind === 'in' ? 'show' : cls.kind === 'out' ? 'hide' : null;
         const entrance = side && saved.itemTransition?.scope === 'layout' && saved.itemTransition[side + 'Kind'] === 'canvas_slide' ? saved.itemTransition : null;
@@ -620,8 +637,19 @@ function buildPreviewAnimPlan() {
             : entrance.hideDir || 'left');
         const endpoint = entrance && canvasEdgeRect(side === 'show' ? cls.targetRect : cls.startRect, direction, baseWidth, baseHeight, saved.transform.rotation || 0);
         const duration = entrance ? entrance[side + 'DurationMs'] ?? 300 : dur;
-        maxEnd = Math.max(maxEnd, delayMs + duration);
+        const fromSaved = getFromLayout()?.items?.find(saved => matchesLayoutItem(saved, cur, currentScene));
+        const sequence = cls.fromVisible && cls.targetVisible && saved.aspect && layoutDirections.value
+            && ['move', 'cut'].includes(draft.transitionType || transType) ? createDirectionalPreview({
+            item: cur, from: fromSaved, to: saved,
+            start: { ...cls.startRect, alignment: fromSaved?.transform?.alignment ?? cur.transform.alignment,
+                rotation: fromSaved?.transform?.rotation ?? cur.transform.rotation },
+            end: cls.targetRect, rule: layoutDirections.value, moveMs: (draft.transitionType || transType) === 'cut' ? 0 : duration,
+            easing, path: { pathType: draft.pathType || defaultPathType, pathCurve: curve,
+                waypoints: draft.waypoints?.length ? draft.waypoints : customControlPoint ? [customControlPoint] : [] }
+        }) : null;
+        maxEnd = Math.max(maxEnd, delayMs + (sequence ? sequence.duration : duration));
         animItems.push({
+            sequence,
             id: cur.sceneItemId,
             kind: cls.kind,
             from: entrance && side === 'show' ? endpoint : cls.startRect,
@@ -653,6 +681,10 @@ function applyScrubPercent(pct) {
     const hadPreview = Boolean(previewAnimPositions);
     previewAnimPositions = {};
     for (const a of plan.animItems) {
+        if (a.sequence) {
+            previewAnimPositions[a.id] = a.sequence.sample(elapsed - a.delayMs);
+            continue;
+        }
         const rawT = a.duration ? Math.min(1, Math.max(0, (elapsed - a.delayMs) / a.duration)) : Number(elapsed >= a.delayMs);
         const t = evalLocalEasing(rawT, a.easing || plan.easing);
         let left = a.from.left;
@@ -711,6 +743,8 @@ function updatePreviewItem(item, preview) {
     box.style.width = `${Math.max(4, preview.width * canvasScale)}px`;
     box.style.height = `${Math.max(4, preview.height * canvasScale)}px`;
     box.style.opacity = String(preview.opacity ?? 1);
+    const [ax, ay] = positionalAxes(item.transform || {}, preview.alignment);
+    box.style.transformOrigin = `${(preview.anchorX ?? ax) * 100}% ${(preview.anchorY ?? ay) * 100}%`;
     if (preview.rotation !== undefined) box.style.transform = `rotate(${preview.rotation}deg)`;
     if (preview.visible !== undefined) box.classList.toggle('is-hidden', !preview.visible);
     const boxes = computeScaledBorderBoxes(item, preview);
@@ -844,7 +878,7 @@ function renderInspector() {
         ? `${Math.round(item.rect.left)}, ${Math.round(item.rect.top)} · ${Math.round(item.rect.width)}×${Math.round(item.rect.height)} px`
         : 'Select a layer to edit';
     const transformControlIds = [
-        'ol-x', 'ol-y', 'ol-w', 'ol-h', 'ol-rot', 'ol-bounds-type',
+        'ol-x', 'ol-y', 'ol-w', 'ol-h', 'ol-rot', 'ol-bounds-type', 'ol-positional-alignment',
         'ol-align-left', 'ol-align-ch', 'ol-align-right', 'ol-align-top', 'ol-align-fit', 'ol-align-bottom', 'ol-align-cv',
         'ol-reset-crop'
     ];
@@ -880,6 +914,7 @@ function renderInspector() {
     $('ol-w').value = Math.round(item.rect.width);
     $('ol-h').value = Math.round(item.rect.height);
     $('ol-rot').value = Math.round(item.transform?.rotation || 0);
+    $('ol-positional-alignment').value = String(item.transform?.alignment ?? 5);
     if ($('ol-bounds-type')) {
         $('ol-bounds-type').value = item.transform?.boundsType || 'OBS_BOUNDS_NONE';
     }
@@ -2299,6 +2334,18 @@ function bindEvents() {
             : 'Aspect lock disabled — resize handles stretch freely (hold Shift to lock proportions).');
     });
 
+    $('ol-positional-alignment').addEventListener('change', async () => {
+        const item = getSelectedItem();
+        if (!item || isCanvasLocked(item)) return;
+        const { rect, ...patch } = positionalAlignmentPatch(item, Number($('ol-positional-alignment').value));
+        item.rect = rect;
+        Object.assign(item.transform, patch);
+        renderCanvas();
+        renderInspector();
+        recordHistory(`Alignment ${item.sourceName}`);
+        await pushTransformNow(item, patch, { refreshBackdrop: true });
+    });
+
     // Numeric inspector inputs
     ['ol-x', 'ol-y', 'ol-w', 'ol-h', 'ol-rot'].forEach(id => {
         $(id).addEventListener('change', async () => {
@@ -3325,7 +3372,7 @@ function bindEvents() {
             window.removeEventListener('pointermove', onCpPointerMove);
             window.removeEventListener('pointerup', onCpPointerUp);
             scenePlayback.pause();
-            if (!event.persisted) scenePlayback.dispose();
+            if (!event.persisted) { scenePlayback.dispose(); layoutDirections.dispose(); }
         });
         window.addEventListener('pageshow', event => { if (event.persisted) { stageObserver?.observe($('ol-stage-wrap')); layoutCanvas(); } });
     }

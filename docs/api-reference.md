@@ -1408,7 +1408,26 @@ Manual Studio moves, nudges, Quick Align, resize edges and numeric X/Y/Width/Hei
 | `/api/obs-layout/item-transition` | `GET`, `POST` | Configure native OBS Show/Hide transitions for a scene layer (`scene`, `source`, `scope`, `showKind`, `showDurationMs`, `showDir`, `hideKind`, `hideDurationMs`, `hideDir`) |
 | `/api/obs-layout/layouts` | `POST` | Save a multi-element Scene Layout Preset (`{ id?, name, sceneName, durationMs, transitionType, pathType, pathCurve, easing, recallSlots?, slotSelections?, items }`; set `recallSlots: false` to leave Source Slots untouched when applied; each item may include optional `browserSize: { width, height }` for Browser Sources) |
 | `/api/obs-layout/layouts/:id` | `DELETE` | Delete a saved Scene Layout Preset |
+| `/api/obs-layout/layouts/transition` | `GET`, `POST` | Save/remove one directional Aspect/Move rule: `id` (destination), `fromLayoutId` (origin), `order=together\|aspect-move\|move-aspect`, `aspectDurationMs=0..3000` (default 450); `remove=1` / JSON `true` removes it. Returns `{ok:true,layout,state}`; saving never recalls OBS. |
 | `/api/obs-layout/layouts/apply` | `GET`, `POST` | Companion trigger to smoothly morph all items in a saved layout (`?id=<layoutId>`, optional overrides `durationMs`, `transitionType`, `pathType`, `pathCurve`, `easing`, `reverseReturn=0\|1`, `skipSlots=1` / `recallSlots=0` to leave Source Slots unchanged) |
+
+### Layout directional Aspect / Move sequencing
+
+`GET|POST /api/obs-layout/layouts/transition` accepts query parameters or a JSON body. Query values take precedence:
+
+```json
+{"id":"camera-wide","fromLayoutId":"camera-square","order":"aspect-move","aspectDurationMs":250}
+```
+
+`id` and `fromLayoutId` must identify different saved layouts in the same scene. `order` is required when saving: `together`, `aspect-move` or `move-aspect`. `aspectDurationMs` defaults to 450 and must be finite, 0–3000ms. Remove only this direction with `GET /api/obs-layout/layouts/transition?id=camera-wide&fromLayoutId=camera-square&remove=1` or POST `{"id":"camera-wide","fromLayoutId":"camera-square","remove":true}`. Returns `{ok:true,layout,state}`; missing destination returns 404, invalid origins/order/duration return 400 with `{error}`. This endpoint saves configuration only and works without connected OBS.
+
+The destination layout contains `transitions:[{fromLayoutId,order,aspectDurationMs}]` (at most 99 unique non-self origins). POST `/layouts` also accepts that array; omitting it preserves existing rules when updating a snapshot. Deleting an origin prunes references. Reverse directions are independent. `GET /api/obs-layout` exposes `features.directionalLayoutTransitions:true`.
+
+Runtime example: apply square with `GET /api/obs-layout/layouts/apply?id=camera-square`, then wide with `POST /api/obs-layout/layouts/apply` body `{"id":"camera-wide","durationMs":450}`. The saved rule finishes 250ms of Aspect, then 450ms of Move. Configure the reverse direction separately with `{"id":"camera-square","fromLayoutId":"camera-wide","order":"move-aspect","aspectDurationMs":600}`. Together takes the longer duration; sequential phases add, with per-item delay once. Cut sets movement to zero. Both clocks use the destination easing; aspect progress is clamped for overshoot. Explicit rules use the destination path and suppress automatic reverse-path inference. Selection is based on the previous successfully applied layout for that scene, not preview selection; unknown/no matching origin keeps existing behavior.
+
+Only visible-to-visible items with saved Aspect participate, using Move/Cut. Fade/Move + Fade overrides fail before changes. Native Show/Hide, canvas-edge visibility rules, saved endpoints and unrelated items stay unchanged. Current `streampulse-aspect.lua`, enabled Aspect filters and stable source UUIDs are required; check `/api/obs-layout/source-states/status?checkHelper=1` → `capabilities.itemFade.available` and `layoutMorph:true`. Missing readiness fails with `{error}` before slot/pose mutation. Shared-source duplicates need separate Frame wrappers; at most 32 Aspect sources run together. Jobs use one native clock with no frame-by-frame HTTP or manifest writes and stop their timer when idle. Cancellation persists actual partial Aspect without overwriting newer manual settings or saved endpoints. No new Companion variables/tokens are generated; existing Apply scene layout actions honor these rules.
+
+**Alignment:** `/transform` and layout item `transform.alignment` use OBS bit values: Center `0`, Middle Left `1`, Middle Right `2`, Top Center `4`, Top Left `5`, Top Right `6`, Bottom Center `8`, Bottom Left `9`, Bottom Right `10`. Raw API changes do not compensate position automatically. Studio **Transform → OBS Positional Alignment** compensates position/rotation to preserve visual placement through staged editing or Live Sync; save each updated layout. GPU `aspect.anchor` is a separate framing anchor.
 
 ### Canvas-edge layout Show/Hide animations
 

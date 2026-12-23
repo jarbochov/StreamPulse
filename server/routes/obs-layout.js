@@ -1415,6 +1415,24 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
 
+            if (pathname === '/api/obs-layout/layouts/transition' && ['GET', 'POST'].includes(req.method)) {
+                const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
+                const value = name => url.searchParams.get(name) ?? body[name];
+                const layouts = obsLayoutService.getState().layouts;
+                const layout = layouts.find(item => item.id === value('id'));
+                if (!layout) throw Object.assign(new Error('Destination layout not found'), { statusCode: 404 });
+                const fromLayoutId = value('fromLayoutId');
+                if (!layouts.some(item => item.id === fromLayoutId && item.id !== layout.id && item.sceneName === layout.sceneName)) {
+                    throw new Error('Transition origin must be another saved layout in the same scene');
+                }
+                const transitions = (layout.transitions || []).filter(rule => rule.fromLayoutId !== fromLayoutId);
+                if (![true, '1', 'true'].includes(value('remove'))) transitions.push({
+                    fromLayoutId, order: value('order'), aspectDurationMs: value('aspectDurationMs')
+                });
+                const saved = obsLayoutService.saveLayout({ ...layout, transitions });
+                sendJson(res, { ok: true, ...saved });
+                return true;
+            }
             // POST /api/obs-layout/layouts — save a multi-element Scene Layout Preset
             if (pathname === '/api/obs-layout/layouts' && req.method === 'POST') {
                 const body = JSON.parse(await readRequestBody(req, 128 * 1024) || '{}');
@@ -1465,6 +1483,8 @@ module.exports = function createObsLayoutRoutes({
                 const prevLayout = prevLayoutId && prevLayoutId !== layout.id
                     ? (obsLayoutService.getState().layouts || []).find(l => l.id === prevLayoutId && l.sceneName === layout.sceneName)
                     : null;
+                const direction = prevLayout ? layout.transitions?.find(rule => rule.fromLayoutId === prevLayout.id) : null;
+                const previousAspects = obsLayoutService.getState().sources || {};
                 const reverseReturn = url.searchParams.get('reverseReturn') !== '0' && body.reverseReturn !== false;
                 const skipSlotsParam = url.searchParams.get('skipSlots') === '1'
                     || url.searchParams.get('recallSlots') === '0'
@@ -1502,6 +1522,25 @@ module.exports = function createObsLayoutRoutes({
                         omitted: true
                     });
                 }
+                const morphSources = new Set();
+                for (const entry of resolved) {
+                    const { savedItem, match } = entry;
+                    if (!direction || !savedItem.aspect || savedItem.visible === false || match.sceneItemEnabled === false) continue;
+                    if (!['move', 'cut'].includes(savedItem.motion?.transitionType || transitionType)) {
+                        throw new Error('Directional Aspect / Move sequencing requires Move or Cut, not Fade or Move + Fade');
+                    }
+                    if (!match.sourceUuid) throw new Error('Directional sequencing requires stable OBS source UUIDs. Update OBS.');
+                    if (morphSources.has(savedItem.sourceName)) throw new Error('Directional sequencing needs a separate Aspect-filtered wrapper for each occurrence of a shared source');
+                    morphSources.add(savedItem.sourceName);
+                    if (morphSources.size > 32) throw new Error('Directional sequencing supports at most 32 Aspect sources at once');
+                    const filters = await inspectSourceFilters(savedItem.sourceName);
+                    if (!filters.hasAspectFilter) throw new Error('Attach StreamPulse Aspect to each participating source before saving a directional transition');
+                    entry.layoutMorph = { ...direction, aspect: savedItem.aspect };
+                }
+                if (morphSources.size) {
+                    const capability = await obsLayoutService.getItemFadeCapability({ checkHelper: true });
+                    if (!capability.available || !capability.layoutMorph) throw new Error('Directional sequencing requires the updated streampulse-aspect.lua. Download it from this StreamPulse installation and reload it in OBS Tools → Scripts.');
+                }
                 let needsEdgeHelper = false;
                 for (const { savedItem, match } of resolved) {
                     if (![savedItem.itemTransition?.showKind, savedItem.itemTransition?.hideKind].includes('canvas_slide')) continue;
@@ -1534,12 +1573,13 @@ module.exports = function createObsLayoutRoutes({
                     const entryTarget = { ...savedItem, sceneName: layout.sceneName, sceneItemId: match.sceneItemId };
                     if (!token) { token = motionEngine.reserve(entryTarget); tokens.push(token); }
                     if (token.cancelled) continue;
+                    let startedAspect = null;
                     const visibilityTransition = savedItem.itemTransition?.scope === 'layout' ? savedItem.itemTransition : null;
                     const hasCanvasSlide = visibilityTransition && [visibilityTransition.showKind, visibilityTransition.hideKind].includes('canvas_slide');
                     if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout' && !hasCanvasSlide) {
                         obsLayoutService.setItemTransition(layout.sceneName, savedItem.sourceName, savedItem.itemTransition);
                     }
-                    if (savedItem.aspect) {
+                    if (savedItem.aspect && !reservedItem.layoutMorph) {
                         obsLayoutService.setSourceAspect(savedItem.sourceName, { ...savedItem.aspect, durationMs });
                         await ensureAndPokeAspectFilter(savedItem.sourceName);
                     }
@@ -1555,6 +1595,29 @@ module.exports = function createObsLayoutRoutes({
                             sourceName: savedItem.sourceName,
                             sourceUuid: match.sourceUuid,
                             visibilityTransition: hasCanvasSlide ? visibilityTransition : null,
+                            ...(reservedItem.layoutMorph ? {
+                                layoutMorph: {
+                                    ...reservedItem.layoutMorph,
+                                    onVisibilityChange: async () => {
+                                        obsLayoutService.setSourceAspect(savedItem.sourceName, { ...savedItem.aspect, durationMs: 0 });
+                                        await ensureAndPokeAspectFilter(savedItem.sourceName);
+                                    },
+                                    onStart: () => {
+                                        const result = obsLayoutService.setSourceAspect(savedItem.sourceName, {
+                                            ...savedItem.aspect, durationMs: direction.aspectDurationMs
+                                        });
+                                        startedAspect = JSON.stringify(result.aspect);
+                                    },
+                                    onFinish: result => {
+                                        if ((result.cancelled || result.error) && startedAspect
+                                            && JSON.stringify(obsLayoutService.getState().sources[savedItem.sourceName]) === startedAspect) {
+                                            obsLayoutService.setSourceAspect(savedItem.sourceName, result.aspect
+                                                ? { ...savedItem.aspect, ...result.aspect }
+                                                : (previousAspects[savedItem.sourceName] || { ratio: 'native', durationMs: 0 }));
+                                        }
+                                    }
+                                }
+                            } : {}),
                             fromVisible: match.sceneItemEnabled !== false,
                             targetVisible: typeof savedItem.visible === 'boolean' ? savedItem.visible : (match.sceneItemEnabled !== false),
                             to: savedItem.transform || {},
@@ -1562,7 +1625,7 @@ module.exports = function createObsLayoutRoutes({
                                 if (omitted) return null;
                                 const hasOwn = Boolean(savedItem.motion?.pathType || (Array.isArray(savedItem.motion?.waypoints) && savedItem.motion.waypoints.length));
                                 if (hasOwn) return savedItem.motion;
-                                if (reverseReturn && prevLayout) {
+                                if (reverseReturn && prevLayout && !direction) {
                                     const prevItem = (prevLayout.items || []).find(pi => pi.sourceName === savedItem.sourceName);
                                     const prevHasMotion = Boolean(prevItem?.motion?.pathType || (Array.isArray(prevItem?.motion?.waypoints) && prevItem.motion.waypoints.length) || (prevLayout.pathType && prevLayout.pathType !== 'direct'));
                                     if (prevHasMotion) {
