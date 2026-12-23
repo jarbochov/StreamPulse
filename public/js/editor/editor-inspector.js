@@ -279,21 +279,60 @@ export const hasBox = s => s.borderWidth > 0 || (s.background && s.background !=
 export const paddingField = el => TEXT_TYPES.has(el.type) ? F.number('style.padding', 'Padding (px)', el.style.padding || 0, { min: 0, max: 200 }) : '';
 export const noRadius = (s, shape) => shape && ['circle', 'pill', 'line'].includes(s.shape);
 
+const NUMBER_ANIM_MODE_LABELS = {
+    count: 'Count-Up',
+    odometer: 'Odometer',
+    flip: '3D Flip',
+    pop: 'Pop',
+    scramble: 'Scramble'
+};
+
 export function textEffectsSection(el) {
     const s = el.style || {};
     const shadowGradientBlocked = Boolean(s.textGradient?.enabled && (s.gradient?.enabled || (s.background && s.background !== 'transparent')));
     const tsBlur = Number(s.textShadow?.blur) || 0;
-    const ta = s.textAnimation || {};
-    const taType = ta.type || 'none';
-    return F.section('textEffects', 'Text effects & animation', `
+    const strokeW = Number(s.textStroke?.width) || 0;
+    const hasFx = (s.textTransform && s.textTransform !== 'none')
+        || (s.textDecoration && s.textDecoration !== 'none')
+        || strokeW > 0
+        || (!shadowGradientBlocked && tsBlur > 0);
+    const fxBadge = hasFx
+        ? '<span class="badge-pill">Active</span>'
+        : '<span class="badge-pill is-muted">None</span>';
+    return F.section('textEffects', `<span>Text effects</span><span class="spacer"></span>${fxBadge}`, `
         <div class="grid2">${F.select('style.textTransform', 'Case', s.textTransform || 'none', [['none', 'As typed'], ['uppercase', 'UPPERCASE'], ['lowercase', 'lowercase'], ['capitalize', 'Capitalize Words']])}${F.select('style.textDecoration', 'Decoration', s.textDecoration || 'none', [['none', 'None'], ['underline', 'Underline'], ['line-through', 'Strikethrough']])}</div>
-        <div class="grid2">${F.number('style.textStroke.width', 'Outline (px)', s.textStroke?.width || 0, { min: 0, max: 20, step: 0.5 })}${s.textStroke?.width > 0 ? F.color('style.textStroke.color', 'Outline color', s.textStroke?.color || '#000000') : '<span></span>'}</div>
+        <div class="grid2">${F.number('style.textStroke.width', 'Outline (px)', strokeW, { min: 0, max: 20, step: 0.5 })}${strokeW > 0 ? F.color('style.textStroke.color', 'Outline color', s.textStroke?.color || '#000000') : '<span></span>'}</div>
         ${shadowGradientBlocked ? '<p class="hint">Text shadow is off while the text is a gradient on a filled box (the shadow would hit the box).</p>' : `
             <div class="field"><span>Shadow presets</span><span class="sp-chip-row"><button type="button" class="sp-quick-chip" data-text-shadow-preset="none">None</button><button type="button" class="sp-quick-chip" data-text-shadow-preset="soft">Soft</button><button type="button" class="sp-quick-chip" data-text-shadow-preset="hard">Hard Drop</button><button type="button" class="sp-quick-chip" data-text-shadow-preset="glow">Glow</button></span></div>
             <div class="grid2">${F.number('style.textShadow.blur', 'Text shadow (px)', tsBlur, { min: 0, max: 60 })}${tsBlur > 0 ? F.color('style.textShadow.color', 'Shadow color', s.textShadow?.color || 'rgba(0,0,0,0.7)') : '<span></span>'}</div>
             ${tsBlur > 0 ? `<div class="grid2">${F.number('style.textShadow.x', 'Shadow X (px)', s.textShadow?.x ?? 0, { min: -40, max: 40 })}${F.number('style.textShadow.y', 'Shadow Y (px)', s.textShadow?.y ?? 2, { min: -40, max: 40 })}</div>` : ''}
-        `}
-        ${F.select('style.textAnimation.type', 'Text animation', taType, [
+        `}`, false);
+}
+
+export function textAnimationsSection(el) {
+    const s = el.style || {};
+    const ta = s.textAnimation || {};
+    const taType = ta.type || 'none';
+    const hasTa = taType !== 'none';
+    const na = el.numberAnim || {};
+    const supportsNumberAnim = el.type === 'text';
+    const naOn = supportsNumberAnim && na.enabled === true;
+    const naMode = na.mode || 'odometer';
+    const naFlash = na.flashOnChange !== false;
+
+    const activeLabels = [];
+    if (naOn) activeLabels.push(NUMBER_ANIM_MODE_LABELS[naMode] || 'Count-Up');
+    if (hasTa) activeLabels.push(taType.replace(/^(word|char)-/, '').replace(/^\w/, c => c.toUpperCase()));
+    const masterBadge = activeLabels.length
+        ? `<span class="badge-pill">${esc(activeLabels.length === 1 ? activeLabels[0] : `${activeLabels.length} Active`)}</span>`
+        : '<span class="badge-pill is-muted">Off</span>';
+
+    const motionBadge = hasTa
+        ? `<span class="badge-pill">${esc(taType.replace(/^(word|char)-/, '').replace(/^\w/, c => c.toUpperCase()))}</span>`
+        : '<span class="badge-pill is-muted">Off</span>';
+
+    const motionBody = `
+        ${F.select('style.textAnimation.type', 'Motion preset', taType, [
             ['none', 'None (static)'],
             { group: 'Whole Text Block', options: [
                 ['pulse', 'Breathing Pulse'],
@@ -326,54 +365,81 @@ export function textEffectsSection(el) {
                 ['matrix', 'Matrix Cipher Decode']
             ] }
         ])}
-        ${taType !== 'none' ? `<div class="grid2">${F.select('style.textAnimation.mode', 'Playback', ta.mode === 'once' ? 'once' : 'loop', [['loop', 'Loop continuously'], ['once', 'Once on load']])}${F.number('style.textAnimation.delay', 'Start delay (sec)', ta.delay ?? 0, { min: 0, max: 30, step: 0.1 })}</div>
+        ${hasTa ? `<div class="grid2">${F.select('style.textAnimation.mode', 'Playback', ta.mode === 'once' ? 'once' : 'loop', [['loop', 'Loop continuously'], ['once', 'Once on load']])}${F.number('style.textAnimation.delay', 'Start delay (sec)', ta.delay ?? 0, { min: 0, max: 30, step: 0.1 })}</div>
         <div class="grid2">${F.number('style.textAnimation.speed', 'Cycle (sec)', ta.speed ?? 3, { min: 0.3, max: 30, step: 0.2 })}${F.number('style.textAnimation.intensity', 'Intensity (%)', ta.intensity ?? 50, { min: 10, max: 100, step: 5 })}</div>` : ''}
-        ${el.type === 'text' ? (() => {
-            const na = el.numberAnim || {};
-            const naOn = na.enabled === true;
-            const naMode = na.mode || 'odometer';
-            const naFlash = na.flashOnChange !== false;
-            return `<div class="sub-head" style="margin-top:.65rem;padding-top:.55rem;">Number / Donation Animation</div>
-            ${F.check('numberAnim.enabled', 'Animate numeric changes (count-up / digit roll)', naOn)}
-            ${naOn ? `
-                <div class="grid2">${F.select('numberAnim.mode', 'Style', naMode, [
-                    ['count', 'Smooth Count-Up'],
-                    ['odometer', 'Odometer Roll'],
-                    ['flip', '3D Split-Flap Flip'],
-                    ['pop', 'Pop / Bounce'],
-                    ['scramble', 'Slot-Spin Scramble']
-                ])}${F.number('numberAnim.durationMs', 'Duration (ms)', na.durationMs ?? 900, { min: 150, max: 8000, step: 50 })}</div>
-                <div class="grid2">${F.select('numberAnim.easing', 'Easing', na.easing || 'ease-out', [
-                    ['ease-out', 'Ease Out'],
-                    ['expo', 'Expo (Snappy)'],
-                    ['smooth', 'Smooth In-Out'],
-                    ['linear', 'Linear']
-                ])}${F.select('numberAnim.direction', 'Roll direction', na.direction || 'auto', [
-                    ['auto', 'Auto (Up +, Down -)'],
-                    ['up', 'Always Up'],
-                    ['down', 'Always Down']
-                ])}</div>
-                <div class="grid2">${F.select('numberAnim.decimals', 'Decimals', String(na.decimals ?? 'auto'), [
-                    ['auto', 'Auto (match value)'],
-                    ['0', '0 (1,250)'],
-                    ['1', '1 (1,250.5)'],
-                    ['2', '2 (1,250.00)'],
-                    ['3', '3 (1,250.000)']
-                ])}${F.select('numberAnim.thousandsSep', 'Thousands sep', na.thousandsSep || 'auto', [
-                    ['auto', 'Auto (match value)'],
-                    ['comma', 'Comma (1,000)'],
-                    ['space', 'Space (1 000)'],
-                    ['none', 'None (1000)']
-                ])}</div>
-                ${F.check('numberAnim.flashOnChange', 'Glow &amp; color flash on change', naFlash)}
-                ${naFlash ? `<div class="grid2">${F.color('numberAnim.flashColor', 'Increase color', na.flashColor || '#22c55e')}${F.color('numberAnim.flashDownColor', 'Decrease color', na.flashDownColor || '#f43f5e')}</div>` : ''}
-                ${F.check('numberAnim.scalePulse', 'Subtle scale bounce on update', na.scalePulse !== false)}
-                ${F.check('numberAnim.autoScaleDuration', 'Auto-scale speed for small bumps', na.autoScaleDuration !== false)}
-                ${F.check('numberAnim.animateOnLoad', 'Count up from 0 on initial load', na.animateOnLoad === true)}
-                <div class="field"><span>Preview bump</span><span class="sp-chip-row"><button type="button" class="sp-quick-chip" data-num-anim-test="25">+$25</button><button type="button" class="sp-quick-chip" data-num-anim-test="250">+$250</button><button type="button" class="sp-quick-chip" data-num-anim-test="-10">-10</button><button type="button" class="sp-quick-chip" data-num-anim-test="reset">Reset</button></span></div>
-                <span class="hint">Works automatically with placeholders like <code>{{donations.total}}</code>, <code>{{goal.&lt;id&gt;.current_text}}</code>, <code>{{var.*}}</code>, and <code>{{rep.*}}</code>. Keeps $, commas, and labels rock-steady.</span>
-            ` : ''}`;
-        })() : ''}`, false);
+        ${hasTa && naOn ? '<p class="hint">Number Count-Up is currently enabled and takes priority over Text Motion on this layer.</p>' : ''}
+    `;
+
+    let numberCard = '';
+    if (supportsNumberAnim) {
+        const numBadge = naOn
+            ? `<span class="badge-pill">${esc(NUMBER_ANIM_MODE_LABELS[naMode] || 'Active')}</span>`
+            : '<span class="badge-pill is-muted">Off</span>';
+        const hasCustomAdv = (na.easing && na.easing !== 'ease-out')
+            || (na.direction && na.direction !== 'auto')
+            || (na.decimals && String(na.decimals) !== 'auto')
+            || (na.thousandsSep && na.thousandsSep !== 'auto')
+            || na.autoScaleDuration === false;
+        const advBadge = hasCustomAdv
+            ? '<span class="badge-pill">Custom</span>'
+            : '<span class="badge-pill is-muted">Auto</span>';
+        numberCard = `
+            <details class="sub-details" ${(prefs.sections['anim-number'] ?? naOn) ? 'open' : ''} data-sect="anim-number">
+                <summary><span>Number &amp; Donation Count-Up</span><span class="spacer"></span>${numBadge}</summary>
+                ${F.check('numberAnim.enabled', 'Animate numeric changes on update', naOn)}
+                ${naOn ? `
+                    <div class="grid2">${F.select('numberAnim.mode', 'Style', naMode, [
+                        ['count', 'Smooth Count-Up'],
+                        ['odometer', 'Odometer Roll'],
+                        ['flip', '3D Split-Flap Flip'],
+                        ['pop', 'Pop / Bounce'],
+                        ['scramble', 'Slot-Spin Scramble']
+                    ])}${F.number('numberAnim.durationMs', 'Duration (ms)', na.durationMs ?? 900, { min: 150, max: 8000, step: 50 })}</div>
+                    <div class="field"><span>Test animation</span><span class="sp-chip-row"><button type="button" class="sp-quick-chip" data-num-anim-test="25">+$25</button><button type="button" class="sp-quick-chip" data-num-anim-test="250">+$250</button><button type="button" class="sp-quick-chip" data-num-anim-test="-10">-10</button><button type="button" class="sp-quick-chip" data-num-anim-test="reset">Reset</button></span></div>
+                    ${F.check('numberAnim.flashOnChange', 'Glow &amp; color flash on change', naFlash)}
+                    ${naFlash ? `<div class="grid2">${F.color('numberAnim.flashColor', 'Increase color', na.flashColor || '#22c55e')}${F.color('numberAnim.flashDownColor', 'Decrease color', na.flashDownColor || '#f43f5e')}</div>` : ''}
+                    <div class="grid2">${F.check('numberAnim.scalePulse', 'Scale bounce', na.scalePulse !== false)}${F.check('numberAnim.animateOnLoad', 'Count up on load', na.animateOnLoad === true)}</div>
+                    <details class="sub-details" ${(prefs.sections['anim-number-adv'] ?? false) ? 'open' : ''} data-sect="anim-number-adv">
+                        <summary><span>Timing &amp; number formatting</span><span class="spacer"></span>${advBadge}</summary>
+                        <div class="grid2">${F.select('numberAnim.easing', 'Easing', na.easing || 'ease-out', [
+                            ['ease-out', 'Ease Out'],
+                            ['expo', 'Expo (Snappy)'],
+                            ['smooth', 'Smooth In-Out'],
+                            ['linear', 'Linear']
+                        ])}${F.select('numberAnim.direction', 'Roll direction', na.direction || 'auto', [
+                            ['auto', 'Auto (Up +, Down -)'],
+                            ['up', 'Always Up'],
+                            ['down', 'Always Down']
+                        ])}</div>
+                        <div class="grid2">${F.select('numberAnim.decimals', 'Decimals', String(na.decimals ?? 'auto'), [
+                            ['auto', 'Auto (match value)'],
+                            ['0', '0 (1,250)'],
+                            ['1', '1 (1,250.5)'],
+                            ['2', '2 (1,250.00)'],
+                            ['3', '3 (1,250.000)']
+                        ])}${F.select('numberAnim.thousandsSep', 'Thousands sep', na.thousandsSep || 'auto', [
+                            ['auto', 'Auto (match value)'],
+                            ['comma', 'Comma (1,000)'],
+                            ['space', 'Space (1 000)'],
+                            ['none', 'None (1000)']
+                        ])}</div>
+                        ${F.check('numberAnim.autoScaleDuration', 'Auto-scale speed for small bumps', na.autoScaleDuration !== false)}
+                    </details>
+                    <span class="hint">Works with <code>{{donations.total}}</code>, <code>{{goal.&lt;id&gt;.current_text}}</code>, <code>{{var.*}}</code>, and <code>{{rep.*}}</code>. Keeps $, commas, and labels steady.</span>
+                ` : '<p class="hint">Smoothly counts up or rolls digits whenever a placeholder value changes — great for donation totals and live stats.</p>'}
+            </details>`;
+    }
+
+    const body = supportsNumberAnim
+        ? `
+            ${numberCard}
+            <details class="sub-details" ${(prefs.sections['anim-text'] ?? hasTa) ? 'open' : ''} data-sect="anim-text">
+                <summary><span>Text Motion</span><span class="spacer"></span>${motionBadge}</summary>
+                ${motionBody}
+            </details>`
+        : motionBody;
+
+    return F.section('textAnimations', `<span>Animations</span><span class="spacer"></span>${masterBadge}`, body, false);
 }
 
 export function iconEffectsSection(el) {
@@ -426,7 +492,7 @@ export function typographySection(el) {
         <div class="grid2">${el.type === 'poll' ? '' : F.number('style.lineHeight', 'Line height', s.lineHeight, { min: 0.5, max: 3, step: 0.1 })}${F.number('style.letterSpacing', 'Letter spacing', s.letterSpacing, { min: -10, max: 50, step: 0.5 })}</div>
         ${F.check('style.tabularNums', 'Tabular numbers (0–9 fixed width)', s.tabularNums === true)}
         ${fontExtras}`)
-        + (richText ? textEffectsSection(el) : '');
+        + (richText ? textEffectsSection(el) + textAnimationsSection(el) : '');
 }
 
 export function focusField(el) {
