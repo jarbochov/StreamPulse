@@ -591,6 +591,70 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         }
     });
 
+    it('respects composite font sizes with compact line heights, padding and animated currency', async () => {
+        const project = compositeProject('composite-font-sizing');
+        project.blocks[0].composite.elements = [{
+            id: 'total', type: 'number', text: '$1,234.56', x: 10, y: 10, width: 80, height: 60,
+            fontSize: 200, fontFamily: 'Arial', lineHeight: 0.8, padding: 16,
+            numberAnim: { enabled: true, mode: 'odometer', durationMs: 200, animateOnLoad: true, flashOnChange: false, scalePulse: false }
+        }];
+        service.upsertProject(project);
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${project.id}&export=1`, { waitUntil: 'networkidle0' });
+            await page.waitForFunction(() => window.__creditSuiteReady);
+            const result = await page.evaluate(async project => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                const mount = document.createElement('div');
+                document.body.append(mount);
+                const renderer = createCreditSuiteRenderer(mount);
+                const sample = () => {
+                    const host = mount.querySelector('.cs-composite-text');
+                    return {
+                        actual: parseFloat(getComputedStyle(host).fontSize),
+                        expected: project.blocks[0].composite.elements[0].fontSize * mount.querySelector('.cs-composite-canvas').clientWidth / 1200,
+                        contained: host.scrollHeight <= host.parentElement.clientHeight + 1
+                    };
+                };
+                const sizes = [];
+                for (const size of [100, 200]) {
+                    project.blocks[0].composite.elements[0].fontSize = size;
+                    renderer.setProject(project);
+                    renderer.seek(1);
+                    sizes.push(sample());
+                    renderer.play();
+                    await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+                    document.fonts.dispatchEvent(new Event('loadingdone'));
+                    sizes.push(sample());
+                    renderer.pause();
+                }
+                project.blocks[0].composite.elements[0].height = 12;
+                renderer.setProject(project);
+                renderer.seek(1);
+                const constrained = sample();
+                project.blocks[0].composite.elements[0].height = 60;
+                renderer.setProject(project);
+                renderer.seek(1);
+                sizes.push(sample());
+                renderer.destroy();
+                mount.remove();
+                return { sizes, constrained };
+            }, project);
+            for (const size of result.sizes) {
+                assert.ok(Math.abs(size.actual - size.expected) < 0.1, `requested font must be retained when the element has room: ${JSON.stringify(size)}`);
+                assert.equal(size.contained, true);
+            }
+            assert.ok(result.constrained.actual < result.constrained.expected, 'shrink still reduces text that exceeds the actual element bounds');
+            assert.equal(result.constrained.contained, true);
+            assert.deepEqual(errors, []);
+        } finally {
+            await browser.close();
+        }
+    });
+
     it('renders responsive composite layers and per-element numbers without rebuilding unchanged siblings or idle work', async t => {
         const original = mockVarsState.variables;
         mockVarsState.variables = [...original, { name: 'amount', group: 'Campaign', type: 'number', value: 1250 }];

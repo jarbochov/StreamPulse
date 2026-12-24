@@ -72,12 +72,18 @@ export function fitCompositeText(root, force = false) {
         if (!text.clientWidth || !text.clientHeight) continue;
         const style = getComputedStyle(text.parentElement);
         const base = parseFloat(style.fontSize);
+        const height = text.parentElement.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        if (height <= 0) continue;
         if (force) text._fitKey = '';
+        const previousHeight = text.style.height;
+        // Fit against the available element box, not the font's natural line box.
+        text.style.height = `${height}px`;
         window.OverlayShared.fitText(text, {
-            textFit: 'shrink', width: text.clientWidth, height: text.parentElement.clientHeight,
+            textFit: 'shrink', width: text.clientWidth, height,
             style: { fontSize: base, fontFamily: style.fontFamily }
         }, text._rawText || text.textContent);
         text.style.fontSize = `${parseFloat(text.style.fontSize) / base}em`;
+        text.style.height = previousHeight;
     }
 }
 
