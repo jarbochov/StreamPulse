@@ -11,6 +11,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 ## [Unreleased]
 
 ### Added
+- **Audience Poll Tournament**: Dynamic bracket and match overlay controls, optional active-match following, and configurable chat voting rules.
 - **Credit Suite (`/tools/credit-suite.html` & `/overlays/credit-suite.html`)**: Opt-in cinematic credits studio with mixed cards/crawls, aligned multi-layer composite cards, global typography/outline/shadow, multi-track media/audio editing, Auto-Reflow, shared variables and animated numbers, video/still exports, live OBS overlay, Operator Mode and Companion transport.
 - **Shared Color Palettes Library (`/api/palettes`)**: Centralized 2–8 stop custom color palettes persisted in `data/palettes.json` (included in backups, live `palettes-update` WebSocket sync) with a reusable Library & Builder modal shared across Custom Overlay Editor, OBS Pattern Studio, and OBS Border Studio.
 - **Operator Mode (`/operator.html`)**: Unified live-show control console with a customizable 1–4 column Live Board (including OBS Source Slots Switcher and OBS Source States cards), lazy-mounted domain tabs (Variables, Displays, Overlays, Timers + Subathon, Alerts, Music, Versus, Polls, Trivia, and server-saved Markdown Runbooks), Touch / Tablet Density, Quick Preset Pill Bar (`1`–`9`), Undo Toast, Live Activity Log, Two-Level Safety Locks (`Lock Layout` & `Show Mode`), OBS dock mode (`?profile=<id>&dock=1`), JSON import/export, and Companion triggers.

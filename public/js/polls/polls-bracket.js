@@ -101,6 +101,9 @@ export function tournamentFormSettings() {
                     loadedTournamentTemplate?.entrants.find(e => typeof e === 'object' && tournamentEntrantLabel(e) === name) || name),
                 matchDuration: Number($('tourney-duration').value),
                 blind: $('tourney-blind').checked,
+                numberVoting: $('tourney-vote-numbers').checked,
+                keywordVoting: $('tourney-vote-keywords').checked,
+                allowVoteChange: $('tourney-vote-change').checked,
                 announceChat: $('tourney-announce-chat').checked,
                 progressionMode: 'vote', scoringType: 'points', bestOf: 0, isPoll: true
             };
@@ -148,6 +151,9 @@ export function loadPollTournamentTemplate(id) {
             }
             duration.value = String(template.matchDuration);
             $('tourney-blind').checked = template.blind;
+            $('tourney-vote-numbers').checked = template.numberVoting !== false;
+            $('tourney-vote-keywords').checked = template.keywordVoting !== false;
+            $('tourney-vote-change').checked = Boolean(template.allowVoteChange);
             $('tourney-announce-chat').checked = template.announceChat !== false;
             setCreatePollTourneyLogo(template.logo || '');
             switchTab('tourney');
@@ -331,6 +337,45 @@ export function getCurrentMatch() {
                    matches[0];
         }
 
+export function selectPollDynamicMatch(id) {
+            const match = activeTourneyData?.matches?.find(item => item.id === id);
+            const section = match?.bracket === 'grand_finals' ? 'finals' : match?.bracket || 'winners';
+            return setPollDynamicView({ targetMatchId: id, followActive: false, ...(id ? { dynamicSection: section } : {}) });
+        }
+
+export async function setPollDynamicView(patch) {
+            const error = $('poll-dynamic-error');
+            try {
+                const response = await fetch('/api/polls/tournament/view', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not change the live view');
+                if (error) error.hidden = true;
+                setActiveTourneyData(data.tournament);
+                renderTournamentStudio(data.tournament);
+            } catch (err) {
+                if (error) { error.textContent = err.message; error.hidden = false; }
+                renderPollDynamicView(activeTourneyData);
+            }
+        }
+
+function renderPollDynamicView(t) {
+            const view = t?.viewSettings?.dynamic || {};
+            const display = $('poll-dynamic-display'), section = $('poll-dynamic-section');
+            const follow = $('poll-dynamic-follow'), match = $('poll-dynamic-match'), url = $('poll-dynamic-url');
+            if (!display || !section || !follow || !match || !url) return;
+            display.value = view.display || 'tree';
+            section.value = view.section || 'all';
+            follow.checked = Boolean(view.followActive);
+            const options = (t.matches || []).filter(item => !item.isBye).map(item =>
+                `<option value="${esc(item.id)}">${esc(item.roundName || 'Match')}: ${esc(item.entrant1?.name || 'TBD')} vs ${esc(item.entrant2?.name || 'TBD')}</option>`).join('');
+            const html = `<option value="">Active / next ready match</option>${options}`;
+            if (match.innerHTML !== html) match.innerHTML = html;
+            match.value = view.targetMatchId || '';
+            url.value = `${window.location.origin}/overlays/poll-tournament.html?control=live`;
+        }
+
 export function renderTournamentStudio(t) {
             const card = $('active-tournament-card');
             const createCard = $('create-tournament-card');
@@ -342,6 +387,10 @@ export function renderTournamentStudio(t) {
             }
 
             card.style.display = 'block';
+            renderPollDynamicView(t);
+            $('live-vote-numbers').checked = t.numberVoting !== false;
+            $('live-vote-keywords').checked = t.keywordVoting !== false;
+            $('live-vote-change').checked = Boolean(t.allowVoteChange);
             createCard.style.display = loadedTournamentTemplate ? 'block' : 'none';
             $('tourney-card-title').textContent = t.title;
             const liveLogoThumb = $('tourney-active-logo-thumb');
@@ -614,6 +663,23 @@ export async function repairPollBracket() {
                 toast('Losers bracket restored. A backup was saved.');
             } catch {
                 toast('Server error repairing bracket.');
+            }
+        }
+
+export async function setLiveTourneyVotingRule(key, value) {
+            try {
+                const res = await fetch('/api/polls/tournament/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ [key]: value })
+                });
+                const data = await res.json();
+                if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Could not update voting rules');
+                setActiveTourneyData(data.tournament);
+                renderTournamentStudio(data.tournament);
+            } catch (err) {
+                renderTournamentStudio(activeTourneyData);
+                toast(err.message || 'Could not update voting rules');
             }
         }
 

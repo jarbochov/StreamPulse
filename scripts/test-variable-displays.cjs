@@ -14,7 +14,68 @@ const createRoutes = require('../server/routes/variable-displays');
 const { normalizeCustomOverlay } = require('../server/services/overlays');
 const { createShareBundleService } = require('../server/services/share-bundle');
 const { createStaticRouter } = require('../server/static-router');
+const { createTimerService } = require('../server/services/timers');
+const { createTimersRoutes } = require('../server/routes/timers');
 const fixture = require('./fixtures/variable-display.cjs');
+
+test('standalone countdown autostarts only its selected timer and never restarts a running timer', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-countdown-autostart-'));
+    const timers = createTimerService({ dataDir: dir });
+    timers.upsertTimer({ id: 'bound', kind: 'countdown', mode: 'duration', minutes: 5 });
+    timers.upsertTimer({ id: 'override', kind: 'countdown', mode: 'duration', minutes: 5 });
+    const timerRoutes = createTimersRoutes({ timerService: timers });
+    const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        if (url.pathname === '/api/custom-overlays/assets') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify([{ kind: 'font', family: 'Fixture Custom Font', url: '/fixture.woff2' }]));
+        } else if (url.pathname === '/api/variable-displays') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ displays: [{ id: 'countdown', kind: 'countdown', countdown: { timerId: 'bound' } }] }));
+        } else if (url.pathname === '/api/variables') {
+            res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}');
+        } else if (url.pathname.startsWith('/api/timers')) {
+            await timerRoutes(req, res, url.pathname);
+        } else if (url.pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{}');
+        } else if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox'] });
+    t.after(async () => {
+        await browser.close();
+        await new Promise(resolve => server.close(resolve));
+        timers.stopTimerTicker();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const base = `http://127.0.0.1:${server.address().port}/overlays/display.html?id=countdown`;
+    await page.goto(`${base}&autostart=true&preview=1`, { waitUntil: 'networkidle2' });
+    assert.equal(timers.getTimerOrThrow('bound').state, 'idle');
+    await page.goto(`${base}&autostart=true&sample=1`, { waitUntil: 'networkidle2' });
+    assert.equal(timers.getTimerOrThrow('bound').state, 'idle');
+    await page.goto(`${base}&timer=override&autostart=true`, { waitUntil: 'networkidle2' });
+    assert.equal(timers.getTimerOrThrow('bound').state, 'idle');
+    assert.equal(timers.getTimerOrThrow('override').state, 'running');
+    const started = timers.getTimerOrThrow('override').startedAt;
+    await page.reload({ waitUntil: 'networkidle2' });
+    assert.equal(timers.getTimerOrThrow('override').startedAt, started);
+    timers.applyTimerControl('override', 'pause');
+    await page.reload({ waitUntil: 'networkidle2' });
+    assert.equal(timers.getTimerOrThrow('override').state, 'running');
+    await page.goto(`${base.replace('/overlays/display.html', '/variable-displays.html')}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('button[data-builder-view="appearance"]');
+    await page.click('button[data-builder-view="appearance"]');
+    await page.waitForSelector('[data-cd-style="fontFamily"]');
+    const families = await page.$$eval('[data-cd-style="fontFamily"] option', options => options.map(option => option.value));
+    assert.ok(families.includes('Fixture Custom Font'), 'uploaded fonts must be available in the countdown picker');
+    await page.select('[data-cd-style="fontFamily"]', 'Fixture Custom Font');
+    assert.equal(await page.$eval('[data-cd-style="fontFamily"]', select => select.value), 'Fixture Custom Font');
+    assert.deepEqual(errors, []);
+});
 
 test('displays validate ordered sections, fixed cells, type boundaries and read-only role paths', () => {
     assert.throws(() => normalizeDisplay({ kind: 'chart' }), /Unsupported/);

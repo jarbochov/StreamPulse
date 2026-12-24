@@ -262,6 +262,16 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
         });
         await page.click('#tab-btn-tourney');
         await page.waitForSelector('#save-tourney-template', { visible: true });
+        await page.select('#poll-dynamic-display', 'match');
+        await page.waitForFunction(() => window.activeTourneyData?.viewSettings?.dynamic?.display === 'match');
+        assert.equal(service.getPollTournament().viewSettings.dynamic.display, 'match');
+        assert.match(await page.$eval('#poll-dynamic-url', el => el.value), /control=live/);
+        await page.$eval('#live-vote-numbers', el => el.click());
+        await page.waitForFunction(() => window.activeTourneyData?.numberVoting === false);
+        assert.equal(service.getActivePoll().settings.numberVoting, false);
+        await page.$eval('#live-vote-change', el => el.click());
+        await page.waitForFunction(() => window.activeTourneyData?.allowVoteChange === true);
+        assert.equal(service.getActivePoll().settings.allowVoteChange, true);
         await page.click('#save-tourney-template');
         await page.waitForFunction(() => document.querySelectorAll('[data-template-id]').length === 1);
         await page.click('#save-tourney-checkpoint');

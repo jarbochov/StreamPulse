@@ -383,6 +383,8 @@ function createPollService({
             settings: {
                 blind: !!poll.settings?.blind,
                 keywordVoting: poll.settings?.keywordVoting !== false,
+                numberVoting: poll.settings?.numberVoting !== false,
+                allowVoteChange: Boolean(poll.settings?.allowVoteChange),
                 subMultiplier: Number(poll.settings?.subMultiplier) || 1,
                 resultsSeconds: Number(poll.settings?.resultsSeconds) || 15,
                 celebration: poll.settings?.celebration || {}
@@ -498,6 +500,8 @@ function createPollService({
         const settings = {
             blind: Boolean(params.blind),
             keywordVoting: params.keywordVoting !== false,
+            numberVoting: params.numberVoting !== false,
+            allowVoteChange: Boolean(params.allowVoteChange),
             allowMultiple: Boolean(params.allowMultiple),
             subMultiplier: Math.max(1, Math.min(10, Number(params.subMultiplier) || 1)),
             resultsSeconds: Math.max(3, Math.min(300, Number(params.resultsSeconds) || 15)),
@@ -728,8 +732,12 @@ function createPollService({
             weight = activePoll.settings.subMultiplier;
         }
 
-        if (!activePoll.settings?.allowMultiple && voters.has(uid)) {
-            return false;
+        const previous = voters.get(uid);
+        if (!activePoll.settings?.allowMultiple && previous) {
+            if (!activePoll.settings?.allowVoteChange || previous.choiceId === choiceIndex) return false;
+            const previousChoice = activePoll.choices[previous.choiceId];
+            if (!previousChoice) return false;
+            previousChoice.votes = Math.max(0, previousChoice.votes - previous.weight);
         }
 
         voters.set(uid, { choiceId: choiceIndex, weight });
@@ -778,7 +786,7 @@ function createPollService({
         } else {
             // 2. Direct single digit or 10: "1" through "10"
             const numMatch = text.match(/^([1-9]|10)$/);
-            if (numMatch) {
+            if (numMatch && activePoll.settings?.numberVoting !== false) {
                 const num = parseInt(numMatch[1], 10);
                 if (num >= 1 && num <= activePoll.choices.length) {
                     choiceIndex = num - 1;
@@ -1154,6 +1162,9 @@ function createPollService({
             matchDuration = 60,
             blind = false,
             subMultiplier = 1,
+            numberVoting = true,
+            keywordVoting = true,
+            allowVoteChange = false,
             roundRobinLegs = 1,
             pointsSystem = '3-1-0',
             pointsPerWin,
@@ -1234,6 +1245,9 @@ function createPollService({
                 roundCount: Math.max(...rrMatches.map(m => m.round || 1)),
                 matchDuration: Math.max(10, Number(matchDuration) || 60),
                 blind: Boolean(blind),
+                numberVoting: numberVoting !== false,
+                keywordVoting: keywordVoting !== false,
+                allowVoteChange: Boolean(allowVoteChange),
                 subMultiplier: Number(subMultiplier) || 1,
                 status: 'READY',
                 activeMatchId: rrMatches[0]?.id || null,
@@ -1622,6 +1636,9 @@ function createPollService({
             roundCount,
             matchDuration: Math.max(10, Number(matchDuration) || 60),
             blind: Boolean(blind),
+            numberVoting: numberVoting !== false,
+            keywordVoting: keywordVoting !== false,
+            allowVoteChange: Boolean(allowVoteChange),
             subMultiplier: Number(subMultiplier) || 1,
             tieBreaker,
             status: 'READY',
@@ -1874,6 +1891,9 @@ function createPollService({
             choices: [match.entrant1.name, match.entrant2.name],
             duration: targetTourney.matchDuration,
             blind: targetTourney.blind,
+            numberVoting: targetTourney.numberVoting !== false,
+            keywordVoting: targetTourney.keywordVoting !== false,
+            allowVoteChange: Boolean(targetTourney.allowVoteChange),
             subMultiplier: targetTourney.subMultiplier,
             tournamentMatchId: match.id,
             tournamentId: targetTourney.id,
@@ -2431,6 +2451,14 @@ function createPollService({
             }
         }
         if (settings.blind !== undefined) targetTourney.blind = Boolean(settings.blind);
+        for (const key of ['numberVoting', 'keywordVoting', 'allowVoteChange']) {
+            if (settings[key] === undefined) continue;
+            targetTourney[key] = Boolean(settings[key]);
+            if (getLinkedTournament(activePoll)?.tournament === targetTourney) {
+                activePoll.settings[key] = targetTourney[key];
+                broadcastUpdate();
+            }
+        }
         if (settings.highlightLive !== undefined) targetTourney.highlightLive = Boolean(settings.highlightLive);
         if (settings.activeMatchId !== undefined) {
             targetTourney.activeMatchId = (settings.activeMatchId === null || settings.activeMatchId === 'none' || settings.activeMatchId === '') ? null : String(settings.activeMatchId);
@@ -2459,6 +2487,29 @@ function createPollService({
             };
         }
         const current = targetTourney.viewSettings;
+
+        if (isPollTourney && ['display', 'dynamicSection', 'followActive', 'targetMatchId'].some(key => viewOptions[key] !== undefined)) {
+            const next = { display: 'tree', section: 'all', followActive: false, targetMatchId: null, ...current.dynamic };
+            if (viewOptions.display !== undefined) {
+                if (!['tree', 'focus', 'match'].includes(viewOptions.display)) throw new Error('Invalid dynamic display');
+                next.display = viewOptions.display;
+            }
+            if (viewOptions.dynamicSection !== undefined) {
+                if (!['all', 'winners', 'losers', 'finals'].includes(viewOptions.dynamicSection)) throw new Error('Invalid dynamic bracket section');
+                next.section = viewOptions.dynamicSection;
+            }
+            if (viewOptions.followActive !== undefined) {
+                const value = String(viewOptions.followActive).toLowerCase();
+                if (!['true', 'false', '1', '0'].includes(value)) throw new Error('Invalid followActive value');
+                next.followActive = value === 'true' || value === '1';
+            }
+            if (viewOptions.targetMatchId !== undefined) {
+                const id = String(viewOptions.targetMatchId || '');
+                if (id && !(targetTourney.matches || []).some(match => match.id === id && !match.isBye)) throw new Error('Match not found');
+                next.targetMatchId = id || null;
+            }
+            current.dynamic = next;
+        }
 
         // 1. Focus mode handling (enable, disable, toggle)
         if (viewOptions.focus !== undefined) {
@@ -2719,6 +2770,8 @@ function createPollService({
                 progressionMode: 'vote', scoringType: 'points', bestOf: 0,
                 matchDuration: Math.max(10, Math.min(3600, Number(source.matchDuration) || 60)),
                 blind: Boolean(source.blind), subMultiplier: Number(source.subMultiplier) || 1,
+                numberVoting: source.numberVoting !== false, keywordVoting: source.keywordVoting !== false,
+                allowVoteChange: Boolean(source.allowVoteChange),
                 announceChat: source.announceChat !== false, isPoll: true,
                 roundRobinLegs: Number(source.roundRobinLegs) || 1,
                 pointsSystem: source.pointsSystem || '3-1-0',

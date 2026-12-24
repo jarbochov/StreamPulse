@@ -250,8 +250,34 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
         if (ws) { try { ws.close(); } catch { /* ignore */ } }
     });
 
+    async function autoStartCountdown() {
+        if (params.get('autostart') !== 'true' || ['true', '1'].includes(params.get('preview')) || params.get('sample') === '1') return;
+        const display = state.variableDisplays.find(item => item.id === displayId && item.kind === 'countdown');
+        const timerId = timerOverride || display?.countdown?.timerId;
+        if (!display || !timerId || !state.timers[timerId]) {
+            console.warn('[Display] Countdown autostart skipped: display or bound timer unavailable.');
+            return;
+        }
+        try {
+            const response = await fetch(`/api/timers/${encodeURIComponent(timerId)}/control`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'start_if_stopped' })
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Timer autostart failed');
+            if (data.timer) state.timers[timerId] = data.timer;
+            scheduleRender();
+        } catch (error) {
+            console.error('[Display] Timer autostart failed:', error);
+        }
+    }
+
     if (displayId) {
-        Promise.all([refreshDisplays(), refreshVariables(), refreshTimers()]).then(scheduleRender);
+        Promise.all([refreshDisplays(), refreshVariables(), refreshTimers()]).then(() => {
+            scheduleRender();
+            return autoStartCountdown();
+        });
         connectWs();
     }
 })();

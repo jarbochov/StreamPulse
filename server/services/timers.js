@@ -471,6 +471,10 @@ function createTimerService({
 
     function applyTimerControl(idOrTimer, action, params = {}) {
         const timer = typeof idOrTimer === 'string' ? getTimerOrThrow(idOrTimer) : idOrTimer;
+        if (action === 'start_if_stopped') {
+            if (timer.state === 'running') return buildTimerSnapshot(timer);
+            action = timer.state === 'paused' ? 'resume' : 'start';
+        }
         const now = Date.now();
         const eventType = { value: null };
         const adjustmentMs = parseDurationMs(params);

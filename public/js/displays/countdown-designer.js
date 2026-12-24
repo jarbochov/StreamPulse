@@ -5,7 +5,7 @@ const SOUND_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" 
 
 function buildFontOptionsHtml(currentFont) {
     const shared = window.OverlayShared || {};
-    const uploaded = (typeof shared.assetFonts === 'function' ? shared.assetFonts() : [])
+    const uploaded = (typeof shared.assetFonts === 'function' ? shared.assetFonts() : (Array.isArray(shared.assetFonts) ? shared.assetFonts : []))
         .map(f => (typeof f === 'string' ? f : (f?.family || f?.name || '')))
         .filter(Boolean);
     const google = Array.isArray(shared.GOOGLE_FONTS) && shared.GOOGLE_FONTS.length
@@ -624,6 +624,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     <select class="input" data-cd-style="fontFamily">${buildFontOptionsHtml(st.fontFamily)}</select>
                 </label>
                 ${typeof pickFont === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-font="1">Variable / Token…</button>' : ''}
+                <button type="button" class="btn btn-sm" data-cd-refresh-fonts>Refresh fonts</button>
+                <a class="btn btn-sm" href="/assets.html" target="_blank" rel="noopener">Manage fonts</a>
             </div>
             <div class="cd-grid" style="margin-bottom:8px;">
                 ${!useStageColors ? colorInput('data-cd-style="textColor"', 'Text color', st.textColor || '#ffffff', '#ffffff') : ''}
@@ -1144,6 +1146,16 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     onChange();
                 }
             });
+            return;
+        }
+        if (e.target.closest('[data-cd-refresh-fonts]')) {
+            const button = e.target.closest('[data-cd-refresh-fonts]');
+            button.disabled = true;
+            Promise.resolve(window.OverlayShared?.loadAssetFonts?.(true)).then(() => {
+                if (!button.isConnected) return;
+                const select = appearanceHost.querySelector('[data-cd-style="fontFamily"]');
+                if (select) select.innerHTML = buildFontOptionsHtml(cfg.style.fontFamily);
+            }).finally(() => { button.disabled = false; });
             return;
         }
         if (e.target.closest('[data-cd-pick-font]') && typeof pickFont === 'function') {

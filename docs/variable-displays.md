@@ -186,6 +186,8 @@ Use **Showcase Carousel** to cycle smoothly through sponsor cards, team rosters,
 
 Use **Escalating Countdown** (`kind: "countdown"`) to bind to any existing StreamPulse timer (or pass `?timer=<timerId>` in the OBS URL) and smoothly grow the timer across configurable stages as it approaches `00:00`:
 
+In the display's Appearance tab, select uploaded Asset Library fonts, Google fonts, or a font variable. Use **Refresh fonts** after uploading a font. To start or resume the timer when the standalone OBS source loads, check **Start or resume the bound timer** before copying the OBS URL, or append `&autostart=true`. A running timer is left untouched; `&timer=<id>` overrides the saved binding. This is opt-in, applies to standalone URLs only, and is suppressed with `preview=1` or `preview=true`.
+
 Inside a Custom Overlay, select the named timer on the saved design; start, pause, adjust and reset it from Timer Manager, Operator or Companion. The placement follows that live timer without reloading. Score-variable and Variable Set roster changes likewise update their bound displays without a forced refresh. Removing or replacing a display disposes its local timers and listeners.
 
 - **Configurable Escalation Stages & Linked Boundaries**: Defaults to 3 stages (**10:00 → 1:00** gentle grow, **1:00 → 0:10** dramatic build-up, **0:10 → 0:00** full-screen takeover), with up to 6 custom stages—each with `MM:SS` time ranges, fit-to-canvas screen size `%` growth (optionally linked so Stage 1's end automatically matches Stage 2's start), per-stage colors, glow intensity, screen vignette, motion (`Pulse`, `Heartbeat`, `Shake`), and per-stage tick sound with 1-click audition buttons.

@@ -420,7 +420,8 @@ Dedicated endpoints managing audience chat brackets in Poll Manager, completely 
 - `POST /api/polls/tournament/select-match` — Sets active match: `{ "matchId": "m_1_2" }`.
 - `POST /api/polls/tournament/reset-match` — Clears score of a match.
 - `POST /api/polls/tournament/rollback` — Rolls back completed match and downstream matches: `{ "matchId": "m_1_1" }`.
-- `POST /api/polls/tournament/settings` — Updates poll tournament title or settings.
+- `GET` or `POST /api/polls/tournament/settings` — Updates settings and returns `{ "status": "ok", "tournament": {...} }`. For chat voting, send boolean `numberVoting`, `keywordVoting`, and `allowVoteChange` in JSON or query parameters. Commands such as `!vote 1` remain enabled. Disabling both input options requires a command. Changes affect the active ballot and later matches; vote changes replace the previous weighted vote while voting is open.
+- `GET` or `POST /api/polls/tournament/view` — Updates live view controls. Example: `GET /api/polls/tournament/view?display=focus&dynamicSection=losers&followActive=false&targetMatchId=lb_1_1`. POST accepts the same names in JSON. `display` is `tree`, `focus`, or `match`; `dynamicSection` is `all`, `winners`, `losers`, or `finals`; `followActive` is boolean; `targetMatchId` is a match ID or an empty string to clear. Returns `{ "status": "ok", "tournament": {...}, ... }` with `tournament.viewSettings.dynamic`. These controls affect only `/overlays/poll-tournament.html?control=live`; existing bracket camera settings and static URLs remain separate. A focused target's bracket takes precedence over a different selected section so the match remains visible.
 - `POST /api/polls/tournament/reset` — Resets active poll tournament.
 - `GET /api/polls/tournament/presets` — Returns `{ "status": "ok", "presets": [...] }`, the poll-only tournament templates.
 - `POST /api/polls/tournament/presets` — Saves a clean template from creation settings, the active bracket, or a saved bracket. Bodies: `{ "name": "Friday bracket", "title": "Friday", "format": "double", "entrants": ["A", "B", "C", "D"], "matchDuration": 60 }`, `{ "name": "Friday bracket", "fromActive": true }`, or `{ "name": "Friday bracket", "historyId": "checkpoint-..." }`. Returns `{ "status": "ok", "preset": { ... } }`. Entrants may be strings or `{ "name": "A", "tag": "Team", "color": "#123456" }` objects. Templates exclude progress/results and enforce chat-vote scoring.
@@ -553,6 +554,7 @@ Synchronized multi-runner clocks for speedrun races with individual splits and d
   { "action": "toggle" }
   ```
 - **Response**: `{ "ok": true, "timer": {...} }`, including `state` and the applicable `remainingMs` or `elapsedMs`.
+- Use `{"action":"start_if_stopped"}` (or `GET .../control?action=start_if_stopped`) for atomic overlay-load behavior: leave running timers untouched, resume paused timers, otherwise start.
 
 ### Reset Timer
 - **Endpoint**: `POST /api/timers/:id/control`

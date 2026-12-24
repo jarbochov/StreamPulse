@@ -7,6 +7,34 @@ const path = require('path');
 const { createPollService } = require('../server/services/polls');
 const { createSsnService } = require('../server/services/ssn');
 
+test('Tournament voting rules replace weighted votes and survive reload', t => {
+    const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-voting-rules-'));
+    const options = { dataDir: dir, log: () => {}, error: () => {} };
+    let service = createPollService(options);
+    t.after(() => { service.destroy(); fs.rmSync(dir, { recursive: true, force: true }); });
+    const tournament = service.createTournament({
+        entrants: ['Alpha', 'Beta'], isPoll: true, numberVoting: false,
+        keywordVoting: false, allowVoteChange: true, subMultiplier: 2
+    });
+    service.startTournamentMatch(tournament.matches[0].id, { isPoll: true });
+    const vote = (userId, message, subscriber = false) => service.handleChatMessage({ userId, message, subscriber });
+    assert.equal(vote('a', '1'), false);
+    assert.equal(vote('a', 'Alpha'), false);
+    assert.equal(vote('a', '!vote 1', true), true);
+    assert.equal(vote('a', '!vote 2'), true);
+    assert.equal(vote('a', '!vote 2'), false);
+    assert.deepEqual(service.getActivePoll().choices.map(c => c.votes), [0, 1]);
+    service.destroy();
+    service = createPollService(options);
+    assert.equal(vote('a', '!vote 1', true), true);
+    assert.deepEqual(service.getActivePoll().choices.map(c => c.votes), [2, 0]);
+    service.updateTournamentSettings({ numberVoting: true, allowVoteChange: false }, { isPoll: true });
+    assert.equal(vote('b', '2'), true);
+    assert.equal(vote('a', '2'), false);
+    service.advanceTournamentMatch(tournament.matches[0].id, 'Alpha', { isPoll: true });
+    assert.equal(vote('b', '!vote 1'), false);
+});
+
     test('Extending an old untimed poll starts a fresh deadline and preserves it across restart', (t) => {
         const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-untimed-poll-'));
         const options = { dataDir: dir, log: () => {}, error: () => {} };

@@ -319,6 +319,13 @@
                                     </div>
                                 </div>
                             </div>
+                            <details class="preview-source-details">
+                                <summary>Voting rules</summary>
+                                <p>Changes apply to the current open vote and future matches. Commands such as !vote 1 always work.</p>
+                                <label><input id="live-vote-numbers" type="checkbox" onchange="setLiveTourneyVotingRule('numberVoting', this.checked)"> Accept bare numbers</label>
+                                <label><input id="live-vote-keywords" type="checkbox" onchange="setLiveTourneyVotingRule('keywordVoting', this.checked)"> Accept natural keywords</label>
+                                <label><input id="live-vote-change" type="checkbox" onchange="setLiveTourneyVotingRule('allowVoteChange', this.checked)"> Allow voters to change their vote</label>
+                            </details>
                             
                             <div class="match-entrants-grid">
                                 <div class="entrant-badge-block" id="entrant1-box">
@@ -389,6 +396,22 @@
                             </div>
                         </div>
 
+                        <div class="card-section">
+                            <div class="micro-heading">Dynamic OBS Bracket View</div>
+                            <p class="hint">Controls sources using the dynamic bracket URL. Other bracket sources keep their existing view.</p>
+                            <div class="poll-dynamic-view-controls">
+                                <label>View <select id="poll-dynamic-display" class="form-control" onchange="setPollDynamicView({display:this.value})">
+                                    <option value="tree">Bracket Tree</option><option value="focus">Focused Match in Tree</option><option value="match">Match HUD</option>
+                                </select></label>
+                                <label>Bracket <select id="poll-dynamic-section" class="form-control" onchange="setPollDynamicView({dynamicSection:this.value,followActive:false})">
+                                    <option value="all">All</option><option value="winners">Winners</option><option value="losers">Losers</option><option value="finals">Grand Finals</option>
+                                </select></label>
+                                <label>Match <select id="poll-dynamic-match" class="form-control" onchange="selectPollDynamicMatch(this.value)"></select></label>
+                                <label class="poll-dynamic-follow"><input type="checkbox" id="poll-dynamic-follow" onchange="setPollDynamicView({followActive:this.checked})"> Follow active match automatically</label>
+                            </div>
+                            <p class="hint" id="poll-dynamic-error" role="alert" hidden></p>
+                            <div class="url-box"><input type="text" class="form-control" id="poll-dynamic-url" readonly aria-label="Dynamic bracket overlay URL"><button type="button" class="btn-secondary btn-sm" onclick="copyUrl('poll-dynamic-url', this)">Copy URL</button></div>
+                        </div>
                         <!-- Bracket Tree Preview in Studio -->
                         <div class="card-section">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
@@ -458,6 +481,14 @@
                                         <option value="300">5 minutes per match</option>
                                         <option value="0">Manual (Open until crowned)</option>
                                     </select>
+                                </div>
+
+                                <div class="form-group">
+                                    <label>Accepted chat votes</label>
+                                    <p class="toggle-desc">Commands such as !vote 1 always work. Disable both options to require a command.</p>
+                                    <label><input type="checkbox" id="tourney-vote-numbers" checked> Bare numbers</label>
+                                    <label><input type="checkbox" id="tourney-vote-keywords" checked> Natural keywords</label>
+                                    <label><input type="checkbox" id="tourney-vote-change"> Allow voters to change their vote</label>
                                 </div>
 
                                 <div class="toggle-row" style="margin-bottom: 0.85rem;">
@@ -909,6 +940,7 @@
                                                 <option value="compact">Compact Overview (?layout=compact)</option>
                                             </select>
                                         </div>
+                                        <label class="poll-dynamic-follow"><input type="checkbox" id="tourney-opt-live-view" onchange="updateTourneyOverlayUrl()"> Use dynamic live view (?control=live)</label>
                                         <div>
                                             <label for="tourney-opt-camera" style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Smart Framing Camera (?focus=)</label>
                                             <select id="tourney-opt-camera" class="form-control" style="font-size: 0.75rem; padding: 0.35rem 0.5rem;" onchange="updateTourneyOverlayUrl()">

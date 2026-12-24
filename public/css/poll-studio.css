@@ -807,3 +807,9 @@ input:checked + .slider:before {
 .btn-secondary.btn-sm, .btn-danger.btn-sm { font-weight: 600; }
 .preset-chip-btn { white-space: nowrap; }
 .ov-links .btn-sm, .bracket-steps .btn-sm { flex: 0 0 auto; }
+.poll-dynamic-view-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.poll-dynamic-view-controls > label:not(.poll-dynamic-follow) { display: flex; flex-direction: column; gap: .25rem; flex: 1 1 150px; min-width: 0; color: var(--text-muted); font-size: .75rem; }
+.poll-dynamic-follow { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); font-size: .75rem; }
+#poll-dynamic-error { color: var(--danger, #f85149); }
+#poll-dynamic-url { min-width: 0; flex: 1; }
+#poll-dynamic-url + button { flex-shrink: 0; }

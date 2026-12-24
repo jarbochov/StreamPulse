@@ -336,7 +336,7 @@ async function loadLibrary() {
     state.palettes = Array.isArray(palettesRes?.palettes) ? palettesRes.palettes : (Array.isArray(palettesRes) ? palettesRes : []);
     state.loaded = true;
     updateThemesCountPill();
-    window.OverlayShared?.loadAssetFonts?.();
+    await window.OverlayShared?.loadAssetFonts?.();
     renderLibrary();
 }
 
@@ -1161,6 +1161,7 @@ function renderBuilder() {
                 ? 'Add this Display URL as an OBS Browser Source (e.g. 420×110 for horizontal, 220×260 for vertical) or place it inside any Custom Overlay.'
                 : 'Use the saved source as-is, or override the bound variable/set for this placement.';
     }
+    $('#countdown-autostart-option').hidden = kind !== 'countdown';
     if (kind === 'inventory') { renderCatalogItems(); renderSections(); }
     if (kind === 'table') tableDesigner.render();
     if (kind === 'badge') badgeDesigner.render();
@@ -2330,7 +2331,10 @@ function installEvents() {
     $('#revert-display')?.addEventListener('click', revertDisplay);
     $('#duplicate-display').addEventListener('click', () => duplicateDisplay(state.draft));
     $('#copy-obs-url')?.addEventListener('click', () => {
-        if (state.draft?.id) copyToClipboard(obsUrlFor(state.draft.id), 'OBS URL');
+        if (state.draft?.id) {
+            const autostart = state.draft.kind === 'countdown' && $('#countdown-autostart').checked;
+            copyToClipboard(obsUrlFor(state.draft.id) + (autostart ? '&autostart=true' : ''), 'OBS URL');
+        }
     });
     $('#open-operator')?.addEventListener('click', event => {
         if (!state.draft?.id) {

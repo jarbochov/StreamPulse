@@ -546,6 +546,7 @@ export function savePollsOverlayPrefs() {
                     },
                     tourney: {
                         layout: $('tourney-opt-layout')?.value,
+                        liveView: $('tourney-opt-live-view')?.checked,
                         bracket: $('tourney-opt-bracket')?.value,
                         theme: $('tourney-opt-theme')?.value,
                         headingfont: $('tourney-opt-heading-font')?.value,
@@ -631,6 +632,7 @@ export function restorePollsOverlayPrefs() {
                 if (prefs.tourney) {
                     const t = prefs.tourney;
                     if (t.layout !== undefined && $('tourney-opt-layout')) $('tourney-opt-layout').value = t.layout;
+                    if (t.liveView !== undefined && $('tourney-opt-live-view')) $('tourney-opt-live-view').checked = Boolean(t.liveView);
                     if (['all', 'winners', 'losers', 'finals'].includes(t.bracket) && $('tourney-opt-bracket')) $('tourney-opt-bracket').value = t.bracket;
                     if (t.theme !== undefined && $('tourney-opt-theme')) $('tourney-opt-theme').value = t.theme;
                     if (t.headingfont !== undefined && $('tourney-opt-heading-font')) $('tourney-opt-heading-font').value = t.headingfont;
@@ -773,6 +775,7 @@ export function updateTourneyOverlayUrl() {
             const theme = themeSelect.value || 'card';
 
             const urlParams = new URLSearchParams();
+            if ($('tourney-opt-live-view')?.checked) urlParams.set('control', 'live');
             const bracketSelect = $('tourney-opt-bracket');
             if (bracketSelect) {
                 const isTree = !layoutSelect || layoutSelect.value !== 'active';

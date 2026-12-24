@@ -564,6 +564,7 @@
                         <label for="poll-tourney-layout">Bracket Layout</label>
                         <select id="poll-tourney-layout">
                             <option value="tree" selected>Full Bracket Tree (?layout=tree)</option>
+                            <option value="live">Dynamic Live View (controlled in Poll Manager)</option>
                             <option value="focus">Dynamic Focus / Zoomed on Active Matches (?layout=focus)</option>
                             <option value="active">Active Match Lower-Third HUD (?layout=active)</option>
                             <option value="compact">Compact Overview (?layout=compact)</option>
@@ -1467,7 +1468,8 @@
         const pollTourneyP1Color = $('poll-tourney-p1color') ? readCtrlVal('poll-tourney-p1color').trim() : '';
         const pollTourneyP2Color = $('poll-tourney-p2color') ? readCtrlVal('poll-tourney-p2color').trim() : '';
         setUrl('poll-tourney-url', buildUrl('/poll-tournament.html', {
-            layout: pollTourneyLayout !== 'tree' ? pollTourneyLayout : '',
+            control: pollTourneyLayout === 'live' ? 'live' : '',
+            layout: !['tree', 'live'].includes(pollTourneyLayout) ? pollTourneyLayout : '',
             overlay: pollTourneyTheme !== 'card' ? pollTourneyTheme : '',
             radius: pollTourneyRadius,
             showscores: pollTourneyScores === '0' ? '0' : '',

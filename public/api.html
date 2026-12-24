@@ -625,7 +625,7 @@
                     method: 'POST', path: '/api/timers/{id}/control',
                     desc: 'Control a timer (start/pause/resume/reset/visibility/set_time/add_time/subtract_time)',
                     companion: true,
-                    details: 'Accepts JSON body or query params. Examples: /api/timers/starting-soon/control?action=start, /api/timers/starting-soon/control?action=pause, /api/timers/starting-soon/control?action=resume, /api/timers/run-clock/control?action=set_time&minutes=5, /api/timers/starting-soon/control?action=add_time&seconds=30, /api/timers/starting-soon/control?action=subtract_time&seconds=10, /api/timers/starting-soon/control?action=visibility&value=toggle. Countdown subtraction clamps at zero and completes the timer when it reaches zero. Date/time countdowns can also be paused and resumed; resuming shifts the target forward to preserve the paused remaining time.'
+                    details: 'Accepts JSON body or query params. Actions include start, pause, resume, start_if_stopped, set_time, add_time, subtract_time and visibility. start_if_stopped atomically starts an idle/completed timer, resumes a paused timer and leaves a running timer unchanged. Examples: /api/timers/starting-soon/control?action=start_if_stopped or POST {"action":"start_if_stopped"}. Returns {ok:true,timer:{...}}. Countdown subtraction clamps at zero; resuming a date countdown shifts its target to preserve remaining time.'
                 },
                 {
                     method: 'GET', path: '/api/timers/{id}/field/{field}',
@@ -772,7 +772,7 @@
                 { method: 'GET / POST', path: '/api/variable-displays/:id/carousel/next', desc: 'Step, jump, or pause a Showcase Carousel display',
                     details: 'Companion-friendly GET/POST runtime endpoints for saved Showcase Carousel displays: /carousel/next, /carousel/prev, /carousel/goto?index=0, and /carousel/pause (optional &paused=0|1; omits paused to toggle). Respects sequential, random, and weighted rotation modes.' },
                 { method: 'GET', path: '/overlays/display.html?id=:id&timer=:timerId', desc: 'Render a saved Escalating Countdown display in OBS',
-                    details: 'Binds to the saved StreamPulse timer (or overrides via ?timer=<timerId>) and animates GPU-composited multi-stage fit-to-canvas growth, 9-point Start→End position glide, per-digit Slide Down / Slide Up / 3D Flip / Pop / Fade transitions, digital colon blink/pulse, auto-trimmed single-number seconds, single or per-stage colors/vignette/tick sounds, full border & palette styling, and custom completion text at 00:00.' },
+                    details: 'Binds to the saved timer or overrides it with &timer=<timerId>. Add &autostart=true to start a stopped timer or resume a paused one on standalone source load; a running timer is unchanged. Preview URLs (preview=1 or true) never start it. The countdown supports multi-stage growth, digit animations, fonts, styling and completion text.' },
                 { method: 'GET', path: '/api/variable-displays/:id', desc: 'Read one display design',
                     details: 'Returns one complete normalized definition or HTTP 404 { error }. IDs: letters, numbers, underscore, hyphen; maximum 60 characters.' },
                 { method: 'POST', path: '/api/variable-displays', desc: 'Create or replace a display',
@@ -2999,17 +2999,24 @@
                     details: 'Resets tournament via GET request.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/polls/tournament/settings',
+                    desc: 'Update tournament and voting rules',
+                    companion: true,
+                    details: 'Set numberVoting, keywordVoting and allowVoteChange as booleans in a JSON body or query string, e.g. ?numberVoting=false&keywordVoting=false&allowVoteChange=true. Commands remain enabled. Open and subsequent match ballots use these settings; changed votes replace the previous weighted vote while voting is open. Returns {status:"ok",tournament:{...}}.',
+                    body: '{ "numberVoting": false, "keywordVoting": false, "allowVoteChange": true }'
+                },
+                {
                     method: 'POST', path: '/api/polls/tournament/view',
                     desc: 'Audience bracket camera framing & section controls',
                     companion: true,
-                    details: 'Controls OBS audience bracket dynamic camera focus, pans between bracket rounds, or switches visible bracket section (winners/losers/finals/all) live without reloading.',
-                    body: '{ "focus": "toggle", "bracket": "cycle", "round": "next" }'
+                    details: 'For ?control=live overlays, display=tree|focus|match, dynamicSection=all|winners|losers|finals, followActive=true|false, and targetMatchId=<match ID or empty> set independent live view state. Returns status and tournament with viewSettings.dynamic. Legacy focus/bracket/round controls remain separate.',
+                    body: '{ "display": "focus", "dynamicSection": "losers", "followActive": false, "targetMatchId": "lb_1_1" }'
                 },
                 {
                     method: 'GET', path: '/api/polls/tournament/view',
                     desc: 'Companion trigger for poll tournament camera & section',
                     companion: true,
-                    details: 'Controls poll tournament view via GET request (?focus=toggle|1|0&bracket=winners|losers|finals|all|cycle&round=next|prev).'
+                    details: 'Same parameters as POST in the query string, e.g. ?display=match&followActive=true. Existing static URLs ignore dynamic settings.'
                 }
             ]
         },

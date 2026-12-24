@@ -1,4 +1,5 @@
 'use strict';
+/* global competitiveFixture */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,6 +7,49 @@ const path = require('path');
 const http = require('http');
 const puppeteer = require('puppeteer');
 const { createStaticRouter } = require('../server/static-router');
+const { installCompetitiveFixture } = require('./competitive-browser-fixture.cjs');
+
+test('poll dynamic overlay follows selected layout, section and active match without changing static overlays', async () => {
+    const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox'] });
+    const fixture = { id: 'dynamic-fixture', title: 'Audience Bracket', format: 'double', status: 'ACTIVE',
+        activeMatchId: 'w1', matches: [
+            { id: 'w1', round: 1, roundName: 'Winners', bracket: 'winners', status: 'ACTIVE', entrant1: { name: 'Alpha' }, entrant2: { name: 'Beta' } },
+            { id: 'l1', round: 2, roundName: 'Losers', bracket: 'losers', status: 'PENDING', entrant1: { name: 'Gamma' }, entrant2: { name: 'Delta' } },
+            { id: 'gf_1', round: 3, roundName: 'Grand Finals', bracket: 'grand_finals', status: 'PENDING', entrant1: { name: 'TBD' }, entrant2: { name: 'TBD' } }
+        ] };
+    try {
+        const dynamic = await browser.newPage(), fixed = await browser.newPage(), errors = [];
+        for (const page of [dynamic, fixed]) {
+            page.on('pageerror', error => errors.push(error.message));
+            await installCompetitiveFixture(page);
+            await page.goto(`http://competitive-fixture.test/overlays/poll-tournament.html${page === dynamic ? '?control=live' : '?layout=tree'}`, { waitUntil: 'domcontentloaded' });
+            await page.evaluate(tournament => competitiveFixture.sockets[0].receive('poll-tournament-update', tournament), fixture);
+            await page.waitForSelector('.double-elim-winners');
+        }
+        const command = async view => {
+            for (const page of [dynamic, fixed]) await page.evaluate(data => competitiveFixture.sockets[0].receive('poll-tournament-view', { isPoll: true, dynamic: data }), view);
+        };
+        await command({ display: 'tree', section: 'losers', followActive: false, targetMatchId: null });
+        assert.ok(await dynamic.$('.double-elim-losers'));
+        assert.equal(await dynamic.$('.double-elim-winners'), null);
+        assert.ok(await fixed.$('.double-elim-winners'), 'existing URL must not switch to the new live view');
+        await command({ display: 'match', section: 'losers', followActive: false, targetMatchId: 'l1' });
+        assert.match(await dynamic.$eval('.match-hud-card', node => node.textContent), /Gamma/);
+        await command({ display: 'focus', section: 'losers', followActive: false, targetMatchId: 'l1' });
+        assert.ok(await dynamic.$('.double-elim-losers'));
+        assert.equal(await dynamic.$('.match-hud-card'), null);
+        await command({ display: 'focus', section: 'winners', followActive: false, targetMatchId: 'l1' });
+        assert.ok(await dynamic.$('.double-elim-losers'), 'a focused target must remain visible even if the saved section differs');
+        await command({ display: 'tree', section: 'all', followActive: true, targetMatchId: null });
+        assert.ok(await dynamic.$('.double-elim-winners'));
+        await dynamic.evaluate(tournament => competitiveFixture.sockets[0].receive('poll-tournament-update', {
+            ...tournament, activeMatchId: 'l1', viewSettings: { dynamic: { display: 'tree', section: 'all', followActive: true, targetMatchId: null } }
+        }), fixture);
+        assert.ok(await dynamic.$('.double-elim-losers'), 'follow mode must change bracket as the active match moves');
+        assert.equal(await dynamic.$('.double-elim-winners'), null);
+        assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+});
 
 test('tournament overlay renders tree layout, active HUD layout, theme presets, and showscores toggle', async () => {
     let browser;
