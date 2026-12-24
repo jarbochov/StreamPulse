@@ -195,7 +195,8 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
             b.mediaUrl,
             ...(b.rows || []).flatMap(r => [r.role, r.name]),
             ...(b.names || []).flatMap(n => [n.name, n.editedName]),
-            ...(b.logos || []).flatMap(l => [l.label, l.url])
+            ...(b.logos || []).flatMap(l => [l.label, l.url]),
+            ...(b.composite?.elements || []).flatMap(e => [e.name, e.text, e.mediaUrl])
         ].join(' ').toLowerCase();
         return hay.includes(query);
     }
@@ -223,7 +224,15 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         const isDisabled = b.enabled === false;
         let inner = '';
 
-        if (b.type === 'spacer') {
+        if (b.type === 'composite') {
+            inner = `<div class="cs-field"><label>Card Name (not broadcast)</label><input type="text" data-cb="${esc(b.id)}" data-field="title" value="${esc(b.title)}"></div>
+                <p class="cs-cr-muted">Composite elements keep their own fonts, sizes and layout. Edit the design in the Studio inspector.</p>
+                ${b.composite.elements.map(element => `<div class="cs-field">
+                    <label>${esc(element.name)} (${esc(element.type)})${element.enabled ? '' : ' — hidden'}</label>
+                    ${['text', 'number', 'shape'].includes(element.type) ? `<textarea data-cr-element="${esc(element.id)}" data-cr-block="${esc(b.id)}" data-field="text">${esc(element.text)}</textarea>`
+                : element.type === 'image' ? `<input type="text" data-cr-element="${esc(element.id)}" data-cr-block="${esc(b.id)}" data-field="mediaUrl" value="${esc(element.mediaUrl)}">` : `<span class="cs-cr-muted">${esc(element.iconClass)}</span>`}
+                </div>`).join('')}`;
+        } else if (b.type === 'spacer') {
             inner = `<div class="cs-cr-muted">Blank vertical space (${b.spacerHeight || 120}px)</div>`;
         } else if (b.type === 'divider') {
             inner = `<div class="cs-cr-muted">Separator (${esc(b.dividerStyle || 'fade')})</div>`;
@@ -424,6 +433,10 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         viewEl.querySelectorAll('[data-cb]').forEach(el => {
             el.addEventListener('input', () => editBlock(el.dataset.cb, b => { b[el.dataset.field] = el.value; }, { undoGroup: `cb:${el.dataset.cb}:${el.dataset.field}` }));
         });
+        viewEl.querySelectorAll('[data-cr-element]').forEach(input => input.addEventListener('input', () => editBlock(input.dataset.crBlock, block => {
+            const element = block.composite.elements.find(e => e.id === input.dataset.crElement);
+            if (element) element[input.dataset.field] = input.value;
+        }, { undoGroup: `composite:${input.dataset.crBlock}:${input.dataset.crElement}:${input.dataset.field}` })));
         viewEl.querySelectorAll('[data-cr-enabled]').forEach(el => {
             el.addEventListener('change', () => editBlock(el.dataset.crEnabled, b => { b.enabled = el.checked; }, { reason: 'project-structure' }));
         });

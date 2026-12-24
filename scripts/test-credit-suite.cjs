@@ -89,6 +89,31 @@ function audioEditProject() {
     });
 }
 
+function compositeProject(id = 'composite-qa') {
+    return engine.normalizeProject({
+        id, name: 'Fictional Composite Campaign',
+        canvas: { preset: 'custom', width: 1280, height: 720, fps: 30, edgeFadeTop: 0, edgeFadeBottom: 0 },
+        theme: { headingFont: 'Arial', contentFont: 'Arial', maxColumnWidth: 1200, paddingH: 40 },
+        timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+        blocks: [{
+            id: 'campaign', type: 'composite', title: 'Internal Card Name', duration: 30,
+            transitionIn: 'none', transitionOut: 'none', paddingTop: 0, paddingBottom: 0,
+            composite: {
+                canvasWidth: 1200, canvasHeight: 540,
+                elements: [
+                    { id: 'label', type: 'text', name: 'Campaign Label', text: 'FICTIONAL COMMUNITY', x: 25, y: 8, width: 70, height: 12, fontSize: 32, fontWeight: '400' },
+                    { id: 'total', type: 'number', name: 'Campaign Total', text: '{{var.campaign.amount|number:2:comma:%24:}}', x: 25, y: 25, width: 70, height: 28, fontSize: 100 },
+                    { id: 'note', type: 'text', name: 'Thank You', text: 'Together we make good things happen.', x: 25, y: 66, width: 70, height: 16, fontSize: 26 },
+                    { id: 'logo', type: 'image', name: 'Fictional Logo', mediaUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="100" height="100"%3E%3Ccircle cx="50" cy="50" r="44" fill="%2338bdf8"/%3E%3Cpath d="M25 55 43 73 78 30" fill="none" stroke="white" stroke-width="8"/%3E%3C/svg%3E', x: 2, y: 25, width: 18, height: 40, fit: 'contain' },
+                    { id: 'icon', type: 'icon', name: 'Celebration', iconClass: 'fa-solid fa-star', x: 3, y: 6, width: 12, height: 16, fontSize: 60 },
+                    { id: 'panel', type: 'shape', name: 'Footer Panel', text: 'SEE YOU NEXT TIME', x: 25, y: 87, width: 70, height: 12, fontSize: 22, bgMode: 'gradient', bgColor: '#0F172ACC', bgColor2: '#2563EBCC', radius: 16, borderWidth: 1, borderStyle: 'solid' },
+                    { id: 'hidden', type: 'text', name: 'Hidden', text: 'NOT BROADCAST', enabled: false }
+                ]
+            }
+        }]
+    });
+}
+
 describe('Credit Suite — Independent Cinematic Credits Module', () => {
     let tmpDir;
     let service;
@@ -190,6 +215,337 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
     after(async () => {
         if (server) await new Promise(resolve => server.close(resolve));
         if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    it('normalizes composite card layers, preserves child bindings and exports their visible text', () => {
+        const input = compositeProject();
+        const card = input.blocks[0];
+        card.composite.variableBindings = { canvasHeight: '{{var.height}}' };
+        card.composite.elements[0].variableBindings = { fontSize: '{{var.size}}', id: '{{var.identity}}', '__proto__.polluted': '{{var.bad}}' };
+        card.composite.elements[1].numberAnim = { enabled: true, mode: 'flip', durationMs: 200 };
+        card.composite.elements.push({ id: 'total', type: 'unknown', x: 95, y: 99, width: 800, height: -2, mediaUrl: 'javascript:alert(1)' });
+        const saved = service.upsertProject(input);
+        const normalized = saved.blocks[0];
+        assert.equal(normalized.type, 'composite');
+        assert.equal(normalized.presentation, 'card');
+        assert.equal(normalized.composite.elements[1].numberAnim.mode, 'flip');
+        assert.deepEqual(normalized.composite.elements[0].variableBindings, { fontSize: '{{var.size}}' });
+        assert.deepEqual(normalized.composite.variableBindings, { canvasHeight: '{{var.height}}' });
+        const last = normalized.composite.elements.at(-1);
+        assert.notEqual(last.id, 'total');
+        assert.equal(last.type, 'text');
+        assert.equal(last.width, 5);
+        assert.equal(last.height, 1);
+        assert.equal(last.mediaUrl, '');
+        assert.equal(new Set(normalized.composite.elements.map(e => e.id)).size, normalized.composite.elements.length);
+        const resolved = engine.resolveProjectVariables(saved, expression => ({
+            '{{var.campaign.amount|number:2:comma:%24:}}': '$1,250.00', '{{var.size}}': '72', '{{var.height}}': '600'
+        })[expression] ?? expression);
+        assert.equal(resolved.blocks[0].composite.canvasHeight, 600);
+        assert.equal(resolved.blocks[0].composite.elements[0].fontSize, 72);
+        const text = engine.getBlockPlainText(resolved.blocks[0]);
+        assert.match(text, /\$1,250\.00/);
+        assert.match(text, /SEE YOU NEXT TIME/);
+        assert.doesNotMatch(text, /Internal Card Name|NOT BROADCAST/);
+        assert.match(engine.generateSrt(resolved), /\$1,250\.00/);
+        assert.deepEqual(engine.normalizeProject(JSON.parse(JSON.stringify(saved))), saved);
+        const bounded = engine.normalizeBlock({ type: 'composite', composite: { elements: Array.from({ length: 100 }, () => ({ id: 'same' })) } });
+        assert.equal(bounded.composite.elements.length, 64);
+        assert.equal(new Set(bounded.composite.elements.map(e => e.id)).size, 64);
+    });
+
+    it('edits composite card elements, variables, independent typography, dragging and undo in the Studio', async () => {
+        const original = mockVarsState.variables;
+        const activeProjectId = service.getState().activeProjectId;
+        mockVarsState.variables = [...original,
+            { name: 'amount', group: 'Campaign', type: 'number', value: 1250 },
+            { name: 'size', type: 'number', value: 76 }
+        ];
+        const project = service.upsertProject(compositeProject('composite-editor'), { setActive: true });
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.setDefaultTimeout(6000);
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.click('.cs-block-row[data-block-id="campaign"]');
+            await page.click('[data-b-subtab="content"]');
+            await page.waitForSelector('[data-composite-editor]');
+            assert.equal(await page.$$eval('.cs-composite-row', rows => rows.length), 7);
+            assert.equal(await page.$eval('[data-composite-id="total"] .cs-composite-text', node => node.textContent), '$1,250.00');
+            assert.equal(await page.$eval('[data-composite-id="label"]', node => getComputedStyle(node).fontWeight), '400');
+            assert.equal(await page.$('[data-composite-id="hidden"]'), null);
+            await page.click('[data-composite-select="total"]');
+            await page.$eval('[data-ce="fontSize"]', input => { input.value = '88'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            await page.click('[data-ce="fontSize"] + .cs-variable-pick');
+            await page.waitForSelector('#sp-picker[open] [data-token="var.size"]');
+            await page.click('#sp-picker [data-token="var.size"]');
+            await page.waitForFunction(() => document.querySelector('[data-ce="fontSize"]')?.disabled);
+            await page.click('[data-composite-duplicate]');
+            await page.waitForFunction(() => document.querySelectorAll('.cs-composite-row').length === 8);
+            await page.click('#cs-btn-undo');
+            await page.waitForFunction(() => document.querySelectorAll('.cs-composite-row').length === 7);
+            await page.click('#cs-btn-redo');
+            await page.waitForFunction(() => document.querySelectorAll('.cs-composite-row').length === 8);
+            await page.$$eval('[data-composite-select]', buttons => buttons.find(button => button.textContent.includes('copy')).click());
+            await page.click('[data-composite-delete]');
+            await page.waitForFunction(() => document.querySelectorAll('.cs-composite-row').length === 7);
+            await page.select('[data-composite-type]', 'text');
+            await page.click('[data-composite-add]');
+            await page.waitForFunction(() => document.querySelector('[data-ce="text"]')?.value === 'Your text');
+            await page.click('[data-composite-delete]');
+            await page.click('[data-composite-select="label"]');
+            const target = await page.$('[data-composite-id="label"]');
+            const box = await target.boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2 + 15, { steps: 4 });
+            await page.mouse.up();
+            const resized = await page.$('[data-composite-id="label"] .cs-composite-resize');
+            const corner = await resized.boundingBox();
+            await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2 + 12, { steps: 3 });
+            await page.mouse.up();
+            await page.$eval('.cs-composite-layers', node => node.scrollIntoView({ block: 'center' }));
+            const firstGrip = await page.$('[data-element-row="label"] .cs-grip'), secondGrip = await page.$('[data-element-row="total"] .cs-grip');
+            const firstBox = await firstGrip.boundingBox(), secondBox = await secondGrip.boundingBox();
+            await page.mouse.move(firstBox.x + 5, firstBox.y + 5);
+            await page.mouse.down();
+            await page.mouse.move(firstBox.x + 5, firstBox.y + 12, { steps: 3 });
+            await new Promise(resolve => setTimeout(resolve, 100));
+            await page.mouse.move(secondBox.x + 5, secondBox.y + secondBox.height + 5, { steps: 8 });
+            await page.mouse.up();
+            await page.waitForFunction(() => document.querySelector('.cs-composite-row')?.dataset.elementRow === 'total');
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            const saved = service.getProject(project.id).blocks[0].composite;
+            assert.ok(saved.elements.find(e => e.id === 'label').x > 25, 'stage dragging changes the selected child rather than the parent card');
+            assert.ok(saved.elements.find(e => e.id === 'label').height > 12, 'the selected element can be resized independently');
+            assert.equal(saved.elements[0].id, 'total', 'grip dragging changes layer order');
+            assert.equal(saved.elements.find(e => e.id === 'total').fontSize, 88, 'literal font size remains the bound setting fallback');
+            assert.equal(saved.elements.find(e => e.id === 'total').variableBindings.fontSize, '{{var.size}}');
+            await page.click('[data-cs-main-view="content"]');
+            await page.$eval('[data-cr-element="note"]', input => { input.value = 'Fictional community, thank you.'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            assert.equal(service.getProject(project.id).blocks[0].composite.elements.find(e => e.id === 'note').text, 'Fictional community, thank you.');
+            await page.reload({ waitUntil: 'networkidle0' });
+            assert.equal(await page.$eval('[data-cr-element="note"]', input => input.value), 'Fictional community, thank you.');
+            await page.click('[data-cs-main-view="studio"]');
+            await page.click('#cs-btn-add-block-toggle');
+            await page.click('[data-add-block="composite"]');
+            await page.waitForFunction(() => document.querySelectorAll('.cs-block-row').length === 2);
+            assert.equal(await page.$$eval('.cs-composite-row', rows => rows.length), 3, 'the Add menu creates a native composite with a ready-to-edit starter');
+            const apiPage = await browser.newPage();
+            apiPage.on('pageerror', error => errors.push(error.message));
+            await apiPage.goto(`http://127.0.0.1:${port}/api.html`, { waitUntil: 'networkidle0' });
+            assert.ok(await apiPage.evaluate(() => document.body.textContent.includes('Save a composite credit card')));
+            assert.deepEqual(errors, []);
+        } finally {
+            mockVarsState.variables = original;
+            service.setActiveProject(activeProjectId);
+            await browser.close();
+        }
+    });
+
+    it('renders responsive composite layers and per-element numbers without rebuilding unchanged siblings or idle work', async t => {
+        const original = mockVarsState.variables;
+        mockVarsState.variables = [...original, { name: 'amount', group: 'Campaign', type: 'number', value: 1250 }];
+        const project = compositeProject('composite-render');
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            service.upsertProject(project);
+            await page.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${project.id}&export=1`, { waitUntil: 'networkidle0' });
+            await page.waitForFunction(() => window.__creditSuiteReady);
+            await page.waitForFunction(() => document.querySelector('[data-composite-id="logo"] img')?.naturalWidth === 100);
+            const result = await page.evaluate(async project => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                let amount = 1250;
+                const mount = document.createElement('div');
+                document.body.append(mount);
+                const renderer = createCreditSuiteRenderer(mount, { resolveVariable: value => value.includes('campaign.amount') ? `$${amount.toFixed(2)}` : value });
+                renderer.setProject(project);
+                renderer.seek(1);
+                const label = mount.querySelector('[data-composite-id="label"]'), image = mount.querySelector('[data-composite-id="logo"] img');
+                const observer = new window.MutationObserver(() => {});
+                observer.observe(mount, { childList: true, subtree: true, attributes: true, characterData: true });
+                renderer.setVariables({ unused: 1 });
+                const idleMutations = observer.takeRecords().length;
+                const started = window.performance.now();
+                for (let i = 0; i < 10; i++) { amount++; renderer.setVariables({}); }
+                const patchMs = window.performance.now() - started;
+                const retainedLabel = label === mount.querySelector('[data-composite-id="label"]');
+                const retainedImage = image === mount.querySelector('[data-composite-id="logo"] img');
+                const total = mount.querySelector('[data-composite-id="total"] .cs-composite-text').textContent;
+                const sizes = [];
+                for (const [width, height] of [[1280, 720], [1920, 1080], [3840, 2160], [720, 1280]]) {
+                    const variant = JSON.parse(JSON.stringify(project));
+                    variant.canvas.width = width; variant.canvas.height = height;
+                    variant.theme.maxColumnWidth = width;
+                    renderer.setProject(variant);
+                    renderer.seek(1);
+                    const canvas = mount.querySelector('.cs-composite-canvas');
+                    const text = mount.querySelector('[data-composite-id="label"]');
+                    sizes.push({ width, canvasWidth: canvas.clientWidth, ratio: canvas.clientWidth / canvas.clientHeight,
+                        left: text.offsetLeft / canvas.clientWidth, font: parseFloat(getComputedStyle(text).fontSize) / canvas.clientWidth });
+                }
+                const dense = JSON.parse(JSON.stringify(project));
+                dense.blocks[0].composite.elements = Array.from({ length: 64 }, (_, i) => ({
+                    id: `dense-${i}`, type: 'text', text: `Fictional ${i}`, x: (i % 8) * 12.5, y: Math.floor(i / 8) * 12.5, width: 12.5, height: 12.5, fontSize: 32
+                }));
+                renderer.setProject(dense);
+                renderer.seek(1);
+                const denseCount = mount.querySelectorAll('.cs-composite-element').length;
+                const fitting = JSON.parse(JSON.stringify(project));
+                fitting.blocks[0].composite.elements[0].fontSize = 160;
+                fitting.blocks[0].composite.elements[0].text = 'Fictional supporters across the community. '.repeat(3);
+                renderer.setProject(fitting);
+                renderer.seek(1);
+                let fitHost = mount.querySelector('[data-composite-id="label"] .cs-composite-text');
+                const fittingText = {
+                    reduced: parseFloat(getComputedStyle(fitHost).fontSize) < parseFloat(getComputedStyle(fitHost.parentElement).fontSize),
+                    contained: fitHost.scrollHeight <= fitHost.parentElement.clientHeight + 1
+                };
+                fitting.blocks[0].composite.elements[0].textFit = 'wrap';
+                renderer.setProject(fitting);
+                renderer.seek(1);
+                fitHost = mount.querySelector('[data-composite-id="label"] .cs-composite-text');
+                fittingText.wrapPreservesSize = getComputedStyle(fitHost).fontSize === getComputedStyle(fitHost.parentElement).fontSize;
+                const animated = JSON.parse(JSON.stringify(project));
+                animated.theme.numberAnim = { enabled: true, mode: 'count', durationMs: 150, flashOnChange: false, scalePulse: false };
+                animated.blocks[0].composite.elements[0].text = 'Fictional 2026';
+                animated.blocks[0].composite.elements[0].numberAnim = { enabled: false };
+                animated.blocks[0].composite.elements[1].numberAnim = { enabled: true, mode: 'flip', durationMs: 150, decimals: '2', thousandsSep: 'comma', flashOnChange: false, scalePulse: false };
+                animated.blocks[0].composite.elements[2].text = '{{var.campaign.amount}}';
+                renderer.setProject(animated);
+                renderer.seek(1);
+                renderer.play();
+                amount = 2500;
+                renderer.setVariables({});
+                await new Promise(resolve => setTimeout(resolve, 200));
+                const totalHost = mount.querySelector('[data-composite-id="total"] .cs-composite-text');
+                const animation = {
+                    totalActive: Boolean(totalHost._numAnimState),
+                    inheritedActive: Boolean(mount.querySelector('[data-composite-id="note"] .cs-composite-text')._numAnimState),
+                    disabledActive: Boolean(mount.querySelector('[data-composite-id="label"] [data-sp-num-anim]')),
+                    target: totalHost._numAnimState?.targetValue
+                };
+                renderer.pause();
+                animation.settledText = totalHost.textContent;
+                animation.cleaned = !totalHost._numAnimState;
+                observer.disconnect();
+                renderer.destroy();
+                mount.remove();
+                return { idleMutations, patchMs, retainedLabel, retainedImage, total, sizes, denseCount, animation, fittingText };
+            }, project);
+            assert.equal(result.idleMutations, 0);
+            assert.equal(result.retainedLabel, true);
+            assert.equal(result.retainedImage, true);
+            assert.equal(result.total, '$1260.00');
+            assert.equal(result.denseCount, 64);
+            assert.deepEqual(result.fittingText, { reduced: true, contained: true, wrapPreservesSize: true });
+            assert.deepEqual(result.animation, { totalActive: true, inheritedActive: true, disabledActive: false, target: 2500, settledText: '$2,500.00', cleaned: true });
+            for (const size of result.sizes) {
+                assert.ok(size.canvasWidth > 0 && size.canvasWidth <= size.width);
+                assert.ok(Math.abs(size.ratio - 1200 / 540) < 0.02);
+                assert.ok(Math.abs(size.left - 0.25) < 0.01);
+                assert.ok(Math.abs(size.font - 32 / 1200) < 0.001);
+            }
+            t.diagnostic(`Composite: ten live single-element patches ${result.patchMs.toFixed(1)} ms; unchanged label/image retained; 64-element bound verified.`);
+            await page.evaluate(() => window.__creditSuiteSeek(1));
+            const staticInfo = await page.evaluate(() => window.__creditSuitePrepareStaticBlock('campaign'));
+            assert.ok(staticInfo && staticInfo.width > 0 && staticInfo.height > 0);
+            assert.equal(await page.$('.cs-composite-resize'), null, 'production/export overlays never contain editing handles');
+            for (const format of ['full-png', ...(exporter.getCapabilities().ffmpeg.available ? ['mp4'] : [])]) {
+                const start = await requestRaw(port, 'POST', '/api/credit-suite/export', {
+                    projectId: project.id, format, width: 640, height: 360, fps: 6, durationSec: 0.5, transparent: format === 'full-png', includeAudio: false
+                });
+                assert.equal(start.status, 202);
+                let job = start.body.job;
+                const deadline = Date.now() + 30000;
+                while (Date.now() < deadline && ['queued', 'running'].includes(job.status)) {
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                    job = (await requestRaw(port, 'GET', `/api/credit-suite/export/${job.id}`)).body.job;
+                }
+                assert.equal(job.status, 'done', `Composite ${format}: ${job.error || job.phase}`);
+                const download = await requestRaw(port, 'GET', job.downloadUrl);
+                assert.equal(download.status, 200);
+                assert.ok(download.buffer.length > 1000);
+                if (format === 'full-png') {
+                    const painted = await page.evaluate(async base64 => {
+                        const image = document.createElement('img');
+                        image.src = `data:image/png;base64,${base64}`;
+                        await image.decode();
+                        const canvas = document.createElement('canvas');
+                        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+                        const context = canvas.getContext('2d');
+                        context.drawImage(image, 0, 0);
+                        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+                        let visible = 0, blue = 0;
+                        for (let i = 0; i < pixels.length; i += 4) {
+                            if (pixels[i + 3] > 0) visible++;
+                            if (pixels[i + 3] > 100 && pixels[i + 2] > pixels[i] + 30) blue++;
+                        }
+                        return { visible, blue };
+                    }, download.buffer.toString('base64'));
+                    assert.ok(painted.visible > 1000 && painted.blue > 100, 'the exported PNG visibly includes composite text, logo and panel pixels');
+                }
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            mockVarsState.variables = original;
+            await browser.close();
+        }
+    });
+
+    it('lets Stacked Section select two to four columns for a newline-delimited variable', async () => {
+        const original = mockVarsState.variables;
+        const activeProjectId = service.getState().activeProjectId;
+        const names = ['Fictional Alpha', 'Fictional Bravo', 'Fictional Charlie', 'Fictional Delta', 'Fictional Echo', 'Fictional Foxtrot'];
+        mockVarsState.variables = [...original, { name: 'people_group', type: 'text', value: names.join('\n') }];
+        const project = service.upsertProject({
+            id: 'section-columns', name: 'Fictional Stacked Section',
+            theme: { headingFont: 'Arial', contentFont: 'Arial' },
+            timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+            blocks: [{ id: 'people', type: 'section', presentation: 'card', title: 'Fictional People', content: '{{var.people_group}}', columns: 1, duration: 10, transitionIn: 'none', transitionOut: 'none' }]
+        }, { setActive: true });
+        const browser = await require('puppeteer').launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.click('.cs-block-row[data-block-id="people"]');
+            await page.click('[data-b-subtab="content"]');
+            for (const columns of [2, 3, 4]) {
+                await page.select('[data-b-num="columns"]', String(columns));
+                assert.equal(await page.$eval('[data-b-num="columns"]', select => select.value), String(columns), 'the Columns dropdown must not reset after selection');
+                const rendered = await page.$eval('.cs-block[data-block-id="people"] .cs-roster-grid', grid => ({
+                    columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+                    lines: [...grid.querySelectorAll('.cs-name-fit-text')].map(node => node.textContent)
+                }));
+                assert.equal(rendered.columns, columns);
+                assert.deepEqual(rendered.lines, names);
+            }
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.getElementById('cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            assert.equal(service.getProject(project.id).blocks[0].columns, 4);
+            assert.equal(service.getProject(project.id).blocks[0].content, '{{var.people_group}}');
+            await page.reload({ waitUntil: 'networkidle0' });
+            await page.click('.cs-block-row[data-block-id="people"]');
+            assert.equal(await page.$eval('[data-b-num="columns"]', select => select.value), '4');
+            assert.deepEqual(errors, []);
+        } finally {
+            mockVarsState.variables = original;
+            service.setActiveProject(activeProjectId);
+            await browser.close();
+        }
     });
 
     it('solves mixed Card + Crawl timelines in both speed and exact-duration modes', () => {

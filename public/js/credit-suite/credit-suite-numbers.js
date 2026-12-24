@@ -61,7 +61,18 @@ export function createCreditNumberReadouts() {
         const clipById = new Map(project.tracks.flatMap(track => track.clips).map(clip => [clip.id, clip]));
         const blocks = root.matches?.('.cs-block') ? [root] : root.querySelectorAll('.cs-block');
         for (const el of blocks) {
-            configureScope(el, blockById.get(el.dataset.blockId)?.style?.numberAnim || project.theme.numberAnim, `block:${el.dataset.blockId}`);
+            const block = blockById.get(el.dataset.blockId);
+            const cfg = block?.style?.numberAnim || project.theme.numberAnim;
+            if (block?.type === 'composite') {
+                const byId = new Map(block.composite.elements.map(element => [element.id, element]));
+                for (const child of el.querySelectorAll('.cs-composite-element')) {
+                    if (child.dataset.csRetainedNumberScope) {
+                        delete child.dataset.csRetainedNumberScope;
+                        continue;
+                    }
+                    configureScope(child, byId.get(child.dataset.compositeId)?.numberAnim || cfg, `block:${block.id}:element:${child.dataset.compositeId}`);
+                }
+            } else configureScope(el, cfg, `block:${el.dataset.blockId}`);
         }
         const clips = root.matches?.('.cs-track-clip') ? [root] : root.querySelectorAll('.cs-track-clip');
         for (const el of clips) {

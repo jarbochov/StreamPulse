@@ -26,6 +26,7 @@ function makeDefaultBlock(kind) {
     const type = (kind === 'image' || kind === 'video' || kind === 'icon') ? 'media' : kind;
     const defaults = {
         featured: { title: 'FEATURED CREDIT', subtitle: 'Role or Billing', content: 'NAME HERE', presentation: 'card', duration: 4.5 },
+        composite: { title: 'Composite Card', presentation: 'card', duration: 8, composite: engine.defaultComposite() },
         'role-split': {
             title: 'Production Crew',
             presentation: 'crawl',
@@ -75,6 +76,7 @@ function makeDefaultBlock(kind) {
 
 const BLOCK_ADD_OPTIONS = [
     { id: 'featured', label: 'Featured Card' },
+    { id: 'composite', label: 'Composite Card' },
     { id: 'role-split', label: 'Role & Name Split' },
     { id: 'roster', label: 'Multi-Col Roster' },
     { id: 'section', label: 'Stacked Section' },

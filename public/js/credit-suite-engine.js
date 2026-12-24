@@ -497,12 +497,92 @@ var StreamPulseCreditSuiteEngine = (() => {
     }
   });
 
+  // shared/credit-suite-composite.cjs
+  var require_credit_suite_composite = __commonJS({
+    "shared/credit-suite-composite.cjs"(exports, module) {
+      "use strict";
+      var { preserveBindings } = require_credit_suite_variables();
+      var { normalizeNumberAnim } = require_number_anim();
+      var COMPOSITE_TYPES = Object.freeze(["text", "number", "image", "icon", "shape"]);
+      function normalizeComposite(raw = {}, helpers) {
+        const { clamp, sanitizeId, sanitizeColor, sanitizeMediaUrl } = helpers;
+        const ids = /* @__PURE__ */ new Set();
+        const elements = (Array.isArray(raw.elements) ? raw.elements : []).slice(0, 64).map((input, index) => {
+          const e = input && typeof input === "object" ? input : {};
+          let id = sanitizeId(e.id, `element-${index + 1}`);
+          if (ids.has(id)) id = `${id}-${index + 1}`;
+          while (ids.has(id)) id += "-copy";
+          ids.add(id);
+          const type = COMPOSITE_TYPES.includes(e.type) ? e.type : "text";
+          const x = clamp(e.x, 0, 99, 10), y = clamp(e.y, 0, 99, 10);
+          return preserveBindings(e, {
+            id,
+            type,
+            enabled: e.enabled !== false,
+            name: String(e.name || type).slice(0, 120),
+            text: String(e.text ?? "").slice(0, 1e4),
+            mediaUrl: sanitizeMediaUrl(e.mediaUrl),
+            iconClass: String(e.iconClass || "fa-solid fa-star").replace(/[^a-z0-9\s-]/gi, "").slice(0, 64),
+            x,
+            y,
+            width: clamp(e.width, 1, 100 - x, Math.min(80, 100 - x)),
+            height: clamp(e.height, 1, 100 - y, Math.min(20, 100 - y)),
+            fontFamily: String(e.fontFamily || "").slice(0, 120),
+            fontSize: clamp(e.fontSize, 8, 400, type === "number" ? 96 : 32),
+            fontWeight: String(Math.round(clamp(e.fontWeight, 100, 900, 400) / 100) * 100),
+            color: sanitizeColor(e.color, "#FFFFFFFF"),
+            align: ["left", "center", "right"].includes(e.align) ? e.align : "center",
+            textFit: e.textFit === "wrap" ? "wrap" : "shrink",
+            verticalAlign: ["start", "center", "end"].includes(e.verticalAlign) ? e.verticalAlign : "center",
+            lineHeight: clamp(e.lineHeight, 0.7, 3, 1.2),
+            letterSpacing: clamp(e.letterSpacing, -0.1, 0.5, 0),
+            italic: Boolean(e.italic),
+            textShadow: Boolean(e.textShadow),
+            opacity: clamp(e.opacity, 0, 1, 1),
+            fit: ["contain", "cover", "fill"].includes(e.fit) ? e.fit : "contain",
+            bgMode: ["transparent", "solid", "gradient"].includes(e.bgMode) ? e.bgMode : "transparent",
+            bgColor: sanitizeColor(e.bgColor, "#111827FF"),
+            bgColor2: sanitizeColor(e.bgColor2, "#1E3A5FFF"),
+            bgAngle: clamp(e.bgAngle, 0, 360, 135),
+            padding: clamp(e.padding, 0, 100, 0),
+            radius: clamp(e.radius, 0, 200, 0),
+            borderStyle: String(e.borderStyle || "solid").slice(0, 32),
+            borderWidth: clamp(e.borderWidth, 0, 24, 0),
+            borderColor: sanitizeColor(e.borderColor, "#FFFFFFFF"),
+            borderColor2: sanitizeColor(e.borderColor2, "#38BDF8FF"),
+            borderAnim: String(e.borderAnim || "none").slice(0, 32),
+            borderAnimSpeed: clamp(e.borderAnimSpeed, 0.1, 30, 3),
+            ...e.numberAnim ? { numberAnim: normalizeNumberAnim(e.numberAnim) } : {}
+          });
+        });
+        return preserveBindings(raw, {
+          canvasWidth: clamp(raw.canvasWidth, 200, 3840, 1200),
+          canvasHeight: clamp(raw.canvasHeight, 100, 2160, 540),
+          elements
+        });
+      }
+      function defaultComposite() {
+        return {
+          canvasWidth: 1200,
+          canvasHeight: 540,
+          elements: [
+            { id: "label", type: "text", name: "Label", text: "COMMUNITY RAISED", x: 10, y: 12, width: 80, height: 14, fontSize: 32 },
+            { id: "total", type: "number", name: "Total", text: "$1,250.00", x: 10, y: 32, width: 80, height: 28, fontSize: 96 },
+            { id: "note", type: "text", name: "Thank you", text: "Thank you for making this possible.", x: 10, y: 70, width: 80, height: 16, fontSize: 28 }
+          ]
+        };
+      }
+      module.exports = { COMPOSITE_TYPES, normalizeComposite, defaultComposite };
+    }
+  });
+
   // shared/credit-suite-engine.cjs
   var require_credit_suite_engine = __commonJS({
     "shared/credit-suite-engine.cjs"(exports, module) {
       var audioEditing = require_credit_suite_audio();
       var variableEditing = require_credit_suite_variables();
       var { normalizeNumberAnim } = require_number_anim();
+      var composite = require_credit_suite_composite();
       var CANVAS_PRESETS = Object.freeze([
         { id: "1080p", label: "1080p HD (16:9)", width: 1920, height: 1080 },
         { id: "4k", label: "4K UHD (16:9)", width: 3840, height: 2160 },
@@ -665,6 +745,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       });
       var BLOCK_TYPES = Object.freeze([
         { id: "featured", label: "Featured Card", defaultPresentation: "card" },
+        { id: "composite", label: "Composite Card", defaultPresentation: "card" },
         { id: "role-split", label: "Role & Name Split", defaultPresentation: "crawl" },
         { id: "roster", label: "Multi-Col Roster", defaultPresentation: "crawl" },
         { id: "section", label: "Stacked Section", defaultPresentation: "crawl" },
@@ -930,6 +1011,7 @@ var StreamPulseCreditSuiteEngine = (() => {
           edgeAttachment: normalizeEdgeAttachment(b.edgeAttachment),
           style: normalizeBlockStyle(b.style)
         };
+        if (type === "composite") base.composite = composite.normalizeComposite(b.composite || composite.defaultComposite(), { clamp, sanitizeId, sanitizeColor, sanitizeMediaUrl });
         return variableEditing.preserveBindings(b, base);
       }
       function normalizePatternFields(raw = {}, defaultSpeed = 0.6) {
@@ -1225,6 +1307,14 @@ var StreamPulseCreditSuiteEngine = (() => {
         const padBot = block.paddingBottom !== "" ? Number(block.paddingBottom) : spacing * 0.5;
         if (block.type === "spacer") return Math.max(8, Number(block.spacerHeight) || 120);
         if (block.type === "divider") return padTop + padBot + 44;
+        if (block.type === "composite") {
+          const padH = block.paddingH !== "" ? Number(block.paddingH) : theme.paddingH ?? 64;
+          const column = Math.min(project.canvas.width, theme.maxColumnWidth || 1440);
+          const width = Math.min(project.canvas.width, Number(block.style?.maxWidth) || column - 2 * padH);
+          const framed = block.style.bgColor && block.style.bgOpacity > 0 || block.style.borderWidth > 0;
+          const padding = framed ? block.style.bgPadding : 0;
+          return Math.round(padTop + padBot + 2 * padding + Math.max(1, width - 2 * Math.round(padding * 1.25)) * block.composite.canvasHeight / block.composite.canvasWidth);
+        }
         let bodyH = 0;
         if (block.title) bodyH += hSize * 1.4;
         if (block.subtitle) bodyH += cSize * 1.1;
@@ -2080,6 +2170,7 @@ var StreamPulseCreditSuiteEngine = (() => {
         if (!block || !block.enabled) return "";
         if (block.type === "spacer" || block.type === "divider") return "";
         const lines = [];
+        if (block.type === "composite") return block.composite.elements.filter((e) => e.enabled && ["text", "number", "shape"].includes(e.type)).map((e) => e.text).filter(Boolean).join("\n");
         if (block.title) lines.push(block.title.toUpperCase());
         if (block.subtitle) lines.push(block.subtitle);
         if (block.type === "role-split") {
@@ -2398,6 +2489,8 @@ ${text}`);
         };
       }
       module.exports = {
+        COMPOSITE_TYPES: composite.COMPOSITE_TYPES,
+        defaultComposite: composite.defaultComposite,
         ...audioEditing,
         ...variableEditing,
         resolveProjectVariables: (project, resolve) => variableEditing.resolveProjectVariables(project, resolve, normalizeProject),

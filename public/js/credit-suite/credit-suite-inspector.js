@@ -5,6 +5,7 @@
 
 import { mountAudioEditControls } from './credit-suite-audio-editor.js';
 import { mountCreditVariableControls, mountCreditNumberControls } from './credit-suite-variable-controls.js';
+import { compositeInspectorHtml, mountCompositeInspector } from './credit-suite-composite-editor.js';
 
 function esc(str) {
     return String(str ?? '')
@@ -484,6 +485,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
     const tabBtns = document.querySelectorAll('[data-cs-insp-tab]');
     const bodyEl = document.getElementById('cs-inspector-body');
     let inlineSortable = null;
+    let disposeCompositeInspector = null;
     let blockSubTab = localStorage.getItem('sp_cs_block_subtab') || 'content';
     let clipSubTab = localStorage.getItem('sp_cs_clip_subtab') || 'content';
     if (!['content', 'style', 'edge'].includes(blockSubTab)) blockSubTab = 'content';
@@ -544,7 +546,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
         return { uploaded, variables, google, system };
     }
 
-    function fontOptionsHtml(current, allowInherit = false) {
+    function fontOptionsHtml(current, allowInherit = false, inheritLabel = 'Inherit Global Theme') {
         const { uploaded, variables, google, system } = getProjectFontCatalog();
         const cur = String(current || '');
         let matched = !cur && allowInherit;
@@ -556,7 +558,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             return `<option value="${esc(value)}"${styleAttr}${isSel ? ' selected' : ''}>${esc(label)}</option>`;
         };
 
-        let html = allowInherit ? `<option value="" ${!cur ? 'selected' : ''}>Inherit Global Theme</option>` : '';
+        let html = allowInherit ? `<option value="" ${!cur ? 'selected' : ''}>${esc(inheritLabel)}</option>` : '';
         if (uploaded.length) {
             html += `<optgroup label="Uploaded Fonts (Asset Library)">${uploaded.map(f => renderOpt(f, f, f)).join('')}</optgroup>`;
         }
@@ -585,7 +587,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
         const st = block.style || {};
 
         let contentHtml = '';
-        if (block.type === 'spacer') {
+        if (block.type === 'composite') {
+            contentHtml = compositeInspectorHtml(block, { state, esc, fontOptionsHtml, getBorderStyles, getBorderAnims, toColorHex6 });
+        } else if (block.type === 'spacer') {
             contentHtml = `
                 <div class="cs-section">
                     <div class="cs-section-head">Spacer Size</div>
@@ -1005,7 +1009,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             </div>
             ${cb ? `<div style="font-size:11px;color:var(--text-muted);margin-top:-6px;">Copied from <strong>${esc(cb.sourceLabel)}</strong> (${cb.kind === 'block' ? 'Block' : 'Clip'})</div>` : ''}
 
-            <div class="cs-section">
+            ${block.type === 'composite' ? `<div class="cs-section"><div class="cs-section-head">Inherited Element Font</div><div class="cs-field"><label>Default Font Family</label><select data-bs="contentFont">${fontOptionsHtml(st.contentFont, true)}</select></div><p class="cs-audio-help">Set each element's typography and colors under Content. Card timing, padding, background and borders apply to the whole composite.</p></div>` : `<div class="cs-section">
                 <div class="cs-section-head">
                     <span>Typography Overrides</span>
                     <a href="/assets.html" target="_blank" rel="noopener" class="cs-btn cs-btn-sm" title="Upload custom .ttf, .otf, .woff, or .woff2 fonts in Asset Library">Manage Fonts</a>
@@ -1097,6 +1101,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 </div>
             </div>
 
+            `}
             <div class="cs-section">
                 <div class="cs-section-head"><span>Box, Spacing &amp; Borders</span></div>
                 <div class="cs-grid-2">
@@ -1221,6 +1226,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             ${subTabsHtml}
             ${activeSubTab === 'style' ? styleTabHtml : (activeSubTab === 'edge' ? edgeTabHtml : `${choreographyHtml}${contentHtml}`)}
         `;
+        if (block.type === 'composite') disposeCompositeInspector = mountCompositeInspector(bodyEl, state, block);
 
         bodyEl.querySelectorAll('[data-b-subtab]').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -1267,8 +1273,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
             const key = el.dataset.bNum;
             const liveNumKeys = new Set(['mediaWidth', 'mediaHeight', 'mediaRadius', 'logoHeight', 'logoGap', 'spacerHeight', 'dividerWidth']);
             const applyVal = (useGroup = false) => {
-                const min = el.min !== '' ? Number(el.min) : -Infinity;
-                const max = el.max !== '' ? Number(el.max) : Infinity;
+                const min = el.hasAttribute('min') ? Number(el.getAttribute('min')) : -Infinity;
+                const max = el.hasAttribute('max') ? Number(el.getAttribute('max')) : Infinity;
                 const parsed = Number(el.value);
                 if (el.value === '' || !Number.isFinite(parsed)) return;
                 const clamped = Math.max(min, Math.min(max, parsed));
@@ -2878,6 +2884,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
     function render() {
         if (!bodyEl || !state.store.project) return;
         const prevScroll = bodyEl.scrollTop;
+        disposeCompositeInspector?.();
+        disposeCompositeInspector = null;
         const openAccTitles = new Set(
             [...bodyEl.querySelectorAll('details.cs-acc[open] > summary')].map(s => s.textContent.trim())
         );
@@ -2908,7 +2916,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
             const block = state.getSelectedBlock();
             const clip = state.getSelectedClip()?.clip;
             if (tab === 'theme') mountCreditNumberControls(bodyEl, state, { find: project => project.theme });
-            else if (block) mountCreditNumberControls(bodyEl, state, { find: project => project.blocks.find(item => item.id === block.id)?.style });
+            else if (block) mountCreditNumberControls(bodyEl, state, {
+                find: project => project.blocks.find(item => item.id === block.id)?.style,
+                title: block.type === 'composite' ? 'Card Number Animation & Formatting' : undefined
+            });
             else if (clip && clip.elementType !== 'audio') mountCreditNumberControls(bodyEl, state, {
                 find: project => project.tracks.flatMap(track => track.clips).find(item => item.id === clip.id)
             });

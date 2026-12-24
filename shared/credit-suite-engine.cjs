@@ -3,6 +3,7 @@
 const audioEditing = require('./credit-suite-audio.cjs');
 const variableEditing = require('./credit-suite-variables.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
+const composite = require('./credit-suite-composite.cjs');
 
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
@@ -177,6 +178,7 @@ const STARTER_THEMES = Object.freeze({
 
 const BLOCK_TYPES = Object.freeze([
     { id: 'featured', label: 'Featured Card', defaultPresentation: 'card' },
+    { id: 'composite', label: 'Composite Card', defaultPresentation: 'card' },
     { id: 'role-split', label: 'Role & Name Split', defaultPresentation: 'crawl' },
     { id: 'roster', label: 'Multi-Col Roster', defaultPresentation: 'crawl' },
     { id: 'section', label: 'Stacked Section', defaultPresentation: 'crawl' },
@@ -480,6 +482,7 @@ function normalizeBlock(raw = {}, idx = 0) {
         edgeAttachment: normalizeEdgeAttachment(b.edgeAttachment),
         style: normalizeBlockStyle(b.style)
     };
+    if (type === 'composite') base.composite = composite.normalizeComposite(b.composite || composite.defaultComposite(), { clamp, sanitizeId, sanitizeColor, sanitizeMediaUrl });
     return variableEditing.preserveBindings(b, base);
 }
 
@@ -798,6 +801,14 @@ function estimateBlockHeight(block, project) {
 
     if (block.type === 'spacer') return Math.max(8, Number(block.spacerHeight) || 120);
     if (block.type === 'divider') return padTop + padBot + 44;
+    if (block.type === 'composite') {
+        const padH = block.paddingH !== '' ? Number(block.paddingH) : (theme.paddingH ?? 64);
+        const column = Math.min(project.canvas.width, theme.maxColumnWidth || 1440);
+        const width = Math.min(project.canvas.width, Number(block.style?.maxWidth) || column - 2 * padH);
+        const framed = (block.style.bgColor && block.style.bgOpacity > 0) || block.style.borderWidth > 0;
+        const padding = framed ? block.style.bgPadding : 0;
+        return Math.round(padTop + padBot + 2 * padding + Math.max(1, width - 2 * Math.round(padding * 1.25)) * block.composite.canvasHeight / block.composite.canvasWidth);
+    }
 
     let bodyH = 0;
     if (block.title) bodyH += hSize * 1.4;
@@ -1750,6 +1761,7 @@ function getBlockPlainText(block) {
     if (!block || !block.enabled) return '';
     if (block.type === 'spacer' || block.type === 'divider') return '';
     const lines = [];
+    if (block.type === 'composite') return block.composite.elements.filter(e => e.enabled && ['text', 'number', 'shape'].includes(e.type)).map(e => e.text).filter(Boolean).join('\n');
     if (block.title) lines.push(block.title.toUpperCase());
     if (block.subtitle) lines.push(block.subtitle);
     if (block.type === 'role-split') {
@@ -2085,6 +2097,8 @@ function computeVideoSyncAction({
 }
 
 module.exports = {
+    COMPOSITE_TYPES: composite.COMPOSITE_TYPES,
+    defaultComposite: composite.defaultComposite,
     ...audioEditing,
     ...variableEditing,
     resolveProjectVariables: (project, resolve) => variableEditing.resolveProjectVariables(project, resolve, normalizeProject),

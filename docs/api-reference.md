@@ -1313,6 +1313,41 @@ For displayed currency, use **Var → Number formatting** beneath a Number-type 
 
 No new transport endpoints or variable names are introduced. Existing `GET`/`POST` transport controls use the resolved saved timing; content/appearance changes update live, while timing/canvas/audio-video playback settings and audio URLs are captured for the current roll. Restart or return to zero to recapture. Exports capture one resolved project, use deterministic final number formatting, and do not subscribe to live changes. SRT export expands placeholders. Responses/errors/status codes for project, transport and export endpoints are unchanged.
 
+### Composite credit cards
+
+Use the existing complete-project `PUT` or `POST /api/credit-suite/projects/:id` with `{ "project": <complete project>, "setActive": true }`; first fetch `GET /api/credit-suite/projects/:id`. Append or edit a block like this:
+
+```json
+{
+  "id": "community-card", "type": "composite", "title": "Community card",
+  "presentation": "card", "duration": 8, "transitionIn": "fade", "transitionOut": "fade",
+  "composite": {
+    "canvasWidth": 1200, "canvasHeight": 540,
+    "elements": [
+      { "id": "label", "type": "text", "name": "Heading", "text": "COMMUNITY RAISED", "x": 25, "y": 10, "width": 70, "height": 15, "fontSize": 32, "fontWeight": "400" },
+      { "id": "total", "type": "number", "name": "Total", "text": "{{var.campaign.total|number:2:comma:%24:}}", "x": 25, "y": 30, "width": 70, "height": 30, "fontSize": 100, "variableBindings": { "color": "{{var.brand.accent}}" }, "color": "#FFFFFFFF" },
+      { "id": "logo", "type": "image", "name": "Sponsor logo", "mediaUrl": "{{var.brand.logo}}", "x": 2, "y": 25, "width": 18, "height": 40, "fit": "contain" }
+    ]
+  }
+}
+```
+
+The response remains `{ok:true,project,state}` with the normalized complete project, and the existing `credit-suite-update` event carries the project. No new endpoints, query parameters, generated variables or Companion action IDs are introduced. `GET` reads projects; mutations use `POST`/`PUT`, not GET. Existing `GET`/`POST /api/credit-suite/play|pause|restart|stop|seek|jump|speed` operate the parent card exactly like other blocks.
+
+| Field | Values / limits (defaults) |
+| --- | --- |
+| Block | `type:"composite"`; `title` labels the editor only; standard `enabled`, `presentation:"card"|"crawl"`, `duration`, transitions, padding, `style`, `marker` and `edgeAttachment` apply to the parent |
+| `composite` | `canvasWidth`: 200–3840 (1200), `canvasHeight`: 100–2160 (540), `elements`: at most 64 layers; omitted composite gets a three-text/number starter; explicit `elements:[]` stays empty |
+| Element identity/content | Stable unique `id` (duplicates sanitized), `type:"text"|"number"|"image"|"icon"|"shape"`, `name` (up to 120 chars), `enabled:true`, `text` (up to 10000 chars, placeholders supported); number elements use the same formatted text and default to larger type |
+| Geometry | `x`,`y`: percent, 0–99 (10); `width`: 1–100 (80), `height`: 1–100 (20), constrained to stay within the canvas; `opacity`: 0–1 (1). Array order is stacking order, last on top |
+| Typography | `fontFamily:""` inherits block content font then theme; `fontSize`: 8–400 reference px (32 text / 96 number); `fontWeight`: 100–900 in 100 steps (400); `color:"#FFFFFFFF"`; `align:"left"|"center"|"right"` (center); `verticalAlign:"start"|"center"|"end"` (center); `lineHeight`: 0.7–3 (1.2); `letterSpacing`: -0.1–0.5 em (0); `italic:false`, `textShadow:false`; `textFit:"shrink"|"wrap"` (shrink wraps and reduces font size if necessary; wrap preserves size and permits overflow) |
+| Images/icons | `mediaUrl` uses standard validated image URLs/placeholders; `fit:"contain"|"cover"|"fill"` (contain); `iconClass:"fa-solid fa-star"` uses the shared icon catalog. Images have no autonomous playback or audio |
+| Surface | `bgMode:"transparent"|"solid"|"gradient"` (transparent); `bgColor:"#111827FF"`, `bgColor2:"#1E3A5FFF"`, `bgAngle`: 0–360 (135); `padding`: 0–100 reference px (0), `radius`: 0–200 reference px (0) |
+| Border | `borderStyle`: shared border catalog (solid), `borderWidth`: 0–24 (0, no border), `borderColor:"#FFFFFFFF"`, `borderColor2:"#38BDF8FF"`, `borderAnim`: shared border animations (none), `borderAnimSpeed`: 0.1–30 (3) |
+| Bindings/animation | Each element and the composite canvas may own `variableBindings` with the same limits/fallback semantics above; use child-relative paths such as `fontSize` or `color`, never array-index paths. Optional element `numberAnim` overrides `block.style.numberAnim`, then `theme.numberAnim`; explicit `enabled:false` disables only that scope |
+
+Font size/padding/radius scale with the design canvas; percentage positions remain proportional in narrower Auto-Reflow columns and different output resolutions. The card owns timing and transitions; elements create no additional segments. Live variable changes retain unchanged sibling elements/media, and idle composites introduce no timer or rendering loop. Hidden elements and internal card names are excluded from SRT/plain text; visible text, numbers and shape text are included in layer order. Save, duplication, JSON import/export and deterministic video/PNG exports preserve the composition. Existing export requests and `{ok:true,job}` responses are unchanged.
+
 ## Multiplayer Bingo (LAN) (`/api/multiplayer-bingo`)
 
 State responses default to complete archived card grids for compatibility. Add `?history=summary` to the root `GET` or any mutation returning `state` to request archive metadata without cell grids: `history[].cards` becomes `{id,name,color}[]` and `history[].pack` becomes `{id,name,size,claimMode}`; titles, dates, flags and standings are unchanged. For example, `POST /api/multiplayer-bingo/call?history=summary` with `{"prompt":0}` performs the normal caller action and returns `{ok:true,state}`. Fetch `GET /api/multiplayer-bingo/history/:id` for `{ok:true,entry}` with complete cards, or append `/pdf` for a printable export. Live state is journaled in `data/multiplayer-bingo-live.json` against the archive checkpoint in `data/multiplayer-bingo.json`; both files are included in full backups.

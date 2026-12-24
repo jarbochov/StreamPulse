@@ -6,6 +6,7 @@
 
 import { replaceCreditLiveNode, reuseCreditMedia } from './credit-suite-live.js';
 import { createCreditNumberReadouts } from './credit-suite-numbers.js';
+import { renderCompositeCard, fitCompositeText, retainCompositeElements } from './credit-suite-composite.js';
 
 function escHtml(str) {
     return String(str ?? '')
@@ -319,6 +320,7 @@ function collectUsedFonts(project, vars = {}) {
     for (const b of (project.blocks || [])) {
         add(b.style?.headingFont);
         add(b.style?.contentFont);
+        for (const element of b.composite?.elements || []) add(element.fontFamily);
     }
     for (const tr of (project.tracks || [])) {
         for (const c of (tr.clips || [])) {
@@ -1030,6 +1032,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 divEl.innerHTML = `<i class="${escHtml(iconCls)}"></i>`;
             }
             inner.appendChild(divEl);
+        } else if (block.type === 'composite') {
+            inner.append(renderCompositeCard(block, {
+                theme: th, fontStack: value => formatFontStack(value, variables, 'sans-serif'),
+                color: value => resolveColorOrVar(value, variables, 'transparent'),
+                applyBorder: applyElementBorder, interactive: Boolean(options.interactive)
+            }));
         } else if (block.type === 'featured') {
             buildTitleAndSub(inner);
             const body = resolvePlaceholders(block.content, variables).trim();
@@ -1500,6 +1508,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 hiddenContainers.push({ el: runEl, disp: runEl.style.display, vis: runEl.style.visibility });
                 runEl.style.visibility = 'hidden';
                 runEl.style.display = 'block';
+                fitCompositeText(runEl);
             }
         }
         for (const cardEntry of cardDomMap.values()) {
@@ -1721,6 +1730,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 applyAutoFitNames(creditsCol);
             }
         }
+        fitCompositeText(creditsCol);
     }
 
     function buildScene() {
@@ -1945,7 +1955,10 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         for (const r of frame.activeRuns) {
             const el = runDomMap.get(r.runId);
             if (el) {
-                if (!el.classList.contains('active')) el.classList.add('active');
+                if (!el.classList.contains('active')) {
+                    el.classList.add('active');
+                    fitCompositeText(el);
+                }
                 el.style.transform = `translate3d(0, ${r.scrollY.toFixed(2)}px, 0)`;
             }
         }
@@ -1964,6 +1977,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             if (!entry.active) {
                 entry.active = true;
                 el.classList.add('active');
+                fitCompositeText(el);
             }
             const op = card.opacity.toFixed(4);
             const tr = `translate3d(${card.translateX.toFixed(2)}px, ${card.translateY.toFixed(2)}px, 0) scale(${card.scale.toFixed(4)})`;
@@ -2453,7 +2467,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     function numberIsVisible(prefix) {
         const split = prefix.indexOf(':');
-        const id = prefix.slice(split + 1);
+        const id = prefix.slice(split + 1).split(':element:')[0];
         if (prefix.startsWith('clip:')) return Boolean(clipDomMap.get(id)?.active);
         const card = cardDomMap.get(id);
         if (card) return card.active;
@@ -2468,8 +2482,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 track.clips.some((clip, ci) => clip.enabled !== project.tracks[index]?.clips[ci]?.enabled));
         if (structural) { buildScene(); return; }
         const themeChanged = JSON.stringify(previous.theme) !== JSON.stringify(project.theme);
-        if (themeChanged) {
-            applyThemeCssVars();
+        if (themeChanged) applyThemeCssVars();
+        if (themeChanged || JSON.stringify(collectUsedFonts(previous)) !== JSON.stringify(collectUsedFonts(project))) {
             lastFontsPromise = ensureFontsLoaded(project, variables, document, () => { if (!destroyed) remeasureAndResolve(); });
         }
         applyEdgeFadeMask();
@@ -2488,8 +2502,9 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             if (!themeChanged && JSON.stringify(before) === JSON.stringify(block)) continue;
             const current = creditsCol.querySelector(`.cs-block[data-block-id="${CSS.escape(block.id)}"]`);
             if (!current) continue;
-            cleanupNumbers(current);
             const next = buildBlockElement(block);
+            if (!themeChanged) retainCompositeElements(current, next, before, block);
+            cleanupNumbers(current);
             for (const [from, to] of replaceCreditLiveNode(current, next)) replacements.set(from, to);
             applyNumbers(next);
         }
@@ -2561,6 +2576,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         applyNumbers(creditsCol);
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
+        fitCompositeText(creditsCol, true);
         return { width: project.canvas.width, height: Math.max(project.canvas.height, creditsCol.scrollHeight + 80) };
     }
 
@@ -2596,6 +2612,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         applyNumbers(creditsCol);
         await awaitImagesIn(creditsCol);
         applyAutoFitNames(creditsCol);
+        fitCompositeText(creditsCol, true);
         return { width: project.canvas.width, height: Math.max(project.canvas.height, creditsCol.scrollHeight + 80) };
     }
 
@@ -2604,10 +2621,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         if (document.fonts && document.fonts.ready) {
             try { await document.fonts.ready; } catch {}
         }
+        fitCompositeText(creditsCol, true);
     }
 
     function destroy() {
         destroyed = true;
+        document.fonts?.removeEventListener('loadingdone', handleCompositeFontsLoaded);
         cleanupNumbers(viewport);
         numbers.clear();
         if (!deterministic) {
@@ -2629,6 +2648,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         bgTileEl = null;
         mountEl.innerHTML = '';
     }
+
+    const handleCompositeFontsLoaded = () => {
+        if (!destroyed) fitCompositeText(creditsCol, true);
+    };
+    document.fonts?.addEventListener('loadingdone', handleCompositeFontsLoaded);
 
     return {
         viewport,

@@ -39,6 +39,24 @@ const dummyCreditSuite = creditSuiteEngine.normalizeProject({
             { timeSec: 24, volume: 100 }, { timeSec: 40, volume: 100 }]
     }] }]
 });
+const dummyCompositeCredits = creditSuiteEngine.normalizeProject({
+    id: 'fictional-composite', name: 'Fictional Community Celebration',
+    theme: { headingFont: 'Arial', contentFont: 'Arial', maxColumnWidth: 1680 },
+    background: { type: 'gradient', color1: '#070E21FF', color2: '#142C45FF', angle: 135 },
+    timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+    blocks: [{
+        id: 'composite-campaign', type: 'composite', title: 'Community Celebration', duration: 10,
+        transitionIn: 'none', transitionOut: 'none',
+        composite: { canvasWidth: 1400, canvasHeight: 650, elements: [
+            { id: 'panel', type: 'shape', name: 'Card Surface', x: 2, y: 3, width: 96, height: 94, bgMode: 'gradient', bgColor: '#142641FF', bgColor2: '#0A172DFF', radius: 32, borderWidth: 1, borderStyle: 'solid', borderColor: '#58C5FA99', borderColor2: '#58C5FA99' },
+            { id: 'logo', type: 'image', name: 'Fictional Expedition Logo', x: 7, y: 25, width: 22, height: 45, mediaUrl: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="160" height="160"%3E%3Ccircle cx="80" cy="80" r="68" fill="%2338bdf8" fill-opacity=".12" stroke="%2338bdf8" stroke-width="2"/%3E%3Cpath d="M37 102 73 44 120 102Z" fill="none" stroke="%23a5e5ff" stroke-width="5"/%3E%3Cpath d="m60 65 13-21 17 21" fill="none" stroke="white" stroke-width="5"/%3E%3C/svg%3E' },
+            { id: 'heading', type: 'text', name: 'Campaign Heading', text: 'FICTIONAL COMMUNITY FUND', x: 34, y: 15, width: 58, height: 12, fontSize: 28, color: '#9BCCEDFF', letterSpacing: 0.1 },
+            { id: 'total', type: 'number', name: 'Fundraising Total', text: '$2,450.00', x: 34, y: 32, width: 58, height: 25, fontSize: 108, color: '#FFFFFFFF' },
+            { id: 'message', type: 'text', name: 'Thank You Message', text: 'Every contribution helps the next expedition.', x: 34, y: 63, width: 58, height: 12, fontSize: 27, color: '#B9C9DEFF' },
+            { id: 'footer', type: 'text', name: 'Closing Line', text: 'THANK YOU FOR BEING PART OF THE JOURNEY', x: 12, y: 83, width: 76, height: 8, fontSize: 19, letterSpacing: 0.12, color: '#6A91B5FF' }
+        ] }
+    }]
+});
 let dummyCreditAudio = null;
 function getDummyCreditAudio() {
     if (dummyCreditAudio) return dummyCreditAudio;
@@ -1277,17 +1295,19 @@ async function run() {
 
     // Enable request interception to guarantee zero real streamer or chatter data
     let captureAssetPicker = false;
+    let captureCompositeCredits = false;
     await page.setRequestInterception(true);
     page.on('request', req => {
         const url = req.url();
         if (new URL(url).pathname.startsWith('/api/credit-suite')) {
             const pathname = new URL(url).pathname;
+            const credits = captureCompositeCredits ? dummyCompositeCredits : dummyCreditSuite;
             const body = pathname === '/api/credit-suite'
-                ? { enabled: true, activeProjectId: dummyCreditSuite.id, projects: [dummyCreditSuite], revision: 1,
+                ? { enabled: true, activeProjectId: credits.id, projects: [credits], revision: 1,
                     themes: creditSuiteEngine.buildDefaultThemes(), canvasPresets: creditSuiteEngine.CANVAS_PRESETS, blockTypes: creditSuiteEngine.BLOCK_TYPES }
                 : pathname === '/api/credit-suite/data-sources'
                     ? { listVariables: [], variableSets: [], sessionCategories: [] }
-                    : { ok: true, enabled: true, project: dummyCreditSuite };
+                    : { ok: true, enabled: true, project: credits };
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
         } else if (new URL(url).pathname === '/custom-overlay-assets/fictional-music.wav') {
             req.respond({ status: 200, contentType: 'audio/wav', body: getDummyCreditAudio() });
@@ -2327,6 +2347,18 @@ async function run() {
 
     targets.push({
         url: `${baseUrl}/tools/credit-suite.html`,
+        file: 'credit-suite-composite.png',
+        action: async p => {
+            await p.setViewport({ width: 1600, height: 1100, deviceScaleFactor: 2 });
+            await p.waitForSelector('[data-block-id="composite-campaign"]');
+            await p.click('.cs-block-row[data-block-id="composite-campaign"]');
+            await p.click('[data-b-subtab="content"]');
+            await p.click('[data-composite-select="total"]');
+            await p.evaluate(() => document.querySelector('[data-ce="fontSize"]').scrollIntoView({ block: 'center' }));
+        }
+    });
+    targets.push({
+        url: `${baseUrl}/tools/credit-suite.html`,
         file: 'credit-suite-audio.png',
         action: async p => {
             await p.setViewport({ width: 1600, height: 1100, deviceScaleFactor: 2 });
@@ -2349,6 +2381,7 @@ async function run() {
     for (const target of selectedTargets) {
         try {
             captureAssetPicker = target.file === 'asset-picker.png';
+            captureCompositeCredits = target.file === 'credit-suite-composite.png';
             console.log(`Capturing ${target.url} -> ${target.file}...`);
             await page.goto(target.url, { waitUntil: 'networkidle2', timeout: 30000 });
             if (target.wait) {

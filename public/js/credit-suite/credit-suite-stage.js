@@ -1,4 +1,5 @@
 import { createCreditSuiteRenderer } from './credit-suite-renderer.js';
+import { mountCompositeStageControls } from './credit-suite-composite.js';
 
 function fmtTimecode(sec) {
     const s = Math.max(0, Number(sec) || 0);
@@ -23,6 +24,9 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     const guidesBtn = document.getElementById('cs-btn-guides');
     const backdropBtns = document.querySelectorAll('[data-cs-backdrop]');
 
+    const disposeCompositeControls = mountCompositeStageControls(scalerEl, state, {
+        onDragStart: () => { renderer.pause(); updatePlayButton(); }
+    });
     let currentScale = 0.5;
     let lastReflowZone = '';
     let lastPlayingUi = null;
@@ -134,6 +138,10 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     }
 
     function renderGizmo() {
+        scalerEl.querySelectorAll('.cs-composite-element').forEach(element => {
+            element.classList.toggle('cs-composite-selected', element.dataset.compositeId === state.store.compositeElementId &&
+                element.closest('.cs-block')?.dataset.blockId === state.store.selection.id);
+        });
         if (!overlayEl || !state.store.project) return;
         let html = '';
         if (state.store.showGuides) {
@@ -371,6 +379,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         getTime: () => renderer.getTime(),
         getScale: () => currentScale,
         destroy: () => {
+            disposeCompositeControls();
             if (dragRafId) cancelAnimationFrame(dragRafId);
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', finishDrag);

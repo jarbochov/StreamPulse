@@ -27,6 +27,12 @@ Build full scenes in **Custom Overlay Studio** or reusable widgets in **Display 
   </figure>
 </div>
 
+## Cinematic Credits & Composite Cards
+
+Combine independently styled text, live number totals and logos in one polished credit card, with shared timing and broadcast-ready exports.
+
+![Credit Suite composite card with fictional sample data](images/credit-suite-composite.png)
+
 ## Native OBS GPU Studios
 
 Hardware-accelerated Lua filters and WebSocket scene automation running natively inside OBS Studio—on macOS and Windows.

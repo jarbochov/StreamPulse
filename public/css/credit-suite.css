@@ -1831,3 +1831,31 @@ details.cs-acc[open] > summary {
     font-size: 11px;
     margin-bottom: 8px;
 }
+.cs-composite-add, .cs-composite-color {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cs-composite-add { margin: 12px 0; }
+.cs-composite-add select, .cs-composite-color input[type="text"] { min-width: 0; flex: 1; }
+.cs-composite-layers { display: grid; gap: 4px; margin-bottom: 12px; }
+.cs-composite-row {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 24px;
+    align-items: center;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+.cs-composite-row.active { border-color: var(--accent); background: var(--bg-inset); }
+.cs-composite-select {
+    color: var(--text);
+    background: transparent;
+    border: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.cs-composite-select small { color: var(--text-muted); margin-left: 6px; }
+.cs-composite-element-editor { display: grid; gap: 10px; }
+.cs-composite-color input[type="color"] { flex: 0 0 36px; width: 36px; }

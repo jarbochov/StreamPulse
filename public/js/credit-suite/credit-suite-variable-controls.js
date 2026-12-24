@@ -22,6 +22,21 @@ function inspectorTarget(field, state) {
 }
 
 function fieldTarget(field, state) {
+    if (field.hasAttribute('data-cr-element')) return {
+        path: field.dataset.field,
+        find: project => project.blocks.find(block => block.id === field.dataset.crBlock)?.composite?.elements.find(element => element.id === field.dataset.crElement)
+    };
+    if (field.hasAttribute('data-ce') || field.hasAttribute('data-composite-canvas')) {
+        const blockId = state.getSelectedBlock()?.id;
+        const elementId = field.closest('[data-composite-editor]')?.dataset.elementId;
+        return {
+            path: field.dataset.ce || field.dataset.compositeCanvas,
+            find: project => {
+                const composite = project.blocks.find(block => block.id === blockId)?.composite;
+                return field.hasAttribute('data-ce') ? composite?.elements.find(element => element.id === elementId) : composite;
+            }
+        };
+    }
     const direct = inspectorTarget(field, state);
     if (direct) return direct;
     if (field.hasAttribute('data-cb')) {
@@ -132,21 +147,21 @@ export function mountCreditNumberControls(root, state, target) {
     const section = document.createElement('details');
     section.className = 'cs-acc cs-number-controls';
     const summary = document.createElement('summary');
-    summary.textContent = 'Number Animation & Formatting';
+    summary.textContent = target.title || 'Number Animation & Formatting';
     section.append(summary);
     const content = document.createElement('div');
     const global = object === state.store.project.theme;
-    const effective = object.numberAnim || state.store.project.theme.numberAnim || {};
+    const effective = object.numberAnim || target.inherit?.(state.store.project) || state.store.project.theme.numberAnim || {};
     if (!global) {
         const note = document.createElement('p');
         note.className = 'cs-audio-help';
-        note.textContent = object.numberAnim ? 'This item overrides global number settings.' : 'Inheriting global number settings. Editing creates an override.';
+        note.textContent = object.numberAnim ? 'This item overrides inherited number settings.' : 'Inheriting number settings. Editing creates an override.';
         section.append(note);
         if (object.numberAnim) {
             const reset = document.createElement('button');
             reset.type = 'button';
             reset.className = 'cs-btn cs-btn-sm';
-            reset.textContent = 'Use Global Number Settings';
+            reset.textContent = target.inherit ? 'Use Inherited Number Settings' : 'Use Global Number Settings';
             reset.addEventListener('click', () => state.mutateProject(project => {
                 delete target.find(project).numberAnim;
             }, { reason: 'project-structure' }));
