@@ -4,6 +4,8 @@ import { mountCreditSuiteStage } from './credit-suite-stage.js';
 import { mountCreditSuiteTimeline } from './credit-suite-timeline.js';
 import { mountCreditSuiteInspector } from './credit-suite-inspector.js';
 import { mountCreditSuiteContent } from './credit-suite-content.js';
+import { mountCreditPresentationStudio } from './credit-suite-presentation-studio.js';
+import { openStudioDialog } from '../studio-dialog.js';
 
 function esc(str) {
     return String(str ?? '')
@@ -38,6 +40,7 @@ function initCreditSuiteStudio() {
 
     mountCreditSuiteInspector({ state, stage: stageApi });
     const contentApi = mountCreditSuiteContent({ state, blocksApi });
+    mountCreditPresentationStudio({ state, stage: stageApi });
 
     const studioShell = document.getElementById('cs-studio-shell');
     const contentView = document.getElementById('cs-content-view');
@@ -99,13 +102,31 @@ function initCreditSuiteStudio() {
     });
 
     let lastProjSelectSig = '';
+    let modeProjects = {};
+    try { modeProjects = JSON.parse(localStorage.getItem('streampulse.credit-suite.libraries') || '{}') || {}; } catch {}
+    const projectMode = project => project?.mode === 'presentation' ? 'presentation' : 'credits';
     function syncTopBar() {
         const s = state.store;
+        const mode = projectMode(s.project);
+        document.querySelectorAll('[data-cs-project-mode]').forEach(button => {
+            const active = button.dataset.csProjectMode === mode;
+            button.classList.toggle('active', active); button.setAttribute('aria-selected', String(active));
+        });
+        document.getElementById('cs-mode-description').textContent = mode === 'presentation'
+            ? 'Slides and item builds. Preview locally, then Take to OBS.'
+            : 'Continuous rolls and timed credit cards. Use a copy to create presentation slides.';
+        document.getElementById('cs-btn-presentation-copy').hidden = mode === 'presentation';
+        newBtn.textContent = mode === 'presentation' ? '+ New Presentation' : '+ New Credits';
+        document.title = `StreamPulse - ${mode === 'presentation' ? 'Presentation Studio' : 'Scrolling Credits'}`;
+        if (s.project && modeProjects[mode] !== s.project.id) {
+            modeProjects[mode] = s.project.id;
+            try { localStorage.setItem('streampulse.credit-suite.libraries', JSON.stringify(modeProjects)); } catch {}
+        }
         if (projSelect) {
             const sig = `${s.project?.id || ''}|${(s.projects || []).map(p => `${p.id}:${p.name}`).join('|')}`;
             if (sig !== lastProjSelectSig) {
                 lastProjSelectSig = sig;
-                projSelect.innerHTML = (s.projects || []).map(p =>
+                projSelect.innerHTML = (s.projects || []).filter(p => projectMode(p) === mode).map(p =>
                     `<option value="${esc(p.id)}" ${p.id === s.project?.id ? 'selected' : ''}>${esc(p.name)}</option>`
                 ).join('');
             }
@@ -127,14 +148,25 @@ function initCreditSuiteStudio() {
         if (delBtn) delBtn.disabled = (s.projects || []).length <= 1;
     }
 
-    projSelect?.addEventListener('change', () => {
-        if (state.store.dirty && !window.confirm('Discard unsaved changes and switch project?')) {
+    async function switchProject(id) {
+        if (state.store.dirty && !await openStudioDialog({
+            title: 'Switch Project?', content: '<p>Discard unsaved edits and open the other project? This does not convert your project or take a presentation live.</p>', accept: 'Discard & Switch'
+        })) {
             lastProjSelectSig = '';
             syncTopBar();
             return;
         }
-        state.selectProject(projSelect.value);
-    });
+        await state.selectProject(id);
+    }
+    projSelect?.addEventListener('change', () => switchProject(projSelect.value));
+    document.querySelectorAll('[data-cs-project-mode]').forEach(button => button.addEventListener('click', async () => {
+        const mode = button.dataset.csProjectMode;
+        if (mode === projectMode(state.store.project)) return;
+        const projects = state.store.projects.filter(project => projectMode(project) === mode);
+        const target = projects.find(project => project.id === modeProjects[mode]) || projects[0];
+        if (target) await switchProject(target.id);
+        else await createProject(mode);
+    }));
 
     saveBtn?.addEventListener('click', () => {
         state.saveProject().catch(err => window.alert(err.message));
@@ -146,13 +178,21 @@ function initCreditSuiteStudio() {
         state.setInspectorTab('export');
     });
 
-    newBtn?.addEventListener('click', () => {
-        if (state.store.dirty && !window.confirm('Discard unsaved changes and create a new project?')) return;
-        const name = window.prompt('New Credit Suite project name:', 'New Credit Sequence');
-        if (name && name.trim()) {
-            state.createNewProject(name.trim()).catch(err => window.alert(err.message));
+    async function createProject(mode = projectMode(state.store.project)) {
+        const values = await openStudioDialog({
+            title: mode === 'presentation' ? 'New Presentation' : 'New Scrolling Credits',
+            content: `${state.store.dirty ? '<p>Unsaved edits will be discarded when creating this project.</p>' : ''}
+                <label class="cs-field">Project Name<input name="name" value="${mode === 'presentation' ? 'New Presentation' : 'New Credit Sequence'}" required maxlength="120"></label>
+                <p class="cs-audio-help">${mode === 'presentation' ? 'A deck of slides with timed or manual item builds. Play Slide previews animations locally; Take Selected controls OBS.' : 'A continuous credit roll with optional timed cards. Existing credit projects remain in Scrolling Credits; Make Presentation Copy preserves the original.'}</p>`,
+            accept: 'Create Project'
+        });
+        if (values?.name?.trim()) {
+            await state.createNewProject(values.name.trim(), mode).catch(err => {
+                document.dispatchEvent(new CustomEvent('cs-presentation-error', { detail: err.message }));
+            });
         }
-    });
+    }
+    newBtn?.addEventListener('click', () => createProject());
 
     dupBtn?.addEventListener('click', () => {
         closeOverflowMenu();
@@ -219,6 +259,7 @@ function initCreditSuiteStudio() {
     function isAnyModalOpen() {
         return Boolean(
             document.querySelector('.mp-backdrop, .ip-backdrop, .cs-modal-backdrop:not([hidden])')
+            || document.querySelector('.cs-studio-dialog[open]')
             || document.getElementById('cs-bulk-modal')?.classList.contains('open')
         );
     }
@@ -262,7 +303,7 @@ function initCreditSuiteStudio() {
             }
         }
         if (isTyping || state.store.studioView !== 'studio') return;
-        const isInteractiveTarget = tag === 'button' || tag === 'a' || ev.target?.getAttribute?.('role') === 'button';
+        const isInteractiveTarget = tag === 'button' || tag === 'a' || tag === 'summary' || ev.target?.getAttribute?.('role') === 'button';
         if (ev.key === 'Delete' || ev.key === 'Backspace') {
             if (state.store.selectedClipIds && state.store.selectedClipIds.size > 1) {
                 ev.preventDefault();

@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const { readRequestBody, sendJson, sendText, sendError } = require('./helpers');
+const { createCreditCueRoutes } = require('./credit-suite-cues');
 
 function createCreditSuiteRoutes({
     creditSuiteService,
@@ -24,6 +25,7 @@ function createCreditSuiteRoutes({
         if (!raw || !raw.trim()) return {};
         return assertPlainObject(JSON.parse(raw), 'Request body');
     }
+    const handleCueRoutes = createCreditCueRoutes({ service: creditSuiteService, parseJson: parseOptionalJson });
 
     return async function handleCreditSuiteRoutes(req, res, url, pathname) {
         if (!pathname.startsWith('/api/credit-suite')) return false;
@@ -59,6 +61,7 @@ function createCreditSuiteRoutes({
                 sendError(res, 'Credit Suite is disabled in System Config (Modules)', 403);
                 return true;
             }
+            if (await handleCueRoutes(req, res, url, pathname)) return true;
 
             // GET /api/credit-suite
             if (pathname === '/api/credit-suite' && req.method === 'GET') {

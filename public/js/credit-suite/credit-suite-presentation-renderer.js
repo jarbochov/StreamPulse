@@ -1,0 +1,311 @@
+import { createClockedTextMotion } from '../clocked-text-motion.js';
+
+function applyPose(node, pose) {
+    const values = {
+        opacity: String(pose.opacity),
+        transform: `translate3d(${pose.x.toFixed(3)}px,${pose.y.toFixed(3)}px,0) rotate(${pose.rotation || 0}deg) scale(${pose.scale})`,
+        filter: pose.blur ? `blur(${pose.blur}px)` : '',
+        clipPath: pose.clipPath || '',
+        visibility: pose.visible === false ? 'hidden' : ''
+    };
+    for (const [key, value] of Object.entries(values)) if (node.style[key] !== value) node.style[key] = value;
+}
+
+export function createCreditPresentationRenderer(mount, options, createScene) {
+    const engine = window.StreamPulseCreditSuiteEngine;
+    const viewport = document.createElement('div');
+    viewport.className = 'cs-presentation-viewport';
+    mount.replaceChildren(viewport);
+    let project, solved, current = null, outgoing = null, bed = null, snapshot = null;
+    let variables = options.variables || {}, raf = 0, wake = 0, destroyed = false, anchor = 0, speed = 1;
+    let playing = false, exportTime = 0, previewId = '', exportIndex = -1, exportSolved = null;
+    let layoutPreview = true;
+    const scenes = () => [bed, outgoing, current].filter(Boolean);
+    const cancel = () => { if (raf) cancelAnimationFrame(raf); clearTimeout(wake); raf = wake = 0; };
+    const now = () => performance.now();
+    const time = () => snapshot ? snapshot.cueElapsedSec + (playing ? (now() - anchor) / 1000 * speed : 0) : 0;
+    const blankFrame = p => engine.evaluateCueFrame(p, '', 0);
+
+    function buildScene(source, cueId, beds = false) {
+        let lastFrame = null;
+        const host = document.createElement('div');
+        host.className = 'cs-presentation-scene';
+        viewport.append(host);
+        const sceneProject = {
+            ...source,
+            blocks: beds ? [] : source.blocks.filter(block => block.id === cueId),
+            tracks: source.tracks.map(track => ({ ...track, clips: track.clips.filter(clip =>
+                beds ? clip.cueMedia?.scope === 'bed' : clip.cueMedia?.scope !== 'bed' && clip.anchorBlockId === cueId) })),
+            ...(beds ? { background: { ...source.background, type: 'transparent' } } : {})
+        };
+        const scene = createScene(host, {
+            ...options, externalClock: true, interactive: !beds && options.interactive,
+            isNumberVisible: prefix => {
+                if (!prefix.includes(':element:')) return true;
+                const id = prefix.split(':element:')[1];
+                return Boolean(lastFrame?.items.find(item => item.id === id)?.pose.visible);
+            },
+            onSolved: () => {}, onTimeUpdate: () => {}, onStateChange: () => {},
+            frameProvider: (t, p) => lastFrame = cueId ? engine.evaluateCueFrame(p, cueId, t) : blankFrame(p)
+        });
+        scene.setProject(sceneProject, { variables });
+        const composite = source.blocks.find(block => block.id === cueId)?.composite;
+        const entry = { scene, host, cueId, source, setFrame: frame => { lastFrame = frame; },
+            textMotions: new Map(), info: cueId ? engine.cueInfo(source, source.blocks.find(block => block.id === cueId)) : null,
+            ratio: composite ? (host.querySelector('.cs-composite-canvas')?.clientWidth || composite.canvasWidth) / composite.canvasWidth : 1,
+            items: new Map([...host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node])) };
+        refreshTextMotions(entry);
+        return entry;
+    }
+
+    function refreshTextMotions(entry) {
+        const p = entry.scene.getProject(), block = p.blocks[0];
+        entry.textMotions = new Map((block?.composite?.elements || []).filter(element => {
+            const numbers = element.numberAnim || block.style.numberAnim || p.theme.numberAnim;
+            return element.type !== 'number' && element.textAnimation && element.textAnimation.type !== 'none'
+                && !(numbers?.enabled && window.OverlayShared?.parseFormattedNumber(element.text).hasNumber);
+        }).map(element => [
+            element.id, createClockedTextMotion(entry.host.querySelector(`[data-composite-id="${CSS.escape(element.id)}"] .cs-composite-text`), element.textAnimation)
+        ]).filter(([, value]) => value));
+    }
+
+    function drop(entry) {
+        entry?.textMotions?.forEach(motion => motion.destroy());
+        entry?.scene.destroy();
+        entry?.host.remove();
+    }
+
+    function setBed(source) {
+        const signature = JSON.stringify(source.tracks.map(track => ({ ...track, clips: track.clips.filter(clip => clip.cueMedia?.scope === 'bed') })));
+        if (bed?.signature === signature) return;
+        drop(bed); bed = null;
+        if (source.tracks.some(track => track.clips.some(clip => clip.cueMedia?.scope === 'bed'))) {
+            bed = buildScene(source, '', true); bed.signature = signature;
+        }
+    }
+
+    function install(next, source, oldSource) {
+        cancel();
+        snapshot = { cueElapsedSec: 0, programTimeSec: 0, entranceSec: 0, ...next };
+        speed = next.speedRate || speed;
+        playing = next.playing === true;
+        anchor = now();
+        if (!next.cueId) {
+            drop(current); drop(outgoing); drop(bed); current = outgoing = bed = null;
+            viewport.style.visibility = 'hidden';
+            options.onStateChange?.(false);
+            return;
+        }
+        viewport.style.visibility = '';
+        if (!current || current.cueId !== next.cueId || current.source !== source) {
+            drop(outgoing); outgoing = null;
+            if (current?.cueId === next.outgoingCueId) outgoing = current;
+            else { drop(current); if (next.outgoingCueId && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId); }
+            current = buildScene(source, next.cueId);
+        }
+        if (!next.outgoingCueId) { drop(outgoing); outgoing = null; }
+        setBed(source);
+        options.onStateChange?.(playing);
+        draw();
+    }
+
+    function render(entry, cueTime, builds, exitTime) {
+        const frame = engine.evaluateCueFrame(entry.scene.getProject(), entry.cueId, cueTime, builds, {
+            exitTime, programTimeSec: snapshot.programTimeSec + Math.max(0, time() - snapshot.cueElapsedSec)
+        });
+        entry.lastFrame = frame;
+        entry.setFrame(frame);
+        if (entry.speed !== speed) { entry.speed = speed; entry.scene.setSpeedRate(speed); }
+        entry.scene.renderExternal(frame, playing && !document.hidden);
+        for (const item of frame.items) {
+            const node = entry.items.get(item.id);
+            if (!node) continue;
+            const element = entry.scene.getProject().blocks[0]?.composite?.elements.find(element => element.id === item.id);
+            const ratio = entry.ratio;
+            applyPose(node, { ...item.pose, x: item.pose.x * ratio, y: item.pose.y * ratio, opacity: item.pose.opacity * (element?.opacity ?? 1) });
+            const textMotion = entry.textMotions.get(item.id);
+            if (textMotion) {
+                const track = entry.info.tracks.find(track => track.id === item.id);
+                const t = item.pose.localTime - track.motion.enter.durationSec - track.motion.enter.delaySec;
+                textMotion.seek(t);
+                frame.needsAnimation ||= item.pose.visible && textMotion.active(t);
+                if (item.pose.visible && t < (element.textAnimation.delay || 0)) {
+                    const at = cueTime + element.textAnimation.delay - t;
+                    frame.nextWakeSec = frame.nextWakeSec === null ? at : Math.min(frame.nextWakeSec, at);
+                }
+            }
+        }
+        return frame;
+    }
+
+    function draw() {
+        raf = wake = 0;
+        if (destroyed || !snapshot?.cueId || !current || document.hidden && !options.deterministic) return;
+        const elapsed = time(), cueTime = Math.max(0, elapsed - snapshot.entranceSec);
+        const info = current.info;
+        const reverse = snapshot.direction === 'backward';
+        const direction = reverse ? ({ left: 'right', right: 'left', up: 'down', down: 'up' })[info.transition.direction] : info.transition.direction;
+        const transitionDuration = info.transition.durationSec;
+        const progress = transitionDuration ? Math.max(0, Math.min(1, (elapsed - info.transition.delaySec) / transitionDuration)) : 1;
+        applyPose(current.host, engine.evaluateEffect(info.transition, progress, { width: project.canvas.width, height: project.canvas.height, direction }));
+        const frame = render(current, cueTime, snapshot.buildTimes || {});
+        let moving = elapsed < snapshot.entranceSec || frame.needsAnimation;
+        if (outgoing) {
+            if (elapsed >= snapshot.entranceSec) { drop(outgoing); outgoing = null; }
+            else {
+                const oldInfo = outgoing.info;
+                const oldDirection = ({ left: 'right', right: 'left', up: 'down', down: 'up' })[direction];
+                applyPose(outgoing.host, engine.evaluateEffect(info.transition, progress, { exiting: true, direction: oldDirection, width: project.canvas.width, height: project.canvas.height }));
+                render(outgoing, snapshot.outgoingTimeSec + elapsed - snapshot.cueElapsedSec, snapshot.outgoingBuildTimes || {}, elapsed);
+                moving ||= elapsed < oldInfo.exitDurationSec;
+            }
+        }
+        if (bed) {
+            const bedProject = bed.scene.getProject();
+            const fake = { ...bedProject, blocks: [{ ...current.source.blocks.find(block => block.id === current.cueId), composite: undefined }] };
+            const bedFrame = engine.evaluateCueFrame(fake, current.cueId, cueTime, {}, { programTimeSec: snapshot.programTimeSec + elapsed - snapshot.cueElapsedSec });
+            bedFrame.activeCards = [];
+            bed.lastFrame = bedFrame;
+            bed.scene.renderExternal(bedFrame, playing);
+            moving ||= bedFrame.needsAnimation;
+            if (bedFrame.nextWakeSec !== null) frame.nextWakeSec = frame.nextWakeSec === null ? bedFrame.nextWakeSec : Math.min(frame.nextWakeSec, bedFrame.nextWakeSec);
+        }
+        options.onTimeUpdate?.({ ...frame, cueId: current.cueId, durationSec: frame.durationSec });
+        if (!playing || options.deterministic) return;
+        if (moving) raf = requestAnimationFrame(draw);
+        else if (frame.nextWakeSec !== null) wake = setTimeout(draw, Math.max(1, (frame.nextWakeSec - cueTime) / speed * 1000));
+    }
+
+    function previewCue(id, { allBuilds = true } = {}) {
+        const block = project?.blocks.find(block => block.id === id && block.enabled !== false && block.type !== 'spacer');
+        if (!block) return;
+        previewId = id;
+        layoutPreview = allBuilds;
+        const info = engine.cueInfo(project, block);
+        const builds = allBuilds ? Object.fromEntries(info.builds.map(id => [id, 0])) : {};
+        install({
+            cueId: id, cueElapsedSec: allBuilds ? info.transition.delaySec + info.transition.durationSec + Math.max(0, ...info.tracks.map(track => track.endSec)) : 0,
+            entranceSec: info.transition.delaySec + info.transition.durationSec, programTimeSec: 0, buildTimes: builds, playing: false, speedRate: speed, direction: 'forward'
+        }, project);
+    }
+
+    function play() {
+        if (!snapshot?.cueId || layoutPreview) previewCue(previewId || project.blocks[0]?.id, { allBuilds: false });
+        if (!snapshot?.cueId) return;
+        const elapsed = time();
+        snapshot.programTimeSec += elapsed - snapshot.cueElapsedSec; snapshot.cueElapsedSec = elapsed;
+        anchor = now(); playing = true;
+        options.onStateChange?.(true); cancel(); draw();
+    }
+    function pause() {
+        if (snapshot) { const elapsed = time(); snapshot.programTimeSec += elapsed - snapshot.cueElapsedSec; snapshot.cueElapsedSec = elapsed; }
+        playing = false; cancel();
+        scenes().forEach(entry => entry.scene.pause());
+        options.onStateChange?.(false);
+    }
+    function seek(value) {
+        if (!project) return;
+        if (!snapshot?.cueId) previewCue(previewId || project.blocks[0]?.id);
+        if (!snapshot?.cueId) return;
+        layoutPreview = false;
+        snapshot.cueElapsedSec = snapshot.entranceSec + Math.max(0, Number(value) || 0);
+        anchor = now(); cancel(); draw();
+    }
+    function setProject(next, opts = {}) {
+        project = engine.normalizeProject(next);
+        exportSolved = null;
+        if (opts.variables) variables = opts.variables;
+        solved = engine.solvePresentation(project);
+        viewport.style.width = `${project.canvas.width}px`; viewport.style.height = `${project.canvas.height}px`;
+        const selected = project.blocks.find(block => block.id === previewId && block.enabled && block.type !== 'spacer')
+            || project.blocks.find(block => block.enabled && block.type !== 'spacer');
+        if (selected) previewCue(selected.id);
+        else install({ cueId: '', playing: false }, project);
+        options.onSolved?.(solved);
+    }
+    function setVariables(values) {
+        variables = values;
+        scenes().forEach(entry => {
+            entry.textMotions.forEach(motion => motion.destroy());
+            entry.scene.setVariables(values);
+            entry.items = new Map([...entry.host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node]));
+            refreshTextMotions(entry);
+        });
+        cancel(); draw();
+    }
+    function visibility() {
+        cancel();
+        if (document.hidden) scenes().forEach(entry => entry.scene.pause());
+        else draw();
+    }
+    document.addEventListener('visibilitychange', visibility);
+    return {
+        viewport, setProject, setVariables, play, pause, seek,
+        previewCue,
+        restartPreview() { previewCue(previewId || project.blocks[0]?.id, { allBuilds: false }); play(); },
+        getPreviewState: () => ({ cueId: snapshot?.cueId || '', layout: layoutPreview, playing, timeSec: Math.max(0, time() - (snapshot?.entranceSec || 0)), buildTimes: snapshot?.buildTimes || {} }),
+        previewBuild(previous = false) {
+            if (layoutPreview) previewCue(previewId, { allBuilds: false });
+            if (!snapshot || !current) return;
+            const builds = engine.cueInfo(current.source, current.source.blocks.find(block => block.id === current.cueId)).builds;
+            const completed = builds.filter(id => Number.isFinite(snapshot.buildTimes[id]));
+            if (previous) delete snapshot.buildTimes[completed.at(-1)];
+            else { const next = builds.find(id => !completed.includes(id)); if (next) snapshot.buildTimes[next] = Math.max(0, time() - snapshot.entranceSec); }
+            cancel(); draw();
+        },
+        applyCueSnapshot(next, program) {
+            layoutPreview = false;
+            if (!program?.project) { if (!next.cueId) install(next, project); return; }
+            project = program.project; solved = engine.solvePresentation(project);
+            viewport.style.width = `${project.canvas.width}px`; viewport.style.height = `${project.canvas.height}px`;
+            const delay = next.playing ? Math.max(0, Date.now() - next.serverTimeMs) / 1000 * (next.speedRate || 1) : 0;
+            install({ ...next, cueElapsedSec: next.cueElapsedSec + delay, programTimeSec: next.programTimeSec + delay }, program.project, program.outgoingProject);
+        },
+        isPlaying: () => playing,
+        getTime: () => Math.max(0, time() - (snapshot?.entranceSec || 0)),
+        getProject: () => project, getSolved: () => solved,
+        setSpeedRate(rate) { const active = playing; pause(); speed = Math.max(0.25, Math.min(4, Number(rate) || 1)); if (active) play(); },
+        async seekAsync(value) {
+            exportTime = Number(value) || 0;
+            const timeline = exportSolved ||= engine.exportPresentationFrames(project);
+            const found = timeline.segments.findIndex(segment => exportTime >= segment.startSec && exportTime < segment.endSec);
+            const index = found < 0 && exportTime >= timeline.totalDurationSec ? timeline.segments.length - 1 : Math.max(0, found);
+            const segment = timeline.segments[index];
+            if (!segment) return;
+            const previous = timeline.segments[index - 1];
+            const block = segment.block;
+            const buildTimes = (entry, local) => {
+                if (!entry.buildEvents) return entry.buildTimes;
+                const result = {};
+                for (const event of entry.buildEvents) if (event.timeSec <= local) {
+                    if (event.action === 'build') result[event.buildIndex] = event.timeSec;
+                    else for (const build of entry.info.builds) if (build >= event.buildIndex) delete result[build];
+                }
+                return result;
+            };
+            const builds = buildTimes(segment, exportTime - segment.startSec - segment.entranceSec);
+            if (index !== exportIndex) { drop(current); drop(outgoing); current = outgoing = null; exportIndex = index; }
+            install({ cueId: block.id, cueElapsedSec: exportTime - segment.startSec, entranceSec: segment.entranceSec, buildTimes: builds,
+                outgoingCueId: previous && exportTime - segment.startSec < segment.entranceSec ? previous.blockId : '',
+                outgoingTimeSec: previous ? previous.dwellSec + Math.max(0, exportTime - segment.startSec) : 0,
+                outgoingBuildTimes: previous ? buildTimes(previous, previous.dwellSec) : {},
+                programTimeSec: exportTime, playing: false,
+                direction: previous && project.blocks.indexOf(block) < project.blocks.indexOf(previous.block) ? 'backward' : 'forward' }, project, project);
+            await Promise.all(scenes().map(entry => entry.scene.ensureFontsReady()));
+            draw();
+            await Promise.all(scenes().filter(entry => entry.lastFrame).map(entry => entry.scene.seekAsync(entry.lastFrame.timeSec, entry.lastFrame)));
+            return { timeSec: exportTime, durationSec: timeline.totalDurationSec };
+        },
+        ensureFontsReady: () => Promise.all(scenes().map(entry => entry.scene.ensureFontsReady())),
+        preloadAudioReady: opts => Promise.all(scenes().map(entry => entry.scene.preloadAudioReady(opts))),
+        preloadAllMedia: opts => Promise.all(scenes().map(entry => entry.scene.preloadAllMedia(opts))),
+        refit: () => scenes().forEach(entry => entry.scene.refit()),
+        remeasureAndResolve: () => scenes().forEach(entry => entry.scene.remeasureAndResolve()),
+        updateAudioMix: (...args) => scenes().forEach(entry => entry.scene.updateAudioMix(...args)),
+        listStaticBlocks: () => project.blocks.filter(block => block.enabled && block.type !== 'spacer').map(block => ({ id: block.id, title: block.title })),
+        async prepareStaticBlock(id) { previewCue(id); await Promise.all(scenes().map(entry => entry.scene.ensureFontsReady())); return project.canvas; },
+        async prepareStaticSheet() { throw new Error('Choose individual presentation slides for still export.'); },
+        getDiagnostics: () => ({ scenes: scenes().length, rafActive: Boolean(raf), wakeScheduled: Boolean(wake), cueId: snapshot?.cueId }),
+        destroy() { destroyed = true; cancel(); document.removeEventListener('visibilitychange', visibility); scenes().forEach(drop); viewport.remove(); }
+    };
+}

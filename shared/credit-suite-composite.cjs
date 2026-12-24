@@ -3,6 +3,7 @@
 const { preserveBindings } = require('./credit-suite-variables.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
 const { normalizeTextEffects } = require('./credit-suite-text-effects.cjs');
+const { normalizeItemMotion } = require('./element-motion.cjs');
 
 const COMPOSITE_TYPES = Object.freeze(['text', 'number', 'image', 'icon', 'shape']);
 
@@ -19,6 +20,14 @@ function normalizeComposite(raw = {}, helpers) {
         const x = clamp(e.x, 0, 99, 10), y = clamp(e.y, 0, 99, 10);
         return preserveBindings(e, {
             id, type, enabled: e.enabled !== false,
+            ...(e.motion ? { motion: normalizeItemMotion(e.motion) } : {}),
+            ...(e.textAnimation ? { textAnimation: {
+                type: String(e.textAnimation.type || 'none').slice(0, 32),
+                mode: e.textAnimation.mode === 'once' ? 'once' : 'loop',
+                delay: clamp(e.textAnimation.delay, 0, 30, 0),
+                speed: clamp(e.textAnimation.speed, 0.3, 30, 3),
+                intensity: clamp(e.textAnimation.intensity, 10, 100, 50)
+            } } : {}),
             name: String(e.name || type).slice(0, 120),
             text: String(e.text ?? '').slice(0, 10000),
             mediaUrl: sanitizeMediaUrl(e.mediaUrl),

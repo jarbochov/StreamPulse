@@ -3,6 +3,8 @@
  * Drag-and-drop ordering via SortableJS (zero up/down arrows).
  */
 
+import { cueThumbnail } from './credit-suite-cue-thumbnail.js';
+
 const SVG_GRIP = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const SVG_EYE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const SVG_EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
@@ -185,6 +187,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
     function addBlock(type) {
         const blk = makeDefaultBlock(type);
         state.mutateProject(p => {
+            if (p.mode === 'presentation') { blk.presentation = 'card'; blk.cue = window.StreamPulseCreditSuiteEngine.normalizeCue({}, blk); }
             p.blocks.push(blk);
         }, { reason: 'project-structure' });
         state.setSelection('block', blk.id);
@@ -229,6 +232,13 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             sequenceDurationSec: state.store.solved?.totalDurationSec || 45,
             ...opts
         });
+        if (proj.mode === 'presentation') {
+            const cueId = state.store.selection.kind === 'block' ? state.store.selection.id : proj.blocks.find(block => block.enabled)?.id;
+            const bed = effType === 'audio' && opts.audioRole !== 'sfx';
+            clip.cueMedia = { scope: bed ? 'bed' : 'cue', continueOnHold: bed, buildIndex: 0 };
+            clip.audioLoop = bed;
+            if (!bed) { clip.timingMode = 'block'; clip.anchorBlockId = cueId; clip.anchorOffsetSec = 0; }
+        }
         state.mutateProject(p => {
             const target = p.tracks.find(t => t.id === tr.id);
             if (target) target.clips.push(clip);
@@ -254,7 +264,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             addBar.innerHTML = `
                 <button type="button" class="cs-btn cs-btn-primary" id="cs-btn-add-block-toggle" style="flex:1;">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    Add Credit Block
+                    ${state.store.project?.mode === 'presentation' ? 'Add Slide' : 'Add Credit Block'}
                 </button>
                 <div class="cs-add-menu ${menuOpen ? 'open' : ''}" id="cs-add-block-menu">
                     ${BLOCK_ADD_OPTIONS.map(bt => `<button type="button" data-add-block="${bt.id}">${esc(bt.label)}</button>`).join('')}
@@ -316,18 +326,20 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             const solved = state.store.solved;
             const sel = state.store.selection;
             if (!proj.blocks.length) {
-                listEl.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">No credit blocks yet. Click <strong>Add Credit Block</strong> above to begin.</div>';
+                listEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">${proj.mode === 'presentation' ? 'No slides yet. Click <strong>Add Slide</strong>' : 'No credit blocks yet. Click <strong>Add Credit Block</strong>'} above to begin.</div>`;
                 return;
             }
-            listEl.innerHTML = proj.blocks.map(b => {
+            const selectedIndex = Math.max(0, proj.blocks.findIndex(block => block.id === sel.id));
+            listEl.innerHTML = proj.blocks.map((b, index) => {
                 const isSel = sel.kind === 'block' && sel.id === b.id;
                 const bt = solved?.blockTimings?.[b.id];
-                const tLabel = bt ? fmtSec(bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec) : '--:--';
+                const tLabel = proj.mode === 'presentation' ? (b.cue?.advance === 'auto' ? `${b.cue.dwellSec}s dwell` : 'Hold') : bt ? fmtSec(bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec) : '--:--';
                 const label = b.title || (b.type === 'divider' ? `Divider (${b.dividerStyle})` : b.type === 'spacer' ? `Spacer (${b.spacerHeight}px)` : b.type === 'media' ? `${(b.mediaKind || 'image')[0].toUpperCase()}${(b.mediaKind || 'image').slice(1)} Block` : b.type.replace('-', ' '));
                 const typeLabel = b.type === 'media' ? (b.mediaKind || 'image') : b.type.replace('-', ' ');
                 return `
                     <div class="cs-block-row ${isSel ? 'selected' : ''} ${b.enabled === false ? 'disabled' : ''}" data-block-id="${esc(b.id)}">
                         <span class="cs-grip" title="Drag to reorder">${SVG_GRIP}</span>
+                        ${proj.mode === 'presentation' && Math.abs(index - selectedIndex) <= 3 ? cueThumbnail(b, proj) : ''}
                         <div class="cs-block-row-meta">
                             <div class="cs-block-row-title">${esc(label)}</div>
                             <div class="cs-block-row-sub">
@@ -336,9 +348,9 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
                                 ${b.marker ? `<span style="color:#f59e0b;">#${esc(b.marker)}</span>` : ''}
                             </div>
                         </div>
-                        <button type="button" class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}" data-act="toggle-pres" title="Toggle Card (Fade) vs Crawl (Scroll)">
+                        ${proj.mode === 'presentation' ? '' : `<button type="button" class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}" data-act="toggle-pres" title="Toggle Card (Fade) vs Crawl (Scroll)">
                             ${b.presentation === 'card' ? 'Card' : 'Crawl'}
-                        </button>
+                        </button>`}
                         <div class="cs-row-actions">
                             <button type="button" class="cs-mini-icon-btn" data-act="toggle-en" title="${b.enabled === false ? 'Show block' : 'Hide block'}">${b.enabled === false ? SVG_EYE_OFF : SVG_EYE}</button>
                             <button type="button" class="cs-mini-icon-btn" data-act="dup" title="Duplicate">${SVG_COPY}</button>
@@ -384,7 +396,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
                     }
                     state.setSelection('block', id);
                     const bt = state.store.solved?.blockTimings?.[id];
-                    if (bt && seekToTime) {
+                    if (proj.mode !== 'presentation' && bt && seekToTime) {
                         seekToTime(bt.kind === 'crawl' ? bt.centerSec : bt.startSec + Math.min(1, bt.durationSec * 0.35));
                     }
                 });

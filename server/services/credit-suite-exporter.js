@@ -375,6 +375,8 @@ function createCreditSuiteExporter(options = {}) {
 
             await page.goto(url, { waitUntil: 'networkidle0', timeout: 45000 });
             await page.waitForFunction(() => Boolean(window.__creditSuiteReady), { timeout: 20000 });
+            const renderError = await page.evaluate(() => window.__creditSuiteError || '');
+            if (renderError) throw new Error(`Credit Suite renderer: ${renderError}`);
             await page.evaluate(async () => {
                 if (document.fonts && document.fonts.ready) {
                     try { await document.fonts.ready; } catch {}
@@ -596,6 +598,10 @@ function createCreditSuiteExporter(options = {}) {
     }
 
     function startExport(project, opts = {}) {
+        if (project.mode === 'presentation') {
+            if (opts.format === 'full-png') throw Object.assign(new Error('Presentations export individual slides. Choose Section PNGs instead of a tall scrolling sheet.'), { statusCode: 400 });
+            if (opts.format !== 'section-pngs') require('../../shared/credit-suite-engine.cjs').exportPresentationFrames(project);
+        }
         const activeJob = [...jobs.values()].find(j => j.status === 'running' || j.status === 'queued');
         if (activeJob) {
             const err = new Error(`An export job ("${activeJob.fileName}") is already in progress. Wait for it to finish or cancel it first.`);

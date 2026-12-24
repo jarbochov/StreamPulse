@@ -5,6 +5,7 @@ const variableEditing = require('./credit-suite-variables.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
 const composite = require('./credit-suite-composite.cjs');
 const textEffects = require('./credit-suite-text-effects.cjs');
+const presentationMode = require('./credit-suite-presentation.cjs');
 
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
@@ -404,6 +405,7 @@ function normalizeBlock(raw = {}, idx = 0) {
 
     const base = {
         id: sanitizeId(b.id, `blk-${idx + 1}`),
+        ...(b.cue ? { cue: presentationMode.normalizeCue(b.cue, b) } : {}),
         type,
         presentation,
         enabled: b.enabled !== undefined ? Boolean(b.enabled) : true,
@@ -540,6 +542,12 @@ function normalizeClip(raw = {}, idx = 0) {
     return variableEditing.preserveBindings(c, {
         ...(c.numberAnim ? { numberAnim: normalizeNumberAnim(c.numberAnim) } : {}),
         id: sanitizeId(c.id, `clip-${idx + 1}`),
+        ...(c.motion ? { motion: presentationMode.normalizeItemMotion(c.motion) } : {}),
+        ...(c.cueMedia ? { cueMedia: {
+            scope: c.cueMedia.scope === 'bed' ? 'bed' : 'cue',
+            continueOnHold: c.cueMedia.continueOnHold === true,
+            buildIndex: Math.round(clamp(c.cueMedia.buildIndex, 0, 64, 0))
+        } } : {}),
         name: String(c.name || `${elementType[0].toUpperCase()}${elementType.slice(1)} ${idx + 1}`).trim().slice(0, 100),
         elementType,
         enabled: c.enabled !== undefined ? Boolean(c.enabled) : true,
@@ -713,6 +721,8 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
 
     return variableEditing.preserveBindings(p, {
         id: sanitizeId(p.id || p.name, `credits-${fallbackIndex + 1}`),
+        mode: p.mode === 'presentation' ? 'presentation' : 'credits',
+        ...(p.mode === 'presentation' ? { presentation: presentationMode.normalizePresentation(p.presentation) } : {}),
         name: String(p.name || 'Untitled Credit Sequence').trim().slice(0, 100) || 'Untitled Credit Sequence',
         description: String(p.description || '').trim().slice(0, 300),
         createdAt: p.createdAt || new Date().toISOString(),
@@ -790,7 +800,11 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
                 gapPx: clamp(p.theme?.autoReflow?.gapPx, 16, 200, 48)
             }
         },
-        blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => normalizeBlock(b, bi)) : [],
+        blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => {
+            const block = normalizeBlock(b, bi);
+            if (p.mode === 'presentation') block.cue = presentationMode.normalizeCue(b.cue, b);
+            return block;
+        }) : [],
         tracks
     });
 }
@@ -913,6 +927,7 @@ function editAudioTrack(project, solved, options) {
  * disappearing side media), every block-anchored clip, and every jump marker.
  */
 function solveTimeline(project, measuredHeights = {}) {
+    if (project.mode === 'presentation') return presentationMode.solvePresentation(project);
     const canvasH = project.canvas?.height || 1080;
     const timing = project.timing || {};
     const leadIn = timing.leadInSec ?? 0.5;
@@ -1794,9 +1809,14 @@ function getBlockPlainText(block) {
 }
 
 function generateSrt(project, solvedInput) {
-    const solved = solvedInput || solveTimeline(project);
+    const solved = solvedInput || (project.mode === 'presentation' ? presentationMode.exportPresentationFrames(project) : solveTimeline(project));
     const entries = [];
     let index = 1;
+    if (project.mode === 'presentation') {
+        return solved.segments.filter(segment => getBlockPlainText(segment.block)).map(segment =>
+            `${index++}\n${formatSrtTimestamp(segment.startSec)} --> ${formatSrtTimestamp(segment.endSec)}\n${getBlockPlainText(segment.block)}`
+        ).join('\n\n');
+    }
     for (const block of (project.blocks || [])) {
         if (!block.enabled) continue;
         const text = getBlockPlainText(block);
@@ -2109,6 +2129,8 @@ function computeVideoSyncAction({
 }
 
 module.exports = {
+    ...presentationMode,
+    evaluateCueFrame: (...args) => require('./credit-suite-cue-frame.cjs').evaluateCueFrame(module.exports, ...args),
     COMPOSITE_TYPES: composite.COMPOSITE_TYPES,
     defaultComposite: composite.defaultComposite,
     ...audioEditing,

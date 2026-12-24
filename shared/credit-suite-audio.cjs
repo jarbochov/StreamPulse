@@ -167,7 +167,9 @@ function buildAudioGainExpression(clip, durationSec) {
     if (segments.length) factors.push(`(${tree(0, segments.length - 1)})`);
     if (fadeIn > 0.001) factors.push(`clip((t+${number(offset)})/${number(fadeIn)},0,1)`);
     if (fadeOut > 0.001) factors.push(`clip((${number(dur - offset)}-t)/${number(fadeOut)},0,1)`);
-    return factors.join('*');
+    const offsetClock = clip.audioAutomationOffsetSec ? `(t+${number(clip.audioAutomationOffsetSec)})` : 't';
+    const clock = clip.audioCycleSec > 0 ? `mod(${offsetClock},${number(clip.audioCycleSec)})` : offsetClock;
+    return factors.join('*').replace(/\bt\b/g, clock);
 }
 
 module.exports = {

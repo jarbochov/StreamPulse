@@ -325,7 +325,7 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
                     <span class="cs-grip" title="Drag to reorder">${SVG_GRIP}</span>
                     <span class="cs-cr-order">${index + 1}</span>
                     <span class="cs-pill">${esc(typeLabel)}</span>
-                    <button type="button" class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}" data-cr-toggle-pres="${esc(b.id)}" title="Click to switch between Card (Fade) and Crawl (Scroll)">${b.presentation === 'card' ? 'Card' : 'Crawl'}</button>
+                    ${state.store.project?.mode === 'presentation' ? '' : `<button type="button" class="cs-mode-chip ${b.presentation === 'card' ? 'card' : 'crawl'}" data-cr-toggle-pres="${esc(b.id)}" title="Click to switch between Card (Fade) and Crawl (Scroll)">${b.presentation === 'card' ? 'Card' : 'Crawl'}</button>`}
                     <label class="cs-check-row" style="margin-left:auto;font-size:11px;color:var(--text-muted);">
                         <input type="checkbox" data-cr-enabled="${esc(b.id)}" ${!isDisabled ? 'checked' : ''}> Active
                     </label>

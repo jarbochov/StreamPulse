@@ -4,6 +4,7 @@ import { api, esc, toast } from '../shared/client-core.js';
 import { OP_ICONS } from './operator-icons.js';
 import { getCardType, registerCardType, registerOperatorModule } from './operator-registry.js';
 import { isEditLocked } from './operator-state.js';
+import { creditPresentationControls } from './operator-credit-presentation.js';
 
 let displaysCache = null;
 let varsCache = null;
@@ -1406,7 +1407,7 @@ registerCardType({
     type: 'credit-suite',
     moduleId: 'overlays',
     label: 'Credit Suite Transport',
-    description: 'Cue Play, Pause, Restart, Stop, and Marker jumps on any Credit Suite sequence.',
+    description: 'Control scrolling credits or Presentation slides, manual builds and captured on-air graphics.',
     iconSvg: OP_ICONS.overlays,
     isEnabled: status => status?.modules?.creditSuite === true,
     async getPickerItems() {
@@ -1425,11 +1426,18 @@ registerCardType({
     },
     mount(el, card) {
         const projectId = card.config?.projectId || '';
+        let projectCatalog = null;
         const draw = async () => {
             try {
                 const status = await fetch('/api/credit-suite/status').then(r => r.json());
                 if (status.enabled === false) {
                     el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Credit Suite is disabled in System Config.</div>';
+                    return;
+                }
+                projectCatalog ||= await api('/api/credit-suite');
+                const project = projectCatalog.projects?.find(project => project.id === (projectId || status.projectId || projectCatalog.activeProjectId));
+                if (project?.mode === 'presentation') {
+                    el.innerHTML = creditPresentationControls(project, status, isEditLocked());
                     return;
                 }
                 const markers = Array.isArray(status.markers) ? status.markers : [];
@@ -1454,6 +1462,19 @@ registerCardType({
         };
         const onClick = async e => {
             if (isEditLocked()) return;
+            const cueButton = e.target.closest('[data-cs-cue]');
+            if (cueButton) {
+                try {
+                    const response = await fetch(`/api/credit-suite/cues/${cueButton.dataset.csCue}`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ projectId, ...(cueButton.dataset.csCue === 'take' ? { cueId: el.querySelector('[data-cs-cue-choice]')?.value } : {}) })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Presentation command failed');
+                    draw();
+                } catch (error) { toast(error.message, 'error'); }
+                return;
+            }
             const actBtn = e.target.closest('[data-cs-act]');
             if (actBtn) {
                 await fetch(`/api/credit-suite/${encodeURIComponent(actBtn.dataset.csAct)}`, {
@@ -1475,12 +1496,12 @@ registerCardType({
             }
         };
         el.addEventListener('click', onClick);
-        el._opRefresh = draw;
+        el._opRefresh = type => { if (type === 'credit-suite-update') projectCatalog = null; return draw(); };
         el._opCleanup = () => el.removeEventListener('click', onClick);
         draw();
     },
     onSocket(el, card, type) {
-        if (type === 'credit-suite-update' || type === 'credit-suite-transport') el._opRefresh?.();
+        if (type === 'credit-suite-update' || type === 'credit-suite-transport') el._opRefresh?.(type);
     },
     unmount(el) { el._opCleanup?.(); }
 });

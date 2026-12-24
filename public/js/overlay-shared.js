@@ -3908,13 +3908,13 @@ html.sp-fx-paused .sp-num-prev {
     if (animType === "char-jitter") return "shake";
     return "pulse";
   }
-  function mountSplitTextAnimation(node, animType, speed, intensity, playMode = "loop", delay = 0) {
+  function mountSplitTextAnimation(node, animType, speed, intensity, playMode = "loop", delay = 0, clockDriven = false) {
     const rawText = readRawText(node);
     node._rawText = rawText;
     for (const c of [...node.childNodes]) {
       if (c.nodeType === 3) c.nodeValue = "";
     }
-    const sig = `${animType}|${playMode}|${delay}|${speed}|${intensity}|${rawText}`;
+    const sig = `${animType}|${playMode}|${delay}|${speed}|${intensity}|${rawText}|${clockDriven}`;
     if (node._textAnimSig === sig && node._textAnimWrap?.parentNode === node) return;
     stopTextAnimation(node, false);
     node._textAnimSig = sig;
@@ -4050,6 +4050,25 @@ html.sp-fx-paused .sp-num-prev {
           }
         }, stepMs);
       };
+      if (clockDriven) {
+        let lastCount = -1;
+        node._textAnimHandle = {
+          stop() {
+          },
+          seek(seconds) {
+            const elapsed = Math.max(0, seconds * 1e3 - delayMs);
+            const cycle = once ? elapsed : elapsed % (glyphs.length * stepMs + holdSteps * stepMs);
+            const count = seconds * 1e3 < delayMs ? 0 : Math.min(glyphs.length, 1 + Math.floor(cycle / stepMs));
+            if (count !== lastCount) {
+              paint(count);
+              lastCount = count;
+            }
+            caret.hidden = once && count >= glyphs.length;
+          }
+        };
+        node._textAnimHandle.seek(0);
+        return;
+      }
       if (isMotionPaused(node)) {
         paint(glyphs.length);
         if (once) caret.remove();
@@ -4129,6 +4148,24 @@ html.sp-fx-paused .sp-num-prev {
         }
       };
       const stepProgress = Math.max(0.25, slots.length / ticksPerDecode);
+      if (clockDriven) {
+        let lastTick = -1;
+        node._textAnimHandle = {
+          stop() {
+          },
+          seek(seconds) {
+            const elapsed = Math.max(0, seconds * 1e3 - delayMs);
+            const tick = Math.floor(elapsed / tickMs);
+            if (tick === lastTick) return;
+            lastTick = tick;
+            const cycle = once ? tick : tick % (ticksPerDecode + holdTicks);
+            randomState = tick * 2654435761 + rawText.length * 97 + 1 >>> 0 || 1;
+            paintMatrix(Math.min(slots.length, Math.floor(cycle * stepProgress)));
+          }
+        };
+        node._textAnimHandle.seek(0);
+        return;
+      }
       const startDecodeLoop = () => {
         if (!node.isConnected) return;
         timer = setInterval(() => {
@@ -4229,7 +4266,7 @@ html.sp-fx-paused .sp-num-prev {
     node.style.setProperty("--sp-ta-glitch", `${(1.5 + intensity * 5.5).toFixed(1)}px`);
     const canSplitText = (type === "text" || type === "random-text") && !node._cycleHandle && !node.querySelector(".sp-inline-icon, :scope > .overlay-marquee-track, :scope > .overlay-caret");
     if (TEXT_SPLIT_ANIM_TYPES.has(animType) && canSplitText) {
-      mountSplitTextAnimation(node, animType, speed, intensity, playMode, delay);
+      mountSplitTextAnimation(node, animType, speed, intensity, playMode, delay, anim.clockDriven === true);
       return;
     }
     stopTextAnimation(node, true);

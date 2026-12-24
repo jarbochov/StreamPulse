@@ -303,6 +303,7 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
         const proj = state.store.project;
         const solved = state.store.solved;
         if (!proj || !solved || !gridEl) return;
+        if (proj.mode === 'presentation') { gridEl.replaceChildren(); playheadEl = null; return; }
         renderMultiBar();
 
         if (zoomInput) zoomInput.value = String(state.store.timelineZoom);

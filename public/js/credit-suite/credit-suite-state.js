@@ -35,6 +35,7 @@ export function createCreditSuiteState() {
         projects: [],
         themes: [],
         activeProjectId: '',
+        presentationOnAir: false,
         project: null,
         solved: null,
         capabilities: null,
@@ -358,6 +359,7 @@ export function createCreditSuiteState() {
             ? suiteData.themes
             : (window.StreamPulseCreditSuiteEngine?.buildDefaultThemes?.() || []);
         store.capabilities = suiteData.capabilities || null;
+        store.presentationOnAir = suiteData.transport?.mode === 'presentation' && Boolean(suiteData.transport.cueId);
         const preferred = prefs.activeProjectId && store.projects.some(p => p.id === prefs.activeProjectId)
             ? prefs.activeProjectId
             : (suiteData.activeProjectId || store.projects[0]?.id || '');
@@ -402,6 +404,7 @@ export function createCreditSuiteState() {
             : { kind: null, id: null, trackId: null };
         savePrefs({ activeProjectId: found.id });
         try {
+            if (found.mode === 'presentation' || store.presentationOnAir) { emit('project-switched'); return; }
             await fetch('/api/credit-suite/activate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -423,7 +426,7 @@ export function createCreditSuiteState() {
                 const res = await fetch(`/api/credit-suite/projects/${encodeURIComponent(projSnapshot.id)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ project: projSnapshot, setActive: true })
+                    body: JSON.stringify({ project: projSnapshot, setActive: projSnapshot.mode !== 'presentation' && !store.presentationOnAir })
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Save failed');
@@ -443,11 +446,14 @@ export function createCreditSuiteState() {
         return inFlightSave;
     }
 
-    async function createNewProject(name = 'New Credit Sequence') {
+    async function createNewProject(name = 'New Credit Sequence', mode = 'credits') {
         const engine = window.StreamPulseCreditSuiteEngine;
         const fresh = engine.normalizeProject({
-            name,
-            blocks: [
+            name, mode,
+            blocks: mode === 'presentation' ? [
+                { id: `slide-${Date.now()}-1`, type: 'composite', presentation: 'card', title: 'Opening Slide', composite: engine.defaultComposite() },
+                { id: `slide-${Date.now()}-2`, type: 'featured', presentation: 'card', title: 'THANK YOU', subtitle: 'Hold until Next Slide', content: name }
+            ] : [
                 { id: `blk-${Date.now()}-1`, type: 'featured', presentation: 'card', title: name.toUpperCase(), subtitle: 'Opening Card', duration: 4 },
                 { id: `blk-${Date.now()}-2`, type: 'role-split', presentation: 'crawl', title: 'Credits', rows: [{ id: 'r1', role: 'Director', name: 'Your Name', checked: true }] }
             ]
@@ -455,7 +461,7 @@ export function createCreditSuiteState() {
         const res = await fetch('/api/credit-suite/projects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project: fresh, createNew: true, setActive: true })
+            body: JSON.stringify({ project: fresh, createNew: true, setActive: mode !== 'presentation' && !store.presentationOnAir })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Create failed');
@@ -609,9 +615,11 @@ export function createCreditSuiteState() {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(`${proto}//${window.location.host}`);
         store.ws = ws;
+        emit('connection');
         ws.onmessage = ev => {
             try {
                 const msg = JSON.parse(ev.data);
+                if (msg.type === 'credit-suite-transport') store.presentationOnAir = msg.data?.mode === 'presentation' && Boolean(msg.data.cueId);
                 if (msg.type !== 'variables-update') variableFeed.handleMessage(msg);
                 if (msg.type === 'credit-suite-export-progress' && msg.data) {
                     if (!store.activeExportJob || store.activeExportJob.id === msg.data.id) {

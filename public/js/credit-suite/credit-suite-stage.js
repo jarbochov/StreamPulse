@@ -1,5 +1,6 @@
 import { createCreditSuiteRenderer } from './credit-suite-renderer.js';
 import { mountCompositeStageControls } from './credit-suite-composite.js';
+import { mountPresentationPathStage } from './credit-suite-presentation-path.js';
 
 function fmtTimecode(sec) {
     const s = Math.max(0, Number(sec) || 0);
@@ -34,8 +35,10 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     let dragRafId = 0;
     let pendingDragRect = null;
     let needsStageSync = false;
+    let disposePath = null;
 
     let audioReadyState = { total: 0, loaded: 0, ready: true };
+    const playbackListeners = new Set();
 
     const renderer = createCreditSuiteRenderer(scalerEl, {
         interactive: true,
@@ -48,6 +51,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         },
         onStateChange: () => {
             updatePlayButton();
+            playbackListeners.forEach(listener => listener('state'));
         },
         onAudioLoadStatus: status => {
             audioReadyState = status || { total: 0, loaded: 0, ready: true };
@@ -68,7 +72,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         onTimeUpdate: frame => {
             window.__csStudioTime = frame.timeSec;
             if (timecodeEl) {
-                timecodeEl.textContent = `${fmtTimecode(frame.timeSec)} / ${fmtTimecode(frame.durationSec)}`;
+                timecodeEl.textContent = renderer.getPreviewState?.()?.layout ? 'Layout' : `${fmtTimecode(frame.timeSec)} / ${frame.durationSec == null ? 'Hold' : fmtTimecode(frame.durationSec)}`;
             }
             if (reflowPill && frame.reflow.zone !== lastReflowZone) {
                 lastReflowZone = frame.reflow.zone;
@@ -84,6 +88,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
                 }
             }
             if (onTimeTick) onTimeTick(frame);
+            playbackListeners.forEach(listener => listener('time'));
         },
         onClipSelect: (trackId, clipId) => {
             state.setSelection('clip', clipId, trackId);
@@ -93,11 +98,17 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     function updatePlayButton() {
         if (!playBtn) return;
         const playing = renderer.isPlaying();
-        if (playing === lastPlayingUi) return;
-        lastPlayingUi = playing;
+        const presentation = state.store.project?.mode === 'presentation';
+        const signature = `${playing}:${presentation}`;
+        if (signature === lastPlayingUi) return;
+        lastPlayingUi = signature;
         playBtn.innerHTML = playing
             ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pause'
-            : '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg> Play';
+            : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg> ${presentation ? 'Play Slide' : 'Play'}`;
+        playBtn.title = presentation ? 'Play or pause this local slide preview (Space); never changes OBS' : 'Play / Pause (Space)';
+        const previewLabel = document.getElementById('cs-preview-label');
+        if (previewLabel) previewLabel.hidden = !presentation;
+        if (restartBtn) restartBtn.title = presentation ? 'Restart this local slide, including its item builds' : 'Restart from 00:00';
     }
 
     function fitStage() {
@@ -107,7 +118,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         const ch = proj.canvas.height || 1080;
         const rect = areaEl.getBoundingClientRect();
         const availW = Math.max(200, rect.width - 28);
-        const availH = Math.max(140, rect.height - 28);
+        const availH = Math.max(proj.mode === 'presentation' ? 1 : 140, rect.height - 28);
         const scale = Math.min(availW / cw, availH / ch);
         currentScale = scale;
 
@@ -138,6 +149,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     }
 
     function renderGizmo() {
+        disposePath?.(); disposePath = null;
         scalerEl.querySelectorAll('.cs-composite-element').forEach(element => {
             const ids = state.store.compositeElementIds || [state.store.compositeElementId];
             element.classList.toggle('cs-composite-multi-selected', ids.length > 1);
@@ -166,6 +178,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             `;
         }
         overlayEl.innerHTML = html;
+        disposePath = mountPresentationPathStage({ root: overlayEl, scaler: scalerEl, state });
 
         const gizmo = overlayEl.querySelector('#cs-active-gizmo');
         if (gizmo && sel?.clip) {
@@ -300,6 +313,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         }
     });
     restartBtn?.addEventListener('click', () => {
+        if (state.store.project?.mode === 'presentation') { renderer.restartPreview(); return; }
         renderer.seek(0);
         startPlaybackBuffered();
     });
@@ -323,7 +337,10 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         btn.addEventListener('click', () => state.setBackdrop(btn.dataset.csBackdrop));
     });
 
-    const ro = new ResizeObserver(() => fitStage());
+    const ro = new ResizeObserver(() => {
+        fitStage();
+        if (state.store.project?.mode === 'presentation' && state.store.presentationPath) renderGizmo();
+    });
     if (areaEl) ro.observe(areaEl);
 
     function syncProjectToRenderer(resetTime = false) {
@@ -337,7 +354,8 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         const wasPlaying = !resetTime && renderer.isPlaying();
         if (resetTime && renderer.isPlaying()) renderer.pause();
         renderer.setProject(state.store.project, { variables: state.store.variablesMap });
-        renderer.seek(prevT);
+        if (state.store.project.mode !== 'presentation') renderer.seek(prevT);
+        else if (state.store.selection.kind === 'block') renderer.previewCue(state.store.selection.id);
         if (wasPlaying) renderer.play();
         fitStage();
         applyBackdropAndGuides();
@@ -356,6 +374,10 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             const selected = state.getSelectedClip();
             if (selected) renderer.updateAudioMix(selected.clip.id, selected.clip);
         } else if (reason === 'selection' || reason === 'ui') {
+            if (reason === 'selection' && state.store.project?.mode === 'presentation') {
+                const cueId = state.store.selection.kind === 'block' ? state.store.selection.id : state.getSelectedClip()?.clip.anchorBlockId;
+                if (cueId) renderer.previewCue(cueId);
+            }
             applyBackdropAndGuides();
         }
     });
@@ -379,14 +401,17 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             else fitStage();
         },
         getTime: () => renderer.getTime(),
+        subscribePlayback(listener) { playbackListeners.add(listener); return () => playbackListeners.delete(listener); },
         getScale: () => currentScale,
         destroy: () => {
+            disposePath?.();
             disposeCompositeControls();
             if (dragRafId) cancelAnimationFrame(dragRafId);
             window.removeEventListener('pointermove', handlePointerMove);
             window.removeEventListener('pointerup', finishDrag);
             window.removeEventListener('pointercancel', finishDrag);
             ro.disconnect();
+            playbackListeners.clear();
             renderer.destroy();
         }
     };

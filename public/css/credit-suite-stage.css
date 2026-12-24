@@ -716,3 +716,5 @@
     right: 16px;
     transform-origin: top center;
 }
+.cs-presentation-viewport { position: relative; overflow: hidden; }
+.cs-presentation-scene { position: absolute; inset: 0; overflow: hidden; transform-origin: center; }

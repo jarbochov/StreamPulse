@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const engine = require('../../shared/credit-suite-engine.cjs');
 const { createCreditVariableResolver } = require('./credit-suite-variables');
+const { createCreditCueTransport } = require('./credit-suite-cues');
 
 function createCreditSuiteService(options = {}) {
     const dataDir = options.dataDir || path.resolve(__dirname, '../../data');
@@ -55,6 +56,36 @@ function createCreditSuiteService(options = {}) {
         startedAtMs: 0,
         seq: 1
     };
+    const cues = createCreditCueTransport({
+        getProject,
+        getRevision: () => state.revision,
+        onChange: onTransport,
+        captureProject: project => {
+            const captured = JSON.parse(JSON.stringify(project));
+            const resolved = resolveProject(project);
+            engine.keepPlaybackSettings(captured, resolved);
+            const unbind = (owner, matches) => {
+                for (const key of Object.keys(owner.variableBindings || {})) if (matches(key)) delete owner.variableBindings[key];
+            };
+            captured.presentation = resolved.presentation;
+            unbind(captured, key => /^(canvas|timing|presentation)\./.test(key));
+            captured.blocks.forEach(block => {
+                const source = resolved.blocks.find(item => item.id === block.id);
+                block.cue = source.cue;
+                unbind(block, key => key.startsWith('cue.'));
+                for (const element of block.composite?.elements || []) {
+                    element.motion = source.composite.elements.find(item => item.id === element.id)?.motion;
+                    unbind(element, key => key.startsWith('motion.'));
+                }
+            });
+            captured.tracks.forEach(track => track.clips.forEach(clip => {
+                const source = resolved.tracks.find(item => item.id === track.id)?.clips.find(item => item.id === clip.id);
+                clip.motion = source?.motion;
+                unbind(clip, key => /^(motion\.|audio|video|startSec|durationSec|anchor|timingMode)/.test(key) || (clip.elementType === 'audio' && key === 'mediaUrl'));
+            }));
+            return captured;
+        }
+    });
 
     // Cache solved timeline per (projectId, revision) so status/transport polls do zero redundant math
     const solvedCache = new Map();
@@ -191,6 +222,10 @@ function createCreditSuiteService(options = {}) {
     function getTransportSnapshot() {
         ensureLoaded();
         const proj = getProject(transport.projectId) || state.projects[0];
+        if (cues.hasProgram() || proj?.mode === 'presentation') {
+            const snapshot = cues.snapshot();
+            return { ...snapshot, projectId: snapshot.projectId || proj?.id || '', projectName: snapshot.projectName || proj?.name || '', markers: [] };
+        }
         const solved = getSolvedForProject(proj);
         const currentSec = getCurrentTransportTime();
         const dur = solved.totalDurationSec || 0;
@@ -198,6 +233,7 @@ function createCreditSuiteService(options = {}) {
         const progressPct = dur > 0 ? Math.min(100, Math.round((currentSec / dur) * 100)) : 0;
         const playState = transport.playing ? 'playing' : (dur > 0 && currentSec >= dur - 0.01 ? 'ended' : 'paused');
         return {
+            mode: 'credits',
             projectId: transport.projectId,
             projectName: proj?.name || '',
             playing: transport.playing,
@@ -238,6 +274,7 @@ function createCreditSuiteService(options = {}) {
         const active = getProject(state.activeProjectId) || state.projects[0];
         const snap = getTransportSnapshot();
         return {
+            ...snap,
             activeProjectId: active?.id || '',
             activeProjectName: active?.name || '',
             transportProjectId: snap.projectId || active?.id || '',
@@ -318,6 +355,7 @@ function createCreditSuiteService(options = {}) {
         if (state.projects.length <= 1) {
             throw new Error('Cannot delete the last remaining Credit Suite project');
         }
+        if (cues.snapshot().projectId === id) cues.reset();
         state.projects.splice(idx, 1);
         let resetTransport = false;
         if (state.activeProjectId === id) {
@@ -341,6 +379,7 @@ function createCreditSuiteService(options = {}) {
         if (!id || !String(id).trim()) throw new Error('Project ID is required');
         const proj = state.projects.find(p => p.id === String(id).trim());
         if (!proj) throw makeNotFoundError(`Credit project "${id}" not found`);
+        if (proj.mode !== 'presentation') cues.reset();
         state.activeProjectId = proj.id;
         transport.projectId = proj.id;
         transport.playing = false;
@@ -356,8 +395,18 @@ function createCreditSuiteService(options = {}) {
         const requestedId = String(params.projectId || params.project || '').trim();
         const proj = requestedId
             ? state.projects.find(p => p.id === requestedId)
-            : (getProject(transport.projectId) || state.projects[0]);
+            : (getProject(cues.snapshot().projectId || transport.projectId) || state.projects[0]);
         if (!proj) throw makeNotFoundError(requestedId ? `Credit project "${requestedId}" not found` : 'No Credit Suite project available');
+        if (proj.mode === 'presentation') {
+            if (action === 'jump') {
+                const marker = String(params.marker || params.name || '').trim().toLowerCase();
+                const block = proj.blocks.find(block => block.enabled && block.marker?.toLowerCase() === marker);
+                if (!block) throw makeNotFoundError(`Marker "${marker}" not found`);
+                return cues.control('take', { ...params, projectId: proj.id, cueId: block.id });
+            }
+            return cues.control(action, { ...params, projectId: proj.id });
+        }
+        if (cues.hasProgram()) cues.reset();
 
         if (proj.id !== transport.projectId) {
             transport.projectId = proj.id;
@@ -719,6 +768,7 @@ function createCreditSuiteService(options = {}) {
 
     function resetDefaults() {
         ensureLoaded();
+        cues.reset();
         const defaults = engine.buildDefaultProjects();
         state.projects = defaults;
         state.activeProjectId = defaults[0].id;
@@ -732,6 +782,7 @@ function createCreditSuiteService(options = {}) {
     }
 
     function pauseIfDisabled() {
+        if (cues.hasProgram()) cues.reset();
         if (transport.playing) {
             transport.playing = false;
             transport.timeSec = 0;
@@ -742,6 +793,7 @@ function createCreditSuiteService(options = {}) {
 
     function reload() {
         if (!isEnabled() && !loaded) return null;
+        cues.reset();
         loadState();
         return getState();
     }
@@ -762,6 +814,18 @@ function createCreditSuiteService(options = {}) {
         deleteTheme,
         resetStarterThemes,
         controlTransport,
+        controlCue: (action, params = {}) => {
+            ensureLoaded();
+            return cues.control(action, { ...params, projectId: params.projectId || cues.snapshot().projectId || state.activeProjectId });
+        },
+        getCueProgram: () => cues.getProgram(),
+        getCueRehearsal: () => cues.getRehearsal(),
+        convertToPresentation: (id, choices) => {
+            const project = getProject(id);
+            if (!project) throw makeNotFoundError(`Credit project "${id}" not found`);
+            return upsertProject(engine.createPresentationCopy(project, choices), { createNew: true });
+        },
+        dispose: () => cues.dispose(),
         getTransportSnapshot,
         pauseIfDisabled,
         listDataSources,

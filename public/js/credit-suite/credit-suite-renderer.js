@@ -8,6 +8,7 @@ import { replaceCreditLiveNode, reuseCreditMedia } from './credit-suite-live.js'
 import { createCreditNumberReadouts } from './credit-suite-numbers.js';
 import { renderCompositeCard, fitCompositeText, retainCompositeElements } from './credit-suite-composite.js';
 import { applyCreditTextEffects } from './credit-suite-text-effects.js';
+import { createCreditPresentationRenderer } from './credit-suite-presentation-renderer.js';
 
 function escHtml(str) {
     return String(str ?? '')
@@ -376,6 +377,28 @@ function ensureFontAwesome(doc = document) {
 }
 
 export function createCreditSuiteRenderer(mountEl, options = {}) {
+    let implementation = null, mode = '';
+    const api = {
+        setProject(project, opts = {}) {
+            const nextMode = project.mode === 'presentation' ? 'presentation' : 'credits';
+            if (!implementation || mode !== nextMode) {
+                implementation?.destroy();
+                mode = nextMode;
+                implementation = mode === 'presentation'
+                    ? createCreditPresentationRenderer(mountEl, options, createCreditSceneRenderer)
+                    : createCreditSceneRenderer(mountEl, options);
+            }
+            implementation.setProject(project, opts);
+        }
+    };
+    for (const name of ['updateAudioMix', 'setVariables', 'play', 'pause', 'seek', 'seekAsync', 'setSpeedRate', 'isPlaying', 'getTime', 'getSolved', 'getProject',
+        'refit', 'remeasureAndResolve', 'ensureFontsReady', 'preloadAudioReady', 'preloadAllMedia', 'prepareStaticSheet', 'listStaticBlocks', 'prepareStaticBlock',
+        'destroy', 'previewCue', 'previewBuild', 'restartPreview', 'getPreviewState', 'applyCueSnapshot', 'getDiagnostics']) api[name] = (...args) => implementation?.[name]?.(...args);
+    Object.defineProperty(api, 'viewport', { get: () => implementation?.viewport });
+    return api;
+}
+
+function createCreditSceneRenderer(mountEl, options = {}) {
     const engine = getEngine();
     const interactive = Boolean(options.interactive);
     const deterministic = Boolean(options.deterministic);
@@ -1693,6 +1716,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function syncZonesAndMeasure() {
+        if (options.externalClock) {
+            solved = engine.solveTimeline(project);
+            fitCompositeText(creditsCol);
+            return;
+        }
         const { isPerSection, applyBlockZoneLayout } = getZoneLayoutHelper();
         applyAutoFitNames(creditsCol);
         let measured = measureCrawlBlockHeights();
@@ -1923,7 +1951,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         }
         const timings = solved?.blockTimings || {};
         for (const entry of inlineVideos) {
-            const bt = timings[entry.blockId];
+            const bt = options.externalClock ? null : timings[entry.blockId];
             if (!bt) {
                 syncEntry(entry, true, tSec);
             } else {
@@ -1934,10 +1962,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         }
     }
 
-    function renderAtTime(tSec) {
+    function renderAtTime(tSec, externalFrame) {
         if (!project || !solved) return null;
         currentTime = Math.max(0, tSec);
-        const frame = engine.evaluateFrame(currentTime, solved, project);
+        const frame = externalFrame || (options.externalClock
+            ? options.frameProvider(currentTime, project) : engine.evaluateFrame(currentTime, solved, project));
 
         // 1. Dynamic Auto-Reflow of the Credits Column (only mutate style when values actually change)
         const canvasW = project.canvas.width;
@@ -2066,7 +2095,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             // Video synchronization using cached video refs
             if (entry.videos.length) {
                 const targetRate = (ac.clip.videoRate || 1) * speedRate;
-                const autoplay = ac.clip.videoAutoplay !== false;
+                const autoplay = ac.clip.videoAutoplay !== false && ac.mediaPlaying !== false;
                 const loop = ac.clip.videoLoop !== false;
                 for (const v of entry.videos) {
                     syncVideoElement(v, {
@@ -2159,8 +2188,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     // Async deterministic seek for Puppeteer + FFmpeg export (awaits video seeked + image decode)
-    async function seekAsync(tSec) {
-        const frame = renderAtTime(Number(tSec) || 0);
+    async function seekAsync(tSec, externalFrame) {
+        const frame = renderAtTime(Number(tSec) || 0, externalFrame);
         if (!deterministic) return frame;
         const pending = [];
         const awaitVideo = v => {
@@ -2297,7 +2326,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         }
     }
 
-    if (!deterministic) {
+    if (!deterministic && !options.externalClock) {
         document.addEventListener('visibilitychange', handleVisibilityChange);
     }
 
@@ -2475,6 +2504,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     }
 
     function numberIsVisible(prefix) {
+        if (options.isNumberVisible && !options.isNumberVisible(prefix)) return false;
         const split = prefix.indexOf(':');
         const id = prefix.slice(split + 1).split(':element:')[0];
         if (prefix.startsWith('clip:')) return Boolean(clipDomMap.get(id)?.active);
@@ -2665,6 +2695,15 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
     return {
         viewport,
+        renderExternal(frame, active) {
+            const changed = playing !== active;
+            playing = active;
+            if (changed) {
+                if (active) applyNumbers(viewport);
+                else settleNumbers();
+            }
+            return renderAtTime(frame.timeSec, frame);
+        },
         setProject,
         updateAudioMix,
         setVariables,

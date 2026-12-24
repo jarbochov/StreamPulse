@@ -2244,6 +2244,7 @@ function stopServer({ preserveSession = false } = {}) {
         backgroundIntervals.clear();
         attempt(() => userModeration.stop());
         attempt(() => variablesStore.dispose());
+        attempt(() => creditSuiteService.dispose());
         attempt(() => ssnService.disconnectSSN());
         attempt(() => stopLifecycleWatcher());
         attempt(() => stopViewerTracking());

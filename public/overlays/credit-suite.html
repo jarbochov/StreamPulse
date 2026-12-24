@@ -55,6 +55,7 @@
     <script type="module">
         import { createCreditSuiteRenderer } from '/js/credit-suite/credit-suite-renderer.js';
         import { createCreditSuiteVariableFeed } from '/js/credit-suite/credit-suite-variables.js';
+        import { createCreditCueFollower } from '/js/credit-suite/credit-suite-cue-follower.js';
 
         const params = new URLSearchParams(window.location.search);
         const requestedProjectId = params.get('project') || '';
@@ -84,6 +85,17 @@
         let ws = null;
         let wsRetry = null;
         let preloadPromise = Promise.resolve();
+        let cueFollower = null;
+        let cueBootstrap = null;
+
+        function createCueFollower() {
+            return createCreditCueFollower({
+                renderer, getProjectId: () => requestedProjectId,
+                transformProject: applyProjectOverrides,
+                onProgram: project => { currentProject = project; variableFeed.configure(); applyResponsiveScale(); },
+                onError: error => console.error('[Credit Suite Live]', error)
+            });
+        }
         const variableFeed = createCreditSuiteVariableFeed({
             getProject: () => currentProject,
             live: !isExport && !isStatic,
@@ -196,7 +208,7 @@
             }
             const raw = window.__creditSuiteProjectSnapshot || (requestedProjectId
                 ? data.project
-                : ((data.projects || []).find(p => p.id === data.activeProjectId) || data.projects?.[0]));
+                : ((data.projects || []).find(p => p.id === (data.transport?.mode === 'presentation' ? data.transport.projectId : data.activeProjectId)) || data.projects?.[0]));
             if (!raw) throw new Error('No Credit Suite project available');
 
             currentProject = applyProjectOverrides(raw);
@@ -222,15 +234,42 @@
             }
             if (overrideSpeed > 0) renderer.setSpeedRate(overrideSpeed);
             renderer.setProject(currentProject, { bgOverride, chromaOverride });
+            if (currentProject.mode === 'presentation' && !isExport && !isStatic) {
+                renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
+                cueFollower ||= createCueFollower();
+            }
             applyResponsiveScale();
-            renderer.seek(0);
+            if (currentProject.mode !== 'presentation') renderer.seek(0);
         }
 
         let unloading = false;
         let wasPlayingBeforeObsHide = false;
 
-        function applyTransportMessage(msg) {
+        async function applyTransportMessage(msg) {
             if (!renderer || !currentProject || isExport || isStatic) return;
+            if (msg.mode === 'presentation') {
+                if (requestedProjectId && msg.projectId && requestedProjectId !== msg.projectId) {
+                    if (currentProject.mode === 'presentation') renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
+                    return;
+                }
+                if (!cueFollower && msg.cueId) {
+                    cueBootstrap ||= (async () => {
+                        const response = await fetch('/api/credit-suite/cues/program', { cache: 'no-store' });
+                        const data = await response.json();
+                        if (!response.ok || !data.project) throw new Error(data.error || 'Live presentation unavailable');
+                        currentProject = applyProjectOverrides(data.project);
+                        renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
+                        renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
+                        cueFollower = createCueFollower();
+                    })().finally(() => { cueBootstrap = null; });
+                    await cueBootstrap;
+                }
+                await cueFollower?.apply(msg); return;
+            }
+            if (currentProject.mode === 'presentation') {
+                renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
+                return;
+            }
             if (requestedProjectId && msg.projectId && msg.projectId !== requestedProjectId) return;
             if (msg.speedRate) renderer.setSpeedRate(msg.speedRate);
             if (msg.timeSec !== undefined) renderer.seek(msg.timeSec);
@@ -243,6 +282,7 @@
             if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
             const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${proto}//${window.location.host}`);
+            ws.onopen = () => cueFollower?.refresh();
             ws.onmessage = ev => {
                 try {
                     const msg = JSON.parse(ev.data);
@@ -251,12 +291,14 @@
                         const payload = msg.data || {};
                         // Ignore theme-only broadcasts or edits to unrelated projects to prevent live on-air flicker
                         if (!Array.isArray(payload.projects)) return;
+                        if (currentProject?.mode === 'presentation' && payload.type !== 'active-changed') return;
                         const targetId = requestedProjectId || payload.activeProjectId;
                         const changedId = payload.changedProjectId || '';
                         const isActiveSwitch = !requestedProjectId && payload.type === 'active-changed';
                         if (changedId && changedId !== targetId && !isActiveSwitch) return;
                         const updated = payload.projects.find(p => p.id === targetId);
                         if (updated && renderer) {
+                            if (updated.mode === 'presentation') return;
                             const wasPlaying = renderer.isPlaying();
                             const prevTime = isActiveSwitch ? 0 : renderer.getTime();
                             currentProject = applyProjectOverrides(updated);
@@ -267,7 +309,7 @@
                             if (wasPlaying) renderer.play();
                         }
                     } else if (msg.type === 'credit-suite-transport') {
-                        applyTransportMessage(msg.data || {});
+                        applyTransportMessage(msg.data || {}).catch(error => console.error('[Credit Suite Live]', error));
                     }
                 } catch {}
             };
@@ -283,6 +325,11 @@
         if (window.obsstudio && !isExport && !isStatic) {
             window.obsstudio.onVisibilityChange = visible => {
                 if (!renderer || !currentProject) return;
+                if (currentProject.mode === 'presentation') {
+                    if (visible) cueFollower?.refresh();
+                    else renderer.pause();
+                    return;
+                }
                 if (visible) {
                     const startAfterPreload = () => {
                         if (!renderer || !currentProject) return;
@@ -309,7 +356,8 @@
             return isExport ? renderer.seekAsync(tSec) : renderer.seek(tSec);
         };
         window.__creditSuiteGetMeta = () => {
-            const s = renderer?.getSolved();
+            const s = currentProject?.mode === 'presentation' && isExport && !isStatic
+                ? window.StreamPulseCreditSuiteEngine.exportPresentationFrames(currentProject) : renderer?.getSolved();
             const audioClips = (s?.resolvedClips || [])
                 .filter(rc => (rc.layer === 'audio' || rc.clip?.elementType === 'audio') && rc.clip?.mediaUrl && !rc.clip?.audioMuted)
                 .map(rc => ({
@@ -325,11 +373,13 @@
                     audioFadeOutSec: Number(rc.clip.audioFadeOutSec) || 0,
                     audioFadeOffsetSec: Number(rc.clip.audioFadeOffsetSec) || 0,
                     audioFadeDurationSec: Number(rc.clip.audioFadeDurationSec) || 0,
+                    audioAutomationOffsetSec: Number(rc.clip.audioAutomationOffsetSec) || 0,
+                    audioCycleSec: Number(rc.clip.audioCycleSec) || 0,
                     audioGainPoints: rc.clip.audioGainPoints || [],
                     audioRate: Number(rc.clip.audioRate) || 1
                 }));
             return {
-                durationSec: s?.totalDurationSec || 10,
+                durationSec: currentProject?.mode === 'presentation' ? s?.totalDurationSec : s?.totalDurationSec || 10,
                 width: renderer?.getProject()?.canvas?.width || 1920,
                 height: renderer?.getProject()?.canvas?.height || 1080,
                 fps: renderer?.getProject()?.canvas?.fps || 60,
@@ -352,6 +402,7 @@
                 ws = null;
             }
             renderer?.destroy();
+            cueFollower?.destroy();
             variableFeed.destroy();
         });
 
@@ -360,6 +411,7 @@
             .then(() => loadProject())
             .then(async () => {
                 if (moduleDisabled) {
+                    if (isExport) throw new Error('Credit Suite is disabled');
                     window.__creditSuiteReady = true;
                     return;
                 }
@@ -376,8 +428,10 @@
                 }
                 window.__creditSuiteAudioReady = true;
                 if (overlayRoot) overlayRoot.style.visibility = '';
-                if (isExport) {
+                if (isExport && !isStatic) {
                     await renderer?.seekAsync(0);
+                } else if (!isStatic && currentProject?.mode === 'presentation') {
+                    await cueFollower?.refresh();
                 } else if (!isStatic && renderer?.getProject()?.timing?.autoplay !== false) {
                     renderer?.seek(0);
                     renderer?.play();
@@ -389,6 +443,7 @@
             })
             .catch(err => {
                 console.error('[Credit Suite Overlay]', err);
+                window.__creditSuiteError = err.message;
                 if (overlayRoot) overlayRoot.style.visibility = '';
                 window.__creditSuiteReady = true;
             });

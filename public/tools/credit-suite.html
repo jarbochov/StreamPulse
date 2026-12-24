@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/css/credit-suite-stage.css">
     <link rel="stylesheet" href="/css/credit-suite.css">
     <link rel="stylesheet" href="/css/credit-suite-composite.css">
+    <link rel="stylesheet" href="/css/credit-suite-presentation.css">
 </head>
 <body class="cs-studio-body">
     <div class="header cs-main-header">
@@ -24,10 +25,26 @@
     </div>
 
     <div class="cs-app">
+        <div class="cs-mode-bar">
+            <div class="tabs-nav" role="tablist" aria-label="Credit Suite project type">
+                <button type="button" class="tab-btn" role="tab" data-cs-project-mode="credits" aria-selected="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/></svg> Scrolling Credits</button>
+                <button type="button" class="tab-btn" role="tab" data-cs-project-mode="presentation" aria-selected="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="m8 22 4-5 4 5M8 8h8M8 12h5"/></svg> Presentation / Graphics</button>
+            </div>
+            <span id="cs-mode-description"></span>
+            <div class="cs-workspace-panels" role="group" aria-label="Show or hide workspace panels" hidden>
+                <button type="button" class="cs-btn cs-btn-sm" data-cs-panel="deck" aria-controls="cs-slide-deck-panel" aria-expanded="true" title="Show or hide the slide deck">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>Slides
+                </button>
+                <button type="button" class="cs-btn cs-btn-sm" data-cs-panel="inspector" aria-controls="cs-inspector-panel" aria-expanded="true" title="Show or hide the inspector">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>Inspector
+                </button>
+            </div>
+            <button type="button" class="cs-btn cs-btn-sm" id="cs-btn-presentation-copy">Make Presentation Copy</button>
+        </div>
         <!-- Calm, Uncluttered Studio Sub-Bar -->
         <div class="cs-topbar">
             <div class="cs-topbar-group">
-                <select id="cs-project-select" class="cs-project-select" aria-label="Active Credit Project"></select>
+                <select id="cs-project-select" class="cs-project-select" aria-label="Project to edit"></select>
                 <button type="button" class="cs-btn cs-btn-sm" id="cs-btn-new" title="New Project">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     New
@@ -84,7 +101,7 @@
         <!-- 3-Column Main Studio Workspace -->
         <div class="cs-workspace">
             <!-- Left Panel: Sequence Blocks & Floating Tracks Outliner -->
-            <aside class="cs-outliner">
+            <aside class="cs-outliner" id="cs-slide-deck-panel">
                 <div class="cs-panel-head">
                     <div class="cs-seg-nav" style="width:100%;" role="tablist" aria-label="Outliner Views">
                         <button type="button" class="cs-seg-btn active" style="flex:1;justify-content:center;" id="cs-outliner-tab-blocks" role="tab">Credit Blocks</button>
@@ -106,6 +123,7 @@
 
                 <div class="cs-transport-bar">
                     <div class="cs-topbar-group">
+                        <span class="cs-pill" id="cs-preview-label" hidden>Local Preview</span>
                         <button type="button" class="cs-btn cs-btn-sm" id="cs-btn-restart" title="Restart from 00:00">
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                         </button>
@@ -139,7 +157,7 @@
             </main>
 
             <!-- Right Panel: Contextual Inspector -->
-            <aside class="cs-inspector">
+            <aside class="cs-inspector" id="cs-inspector-panel">
                 <div class="cs-panel-head">
                     <div class="cs-seg-nav" style="width:100%;" role="tablist" aria-label="Inspector Tabs">
                         <button type="button" class="cs-seg-btn active" style="flex:1;justify-content:center;" data-cs-insp-tab="selected">Inspector</button>

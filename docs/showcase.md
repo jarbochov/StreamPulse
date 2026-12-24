@@ -29,7 +29,7 @@ Build full scenes in **Custom Overlay Studio** or reusable widgets in **Display 
 
 ## Cinematic Credits & Composite Cards
 
-Combine independently styled text, live number totals and logos in one polished credit card, with shared timing and broadcast-ready exports.
+Combine independently styled text, live number totals and logos in polished credit cards or presentation graphics. Stagger items or reveal one item per click, follow editable motion paths, and advance live slides without interrupting your design preview. Resize and zoom the timeline or collapse side panels for a laptop-friendly workspace.
 
 ![Credit Suite composite card with fictional sample data](images/credit-suite-composite.png)
 

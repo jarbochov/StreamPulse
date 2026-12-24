@@ -174,7 +174,9 @@ var StreamPulseCreditSuiteEngine = (() => {
         if (segments.length) factors.push(`(${tree(0, segments.length - 1)})`);
         if (fadeIn > 1e-3) factors.push(`clip((t+${number(offset)})/${number(fadeIn)},0,1)`);
         if (fadeOut > 1e-3) factors.push(`clip((${number(dur - offset)}-t)/${number(fadeOut)},0,1)`);
-        return factors.join("*");
+        const offsetClock = clip.audioAutomationOffsetSec ? `(t+${number(clip.audioAutomationOffsetSec)})` : "t";
+        const clock = clip.audioCycleSec > 0 ? `mod(${offsetClock},${number(clip.audioCycleSec)})` : offsetClock;
+        return factors.join("*").replace(/\bt\b/g, clock);
       }
       module.exports = {
         MIN_AUDIO_SEC,
@@ -518,6 +520,254 @@ var StreamPulseCreditSuiteEngine = (() => {
     }
   });
 
+  // public/js/motion-easing.js
+  var require_motion_easing = __commonJS({
+    "public/js/motion-easing.js"(exports, module) {
+      (function(root, factory) {
+        const api = factory();
+        if (typeof module === "object" && module.exports) module.exports = api;
+        else root.StreamPulseMotion = api;
+      })(typeof self !== "undefined" ? self : exports, function() {
+        const PI = Math.PI;
+        const bounceOut = (p) => {
+          if (p < 4 / 11) return 121 * p * p / 16;
+          if (p < 8 / 11) return 363 / 40 * p * p - 99 / 10 * p + 17 / 5;
+          if (p < 9 / 10) return 4356 / 361 * p * p - 35442 / 1805 * p + 16061 / 1805;
+          return 54 / 5 * p * p - 513 / 25 * p + 268 / 25;
+        };
+        const backIn = (p) => p * p * p - p * Math.sin(p * PI);
+        const FAMILIES = {
+          quad: { move: 1, label: "Quadratic", in: (p) => p * p, out: (p) => -(p * (p - 2)), inOut: (p) => p < 0.5 ? 2 * p * p : -2 * p * p + 4 * p - 1 },
+          cubic: { move: 2, label: "Cubic", in: (p) => p * p * p, out: (p) => (p - 1) ** 3 + 1, inOut: (p) => p < 0.5 ? 4 * p * p * p : 0.5 * (2 * p - 2) ** 3 + 1 },
+          quart: { move: 3, label: "Quartic", in: (p) => p ** 4, out: (p) => (p - 1) ** 3 * (1 - p) + 1, inOut: (p) => p < 0.5 ? 8 * p ** 4 : -8 * (p - 1) ** 4 + 1 },
+          quint: { move: 4, label: "Quintic", in: (p) => p ** 5, out: (p) => (p - 1) ** 5 + 1, inOut: (p) => p < 0.5 ? 16 * p ** 5 : 0.5 * (2 * p - 2) ** 5 + 1 },
+          sine: { move: 5, label: "Sine", in: (p) => Math.sin((p - 1) * PI / 2) + 1, out: (p) => Math.sin(p * PI / 2), inOut: (p) => 0.5 * (1 - Math.cos(p * PI)) },
+          circ: {
+            move: 6,
+            label: "Circular",
+            in: (p) => 1 - Math.sqrt(1 - p * p),
+            out: (p) => Math.sqrt((2 - p) * p),
+            inOut: (p) => p < 0.5 ? 0.5 * (1 - Math.sqrt(1 - 4 * p * p)) : 0.5 * (Math.sqrt(-(2 * p - 3) * (2 * p - 1)) + 1)
+          },
+          expo: {
+            move: 7,
+            label: "Exponential",
+            in: (p) => p === 0 ? 0 : 2 ** (10 * (p - 1)),
+            out: (p) => p === 1 ? 1 : 1 - 2 ** (-10 * p),
+            inOut: (p) => p === 0 || p === 1 ? p : p < 0.5 ? 0.5 * 2 ** (20 * p - 10) : -0.5 * 2 ** (-20 * p + 10) + 1
+          },
+          elastic: {
+            move: 8,
+            label: "Elastic",
+            in: (p) => Math.sin(13 * PI / 2 * p) * 2 ** (10 * (p - 1)),
+            out: (p) => Math.sin(-13 * PI / 2 * (p + 1)) * 2 ** (-10 * p) + 1,
+            inOut: (p) => p < 0.5 ? 0.5 * Math.sin(13 * PI / 2 * (2 * p)) * 2 ** (10 * (2 * p - 1)) : 0.5 * (Math.sin(-13 * PI / 2 * (2 * p - 1 + 1)) * 2 ** (-10 * (2 * p - 1)) + 2)
+          },
+          bounce: { move: 9, label: "Bounce", in: (p) => 1 - bounceOut(1 - p), out: bounceOut, inOut: (p) => p < 0.5 ? 0.5 * (1 - bounceOut(1 - p * 2)) : 0.5 * bounceOut(p * 2 - 1) + 0.5 },
+          back: {
+            move: 10,
+            label: "Back",
+            in: backIn,
+            out: (p) => 1 - backIn(1 - p),
+            inOut: (p) => p < 0.5 ? 0.5 * backIn(2 * p) : 0.5 * (1 - backIn(1 - (2 * p - 1))) + 0.5
+          }
+        };
+        const MODES = { in: { move: 1, label: "In" }, out: { move: 2, label: "Out" }, "in-out": { move: 3, label: "In-Out", key: "inOut" } };
+        const ALIASES = { smooth: "quint-out", snappy: "expo-out", spring: "back-out", "ease-in-out": "cubic-in-out" };
+        function resolve(name) {
+          const key = ALIASES[name] || name;
+          if (key === "linear") return { fn: (p) => p, move: { match: 0, fn: 2 } };
+          const [family, ...rest] = String(key).split("-");
+          const mode = MODES[rest.join("-")];
+          const def = FAMILIES[family];
+          if (!def || !mode) return resolve("quint-out");
+          return { fn: def[mode.key || rest.join("-")], move: { match: mode.move, fn: def.move } };
+        }
+        const NAMES = ["linear"];
+        Object.keys(FAMILIES).forEach((family) => Object.keys(MODES).forEach((mode) => NAMES.push(`${family}-${mode}`)));
+        const isEasing = (name) => name === "linear" || NAMES.includes(name) || Object.prototype.hasOwnProperty.call(ALIASES, name);
+        function evaluate(name, t) {
+          const x = Math.max(0, Math.min(1, Number(t) || 0));
+          if (x === 0 || x === 1) return x;
+          return resolve(name).fn(x);
+        }
+        const cssCache = /* @__PURE__ */ new Map();
+        function toCss(name) {
+          const key = ALIASES[name] || name;
+          if (key === "linear") return "linear";
+          if (!cssCache.has(key)) {
+            const points = [];
+            for (let i = 0; i <= 64; i++) points.push(Number(evaluate(key, i / 64).toFixed(4)));
+            cssCache.set(key, `linear(${points.join(", ")})`);
+          }
+          return cssCache.get(key);
+        }
+        const moveSettings = (name) => {
+          const { match, fn } = resolve(name).move;
+          return { easing_match: match, easing_function_match: fn };
+        };
+        const options = () => [
+          ["smooth", "Smooth (Quintic out)"],
+          ["snappy", "Snappy (Exponential out)"],
+          ["spring", "Spring (Back out)"],
+          ["ease-in-out", "Ease In-Out (Cubic)"],
+          ["linear", "Linear (Constant speed)"],
+          ...Object.entries(FAMILIES).flatMap(([family, def]) => Object.entries(MODES).map(([mode, m]) => [`${family}-${mode}`, `${def.label} ${m.label}`]))
+        ];
+        return { names: NAMES, aliases: ALIASES, isEasing, evaluate, toCss, moveSettings, options };
+      });
+    }
+  });
+
+  // shared/element-motion.cjs
+  var require_element_motion = __commonJS({
+    "shared/element-motion.cjs"(exports, module) {
+      "use strict";
+      var easing = require_motion_easing();
+      var MOTION_EFFECTS = Object.freeze([
+        ["none", "Cut / Appear"],
+        ["fade", "Fade"],
+        ["slide", "Slide"],
+        ["swipe", "Swipe"],
+        ["wipe", "Wipe"],
+        ["zoom", "Zoom"],
+        ["pop", "Pop"],
+        ["blur", "Blur"],
+        ["path", "Motion Path"]
+      ]);
+      var DIRECTIONS = Object.freeze(["left", "right", "up", "down"]);
+      var finite = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+      var point = (raw, fallback) => ({ x: finite(raw?.x, -200, 200, fallback.x), y: finite(raw?.y, -200, 200, fallback.y) });
+      var DEFAULT_PATH = Object.freeze([{ x: -30, y: 0 }, { x: -20, y: -15 }, { x: -10, y: -15 }, { x: 0, y: 0 }]);
+      function normalizeEffect(raw = {}, defaults = {}) {
+        const type = MOTION_EFFECTS.some(([id]) => id === raw?.type) ? raw.type : defaults.type || "none";
+        return {
+          type,
+          direction: DIRECTIONS.includes(raw?.direction) ? raw.direction : defaults.direction || "left",
+          durationSec: type === "none" ? 0 : finite(raw?.durationSec, 0.05, 30, defaults.durationSec ?? 0.6),
+          delaySec: type === "none" ? 0 : finite(raw?.delaySec, 0, 60, 0),
+          easing: easing.isEasing(raw?.easing) ? raw.easing : "quint-out",
+          distance: finite(raw?.distance, 0, 200, defaults.distance ?? 25),
+          path: DEFAULT_PATH.map((p, index) => point(raw?.path?.[index], p))
+        };
+      }
+      function normalizeItemMotion(raw = {}) {
+        return {
+          startMode: ["with-previous", "after-previous", "at", "build"].includes(raw.startMode) ? raw.startMode : "with-previous",
+          atSec: finite(raw.atSec, 0, 3600, 0),
+          delaySec: finite(raw.delaySec, 0, 3600, 0),
+          buildIndex: Math.round(finite(raw.buildIndex, 1, 64, 1)),
+          enter: normalizeEffect(raw.enter),
+          exit: normalizeEffect(raw.exit),
+          emphasis: {
+            type: ["none", "pulse", "float", "wave", "wiggle", "bounce", "path"].includes(raw.emphasis?.type) ? raw.emphasis.type : "none",
+            durationSec: finite(raw.emphasis?.durationSec, 0.1, 60, 3),
+            delaySec: finite(raw.emphasis?.delaySec, 0, 60, 0),
+            intensity: finite(raw.emphasis?.intensity, 0, 100, 25),
+            loop: raw.emphasis?.loop === true,
+            path: DEFAULT_PATH.map((p, index) => point(raw.emphasis?.path?.[index], p))
+          }
+        };
+      }
+      function bezierPoint(points, progress) {
+        const t = Math.max(0, Math.min(1, progress)), u = 1 - t;
+        return {
+          x: u ** 3 * points[0].x + 3 * u ** 2 * t * points[1].x + 3 * u * t ** 2 * points[2].x + t ** 3 * points[3].x,
+          y: u ** 3 * points[0].y + 3 * u ** 2 * t * points[1].y + 3 * u * t ** 2 * points[2].y + t ** 3 * points[3].y
+        };
+      }
+      function evaluateEffect(effect, progress, { exiting = false, direction, width = 1920, height = 1080 } = {}) {
+        const raw = Math.max(0, Math.min(1, progress));
+        const p = easing.evaluate(effect.easing, exiting ? 1 - raw : raw), hidden = 1 - p;
+        const pose = { opacity: 1, x: 0, y: 0, scale: 1, rotation: 0, blur: 0, clipPath: "" };
+        const dir = direction || effect.direction;
+        const sign = dir === "left" || dir === "up" ? -1 : 1;
+        if (["fade", "slide", "swipe", "zoom", "pop", "blur", "path"].includes(effect.type)) pose.opacity = Math.max(0, Math.min(1, p));
+        if (effect.type === "slide" || effect.type === "swipe") {
+          if (dir === "left" || dir === "right") pose.x = sign * hidden * width * effect.distance / 100;
+          else pose.y = sign * hidden * height * effect.distance / 100;
+        }
+        if (effect.type === "wipe" || effect.type === "swipe") {
+          const n = Math.max(0, Math.min(100, hidden * 100)).toFixed(3);
+          pose.clipPath = dir === "left" ? `inset(0 ${n}% 0 0)` : dir === "right" ? `inset(0 0 0 ${n}%)` : dir === "up" ? `inset(0 0 ${n}% 0)` : `inset(${n}% 0 0 0)`;
+        }
+        if (effect.type === "zoom") pose.scale = 0.75 + p * 0.25;
+        if (effect.type === "pop") pose.scale = raw >= 1 ? 1 : 0.6 + easing.evaluate("back-out", exiting ? 1 - raw : raw) * 0.4;
+        if (effect.type === "blur") pose.blur = hidden * 24;
+        if (effect.type === "path") {
+          const at = bezierPoint(effect.path, p);
+          pose.x = at.x * width / 100;
+          pose.y = at.y * height / 100;
+        }
+        return pose;
+      }
+      function evaluateEmphasis(config, timeSec, width, height) {
+        const result = { x: 0, y: 0, scale: 1, rotation: 0 };
+        const time = timeSec - config.delaySec;
+        if (config.type === "none" || time < 0 || !config.loop && time >= config.durationSec && config.type !== "path") return result;
+        const phase = !config.loop && time >= config.durationSec ? 1 : time % config.durationSec / config.durationSec;
+        const wave = Math.sin(phase * Math.PI * 2), strength = config.intensity / 100;
+        if (config.type === "pulse") result.scale += wave * strength * 0.12;
+        if (config.type === "float") result.y = wave * height * strength * 0.04;
+        if (config.type === "wave") result.rotation = wave * strength * 8;
+        if (config.type === "wiggle") result.rotation = Math.sin(phase * Math.PI * 8) * strength * 5;
+        if (config.type === "bounce") result.y = -Math.abs(wave) * height * strength * 0.06;
+        if (config.type === "path") {
+          const p = bezierPoint(config.path, phase);
+          result.x = p.x * width / 100;
+          result.y = p.y * height / 100;
+        }
+        return result;
+      }
+      function solveItemTracks(block, clips = []) {
+        const items = [...(block.composite?.elements || []).filter((item) => item.enabled !== false), ...clips.filter((item) => item.enabled !== false)];
+        let previous = { startSec: 0, endSec: 0, buildIndex: 0 };
+        return items.map((item) => {
+          const motion = normalizeItemMotion(item.motion || (clips.includes(item) ? { startMode: "at" } : {}));
+          let buildIndex = 0, startSec = 0;
+          if (motion.startMode === "with-previous" || motion.startMode === "after-previous") {
+            buildIndex = previous.buildIndex;
+            startSec = motion.startMode === "after-previous" ? previous.endSec : previous.startSec;
+          } else if (motion.startMode === "at") startSec = motion.atSec;
+          else buildIndex = motion.buildIndex;
+          startSec += motion.delaySec;
+          const endSec = startSec + motion.enter.delaySec + motion.enter.durationSec;
+          const track = { id: item.id, motion, buildIndex, startSec, endSec, isClip: clips.includes(item) };
+          previous = track;
+          return track;
+        });
+      }
+      function evaluateItemTrack(track, cueTime, buildTimes = {}, context = {}) {
+        const anchor = track.buildIndex ? buildTimes[track.buildIndex] : 0;
+        const start = Number.isFinite(anchor) ? anchor + track.startSec : Infinity;
+        const localTime = cueTime - start - track.motion.enter.delaySec;
+        const { width = 1200, height = 540 } = context;
+        if (localTime < 0) return { visible: false, opacity: 0, x: 0, y: 0, scale: 1, rotation: 0, blur: 0, clipPath: "", animating: false, localTime: 0 };
+        const entering = track.motion.enter.durationSec > 0 && localTime < track.motion.enter.durationSec;
+        let pose = evaluateEffect(track.motion.enter, entering ? localTime / track.motion.enter.durationSec : 1, { width, height });
+        const emphasisTime = localTime - track.motion.enter.durationSec;
+        const emphasis = evaluateEmphasis(track.motion.emphasis, emphasisTime, width, height);
+        pose.x += emphasis.x;
+        pose.y += emphasis.y;
+        pose.rotation += emphasis.rotation;
+        pose.scale *= emphasis.scale;
+        let exiting = false;
+        if (context.exitTime !== void 0 && context.exitTime >= track.motion.exit.delaySec) {
+          const t = context.exitTime - track.motion.exit.delaySec;
+          exiting = t < track.motion.exit.durationSec;
+          if (track.motion.exit.type !== "none") {
+            const exit = evaluateEffect(track.motion.exit, track.motion.exit.durationSec ? t / track.motion.exit.durationSec : 1, { exiting: true, width, height });
+            pose = { ...exit, opacity: pose.opacity * exit.opacity, x: pose.x + exit.x, y: pose.y + exit.y, scale: pose.scale * exit.scale };
+            if (t >= track.motion.exit.durationSec) pose.opacity = 0;
+          }
+        }
+        const emphasisActive = track.motion.emphasis.type !== "none" && emphasisTime >= track.motion.emphasis.delaySec && (track.motion.emphasis.loop || emphasisTime < track.motion.emphasis.delaySec + track.motion.emphasis.durationSec);
+        return { ...pose, visible: pose.opacity > 0, localTime: Math.max(0, cueTime - start), animating: entering || exiting || emphasisActive || localTime < 0 };
+      }
+      module.exports = { MOTION_EFFECTS, MOTION_EASINGS: easing.options(), DIRECTIONS, DEFAULT_PATH, normalizeEffect, normalizeItemMotion, bezierPoint, evaluateEffect, evaluateEmphasis, solveItemTracks, evaluateItemTrack };
+    }
+  });
+
   // shared/credit-suite-composite.cjs
   var require_credit_suite_composite = __commonJS({
     "shared/credit-suite-composite.cjs"(exports, module) {
@@ -525,6 +775,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       var { preserveBindings } = require_credit_suite_variables();
       var { normalizeNumberAnim } = require_number_anim();
       var { normalizeTextEffects } = require_credit_suite_text_effects();
+      var { normalizeItemMotion } = require_element_motion();
       var COMPOSITE_TYPES = Object.freeze(["text", "number", "image", "icon", "shape"]);
       function normalizeComposite(raw = {}, helpers) {
         const { clamp, sanitizeId, sanitizeColor, sanitizeMediaUrl } = helpers;
@@ -541,6 +792,14 @@ var StreamPulseCreditSuiteEngine = (() => {
             id,
             type,
             enabled: e.enabled !== false,
+            ...e.motion ? { motion: normalizeItemMotion(e.motion) } : {},
+            ...e.textAnimation ? { textAnimation: {
+              type: String(e.textAnimation.type || "none").slice(0, 32),
+              mode: e.textAnimation.mode === "once" ? "once" : "loop",
+              delay: clamp(e.textAnimation.delay, 0, 30, 0),
+              speed: clamp(e.textAnimation.speed, 0.3, 30, 3),
+              intensity: clamp(e.textAnimation.intensity, 10, 100, 50)
+            } } : {},
             name: String(e.name || type).slice(0, 120),
             text: String(e.text ?? "").slice(0, 1e4),
             mediaUrl: sanitizeMediaUrl(e.mediaUrl),
@@ -602,6 +861,404 @@ var StreamPulseCreditSuiteEngine = (() => {
     }
   });
 
+  // shared/credit-suite-presentation.cjs
+  var require_credit_suite_presentation = __commonJS({
+    "shared/credit-suite-presentation.cjs"(exports, module) {
+      "use strict";
+      var motion = require_element_motion();
+      var bounded = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+      var copy = (value) => JSON.parse(JSON.stringify(value));
+      function normalizeCue(raw = {}, block = {}) {
+        return {
+          advance: raw.advance === "auto" ? "auto" : "hold",
+          dwellSec: bounded(raw.dwellSec, 0.1, 3600, block.duration || 8),
+          exportDurationSec: raw.exportDurationSec === "" || raw.exportDurationSec == null ? null : bounded(raw.exportDurationSec, 0.1, 3600, 8),
+          transition: raw.transition?.type === "inherit" || !raw.transition ? { type: "inherit" } : motion.normalizeEffect(raw.transition, { type: "slide", durationSec: 0.6, direction: "right", distance: 100 }),
+          exportBuildTimes: (Array.isArray(raw.exportBuildTimes) ? raw.exportBuildTimes : []).slice(0, 64).map((value) => value === "" || value == null ? null : bounded(value, 0, 3600, null))
+        };
+      }
+      function normalizePresentation(raw = {}) {
+        return {
+          transition: motion.normalizeEffect(raw.transition, { type: "slide", durationSec: 0.6, direction: "right", distance: 100 }),
+          endBehavior: ["hold", "clear", "loop"].includes(raw.endBehavior) ? raw.endBehavior : "hold",
+          useRecordedTake: raw.useRecordedTake === true,
+          recordedTake: Array.isArray(raw.recordedTake) ? raw.recordedTake.slice(0, 2e3).filter((event) => event && ["take", "build", "build-reset", "clear"].includes(event.action)).map((event) => ({
+            action: event.action,
+            cueId: String(event.cueId || "").slice(0, 64),
+            timeSec: bounded(event.timeSec, 0, 86400, 0),
+            buildIndex: Math.round(bounded(event.buildIndex, 0, 64, 0))
+          })) : []
+        };
+      }
+      function cueClips(project, cueId) {
+        return project.tracks.flatMap((track) => track.visible === false ? [] : track.clips.filter((clip) => clip.enabled !== false && clip.cueMedia?.scope !== "bed" && clip.anchorBlockId === cueId));
+      }
+      function cueInfo(project, block) {
+        const tracks = motion.solveItemTracks(block, cueClips(project, block.id));
+        const builds = [...new Set(tracks.map((track) => track.buildIndex).filter(Boolean))].sort((a, b) => a - b);
+        const transition = block.cue.transition.type === "inherit" ? project.presentation.transition : block.cue.transition;
+        const automaticEndSec = Math.max(0, ...tracks.filter((track) => !track.buildIndex).map((track) => track.endSec));
+        const exitDurationSec = Math.max(0, ...tracks.map((track) => track.motion.exit.type === "none" ? 0 : track.motion.exit.delaySec + track.motion.exit.durationSec));
+        return { block, tracks, builds, transition, automaticEndSec, exitDurationSec };
+      }
+      function validateCue(project, block, { exporting = false } = {}) {
+        const info = cueInfo(project, block);
+        const errors = [];
+        const duration = block.cue.advance === "auto" ? block.cue.dwellSec : block.cue.exportDurationSec;
+        if ((exporting || block.cue.advance === "auto") && duration == null) errors.push(`"${block.title || block.id}" needs an export duration for its manual hold.`);
+        if (exporting || block.cue.advance === "auto") {
+          if (info.builds.length > block.cue.exportBuildTimes.length) errors.push(`"${block.title || block.id}" needs a timing for each manual build.`);
+          if (duration != null && info.automaticEndSec > duration) errors.push(`"${block.title || block.id}" has item entrances beyond its ${duration}s dwell.`);
+          let previous = 0;
+          info.builds.forEach((build, index) => {
+            const at = block.cue.exportBuildTimes[index];
+            if (at == null) {
+              errors.push(`"${block.title || block.id}" needs a timing for build ${build}.`);
+              return;
+            }
+            if (at < previous) errors.push(`"${block.title || block.id}" build timings must be in order.`);
+            const end = Math.max(0, ...info.tracks.filter((track) => track.buildIndex === build).map((track) => track.endSec));
+            if (duration != null && at + end > duration) errors.push(`"${block.title || block.id}" build ${build} finishes beyond its dwell.`);
+            previous = at;
+          });
+        }
+        return errors;
+      }
+      function solvePresentation(project, { strict = false } = {}) {
+        const cues = project.blocks.filter((block) => block.enabled !== false && block.type !== "spacer").map((block) => cueInfo(project, block));
+        let time = 0, indefinite = false;
+        const errors = [];
+        const segments = cues.map((info, index) => {
+          errors.push(...validateCue(project, info.block, { exporting: strict }));
+          const dwellSec = info.block.cue.advance === "auto" ? info.block.cue.dwellSec : info.block.cue.exportDurationSec;
+          if (dwellSec == null) indefinite = true;
+          const startSec = time;
+          const entranceSec = Math.max(info.transition.delaySec + info.transition.durationSec, cues[index - 1]?.exitDurationSec || 0);
+          if (dwellSec != null) time += entranceSec + dwellSec;
+          return {
+            id: `cue-${info.block.id}`,
+            kind: "card",
+            blockId: info.block.id,
+            block: info.block,
+            info,
+            startSec,
+            endSec: indefinite ? null : time,
+            durationSec: dwellSec == null ? null : entranceSec + dwellSec,
+            dwellSec,
+            entranceSec,
+            buildTimes: Object.fromEntries(info.builds.map((build, index2) => [build, info.block.cue.exportBuildTimes[index2]]))
+          };
+        });
+        if (strict && errors.length) {
+          const error = new Error(`Presentation timings incomplete: ${errors.join(" ")}`);
+          error.statusCode = 400;
+          error.details = errors;
+          throw error;
+        }
+        return {
+          mode: "presentation",
+          totalDurationSec: indefinite ? null : time,
+          segments,
+          cues,
+          markers: segments.filter((segment) => segment.block.marker).map((segment) => ({ name: segment.block.marker, timeSec: segment.startSec, blockId: segment.blockId })),
+          resolvedClips: [],
+          errors,
+          blockTimings: Object.fromEntries(segments.map((segment) => [segment.blockId, segment]))
+        };
+      }
+      function exportPresentationFrames(project) {
+        let solved;
+        if (project.presentation.useRecordedTake) {
+          const events = project.presentation.recordedTake;
+          const errors = [];
+          if (!events.length || events[0].action !== "take" || events.at(-1).action !== "clear") errors.push("Record and finish a rehearsal first.");
+          const segments = [];
+          let previousTime = -1;
+          for (const event of events) {
+            if (event.timeSec < previousTime) errors.push("Rehearsal timestamps must be in order.");
+            previousTime = event.timeSec;
+            if (event.action === "take") {
+              const block = project.blocks.find((block2) => block2.id === event.cueId && block2.enabled && block2.type !== "spacer");
+              if (!block) {
+                errors.push(`Recorded slide "${event.cueId}" is missing or disabled.`);
+                continue;
+              }
+              const info = cueInfo(project, block), previous = segments.at(-1);
+              const entranceSec = Math.max(info.transition.delaySec + info.transition.durationSec, previous?.info.exitDurationSec || 0);
+              if (previous) previous.endSec = event.timeSec;
+              segments.push({ id: `take-${segments.length}`, kind: "card", blockId: block.id, block, info, startSec: event.timeSec, entranceSec, buildTimes: {}, buildEvents: [] });
+            } else {
+              const segment = segments.at(-1);
+              if (!segment) continue;
+              if (event.action === "clear") segment.endSec = event.timeSec;
+              else {
+                if (event.cueId !== segment.blockId || !segment.info.builds.includes(event.buildIndex)) errors.push(`Recorded build ${event.buildIndex} no longer exists on "${event.cueId}".`);
+                const timeSec = Math.max(0, event.timeSec - segment.startSec - segment.entranceSec);
+                segment.buildEvents.push({ ...event, timeSec });
+                if (event.action === "build") segment.buildTimes[event.buildIndex] = timeSec;
+                else for (const build of segment.info.builds) if (build >= event.buildIndex) delete segment.buildTimes[build];
+              }
+            }
+          }
+          for (const segment of segments) {
+            segment.durationSec = segment.endSec - segment.startSec;
+            segment.dwellSec = segment.durationSec - segment.entranceSec;
+            if (!Number.isFinite(segment.durationSec) || segment.dwellSec < 0) errors.push(`Recorded slide "${segment.block.title}" ends before its entrance completes.`);
+          }
+          if (errors.length) throw Object.assign(new Error(`Presentation timings incomplete: ${errors.join(" ")}`), { statusCode: 400, details: errors });
+          solved = { mode: "presentation", totalDurationSec: events.at(-1).timeSec, segments, cues: segments.map((segment) => segment.info), errors: [], blockTimings: Object.fromEntries(segments.map((segment) => [segment.blockId, segment])) };
+        } else solved = solvePresentation(project, { strict: true });
+        solved.resolvedClips = [];
+        for (const track of project.tracks.filter((track2) => track2.visible)) for (const clip of track.clips.filter((clip2) => clip2.enabled)) {
+          const bed = clip.cueMedia?.scope === "bed";
+          const append = (startSec, endSec, suffix, minimumStart = 0) => {
+            const actualStart = Math.max(startSec, minimumStart), skipped = actualStart - startSec;
+            const loop = clip.audioLoop || bed && clip.cueMedia?.continueOnHold;
+            const durationSec = Math.min(endSec - actualStart, loop || clip.cueMedia?.continueOnHold ? Infinity : clip.durationSec - skipped);
+            if (durationSec > 0) solved.resolvedClips.push({
+              trackId: track.id,
+              layer: track.layer,
+              clip: {
+                ...clip,
+                id: `${clip.id}${suffix}`,
+                audioLoop: Boolean(loop),
+                audioStartSec: (clip.audioStartSec || 0) + skipped * (clip.audioRate || 1),
+                audioFadeOffsetSec: clip.audioFadeOffsetSec || 0,
+                audioFadeDurationSec: clip.audioFadeDurationSec || clip.durationSec,
+                audioAutomationOffsetSec: skipped,
+                audioCycleSec: loop ? clip.durationSec : 0
+              },
+              startSec: actualStart,
+              endSec: actualStart + durationSec,
+              durationSec
+            });
+          };
+          if (bed) append(clip.startSec, solved.totalDurationSec, "");
+          else solved.segments.forEach((segment, index) => {
+            const item = segment.info.tracks.find((item2) => item2.id === clip.id && item2.isClip);
+            if (!item) return;
+            const origin = segment.startSec + segment.entranceSec;
+            const end = Math.min(solved.totalDurationSec, segment.endSec + (solved.segments[index + 1]?.entranceSec || 0));
+            const ranges = [];
+            if (item.buildIndex && segment.buildEvents) {
+              let anchor = null;
+              for (const event of segment.buildEvents) {
+                if (event.action === "build-reset" && event.buildIndex <= item.buildIndex && anchor !== null) {
+                  ranges.push({ anchor, end: origin + event.timeSec });
+                  anchor = null;
+                } else if (event.action === "build" && event.buildIndex === item.buildIndex) anchor = event.timeSec;
+              }
+              if (anchor !== null) ranges.push({ anchor, end });
+            } else {
+              const anchor = item.buildIndex ? segment.buildTimes[item.buildIndex] : 0;
+              if (Number.isFinite(anchor)) ranges.push({ anchor, end });
+            }
+            ranges.forEach((range, part) => append(
+              origin + range.anchor + item.startSec + clip.anchorOffsetSec,
+              range.end,
+              `-take-${index}-${part}`,
+              origin + range.anchor
+            ));
+          });
+        }
+        return solved;
+      }
+      function conversionIssues(project) {
+        return project.tracks.flatMap((track) => track.clips.filter((clip) => clip.enabled !== false && (clip.timingMode !== "block" || !project.blocks.some((block) => block.enabled && block.type !== "spacer" && block.id === clip.anchorBlockId))).map((clip) => ({
+          trackId: track.id,
+          clipId: clip.id,
+          name: clip.name,
+          startSec: clip.startSec,
+          canUseBed: track.layer === "audio" || clip.elementType === "audio"
+        })));
+      }
+      function createPresentationCopy(project, choices = {}) {
+        const result = copy(project), issues = conversionIssues(project);
+        for (const issue of issues) {
+          const choice = choices[issue.clipId];
+          if (!choice || !["omit", "bed", "cue"].includes(choice.mode)) throw Object.assign(new Error(`Choose cue, project music bed, or omit for "${issue.name}".`), { statusCode: 400 });
+          if (choice.mode === "bed" && !issue.canUseBed) throw Object.assign(new Error(`Only audio can be a project-wide music bed ("${issue.name}").`), { statusCode: 400 });
+          if (choice.mode === "cue" && !result.blocks.some((block) => block.id === choice.cueId && block.enabled !== false && block.type !== "spacer")) throw Object.assign(new Error(`Choose a valid slide for "${issue.name}".`), { statusCode: 400 });
+          const track = result.tracks.find((track2) => track2.id === issue.trackId);
+          if (choice.mode === "omit") track.clips = track.clips.filter((clip) => clip.id !== issue.clipId);
+          else {
+            const clip = track.clips.find((clip2) => clip2.id === issue.clipId);
+            clip.cueMedia = { scope: choice.mode === "bed" ? "bed" : "cue", continueOnHold: choice.mode === "bed", buildIndex: 0 };
+            if (choice.mode === "cue") {
+              const offset = choice.offsetSec ?? clip.startSec;
+              if (!Number.isFinite(Number(offset)) || Number(offset) < 0 || Number(offset) > 3600) throw Object.assign(new Error(`Choose an explicit cue offset from 0 to 3600 seconds for "${issue.name}".`), { statusCode: 400 });
+              clip.timingMode = "block";
+              clip.anchorBlockId = choice.cueId;
+              clip.anchorOffsetSec = 0;
+              clip.motion = motion.normalizeItemMotion({ ...clip.motion, startMode: "at", atSec: Number(offset) });
+            }
+          }
+        }
+        result.mode = "presentation";
+        result.name = `${project.name} (Presentation Copy)`;
+        result.id = `${project.id}-presentation`.slice(0, 64);
+        result.presentation = normalizePresentation();
+        result.blocks.forEach((block) => {
+          block.cue = normalizeCue({}, block);
+        });
+        return result;
+      }
+      module.exports = {
+        ...motion,
+        normalizeCue,
+        normalizePresentation,
+        cueInfo,
+        cueClips,
+        validateCue,
+        solvePresentation,
+        exportPresentationFrames,
+        conversionIssues,
+        createPresentationCopy
+      };
+    }
+  });
+
+  // shared/credit-suite-cue-frame.cjs
+  var require_credit_suite_cue_frame = __commonJS({
+    "shared/credit-suite-cue-frame.cjs"(exports, module) {
+      "use strict";
+      var motion = require_element_motion();
+      var infoCache = /* @__PURE__ */ new WeakMap();
+      function evaluateCueFrame(engine, project, cueId, timeSec, buildTimes = {}, { exitTime, programTimeSec = timeSec } = {}) {
+        const block = project.blocks.find((item) => item.id === cueId);
+        const empty = {
+          timeSec,
+          durationSec: null,
+          progress: 0,
+          ended: false,
+          reflow: { mode: "full", zone: "center", widthRatio: 1, centerXPercent: 50 },
+          activeRuns: [],
+          activeCards: [],
+          activeClips: [],
+          activeAudio: [],
+          items: [],
+          needsAnimation: false,
+          nextWakeSec: null,
+          bgMotion: null
+        };
+        if (!block) return empty;
+        let entries = infoCache.get(project);
+        if (!entries) {
+          entries = /* @__PURE__ */ new Map();
+          infoCache.set(project, entries);
+        }
+        let info = entries.get(cueId);
+        if (!info) {
+          info = engine.cueInfo(project, block);
+          entries.set(cueId, info);
+        }
+        const frame = { ...empty, durationSec: block.cue.advance === "auto" ? block.cue.dwellSec : null };
+        frame.activeCards.push({ blockId: cueId, opacity: 1, translateX: 0, translateY: 0, scale: 1, blur: 0, clipPath: "", localTime: timeSec });
+        const wake = (at) => {
+          if (at > timeSec + 1e-3 && (frame.nextWakeSec === null || at < frame.nextWakeSec)) frame.nextWakeSec = at;
+        };
+        for (const track of info.tracks) {
+          const anchor = track.buildIndex ? buildTimes[track.buildIndex] : 0;
+          if (Number.isFinite(anchor)) {
+            wake(anchor + track.startSec + track.motion.enter.delaySec);
+            if (track.motion.emphasis.type !== "none") wake(anchor + track.endSec + track.motion.emphasis.delaySec);
+          }
+          const pose = motion.evaluateItemTrack(track, timeSec, buildTimes, {
+            width: block.composite?.canvasWidth || project.canvas.width,
+            height: block.composite?.canvasHeight || project.canvas.height,
+            exitTime
+          });
+          frame.needsAnimation || (frame.needsAnimation = pose.animating);
+          if (!track.isClip) frame.items.push({ id: track.id, pose });
+        }
+        for (const track of project.tracks) {
+          if (track.visible === false) continue;
+          for (const clip of track.clips) {
+            if (clip.enabled === false) continue;
+            const bed = clip.cueMedia?.scope === "bed";
+            const item = info.tracks.find((item2) => item2.id === clip.id && item2.isClip);
+            if (!bed && !item) continue;
+            const clock = bed ? programTimeSec : timeSec;
+            const anchor = item?.buildIndex ? buildTimes[item.buildIndex] : 0;
+            if (!bed && !Number.isFinite(anchor)) continue;
+            const start = bed ? clip.startSec : anchor + item.startSec + clip.anchorOffsetSec;
+            const local = clock - start;
+            const wakeMedia = (at) => wake(timeSec + at - clock);
+            wakeMedia(start);
+            const duration = Math.max(0.1, clip.durationSec || 8);
+            const audio = track.layer === "audio" || clip.elementType === "audio";
+            if (local < 0 || local >= duration && !clip.cueMedia?.continueOnHold && audio && !clip.audioLoop) continue;
+            const pose = bed ? { opacity: 1, x: 0, y: 0, scale: 1, blur: 0, clipPath: "", visible: true } : motion.evaluateItemTrack(item, timeSec - clip.anchorOffsetSec, buildTimes, { width: project.canvas.width, height: project.canvas.height, exitTime });
+            if (!pose.visible) continue;
+            if (audio) {
+              const loop = clip.audioLoop === true || bed && clip.cueMedia?.continueOnHold;
+              const envelopeTime = loop ? local % duration : local;
+              const gain = engine.computeAudioEnvelope(envelopeTime + (clip.audioFadeOffsetSec || 0), clip.audioFadeDurationSec || duration, clip.audioFadeInSec, clip.audioFadeOutSec) * engine.evaluateAudioAutomation(clip.audioGainPoints, envelopeTime) * (clip.audioVolume ?? 80) / 100;
+              frame.activeAudio.push({
+                clip,
+                trackId: track.id,
+                localTime: local,
+                duration,
+                startSec: start,
+                endSec: start + duration,
+                mediaTime: (clip.audioStartSec || 0) + local * (clip.audioRate || 1),
+                gain: clip.audioMuted ? 0 : gain,
+                muted: Boolean(clip.audioMuted)
+              });
+              const cycleStart = loop ? start + Math.floor(local / duration) * duration : start;
+              const fadeDuration = clip.audioFadeDurationSec || duration, fadeOffset = clip.audioFadeOffsetSec || 0;
+              const fadeInEnd = Math.min(clip.audioFadeInSec || 0, fadeDuration / 2) - fadeOffset;
+              const fadeOutStart = fadeDuration - Math.min(clip.audioFadeOutSec || 0, fadeDuration / 2) - fadeOffset;
+              const points = clip.audioGainPoints || [];
+              const changingGain = points.some((point, index) => {
+                const next = points[index + 1];
+                return next && point.curve !== "hold" && point.volume !== next.volume && envelopeTime >= point.timeSec && envelopeTime < next.timeSec;
+              });
+              frame.needsAnimation || (frame.needsAnimation = envelopeTime < fadeInEnd && envelopeTime + fadeOffset >= 0 || envelopeTime >= fadeOutStart && envelopeTime < fadeDuration - fadeOffset || changingGain);
+              for (const point of points) if (point.timeSec < duration) wakeMedia(cycleStart + point.timeSec);
+              if (-fadeOffset < duration) wakeMedia(cycleStart - fadeOffset);
+              if (fadeOutStart < duration) wakeMedia(cycleStart + fadeOutStart);
+              if (!loop || clip.audioFadeInSec || clip.audioFadeOutSec || points.some((point) => point.volume !== points[0].volume)) wakeMedia(cycleStart + duration);
+            } else {
+              const inner = engine.evaluateMediaMotion(clip.kenBurns, local, duration, clip.motionSpeed || 1, Boolean(clip.motionTile));
+              const path = engine.evaluateClipScrollPath(clip.clipScrollPath, local, duration, clip.clipScrollSpeed || 1, project.canvas.width, project.canvas.height, clip);
+              const continueMedia = clip.videoLoop !== false || local < duration || clip.cueMedia?.continueOnHold;
+              wakeMedia(start + duration);
+              frame.activeClips.push({
+                clip,
+                trackId: track.id,
+                layer: track.layer,
+                localTime: local,
+                duration,
+                mediaTime: (clip.videoStartSec || 0) + (continueMedia ? local : duration) * (clip.videoRate || 1),
+                mediaPlaying: continueMedia,
+                opacity: (clip.opacity ?? 1) * pose.opacity,
+                translateX: pose.x + path.dx,
+                translateY: pose.y + path.dy,
+                pathRotDeg: path.rotDeg,
+                scale: pose.scale,
+                blur: pose.blur,
+                clipPath: pose.clipPath,
+                kbScale: inner.scale,
+                kbX: inner.xPct,
+                kbY: inner.yPct,
+                kbRotDeg: inner.rotDeg,
+                tileX: inner.tileX,
+                tileY: inner.tileY
+              });
+              frame.needsAnimation || (frame.needsAnimation = pose.animating || clip.kenBurns !== "none" || clip.clipScrollPath !== "none" || ["pattern", "slideshow"].includes(clip.elementType));
+            }
+          }
+        }
+        frame.bgMotion = engine.evaluateMediaMotion(project.background?.mediaMotion || "none", timeSec, block.cue.dwellSec, project.background?.mediaMotionSpeed || 1, Boolean(project.background?.mediaTile));
+        frame.needsAnimation || (frame.needsAnimation = project.background?.mediaMotion !== "none" && Boolean(project.background?.mediaMotion) || project.background?.type === "pattern" || block.edgeAttachments?.some((item) => item.enabled && item.animation !== "none"));
+        frame.needsAnimation = Boolean(frame.needsAnimation);
+        return frame;
+      }
+      module.exports = { evaluateCueFrame };
+    }
+  });
+
   // shared/credit-suite-engine.cjs
   var require_credit_suite_engine = __commonJS({
     "shared/credit-suite-engine.cjs"(exports, module) {
@@ -610,6 +1267,7 @@ var StreamPulseCreditSuiteEngine = (() => {
       var { normalizeNumberAnim } = require_number_anim();
       var composite = require_credit_suite_composite();
       var textEffects = require_credit_suite_text_effects();
+      var presentationMode = require_credit_suite_presentation();
       var CANVAS_PRESETS = Object.freeze([
         { id: "1080p", label: "1080p HD (16:9)", width: 1920, height: 1080 },
         { id: "4k", label: "4K UHD (16:9)", width: 3840, height: 2160 },
@@ -966,6 +1624,7 @@ var StreamPulseCreditSuiteEngine = (() => {
         const presentation = ["crawl", "card"].includes(b.presentation) ? b.presentation : typeDef?.defaultPresentation || "crawl";
         const base = {
           id: sanitizeId(b.id, `blk-${idx + 1}`),
+          ...b.cue ? { cue: presentationMode.normalizeCue(b.cue, b) } : {},
           type,
           presentation,
           enabled: b.enabled !== void 0 ? Boolean(b.enabled) : true,
@@ -1092,6 +1751,12 @@ var StreamPulseCreditSuiteEngine = (() => {
         return variableEditing.preserveBindings(c, {
           ...c.numberAnim ? { numberAnim: normalizeNumberAnim(c.numberAnim) } : {},
           id: sanitizeId(c.id, `clip-${idx + 1}`),
+          ...c.motion ? { motion: presentationMode.normalizeItemMotion(c.motion) } : {},
+          ...c.cueMedia ? { cueMedia: {
+            scope: c.cueMedia.scope === "bed" ? "bed" : "cue",
+            continueOnHold: c.cueMedia.continueOnHold === true,
+            buildIndex: Math.round(clamp(c.cueMedia.buildIndex, 0, 64, 0))
+          } } : {},
           name: String(c.name || `${elementType[0].toUpperCase()}${elementType.slice(1)} ${idx + 1}`).trim().slice(0, 100),
           elementType,
           enabled: c.enabled !== void 0 ? Boolean(c.enabled) : true,
@@ -1251,6 +1916,8 @@ var StreamPulseCreditSuiteEngine = (() => {
         ];
         return variableEditing.preserveBindings(p, {
           id: sanitizeId(p.id || p.name, `credits-${fallbackIndex + 1}`),
+          mode: p.mode === "presentation" ? "presentation" : "credits",
+          ...p.mode === "presentation" ? { presentation: presentationMode.normalizePresentation(p.presentation) } : {},
           name: String(p.name || "Untitled Credit Sequence").trim().slice(0, 100) || "Untitled Credit Sequence",
           description: String(p.description || "").trim().slice(0, 300),
           createdAt: p.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
@@ -1326,7 +1993,11 @@ var StreamPulseCreditSuiteEngine = (() => {
               gapPx: clamp(p.theme?.autoReflow?.gapPx, 16, 200, 48)
             }
           },
-          blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => normalizeBlock(b, bi)) : [],
+          blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => {
+            const block = normalizeBlock(b, bi);
+            if (p.mode === "presentation") block.cue = presentationMode.normalizeCue(b.cue, b);
+            return block;
+          }) : [],
           tracks
         });
       }
@@ -1431,6 +2102,7 @@ var StreamPulseCreditSuiteEngine = (() => {
         });
       }
       function solveTimeline(project, measuredHeights = {}) {
+        if (project.mode === "presentation") return presentationMode.solvePresentation(project);
         const canvasH = project.canvas?.height || 1080;
         const timing = project.timing || {};
         const leadIn = timing.leadInSec ?? 0.5;
@@ -2227,9 +2899,16 @@ var StreamPulseCreditSuiteEngine = (() => {
         return lines.filter(Boolean).join("\n");
       }
       function generateSrt(project, solvedInput) {
-        const solved = solvedInput || solveTimeline(project);
+        const solved = solvedInput || (project.mode === "presentation" ? presentationMode.exportPresentationFrames(project) : solveTimeline(project));
         const entries = [];
         let index = 1;
+        if (project.mode === "presentation") {
+          return solved.segments.filter((segment) => getBlockPlainText(segment.block)).map(
+            (segment) => `${index++}
+${formatSrtTimestamp(segment.startSec)} --> ${formatSrtTimestamp(segment.endSec)}
+${getBlockPlainText(segment.block)}`
+          ).join("\n\n");
+        }
         for (const block of project.blocks || []) {
           if (!block.enabled) continue;
           const text = getBlockPlainText(block);
@@ -2526,6 +3205,8 @@ ${text}`);
         };
       }
       module.exports = {
+        ...presentationMode,
+        evaluateCueFrame: (...args) => require_credit_suite_cue_frame().evaluateCueFrame(module.exports, ...args),
         COMPOSITE_TYPES: composite.COMPOSITE_TYPES,
         defaultComposite: composite.defaultComposite,
         ...audioEditing,

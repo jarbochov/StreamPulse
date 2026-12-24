@@ -2,6 +2,7 @@ import { mountCreditNumberControls } from './credit-suite-variable-controls.js';
 import { selectCompositeElement, compositeSelection } from './credit-suite-composite.js';
 import { mountCreditTextControls } from './credit-suite-text-effects-editor.js';
 import { alignmentOffset, distributionOffsets } from '../editor-geometry.js';
+import { mountPresentationItemControls } from './credit-suite-presentation-studio.js';
 
 const GRIP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
 
@@ -28,7 +29,9 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
             state.store.compositeAlignTo = localStorage.getItem('sp_cs_composite_align_to') || 'selection';
         } catch {}
     }
-    const tab = ['content', 'layout', 'style'].includes(state.store.compositeTab) ? state.store.compositeTab : 'content';
+    const tabs = [['content', 'Content', 'font'], ['layout', 'Layout', 'ruler-combined'], ['style', 'Style', 'paintbrush']];
+    if (state.store.project.mode === 'presentation') tabs.push(['motion', 'Motion', 'wand-magic-sparkles']);
+    const tab = tabs.some(([id]) => id === state.store.compositeTab) ? state.store.compositeTab : 'content';
     const mixed = key => multiple && selection.some(item => item[key] !== selected[key]);
     const field = (key, label, type = 'number', min = '', max = '', step = '1') =>
         `<div class="cs-field"><label>${label}</label><input type="${type}" data-ce="${key}" value="${mixed(key) ? '' : esc(selected[key])}" placeholder="${mixed(key) ? 'Mixed' : ''}"${type === 'number' ? ` min="${min}" max="${max}" step="${step}"` : ''}></div>`;
@@ -63,7 +66,8 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
         ${selected ? `<div class="cs-composite-element-editor">
             <div class="cs-section-head">${multiple ? `${selection.length} Elements Selected` : esc(selected.name)}</div>
             <div class="cs-grid-2"><button type="button" class="cs-btn cs-btn-sm" data-composite-duplicate${config.elements.length + selection.length > 64 ? ' disabled' : ''}>Duplicate${multiple ? ' Selected' : ' Element'}</button><button type="button" class="cs-btn cs-btn-sm danger" data-composite-delete>Remove${multiple ? ' Selected' : ' Element'}</button></div>
-            <div class="sub-nav-bar cs-composite-tabs"><div class="sub-nav-inner"><div class="sub-nav-group" role="tablist" aria-label="Selected composite element settings">${[['content', 'Content', 'font'], ['layout', 'Layout', 'ruler-combined'], ['style', 'Style', 'paintbrush']].map(([value, label, icon]) => `<button type="button" class="sub-nav-btn${tab === value ? ' active' : ''}" role="tab" aria-selected="${tab === value}" tabindex="${tab === value ? 0 : -1}" data-composite-tab="${value}"><i class="fa-solid fa-${icon}" aria-hidden="true"></i>${label}</button>`).join('')}</div></div></div>
+            <div class="sub-nav-bar cs-composite-tabs"><div class="sub-nav-inner"><div class="sub-nav-group" role="tablist" aria-label="Selected composite element settings">${tabs.map(([value, label, icon]) => `<button type="button" class="sub-nav-btn${tab === value ? ' active' : ''}" role="tab" aria-selected="${tab === value}" tabindex="${tab === value ? 0 : -1}" data-composite-tab="${value}"><i class="fa-solid fa-${icon}" aria-hidden="true"></i>${label}</button>`).join('')}</div></div></div>
+            ${tab === 'motion' ? '<div data-presentation-item-motion></div>' : ''}
             ${multiple ? '<p class="cs-audio-help">Layout and common style edits apply to all selected elements. Mixed values are shown where settings differ.</p>' : ''}
             ${tab === 'content' && multiple ? '<p class="cs-audio-help">Select one element to edit its name, text, logo or icon. Use Layout to align/distribute the selection, or Style for shared appearance.</p>' : ''}
             ${tab === 'content' && !multiple ? `
@@ -139,9 +143,9 @@ export function mountCompositeInspector(root, state, block) {
     editor.querySelectorAll('[data-composite-tab]').forEach(button => {
         button.addEventListener('click', () => changeTab(button.dataset.compositeTab));
         button.addEventListener('keydown', event => {
-            const tabs = ['content', 'layout', 'style'], index = tabs.indexOf(button.dataset.compositeTab);
-            const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3
-                : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : -1;
+            const tabs = [...editor.querySelectorAll('[data-composite-tab]')].map(button => button.dataset.compositeTab), index = tabs.indexOf(button.dataset.compositeTab);
+            const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
             if (next < 0) return;
             event.preventDefault();
             changeTab(tabs[next]);
@@ -248,5 +252,6 @@ export function mountCompositeInspector(root, state, block) {
             config.elements.splice(event.newIndex, 0, element);
         }, true)
     }) : null;
+    mountPresentationItemControls(editor, state, block, find(state.store.project));
     return () => sortable?.destroy();
 }

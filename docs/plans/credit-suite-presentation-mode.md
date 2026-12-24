@@ -1,6 +1,6 @@
 # Credit Suite Presentation Mode
 
-**Status: proposal for review; not implemented.**
+**Status: implemented on `feat/credit-suite-presentation` for local user testing. Final regression testing, commits and publication are pending user feedback.**
 
 ## Recommended direction
 
@@ -10,12 +10,14 @@ Examples: an opening slide, a speaker introduction held until the operator advan
 
 ## Operator workflow
 
-1. Choose the project mode when creating a project. Converting existing credits creates a **Presentation Copy** by default, preserving the original. Preview and confirm timing/media mappings before saving the copy.
+1. Choose the **Scrolling Credits** or **Presentation / Graphics** library tab; each filters the project picker and remembers its selected project. New creates in that library. The visible **Make Presentation Copy** action preserves existing credits. Preview and confirm timing/media mappings before saving the copy.
 2. Build each cue with existing blocks/composite elements. A thumbnail deck supports grip-based ordering, descriptive names, disabled cues and the familiar inspector.
 3. Each cue chooses **Hold Until Next** or **Auto After N Seconds**. Manual hold is the default; mixed manual/timed cues are supported.
-4. Selecting a cue previews it locally. It never changes OBS. **Take** puts the previewed cue on air. A separate, clearly labeled **On Air** controller shows Current, Next, elapsed time, manual-hold status or remaining time.
+4. Selecting a cue shows its all-items editing pose locally. **Play Slide** starts its transition/entrances; Pause/Play resumes, while Restart/Replay Slide reset builds. The docked item timeline offers ruler scrubbing, moving playheads, draggable entrance starts/durations and visible interval/order/build-group stagger controls. It scrolls independently and precedes the inspector on mobile. **Edit Layout** returns to the all-items pose. None of these local controls changes OBS. **Take Selected** in the separate **Live Output / OBS** strip captures the previewed cue on air; its summary shows Current, Next, elapsed time, manual-hold status or remaining time.
 5. On-air controls: **Next Slide**, **Previous Slide**, **Next Build**, **Previous Build**, **Take Selected**, **Restart Cue**, **Pause/Resume** and **Stop/Clear**. A build reveals or animates a group inside the current slide; it never silently takes another slide. Disable Next Build when no build remains. Previous Build restores the previous build checkpoint rather than reversing audio/video. The first Take starts the deck. Keyboard activation uses normal focused controls; this is not a new global-hotkey/macro system.
 6. On the final cue, follow explicit End Behavior: Hold, Clear or Loop. Stop/Clear always clears output immediately, cancels pending transitions and stops project audio.
+
+Workspace refinement: a draggable preview/timeline divider, keyboard resizing and double-click reset; persistent 100–800% timeline zoom with Fit, adaptive ruler ticks and pinned item names. The preview auto-fits available space without modifying saved geometry or live output. Responsive stacked layouts place the resize handle below the timeline. Laptop layouts consolidate toolbars, narrow sidebars and offer persistent Slides/Inspector visibility toggles; secondary local controls live under View & Playback.
 
 ## Per-slide item timelines and staggered builds
 
@@ -23,6 +25,7 @@ Examples: an opening slide, a speaker introduction held until the operator advan
 - **Effect catalog:** Cut/Appear, Fade/Crossfade, directional Slide, Swipe and Wipe, plus editable motion paths. Slide translates the item; Wipe reveals stationary content with a mask; Swipe combines movement and reveal. Reuse other supported effects such as scale/pop where appropriate; every offered option must have a distinct, tested renderer, not an alias or placeholder.
 - **Timing controls:** per-effect delay, duration, easing, direction and start/end pose. Support **With Previous**, **After Previous**, explicit cue-local offsets and **On Next Build**. Drag grips reorder tracks/build groups; a compact timeline edits timing without turning the inspector into a wall of controls.
 - **Stagger groups:** select items and apply an interval and order, retaining individual duration/easing overrides. Example: logo enters at 0 seconds, heading at 0.25, amount at 0.5 and supporting text at 0.75. Display the resulting start/end times; grouping does not flatten independent styling or variable bindings.
+- **Successive manual reveals:** One Item per Click assigns consecutive groups in forward/reverse order, keeping earlier items visible. Timed Stagger and Together on Click remain distinct options. Automatic slides require explicit confirmation before switching to a manual hold; setup is one undoable operation. Local Next Build and its back-build icon rehearse without touching program; live/Companion build controls use the same groups without advancing slides.
 - **Motion paths:** edit straight or curved paths on the stage, with start/end points and control handles in proportional card coordinates. Preview/scrub the path without changing the saved layout position or taking it live. Use separate animation wrappers so path transforms compose with the item's layout and the whole-slide transition.
 - **Clock rules:** by default, the item timeline starts after the whole-slide entrance finishes. Automatic groups play on that clock; an On Next Build group waits for its explicit trigger. A held slide still finishes its running builds; Pause freezes both clocks. Restart Cue resets builds, paths and cue-local media together. Timed slides must validate that their scheduled builds fit the dwell duration; unresolved manual build triggers need explicit timing before unattended playback/export.
 - **Exit rules:** leaving a slide triggers configured item exits and the whole-slide transition on an explicit exit schedule, with a visible total transition duration. Do not silently truncate item animations or add unexplained dead time. Stop/Clear bypasses all scheduled exits immediately.

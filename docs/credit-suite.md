@@ -8,6 +8,8 @@
 
 ## Core Capabilities
 
+- **Presentation / Graphics Mode**: Manual or timed slide decks with preview/program separation, independent item entrances/exits/emphasis, shared text and number effects, editable paths, staggered builds, cue-local media, a project music bed, rehearsal timing and deterministic exports.
+
 - **Hybrid Studio Workflow**: Combine a drag-and-drop **Sequence Outliner** (Credit Blocks + Floating/Audio Tracks), an interactive **16:9 / Multi-Aspect Live Stage**, a contextual **Inspector**, a distraction-free **Content & Proofread** sheet (add/reorder/edit cards & crawl blocks and toggle Card ↔ Crawl inline), and a docked NLE-style **Multi-Track Scrubbable Timeline**.
 - **Mixed Choreography**: Any credit block can switch between **Fade / Title Card** (timed hero cards with Enter/Exit transitions) and **Continuous Crawl** (smooth bottom-to-top scroll with soft top/bottom edge-fade masks).
 - **Dynamic Auto-Reflow**: Place a video, image, slideshow, or custom visual card on a **Side Showcase** track. When it enters on the left or right half of the frame, the scrolling credits column automatically glides smoothly to the opposite side — and glides right back to center as soon as the side clip finishes.
@@ -26,6 +28,83 @@
 - **Multi-Aspect Canvases & 6 Starter Themes**: `1080p`, `4K`, `720p`, `9:16 Vertical`, `2.39:1 CinemaScope`, `1:1 Square`, or `Custom` at `24 / 30 / 60 fps`, with 6 one-click cinema themes (*Hollywood Classic*, *Modern Minimal*, *Sci-Fi Neon*, *Broadcast Documentary*, *Gold Prestige*, *Clean Light Studio*).
 
 ---
+
+## Presentation / Graphics workflow
+
+1. Choose the **Presentation / Graphics** library tab, then **New Presentation**. The project picker only lists that library; switching libraries remembers the last project in each. If the library is empty, the tab opens its create dialog; Cancel leaves the original selected. **Scrolling Credits** keeps existing projects unchanged. **Make Presentation Copy** is visible in the credits library and preserves the original. Each enabled non-Spacer block is a slide; use Composite Cards for independently positioned text, totals, logos, icons and panels. Drag deck grips to reorder; disable slides to omit them.
+2. Select a slide to preview locally. **Take Selected** is the explicit on-air action. Selecting, editing or saving a presentation never takes it live. Selecting/saving a scrolling project while a presentation is on air also remains local; use Operator/Companion playback explicitly to switch the live transport.
+3. Use the slide inspector's **Hold Until Next Slide** (default), or **Auto After Dwell**. Dwell starts after the entrance/previous item exits finish. **Hold is not Pause**: running media, item effects, live variables and looped music continue. **Pause** freezes cue/program/media clocks; **Resume** continues them.
+4. Open an element's **Motion** tab. Choose **With Previous**, **After Previous**, **At Cue Time**, or **On Next Build**. Items sharing a Build Group reveal together; dependencies inherit that build until an explicit offset/build resets it. The bottom **Slide Timeline** stays docked on desktop; its item rows scroll independently. On mobile it appears directly after the preview, before the inspector. Click its ruler to scrub, drag an entrance bar to set its start, or drag its right edge to change effect duration. Focus a start/duration handle and use Left/Right for 0.1-second steps (Shift: 1 second). Bar dragging replaces start dependencies with independent cue-relative offsets, or retains the existing manual Build Group and sets a build-relative offset; existing effect delays/clip offsets are consolidated into that start. Purple bars and separate playheads identify manual builds relative to their trigger, not absolute cue time. Shift/Cmd/Ctrl-click item names to select multiple elements. Bottom **Timing** controls target those elements, or all enabled elements when zero/one is selected. **Timed Stagger** starts automatically; **Together on Click** staggers items inside one shared build; **One Item per Click** assigns consecutive build groups. Choose forward/reverse layer order and the relevant interval/starting group, then Apply Stagger or Set Click Builds. Existing durations, paths and easing remain intact. Composite layer grips still reorder layers and unmodified With/After Previous dependencies.
+5. Choose independent Entrance, Motion / Emphasis and Exit effects. Slide translates, Wipe reveals stationary content, and Swipe combines both. Fade, Cut, Zoom, Pop, Blur and Motion Path are distinct effects. Paths use start/end and two cubic control handles; drag them in the inspector or choose **Edit Path On Stage**. Offsets are percentages of the reference canvas; 0,0 is the saved position. Geometry remains unchanged.
+6. Text layers reuse the Custom Overlay Editor's whole-text, word, character, typing and matrix animations, with Once/Loop, delay, cycle and applicable intensity controls. Number animation takes priority on numeric readouts. Layout transforms, item motion and decorative text motion compose rather than overwriting each other.
+7. **Play Slide** below the stage starts the selected slide's transition and item entrances from the all-items editing pose. Pause/Play resumes genuine playback without restarting; the restart icon and timeline **Replay Slide** reset manual builds and replay from the beginning. Timeline **Next Build**, **Edit Layout**, its ruler and time input affect only this **Local Preview**. Edit Layout shows every item for positioning; playing from it always starts fresh. The playhead advances during a held preview without keeping the scene renderer running unnecessarily. Local preview is for the selected slide, not unattended deck playback.
+8. The separate **Live Output / OBS** strip controls broadcast output. **Take Selected** captures a slide; **Next Build** reveals its next checkpoint and **Next Slide** changes slides. **More Live Controls** contains Previous Slide/Build, Pause/Resume, Restart Cue and **Update Live Cue**. Previous Build resets checkpoints without advancing slides; backward slide takes reverse directional transitions. During transitions only the latest pending destination is retained. Restart Cue restarts its builds/media, not the project music bed. Update Live Cue explicitly applies saved structural edits; normal saves cannot replace a captured source. Bound content/appearance variables remain live. Reconnecting OBS reconstructs the captured cue/build clock without replaying entrances. **Open Live Output** opens the pinned OBS URL in a new tab.
+9. Choose Hold, Clear or Loop under **Deck & Rehearsal > End Behavior** for the last automatic slide. **Clear Output** is immediate and stops media, builds and pending transitions.
+
+### Workspace scaling
+
+**Workspace scaling:** drag the labelled divider above the desktop timeline upward to enlarge its tracks while the preview automatically fits the remaining space. Up/Down adjusts the divider by 20px (Shift: 60px); Home/End selects minimum/maximum timeline space. Double-click resets the split. On mobile or very short screens the resize handle sits below the timeline; drag downward to make it taller. The header's **Zoom** slider and minus/plus buttons enlarge timing bars from **100–800%** of the fitted scale; horizontal scrolling keeps item names pinned. **Fit** restores the whole time range and scrolls back to the start, including on mobile. Ruler ticks adapt to the zoom level; scrubbing and entrance dragging continue using actual cue seconds. Split and zoom preferences survive reloads but never edit slide geometry, add undo history, restart media or change OBS output.
+
+On smaller laptops the presentation toolbars use fewer rows and the side panels narrow without changing overlay text sizes. The top **Slides** and **Inspector** buttons independently hide/show those panels to give the preview more room; both choices persist across reloads. **View & Playback** beneath the preview contains guides, backdrop, speed and one-second stepping; these original controls return to the scrolling-credit toolbar when switching libraries. **Timing Help** expands instructions only when needed and remembers its open/closed state.
+
+### Reveal one item at a time
+
+1. Select the Composite Card slide. Leave zero/one item selected to configure all enabled items, or Shift/Cmd/Ctrl-click two or more timeline names to configure just that selection.
+2. At the bottom of the timeline choose **Timing → One Item per Click**, **First Build → 1**, and the desired layer order. Click **Set Click Builds**. On automatic slides a confirmation explicitly switches to **Hold Until Next Slide** so the slide waits for your clicks. Cancelling leaves the slide unchanged; one Undo reverses the complete setup. Disabled items and unselected items are unchanged.
+3. Click **Play Slide**, then the timeline's **Next Build** once per reveal: first item, second item, third item. Earlier items remain visible. The reveal counter and each track's Build number show progress. The back-build icon undoes the last local reveal; Edit Layout shows everything again.
+4. For OBS, click **Take Selected**, then **Live Output / OBS → Next Build**. This uses the same groups without advancing slides. **Next Slide** is separate; Companion and Operator expose the same live build controls.
+
+For several items on one click, assign the same Build Group in their Motion tabs or use **Together on Click**. Unchanged items may already share or inherit a group; only the chosen items are reassigned. Newly added groups need explicit scheduled/export build times or a new saved rehearsal before deterministic video export.
+
+### Media, conversion and exports
+
+New presentation visual clips anchor to a slide; Music/SFX can use a **Project Music Bed**. Under **Presentation Media**, choose the slide, cue offset and item/build start. Existing media trim, rate, volume, loop, fades and manual gain points remain applicable. Audio exposes timing/build controls and its audio fades, not meaningless visual paths. A project music bed follows the program clock across slide changes. Non-loop video freezes at its configured clip end unless **Continue video beyond clip duration during a hold** is enabled. Loop behavior remains explicitly configurable.
+
+**Create Presentation Copy** leaves the original unchanged. Its preview lists absolute-time or invalidly anchored clips. Explicitly choose a slide plus cue-local offset, an audio-only project bed, or Omit From Copy. Offsets must be 0–3600 seconds; long absolute offsets cannot be silently truncated. Existing valid cue anchors and source trims are retained.
+
+Video, PNG-sequence and SRT exports require each manual slide's **Export Hold** and every manual build's **Export / Scheduled Build Timings**. Automatic slides also require build timings before unattended playback. Blank timings remain unresolved, not zero. Timings are measured after the entrance; validation rejects missing/out-of-order times or entrances/builds beyond the dwell with HTTP 400.
+
+Alternatively, choose **Record From First Slide**, operate the actual deck/builds, then **Finish Rehearsal > Save Rehearsal for Export**. Enable **Use Saved Rehearsal for Export**. The take preserves cue order, repeated/backward takes, build triggers and build rewinds; pauses do not add wall-clock time. Clear ends recording. Finishing a rehearsal supplies the export's final clear without forcibly clearing the held live output. Seeking is rejected during recording. Rehearsal state is temporary until saved into the project.
+
+Exports use the saved project and a single captured variable snapshot, including cue-local source trims, music-bed timing and repeated/retriggered SFX. Section PNGs render each slide with all builds visible without requiring hold timings; a tall scrolling PNG does not apply to a presentation. Live OBS uses `/overlays/credit-suite.html?project=<id>` at the project canvas size. A pinned URL follows only that project; an unpinned URL follows the live project. Add the **Credit Suite Transport** card in Operator or use the matching Companion slide/build actions. Browser audio still requires normal browser/OBS autoplay permission.
+
+### Presentation data and HTTP API
+
+Preserve the complete fetched project when saving through existing project POST/PUT APIs; bodies are not patches. Defaults and bounds:
+
+| Owner | Fields |
+| --- | --- |
+| Project | `mode: "credits" | "presentation"` (credits); `presentation.transition`; `endBehavior: hold | clear | loop` (hold); `useRecordedTake: false`; `recordedTake: []` |
+| Block `cue` | `advance: hold | auto` (hold); `dwellSec: 0.1–3600` (block duration); `exportDurationSec: null | 0.1–3600`; `transition: {type:"inherit"}`; `exportBuildTimes: [number|null]` (up to 64, in build order) |
+| Composite element / anchored clip `motion` | `startMode: with-previous | after-previous | at | build`; `atSec`, `delaySec`: 0–3600; `buildIndex`: 1–64; `enter`, `exit`, `emphasis`. Unconfigured clips start independently at cue time zero; composite items default With Previous. |
+| Enter / exit / slide effect | `type: none | fade | slide | swipe | wipe | zoom | pop | blur | path`; `durationSec: 0.05–30` (0.6; Cut is 0); `delaySec: 0–60`; shared `easing` (quint-out); `direction: left | right | up | down`; `distance: 0–200` percent. Default project transition slides from right, 100% travel. |
+| Path | Four `{x,y}` points, each coordinate -200–200 percent of the reference canvas. Ends need not be 0,0. |
+| Emphasis | `type: none | pulse | float | wave | wiggle | bounce | path`; `durationSec: 0.1–60` (3); `delaySec: 0–60`; `intensity: 0–100` (25; not used for paths); `loop: false`; optional four-point `path` |
+| Element `textAnimation` | Shared text-effect `type`; `mode: once | loop`; `delay: 0–30`; `speed: 0.3–30`; `intensity: 10–100` where applicable |
+| Clip | `timingMode:"block"`, `anchorBlockId`, `anchorOffsetSec`; `cueMedia:{scope:"cue"|"bed",continueOnHold:false}`; existing audio/video source, trim, loop, gain and rate fields |
+| Rehearsal event | `{action:"take"|"build"|"build-reset"|"clear",cueId,timeSec,buildIndex}`; up to 2000, monotonic program seconds. Export requires an initial Take and final Clear. |
+
+All paths below are relative to `/api/credit-suite`. Module-off requests return 403 except existing `/status`.
+
+| Method / path | Parameters / body | Response |
+| --- | --- | --- |
+| GET `/cues/status` (also `/cues`) | None | `{ok:true,transport}` |
+| GET `/cues/program` | Optional `?project=<id>` | `{ok:true,project,outgoingProject,programRevision}`; project fields are null when no matching capture exists |
+| GET or POST `/cues/take` | GET `?project=<id>&cue=<blockId>`; POST `{projectId,cueId}` (also `cue`) | `{ok:true,action,transport}` |
+| GET or POST `/cues/next`, `/previous`, `/restart`, `/update`, `/clear`, `/pause`, `/resume`, `/builds/next`, `/builds/previous` | Optional GET `project` / POST `projectId`; defaults to captured live project. Only Take needs `cue`. | Same command response; Next/Previous are slide operations, builds never change slides |
+| GET or POST `/cues/record-start`, `/record-stop` | Same project parameter; record-start takes the first enabled slide and resets the recording clock | Same command response |
+| GET `/cues/rehearsal` | None | `{ok:true,events:[...]}` |
+| POST `/cues/rehearsal/save` | `{projectId}` or omit for live project; finish recording first | `{ok:true,project,state}` with `useRecordedTake:true` |
+| GET `/projects/:id/presentation-copy` | Source project ID | `{ok:true,issues:[{trackId,clipId,name,startSec,canUseBed}],cues:[{id,name}]}` |
+| POST `/projects/:id/presentation-copy` | `{choices:{"clip-id":{mode:"cue",cueId:"slide-id",offsetSec:0}}}`; alternatives `{mode:"bed"}` (audio only), `{mode:"omit"}` | HTTP 201 `{ok:true,project,state}`; new unique ID, original unchanged |
+
+Existing GET/POST `/play`, `/pause`, `/toggle`, `/restart`, `/stop`, `/seek`, `/jump`, `/speed` dispatch by project mode. In presentation mode Play resumes/takes; Stop clears; Seek uses cue-local `t`/`timeSec` (0–3600) and requires a live cue; Speed uses `rate`/`speed` (0.25–4); Jump takes the block matching `marker`/`name`. Explicit `project`/`projectId` selects a project, otherwise the captured presentation has priority.
+
+Presentation status is also merged into GET `/status` and broadcast as `{type:"credit-suite-transport",data:transport}`. Fields: `mode`, `projectId/projectName`, `playing`, `state` (stopped/playing/paused), `phase` (clear/entering/holding/paused), cue-local `timeSec`, `programTimeSec`, `cueElapsedSec`, `cueId/cueName/cueIndex/cueCount`, `nextCueId/nextCueName`, `pendingCueId`, `manualHold`, `durationSec/remainingSec` (null for indefinite holds), `progressPct`, `entranceSec/transitionTimeSec/direction`, `buildIndex/buildCount/remainingBuilds/buildTimes`, `outgoingCueId/outgoingTimeSec/outgoingBuildTimes`, `programRevision/sourceRevision/seq/serverTimeMs/speedRate`, `recording/recordedEvents/error`. Indices are zero-based for slides; build groups are 1–64. `programRevision` identifies the captured source, not a normal saved revision.
+
+Errors use `{error:"human-readable message"}`: 400 for invalid mode/timings/mapping, 404 for unknown/disabled cue/project, 409 for unavailable builds, no live cue, seeking while recording or unfinished rehearsal save. Existing export job/status/download responses are unchanged. No new placeholder token namespace is generated; normal bound variables remain available, and the Companion module exposes human-readable cue/build/status variables.
+
+Example: GET the complete project, PUT its edited presentation settings, then POST `/api/credit-suite/cues/take` with `{"projectId":"show","cueId":"opening"}`. Trigger GET `/api/credit-suite/cues/builds/next?project=show`, then GET `/api/credit-suite/cues/next?project=show`. POST `/api/credit-suite/cues/clear` with `{"projectId":"show"}` to clear immediately. OBS uses the same project's overlay URL; selecting another slide in Studio is not part of this live command sequence.
 
 ## Global typography, text outline and shadow
 
