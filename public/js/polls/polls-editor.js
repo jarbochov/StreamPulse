@@ -20,6 +20,28 @@ import { updatePreview } from './polls-preview.js';
 export { choiceCount, maxChoices, selectedDuration, setSelectedDuration, savedPresetsList };
 
 export const DRAFT_STORAGE_KEY = 'sp-polls-draft';
+let celebrationExtras = {};
+
+export function getCelebrationSettings() {
+    return {
+        ...celebrationExtras,
+        sound: $('celebration-sound').value,
+        volume: Number($('celebration-volume').value),
+        confetti: $('celebration-confetti').checked
+    };
+}
+
+function setCelebrationSettings(settings = {}) {
+    settings ||= {};
+    celebrationExtras = { ...settings };
+    const sound = String(settings.sound || '');
+    const select = $('celebration-sound');
+    if (![...select.options].some(option => option.value === sound)) select.add(new Option(sound, sound));
+    select.value = sound;
+    $('celebration-volume').value = settings.volume ?? 75;
+    $('volume-val').textContent = `${$('celebration-volume').value}%`;
+    $('celebration-confetti').checked = settings.confetti !== false;
+}
 
 function spConfirm(title, message, options) {
     return window.StreamPulse?.confirm
@@ -37,8 +59,11 @@ export function savePollDraft() {
             choices,
             duration: selectedDuration,
             blind: $('poll-blind')?.checked || false,
+            numberVoting: $('poll-numbers')?.checked !== false,
             keywordVoting: $('poll-keywords')?.checked !== false,
+            allowVoteChange: Boolean($('poll-vote-change')?.checked),
             subMultiplier: $('poll-sub-multiplier')?.checked ? 2 : 1,
+            celebration: getCelebrationSettings(),
             presetId: $('preset-select')?.value || ''
         };
         localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
@@ -63,9 +88,13 @@ export function restorePollDraft() {
             });
         }
         if (draft.blind !== undefined && $('poll-blind')) $('poll-blind').checked = !!draft.blind;
+        if ($('poll-numbers')) $('poll-numbers').checked = draft.numberVoting !== false;
         if (draft.keywordVoting !== undefined && $('poll-keywords')) $('poll-keywords').checked = !!draft.keywordVoting;
+        if ($('poll-vote-change')) $('poll-vote-change').checked = Boolean(draft.allowVoteChange);
         if (draft.subMultiplier !== undefined && $('poll-sub-multiplier')) $('poll-sub-multiplier').checked = draft.subMultiplier > 1;
+        setCelebrationSettings(draft.celebration);
         if (draft.presetId && $('preset-select')) $('preset-select').value = draft.presetId;
+        savePollDraft();
         updatePreview();
         return true;
     } catch {
@@ -147,7 +176,10 @@ $('poll-question')?.addEventListener('input', () => {
 });
 $('poll-blind')?.addEventListener('change', savePollDraft);
 $('poll-keywords')?.addEventListener('change', savePollDraft);
+$('poll-numbers')?.addEventListener('change', savePollDraft);
+$('poll-vote-change')?.addEventListener('change', savePollDraft);
 $('poll-sub-multiplier')?.addEventListener('change', savePollDraft);
+['celebration-sound', 'celebration-volume', 'celebration-confetti'].forEach(id => $(id)?.addEventListener('input', savePollDraft));
 
         // Pull from Game Plan
 export async function pullFromGamePlan() {
@@ -255,8 +287,11 @@ export function applyPresetById(id) {
     p.choices.forEach(c => addChoiceField(c));
 
     $('poll-blind').checked = !!p.blind;
+    $('poll-numbers').checked = p.numberVoting !== false;
     $('poll-keywords').checked = p.keywordVoting !== false;
+    $('poll-vote-change').checked = Boolean(p.allowVoteChange);
     $('poll-sub-multiplier').checked = p.subMultiplier > 1;
+    setCelebrationSettings(p.celebration);
 
     chips.forEach(b => {
         b.classList.toggle('active', parseInt(b.dataset.dur, 10) === p.duration);
@@ -285,8 +320,11 @@ export async function saveCurrentAsTemplate() {
         choices,
         duration: selectedDuration,
         blind: $('poll-blind').checked,
+        numberVoting: $('poll-numbers').checked,
         keywordVoting: $('poll-keywords').checked,
-        subMultiplier: $('poll-sub-multiplier').checked ? 2 : 1
+        allowVoteChange: $('poll-vote-change').checked,
+        subMultiplier: $('poll-sub-multiplier').checked ? 2 : 1,
+        celebration: getCelebrationSettings()
     };
 
     try {
@@ -359,8 +397,18 @@ export async function loadHistory() {
 export function rerunPoll(poll) {
             $('poll-question').value = poll.title;
             $('choices-container').innerHTML = '';
-            choiceCount = 0;
+            setChoiceCount(0);
             (poll.choices || []).forEach(c => addChoiceField(c.title));
+            const settings = poll.settings || {};
+            $('poll-blind').checked = Boolean(settings.blind ?? poll.blind);
+            $('poll-numbers').checked = settings.numberVoting !== false;
+            $('poll-keywords').checked = (settings.keywordVoting ?? poll.keywordVoting) !== false;
+            $('poll-vote-change').checked = Boolean(settings.allowVoteChange);
+            $('poll-sub-multiplier').checked = settings.subMultiplier > 1;
+            setCelebrationSettings(settings.celebration);
+            setSelectedDuration(poll.duration ?? 60);
+            chips.forEach(b => b.classList.toggle('active', Number(b.dataset.dur) === selectedDuration));
+            savePollDraft();
             switchTab('poll');
             updatePreview();
             toast('Loaded past poll into form!');
@@ -425,8 +473,11 @@ export async function importPollPresetsJson(event) {
                 choices: p.choices.map(c => String(c || '').trim()).filter(Boolean),
                 duration: Number.isFinite(Number(p.duration)) ? Number(p.duration) : 60,
                 blind: Boolean(p.blind),
+                numberVoting: p.numberVoting !== false,
                 keywordVoting: p.keywordVoting !== false,
-                subMultiplier: Number(p.subMultiplier) > 1 ? Number(p.subMultiplier) : 1
+                allowVoteChange: Boolean(p.allowVoteChange),
+                subMultiplier: Number(p.subMultiplier) > 1 ? Number(p.subMultiplier) : 1,
+                celebration: p.celebration
             };
             const res = await fetch('/api/polls/presets', {
                 method: 'POST',

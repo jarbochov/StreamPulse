@@ -477,6 +477,7 @@
     <script src="../js/url-params.js"></script>
     <script src="../js/overlay-theme.js"></script>
 
+    <script src="../js/poll-voting-help.js"></script>
     <script>
         let params = (typeof overlayParams === 'function') ? overlayParams() : new URLSearchParams(window.location.search);
         const stage = document.getElementById('poll-stage');
@@ -708,7 +709,7 @@
                 if (lastCelebratedPollId !== poll.id && maxVotes > 0) {
                     lastCelebratedPollId = poll.id;
                     if (!stage.classList.contains('hidden')) {
-                        if (enableConfetti) triggerConfetti();
+                        if (params.has('confetti') ? enableConfetti : poll.settings?.celebration?.confetti !== false) triggerConfetti();
                         triggerSound(poll.settings?.celebration?.sound, poll.settings?.celebration?.volume);
                     }
                 }
@@ -771,22 +772,7 @@
                 if (customInstructionText) {
                     howToVoteText.textContent = customInstructionText;
                 } else {
-                    const count = poll.choices.length;
-                    const isKeywords = Boolean(poll.keywordVoting || (poll.settings && poll.settings.keywordVoting));
-                    if (isKeywords) {
-                        let sampleKw = '';
-                        for (const c of poll.choices) {
-                            const words = String(c.title || '').trim().split(/\s+/).filter(w => w.length >= 3 && !/^\d+$/.test(w));
-                            if (words.length) {
-                                sampleKw = words[0].toLowerCase().replace(/[^a-z0-9]/gi, '');
-                                if (sampleKw) break;
-                            }
-                        }
-                        const exampleText = sampleKw ? ` or title keyword (e.g. "<code>${esc(sampleKw)}</code>")` : ' or title keyword';
-                        howToVoteText.innerHTML = `Vote in chat: type <code>1</code>–<code>${count}</code>, <code>!vote &lt;number&gt;</code>${exampleText}`;
-                    } else {
-                        howToVoteText.innerHTML = `Vote in chat: type <code>1</code>–<code>${count}</code> or <code>!vote &lt;number&gt;</code>`;
-                    }
+                    howToVoteText.innerHTML = globalThis.PollVotingHelp.format(poll);
                 }
             } else {
                 howToVoteEl.style.display = 'none';
@@ -890,8 +876,8 @@
         function triggerSound(soundUrl, volume) {
             if (!soundUrl) return;
             try {
-                const audio = new Audio(soundUrl);
-                audio.volume = Math.max(0, Math.min(1, (Number(volume) || 75) / 100));
+                const audio = new Audio(soundUrl === '/audio/fanfare.mp3' ? '/sounds/celebration/fanfare_steel.mp3' : soundUrl);
+                audio.volume = Math.max(0, Math.min(1, Number(volume ?? 75) / 100));
                 audio.play().catch(() => {});
             } catch {}
         }

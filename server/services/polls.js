@@ -795,7 +795,8 @@ function createPollService({
         }
 
         // 3. Keyword / natural word voting (if enabled)
-        if (choiceIndex === -1 && activePoll.settings?.keywordVoting) {
+        if (choiceIndex === -1 && activePoll.settings?.keywordVoting &&
+            !(activePoll.settings?.numberVoting === false && !cmdMatch && /^\d+$/.test(text))) {
             const textLower = text.toLowerCase();
             for (let i = 0; i < activePoll.choices.length; i++) {
                 const title = activePoll.choices[i].title.toLowerCase();
@@ -847,9 +848,11 @@ function createPollService({
             id,
             title,
             choices: cleanChoices,
-            duration: Number(preset.duration) || 60,
+            duration: preset.duration != null && preset.duration !== '' && Number.isFinite(Number(preset.duration)) ? Math.max(0, Number(preset.duration)) : 60,
             blind: Boolean(preset.blind),
+            numberVoting: preset.numberVoting !== false,
             keywordVoting: preset.keywordVoting !== false,
+            allowVoteChange: Boolean(preset.allowVoteChange),
             subMultiplier: Number(preset.subMultiplier) || 1,
             celebration: preset.celebration || { sound: '', confetti: true, volume: 75 }
         };
@@ -1165,6 +1168,7 @@ function createPollService({
             numberVoting = true,
             keywordVoting = true,
             allowVoteChange = false,
+            celebration = { sound: '', confetti: true, volume: 75 },
             roundRobinLegs = 1,
             pointsSystem = '3-1-0',
             pointsPerWin,
@@ -1243,10 +1247,11 @@ function createPollService({
                 entrantCount: rawEntrants.length,
                 bracketSize: rawEntrants.length,
                 roundCount: Math.max(...rrMatches.map(m => m.round || 1)),
-                matchDuration: Math.max(10, Number(matchDuration) || 60),
+                matchDuration: isPoll && matchDuration != null && matchDuration !== '' && Number(matchDuration) === 0 ? 0 : Math.max(10, Number(matchDuration) || 60),
                 blind: Boolean(blind),
                 numberVoting: numberVoting !== false,
                 keywordVoting: keywordVoting !== false,
+                celebration,
                 allowVoteChange: Boolean(allowVoteChange),
                 subMultiplier: Number(subMultiplier) || 1,
                 status: 'READY',
@@ -1634,10 +1639,11 @@ function createPollService({
             entrantCount,
             bracketSize,
             roundCount,
-            matchDuration: Math.max(10, Number(matchDuration) || 60),
+            matchDuration: isPoll && matchDuration != null && matchDuration !== '' && Number(matchDuration) === 0 ? 0 : Math.max(10, Number(matchDuration) || 60),
             blind: Boolean(blind),
             numberVoting: numberVoting !== false,
             keywordVoting: keywordVoting !== false,
+            celebration,
             allowVoteChange: Boolean(allowVoteChange),
             subMultiplier: Number(subMultiplier) || 1,
             tieBreaker,
@@ -1819,6 +1825,26 @@ function createPollService({
         return getPublicPayload(activePoll);
     }
 
+    function updatePollVotingSettings(settings = {}) {
+        if (!activePoll || activePoll.status !== 'ACTIVE') throw new Error('No active poll');
+        const keys = ['numberVoting', 'keywordVoting', 'allowVoteChange'];
+        const updates = keys.filter(key => settings[key] !== undefined);
+        if (!updates.length || updates.some(key => typeof settings[key] !== 'boolean')) {
+            throw new Error('Provide boolean voting rules');
+        }
+        const linked = getLinkedTournament(activePoll);
+        activePoll.settings ||= {};
+        for (const key of updates) {
+            activePoll.settings[key] = settings[key];
+            if (linked) linked.tournament[key] = settings[key];
+        }
+        save();
+        broadcastUpdate();
+        if (linked?.isPoll) broadcastPollTournamentUpdate();
+        else if (linked) broadcastTournamentUpdate();
+        return getPublicPayload(activePoll);
+    }
+
     function getTournament({ isPoll = false } = {}) {
         const t = getPublicTournament(isPoll ? activePollTournament : activeTournament);
         if (!t) return null;
@@ -1897,7 +1923,7 @@ function createPollService({
             subMultiplier: targetTourney.subMultiplier,
             tournamentMatchId: match.id,
             tournamentId: targetTourney.id,
-            celebration: { sound: '', confetti: true },
+            celebration: targetTourney.celebration || { sound: '', confetti: true },
             announceChat: targetTourney.announceChat !== false
         });
 
@@ -1968,7 +1994,7 @@ function createPollService({
                         percent: 100,
                         total_votes: 0,
                         user: targetTourney.champion,
-                        celebration: { confetti: true }
+                        celebration: targetTourney.celebration || { confetti: true }
                     });
                 } catch (err) {
                     error('[Tournament] Alert error:', err.message);
@@ -2033,7 +2059,7 @@ function createPollService({
                     percent: 100,
                     total_votes: (match.entrant1?.votes || 0) + (match.entrant2?.votes || 0),
                     user: wName,
-                    celebration: { confetti: true }
+                    celebration: targetTourney.celebration || { confetti: true }
                 });
             } catch (err) {
                 error('[Tournament] Alert error:', err.message);
@@ -2431,7 +2457,7 @@ function createPollService({
             });
         }
         if (settings.matchDuration !== undefined) {
-            const dur = Math.max(10, Number(settings.matchDuration) || 60);
+            const dur = isPollTourney && settings.matchDuration != null && settings.matchDuration !== '' && Number(settings.matchDuration) === 0 ? 0 : Math.max(10, Number(settings.matchDuration) || 60);
             targetTourney.matchDuration = dur;
             // Also update any currently active match poll
             if (getLinkedTournament(activePoll)?.tournament === targetTourney) {
@@ -2768,10 +2794,11 @@ function createPollService({
                 entrants: entrants.map(e => e.color ? e : e.tag ? `${e.name} [${e.tag}]` : e.name),
                 format, logo: String(source.logo || ''), logoSize: String(source.logoSize || ''),
                 progressionMode: 'vote', scoringType: 'points', bestOf: 0,
-                matchDuration: Math.max(10, Math.min(3600, Number(source.matchDuration) || 60)),
+                matchDuration: source.matchDuration != null && source.matchDuration !== '' && Number(source.matchDuration) === 0 ? 0 : Math.max(10, Math.min(3600, Number(source.matchDuration) || 60)),
                 blind: Boolean(source.blind), subMultiplier: Number(source.subMultiplier) || 1,
                 numberVoting: source.numberVoting !== false, keywordVoting: source.keywordVoting !== false,
                 allowVoteChange: Boolean(source.allowVoteChange),
+                celebration: source.celebration || { sound: '', confetti: true, volume: 75 },
                 announceChat: source.announceChat !== false, isPoll: true,
                 roundRobinLegs: Number(source.roundRobinLegs) || 1,
                 pointsSystem: source.pointsSystem || '3-1-0',
@@ -2893,6 +2920,7 @@ function createPollService({
         addChoiceToActivePoll,
         toggleBlind,
         toggleVoting,
+        updatePollVotingSettings,
         castVote,
         handleChatMessage,
         getActivePoll: () => activePoll ? getPublicPayload(activePoll) : null,

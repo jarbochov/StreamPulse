@@ -11,8 +11,9 @@ import {
     selectedDuration
 } from './polls-state.js';
 import { updatePreview } from './polls-preview.js';
-import { loadHistory } from './polls-editor.js';
+import { getCelebrationSettings, loadHistory } from './polls-editor.js';
 import { loadTournament } from './polls-bracket.js';
+import '../poll-voting-help.js';
 
 export function renderActivePollMonitor(poll) {
             const card = $('active-poll-card');
@@ -45,6 +46,12 @@ export function renderActivePollMonitor(poll) {
             if (poll.settings?.keywordVoting) tags.push('Keywords');
             if (poll.settings?.subMultiplier > 1) tags.push(`Subs ${poll.settings.subMultiplier}×`);
             $('active-features-tag').textContent = tags.join(' · ');
+            const help = $('active-voting-help');
+            const helpHtml = globalThis.PollVotingHelp.format(poll);
+            if (help.innerHTML !== helpHtml) help.innerHTML = helpHtml;
+            $('active-vote-numbers').checked = poll.settings?.numberVoting !== false;
+            $('active-vote-keywords').checked = Boolean(poll.settings?.keywordVoting ?? poll.keywordVoting);
+            $('active-vote-change').checked = Boolean(poll.settings?.allowVoteChange);
 
             const list = $('active-choices-list');
             const choicesHtml = (poll.choices || []).map((c, i) => {
@@ -72,6 +79,23 @@ export function renderActivePollMonitor(poll) {
                 addContainer.style.display = (poll.choices || []).length < 10 ? 'flex' : 'none';
             }
         }
+
+export async function setActivePollRule(key, value) {
+    try {
+        const res = await fetch('/api/polls/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [key]: value })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Could not update voting rules');
+        setActivePollData(data.poll);
+        renderActivePollMonitor(data.poll);
+    } catch (err) {
+        toast(err.message || 'Could not update voting rules');
+        renderActivePollMonitor(activePollData);
+    }
+}
 
 export async function addChoiceToActivePoll(titleParam) {
     const input = $('active-add-choice-input');
@@ -118,14 +142,12 @@ export async function launchPoll() {
                 choices,
                 duration: selectedDuration,
                 blind: $('poll-blind').checked,
+                numberVoting: $('poll-numbers').checked,
                 keywordVoting: $('poll-keywords').checked,
+                allowVoteChange: $('poll-vote-change').checked,
                 subMultiplier: $('poll-sub-multiplier').checked ? 2 : 1,
                 announceChat: $('poll-announce-chat')?.checked !== false,
-                celebration: {
-                    sound: $('celebration-sound').value,
-                    volume: Number($('celebration-volume').value) || 75,
-                    confetti: $('celebration-confetti').checked
-                }
+                celebration: getCelebrationSettings()
             };
 
             try {

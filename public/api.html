@@ -2891,14 +2891,21 @@
                     method: 'POST', path: '/api/polls/create',
                     desc: 'Create and launch a live poll',
                     companion: true,
-                    details: 'Creates and launches a poll with options, blind toggle, and duration. Body: { "title": "Map", "choices": ["Haven", "Ascent"], "duration": 60 }.',
-                    body: '{ "title": "Map", "choices": ["Haven", "Ascent"], "duration": 60 }'
+                    details: 'Set numberVoting and keywordVoting to accept bare numbers and title keywords (both default true); allowVoteChange replaces prior votes (default false). duration: 0 is manual. subMultiplier weights subscribers; celebration supports sound, volume 0–100 and confetti. Returns {status:"ok",poll:{...}}.',
+                    body: '{ "title": "Map", "choices": ["Haven", "Ascent"], "duration": 60, "numberVoting": false, "keywordVoting": false, "allowVoteChange": true, "subMultiplier": 2, "celebration": { "sound": "", "volume": 75, "confetti": true } }'
                 },
                 {
                     method: 'GET', path: '/api/polls/create',
                     desc: 'Companion trigger to create and launch a poll',
                     companion: true,
-                    details: 'Creates a poll via GET query parameters (?title=...&choices=A,B,C&duration=60&blind=true).'
+                    details: 'Creates a poll via GET query parameters (?title=Map&choices=Haven,Ascent&duration=60&numberVoting=false&keywordVoting=false). Returns {status:"ok",poll:{...}}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/polls/settings',
+                    desc: 'Set active poll voting rules',
+                    companion: true,
+                    details: 'Pass boolean numberVoting, keywordVoting and/or allowVoteChange in JSON or query parameters. Commands remain enabled. Linked tournament settings are updated for subsequent matches. Returns {status:"ok",poll:{...}}; missing active poll or invalid values return an error.',
+                    body: '{ "numberVoting": false, "keywordVoting": false, "allowVoteChange": true }'
                 },
                 {
                     method: 'POST', path: '/api/polls/vote',

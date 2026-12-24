@@ -7,6 +7,57 @@ const path = require('path');
 const { createPollService } = require('../server/services/polls');
 const { createSsnService } = require('../server/services/ssn');
 
+test('Poll and tournament rules, manual duration and celebrations persist and reach match ballots', t => {
+    const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-poll-parity-'));
+    const options = { dataDir: dir, log: () => {}, error: () => {} };
+    let service = createPollService(options);
+    t.after(() => { service.destroy(); fs.rmSync(dir, { recursive: true, force: true }); });
+    const celebration = { sound: '/audio/fanfare.mp3', volume: 0, confetti: false };
+    const preset = service.savePreset({
+        title: 'Numeric choices', choices: ['123', 'Other'], duration: 0,
+        numberVoting: false, keywordVoting: true, allowVoteChange: true, celebration
+    });
+    assert.equal(preset.duration, 0);
+    service.createPoll(preset);
+    const vote = (userId, message) => service.handleChatMessage({ userId, message });
+    assert.equal(vote('a', '123'), false, 'Numbers cannot bypass disabled bare numbers via keywords');
+    assert.equal(vote('a', '!vote 1'), true);
+    assert.equal(vote('a', '!vote 2'), true);
+    assert.deepEqual(service.getActivePoll().choices.map(c => c.votes), [0, 1]);
+    service.updatePollVotingSettings({ numberVoting: true, allowVoteChange: false });
+    assert.equal(vote('b', '1'), true);
+    assert.equal(vote('b', '2'), false);
+    service.cancelPoll();
+    for (const format of ['single', 'roundRobin']) {
+        const tournament = service.createTournament({
+            title: `${format} parity`, format, entrants: ['Red', 'Blue'], isPoll: true,
+            matchDuration: 0, numberVoting: false, keywordVoting: false, allowVoteChange: true,
+            subMultiplier: 2, celebration
+        });
+        const template = service.saveTournamentPreset({ fromActive: true, name: format }, { isPoll: true });
+        assert.equal(template.matchDuration, 0);
+        assert.deepEqual(template.celebration, celebration);
+        const ballot = service.startTournamentMatch(tournament.matches[0].id, { isPoll: true }).poll;
+        assert.equal(ballot.duration, 0);
+        assert.equal(ballot.settings.subMultiplier, 2);
+        assert.equal(ballot.settings.celebration.volume, 0);
+        assert.equal(ballot.settings.celebration.confetti, false);
+        service.updatePollVotingSettings({ numberVoting: true });
+        assert.equal(service.getTournament({ isPoll: true }).numberVoting, true);
+        service.updateTournamentSettings({ matchDuration: 30 }, { isPoll: true });
+        assert.equal(service.getActivePoll().duration, 30);
+        service.updateTournamentSettings({ matchDuration: 0 }, { isPoll: true });
+        assert.equal(service.getActivePoll().duration, 0);
+        service.cancelPoll();
+        service.resetTournament({ isPoll: true });
+    }
+    service.destroy();
+    service = createPollService(options);
+    assert.equal(service.getPresets().find(p => p.id === preset.id).duration, 0);
+    assert.deepEqual(service.getPresets().find(p => p.id === preset.id).celebration, celebration);
+    assert.ok(service.getTournamentPresets({ isPoll: true }).filter(p => p.matchDuration === 0).length >= 2);
+});
+
 test('Tournament voting rules replace weighted votes and survive reload', t => {
     const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-voting-rules-'));
     const options = { dataDir: dir, log: () => {}, error: () => {} };

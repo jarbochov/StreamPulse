@@ -104,6 +104,13 @@ export function tournamentFormSettings() {
                 numberVoting: $('tourney-vote-numbers').checked,
                 keywordVoting: $('tourney-vote-keywords').checked,
                 allowVoteChange: $('tourney-vote-change').checked,
+                subMultiplier: $('tourney-sub-multiplier').checked ? 2 : 1,
+                celebration: {
+                    ...loadedTournamentTemplate?.celebration,
+                    sound: $('tourney-celebration-sound').value,
+                    volume: Number($('tourney-celebration-volume').value),
+                    confetti: $('tourney-celebration-confetti').checked
+                },
                 announceChat: $('tourney-announce-chat').checked,
                 progressionMode: 'vote', scoringType: 'points', bestOf: 0, isPoll: true
             };
@@ -154,6 +161,14 @@ export function loadPollTournamentTemplate(id) {
             $('tourney-vote-numbers').checked = template.numberVoting !== false;
             $('tourney-vote-keywords').checked = template.keywordVoting !== false;
             $('tourney-vote-change').checked = Boolean(template.allowVoteChange);
+            $('tourney-sub-multiplier').checked = template.subMultiplier > 1;
+            const sound = String(template.celebration?.sound || '');
+            const soundSelect = $('tourney-celebration-sound');
+            if (![...soundSelect.options].some(option => option.value === sound)) soundSelect.add(new Option(sound, sound));
+            soundSelect.value = sound;
+            $('tourney-celebration-volume').value = template.celebration?.volume ?? 75;
+            $('tourney-volume-val').textContent = `${$('tourney-celebration-volume').value}%`;
+            $('tourney-celebration-confetti').checked = template.celebration?.confetti !== false;
             $('tourney-announce-chat').checked = template.announceChat !== false;
             setCreatePollTourneyLogo(template.logo || '');
             switchTab('tourney');
@@ -300,7 +315,7 @@ export async function launchTournament() {
                 progressionMode: currentCreateTourneyMode,
                 scoringType: isManual ? 'bestOf' : 'points',
                 bestOf: 0,
-                matchDuration: !isManual ? (parseInt($('tourney-duration').value, 10) || 60) : 0,
+                matchDuration: !isManual ? Number($('tourney-duration').value) : 0,
                 blind: !isManual ? $('tourney-blind').checked : false,
                 announceChat: $('tourney-announce-chat')?.checked !== false,
                 isPoll: true
@@ -685,7 +700,7 @@ export async function setLiveTourneyVotingRule(key, value) {
 
 export async function setLiveTourneyDuration(sec) {
             sec = parseInt(sec, 10);
-            if (!sec || sec < 10) return;
+            if (!Number.isFinite(sec) || (sec !== 0 && sec < 10)) return;
             try {
                 const res = await fetch('/api/polls/tournament/settings', {
                     method: 'POST',
@@ -693,13 +708,13 @@ export async function setLiveTourneyDuration(sec) {
                     body: JSON.stringify({ matchDuration: sec, updateActiveMatchTimer: true })
                 });
                 const data = await res.json();
-                if (data.ok) {
+                if (res.ok && data.status === 'ok') {
                     setActiveTourneyData(data.tournament);
                     renderTournamentStudio(activeTourneyData);
-                    toast(`Match duration set to ${sec}s for upcoming & active rounds`);
-                }
+                    toast(`Match duration set to ${sec === 0 ? 'manual' : `${sec}s`} for upcoming & active rounds`);
+                } else throw new Error(data.error || 'Error updating match duration');
             } catch (err) {
-                toast('Error updating match duration');
+                toast(err.message || 'Error updating match duration');
             }
         }
 

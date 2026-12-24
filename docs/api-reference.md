@@ -299,7 +299,7 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 - **Description**: Returns an array of past poll records, total votes, winners, and completion timestamps.
 
 ### Create and Start Poll
-- **Endpoint**: `POST /api/polls/create`
+- **Endpoint**: `POST /api/polls/create` or `GET /api/polls/create`
 - **Description**: Launches a native poll.
 - **Body**:
   ```json
@@ -308,16 +308,23 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
     "choices": ["Zelda", "Mario", "Metroid"],
     "duration": 60,
     "blind": false,
-    "keywords": true,
+    "numberVoting": false,
+    "keywordVoting": false,
+    "allowVoteChange": true,
     "subMultiplier": 2,
     "celebration": {
-      "sound": true,
-      "soundUrl": "",
-      "volume": 0.8,
+      "sound": "",
+      "volume": 75,
       "confetti": true
     }
   }
   ```
+- `duration: 0` leaves voting open until manually ended. Bare numbers and keywords default to enabled, and vote changes default to disabled. The `!vote 1` command always works. For GET, pass scalar fields as query parameters and comma-separate `choices`. Returns `{ "status": "ok", "poll": { ... } }`.
+
+### Change Active Poll Voting Rules
+- **Endpoint**: `GET` or `POST /api/polls/settings`
+- **Body or query**: Boolean `numberVoting`, `keywordVoting`, and/or `allowVoteChange`; for example `GET /api/polls/settings?numberVoting=false&keywordVoting=false&allowVoteChange=true`.
+- **Response**: `{ "status": "ok", "poll": { ... } }`. Changes apply immediately; for a linked tournament match they also apply to future matches. Invalid values or no active poll return an error.
 
 ### Conclude Poll / Crown Winner
 - **Endpoint**: `POST /api/polls/end`
@@ -431,7 +438,7 @@ Dedicated endpoints managing audience chat brackets in Poll Manager, completely 
 - `POST /api/polls/tournament/history/restore` — Loads a saved bracket: `{ "id": "checkpoint-..." }`. Rejects any active poll. Preserves completed results/champions, resets saved active matches to pending with cleared votes, and never starts/restores a ballot. Started brackets are archived before replacement.
 - `DELETE /api/polls/tournament/history/:id` — Deletes only that poll history/checkpoint record; live state and Versus history are unaffected.
 
-To create a fresh tournament from a template through the API, fetch its settings from `/api/polls/tournament/presets` and pass those creation fields to `/api/polls/tournament/create`. Template lookup alone does not replace the live bracket. The template fields include voting options, logo, entrant tags/colors, and round-robin scoring. Double elimination requires exactly 2, 4, 8, or 16 entrants; saved voting durations are 10–3600 seconds.
+To create a fresh tournament from a template through the API, fetch its settings from `/api/polls/tournament/presets` and pass those creation fields to `/api/polls/tournament/create`. Template lookup alone does not replace the live bracket. The template fields include voting options, `subMultiplier`, `celebration` (`sound`, `volume` 0–100, `confetti`), logo, entrant tags/colors, and round-robin scoring. Double elimination requires exactly 2, 4, 8, or 16 entrants; saved voting durations are 10–3600 seconds or `0` for manual.
 
 ---
 

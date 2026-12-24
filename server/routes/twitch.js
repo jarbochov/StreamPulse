@@ -336,6 +336,20 @@ function createTwitchRoutes({
             return true;
         }
 
+        if (pathname === '/api/polls/settings' && (req.method === 'POST' || req.method === 'GET')) {
+            if (!pollService) {
+                sendError(res, 501, 'Native polls not available');
+                return true;
+            }
+            try {
+                const body = await parseJsonOrQuery(req, url);
+                sendJson(res, { status: 'ok', poll: pollService.updatePollVotingSettings(body) });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
         // --- Saved Poll Presets / Templates ---
         if (pathname === '/api/polls/presets' && req.method === 'GET') {
             const presets = pollService ? pollService.getPresets() : [];

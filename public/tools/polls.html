@@ -79,9 +79,14 @@
                         <span id="active-features-tag"></span>
                     </div>
 
-                    <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.6rem; background: var(--bg-inset); padding: 0.4rem 0.6rem; border-radius: 6px;">
-                        Chatters vote by typing option numbers (e.g. <code>1</code>, <code>2</code>) or <code>!vote &lt;n&gt;</code> in chat.
-                    </div>
+                    <div id="active-voting-help" style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.6rem; background: var(--bg-inset); padding: 0.4rem 0.6rem; border-radius: 6px;"></div>
+                    <details class="card-section">
+                        <summary>Live voting rules</summary>
+                        <p class="toggle-desc">Changes apply immediately. For tournament matches they also apply to future matches.</p>
+                        <label><input id="active-vote-numbers" type="checkbox" onchange="setActivePollRule('numberVoting', this.checked)"> Accept bare numbers</label>
+                        <label><input id="active-vote-keywords" type="checkbox" onchange="setActivePollRule('keywordVoting', this.checked)"> Accept natural keywords</label>
+                        <label><input id="active-vote-change" type="checkbox" onchange="setActivePollRule('allowVoteChange', this.checked)"> Allow voters to change their vote</label>
+                    </details>
 
                     <div class="live-actions-bar">
                         <button type="button" class="btn-primary" style="flex: 1;" id="btn-end-poll" onclick="endActivePoll()">
@@ -180,6 +185,14 @@
 
                                 <div class="toggle-row">
                                     <div class="toggle-info">
+                                        <div class="toggle-title">Bare Number Voting</div>
+                                        <div class="toggle-desc">Allow option numbers without a command. Commands such as !vote 1 always work.</div>
+                                    </div>
+                                    <label class="switch"><input type="checkbox" id="poll-numbers" checked><span class="slider"></span></label>
+                                </div>
+
+                                <div class="toggle-row">
+                                    <div class="toggle-info">
                                         <div class="toggle-title">Natural Keyword Voting</div>
                                         <div class="toggle-desc">Allows viewers to vote by typing words from choice titles in chat (e.g. "elden").</div>
                                     </div>
@@ -187,6 +200,14 @@
                                         <input type="checkbox" id="poll-keywords" checked>
                                         <span class="slider"></span>
                                     </label>
+                                </div>
+
+                                <div class="toggle-row">
+                                    <div class="toggle-info">
+                                        <div class="toggle-title">Allow Vote Changes</div>
+                                        <div class="toggle-desc">Replace a viewer's previous vote until the poll ends.</div>
+                                    </div>
+                                    <label class="switch"><input type="checkbox" id="poll-vote-change"><span class="slider"></span></label>
                                 </div>
 
                                 <div class="toggle-row">
@@ -224,8 +245,8 @@
                                 <div class="form-group">
                                     <label for="celebration-sound">Winner Sound</label>
                                     <select id="celebration-sound" class="form-control">
-                                        <option value="">Default Celebration Chime</option>
-                                        <option value="/audio/fanfare.mp3">Trumpet Fanfare</option>
+                                        <option value="">No Sound</option>
+                                        <option value="/sounds/celebration/fanfare_steel.mp3">Steel Fanfare</option>
                                     </select>
                                 </div>
 
@@ -312,6 +333,7 @@
                                     <button type="button" class="btn-secondary btn-sm" onclick="setLiveTourneyDuration(90)">90s</button>
                                     <button type="button" class="btn-secondary btn-sm" onclick="setLiveTourneyDuration(120)">120s</button>
                                     <button type="button" class="btn-secondary btn-sm" onclick="setLiveTourneyDuration(180)">3m</button>
+                                    <button type="button" class="btn-secondary btn-sm" onclick="setLiveTourneyDuration(0)">Manual</button>
                                     <button type="button" class="btn-secondary btn-sm" onclick="promptCustomTourneyDuration()">Custom…</button>
                                     <div id="live-extend-timer-group" style="display: inline-flex; gap: 0.25rem; margin-left: 0.25rem;">
                                         <button type="button" class="btn-secondary btn-sm" onclick="extendLiveMatchTimer(30)" style="background: rgba(88,166,255,0.18); border-color: var(--accent); color: var(--accent); font-weight: 700;" title="Add 30 seconds to the currently voting match">+30s</button>
@@ -489,6 +511,21 @@
                                     <label><input type="checkbox" id="tourney-vote-numbers" checked> Bare numbers</label>
                                     <label><input type="checkbox" id="tourney-vote-keywords" checked> Natural keywords</label>
                                     <label><input type="checkbox" id="tourney-vote-change"> Allow voters to change their vote</label>
+                                </div>
+
+                                <div class="toggle-row">
+                                    <div class="toggle-info"><div class="toggle-title">Subscriber 2× Multiplier</div><div class="toggle-desc">Subscribers and channel members' votes count double.</div></div>
+                                    <label class="switch"><input type="checkbox" id="tourney-sub-multiplier"><span class="slider"></span></label>
+                                </div>
+                                <div class="card-section">
+                                    <div class="micro-heading">Victory Celebration</div>
+                                    <div class="form-group"><label for="tourney-celebration-sound">Winner Sound</label>
+                                        <select id="tourney-celebration-sound" class="form-control"><option value="">No Sound</option><option value="/sounds/celebration/fanfare_steel.mp3">Steel Fanfare</option></select>
+                                    </div>
+                                    <div class="form-group"><label for="tourney-celebration-volume">Volume <span id="tourney-volume-val">75%</span></label>
+                                        <input type="range" id="tourney-celebration-volume" min="0" max="100" value="75" style="width: 100%;" oninput="document.getElementById('tourney-volume-val').textContent = this.value + '%'">
+                                    </div>
+                                    <label><input type="checkbox" id="tourney-celebration-confetti" checked> Confetti particle burst</label>
                                 </div>
 
                                 <div class="toggle-row" style="margin-bottom: 0.85rem;">

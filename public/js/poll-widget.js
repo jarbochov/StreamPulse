@@ -62,9 +62,9 @@
         const start = Date.parse(poll.startedAt);
         const remaining = active && Number.isFinite(start) ? Math.max(0, Math.ceil(duration - (now - start) / 1000)) : 0;
         return {
-            title: String(poll.title || 'Poll'), active, total, remaining, sample: isSample, blind: isBlind,
+            title: String(poll.title || 'Poll'), active, total, remaining, timed: duration > 0, sample: isSample, blind: isBlind,
             celebration: poll.settings?.celebration,
-            label: isBlind ? 'Blind Voting' : active ? (remaining > 0 ? 'Live' : 'Closing') : !max ? 'No votes' : tied ? 'Tie' : 'Results',
+            label: isBlind ? 'Blind Voting' : active ? (duration === 0 || remaining > 0 ? 'Live' : 'Closing') : !max ? 'No votes' : tied ? 'Tie' : 'Results',
             choices: choices.map(choice => ({
                 ...choice, percent: isBlind ? 0 : (total ? choice.votes / total * 100 : 0),
                 winner: ended && max > 0 && choice.votes === max
@@ -135,7 +135,7 @@
         const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
         text(title, data?.title || 'No current poll');
         title.title = title.textContent;
-        timer.hidden = !data?.active || !cfg.showTimer;
+        timer.hidden = !data?.active || !data.timed || !cfg.showTimer;
         text(timer, data ? `${Math.floor(data.remaining / 60)}:${String(data.remaining % 60).padStart(2, '0')}` : '');
         choices.hidden = !data;
         content.dataset.sample = String(!!data?.sample);

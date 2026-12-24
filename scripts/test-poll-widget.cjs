@@ -54,6 +54,9 @@ test('poll display adapts to 2-5 choices with accurate zero, tie, expiry, and pr
     assert.equal(closing.remaining, 0);
     assert.equal(closing.label, 'Closing');
     assert.ok(closing.choices.every(choice => !choice.winner));
+    const manual = widget.model({ ...voting, duration: 0 }, {}, { now: start + 120000 });
+    assert.equal(manual.label, 'Live');
+    assert.equal(manual.timed, false);
 });
 
 test('poll elements and presets survive normalization and thumbnail generation', () => {
@@ -288,6 +291,8 @@ test('real editor and runtime share adaptive poll rendering, live updates, styli
         }
         await production.bringToFront();
     }
+    push({ ...poll(2), duration: 0 });
+    await production.waitForFunction(() => document.querySelector('.sp-poll-timer').hidden && document.querySelector('.sp-poll-footer').textContent.includes('Live'));
     push(poll(3, 'COMPLETED', [5, 5, 0]));
     await production.waitForFunction(() => document.querySelectorAll('[data-winner="true"]').length === 2);
     assert.match(await production.$eval('.sp-poll-footer', node => node.textContent), /Tie/);
