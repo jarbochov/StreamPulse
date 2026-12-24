@@ -1275,6 +1275,81 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         }
     });
 
+    it('formats plain numeric variables and Variable Set fields through the shared picker with currency and fixed decimals', async () => {
+        const originalVariables = mockVarsState.variables;
+        const originalSets = mockVarsState.sets;
+        const amount = { name: 'amount', group: 'Campaign', type: 'number', value: 1250 };
+        const entry = { id: 'community', label: 'Fictional Community', enabled: true, values: { amount: 1250 } };
+        mockVarsState.variables = [...originalVariables, amount];
+        mockVarsState.sets = [...originalSets, {
+            id: 'fundraising', name: 'Fictional Fundraising', slotsCount: 1, slots: [entry.id],
+            fields: [{ key: 'amount', label: 'Amount', type: 'number' }], roster: [entry]
+        }];
+        const project = service.upsertProject({
+            id: 'currency-picker', name: 'Fictional Currency Formatting',
+            timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
+            theme: { headingFont: 'Arial', contentFont: 'Arial' },
+            blocks: [
+                { id: 'variable-total', type: 'featured', title: 'Fictional Campaign', content: '{{var.campaign.amount}}', duration: 10 },
+                { id: 'set-total', type: 'featured', title: 'Fictional Set Campaign', content: '{{var.fundraising_1_amount}}', duration: 10 }
+            ]
+        }, { setActive: true });
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            for (const [id, key, suffix] of [
+                ['variable-total', 'var.campaign.amount', ''],
+                ['set-total', 'var.fundraising_1_amount', ' USD']
+            ]) {
+                await page.click(`.cs-block-row[data-block-id="${id}"]`);
+                await page.click('[data-b-subtab="content"]');
+                await page.$eval('[data-b="content"]', field => field.select());
+                await page.click('[data-b="content"] + .cs-variable-pick');
+                await page.waitForSelector(`#sp-picker[open] [data-number-key="${key}"]`);
+                const format = `#sp-list .sp-number-format:has([data-number-key="${key}"])`;
+                await page.click(`${format} > summary`);
+                await page.select(`${format} [name="digits"]`, '2');
+                await page.select(`${format} [name="separator"]`, 'comma');
+                await page.type(`${format} [name="prefix"]`, '$');
+                if (suffix) await page.type(`${format} [name="suffix"]`, suffix);
+                await page.click(`${format} [data-number-key]`);
+                const token = `{{${key}|number:2:comma:%24:${encodeURIComponent(suffix)}}}`;
+                assert.equal(await page.$eval('[data-b="content"]', field => field.value), token);
+                await page.waitForFunction((id, expected) => document.querySelector(`[data-block-id="${id}"] .cs-featured-body`)?.textContent === expected,
+                    {}, id, `$1,250.00${suffix}`);
+                await page.click('#cs-btn-save');
+                await page.waitForFunction(() => document.getElementById('cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+                assert.equal(service.getProject(project.id).blocks.find(block => block.id === id).content, token);
+            }
+            assert.equal(amount.value, 1250, 'formatting must not convert the source number into currency text');
+            assert.equal(entry.values.amount, 1250, 'Variable Set fields must also retain their numeric source');
+            assert.equal(service.getProject(project.id).theme.numberAnim.enabled, false, 'formatting must not require animation');
+            assert.match(service.generateSrt(project.id), /\$1,250\.00/);
+            const live = await browser.newPage();
+            live.on('pageerror', error => errors.push(error.message));
+            await live.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${project.id}&autoplay=0&preload=0`, { waitUntil: 'networkidle0' });
+            await live.waitForFunction(() => window.__creditSuiteReady);
+            assert.equal(await live.$eval('[data-block-id="variable-total"] .cs-featured-body', element => element.textContent), '$1,250.00');
+            assert.equal(await live.$eval('[data-block-id="set-total"] .cs-featured-body', element => element.textContent), '$1,250.00 USD');
+            amount.value = -42.5;
+            entry.values.amount = 0;
+            await live.reload({ waitUntil: 'networkidle0' });
+            await live.waitForFunction(() => window.__creditSuiteReady);
+            assert.equal(await live.$eval('[data-block-id="variable-total"] .cs-featured-body', element => element.textContent), '$-42.50');
+            assert.equal(await live.$eval('[data-block-id="set-total"] .cs-featured-body', element => element.textContent), '$0.00 USD');
+            assert.deepEqual(errors, []);
+        } finally {
+            await browser.close();
+            mockVarsState.variables = originalVariables;
+            mockVarsState.sets = originalSets;
+        }
+    });
+
     it('captures variable playback settings until restart and resolves grouped text in SRT', () => {
         const original = mockVarsState.variables;
         try {
