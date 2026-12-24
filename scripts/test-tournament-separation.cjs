@@ -260,20 +260,36 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
             window.StreamPulse.confirm = async () => window.fixtureConfirmLoad;
             window.StreamPulse.prompt = async () => 'Fictional saved item';
         });
+        assert.equal(await page.evaluate(() => {
+            const reference = getComputedStyle(document.getElementById('poll-numbers').parentElement);
+            return [
+                'tourney-vote-numbers', 'tourney-vote-keywords', 'tourney-vote-change', 'tourney-celebration-confetti',
+                'live-vote-numbers', 'live-vote-keywords', 'live-vote-change',
+                'active-vote-numbers', 'active-vote-keywords', 'active-vote-change'
+            ].every(id => {
+                const input = document.getElementById(id);
+                const style = getComputedStyle(input.parentElement);
+                return input.closest('.toggle-row') && input.parentElement.classList.contains('switch') &&
+                    input.nextElementSibling?.classList.contains('slider') && input.getAttribute('aria-label') &&
+                    style.width === reference.width && style.height === reference.height;
+            });
+        }), true, 'poll and tournament voting controls match the standard accessible switches');
         await page.click('#tab-btn-tourney');
         await page.waitForSelector('#save-tourney-template', { visible: true });
         await page.select('#poll-dynamic-display', 'match');
         await page.waitForFunction(() => window.activeTourneyData?.viewSettings?.dynamic?.display === 'match');
         assert.equal(service.getPollTournament().viewSettings.dynamic.display, 'match');
         assert.match(await page.$eval('#poll-dynamic-url', el => el.value), /control=live/);
-        await page.$eval('#live-vote-numbers', el => el.click());
+        await page.$eval('#live-vote-numbers', el => { el.closest('details').open = true; });
+        await page.click('#live-vote-numbers + .slider');
         await page.waitForFunction(() => window.activeTourneyData?.numberVoting === false);
         assert.equal(service.getActivePoll().settings.numberVoting, false);
         assert.doesNotMatch(await page.$eval('#active-voting-help', el => el.textContent), /1–2/);
         await page.$eval('#live-vote-change', el => el.click());
         await page.waitForFunction(() => window.activeTourneyData?.allowVoteChange === true);
         assert.equal(service.getActivePoll().settings.allowVoteChange, true);
-        await page.$eval('#active-vote-keywords', el => el.click());
+        await page.$eval('#active-vote-keywords', el => { el.closest('details').open = true; });
+        await page.click('#active-vote-keywords + .slider');
         await page.waitForFunction(() => window.activePollData?.settings?.keywordVoting === false);
         assert.equal(service.getPollTournament().keywordVoting, false);
         assert.doesNotMatch(await page.$eval('#active-voting-help', el => el.textContent), /keyword/);
