@@ -29,6 +29,7 @@
 }
 .cs-composite-element > i { align-self: center; }
 .cs-composite-resize { display: none; }
+.cs-composite-multi-selected > .cs-composite-resize { display: none !important; }
 .cs-studio-body .cs-composite-element { touch-action: none; cursor: move; pointer-events: auto; }
 .cs-studio-body .cs-composite-element:hover,
 .cs-studio-body .cs-composite-selected { outline: 1px dashed var(--accent, #58a6ff); }
@@ -44,3 +45,7 @@
     background: var(--accent, #58a6ff);
     cursor: nwse-resize;
 }
+.cs-composite-tabs .sub-nav-inner { padding: 0; min-width: 0; }
+.cs-composite-tabs .sub-nav-group { width: 100%; }
+.cs-composite-tabs .sub-nav-btn { flex: 1; justify-content: center; padding-inline: 8px; }
+.cs-composite-tabs i { font-size: 12px; }

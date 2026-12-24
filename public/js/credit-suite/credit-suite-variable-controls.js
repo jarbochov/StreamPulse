@@ -22,11 +22,16 @@ function inspectorTarget(field, state) {
 }
 
 function fieldTarget(field, state) {
+    if (field.hasAttribute('data-te')) {
+        const binding = field.closest('[data-credit-text-effects]')?._creditTextBinding;
+        return binding ? { find: binding.find, path: `${binding.prefix}textEffects.${field.dataset.te}` } : null;
+    }
     if (field.hasAttribute('data-cr-element')) return {
         path: field.dataset.field,
         find: project => project.blocks.find(block => block.id === field.dataset.crBlock)?.composite?.elements.find(element => element.id === field.dataset.crElement)
     };
     if (field.hasAttribute('data-ce') || field.hasAttribute('data-composite-canvas')) {
+        if (field.hasAttribute('data-ce') && state.store.compositeElementIds?.length > 1) return null;
         const blockId = state.getSelectedBlock()?.id;
         const elementId = field.closest('[data-composite-editor]')?.dataset.elementId;
         return {

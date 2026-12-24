@@ -61,7 +61,7 @@ Control OBS natively using GPU-accelerated Lua filters and WebSocket automationâ
 - **[Bitfocus Companion Integration](companion.md)**: Official Companion module with dynamic two-step pickers, live variables, and feedbacks for Stream Deck control.
 - **[Game Plan](game-plan-guide.md)**: Plan tonight's lineup, upcoming streams, and backlog with schedule cards and lower-third overlays.
 - **[Credits Studio](credits-guide.md)**: End-of-stream credits roll pulling live supporters, chatters, and custom thank-you blocks.
-- **Credit Suite (opt-in)**: Cinematic credits with customizable composite text/number/logo cards, layered visuals, editable Music/SFX tracks, non-destructive cuts, manual volume dips, and transparent video exports.
+- **Credit Suite (opt-in)**: Cinematic credits with aligned multi-layer composite cards, focused element editing, global text outline/shadow, editable Music/SFX tracks, non-destructive cuts, manual volume dips, and transparent video exports.
 - **[Community Directory & Clips (Beta)](community-guide.md)**: Private local notes, tags, session logs, and clip candidates for post-stream review.
 
 ---

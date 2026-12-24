@@ -7,6 +7,7 @@
 import { replaceCreditLiveNode, reuseCreditMedia } from './credit-suite-live.js';
 import { createCreditNumberReadouts } from './credit-suite-numbers.js';
 import { renderCompositeCard, fitCompositeText, retainCompositeElements } from './credit-suite-composite.js';
+import { applyCreditTextEffects } from './credit-suite-text-effects.js';
 
 function escHtml(str) {
     return String(str ?? '')
@@ -877,6 +878,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         viewport.style.setProperty('--cs-accent', resolveColorOrVar(th.accentColor, variables, '#E5C07BFF'));
         viewport.style.setProperty('--cs-subtitle', resolveColorOrVar(th.subtitleColor, variables, '#9CA3AFFF'));
         viewport.style.setProperty('--cs-divider', resolveColorOrVar(th.dividerColor, variables, '#E5C07B66'));
+        applyCreditTextEffects(viewport, th, value => resolveColorOrVar(value, variables, '#000000FF'));
     }
 
     function buildBlockElement(block) {
@@ -901,6 +903,11 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
 
         const inner = document.createElement('div');
         inner.className = 'cs-block-inner';
+        if (block.type === 'composite') {
+            inner.style.width = `${block.composite.cardWidth}%`;
+            inner.style.marginLeft = block.composite.cardAlignX === 'left' ? '0' : 'auto';
+            inner.style.marginRight = block.composite.cardAlignX === 'right' ? '0' : 'auto';
+        }
         const hasBg = Boolean(st.bgColor && Number(st.bgOpacity) > 0);
         const bgPad = (hasBg || st.borderWidth > 0) ? (st.bgPadding !== undefined ? Number(st.bgPadding) : 28) : 0;
         const cardPadH = (hasBg || st.borderWidth > 0) ? Math.round(bgPad * 1.25) * 2 : 0;
@@ -942,7 +949,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         if (st.contentColor) inner.style.color = resolveColorOrVar(st.contentColor, variables, '');
         if (st.italic) inner.style.fontStyle = 'italic';
         if (st.underline) inner.style.textDecoration = 'underline';
-        if (st.textShadow) inner.style.textShadow = '0 4px 20px rgba(0,0,0,0.75)';
+        applyCreditTextEffects(inner, st, value => resolveColorOrVar(value, variables, '#000000FF'));
 
         const titleText = resolvePlaceholders(block.title, variables);
         const subText = resolvePlaceholders(block.subtitle, variables);
@@ -1251,6 +1258,8 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
         el.style.borderRadius = `${clip.borderRadius ?? 14}px`;
 
         const type = clip.elementType || 'image';
+        applyCreditTextEffects(el, clip, value => resolveColorOrVar(value, variables, '#000000FF'),
+            type === 'icon' ? '0 6px 24px rgba(0,0,0,0.7)' : undefined);
         const clipPxW = Math.max(24, Math.round((Number(clip.width) || 35) / 100 * project.canvas.width));
         const clipPxH = Math.max(24, Math.round((Number(clip.height) || 50) / 100 * project.canvas.height));
 
@@ -1279,7 +1288,6 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             if (clip.underline) node.style.textDecoration = 'underline';
             if (clip.uppercase) node.style.textTransform = 'uppercase';
             if (clip.letterSpacing !== '' && clip.letterSpacing !== undefined) node.style.letterSpacing = `${clip.letterSpacing}em`;
-            if (clip.textShadow) node.style.textShadow = '0 4px 20px rgba(0,0,0,0.75)';
         };
 
         if (type === 'cutout') {
@@ -1377,7 +1385,6 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             ic.className = clip.iconClass || 'fa-solid fa-star';
             ic.style.fontSize = `${Math.max(24, clip.fontSize || 96)}px`;
             ic.style.color = resolveColorOrVar(clip.iconColor, variables, '#E5C07BFF');
-            if (clip.textShadow) ic.style.textShadow = '0 6px 24px rgba(0,0,0,0.7)';
             el.appendChild(ic);
         } else if (type === 'text') {
             const body = document.createElement('div');
@@ -1712,6 +1719,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                             cardWrap.classList.remove('cs-zone-center', 'cs-zone-left', 'cs-zone-right');
                             cardWrap.classList.add(`cs-zone-${seg.zone || 'center'}`);
                             const blkEl = cardWrap.querySelector(':scope > .cs-block');
+                            if (seg.block.type === 'composite') cardWrap.style.alignItems = ({ top: 'flex-start', bottom: 'flex-end' })[seg.block.composite.cardAlignY] || 'center';
                             if (blkEl && applyBlockZoneLayout(blkEl, seg.zone, 0, seg.zoneBounds)) {
                                 changed = true;
                             }
@@ -1795,6 +1803,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 const cardWrap = document.createElement('div');
                 cardWrap.className = `cs-card-layer cs-zone-${seg.zone || 'center'}`;
                 cardWrap.dataset.blockId = seg.blockId;
+                if (seg.block.type === 'composite') cardWrap.style.alignItems = ({ top: 'flex-start', bottom: 'flex-end' })[seg.block.composite.cardAlignY] || 'center';
                 const blkEl = buildBlockElement(seg.block);
                 applyBlockZoneLayout(blkEl, seg.zone, 0, seg.zoneBounds);
                 cardWrap.appendChild(blkEl);

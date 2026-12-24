@@ -648,7 +648,7 @@ export function createCreditSuiteState() {
 
     const CLIP_STYLE_KEYS = [
         'fontFamily', 'fontSize', 'fontWeight', 'textAlign', 'letterSpacing',
-        'italic', 'underline', 'uppercase', 'textShadow',
+        'italic', 'underline', 'uppercase', 'textShadow', 'textEffects',
         'textColor', 'iconColor', 'fillColor', 'fillColor2', 'fillGradient', 'fillAngle',
         'borderStyle', 'borderWidth', 'borderRadius', 'borderAnim', 'borderAnimSpeed',
         'borderColor', 'borderColor2', 'shadow',
@@ -750,6 +750,8 @@ export function createCreditSuiteState() {
                     if (cs.underline !== undefined) nextStyle.underline = Boolean(cs.underline);
                     if (cs.uppercase !== undefined) nextStyle.uppercase = cs.uppercase ? true : '';
                     if (cs.textShadow !== undefined) nextStyle.textShadow = Boolean(cs.textShadow);
+                    if (cs.textEffects) nextStyle.textEffects = clone(cs.textEffects);
+                    else delete nextStyle.textEffects;
                     if (cs.textColor) {
                         nextStyle.headingColor = cs.textColor;
                         nextStyle.contentColor = cs.textColor;
@@ -787,6 +789,7 @@ export function createCreditSuiteState() {
                         if (!targetIds.has(c.id)) continue;
                         count++;
                         if (cb.kind === 'clip' && cb.clipStyle) {
+                            if (!cb.clipStyle.textEffects) delete c.textEffects;
                             for (const k of CLIP_STYLE_KEYS) {
                                 if (cb.clipStyle[k] !== undefined) c[k] = typeof cb.clipStyle[k] === 'object' ? clone(cb.clipStyle[k]) : cb.clipStyle[k];
                             }
@@ -800,6 +803,8 @@ export function createCreditSuiteState() {
                             c.underline = Boolean(bs.underline);
                             c.uppercase = bs.uppercase === true;
                             c.textShadow = Boolean(bs.textShadow);
+                            if (bs.textEffects) c.textEffects = clone(bs.textEffects);
+                            else delete c.textEffects;
                             if (bs.headingColor || bs.contentColor) c.textColor = bs.headingColor || bs.contentColor;
                             if (bs.iconColor) c.iconColor = bs.iconColor;
                             if (bs.bgColor && Number(bs.bgOpacity) > 0) c.fillColor = bs.bgColor;

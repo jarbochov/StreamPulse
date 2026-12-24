@@ -139,7 +139,9 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
 
     function renderGizmo() {
         scalerEl.querySelectorAll('.cs-composite-element').forEach(element => {
-            element.classList.toggle('cs-composite-selected', element.dataset.compositeId === state.store.compositeElementId &&
+            const ids = state.store.compositeElementIds || [state.store.compositeElementId];
+            element.classList.toggle('cs-composite-multi-selected', ids.length > 1);
+            element.classList.toggle('cs-composite-selected', ids.includes(element.dataset.compositeId) &&
                 element.closest('.cs-block')?.dataset.blockId === state.store.selection.id);
         });
         if (!overlayEl || !state.store.project) return;

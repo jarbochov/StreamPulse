@@ -41,7 +41,9 @@ const dummyCreditSuite = creditSuiteEngine.normalizeProject({
 });
 const dummyCompositeCredits = creditSuiteEngine.normalizeProject({
     id: 'fictional-composite', name: 'Fictional Community Celebration',
-    theme: { headingFont: 'Arial', contentFont: 'Arial', maxColumnWidth: 1680 },
+    theme: { headingFont: 'Arial', contentFont: 'Arial', maxColumnWidth: 1680,
+        textEffects: { outlineEnabled: true, outlineWidth: 1, outlineColor: '#071021FF',
+            shadowEnabled: true, shadowX: 0, shadowY: 2, shadowBlur: 6, shadowColor: '#00000099' } },
     background: { type: 'gradient', color1: '#070E21FF', color2: '#142C45FF', angle: 135 },
     timing: { autoplay: false, leadInSec: 0, leadOutSec: 0 },
     blocks: [{
@@ -2354,6 +2356,7 @@ async function run() {
             await p.click('.cs-block-row[data-block-id="composite-campaign"]');
             await p.click('[data-b-subtab="content"]');
             await p.click('[data-composite-select="total"]');
+            await p.click('[data-composite-tab="style"]');
             await p.evaluate(() => document.querySelector('[data-ce="fontSize"]').scrollIntoView({ block: 'center' }));
         }
     });

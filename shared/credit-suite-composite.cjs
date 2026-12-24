@@ -2,6 +2,7 @@
 
 const { preserveBindings } = require('./credit-suite-variables.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
+const { normalizeTextEffects } = require('./credit-suite-text-effects.cjs');
 
 const COMPOSITE_TYPES = Object.freeze(['text', 'number', 'image', 'icon', 'shape']);
 
@@ -33,6 +34,7 @@ function normalizeComposite(raw = {}, helpers) {
             lineHeight: clamp(e.lineHeight, 0.7, 3, 1.2),
             letterSpacing: clamp(e.letterSpacing, -0.1, 0.5, 0),
             italic: Boolean(e.italic), textShadow: Boolean(e.textShadow),
+            ...(e.textEffects ? { textEffects: normalizeTextEffects(e.textEffects, helpers) } : {}),
             opacity: clamp(e.opacity, 0, 1, 1),
             fit: ['contain', 'cover', 'fill'].includes(e.fit) ? e.fit : 'contain',
             bgMode: ['transparent', 'solid', 'gradient'].includes(e.bgMode) ? e.bgMode : 'transparent',
@@ -53,6 +55,9 @@ function normalizeComposite(raw = {}, helpers) {
     return preserveBindings(raw, {
         canvasWidth: clamp(raw.canvasWidth, 200, 3840, 1200),
         canvasHeight: clamp(raw.canvasHeight, 100, 2160, 540),
+        cardWidth: clamp(raw.cardWidth, 10, 100, 100),
+        cardAlignX: ['left', 'center', 'right'].includes(raw.cardAlignX) ? raw.cardAlignX : 'center',
+        cardAlignY: ['top', 'center', 'bottom'].includes(raw.cardAlignY) ? raw.cardAlignY : 'center',
         elements
     });
 }

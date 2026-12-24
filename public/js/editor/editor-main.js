@@ -35,7 +35,7 @@ import {
     initInspectorEvents, registerInspectorCallbacks, loadAssetTags, libraryAssets as inspectorAssets
 } from './editor-inspector.js';
 import { loadStylePresets } from './editor-style-presets.js';
-import { alignmentOffset } from '../editor-geometry.js';
+import { alignmentOffset, distributionOffsets } from '../editor-geometry.js';
 import { handleSpeakerMeter, clearSpeakerMeters } from './editor-speakers.js';
 import { openImageCropper } from '../image-cropper.js';
 import { refreshDisplaySourceStatus } from './editor-display.js';
@@ -272,20 +272,11 @@ export function alignSelection(mode) {
 export function distributeSelection(axis) {
     const items = selectedElements().filter(el => !el.locked);
     if (items.length < 3) return;
-    const horizontal = axis === 'h';
-    const sorted = items.slice().sort((a, b) => horizontal ? visualBoxOf(a).x - visualBoxOf(b).x : visualBoxOf(a).y - visualBoxOf(b).y);
-    const size = el => horizontal ? visualBoxOf(el).w : visualBoxOf(el).h;
-    const start = horizontal ? visualBoxOf(sorted[0]).x : visualBoxOf(sorted[0]).y;
-    const lastEl = sorted[sorted.length - 1];
-    const end = (horizontal ? visualBoxOf(lastEl).x : visualBoxOf(lastEl).y) + size(lastEl);
-    const gap = (end - start - sorted.reduce((sum, el) => sum + size(el), 0)) / (sorted.length - 1);
-    let cursor = start;
-    for (const el of sorted) {
-        const b = visualBoxOf(el);
-        if (horizontal) el.x += Math.round(cursor - b.x);
-        else el.y += Math.round(cursor - b.y);
-        cursor += size(el) + gap;
-    }
+    const offsets = distributionOffsets(items.map(visualBoxOf), axis);
+    items.forEach((el, index) => {
+        el.x += Math.round(offsets[index].x);
+        el.y += Math.round(offsets[index].y);
+    });
     renderCanvas();
     syncGeometryInputs();
     changed(true);

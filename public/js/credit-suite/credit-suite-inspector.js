@@ -6,6 +6,7 @@
 import { mountAudioEditControls } from './credit-suite-audio-editor.js';
 import { mountCreditVariableControls, mountCreditNumberControls } from './credit-suite-variable-controls.js';
 import { compositeInspectorHtml, mountCompositeInspector } from './credit-suite-composite-editor.js';
+import { mountCreditTextControls } from './credit-suite-text-effects-editor.js';
 
 function esc(str) {
     return String(str ?? '')
@@ -443,7 +444,7 @@ function countBlockStyleOverrides(block) {
     if (st.letterSpacing !== '' && st.letterSpacing !== undefined) count++;
     if (st.italic) count++;
     if (st.underline) count++;
-    if (st.textShadow) count++;
+    if (st.textShadow || st.textEffects) count++;
     if (st.headingColor) count++;
     if (st.contentColor) count++;
     if (st.subtitleColor) count++;
@@ -474,7 +475,7 @@ function countClipStyleOverrides(clip) {
     if (clip.italic) count++;
     if (clip.underline) count++;
     if (clip.uppercase) count++;
-    if (clip.textShadow) count++;
+    if (clip.textShadow || clip.textEffects) count++;
     if (clip.fillGradient) count++;
     if (clip.letterSpacing !== '' && clip.letterSpacing !== undefined) count++;
     return count;
@@ -939,14 +940,15 @@ export function mountCreditSuiteInspector({ state, stage }) {
             </div>
         `;
 
+        const blockActionsHtml = `<div style="display:flex;gap:4px;">
+            <button type="button" class="cs-btn cs-btn-sm" id="cs-insp-dup-block" title="Duplicate block">Duplicate</button>
+            <button type="button" class="cs-btn cs-btn-sm cs-btn-danger" id="cs-insp-del-block" title="Delete block (Del)">Delete</button>
+        </div>`;
         const choreographyHtml = `
             <div class="cs-section">
                 <div class="cs-section-head">
                     <span>Choreography &amp; Timing</span>
-                    <div style="display:flex;gap:4px;">
-                        <button type="button" class="cs-btn cs-btn-sm" id="cs-insp-dup-block" title="Duplicate block">Duplicate</button>
-                        <button type="button" class="cs-btn cs-btn-sm cs-btn-danger" id="cs-insp-del-block" title="Delete block (Del)">Delete</button>
-                    </div>
+                    ${block.type !== 'composite' ? blockActionsHtml : ''}
                 </div>
                 <div class="cs-grid-2">
                     <div class="cs-field">
@@ -1054,7 +1056,6 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 <div class="cs-grid-3">
                     <label class="cs-check-row"><input type="checkbox" data-bs-chk="italic" ${st.italic ? 'checked' : ''}> Italic</label>
                     <label class="cs-check-row"><input type="checkbox" data-bs-chk="underline" ${st.underline ? 'checked' : ''}> Underline</label>
-                    <label class="cs-check-row"><input type="checkbox" data-bs-chk="textShadow" ${st.textShadow ? 'checked' : ''}> Shadow</label>
                 </div>
             </div>
 
@@ -1224,7 +1225,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
 
         bodyEl.innerHTML = `
             ${subTabsHtml}
-            ${activeSubTab === 'style' ? styleTabHtml : (activeSubTab === 'edge' ? edgeTabHtml : `${choreographyHtml}${contentHtml}`)}
+            ${activeSubTab === 'style' ? styleTabHtml : (activeSubTab === 'edge' ? edgeTabHtml : block.type === 'composite'
+                ? `<div class="cs-section-head"><span>Composite Card</span>${blockActionsHtml}</div>${contentHtml}<details class="cs-acc"><summary>Card Timing &amp; Transitions</summary>${choreographyHtml}</details>`
+                : `${choreographyHtml}${contentHtml}`)}
         `;
         if (block.type === 'composite') disposeCompositeInspector = mountCompositeInspector(bodyEl, state, block);
 
@@ -2034,12 +2037,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             <label class="cs-check-row"><input type="checkbox" data-c-chk="italic" ${clip.italic ? 'checked' : ''}> Italic</label>
                             <label class="cs-check-row"><input type="checkbox" data-c-chk="underline" ${clip.underline ? 'checked' : ''}> Underline</label>
                             <label class="cs-check-row"><input type="checkbox" data-c-chk="uppercase" ${clip.uppercase ? 'checked' : ''}> UPPERCASE</label>
-                            <label class="cs-check-row"><input type="checkbox" data-c-chk="textShadow" ${clip.textShadow ? 'checked' : ''}> Text Shadow</label>
                         </div>
                     ` : `
                         <div class="cs-grid-2">
                             <div class="cs-field"><label>Icon Size (px)</label><input type="number" min="24" max="240" data-c-num="fontSize" value="${clip.fontSize || 96}"></div>
-                            <label class="cs-check-row" style="align-self:end;padding-bottom:6px;"><input type="checkbox" data-c-chk="textShadow" ${clip.textShadow ? 'checked' : ''}> Icon Shadow</label>
                         </div>
                     `}
                     <div class="cs-grid-2">
@@ -2265,6 +2266,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 c.underline = false;
                 c.uppercase = false;
                 c.textShadow = false;
+                delete c.textEffects;
                 c.textColor = '#FFFFFFFF';
                 c.iconColor = '#E5C07BFF';
                 c.fillColor = '#111827CC';
@@ -2501,6 +2503,12 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     <div class="cs-field"><label>Content Font</label><select data-p="theme.contentFont">${fontOptionsHtml(th.contentFont)}</select></div>
                     <div class="cs-field"><label>Heading Size</label><input type="number" min="12" max="160" data-p-num="theme.headingSize" value="${th.headingSize}"></div>
                     <div class="cs-field"><label>Content Size</label><input type="number" min="10" max="120" data-p-num="theme.contentSize" value="${th.contentSize}"></div>
+                    <div class="cs-field"><label>Heading Weight</label><select data-p="theme.headingWeight">${FONT_WEIGHT_OPTIONS.filter(([v]) => v).map(([v, label]) => `<option value="${v}" ${th.headingWeight === v ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+                    <div class="cs-field"><label>Content Weight</label><select data-p="theme.contentWeight">${FONT_WEIGHT_OPTIONS.filter(([v]) => v).map(([v, label]) => `<option value="${v}" ${th.contentWeight === v ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+                    <div class="cs-field"><label>Heading Style</label><select data-p="theme.headingStyle"><option value="normal" ${th.headingStyle === 'normal' ? 'selected' : ''}>Normal</option><option value="italic" ${th.headingStyle === 'italic' ? 'selected' : ''}>Italic</option></select></div>
+                    <div class="cs-field"><label>Content Style</label><select data-p="theme.contentStyle"><option value="normal" ${th.contentStyle === 'normal' ? 'selected' : ''}>Normal</option><option value="italic" ${th.contentStyle === 'italic' ? 'selected' : ''}>Italic</option></select></div>
+                    <div class="cs-field"><label>Heading Case</label><select data-p="theme.headingTransform">${[['uppercase', 'UPPERCASE'], ['capitalize', 'Capitalize'], ['none', 'Normal Case']].map(([v, label]) => `<option value="${v}" ${th.headingTransform === v ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+                    <div class="cs-field"><label>Heading Tracking (em)</label><input type="number" min="0" max="0.6" step="0.01" data-p-num="theme.headingLetterSpacing" value="${th.headingLetterSpacing}"></div>
                     <div class="cs-field"><label>Section Gap</label><input type="number" min="0" max="300" data-p-num="theme.sectionSpacing" value="${th.sectionSpacing}"></div>
                     <div class="cs-field"><label>Line Height</label><input type="number" min="1" max="3.2" step="0.05" data-p-num="theme.lineHeight" value="${th.lineHeight}"></div>
                     <div class="cs-field"><label>Column Width (px)</label><input type="number" min="400" max="3840" step="20" data-p-num="theme.maxColumnWidth" value="${th.maxColumnWidth ?? 1440}"></div>
@@ -2584,6 +2592,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
         const snapshotCurrentTheme = name => ({
             name,
             numberAnim: th.numberAnim,
+            textEffects: th.textEffects,
             variableBindings: Object.fromEntries(Object.entries(proj.variableBindings || {})
                 .filter(([path]) => /^(theme|background)\./.test(path))
                 .map(([path, token]) => [path.replace(/^theme\./, ''), token])),
@@ -2667,6 +2676,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 state.mutateProject(p => {
                     Object.assign(p.theme, {
                         numberAnim: preset.numberAnim,
+                        textEffects: engine.normalizeTextEffects(preset.textEffects),
                         preset: preset.id,
                         headingFont: preset.headingFont,
                         contentFont: preset.contentFont,
@@ -2912,9 +2922,25 @@ export function mountCreditSuiteInspector({ state, stage }) {
         }
 
         if (tab !== 'export') {
-            mountCreditVariableControls(bodyEl, state);
             const block = state.getSelectedBlock();
             const clip = state.getSelectedClip()?.clip;
+            if (tab === 'theme') mountCreditTextControls(bodyEl, state, {
+                find: project => project.theme,
+                binding: { find: project => project, prefix: 'theme.' }
+            });
+            else if (block && block.type !== 'spacer') mountCreditTextControls(bodyEl, state, {
+                find: project => project.blocks.find(item => item.id === block.id)?.style,
+                title: block.type === 'composite' ? 'Card Text Outline & Shadow' : undefined,
+                binding: { find: project => project.blocks.find(item => item.id === block.id), prefix: 'style.' }
+            });
+            else if (clip && (['text', 'icon', 'counter', 'meter', 'badge'].includes(clip.elementType) || clip.caption)) {
+                const find = project => project.tracks.flatMap(track => track.clips).find(item => item.id === clip.id);
+                mountCreditTextControls(bodyEl, state, {
+                    find, binding: { find, prefix: '' },
+                    legacy: clip.elementType === 'icon' ? { shadowY: 6, shadowBlur: 24, shadowColor: '#000000B3' } : undefined
+                });
+            }
+            mountCreditVariableControls(bodyEl, state);
             if (tab === 'theme') mountCreditNumberControls(bodyEl, state, { find: project => project.theme });
             else if (block) mountCreditNumberControls(bodyEl, state, {
                 find: project => project.blocks.find(item => item.id === block.id)?.style,

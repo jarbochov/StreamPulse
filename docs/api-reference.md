@@ -1313,6 +1313,38 @@ For displayed currency, use **Var → Number formatting** beneath a Number-type 
 
 No new transport endpoints or variable names are introduced. Existing `GET`/`POST` transport controls use the resolved saved timing; content/appearance changes update live, while timing/canvas/audio-video playback settings and audio URLs are captured for the current roll. Restart or return to zero to recapture. Exports capture one resolved project, use deterministic final number formatting, and do not subscribe to live changes. SRT export expands placeholders. Responses/errors/status codes for project, transport and export endpoints are unchanged.
 
+### Global and local text effects
+
+The existing complete-project `PUT`/`POST /api/credit-suite/projects/:id` stores `theme.textEffects`. Optional `block.style.textEffects`, `clip.textEffects` and `block.composite.elements[].textEffects` replace the inherited object (global → card → element). Omit a local object to inherit; an explicit object with both enable switches false disables inherited effects. Each object normalizes to:
+
+| Property | Type, bounds and default |
+|---|---|
+| `outlineEnabled` | Boolean, false |
+| `outlineWidth` | Number, 0–12 output-canvas px, 1 |
+| `outlineColor` | Color, `#000000FF` |
+| `shadowEnabled` | Boolean, false |
+| `shadowX`, `shadowY` | Numbers, -100–100 px, 0 and 4 |
+| `shadowBlur` | Number, 0–100 px, 20 |
+| `shadowColor` | Color, `#000000BF` |
+
+Colors support the usual opacity-aware color/variable tokens. Legacy `textShadow:true` preserves its former fixed shadow when no local `textEffects` exists; false/omitted permits inheritance. Outline paints behind the glyph fill. Only text/icon glyphs are affected, not image pixels or box borders.
+
+```js
+const id = 'show-credits';
+const { project } = await fetch(`/api/credit-suite/projects/${id}`).then(r => r.json());
+project.theme.textEffects = {
+  outlineEnabled: true, outlineWidth: 1.5, outlineColor: '#071021FF',
+  shadowEnabled: true, shadowX: 0, shadowY: 3, shadowBlur: 8, shadowColor: '#00000099'
+};
+const result = await fetch(`/api/credit-suite/projects/${id}`, {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ project, setActive: true })
+}).then(r => r.json());
+// result: { ok: true, project, state }
+```
+
+Typed bindings use owner-relative paths: project `{"theme.textEffects.outlineWidth":"{{var.brand.outline_width}}"}`, block `{"style.textEffects.shadowColor":"{{var.brand.shadow}}"}`, clip/element `{"textEffects.shadowEnabled":"{{var.effects_enabled}}"}` inside the owner's `variableBindings`. Keep literal fallback fields. Global settings/bindings also round-trip through existing theme CRUD (`POST /api/credit-suite/themes`, `PUT /api/credit-suite/themes/:id`, `GET /api/credit-suite` returns saved themes). Responses, status codes, transport endpoints, export requests, query parameters and generated variable names are unchanged. OBS and existing Companion Variables/Variable Set actions update bound effects live; PNG/video exports use the captured resolved styles.
+
 ### Composite credit cards
 
 Use the existing complete-project `PUT` or `POST /api/credit-suite/projects/:id` with `{ "project": <complete project>, "setActive": true }`; first fetch `GET /api/credit-suite/projects/:id`. Append or edit a block like this:
@@ -1337,7 +1369,7 @@ The response remains `{ok:true,project,state}` with the normalized complete proj
 | Field | Values / limits (defaults) |
 | --- | --- |
 | Block | `type:"composite"`; `title` labels the editor only; standard `enabled`, `presentation:"card"|"crawl"`, `duration`, transitions, padding, `style`, `marker` and `edgeAttachment` apply to the parent |
-| `composite` | `canvasWidth`: 200–3840 (1200), `canvasHeight`: 100–2160 (540), `elements`: at most 64 layers; omitted composite gets a three-text/number starter; explicit `elements:[]` stays empty |
+| `composite` | `canvasWidth`: 200–3840 (1200), `canvasHeight`: 100–2160 (540), `cardWidth`: 10–100% (100), `cardAlignX:"left"|"center"|"right"` (center), `cardAlignY:"top"|"center"|"bottom"` (center; timed cards only). Placement respects the credits/Auto-Reflow area. `elements`: at most 64 layers; omitted composite gets a three-text/number starter; explicit `elements:[]` stays empty |
 | Element identity/content | Stable unique `id` (duplicates sanitized), `type:"text"|"number"|"image"|"icon"|"shape"`, `name` (up to 120 chars), `enabled:true`, `text` (up to 10000 chars, placeholders supported); number elements use the same formatted text and default to larger type |
 | Geometry | `x`,`y`: percent, 0–99 (10); `width`: 1–100 (80), `height`: 1–100 (20), constrained to stay within the canvas; `opacity`: 0–1 (1). Array order is stacking order, last on top |
 | Typography | `fontFamily:""` inherits block content font then theme; `fontSize`: 8–400 reference px (32 text / 96 number); `fontWeight`: 100–900 in 100 steps (400); `color:"#FFFFFFFF"`; `align:"left"|"center"|"right"` (center); `verticalAlign:"start"|"center"|"end"` (center); `lineHeight`: 0.7–3 (1.2); `letterSpacing`: -0.1–0.5 em (0); `italic:false`, `textShadow:false`; `textFit:"shrink"|"wrap"` (shrink wraps and reduces font size if necessary; wrap preserves size and permits overflow) |

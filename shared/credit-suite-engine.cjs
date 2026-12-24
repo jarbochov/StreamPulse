@@ -4,6 +4,7 @@ const audioEditing = require('./credit-suite-audio.cjs');
 const variableEditing = require('./credit-suite-variables.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
 const composite = require('./credit-suite-composite.cjs');
+const textEffects = require('./credit-suite-text-effects.cjs');
 
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
@@ -332,10 +333,15 @@ function easeOutCubic(t) {
     return 1 - Math.pow(1 - x, 3);
 }
 
+function normalizeTextEffects(raw) {
+    return textEffects.normalizeTextEffects(raw, { clamp, sanitizeColor });
+}
+
 function normalizeBlockStyle(raw = {}) {
     const s = raw && typeof raw === 'object' ? raw : {};
     return {
         ...(s.numberAnim ? { numberAnim: normalizeNumberAnim(s.numberAnim) } : {}),
+        ...(s.textEffects ? { textEffects: normalizeTextEffects(s.textEffects) } : {}),
         headingFont: String(s.headingFont || '').trim().slice(0, 120),
         contentFont: String(s.contentFont || '').trim().slice(0, 120),
         headingSize: s.headingSize === '' || s.headingSize === undefined || s.headingSize === null ? '' : clamp(s.headingSize, 10, 240, ''),
@@ -597,6 +603,7 @@ function normalizeClip(raw = {}, idx = 0) {
         uppercase: Boolean(c.uppercase),
         letterSpacing: c.letterSpacing === '' || c.letterSpacing === undefined || c.letterSpacing === null ? '' : clamp(c.letterSpacing, -0.05, 0.8, ''),
         textShadow: Boolean(c.textShadow),
+        ...(c.textEffects ? { textEffects: normalizeTextEffects(c.textEffects) } : {}),
         iconClass: String(c.iconClass || 'fa-solid fa-star').replace(/[^a-z0-9\s-]/gi, '').trim().slice(0, 64),
         iconColor: sanitizeColor(c.iconColor, '#E5C07BFF'),
         // Shape / pattern / counter / meter / badge props
@@ -652,6 +659,7 @@ function normalizeThemePreset(raw = {}, fallbackIndex = 0) {
     const bg = t.background && typeof t.background === 'object' ? t.background : {};
     return variableEditing.preserveBindings(t, {
         numberAnim: normalizeNumberAnim(t.numberAnim),
+        textEffects: normalizeTextEffects(t.textEffects),
         id,
         name: String(t.name || 'Custom Theme').trim().slice(0, 64) || 'Custom Theme',
         builtin: Boolean(t.builtin),
@@ -753,6 +761,7 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
         },
         theme: {
             numberAnim: normalizeNumberAnim(p.theme?.numberAnim),
+            textEffects: normalizeTextEffects(p.theme?.textEffects),
             preset: themePresetId,
             headingFont: String(p.theme?.headingFont || preset.headingFont).trim().slice(0, 120),
             contentFont: String(p.theme?.contentFont || preset.contentFont).trim().slice(0, 120),
@@ -804,7 +813,10 @@ function estimateBlockHeight(block, project) {
     if (block.type === 'composite') {
         const padH = block.paddingH !== '' ? Number(block.paddingH) : (theme.paddingH ?? 64);
         const column = Math.min(project.canvas.width, theme.maxColumnWidth || 1440);
-        const width = Math.min(project.canvas.width, Number(block.style?.maxWidth) || column - 2 * padH);
+        const requested = Number(block.style?.maxWidth) || 0;
+        const outer = Math.min(project.canvas.width, Math.max(column, requested + 2 * padH));
+        const effectivePadH = Math.min(padH, Math.max(0, (outer - requested) / 2));
+        const width = Math.min(requested || Infinity, (outer - 2 * effectivePadH) * block.composite.cardWidth / 100);
         const framed = (block.style.bgColor && block.style.bgOpacity > 0) || block.style.borderWidth > 0;
         const padding = framed ? block.style.bgPadding : 0;
         return Math.round(padTop + padBot + 2 * padding + Math.max(1, width - 2 * Math.round(padding * 1.25)) * block.composite.canvasHeight / block.composite.canvasWidth);
@@ -2122,6 +2134,7 @@ module.exports = {
     easeInOutCubic,
     easeOutCubic,
     normalizeBlockStyle,
+    normalizeTextEffects,
     normalizeEdgeAttachment,
     normalizeBlock,
     normalizeClip,

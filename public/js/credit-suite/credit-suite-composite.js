@@ -1,3 +1,5 @@
+import { applyCreditTextEffects } from './credit-suite-text-effects.js';
+
 export function renderCompositeCard(block, { theme, fontStack, color, applyBorder, interactive }) {
     const config = block.composite;
     const canvas = document.createElement('div');
@@ -19,11 +21,11 @@ export function renderCompositeCard(block, { theme, fontStack, color, applyBorde
             opacity: String(element.opacity),
             padding: `${element.padding / config.canvasWidth * 100}cqw`,
             borderRadius: `${element.radius / config.canvasWidth * 100}cqw`,
-            textShadow: element.textShadow ? '0 2px 6px #000000CC' : 'none',
             background: element.bgMode === 'transparent' ? 'transparent' : element.bgMode === 'gradient'
                 ? `linear-gradient(${element.bgAngle}deg, ${color(element.bgColor)}, ${color(element.bgColor2)})`
                 : color(element.bgColor)
         });
+        applyCreditTextEffects(node, element, color, '0 2px 6px #000000CC');
         if (element.type === 'image') {
             if (element.mediaUrl) {
                 const image = document.createElement('img');
@@ -94,10 +96,22 @@ export function retainCompositeElements(current, next, before, block) {
     }
 }
 
-export function selectCompositeElement(state, blockId, elementId) {
-    state.store.compositeElementId = elementId;
+export function compositeSelection(block, state) {
+    if (state.store.compositeElementOwner !== `${state.store.project.id}:${block.id}`) return [];
+    const ids = state.store.compositeElementIds || [state.store.compositeElementId];
+    return block.composite.elements.filter(element => ids.includes(element.id));
+}
+
+export function selectCompositeElement(state, blockId, elementId, { toggle = false, preserve = false } = {}) {
+    const block = state.store.project.blocks.find(item => item.id === blockId);
+    const ids = new Set(compositeSelection(block, state).map(item => item.id));
+    if (toggle && ids.has(elementId) && ids.size > 1) ids.delete(elementId);
+    else if (toggle || preserve && ids.has(elementId)) ids.add(elementId);
+    else { ids.clear(); ids.add(elementId); }
+    state.store.compositeElementIds = [...ids];
+    state.store.compositeElementId = ids.has(elementId) ? elementId : [...ids][0];
     state.store.compositeElementOwner = `${state.store.project.id}:${blockId}`;
-    try { localStorage.setItem(`sp_cs_element_${state.store.project.id}_${blockId}`, elementId); } catch {}
+    try { localStorage.setItem(`sp_cs_element_${state.store.project.id}_${blockId}`, state.store.compositeElementId); } catch {}
     state.setSelection('block', blockId);
 }
 
@@ -105,7 +119,7 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
     let drag = null, raf = 0, pending = null;
     const paint = () => {
         raf = 0;
-        if (drag && pending) Object.assign(drag.node.style, Object.fromEntries(Object.entries(pending).map(([key, value]) => [
+        if (drag && pending) for (const item of drag.items) if (item.node) Object.assign(item.node.style, Object.fromEntries(Object.entries(pending[item.id]).map(([key, value]) => [
             key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${value}%`
         ])));
     };
@@ -113,15 +127,15 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         if (!drag) return;
         const dx = (event.clientX - drag.startX) / drag.rect.width * 100;
         const dy = (event.clientY - drag.startY) / drag.rect.height * 100;
-        const { original: e } = drag;
+        const { original: e, bounds } = drag;
         const clamp = window.StreamPulseCreditSuiteEngine.clamp;
-        pending = drag.resize ? {
+        pending = drag.resize ? { [e.id]: {
             width: clamp(e.width + dx, 1, 100 - e.x, e.width),
             height: clamp(e.height + dy, 1, 100 - e.y, e.height)
-        } : {
-            x: clamp(e.x + dx, 0, 100 - e.width, e.x),
-            y: clamp(e.y + dy, 0, 100 - e.height, e.y)
-        };
+        } } : Object.fromEntries(drag.items.map(({ original }) => [original.id, {
+            x: original.x + clamp(dx, -bounds.x, 100 - bounds.right, 0),
+            y: original.y + clamp(dy, -bounds.y, 100 - bounds.bottom, 0)
+        }]));
         if (!raf) raf = requestAnimationFrame(paint);
     };
     const finish = event => {
@@ -131,13 +145,14 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         const previous = drag, values = pending;
         drag = pending = null;
         if (event?.type === 'pointercancel') {
-            Object.assign(previous.node.style, Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [
-                key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${previous.original[key]}%`
+            for (const item of previous.items) if (item.node) Object.assign(item.node.style, Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [
+                key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${item.original[key]}%`
             ])));
         } else if (values) {
             state.mutateProject(project => {
-                const item = project.blocks.find(b => b.id === previous.blockId)?.composite?.elements.find(e => e.id === previous.id);
-                if (item) Object.assign(item, values);
+                for (const item of project.blocks.find(b => b.id === previous.blockId)?.composite?.elements || []) {
+                    if (values[item.id]) Object.assign(item, values[item.id]);
+                }
             }, { reason: 'project', undoGroup: '' });
         }
     };
@@ -149,14 +164,21 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         if (!item || event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
-        selectCompositeElement(state, blockId, item.id);
-        root.querySelectorAll('.cs-composite-element').forEach(el => el.classList.toggle('cs-composite-selected', el === node));
-        if (['x', 'y', 'width', 'height'].some(key => item.variableBindings?.[key])) {
+        const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
+        selectCompositeElement(state, blockId, item.id, { toggle, preserve: !toggle });
+        if (toggle) return;
+        const selected = compositeSelection(block, state);
+        if (selected.some(element => ['x', 'y', 'width', 'height'].some(key => element.variableBindings?.[key]))) {
             node.title = 'Unlink variable-bound geometry before dragging or resizing.';
             return;
         }
         onDragStart();
-        drag = { node, blockId, id: item.id, original: item, resize: Boolean(event.target.closest('.cs-composite-resize')),
+        const items = selected.map(original => ({ id: original.id, original,
+            node: node.parentElement.querySelector(`[data-composite-id="${CSS.escape(original.id)}"]`) }));
+        drag = { node, blockId, id: item.id, original: item, items,
+            bounds: { x: Math.min(...selected.map(e => e.x)), y: Math.min(...selected.map(e => e.y)),
+                right: Math.max(...selected.map(e => e.x + e.width)), bottom: Math.max(...selected.map(e => e.y + e.height)) },
+            resize: selected.length === 1 && Boolean(event.target.closest('.cs-composite-resize')),
             startX: event.clientX, startY: event.clientY, rect: node.parentElement.getBoundingClientRect() };
     };
     root.addEventListener('pointerdown', down);

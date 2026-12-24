@@ -26,6 +26,23 @@ export function alignmentOffset(box, relative, mode) {
     return { x: 0, y: 0 };
 }
 
+export function distributionOffsets(boxes, axis) {
+    if (boxes.length < 3) return boxes.map(() => ({ x: 0, y: 0 }));
+    const horizontal = axis === 'h';
+    const position = horizontal ? 'x' : 'y', size = horizontal ? 'w' : 'h';
+    const sorted = boxes.map((box, index) => ({ box, index })).sort((a, b) => a.box[position] - b.box[position]);
+    const start = sorted[0].box[position];
+    const last = sorted[sorted.length - 1].box;
+    const gap = (last[position] + last[size] - start - boxes.reduce((sum, box) => sum + box[size], 0)) / (boxes.length - 1);
+    const offsets = [];
+    let cursor = start;
+    for (const { box, index } of sorted) {
+        offsets[index] = { x: horizontal ? cursor - box.x : 0, y: horizontal ? 0 : cursor - box.y };
+        cursor += box[size] + gap;
+    }
+    return offsets;
+}
+
 /**
  * Builds a structured snap model from visible element boxes and canvas dimensions.
  */

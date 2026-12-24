@@ -1777,12 +1777,28 @@ details.cs-acc[open] > summary {
         overflow: auto;
         height: auto;
     }
-    .cs-workspace {
-        grid-template-columns: 1fr;
+    .cs-app,
+    .cs-studio-shell {
+        flex: none;
         overflow: visible;
     }
+    .cs-workspace {
+        display: flex;
+        flex-direction: column;
+        flex: none;
+        overflow: visible;
+    }
+    .cs-outliner { height: clamp(200px, 30vh, 300px); flex: none; }
+    .cs-stage-col { height: clamp(460px, 70vh, 680px); flex: none; }
+    .cs-inspector { height: clamp(460px, 75vh, 760px); flex: none; }
+    .cs-transport-bar,
+    .cs-timeline-head,
+    .cs-transport-bar .cs-topbar-group,
+    .cs-timeline-head .cs-topbar-group {
+        flex-wrap: wrap;
+    }
     .cs-stage-canvas-area {
-        min-height: 360px;
+        min-height: 0;
     }
 }
 .cs-variable-field {
@@ -1838,10 +1854,10 @@ details.cs-acc[open] > summary {
 }
 .cs-composite-add { margin: 12px 0; }
 .cs-composite-add select, .cs-composite-color input[type="text"] { min-width: 0; flex: 1; }
-.cs-composite-layers { display: grid; gap: 4px; margin-bottom: 12px; }
+.cs-composite-layers { display: grid; gap: 4px; margin-bottom: 12px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
 .cs-composite-row {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) 24px;
+    grid-template-columns: 24px 18px minmax(0, 1fr) 24px;
     align-items: center;
     padding: 5px;
     border: 1px solid var(--border);

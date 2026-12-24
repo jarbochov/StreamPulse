@@ -217,6 +217,245 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
+    it('preserves global text effects, explicit local off overrides, legacy shadows and theme bindings', () => {
+        const effects = { outlineEnabled: true, outlineWidth: 2, outlineColor: '#153050AA',
+            shadowEnabled: true, shadowX: -3, shadowY: 6, shadowBlur: 9, shadowColor: '#00000080' };
+        const project = compositeProject('text-effects-model');
+        project.theme.textEffects = effects;
+        project.variableBindings = { 'theme.textEffects.outlineWidth': '{{var.width}}' };
+        project.blocks[0].style.textEffects = { ...effects, shadowEnabled: false };
+        project.blocks[0].composite.elements[0].textShadow = true;
+        project.blocks[0].composite.elements[1].textEffects = { outlineEnabled: false, shadowEnabled: false };
+        const saved = service.upsertProject(project);
+        assert.deepEqual(saved.theme.textEffects, effects);
+        assert.equal(saved.blocks[0].style.textEffects.shadowEnabled, false);
+        assert.equal(saved.blocks[0].composite.elements[0].textShadow, true);
+        assert.equal(saved.blocks[0].composite.elements[0].textEffects, undefined);
+        assert.equal(saved.blocks[0].composite.elements[1].textEffects.outlineEnabled, false);
+        assert.deepEqual(engine.normalizeProject(JSON.parse(JSON.stringify(saved))), saved);
+        assert.equal(engine.resolveProjectVariables(saved, () => '90').theme.textEffects.outlineWidth, 12);
+        const theme = service.upsertTheme({ name: 'Fictional Outlined Theme', textEffects: effects,
+            variableBindings: { 'textEffects.outlineColor': '{{var.brand.outline}}' } });
+        assert.deepEqual(theme.textEffects, effects);
+        assert.equal(theme.variableBindings['textEffects.outlineColor'], '{{var.brand.outline}}');
+        assert.equal(engine.normalizeProject({}).theme.textEffects.shadowEnabled, false);
+        assert.deepEqual(engine.normalizeTextEffects({ outlineWidth: -5, shadowBlur: 900, shadowX: -900 }),
+            { outlineEnabled: false, outlineWidth: 0, outlineColor: '#000000FF',
+                shadowEnabled: false, shadowX: -100, shadowY: 4, shadowBlur: 100, shadowColor: '#000000BF' });
+    });
+
+    it('renders inherited text effects in live/static output and edits their global controls without idle work', async t => {
+        const activeProjectId = service.getState().activeProjectId;
+        const originalVariables = mockVarsState.variables;
+        mockVarsState.variables = [...originalVariables, { name: 'outline', type: 'number', value: 4 }];
+        const project = compositeProject('text-effects-browser');
+        project.theme.textEffects = { outlineEnabled: true, outlineWidth: 2, outlineColor: '#153050FF',
+            shadowEnabled: true, shadowX: -3, shadowY: 6, shadowBlur: 9, shadowColor: '#00000080' };
+        project.blocks[0].composite.elements[1].textEffects = { outlineEnabled: false, shadowEnabled: false };
+        project.blocks[0].composite.elements[2].textShadow = true;
+        project.tracks = [{ id: 'fx-track', layer: 'above', clips: [
+            { id: 'fx-text', elementType: 'text', text: 'Fictional live caption', startSec: 0, durationSec: 30 },
+            { id: 'fx-icon', elementType: 'icon', textShadow: true, startSec: 0, durationSec: 30 }
+        ] }];
+        service.upsertProject(project, { setActive: true });
+        const browser = await require('puppeteer').launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.setDefaultTimeout(6000);
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 1000 });
+            await page.goto(`http://127.0.0.1:${port}/overlays/credit-suite.html?project=${project.id}&export=1`, { waitUntil: 'networkidle0' });
+            await page.waitForFunction(() => window.__creditSuiteReady);
+            await page.evaluate(() => window.__creditSuiteSeek(1));
+            const styles = await page.evaluate(async () => {
+                const read = selector => {
+                    const style = getComputedStyle(document.querySelector(selector));
+                    return { stroke: style.webkitTextStrokeWidth, color: style.webkitTextStrokeColor, shadow: style.textShadow, order: style.paintOrder };
+                };
+                const result = {
+                    inherited: read('[data-composite-id="label"] .cs-composite-text'),
+                    off: read('[data-composite-id="total"] .cs-composite-text'),
+                    legacy: read('[data-composite-id="note"] .cs-composite-text'),
+                    clip: read('[data-clip-id="fx-text"] .cs-clip-text-body'),
+                    icon: read('[data-clip-id="fx-icon"] > i')
+                };
+                await window.__creditSuitePrepareStaticSheet();
+                result.static = read('[data-composite-id="label"] .cs-composite-text');
+                return result;
+            });
+            assert.equal(styles.inherited.stroke, '2px');
+            assert.equal(styles.inherited.order, 'stroke');
+            assert.match(styles.inherited.shadow, /-3px 6px 9px/);
+            assert.equal(styles.off.stroke, '0px');
+            assert.equal(styles.off.shadow, 'none');
+            assert.match(styles.legacy.shadow, /0px 2px 6px/);
+            assert.match(styles.icon.shadow, /0px 6px 24px/);
+            assert.deepEqual(styles.clip, styles.inherited);
+            assert.deepEqual(styles.static, styles.inherited);
+            const perf = await page.evaluate(async raw => {
+                const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
+                const mount = document.createElement('div');
+                document.body.append(mount);
+                const renderer = createCreditSuiteRenderer(mount, { deterministic: true });
+                const dense = JSON.parse(JSON.stringify(raw));
+                dense.blocks[0].composite.elements = Array.from({ length: 64 }, (_, i) => ({
+                    id: `effect-${i}`, type: 'text', text: `Fictional ${i}`, x: i % 8 * 12.5, y: Math.floor(i / 8) * 12.5,
+                    width: 12.5, height: 12.5, fontSize: 24
+                }));
+                const samples = [];
+                for (const enabled of [false, true]) {
+                    dense.theme.textEffects.outlineEnabled = dense.theme.textEffects.shadowEnabled = enabled;
+                    const start = window.performance.now();
+                    renderer.setProject(dense); renderer.seek(1);
+                    await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+                    samples.push(window.performance.now() - start);
+                }
+                const observer = new window.MutationObserver(() => {});
+                observer.observe(mount, { attributes: true, childList: true, subtree: true, characterData: true });
+                for (let i = 0; i < 10; i++) renderer.setVariables({});
+                const mutations = observer.takeRecords().length;
+                observer.disconnect(); renderer.destroy(); mount.remove();
+                return { baselineMs: samples[0], effectsMs: samples[1], mutations };
+            }, project);
+            assert.equal(perf.mutations, 0, 'unchanged variables do no rendering work even with 64 outlined/shadowed elements');
+            t.diagnostic(`Dense 64-element paused Chromium frame setup: ${JSON.stringify(perf)}; not an OBS/GPU profile.`);
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.click('[data-cs-insp-tab="theme"]');
+            await page.waitForSelector('[data-p="theme.headingFont"]');
+            await page.click('.cs-text-effects summary');
+            await page.$eval('[data-te="outlineWidth"]', input => { input.focus(); input.value = '3.5'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            await page.$eval('[data-te="shadowColor"][type="text"]', input => { window.__effectColorNode = input; input.focus(); input.value = '#20304099'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            assert.equal(await page.evaluate(() => window.__effectColorNode === document.querySelector('[data-te="shadowColor"][type="text"]')), true, 'color editing must preserve the mounted picker/input');
+            await page.click('[data-te="outlineWidth"] + .cs-variable-pick');
+            await page.waitForSelector('#sp-picker[open] [data-token="var.outline"]');
+            await page.click('#sp-picker [data-token="var.outline"]');
+            await page.waitForFunction(() => document.querySelector('[data-te="outlineWidth"]')?.disabled);
+            await page.select('[data-p="theme.headingWeight"]', '400');
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            const saved = service.getProject(project.id);
+            assert.equal(saved.theme.textEffects.outlineWidth, 3.5);
+            assert.equal(saved.theme.textEffects.shadowColor, '#20304099');
+            assert.equal(saved.variableBindings['theme.textEffects.outlineWidth'], '{{var.outline}}');
+            assert.equal(saved.theme.headingWeight, '400');
+            await page.reload({ waitUntil: 'networkidle0' });
+            assert.equal(await page.$eval('[data-te="outlineWidth"]', input => input.value), '4');
+            await page.click('[data-cs-insp-tab="selected"]');
+            await page.click('[data-b-subtab="style"]');
+            await page.click('.cs-text-effects summary');
+            await page.select('[data-text-effects-mode]', 'custom');
+            assert.equal(await page.$eval('[data-te="outlineWidth"]', input => input.value), '4', 'custom starts from the resolved inherited look');
+            await page.click('[data-te="outlineEnabled"]');
+            await page.click('[data-te="shadowEnabled"]');
+            assert.equal(await page.$eval('[data-composite-id="label"] .cs-composite-text', node => getComputedStyle(node).textShadow), 'none');
+            await page.select('[data-text-effects-mode]', 'inherit');
+            assert.equal(await page.$eval('[data-composite-id="label"] .cs-composite-text', node => getComputedStyle(node).webkitTextStrokeWidth), '4px');
+            await page.setViewport({ width: 800, height: 600 });
+            await page.click('[data-cs-insp-tab="theme"]');
+            await page.waitForSelector('[data-p="theme.headingFont"]');
+            await page.click('.cs-text-effects summary');
+            assert.equal(await page.$eval('[data-te="outlineWidth"]', input => input.value), '4', 'global controls remain usable in the stacked tablet layout');
+            assert.deepEqual(errors, []);
+        } finally {
+            mockVarsState.variables = originalVariables;
+            service.setActiveProject(activeProjectId);
+            await browser.close();
+        }
+    });
+
+    it('edits composite card alignment, distribution, group dragging, common styles and whole-card placement', async () => {
+        const activeProjectId = service.getState().activeProjectId;
+        const project = compositeProject('composite-arrange');
+        project.blocks[0].composite.elements = [
+            { id: 'one', name: 'First Label', type: 'text', text: 'First', x: 5, y: 10, width: 10, height: 10, fontSize: 24 },
+            { id: 'two', name: 'Second Label', type: 'text', text: 'Second', x: 35, y: 40, width: 10, height: 10, fontSize: 30 },
+            { id: 'three', name: 'Third Label', type: 'text', text: 'Third', x: 80, y: 75, width: 10, height: 10, fontSize: 36 },
+            { id: 'hidden', name: 'Hidden Label', type: 'text', text: 'Hidden', x: 20, y: 20, width: 10, height: 10, fontSize: 24, enabled: false }
+        ];
+        service.upsertProject(project, { setActive: true });
+        const browser = await require('puppeteer').launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage(), errors = [];
+            page.setDefaultTimeout(6000);
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 1000 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.click('.cs-block-row[data-block-id="campaign"]');
+            await page.click('[data-b-subtab="content"]');
+            await page.click('[data-composite-multiselect="two"]');
+            await page.click('[data-composite-multiselect="three"]');
+            await page.click('[data-composite-tab="layout"]');
+            await page.click('[data-composite-align="left"]');
+            const positions = () => page.$$eval('.cs-composite-element', nodes => nodes.map(node => parseFloat(node.style.left)));
+            assert.deepEqual(await positions(), [5, 5, 5]);
+            await page.click('#cs-btn-undo');
+            assert.deepEqual(await positions(), [5, 35, 80]);
+            await page.click('[data-composite-distribute="h"]');
+            assert.deepEqual(await positions(), [5, 42.5, 80]);
+            await page.select('[data-composite-align-target]', 'canvas');
+            await page.click('[data-composite-align="center"]');
+            assert.deepEqual(await positions(), [45, 45, 45]);
+            await page.click('#cs-btn-undo');
+            const before = await positions();
+            await page.click('[data-composite-multiselect="hidden"]');
+            const box = await (await page.$('[data-composite-id="one"]')).boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 3 });
+            await page.mouse.up();
+            const after = await positions();
+            assert.ok(after[0] > before[0]);
+            assert.ok(after.every((value, i) => Math.abs(value - before[i] - (after[0] - before[0])) < 0.001), 'group drag preserves relative offsets');
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            const hidden = service.getProject(project.id).blocks[0].composite.elements.find(element => element.id === 'hidden');
+            assert.ok(Math.abs(hidden.x - 20 - (after[0] - before[0])) < 0.001, 'selected hidden layers move with the group without requiring a DOM node');
+            await page.click('#cs-btn-undo');
+            assert.deepEqual(await positions(), before);
+            const cancelBox = await (await page.$('[data-composite-id="one"]')).boundingBox();
+            await page.mouse.move(cancelBox.x + cancelBox.width / 2, cancelBox.y + cancelBox.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(cancelBox.x + cancelBox.width / 2 + 10, cancelBox.y + cancelBox.height / 2 + 6);
+            await page.evaluate(() => window.dispatchEvent(new window.PointerEvent('pointercancel')));
+            await page.mouse.up();
+            assert.deepEqual(await positions(), before, 'cancelling a group drag commits nothing');
+            await page.click('[data-composite-tab="style"]');
+            assert.equal(await page.$eval('[data-ce="fontSize"]', input => input.placeholder), 'Mixed');
+            assert.equal(await page.$('[data-ce="fontSize"] + .cs-variable-pick'), null, 'bulk changes must not bind only one selected element');
+            await page.$eval('[data-ce="fontSize"]', input => { input.focus(); input.value = '42'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            await page.$eval('[data-composite-canvas="cardWidth"]', input => { input.closest('details').open = true; input.focus(); input.value = '50'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+            await page.select('[data-composite-canvas="cardAlignX"]', 'right');
+            await page.select('[data-composite-canvas="cardAlignY"]', 'bottom');
+            const placement = await page.$eval('[data-block-id="campaign"].cs-block', block => {
+                const card = block.querySelector('.cs-block-inner'), parent = block.closest('.cs-card-layer');
+                const bounds = card.getBoundingClientRect(), outer = block.getBoundingClientRect(), area = parent.getBoundingClientRect();
+                const style = getComputedStyle(block), scale = outer.width / block.offsetWidth;
+                return { width: card.style.width, right: card.style.marginRight, vertical: parent.style.alignItems,
+                    actualRightAligned: Math.abs(bounds.right - (outer.right - parseFloat(style.paddingRight) * scale)) < 1,
+                    actualWidth: Math.abs(bounds.width - (outer.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale) / 2) < 1,
+                    belowMiddle: bounds.top > area.top + area.height * 0.4 };
+            });
+            assert.deepEqual(placement, { width: '50%', right: '0px', vertical: 'flex-end', actualRightAligned: true, actualWidth: true, belowMiddle: true });
+            await page.click('#cs-insp-dup-block');
+            await page.click('.cs-block-row:not([data-block-id="campaign"])');
+            assert.equal(await page.$$eval('[data-composite-multiselect]:checked', inputs => inputs.length), 1, 'selection does not leak to a different card with identical child IDs');
+            await page.click('.cs-block-row[data-block-id="campaign"]');
+            await page.click('#cs-btn-save');
+            await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
+            const saved = service.getProject(project.id);
+            assert.ok(saved.blocks[0].composite.elements.every(element => element.fontSize === 42));
+            assert.equal(saved.blocks[0].composite.cardAlignY, 'bottom');
+            await page.reload({ waitUntil: 'networkidle0' });
+            assert.equal(await page.$eval('[data-composite-tab="style"]', button => button.getAttribute('aria-selected')), 'true');
+            await page.setViewport({ width: 390, height: 844 });
+            assert.equal(await page.$eval('[data-composite-editor]', editor => editor.scrollWidth <= editor.clientWidth + 1), true, 'composite controls stay within narrow inspectors');
+            assert.deepEqual(errors, []);
+        } finally {
+            service.setActiveProject(activeProjectId);
+            await browser.close();
+        }
+    });
+
     it('normalizes composite card layers, preserves child bindings and exports their visible text', () => {
         const input = compositeProject();
         const card = input.blocks[0];
@@ -278,6 +517,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             assert.equal(await page.$eval('[data-composite-id="label"]', node => getComputedStyle(node).fontWeight), '400');
             assert.equal(await page.$('[data-composite-id="hidden"]'), null);
             await page.click('[data-composite-select="total"]');
+            await page.click('[data-composite-tab="style"]');
             await page.$eval('[data-ce="fontSize"]', input => { input.value = '88'; input.dispatchEvent(new Event('input', { bubbles: true })); });
             await page.click('[data-ce="fontSize"] + .cs-variable-pick');
             await page.waitForSelector('#sp-picker[open] [data-token="var.size"]');
@@ -355,6 +595,8 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         const original = mockVarsState.variables;
         mockVarsState.variables = [...original, { name: 'amount', group: 'Campaign', type: 'number', value: 1250 }];
         const project = compositeProject('composite-render');
+        project.theme.textEffects = { outlineEnabled: true, outlineWidth: 1, outlineColor: '#000000FF',
+            shadowEnabled: true, shadowX: 0, shadowY: 2, shadowBlur: 6, shadowColor: '#000000CC' };
         const puppeteer = require('puppeteer');
         const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
         try {
