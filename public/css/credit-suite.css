@@ -989,6 +989,10 @@ details.cs-acc[open] > summary {
     gap: 12px;
 }
 
+.cs-inspector-body > * {
+    flex-shrink: 0;
+}
+
 .cs-insp-subtabs {
     position: sticky;
     top: -12px;

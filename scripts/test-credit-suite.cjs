@@ -977,6 +977,71 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
         }
     });
 
+    it('keeps inspector sections and expanded number controls reachable by scrolling on short desktop viewports', async () => {
+        service.upsertProject({
+            id: 'inspector-scroll', name: 'Fictional Inspector Layout',
+            timing: { autoplay: false },
+            theme: { headingFont: 'Arial', contentFont: 'Arial', numberAnim: { enabled: true } },
+            blocks: [{ id: 'thanks', type: 'featured', title: 'Fictional Supporters', content: 'Thanks to our fictional community.', duration: 10 }],
+            tracks: [{ id: 'totals', layer: 'above', clips: [{ id: 'total', elementType: 'counter', counterValue: '$1,250.00', durationSec: 10 }] }]
+        }, { setActive: true });
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', error => errors.push(error.message));
+            await page.setViewport({ width: 1440, height: 900 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.waitForSelector('.cs-number-controls > summary');
+            const checkScroll = async label => {
+                const reachable = async selector => page.$eval(selector, element => {
+                    const rect = element.getBoundingClientRect();
+                    const body = document.getElementById('cs-inspector-body').getBoundingClientRect();
+                    const section = element.closest('.cs-number-controls').getBoundingClientRect();
+                    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                    return rect.width > 0 && rect.height > 0 &&
+                        rect.top >= Math.max(0, body.top, section.top) &&
+                        rect.bottom <= Math.min(window.innerHeight, body.bottom, section.bottom) + 1 &&
+                        (hit === element || element.contains(hit));
+                });
+                await page.$eval('#cs-inspector-body', body => {
+                    body.querySelector('.cs-number-controls').open = false;
+                    body.scrollTop = body.scrollHeight;
+                });
+                assert.equal(await reachable('.cs-number-controls > summary'), true, `${label}: number accordion must not be clipped`);
+                await page.click('.cs-number-controls > summary');
+                await page.$eval('#cs-inspector-body', body => {
+                    const controls = body.querySelectorAll('.cs-number-controls input, .cs-number-controls select');
+                    controls[controls.length - 1].setAttribute('data-scroll-test-last', '');
+                    body.scrollTop = body.scrollHeight;
+                });
+                assert.equal(await reachable('[data-scroll-test-last]'), true, `${label}: final expanded control must be reachable`);
+                await page.$eval('#cs-inspector-body', body => {
+                    body.querySelector('.cs-number-controls').open = false;
+                    body.scrollTop = 0;
+                });
+            };
+            for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 600 }]) {
+                await page.setViewport(viewport);
+                await page.click('#cs-outliner-tab-blocks');
+                await page.click('[data-block-id="thanks"].cs-block-row');
+                await page.click('[data-b-subtab="content"]');
+                await checkScroll(`${viewport.height}px Content`);
+                await page.click('[data-b-subtab="style"]');
+                await checkScroll(`${viewport.height}px Style`);
+                await page.click('[data-cs-insp-tab="theme"]');
+                await checkScroll(`${viewport.height}px global settings`);
+                await page.click('#cs-outliner-tab-tracks');
+                await page.click('[data-clip-id="total"].cs-block-row');
+                await checkScroll(`${viewport.height}px clip settings`);
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await browser.close();
+        }
+    });
+
     it('validates and persists variable bindings without replacing saved fallback settings', () => {
         const project = engine.normalizeProject({
             id: 'variable-schema',
