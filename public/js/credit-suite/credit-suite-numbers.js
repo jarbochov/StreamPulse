@@ -16,9 +16,15 @@ export function createCreditNumberReadouts() {
     }
     function settle(root) {
         root.querySelectorAll('[data-sp-num-anim="1"]').forEach(host => {
-            const text = host._numAnimState?.lastTargetText || host._rawText || host.textContent;
+            const state = host._numAnimState;
+            const text = state?.lastTargetText || host._rawText || host.textContent;
+            const targetValue = state?.targetValue;
+            const key = host.dataset.csNumKey;
             window.OverlayShared?.cleanupNumberAnimation?.(host);
             host.textContent = text;
+            if (key && Number.isFinite(targetValue)) {
+                history.set(key, { text, value: targetValue });
+            }
         });
     }
     function applyScope(scope, cfg, prefix, animate, firstAppearance = false) {
@@ -28,6 +34,7 @@ export function createCreditNumberReadouts() {
             const parsed = shared.parseFormattedNumber(text);
             if (!parsed.hasNumber) return;
             const key = `${prefix}:${index}`;
+            el.dataset.csNumKey = key;
             if (animate) {
                 shared.applyNumberAnimation(el, text, cfg, { historyMap: history, key });
             } else {

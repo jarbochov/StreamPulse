@@ -943,7 +943,12 @@ registerCardType({
                         title: preset.title || preset.name,
                         choices: preset.choices || [],
                         duration: preset.duration ?? 60,
-                        blind: Boolean(preset.blind)
+                        blind: Boolean(preset.blind),
+                        numberVoting: preset.numberVoting !== false,
+                        keywordVoting: preset.keywordVoting !== false,
+                        allowVoteChange: Boolean(preset.allowVoteChange),
+                        subMultiplier: Number(preset.subMultiplier) || 1,
+                        celebration: preset.celebration
                     });
                     toast(`Started poll "${preset.title || preset.name}"`, 'success');
                     refresh();

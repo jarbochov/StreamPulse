@@ -422,7 +422,7 @@ function bindEvents() {
     });
 
     $('vars-export').onclick = () => {
-        exportVariables(state.customVars, state.variableSets, 'streampulse-variables.json', state.variableGroups);
+        exportVariables(state.customVars, state.variableSets, 'streampulse-variables.json', state.variableGroups, state.setDirectoryOrder);
     };
     const groupSaved = async (name, previous) => {
         const selected = parseVariableQuery(state.varGroupQuery, previous ? [previous] : []);

@@ -3,13 +3,57 @@ function expression(value) {
         `{{${key.startsWith('var.') ? key : `var.${key}`}${fallback === undefined ? '' : `|${fallback}`}}}`);
 }
 
+function buildValuesMap(payload = {}) {
+    const out = {};
+    if (payload?.values && typeof payload.values === 'object') {
+        for (const [k, val] of Object.entries(payload.values)) {
+            out[k] = val ?? '';
+            out[`var.${k}`] = val ?? '';
+        }
+    }
+    const list = Array.isArray(payload?.variables) ? payload.variables : Object.values(payload?.variables || {});
+    for (const v of list) {
+        if (!v) continue;
+        const key = v.key || v.name;
+        if (!key) continue;
+        const val = v.value ?? '';
+        out[key] = val;
+        out[`var.${key}`] = val;
+        if (v.name && v.name !== key) {
+            out[v.name] = val;
+            out[`var.${v.name}`] = val;
+        }
+    }
+    const sets = Array.isArray(payload?.sets) ? payload.sets : Object.values(payload?.sets || {});
+    for (const s of sets) {
+        if (!s?.id) continue;
+        const roster = Array.isArray(s.roster) ? s.roster : (Array.isArray(s.entries) ? s.entries : []);
+        const slot0 = s.slots?.[0];
+        const activeId = typeof slot0 === 'string' ? slot0 : (slot0?.entryId || s.activeEntry || '');
+        const entry = roster.find(e => e.id === activeId) || roster[0];
+        if (entry?.values) {
+            for (const [k, val] of Object.entries(entry.values)) {
+                out[`set.${s.id}.${k}`] = val;
+            }
+        }
+        if (entry?.label) out[`set.${s.id}.label`] = entry.label;
+    }
+    return out;
+}
+
+const WS_DOMAIN_PREFIXES = {
+    'game-plan': ['plan.'],
+    timers: ['timer.'],
+    goals: ['goal.'],
+    weather: ['weather.'],
+    music: ['music.'],
+    chat: ['chat.', 'stream.'],
+    stream: ['stream.'],
+    status: ['stream.', 'music.', 'weather.', 'goal.', 'timer.', 'plan.', 'chat.']
+};
+
 export function resolveCreditVariable(value, status = {}, values = {}) {
     const shared = window.OverlayShared;
-    const compact = /^var:([a-z0-9_.-]+)(?:\|(.*))?$/i.exec(String(value));
-    if (compact) {
-        const found = values[compact[1]] ?? values[`var.${compact[1]}`];
-        if (found !== undefined && found !== null && found !== '') return String(found);
-    }
     const text = expression(value);
     if (shared?.expandVariables) {
         if (/\|(?:lighten|darken|alpha|opacity|hue|saturate|desaturate|mix|contrast)(?::|\||\}\})/i.test(text)) {
@@ -17,7 +61,16 @@ export function resolveCreditVariable(value, status = {}, values = {}) {
         }
         const legacy = text.replace(/\{\{\s*(set\.[^|}]+)(?:\|([^}]*))?\s*\}\}/g,
             (_, key, fallback = '') => String(values[key] ?? fallback));
-        return shared.expandVariables(legacy, status, {}, false);
+        const expanded = shared.expandVariables(legacy, status, {}, false);
+        if (expanded !== '' || !/^var:([a-z0-9_.-]+)$/i.test(String(value))) return expanded;
+        const compactKey = String(value).slice(4);
+        const fallbackVal = values[compactKey] ?? values[`var.${compactKey}`];
+        return fallbackVal !== undefined && fallbackVal !== null ? String(fallbackVal) : '';
+    }
+    const compact = /^var:([a-z0-9_.-]+)(?:\|(.*))?$/i.exec(String(value));
+    if (compact) {
+        const found = values[compact[1]] ?? values[`var.${compact[1]}`];
+        if (found !== undefined && found !== null && found !== '') return String(found);
     }
     return text.replace(/\{\{\s*([^|}]+?)(?:\|([^}]*))?\s*\}\}/g,
         (_, key, fallback = '') => String(values[key] ?? values[key.replace(/^var\./, '')] ?? fallback));
@@ -27,6 +80,7 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
     let status = {};
     let values = {};
     let timer = 0;
+    let timerIntervalMs = 0;
     let pending = null;
     let destroyed = false;
     let expressions = [];
@@ -35,6 +89,8 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
     let tickingExpressions = [];
     let expressionKey = '';
     let liveExpressions = '';
+    let hasBuiltin = false;
+    let builtinLoaded = false;
     const resolved = new Map();
 
     const resolve = value => {
@@ -50,17 +106,23 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
     }
     function setPayload(payload) {
         resolved.clear();
+        const nextVars = payload?.variables ?? status.customVars ?? [];
+        const nextSets = payload?.sets ?? status.variableSets ?? [];
         status = {
             ...status,
-            customVars: payload.variables || status.customVars || [],
-            variableSets: payload.sets || status.variableSets || [],
+            customVars: nextVars,
+            variableSets: nextSets,
             modules: {
                 ...status.modules,
-                variableSets: payload.variableSetsEnabled !== false,
-                variableSettings: payload.variableSettingsEnabled !== false
+                variableSets: payload?.variableSetsEnabled !== false,
+                variableSettings: payload?.variableSettingsEnabled !== false
             }
         };
-        values = payload.values || values;
+        values = buildValuesMap({
+            variables: nextVars,
+            sets: nextSets,
+            values: payload?.values
+        });
     }
     async function refresh() {
         if (destroyed || document.hidden) return;
@@ -74,34 +136,50 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
                 status = { ...status, ...next };
                 const raw = liveExpressions || expressions.join(' ');
                 await window.OverlayShared?.loadLiveExtras?.(status, [{ content: raw }]);
+                builtinLoaded = true;
                 resolved.clear();
                 if (!destroyed) notify();
             } catch { /* Optional data sources retain their last good values. */ }
         })().finally(() => { pending = null; });
         return pending;
     }
+    function syncTimer(nextIntervalMs) {
+        if (timer && timerIntervalMs === nextIntervalMs) return;
+        clearInterval(timer);
+        timer = 0;
+        timerIntervalMs = 0;
+        if (!nextIntervalMs || !live || document.hidden || destroyed) return;
+        timerIntervalMs = nextIntervalMs;
+        ticks = 0;
+        timer = setInterval(() => {
+            if (document.hidden || destroyed) return;
+            if (nextIntervalMs >= 5000 || ++ticks % 5 === 0) refresh();
+            if (tickingExpressions.length) {
+                tickingExpressions.forEach(value => resolved.delete(value));
+                notify();
+            }
+        }, nextIntervalMs);
+    }
     function configure() {
         expressions = window.StreamPulseCreditSuiteEngine.variableExpressions(getProject() || {});
         const key = JSON.stringify(expressions);
-        if (key !== expressionKey) { resolved.clear(); expressionKey = key; }
-        clearInterval(timer);
-        timer = 0;
+        const keyChanged = key !== expressionKey;
+        if (keyChanged) { resolved.clear(); expressionKey = key; }
         const shared = window.OverlayShared;
         const dependencies = window.StreamPulseCreditSuiteEngine.expressionDependencies(expressions, status.customVars);
         const referenced = expressions.map((value, index) => [value, dependencies[index]]);
-        liveExpressions = dependencies.join(' ');
+        const nextLive = dependencies.join(' ');
+        const liveChanged = nextLive !== liveExpressions;
+        liveExpressions = nextLive;
         tickingExpressions = referenced.filter(([, text]) => shared?.hasTicking(text)).map(([value]) => value);
-        const builtin = referenced.some(([, text]) => /\{\{\s*(?!var[.:])[a-z]/i.test(text));
-        if (builtin && live && !document.hidden) {
-            timer = setInterval(() => {
-                if (document.hidden || destroyed) return;
-                if (++ticks % 5 === 0) refresh();
-                if (tickingExpressions.length) {
-                    tickingExpressions.forEach(value => resolved.delete(value));
-                    notify();
-                }
-            }, 1000);
-            refresh();
+        const nextBuiltin = referenced.some(([, text]) => /\{\{\s*(?!var[.:])[a-z]/i.test(text));
+        const needsRefresh = nextBuiltin && (!builtinLoaded || liveChanged);
+        hasBuiltin = nextBuiltin;
+        if (hasBuiltin && live && !document.hidden) {
+            syncTimer(tickingExpressions.length ? 1000 : 5000);
+            if (needsRefresh) refresh();
+        } else {
+            syncTimer(0);
         }
         signature = JSON.stringify(expressions.map(resolve));
     }
@@ -115,15 +193,20 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
                 } catch { return; }
             }
             if (!destroyed) { notify(); configure(); }
-        } else if (/(?:-update|-snapshot)$/.test(message.type || '') && expressions.length) {
+        } else if (/(?:-update|-snapshot)$/.test(message.type || '') && hasBuiltin) {
             // Status fetches are coalesced; never poll unreferenced live domains.
-            const domain = String(message.type).split('-')[0];
-            if (expressions.some(value => value.includes(`${domain}.`))) await refresh();
+            const base = String(message.type).replace(/(?:-update|-snapshot)$/, '');
+            const prefixes = WS_DOMAIN_PREFIXES[base] || [`${base.split('-')[0]}.`];
+            const hay = liveExpressions || expressions.join(' ');
+            if (prefixes.some(prefix => hay.includes(prefix))) await refresh();
         }
     }
     const onVisible = () => {
-        if (document.hidden) { clearInterval(timer); timer = 0; }
-        else { configure(); refresh(); }
+        if (document.hidden) { syncTimer(0); }
+        else if (live && hasBuiltin) {
+            syncTimer(tickingExpressions.length ? 1000 : 5000);
+            refresh();
+        }
     };
     document.addEventListener('visibilitychange', onVisible);
     return {
@@ -131,7 +214,7 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
         getStatus: () => status,
         destroy() {
             destroyed = true;
-            clearInterval(timer);
+            syncTimer(0);
             document.removeEventListener('visibilitychange', onVisible);
         }
     };

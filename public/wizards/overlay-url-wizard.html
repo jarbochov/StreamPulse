@@ -1467,14 +1467,15 @@
         const pollTourneyBadge = $('poll-tourney-badge') ? $('poll-tourney-badge').value : '1';
         const pollTourneyP1Color = $('poll-tourney-p1color') ? readCtrlVal('poll-tourney-p1color').trim() : '';
         const pollTourneyP2Color = $('poll-tourney-p2color') ? readCtrlVal('poll-tourney-p2color').trim() : '';
+        const isPollTourneyLive = pollTourneyLayout === 'live';
         setUrl('poll-tourney-url', buildUrl('/poll-tournament.html', {
-            control: pollTourneyLayout === 'live' ? 'live' : '',
+            control: isPollTourneyLive ? 'live' : '',
             layout: !['tree', 'live'].includes(pollTourneyLayout) ? pollTourneyLayout : '',
             overlay: pollTourneyTheme !== 'card' ? pollTourneyTheme : '',
             radius: pollTourneyRadius,
             showscores: pollTourneyScores === '0' ? '0' : '',
             confetti: pollTourneyConfetti === '0' ? '0' : '',
-            focus: (pollTourneyCamera === '1' || pollTourneyCamera === '0') ? pollTourneyCamera : '',
+            focus: !isPollTourneyLive && (pollTourneyCamera === '1' || pollTourneyCamera === '0') ? pollTourneyCamera : '',
             glide: pollTourneyGlide === '0' ? '0' : '',
             focusbadge: pollTourneyBadge === '1' ? '1' : (pollTourneyBadge === '0' ? '0' : ''),
             p1color: pollTourneyP1Color,

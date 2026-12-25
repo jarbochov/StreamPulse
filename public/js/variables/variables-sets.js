@@ -2,7 +2,7 @@
 
 import { api, esc, pickImage, slugId, state, toast } from './variables-state.js';
 import { bindLinkControls, linkControl } from './variables-links.js';
-import { bindSetOrderControls, renderSetOrderControls } from './set-order-controls.js';
+import { bindSetOrderControls, renderOrderGrip, renderOrderModeSelect } from './set-order-controls.js';
 
 const SVG_PLUS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 const SVG_EDIT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
@@ -286,12 +286,18 @@ function renderSlotCard(setObj, slotNum, entry) {
         return `<span class="queue-chip" title="${esc(qEntry.label)}"><span>${esc(qEntry.label)}</span><button type="button" data-set-act="q-remove" data-slot="${slotNum}" data-q-idx="${qIdx}" aria-label="Remove from queue">&times;</button></span>`;
     }).filter(Boolean).join('');
 
+    const isManualOrder = (setObj.ordering?.mode || 'manual') === 'manual';
+    const slotId = setObj.ordering?.slotIds?.[slotNum - 1] || `slot_${slotNum}`;
+    const canReorderSlot = isManualOrder && (setObj.slotsCount || 0) > 1;
+
     return `
         <div class="slot-card ${entry ? 'filled' : 'empty'}"
              data-set="${esc(setObj.id)}"
              data-slot="${slotNum}"
+             ${canReorderSlot ? `data-order-kind="slots" data-order-id="${esc(slotId)}"` : ''}
              ${entry && allowsSetDragging(setObj) ? 'draggable="true"' : ''}>
             <div class="slot-head">
+                ${canReorderSlot ? renderOrderGrip(displayName, 'Drag to reorder output slot position') : ''}
                 <input type="text"
                        class="slot-name-input"
                        data-slot-name="${slotNum}"
@@ -404,12 +410,17 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
         liveSlotLabels.length ? `<span class="live-slot-pill">${esc(liveSlotLabels.join(', '))}</span>` : ''
     ].filter(Boolean).join('');
 
+    const isManualOrder = (setObj.ordering?.mode || 'manual') === 'manual';
+
     return `
         <div class="roster-item ${isLive ? 'is-live' : ''} ${isRotatingNow ? 'is-rotating' : ''} ${!isEnabled ? 'is-disabled' : ''}"
              ${slotsCount > 0 && allowsSetDragging(setObj) ? 'draggable="true"' : ''}
+             ${isManualOrder ? `data-order-kind="roster" data-order-id="${esc(entry.id)}"` : ''}
              data-set="${esc(setObj.id)}"
              data-entry="${esc(entry.id)}">
-            ${slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : ''}
+            ${isManualOrder
+                ? renderOrderGrip(entry.label || entry.id, 'Drag grip to reorder entry')
+                : (slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : '')}
             ${getEntryThumb(setObj, entry)}
             <div class="roster-meta">
                 <div class="roster-name">${posBadge}${esc(entry.label)}${liveBadge}</div>
@@ -507,14 +518,19 @@ function renderRosterTable(setObj, filteredRoster, enabledPosById) {
             ? `<button type="button" class="b sm ${isLive ? 'primary' : ''}" data-set-act="assign" data-slot="1" data-entry="${esc(entry.id)}">${isLive ? (rotLiveActive ? 'Default' : 'Live') : (rotLiveActive ? 'Default' : 'Activate')}</button>`
             : '';
 
+        const isManualOrder = (setObj.ordering?.mode || 'manual') === 'manual';
+
         return `
             <tr class="roster-tbl-row ${isLive ? 'is-live' : ''} ${!isEnabled ? 'is-disabled' : ''}"
                 ${slotsCount > 0 && allowsSetDragging(setObj) ? 'draggable="true"' : ''}
+                ${isManualOrder ? `data-order-kind="roster" data-order-id="${esc(entry.id)}"` : ''}
                 data-set="${esc(setObj.id)}"
                 data-entry="${esc(entry.id)}">
                 <td class="roster-tbl-entry">
                     <div class="roster-tbl-entry-inner">
-                        ${slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : ''}
+                        ${isManualOrder
+                            ? renderOrderGrip(entry.label || entry.id, 'Drag grip to reorder entry')
+                            : (slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : '')}
                         <span class="roster-tbl-label">${posBadge}${esc(entry.label)}</span>
                         ${badges}
                     </div>
@@ -780,6 +796,9 @@ function renderDirectory(sets, activeSet) {
         return true;
     });
 
+    const dirMode = state.setDirectoryOrder?.mode || 'manual';
+    const isDirManual = dirMode === 'manual';
+
     const rowsHtml = visible.length
         ? visible.map(s => {
             const isRot = supportsRotation(s) && Boolean(s.rotation?.enabled);
@@ -803,7 +822,8 @@ function renderDirectory(sets, activeSet) {
                 : '';
 
             return `
-                <div class="set-dir-item ${s.id === activeSet.id ? 'active' : ''} ${isRot ? 'is-rotating' : ''}">
+                <div class="set-dir-item ${s.id === activeSet.id ? 'active' : ''} ${isRot ? 'is-rotating' : ''}"${isDirManual ? ` data-order-kind="directory" data-order-id="${esc(s.id)}"` : ''}>
+                    ${isDirManual ? renderOrderGrip(s.name || s.id, 'Drag to reorder set') : ''}
                     <button type="button" class="set-dir-main" data-select-set="${esc(s.id)}">
                         <div class="set-dir-top">
                             <span class="set-dir-dot" aria-hidden="true"></span>
@@ -820,6 +840,10 @@ function renderDirectory(sets, activeSet) {
     return `
         <aside class="sets-dir" aria-label="Variable Sets Directory">
             <input type="search" id="set-dir-search" class="sets-dir-search" value="${esc(directoryFilter)}" placeholder="Search sets (${sets.length})..." aria-label="Search variable sets">
+            <div class="sets-dir-order-row">
+                <span class="sets-dir-order-label">Order</span>
+                ${renderOrderModeSelect('directory', dirMode, 'Set directory order')}
+            </div>
             <div class="sets-dir-filters" role="group" aria-label="Filter sets">
                 <button type="button" class="sets-filter-btn${directoryMode === 'all' ? ' active' : ''}" data-dir-mode="all">All (${counts.all})</button>
                 ${counts.rotating ? `<button type="button" class="sets-filter-btn${directoryMode === 'rotating' ? ' active' : ''}" data-dir-mode="rotating">Rotating (${counts.rotating})</button>` : ''}
@@ -934,7 +958,6 @@ export function renderSets() {
                         </details>
                     </div>
                 </div>
-                ${renderSetOrderControls(sets, activeSet, state.setDirectoryOrder)}
                 <div class="${useSplit ? 'sets-split' : ''}" style="${useSplit ? '' : 'display:grid; gap:.85rem;'}">
                     <div>
                         ${slotsCount > 0 ? `
@@ -955,6 +978,7 @@ export function renderSets() {
                         <div class="set-section-title" style="flex-wrap:wrap;">
                             <span title="${slotsCount > 0 && allowsSetDragging(activeSet) ? 'Drag entries onto any output slot' : 'Manage entries in this set'}">Entries (${filteredRoster.length}${(activeSet.roster || []).length !== filteredRoster.length ? ` / ${(activeSet.roster || []).length}` : ''})</span>
                             <div style="display:flex; gap:.4rem; align-items:center; text-transform:none; letter-spacing:0; font-weight:500; flex-wrap:wrap;">
+                                <label class="set-order-inline">Order ${renderOrderModeSelect('set', activeSet.ordering?.mode || 'manual', 'Current set order')}</label>
                                 ${(activeSet.roster || []).length > 3 || rosterFilter ? `<input type="search" id="set-roster-filter" value="${esc(rosterFilter)}" placeholder="Filter entries..." style="padding:.24rem .55rem; font-size:.78rem; width:11rem;">` : ''}
                                 <div class="roster-view-seg" role="group" aria-label="Entries view">
                                     <button type="button" class="roster-view-btn${rosterView === 'table' ? ' active' : ''}" data-roster-view="table" aria-pressed="${rosterView === 'table'}" title="Table view">${SVG_TABLE} Table</button>
@@ -1591,7 +1615,11 @@ export function bindSetEvents(onReload) {
     reloadHandler = onReload;
     const host = document.getElementById('sets-list');
     if (!host) return;
-    bindSetOrderControls(host, () => (state.variableSets || []).find(s => s.id === localStorage.getItem('variables_active_set')), () => reloadHandler());
+    bindSetOrderControls(host, triggerEl => {
+        const cardId = triggerEl?.closest?.('[data-set-card]')?.dataset.setCard
+            || host.querySelector('[data-set-card]')?.dataset.setCard;
+        return (state.variableSets || []).find(s => s.id === cardId) || null;
+    }, () => reloadHandler());
 
     document.getElementById('set-add-btn')?.addEventListener('click', () => openSetModal());
 
@@ -1883,13 +1911,14 @@ export function bindSetEvents(onReload) {
 
     // HTML5 Drag-and-Drop: Roster -> Slot (assign), Slot -> Slot (swap)
     host.addEventListener('dragstart', e => {
+        if (e.target.closest('[data-order-grip]')) return;
         const setId = e.target.closest('[data-set]')?.dataset.set;
         const draggedSet = (state.variableSets || []).find(set => set.id === setId);
         if (draggedSet && !allowsSetDragging(draggedSet)) {
             e.preventDefault();
             return;
         }
-        const rosterEl = e.target.closest('.roster-item[data-entry]');
+        const rosterEl = e.target.closest('.roster-item[data-entry], .roster-tbl-row[data-entry]');
         if (rosterEl) {
             dragPayload = { kind: 'roster', setId: rosterEl.dataset.set, entryId: rosterEl.dataset.entry };
             e.dataTransfer.effectAllowed = 'copyMove';

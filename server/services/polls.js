@@ -507,7 +507,10 @@ function createPollService({
             resultsSeconds: Math.max(3, Math.min(300, Number(params.resultsSeconds) || 15)),
             celebration: {
                 sound: String(params.celebration?.sound || ''),
-                volume: Math.max(0, Math.min(100, Number(params.celebration?.volume ?? 75))),
+                volume: (() => {
+                    const v = Number(params.celebration?.volume);
+                    return Math.max(0, Math.min(100, Number.isFinite(v) ? v : 75));
+                })(),
                 video: String(params.celebration?.video || ''),
                 videoSound: Boolean(params.celebration?.videoSound),
                 confetti: params.celebration?.confetti !== false,
@@ -1825,18 +1828,29 @@ function createPollService({
         return getPublicPayload(activePoll);
     }
 
+    function parseVotingRuleBool(raw) {
+        if (typeof raw === 'boolean') return raw;
+        if (raw === 1 || raw === '1' || String(raw).trim().toLowerCase() === 'true') return true;
+        if (raw === 0 || raw === '0' || String(raw).trim().toLowerCase() === 'false') return false;
+        return null;
+    }
+
     function updatePollVotingSettings(settings = {}) {
         if (!activePoll || activePoll.status !== 'ACTIVE') throw new Error('No active poll');
         const keys = ['numberVoting', 'keywordVoting', 'allowVoteChange'];
         const updates = keys.filter(key => settings[key] !== undefined);
-        if (!updates.length || updates.some(key => typeof settings[key] !== 'boolean')) {
-            throw new Error('Provide boolean voting rules');
+        const parsed = {};
+        for (const key of updates) {
+            const val = parseVotingRuleBool(settings[key]);
+            if (val === null) throw new Error('Provide boolean voting rules');
+            parsed[key] = val;
         }
+        if (!updates.length) throw new Error('Provide boolean voting rules');
         const linked = getLinkedTournament(activePoll);
         activePoll.settings ||= {};
         for (const key of updates) {
-            activePoll.settings[key] = settings[key];
-            if (linked) linked.tournament[key] = settings[key];
+            activePoll.settings[key] = parsed[key];
+            if (linked) linked.tournament[key] = parsed[key];
         }
         save();
         broadcastUpdate();
@@ -2477,14 +2491,18 @@ function createPollService({
             }
         }
         if (settings.blind !== undefined) targetTourney.blind = Boolean(settings.blind);
+        let activePollRulesChanged = false;
         for (const key of ['numberVoting', 'keywordVoting', 'allowVoteChange']) {
             if (settings[key] === undefined) continue;
-            targetTourney[key] = Boolean(settings[key]);
+            const parsed = parseVotingRuleBool(settings[key]);
+            if (parsed === null) throw new Error(`Invalid boolean value for ${key}`);
+            targetTourney[key] = parsed;
             if (getLinkedTournament(activePoll)?.tournament === targetTourney) {
                 activePoll.settings[key] = targetTourney[key];
-                broadcastUpdate();
+                activePollRulesChanged = true;
             }
         }
+        if (activePollRulesChanged) broadcastUpdate();
         if (settings.highlightLive !== undefined) targetTourney.highlightLive = Boolean(settings.highlightLive);
         if (settings.activeMatchId !== undefined) {
             targetTourney.activeMatchId = (settings.activeMatchId === null || settings.activeMatchId === 'none' || settings.activeMatchId === '') ? null : String(settings.activeMatchId);
@@ -2619,11 +2637,11 @@ function createPollService({
             isPoll: isPollTourney,
             ...current
         };
-        broadcastToOverlays('tournament-view', viewPayload);
         if (isPollTourney) {
             broadcastToOverlays('poll-tournament-view', viewPayload);
             broadcastPollTournamentUpdate();
         } else {
+            broadcastToOverlays('tournament-view', viewPayload);
             broadcastTournamentUpdate();
         }
 

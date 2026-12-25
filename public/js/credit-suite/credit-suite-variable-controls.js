@@ -80,11 +80,17 @@ export function mountCreditVariableControls(root, state) {
         wrap.append(pick);
         if (token) {
             field.disabled = true;
+            const pairedColor = wrap.parentElement?.querySelector('input[type="color"]');
+            if (pairedColor && pairedColor !== field) pairedColor.disabled = true;
             const resolved = state.variableFeed.resolve(token);
             const saved = engine.bindingPath(object, target.path)?.owner[engine.bindingPath(object, target.path)?.key];
             const value = engine.coerceValue(resolved, saved);
             if (field.type === 'checkbox') field.checked = value;
+            else if (field.type === 'color') field.value = /^#[\da-f]{6}/i.test(String(value)) ? String(value).slice(0, 7) : '#000000';
             else field.value = value;
+            if (pairedColor && pairedColor !== field && /^#[\da-f]{6}/i.test(String(value))) {
+                pairedColor.value = String(value).slice(0, 7);
+            }
             const unlink = document.createElement('button');
             unlink.type = 'button';
             unlink.className = 'cs-variable-pick';
@@ -97,6 +103,8 @@ export function mountCreditVariableControls(root, state) {
             wrap.append(unlink);
             const note = document.createElement('small');
             note.className = 'cs-variable-note';
+            note.dataset.csBoundToken = token;
+            note.dataset.csBoundFallback = String(saved);
             note.textContent = `${token} · fallback: ${String(saved)}`;
             wrap.append(note);
         }

@@ -246,6 +246,9 @@
             ws.onmessage = ev => {
                 try {
                     const msg = JSON.parse(ev.data);
+                    if (msg.type === 'variables-update' && msg.data?.variables) {
+                        variablesMap = flattenVariables(msg.data);
+                    }
                     variableFeed.handleMessage(msg);
                     if (msg.type === 'credit-suite-update') {
                         const payload = msg.data || {};

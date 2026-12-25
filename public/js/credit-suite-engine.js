@@ -921,7 +921,16 @@ var StreamPulseCreditSuiteEngine = (() => {
           align: ["left", "center", "right"].includes(s.align) ? s.align : "center",
           italic: Boolean(s.italic),
           underline: Boolean(s.underline),
-          uppercase: s.uppercase === void 0 || s.uppercase === null || s.uppercase === "" ? "" : Boolean(s.uppercase),
+          uppercase: (() => {
+            if (s.uppercase === void 0 || s.uppercase === null || s.uppercase === "") return "";
+            if (typeof s.uppercase === "string") {
+              const lower = s.uppercase.trim().toLowerCase();
+              if (["false", "0", "no", "off"].includes(lower)) return false;
+              if (["true", "1", "yes", "on"].includes(lower)) return true;
+              return "";
+            }
+            return Boolean(s.uppercase);
+          })(),
           letterSpacing: s.letterSpacing === "" || s.letterSpacing === void 0 || s.letterSpacing === null ? "" : clamp(s.letterSpacing, -0.05, 0.8, ""),
           textShadow: Boolean(s.textShadow),
           maxWidth: s.maxWidth === "" || s.maxWidth === void 0 || s.maxWidth === null ? "" : clamp(s.maxWidth, 200, 3840, ""),

@@ -72,7 +72,7 @@ export async function loadPollTournamentLibrary(force = false) {
                         pollTournamentTemplates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
                     $('tournament-templates-list').innerHTML = pollTournamentTemplates.length
                         ? pollTournamentTemplates.map(t => `<div class="history-item tournament-library-item" data-template-id="${esc(t.id)}">
-                            <div><div class="history-title">${esc(t.name)}</div><div class="history-meta">${esc(tournamentSummary(t))} · ${t.matchDuration}s per match${t.blind ? ' · Blind' : ''} · <button class="btn-secondary btn-sm" data-library-action="copy-id" data-id="${esc(t.id)}" title="Copy tournament template ID for Companion">Copy ID</button></div></div>
+                            <div><div class="history-title">${esc(t.name)}</div><div class="history-meta">${esc(tournamentSummary(t))} · ${t.matchDuration ? `${t.matchDuration}s per match` : 'Manual'}${t.blind ? ' · Blind' : ''} · <button class="btn-secondary btn-sm" data-library-action="copy-id" data-id="${esc(t.id)}" title="Copy tournament template ID for Companion">Copy ID</button></div></div>
                             <div style="display: flex; gap: 0.4rem;"><button class="btn-secondary btn-sm" data-library-action="load-template" data-id="${esc(t.id)}">Load Template</button><button class="btn-danger btn-sm" data-library-action="delete-template" data-id="${esc(t.id)}">Delete</button></div>
                         </div>`).join('') : '<p class="history-meta">No tournament templates yet. Save one from the creation form or the current bracket.</p>';
                     $('tournament-history-list').innerHTML = pollTournamentSavedBrackets.length
@@ -739,11 +739,17 @@ export async function extendLiveMatchTimer(sec) {
                     body: JSON.stringify({ extendDuration: sec })
                 });
                 const data = await res.json();
-                if (data.ok) {
+                if (res.ok && data.status === 'ok') {
+                    if (data.tournament) {
+                        setActiveTourneyData(data.tournament);
+                        renderTournamentStudio(activeTourneyData);
+                    }
                     toast(`Added +${sec}s to live voting match!`);
+                } else {
+                    throw new Error(data.error || 'Error extending match timer');
                 }
             } catch (err) {
-                toast('Error extending match timer');
+                toast(err.message || 'Error extending match timer');
             }
         }
 

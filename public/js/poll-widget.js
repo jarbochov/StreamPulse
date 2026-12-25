@@ -81,19 +81,19 @@
             .sp-poll{width:100%;height:100%;container:sp-poll / size;overflow:hidden}
             .sp-poll-content{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;gap:clamp(2px,2cqh,8px);padding:clamp(3px,2cqw,16px)}
             .sp-poll-header{display:flex;align-items:center;gap:8px;min-width:0;flex:none;font-size:min(calc(var(--poll-size)*1.16),11cqh);line-height:1.15}
-            .sp-poll-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+            .sp-poll-title{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
             .sp-poll-timer{flex:none;font-variant-numeric:tabular-nums;opacity:.8}
             .sp-poll [hidden]{display:none!important}
             .sp-poll-choices{display:flex;flex-direction:column;flex:1;min-height:0;gap:clamp(1px,1.6cqh,4px)}
             .sp-poll-choice{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(1px,.8cqh,2px);font-size:min(var(--poll-size),calc(40cqh / var(--poll-count)));line-height:1.05}
             .sp-poll-label{display:flex;align-items:center;gap:8px;min-width:0;min-height:0}
-            .sp-poll-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            .sp-poll-name{flex:1;min-width:0;overflow-wrap:anywhere}
             .sp-poll-metric{flex:none;font-variant-numeric:tabular-nums;opacity:.8}
             .sp-poll-track{height:clamp(2px,2cqh,6px);flex-shrink:0;overflow:hidden;border-radius:999px;background:var(--poll-track)}
             .sp-poll-fill{height:100%;background:var(--poll-accent);border-radius:inherit;transition:width .25s ease}
             .sp-poll-choice[data-winner=true] .sp-poll-name{color:var(--poll-winner);font-weight:700}
             .sp-poll-choice[data-winner=true] .sp-poll-fill{background:var(--poll-winner)}
-            .sp-poll-footer{flex:none;font-size:min(calc(var(--poll-size)*.8),8cqh);line-height:1.1;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            .sp-poll-footer{flex:none;font-size:min(calc(var(--poll-size)*.8),8cqh);line-height:1.1;opacity:.7;overflow-wrap:anywhere}
             @container sp-poll (max-width:260px){.sp-poll-label{gap:4px}.sp-poll-header{gap:4px}}
             @media(prefers-reduced-motion:reduce){.sp-poll-fill{transition:none}}
         `;
@@ -188,14 +188,23 @@
         if (!node || !celebration) return;
         try {
             if (celebration.sound) {
-                const audio = new Audio(celebration.sound);
-                audio.volume = Math.max(0, Math.min(1, (Number(celebration.volume) || 75) / 100));
-                audio.play().catch(() => {});
+                const volNum = Number(celebration.volume);
+                const volume = Math.max(0, Math.min(1, (Number.isFinite(volNum) ? volNum : 75) / 100));
+                if (volume > 0) {
+                    const soundUrl = celebration.sound === '/audio/fanfare.mp3' ? '/sounds/celebration/fanfare_steel.mp3' : celebration.sound;
+                    const audio = new Audio(soundUrl);
+                    audio.volume = volume;
+                    audio.play().catch(() => {});
+                }
             }
         } catch {}
 
-        if (celebration.confetti !== false && typeof window !== 'undefined') {
+        if (celebration.confetti !== false && typeof window !== 'undefined' && !document.hidden) {
             try {
+                if (node._pollConfettiRaf) {
+                    cancelAnimationFrame(node._pollConfettiRaf);
+                    node._pollConfettiRaf = 0;
+                }
                 let canvas = node.querySelector('.sp-poll-confetti');
                 if (!canvas) {
                     canvas = document.createElement('canvas');
@@ -220,7 +229,8 @@
                     }
                     let frame = 0;
                     function anim() {
-                        if (frame++ > 60 || !particles.length) {
+                        if (frame++ > 60 || !particles.length || !node.isConnected || document.hidden) {
+                            node._pollConfettiRaf = 0;
                             ctx.clearRect(0, 0, canvas.width, canvas.height);
                             return;
                         }
@@ -233,7 +243,7 @@
                             ctx.fillStyle = p.color;
                             ctx.fillRect(p.x, p.y, p.size, p.size * 0.6);
                         }
-                        requestAnimationFrame(anim);
+                        node._pollConfettiRaf = requestAnimationFrame(anim);
                     }
                     anim();
                 }

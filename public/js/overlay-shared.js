@@ -22395,7 +22395,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       node.style.fontSize = `${size}px`;
       return node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1 && (!columnar || inside());
     };
-    let lo = 8, hi = mode === "fit" ? 400 : base;
+    let lo = Math.min(8, base), hi = mode === "fit" ? 400 : base;
     let chosen = base;
     if (!fits(hi)) {
       while (hi - lo > 1) {

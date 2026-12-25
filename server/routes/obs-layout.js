@@ -1425,9 +1425,11 @@ module.exports = function createObsLayoutRoutes({
                 if (!layouts.some(item => item.id === fromLayoutId && item.id !== layout.id && item.sceneName === layout.sceneName)) {
                     throw new Error('Transition origin must be another saved layout in the same scene');
                 }
+                const rawAspectDur = value('aspectDurationMs');
+                const aspectDurationMs = rawAspectDur === '' ? undefined : rawAspectDur;
                 const transitions = (layout.transitions || []).filter(rule => rule.fromLayoutId !== fromLayoutId);
                 if (![true, '1', 'true'].includes(value('remove'))) transitions.push({
-                    fromLayoutId, order: value('order'), aspectDurationMs: value('aspectDurationMs')
+                    fromLayoutId, order: value('order'), aspectDurationMs
                 });
                 const saved = obsLayoutService.saveLayout({ ...layout, transitions });
                 sendJson(res, { ok: true, ...saved });
@@ -1526,6 +1528,7 @@ module.exports = function createObsLayoutRoutes({
                 for (const entry of resolved) {
                     const { savedItem, match } = entry;
                     if (!direction || !savedItem.aspect || savedItem.visible === false || match.sceneItemEnabled === false) continue;
+                    if (!savedItem.transform && typeof savedItem.visible !== 'boolean') continue;
                     if (!['move', 'cut'].includes(savedItem.motion?.transitionType || transitionType)) {
                         throw new Error('Directional Aspect / Move sequencing requires Move or Cut, not Fade or Move + Fade');
                     }
@@ -1574,9 +1577,11 @@ module.exports = function createObsLayoutRoutes({
                     if (!token) { token = motionEngine.reserve(entryTarget); tokens.push(token); }
                     if (token.cancelled) continue;
                     let startedAspect = null;
+                    const fromVisible = match.sceneItemEnabled !== false;
+                    const targetVisible = typeof savedItem.visible === 'boolean' ? savedItem.visible : fromVisible;
                     const visibilityTransition = savedItem.itemTransition?.scope === 'layout' ? savedItem.itemTransition : null;
                     const hasCanvasSlide = visibilityTransition && [visibilityTransition.showKind, visibilityTransition.hideKind].includes('canvas_slide');
-                    if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout' && !hasCanvasSlide) {
+                    if (savedItem.itemTransition && savedItem.itemTransition.scope === 'layout' && !hasCanvasSlide && fromVisible !== targetVisible) {
                         obsLayoutService.setItemTransition(layout.sceneName, savedItem.sourceName, savedItem.itemTransition);
                     }
                     if (savedItem.aspect && !reservedItem.layoutMorph) {
@@ -1611,9 +1616,11 @@ module.exports = function createObsLayoutRoutes({
                                     onFinish: result => {
                                         if ((result.cancelled || result.error) && startedAspect
                                             && JSON.stringify(obsLayoutService.getState().sources[savedItem.sourceName]) === startedAspect) {
-                                            obsLayoutService.setSourceAspect(savedItem.sourceName, result.aspect
-                                                ? { ...savedItem.aspect, ...result.aspect }
-                                                : (previousAspects[savedItem.sourceName] || { ratio: 'native', durationMs: 0 }));
+                                            const fallback = previousAspects[savedItem.sourceName] || { ratio: 'native', durationMs: 0 };
+                                            const nextAspect = !result.error && result.cancelled && result.aspect
+                                                ? { ...(previousAspects[savedItem.sourceName] || savedItem.aspect), ...result.aspect }
+                                                : fallback;
+                                            obsLayoutService.setSourceAspect(savedItem.sourceName, nextAspect);
                                         }
                                     }
                                 }

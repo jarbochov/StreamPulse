@@ -738,6 +738,13 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         return nextSet;
     }
 
+    function saveDirectoryOrder(next) {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(`${setDirectoryFile}.tmp`, JSON.stringify(next, null, 2));
+        fs.renameSync(`${setDirectoryFile}.tmp`, setDirectoryFile);
+        setDirectoryOrder = next;
+    }
+
     function deleteSet(setId) {
         const cleanId = normSetId(setId);
         if (!sets[cleanId]) throw new Error('Set not found');
@@ -747,13 +754,32 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         for (const [k, v] of Object.entries(vars)) {
             if (v?.setId === cleanId) delete vars[k];
         }
+        const remainingIds = Object.keys(sets);
+        const hadManual = Array.isArray(setDirectoryOrder.manual) && setDirectoryOrder.manual.includes(cleanId);
+        const hadLocked = Array.isArray(setDirectoryOrder.locked) && setDirectoryOrder.locked.includes(cleanId);
+        if (hadManual || hadLocked) {
+            saveDirectoryOrder({
+                mode: setDirectoryOrder.mode,
+                manual: setOrder.reconcile(setDirectoryOrder.manual, remainingIds),
+                locked: setOrder.reconcile(setDirectoryOrder.locked, remainingIds)
+            });
+        }
         saveSets({ saveVarsAlso: true });
         return listSets();
     }
 
     function updateDirectoryOrder(options = {}) {
+        const hasMode = options.mode !== undefined && options.mode !== '';
+        const hasFrom = options.from !== undefined && options.from !== '';
+        const hasTo = options.to !== undefined && options.to !== '';
+        if (!hasMode && !hasFrom && !hasTo) {
+            throw new Error('Specify mode or from and to');
+        }
+        if (hasFrom !== hasTo) {
+            throw new Error('Specify both from and to');
+        }
         const before = listSets().map(set => set.id);
-        const mode = options.mode ?? setDirectoryOrder.mode;
+        const mode = hasMode ? options.mode : setDirectoryOrder.mode;
         if (!setOrder.MODES.includes(mode)) throw new Error('Unknown ordering mode');
         const next = {
             mode,
@@ -761,26 +787,32 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             locked: mode === 'locked' && setDirectoryOrder.mode !== 'locked'
                 ? before : setOrder.reconcile(setDirectoryOrder.locked, before)
         };
-        if (options.from !== undefined || options.to !== undefined) {
+        if (hasFrom && hasTo) {
             if (mode !== 'manual') throw new Error('Choose Manual ordering before dragging');
             const from = next.manual.indexOf(String(options.from));
             const to = next.manual.indexOf(String(options.to));
             if (from < 0 || to < 0) throw new Error('Set no longer exists; refresh and retry');
             next.manual.splice(to, 0, next.manual.splice(from, 1)[0]);
         }
-        fs.mkdirSync(dataDir, { recursive: true });
-        fs.writeFileSync(`${setDirectoryFile}.tmp`, JSON.stringify(next, null, 2));
-        fs.renameSync(`${setDirectoryFile}.tmp`, setDirectoryFile);
-        setDirectoryOrder = next;
+        saveDirectoryOrder(next);
         notifyChange();
         return { setDirectoryOrder, sets: listSets() };
     }
 
     function updateSetOrderRaw(setId, options = {}) {
         const setObj = sets[normSetId(setId)];
-        if (!setObj) throw new Error('Set not found');
-        if (options.mode !== undefined) setOrder.setMode(setObj, options.mode);
-        if (options.kind !== undefined) setOrder.move(setObj, options.kind, options.from, options.to);
+        if (!setObj) throw Object.assign(new Error('Set not found'), { status: 404 });
+        const hasMode = options.mode !== undefined && options.mode !== '';
+        const hasKind = options.kind !== undefined && options.kind !== '';
+        const hasMoveIds = (options.from !== undefined && options.from !== '') || (options.to !== undefined && options.to !== '');
+        if (!hasMode && !hasKind) {
+            throw new Error(hasMoveIds ? 'Unknown ordering type' : 'Specify mode or kind, from, and to');
+        }
+        if (hasKind && ((options.from === undefined || options.from === '') || (options.to === undefined || options.to === ''))) {
+            throw new Error('Specify both from and to');
+        }
+        if (hasMode) setOrder.setMode(setObj, options.mode);
+        if (hasKind) setOrder.move(setObj, options.kind, options.from, options.to);
         setObj.updatedAt = Date.now();
         materializeSetVars(setObj);
         for (const other of Object.values(sets)) {
@@ -1327,7 +1359,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             const id = normSetId(s.id);
             sets[id] = normalizeSetPayload(id, sets[id], sets[id]);
             const previous = previousRosters.has(id) ? { roster: previousRosters.get(id) } : null;
-            setOrder.ensure(sets[id], previous);
+            setOrder.ensure(sets[id], previous, { preserveEdited: Boolean(s.ordering && typeof s.ordering === 'object') });
             setOrder.apply(sets[id]);
         }
         for (const [id, roster] of previousRosters) {
@@ -1339,10 +1371,19 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 if (!next || next.type !== field.type || next.targetSet !== field.targetSet) assertUnreferenced(id, undefined, field.key);
             }
         }
+        if (payload.setDirectoryOrder && typeof payload.setDirectoryOrder === 'object') {
+            const currentIds = Object.keys(sets);
+            const dirSrc = payload.setDirectoryOrder;
+            saveDirectoryOrder({
+                mode: setOrder.MODES.includes(dirSrc.mode) ? dirSrc.mode : setDirectoryOrder.mode,
+                manual: setOrder.reconcile(dirSrc.manual, currentIds),
+                locked: setOrder.reconcile(dirSrc.locked, currentIds)
+            });
+        }
         for (const s of Object.values(sets)) materializeSetVars(s);
         saveSets({ saveVarsAlso: true });
         for (const id of Object.keys(sets)) scheduleRotation(id);
-        return { ok: true, importedVars: varCount, importedSets: setCount, variables: list(), groups: listGroups(), sets: listSets() };
+        return { ok: true, importedVars: varCount, importedSets: setCount, variables: list(), groups: listGroups(), sets: listSets(), setDirectoryOrder };
     }
 
     function toCsvCell(val) {

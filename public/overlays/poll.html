@@ -337,9 +337,7 @@
         .choice-name {
             font-weight: 600;
             color: var(--poll-text);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            overflow-wrap: anywhere;
         }
 
         .winner-tag {
@@ -647,6 +645,7 @@
                     currentPoll = null;
                     clearTimeout(fadeOutTimer);
                     stage.classList.add('hidden');
+                    syncCountdownTimer();
                     return;
                 }
             }
@@ -777,6 +776,7 @@
             } else {
                 howToVoteEl.style.display = 'none';
             }
+            syncCountdownTimer();
         }
 
         function updateRemainingTimer(poll) {
@@ -794,13 +794,27 @@
             timerText.textContent = `${m}:${String(s).padStart(2, '0')}`;
         }
 
-        // Live ticking timer
-        function tickCountdown() {
-            if (currentPoll && currentPoll.status === 'ACTIVE') {
-                updateRemainingTimer(currentPoll);
+        // Live ticking timer — only runs while an active timed poll is visible
+        function syncCountdownTimer() {
+            const shouldTick = !suspended && !document.hidden && currentPoll && currentPoll.status === 'ACTIVE' && Number(currentPoll.duration) > 0;
+            if (shouldTick && !countdownTimer) {
+                countdownTimer = setInterval(tickCountdown, 1000);
+            } else if (!shouldTick && countdownTimer) {
+                clearInterval(countdownTimer);
+                countdownTimer = null;
             }
         }
-        countdownTimer = setInterval(tickCountdown, 1000);
+        function tickCountdown() {
+            if (currentPoll && currentPoll.status === 'ACTIVE' && Number(currentPoll.duration) > 0) {
+                updateRemainingTimer(currentPoll);
+            } else {
+                syncCountdownTimer();
+            }
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && currentPoll && currentPoll.status === 'ACTIVE') tickCountdown();
+            syncCountdownTimer();
+        });
 
         function esc(str) {
             return String(str || '').replace(/[&<>"']/g, c => ({
@@ -971,7 +985,7 @@
             suspended = false;
             if (currentPoll) renderPoll(currentPoll);
             tickCountdown();
-            countdownTimer = setInterval(tickCountdown, 1000);
+            syncCountdownTimer();
             connectWebSocket();
             fetchInitialPoll();
         });

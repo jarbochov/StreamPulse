@@ -1424,11 +1424,14 @@ const creditSuiteService = createCreditSuiteService({
     onTransport: snap => broadcastToOverlays('credit-suite-transport', snap),
     getVariablesState: () => ({
         variables: typeof variablesStore?.list === 'function' ? variablesStore.list() : [],
-        sets: typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : []
+        sets: typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [],
+        variableSetsEnabled: config.variable_sets_enabled !== false,
+        variableSettingsEnabled: config.variable_settings_enabled !== false
     }),
     getSessionData: () => chatData || null,
     getVariableStatus: () => ({
         ...buildStatusSnapshot(),
+        musicFetchedAt: Date.now(),
         gamePlan: buildGamePlanSnapshot(),
         weather: publicWeather(),
         goalItems: buildGoalsSnapshot().items || [],

@@ -14,10 +14,16 @@ function byOrder(items, ids, key) {
     return items.sort((a, b) => rank.get(key(a)) - rank.get(key(b)));
 }
 
-function ensure(set, previous = null) {
+function isSafeTimestamp(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER - 1000;
+}
+
+function ensure(set, previous = null, options = {}) {
     const source = set.ordering || previous?.ordering || {};
     const rosterIds = set.roster.map(entry => entry.id);
-    const oldIds = Array.isArray(source.slotIds) ? source.slotIds : [];
+    const oldIds = Array.isArray(source.slotIds)
+        ? source.slotIds.map(id => (typeof id === 'string' || typeof id === 'number' ? String(id).trim() : ''))
+        : [];
     const slotIds = [];
     let serial = 1;
     for (let i = 0; i < set.slotsCount; i++) {
@@ -28,12 +34,16 @@ function ensure(set, previous = null) {
         }
         slotIds.push(id);
     }
-    const edited = { ...(source.edited || {}) };
+    const edited = {};
+    for (const [key, val] of Object.entries(source.edited || {})) {
+        if (isSafeTimestamp(val)) edited[key] = val;
+    }
     const before = new Map((previous?.roster || []).map(entry => [entry.id, entry]));
-    const now = Math.max(Date.now(), ...Object.values(edited).filter(Number.isFinite).map(value => value + 1));
+    const maxExisting = Object.values(edited).reduce((max, value) => Math.max(max, value), 0);
+    const now = Math.min(Number.MAX_SAFE_INTEGER - 1000, Math.max(Date.now(), maxExisting + 1));
     for (const entry of set.roster) {
-        if (previous && !isDeepStrictEqual(before.get(entry.id), entry)) edited[entry.id] = now;
-        if (!Number.isFinite(edited[entry.id])) edited[entry.id] = 0;
+        if (!options.preserveEdited && previous && !isDeepStrictEqual(before.get(entry.id), entry)) edited[entry.id] = now;
+        if (!isSafeTimestamp(edited[entry.id])) edited[entry.id] = 0;
     }
     for (const id of Object.keys(edited)) if (!rosterIds.includes(id)) delete edited[id];
     set.ordering = {

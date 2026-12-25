@@ -156,6 +156,27 @@ test('Variable Set directory order is independent, persisted and restores manual
         store.reload();
         assert.deepEqual(store.listSets().map(set => set.id), ['b', 'z', 'a']);
         assert.equal((await callApi(store, 'GET', '/api/variables/set-directory-order')).json.setDirectoryOrder.mode, 'manual');
+        assert.equal((await callApi(store, 'GET', '/api/variables/set-directory-order?mode=name')).status, 200);
+        assert.deepEqual(store.listSets().map(set => set.id), ['z', 'a', 'b']);
+        assert.equal((await callApi(store, 'GET', '/api/variables/set-directory-order?_t=123')).status, 400);
+        assert.equal((await order({})).status, 400);
+        assert.equal((await order({ from: 'a' })).status, 400);
+        assert.equal((await callApi(store, 'POST', '/api/variables/sets/a/order', {})).status, 400);
+        assert.equal((await callApi(store, 'POST', '/api/variables/sets/a/order', { from: 'x', to: 'y' })).status, 400);
+        assert.equal((await callApi(store, 'POST', '/api/variables/sets/missing/order', { mode: 'name' })).status, 404);
+        assert.equal((await callApi(store, 'GET', '/api/variables/sets/a/order?mode=name')).status, 200);
+        assert.equal(getSet(store, 'a').ordering.mode, 'name');
+        store.deleteSet('b');
+        const dirData = (await callApi(store, 'GET', '/api/variables/set-directory-order')).json.setDirectoryOrder;
+        assert.equal(dirData.manual.includes('b'), false);
+        assert.equal(dirData.locked.includes('b'), false);
+        const imported = store.importBundle({
+            sets: [{ id: 'a', name: 'Alpha', roster: [{ id: 'r1', label: 'R1', values: {} }], ordering: { mode: 'recent', edited: { r1: 123456 } } }],
+            setDirectoryOrder: { mode: 'manual', manual: ['z', 'a'], locked: ['z', 'a'] }
+        });
+        assert.equal(imported.setDirectoryOrder.mode, 'manual');
+        assert.deepEqual(store.listSets().map(set => set.id), ['z', 'a']);
+        assert.equal(getSet(store, 'a').ordering.edited.r1, 123456);
     } finally {
         store.dispose();
         fs.rmSync(dir, { recursive: true, force: true });
@@ -1816,18 +1837,18 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.waitForFunction(() => !document.querySelector('#vp-entry-form'));
         assert.deepEqual(getSet(store, 'people').roster[0].values.choices, ['sword', 'badge']);
         assert.deepEqual(getSet(store, 'people').roster[0].values.gear, { sword: 3 });
-        await page.click('[data-set-order-panel] summary');
+        assert.equal(await page.$('[data-set-order-panel]'), null, 'Ordering controls should live natively on sidebar, roster, and slots without a nested panel');
         await page.evaluate(() => {
-            const from = document.querySelector('[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
-            const to = document.querySelector('[data-order-kind="roster"][data-order-id="alex"]');
+            const from = document.querySelector('.roster-tbl-row[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
+            const to = document.querySelector('.roster-tbl-row[data-order-kind="roster"][data-order-id="alex"]');
             const transfer = new window.DataTransfer();
             from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
             to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
         });
         await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).roster[0].id === 'sam');
         await page.evaluate(() => {
-            const from = document.querySelector('[data-order-kind="directory"][data-order-id="people"] [data-order-grip]');
-            const to = document.querySelector('[data-order-kind="directory"][data-order-id="equipment"]');
+            const from = document.querySelector('.set-dir-item[data-order-kind="directory"][data-order-id="people"] [data-order-grip]');
+            const to = document.querySelector('.set-dir-item[data-order-kind="directory"][data-order-id="equipment"]');
             const transfer = new window.DataTransfer();
             from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
             to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
@@ -1835,22 +1856,26 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.waitForFunction(async () => (await (await fetch('/api/variables/sets')).json()).sets[0].id === 'people');
         await page.goto(`${origin}/variable-set-operator.html#people`);
         await page.waitForSelector('[data-order-mode="set"]');
-        assert.equal(await page.$eval('[data-order-kind="roster"]', row => row.dataset.orderId), 'sam');
+        await page.click('[data-op-view="table"]');
+        await page.waitForSelector('tr[data-order-kind="roster"]');
+        assert.equal(await page.$eval('tr[data-order-kind="roster"]', row => row.dataset.orderId), 'sam');
         await page.select('[data-order-mode="set"]', 'name');
         await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).ordering.mode === 'name');
         await page.waitForFunction(() => document.querySelector('[data-order-mode="set"]')?.value === 'name');
         await page.select('[data-order-mode="set"]', 'manual');
         await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).ordering.mode === 'manual');
-        await page.waitForSelector('[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
+        await page.waitForSelector('tr[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
         await page.evaluate(() => {
-            const from = document.querySelector('[data-order-kind="roster"][data-order-id="alex"] [data-order-grip]');
-            const to = document.querySelector('[data-order-kind="roster"][data-order-id="sam"]');
+            const from = document.querySelector('tr[data-order-kind="roster"][data-order-id="alex"] [data-order-grip]');
+            const to = document.querySelector('tr[data-order-kind="roster"][data-order-id="sam"]');
             const transfer = new window.DataTransfer();
             from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
             to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
         });
         await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).roster[0].id === 'alex');
         await page.select('#op-set-select', 'order_test');
+        await page.waitForSelector('#op-slot-order-btn');
+        await page.click('#op-slot-order-btn');
         await page.waitForSelector('[data-order-kind="slots"][data-order-id="slot_2"] [data-order-grip]');
         await page.evaluate(() => {
             const from = document.querySelector('[data-order-kind="slots"][data-order-id="slot_2"] [data-order-grip]');
@@ -1865,10 +1890,10 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.goto(`${origin}/placeholders.html#sets`);
         await page.waitForSelector('[data-select-set="order_test"]');
         await page.click('[data-select-set="order_test"]');
-        await page.waitForSelector('[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
+        await page.waitForSelector('.slot-card[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
         await page.evaluate(() => {
-            const from = document.querySelector('[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
-            const to = document.querySelector('[data-order-kind="slots"][data-order-id="slot_2"]');
+            const from = document.querySelector('.slot-card[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
+            const to = document.querySelector('.slot-card[data-order-kind="slots"][data-order-id="slot_2"]');
             const transfer = new window.DataTransfer();
             from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
             to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));

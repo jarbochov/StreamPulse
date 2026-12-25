@@ -1072,7 +1072,7 @@
                 {
                     method: 'POST', path: '/api/variables/import',
                     desc: 'Import a JSON bundle of variables and Variable Sets',
-                    details: 'Restores or merges exported variables and Variable Sets.'
+                    details: 'Restores or merges exported variables, Variable Sets, and optional setDirectoryOrder.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets',
@@ -1083,12 +1083,12 @@
                 {
                     method: 'GET / POST', path: '/api/variables/set-directory-order',
                     desc: 'Read or change Variable Set directory ordering', companion: true,
-                    details: 'Plain GET returns {setDirectoryOrder:{mode,manual,locked},sets:[...]}. POST JSON {mode:"manual"|"recent"|"name"|"locked"} changes the mode; POST {from:"sponsors",to:"players"} moves a set to another set position in Manual mode. GET accepts the same query parameters, for example ?mode=name. Returns the same object; invalid modes or moves return HTTP400 {error}. Directory order never changes placeholder values.'
+                    details: 'Plain GET returns {setDirectoryOrder:{mode,manual,locked},sets:[...]}. POST JSON {mode:"manual"|"recent"|"name"|"locked"} changes the mode; POST {from:"sponsors",to:"players"} moves a set to another set position in Manual mode. GET accepts the same query parameters, for example ?mode=name. Returns the same object; invalid or empty requests return HTTP 400 {error}. Directory order never changes placeholder values.'
                 },
                 {
                     method: 'GET / POST', path: '/api/variables/sets/:setId/order',
                     desc: 'Read or change live entry and slot order', companion: true,
-                    details: 'Plain GET returns {ordering}. POST {mode:"manual"|"recent"|"name"|"locked"} changes the selected set; GET query ?mode=recent also triggers it. POST {kind:"roster",from:"alex",to:"sam"} moves an entry, and {kind:"slots",from:"slot_2",to:"slot_1"} moves a slot; GET query supports the same fields. Use roster[].id and ordering.slotIds from the full set response. Mutations return the full updated set. Moves require Manual; invalid modes, kinds or IDs return HTTP400 {error}. Manual restores its saved order; Locked freezes sorting, not assignment or rotation. Entry order affects direct numbered and Group placeholders; slot order affects numbered and first-slot aliases. Names and queues travel with their slots. Recently Edited reorders immediately after edits.'
+                    details: 'Plain GET returns {ordering}. POST {mode:"manual"|"recent"|"name"|"locked"} changes the selected set; GET query ?mode=recent also triggers it. POST {kind:"roster",from:"alex",to:"sam"} moves an entry, and {kind:"slots",from:"slot_2",to:"slot_1"} moves a slot; GET query supports the same fields. Use roster[].id and ordering.slotIds from the full set response. Mutations return the full updated set. Moves require Manual; invalid or empty requests return HTTP 400 {error} and unknown set IDs return HTTP 404 {error}. Manual restores its saved order; Locked freezes sorting, not assignment or rotation. Entry order affects direct numbered and Group placeholders; slot order affects numbered and first-slot aliases. Names and queues travel with their slots. Recently Edited reorders immediately after edits.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId',

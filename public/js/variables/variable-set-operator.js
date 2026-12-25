@@ -2,7 +2,7 @@
 import { connectLiveSocket } from '../shared/client-core.js';
 import { api, esc, pickImage, slugId, state, toast } from './variables-state.js';
 import { bindLinkControls, linkControl } from './variables-links.js';
-import { bindSetOrderControls, renderSetOrderControls } from './set-order-controls.js';
+import { ORDER_SORT_SVG, bindSetOrderControls, renderDirectoryOrderPopover, renderOrderGrip, renderOrderModeSelect, renderSlotsOrderPopover } from './set-order-controls.js';
 import { getVariableOperatorHash, initVariableOperator, renderVariableOperator, setVariableOperatorTarget, updateVariableOperatorData } from './variable-operator.js';
 
 const STORAGE_KEY = 'streampulse_operator_set';
@@ -413,12 +413,13 @@ function renderMatrixView(setObj, host) {
         return;
     }
 
+    const canDragRoster = (setObj.ordering?.mode || 'manual') === 'manual' && !isOperatorShowLocked();
     const colHeads = colEntries.map(col => {
         const slots = slotAssignmentsForEntry(setObj, col.id);
         const slotTag = slots.length
             ? `<span class="op-matrix-slot-tag">${slots[0] === 0 ? 'Active' : `Slot ${slots.join(',')}`}</span>`
             : '';
-        return `<th><div class="op-matrix-col-head"><span>${esc(col.label || col.id)}</span>${slotTag}<button type="button" class="op-btn sm" data-op-reset-entry="${esc(col.id)}" aria-label="Reset ${esc(col.label)}">Reset</button></div></th>`;
+        return `<th${canDragRoster ? ` data-order-kind="roster" data-order-id="${esc(col.id)}"` : ''}><div class="op-matrix-col-head">${canDragRoster ? renderOrderGrip(col.label || col.id, 'Drag to reorder item') : ''}<span>${esc(col.label || col.id)}</span>${slotTag}<button type="button" class="op-btn sm" data-op-reset-entry="${esc(col.id)}" aria-label="Reset ${esc(col.label)}">Reset</button></div></th>`;
     }).join('');
 
     const rowsHtml = targetItems.map(item => {
@@ -451,10 +452,15 @@ function renderMatrixView(setObj, host) {
     </table>`;
 }
 
+function isOperatorShowLocked() {
+    return isUnifiedHost() && document.documentElement.dataset.operatorLock === 'show';
+}
+
 function renderCardsView(setObj, visibleEntries, activeCols, host) {
     const showSlots = activeCols.some(c => c.key === '__slot');
     const showFlags = activeCols.some(c => c.key === '__flags');
     const fieldCols = activeCols.filter(c => Boolean(c.field));
+    const canDragRoster = (setObj.ordering?.mode || 'manual') === 'manual' && !isOperatorShowLocked();
 
     const cardsHtml = visibleEntries.map(entry => {
         const slots = slotAssignmentsForEntry(setObj, entry.id);
@@ -496,9 +502,10 @@ function renderCardsView(setObj, visibleEntries, activeCols, host) {
             </div>`
             : '';
 
-        return `<article class="op-entry-card${isSlotted ? ' is-slotted' : ''}${isDisabled ? ' is-disabled' : ''}" data-op-row="${esc(entry.id)}">
+        return `<article class="op-entry-card${isSlotted ? ' is-slotted' : ''}${isDisabled ? ' is-disabled' : ''}" data-op-row="${esc(entry.id)}"${canDragRoster ? ` data-order-kind="roster" data-order-id="${esc(entry.id)}"` : ''}>
             <div class="op-entry-card-head">
                 <div class="op-entry-card-ident">
+                    ${canDragRoster ? renderOrderGrip(entry.label || entry.id, 'Drag to reorder item') : ''}
                     ${thumb ? `<img src="${esc(thumb)}" alt="" class="op-entry-card-thumb">` : ''}
                     <div class="op-entry-card-title-wrap">
                         <div class="op-entry-card-title" data-op-card-title="${esc(entry.id)}">${esc(entry.label || entry.id)}</div>
@@ -516,6 +523,49 @@ function renderCardsView(setObj, visibleEntries, activeCols, host) {
     host.innerHTML = `<div class="op-set-cards-grid">${cardsHtml}</div>`;
 }
 
+function ensureOperatorOrderControls(sets, setObj) {
+    const select = document.getElementById('op-set-select');
+    const toolbarLeft = select?.closest('.op-toolbar-left');
+    if (!select || !toolbarLeft) return;
+    const locked = isOperatorShowLocked();
+
+    let dirWrap = document.getElementById('op-dir-order-wrap');
+    if (!dirWrap) {
+        dirWrap = document.createElement('div');
+        dirWrap.id = 'op-dir-order-wrap';
+        dirWrap.className = 'op-cols-wrap';
+        dirWrap.innerHTML = `<button type="button" class="op-btn sm" id="op-dir-order-btn" aria-expanded="false" aria-controls="op-dir-order-pop" title="Order Variable Sets">${ORDER_SORT_SVG} Sets</button><div class="op-cols-pop op-order-popover" id="op-dir-order-pop" hidden></div>`;
+        select.insertAdjacentElement('afterend', dirWrap);
+    }
+    const dirPop = document.getElementById('op-dir-order-pop');
+    dirWrap.hidden = locked || !sets.length;
+    if (dirWrap.hidden && dirPop) {
+        dirPop.hidden = true;
+        document.getElementById('op-dir-order-btn')?.setAttribute('aria-expanded', 'false');
+    } else if (dirPop) {
+        dirPop.innerHTML = renderDirectoryOrderPopover(sets, state.setDirectoryOrder);
+    }
+
+    let setWrap = document.getElementById('op-set-order-wrap');
+    if (!setWrap) {
+        setWrap = document.createElement('div');
+        setWrap.id = 'op-set-order-wrap';
+        setWrap.className = 'op-set-order-inline';
+        const viewSeg = document.getElementById('op-view-seg');
+        if (viewSeg) viewSeg.insertAdjacentElement('afterend', setWrap);
+        else toolbarLeft.appendChild(setWrap);
+    }
+    setWrap.hidden = locked || !setObj;
+    if (!setWrap.hidden && setObj) {
+        const setMode = setObj.ordering?.mode || 'manual';
+        const showSlotsPop = setMode === 'manual' && (setObj.slotsCount || 0) > 1;
+        const wasSlotsOpen = !document.getElementById('op-slot-order-pop')?.hidden;
+        setWrap.innerHTML = `${renderOrderModeSelect('set', setMode, 'Current set order')}${showSlotsPop ? `<div class="op-cols-wrap" id="op-slot-order-wrap"><button type="button" class="op-btn sm" id="op-slot-order-btn" aria-expanded="${wasSlotsOpen ? 'true' : 'false'}" aria-controls="op-slot-order-pop" title="Reorder output slots">${ORDER_SORT_SVG} Slots</button><div class="op-cols-pop op-order-popover" id="op-slot-order-pop"${wasSlotsOpen ? '' : ' hidden'}>${renderSlotsOrderPopover(setObj)}</div></div>` : ''}`;
+    } else {
+        setWrap.innerHTML = '';
+    }
+}
+
 function renderOperator() {
     const select = document.getElementById('op-set-select');
     const stats = document.getElementById('op-stats');
@@ -528,7 +578,7 @@ function renderOperator() {
 
     const sets = state.sets || [];
     if (!sets.length) {
-        document.getElementById('op-set-order-host')?.remove();
+        ensureOperatorOrderControls([], null);
         select.innerHTML = '<option value="">No variable sets</option>';
         select.disabled = true;
         if (stats) stats.textContent = '0 sets';
@@ -538,14 +588,7 @@ function renderOperator() {
     }
 
     const setObj = getActiveSet();
-    let orderHost = document.getElementById('op-set-order-host');
-    if (!orderHost) {
-        orderHost = document.createElement('div');
-        orderHost.id = 'op-set-order-host';
-        document.getElementById('op-sets-view')?.insertBefore(orderHost, host.closest('.op-card'));
-    }
-    orderHost.hidden = isUnifiedHost() && document.documentElement.dataset.operatorLock === 'show';
-    orderHost.innerHTML = orderHost.hidden ? '' : renderSetOrderControls(sets, setObj, state.setDirectoryOrder);
+    ensureOperatorOrderControls(sets, setObj);
     select.disabled = false;
     select.innerHTML = sets.map(s => `<option value="${esc(s.id)}"${s.id === setObj.id ? ' selected' : ''}>${esc(s.name)} (${(s.roster || []).length})</option>`).join('');
 
@@ -595,7 +638,9 @@ function renderOperator() {
         return;
     }
 
-    const thHtml = activeCols.map(col => {
+    const canDragRoster = (setObj.ordering?.mode || 'manual') === 'manual' && !isOperatorShowLocked();
+    const thHtml = (canDragRoster ? '<th class="op-grip-col" aria-label="Reorder"></th>' : '')
+        + activeCols.map(col => {
         const isSorted = viewCfg.sort?.key === col.key;
         const icon = isSorted ? (viewCfg.sort.dir === 'asc' ? SVG_SORT_ASC : SVG_SORT_DESC) : SVG_SORT_NONE;
         const typeSuffix = col.field ? ` <span style="opacity:.6;font-weight:500;">(${esc(col.type)})</span>` : '';
@@ -618,7 +663,8 @@ function renderOperator() {
             }
             return `<td data-col-label="${esc(col.label)}">${renderFieldCell(entry, col.field)}</td>`;
         }).join('');
-        return `<tr class="${isSlotted ? 'is-slotted' : ''} ${isDisabled ? 'is-disabled' : ''}" data-op-row="${esc(entry.id)}">
+        return `<tr class="${isSlotted ? 'is-slotted' : ''} ${isDisabled ? 'is-disabled' : ''}" data-op-row="${esc(entry.id)}"${canDragRoster ? ` data-order-kind="roster" data-order-id="${esc(entry.id)}"` : ''}>
+            ${canDragRoster ? `<td class="op-grip-col" data-col-label="Order">${renderOrderGrip(entry.label || entry.id, 'Drag to reorder item')}</td>` : ''}
             ${cellsHtml}
             <td data-col-label="Actions">
                 <button type="button" class="op-btn sm danger" data-op-delete="${esc(entry.id)}" title="Remove item" aria-label="Remove item">${SVG_TRASH}</button>
@@ -759,7 +805,16 @@ function applyOperatorMode(mode = operatorMode) {
 
 async function loadData(preserveFocus = false) {
     const activeEl = preserveFocus ? document.activeElement : null;
-    const interacting = element => element?.dataset?.opEntry || element?.dataset?.opSwatch || element?.closest?.('#op-table-host') || element?.closest?.('#vo-host');
+    const setsView = document.getElementById('op-sets-view');
+    const orderOpen = !document.getElementById('op-dir-order-pop')?.hidden || !document.getElementById('op-slot-order-pop')?.hidden;
+    const interacting = element => setsView?.dataset?.orderDragging === '1'
+        || (preserveFocus && orderOpen)
+        || element?.dataset?.opEntry
+        || element?.dataset?.opSwatch
+        || element?.closest?.('#op-table-host')
+        || element?.closest?.('#vo-host')
+        || element?.closest?.('#op-dir-order-wrap')
+        || element?.closest?.('#op-set-order-wrap');
     if (pendingSave || trackerBusy || saveError || writesPending || dirtySets.size) return;
     if (interacting(activeEl)) return;
     await saveQueue;
@@ -778,11 +833,61 @@ async function loadData(preserveFocus = false) {
 
 function bindEvents() {
     if (isUnifiedHost() && !unifiedUnlocked) return;
-    bindSetOrderControls(document.getElementById('op-sets-view'), getActiveSet, () => loadData(false), async () => {
-        if (isUnifiedHost() && document.documentElement.dataset.operatorLock === 'show') throw new Error('Ordering is unavailable in Show Mode');
-        await flushSaves();
-        if (saveError || dirtySets.size) throw new Error('Resolve pending edits before changing ordering');
-    });
+    const setsView = document.getElementById('op-sets-view');
+    if (setsView) {
+        bindSetOrderControls(setsView, getActiveSet, () => loadData(false), {
+            beforeChange: async () => {
+                if (isOperatorShowLocked()) throw new Error('Ordering is unavailable in Show Mode');
+                await flushSaves();
+                if (saveError || dirtySets.size) throw new Error('Resolve pending edits before changing ordering');
+            },
+            onMoveStart: kind => {
+                if (kind !== 'roster') return;
+                const setObj = getActiveSet();
+                if (!setObj) return;
+                const viewCfg = getViewConfig(setObj);
+                if (viewCfg?.sort?.key) {
+                    viewCfg.sort = null;
+                    saveViewConfig(setObj, viewCfg);
+                }
+            }
+        });
+        setsView.addEventListener('click', event => {
+            const dirBtn = event.target.closest('#op-dir-order-btn');
+            if (dirBtn) {
+                const pop = document.getElementById('op-dir-order-pop');
+                if (!pop) return;
+                const open = pop.hidden;
+                pop.hidden = !open;
+                dirBtn.setAttribute('aria-expanded', String(open));
+                const slotPop = document.getElementById('op-slot-order-pop');
+                if (slotPop) { slotPop.hidden = true; document.getElementById('op-slot-order-btn')?.setAttribute('aria-expanded', 'false'); }
+                return;
+            }
+            const slotBtn = event.target.closest('#op-slot-order-btn');
+            if (slotBtn) {
+                const pop = document.getElementById('op-slot-order-pop');
+                if (!pop) return;
+                const open = pop.hidden;
+                pop.hidden = !open;
+                slotBtn.setAttribute('aria-expanded', String(open));
+                const dirPop = document.getElementById('op-dir-order-pop');
+                if (dirPop) { dirPop.hidden = true; document.getElementById('op-dir-order-btn')?.setAttribute('aria-expanded', 'false'); }
+            }
+        });
+        document.addEventListener('mousedown', event => {
+            const dirPop = document.getElementById('op-dir-order-pop');
+            if (dirPop && !dirPop.hidden && !event.target.closest('#op-dir-order-wrap')) {
+                dirPop.hidden = true;
+                document.getElementById('op-dir-order-btn')?.setAttribute('aria-expanded', 'false');
+            }
+            const slotPop = document.getElementById('op-slot-order-pop');
+            if (slotPop && !slotPop.hidden && !event.target.closest('#op-slot-order-wrap')) {
+                slotPop.hidden = true;
+                document.getElementById('op-slot-order-btn')?.setAttribute('aria-expanded', 'false');
+            }
+        });
+    }
     document.getElementById('op-mode-tabs')?.addEventListener('click', e => {
         const btn = e.target.closest('[data-op-mode]');
         if (!btn) return;

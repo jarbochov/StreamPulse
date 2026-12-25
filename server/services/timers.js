@@ -472,7 +472,9 @@ function createTimerService({
     function applyTimerControl(idOrTimer, action, params = {}) {
         const timer = typeof idOrTimer === 'string' ? getTimerOrThrow(idOrTimer) : idOrTimer;
         if (action === 'start_if_stopped') {
-            if (timer.state === 'running') return buildTimerSnapshot(timer);
+            const isActivelyRunning = timer.state === 'running'
+                && (timer.kind !== 'countdown' || computeCountdownRemaining(timer, Date.now()) > 0);
+            if (isActivelyRunning) return buildTimerSnapshot(timer);
             action = timer.state === 'paused' ? 'resume' : 'start';
         }
         const now = Date.now();

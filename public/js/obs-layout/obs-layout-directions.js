@@ -10,7 +10,7 @@ export function createLayoutDirectionEditor({ api, getContext, setState, onDraft
         $('ol-direction-order').closest('.ol-grid2').hidden = !supported;
         $('ol-direction-save').hidden = !supported;
         if (!valid) { key = ''; return; }
-        const nextKey = JSON.stringify([from.id, to.id, to.transitionType]);
+        const nextKey = JSON.stringify([from.id, from.name, to.id, to.name, to.transitionType, dirty ? null : (rule || null)]);
         if (!force && nextKey === key) return;
         key = nextKey;
         hasRule = Boolean(rule); dirty = false;

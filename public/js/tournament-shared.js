@@ -357,6 +357,10 @@
             layoutMode = (params.get('layout') || params.get('mode') || 'tree').toLowerCase();
             liveControl = isPollMode && params.get('control') === 'live';
             if (liveControl && currentTournament?.viewSettings?.dynamic) dynamicView = { ...dynamicView, ...currentTournament.viewSettings.dynamic };
+            if (!liveControl) {
+                manualTargetMatchId = null;
+                manualTargetRound = null;
+            }
             const cameraExplicitlyOff = params.get('focus') === '0' || params.get('camera') === '0' || params.get('dynamic') === '0';
             const cameraExplicitlyOn = params.get('focus') === '1' || params.get('camera') === '1' || params.get('dynamic') === '1';
             isFocusMode = !cameraExplicitlyOff && (layoutMode === 'focus' || layoutMode === 'dynamic' || layoutMode === 'zoom' || cameraExplicitlyOn);
@@ -533,6 +537,8 @@
                     tournament = getFallbackSample();
                 } else {
                     currentTournament = null;
+                    dynamicTournamentId = null;
+                    dynamicView = { display: 'tree', section: 'all', followActive: false, targetMatchId: null };
                     if (lastRenderSignature === 'empty') return;
                     lastRenderSignature = 'empty';
                     const emptyTitle = isPollMode ? 'No active audience bracket' : 'No active tournament bracket';
@@ -577,7 +583,11 @@
             // Trigger Champion celebration once
             if (tournament.status === 'COMPLETED' && tournament.champion && lastCelebratedChampion !== tournament.champion) {
                 lastCelebratedChampion = tournament.champion;
-                if (enableConfetti) burstConfetti();
+                const confettiOverride = params.get('confetti');
+                const shouldConfetti = confettiOverride != null
+                    ? (confettiOverride === '1' || confettiOverride === 'true')
+                    : (tournament.celebration ? tournament.celebration.confetti !== false : enableConfetti);
+                if (shouldConfetti) burstConfetti();
             }
 
             // Check layout mode: HUD / Active match vs Bracket Tree
@@ -1562,13 +1572,20 @@
                     if (msg.type === 'tournament-view' || msg.type === 'poll-tournament-view') {
                         const viewData = msg.data || {};
                         const matchType = (isPollMode && (msg.type === 'poll-tournament-view' || viewData.isPoll)) ||
-                                          (!isPollMode && (msg.type === 'tournament-view' || !viewData.isPoll));
+                                          (!isPollMode && msg.type === 'tournament-view' && !viewData.isPoll);
                         if (matchType) {
                             applyLiveViewCommand(viewData);
                         }
                     } else if (msg.type === tourneyWsEvent) {
                         stateVersion++;
                         currentTournament = msg.data;
+                        if (liveControl && currentTournament) {
+                            dynamicTournamentId = currentTournament.id;
+                            dynamicView = {
+                                display: 'tree', section: 'all', followActive: false, targetMatchId: null,
+                                ...currentTournament.viewSettings?.dynamic
+                            };
+                        }
                         if (currentTournament?.viewSettings) {
                             applyLiveViewCommand(currentTournament.viewSettings);
                         }

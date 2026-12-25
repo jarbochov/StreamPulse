@@ -169,6 +169,12 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
         let cancelled = false;
         let sent = false;
         let acknowledged = false;
+        let finished = false;
+        const finishMorph = res => {
+            if (finished) return;
+            finished = true;
+            options.layoutMorph?.onFinish?.(res);
+        };
         try {
             options.layoutMorph?.onStart?.();
             emit();
@@ -181,12 +187,13 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
                 return readResult(command, response);
             }, commandTimeoutMs);
             acknowledged = result.recoveryFailed !== true;
-            options.layoutMorph?.onFinish?.(result);
+            finishMorph(result);
             if (result.error) throw new Error(result.error);
             if (!acknowledged) throw new Error('OBS could not restore the original item transitions. Reload the helper and verify the item in OBS before retrying.');
             return { cancelled: cancelled || result.cancelled === true || !current() };
         } catch (error) {
             cached = null;
+            let recoveredResult = null;
             // Keep the command until its lease expires if the helper disappeared.
             // A new engine owner waits for recovery before touching this physical item.
             if (sent && !acknowledged) {
@@ -194,9 +201,11 @@ module.exports = function createItemFadeBridge({ responsePath, publish, previous
                 try {
                     emit();
                     const result = await waitFor(response => readResult(command, response), timeoutMs);
+                    recoveredResult = result;
                     acknowledged = result.recoveryFailed !== true;
                 } catch { /* Keep this physical item fenced until restoration is acknowledged. */ }
             }
+            finishMorph(recoveredResult || { error: error?.message || 'Layout morph failed' });
             pending.uncertain = sent && !acknowledged;
             throw error;
         } finally {

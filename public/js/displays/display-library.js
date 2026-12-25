@@ -1162,6 +1162,7 @@ function renderBuilder() {
                 : 'Use the saved source as-is, or override the bound variable/set for this placement.';
     }
     $('#countdown-autostart-option').hidden = kind !== 'countdown';
+    if ($('#countdown-autostart')) $('#countdown-autostart').checked = false;
     if (kind === 'inventory') { renderCatalogItems(); renderSections(); }
     if (kind === 'table') tableDesigner.render();
     if (kind === 'badge') badgeDesigner.render();

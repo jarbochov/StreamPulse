@@ -2867,8 +2867,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         bodyEl.querySelector('#cs-cancel-export')?.addEventListener('click', () => state.cancelExport());
         bodyEl.querySelector('#cs-copy-plain')?.addEventListener('click', ev => {
+            const liveProj = state.store.project || proj;
             const txt = window.StreamPulseCreditSuiteEngine.generatePlainText(
-                window.StreamPulseCreditSuiteEngine.resolveProjectVariables(proj, state.variableFeed.resolve));
+                window.StreamPulseCreditSuiteEngine.resolveProjectVariables(liveProj, state.variableFeed.resolve));
             copyTextWithFeedback(txt, ev.currentTarget);
         });
         bodyEl.querySelector('#cs-copy-obs-url')?.addEventListener('click', ev => {
@@ -2889,6 +2890,27 @@ export function mountCreditSuiteInspector({ state, stage }) {
             return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(active.type);
         }
         return Boolean(active.isContentEditable);
+    }
+
+    function patchBoundVariableFields() {
+        if (!bodyEl) return;
+        const engine = window.StreamPulseCreditSuiteEngine;
+        for (const note of bodyEl.querySelectorAll('.cs-variable-note[data-cs-bound-token]')) {
+            const token = note.dataset.csBoundToken;
+            const wrap = note.closest('.cs-variable-field');
+            const field = wrap?.querySelector('input, textarea, select');
+            if (!field || !token) continue;
+            const resolved = state.variableFeed.resolve(token);
+            const saved = note.dataset.csBoundFallback ?? '';
+            const value = engine.coerceValue(resolved, saved);
+            if (field.type === 'checkbox') field.checked = Boolean(value);
+            else if (field.type === 'color') field.value = /^#[\da-f]{6}/i.test(String(value)) ? String(value).slice(0, 7) : '#000000';
+            else field.value = value;
+            const pairedColor = wrap.parentElement?.querySelector('input[type="color"]');
+            if (pairedColor && pairedColor !== field && /^#[\da-f]{6}/i.test(String(value))) {
+                pairedColor.value = String(value).slice(0, 7);
+            }
+        }
     }
 
     function render() {
@@ -2924,16 +2946,18 @@ export function mountCreditSuiteInspector({ state, stage }) {
         if (tab !== 'export') {
             const block = state.getSelectedBlock();
             const clip = state.getSelectedClip()?.clip;
+            const onBlockStyle = block && block.type !== 'spacer' && block.type !== 'divider' && blockSubTab === 'style';
+            const onClipStyle = clip && clip.elementType !== 'audio' && clipSubTab === 'style';
             if (tab === 'theme') mountCreditTextControls(bodyEl, state, {
                 find: project => project.theme,
                 binding: { find: project => project, prefix: 'theme.' }
             });
-            else if (block && block.type !== 'spacer') mountCreditTextControls(bodyEl, state, {
+            else if (onBlockStyle) mountCreditTextControls(bodyEl, state, {
                 find: project => project.blocks.find(item => item.id === block.id)?.style,
                 title: block.type === 'composite' ? 'Card Text Outline & Shadow' : undefined,
                 binding: { find: project => project.blocks.find(item => item.id === block.id), prefix: 'style.' }
             });
-            else if (clip && (['text', 'icon', 'counter', 'meter', 'badge'].includes(clip.elementType) || clip.caption)) {
+            else if (onClipStyle && (['text', 'icon', 'counter', 'meter', 'badge'].includes(clip.elementType) || clip.caption)) {
                 const find = project => project.tracks.flatMap(track => track.clips).find(item => item.id === clip.id);
                 mountCreditTextControls(bodyEl, state, {
                     find, binding: { find, prefix: '' },
@@ -2942,7 +2966,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             }
             mountCreditVariableControls(bodyEl, state);
             if (tab === 'theme') mountCreditNumberControls(bodyEl, state, { find: project => project.theme });
-            else if (block) mountCreditNumberControls(bodyEl, state, {
+            else if (block && block.type !== 'spacer' && block.type !== 'divider') mountCreditNumberControls(bodyEl, state, {
                 find: project => project.blocks.find(item => item.id === block.id)?.style,
                 title: block.type === 'composite' ? 'Card Number Animation & Formatting' : undefined
             });
@@ -2968,7 +2992,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
         }
         if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'themes', 'clipboard', 'fonts'].includes(reason)) {
             render();
-        } else if (reason === 'project' || reason === 'variables' || reason === 'audio-mix') {
+        } else if (reason === 'variables') {
+            patchBoundVariableFields();
+        } else if (reason === 'project' || reason === 'audio-mix') {
             if (!isEditingTextIn(bodyEl)) {
                 render();
             }

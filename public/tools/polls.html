@@ -350,8 +350,8 @@
                                     </div>
                                 </div>
                             </div>
-                            <details class="preview-source-details">
-                                <summary>Voting rules</summary>
+                            <details class="card-section">
+                                <summary style="cursor:pointer; font-size:0.78rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--text-muted);">Voting rules</summary>
                                 <p>Changes apply to the current open vote and future matches. Commands such as !vote 1 always work.</p>
                                 <div class="toggle-row">
                                     <div class="toggle-info"><div class="toggle-title">Accept bare numbers</div></div>
@@ -443,11 +443,14 @@
                                 <label>View <select id="poll-dynamic-display" class="form-control" onchange="setPollDynamicView({display:this.value})">
                                     <option value="tree">Bracket Tree</option><option value="focus">Focused Match in Tree</option><option value="match">Match HUD</option>
                                 </select></label>
-                                <label>Bracket <select id="poll-dynamic-section" class="form-control" onchange="setPollDynamicView({dynamicSection:this.value,followActive:false})">
+                                <label>Bracket <select id="poll-dynamic-section" class="form-control" onchange="setPollDynamicView({dynamicSection:this.value,followActive:false,targetMatchId:''})">
                                     <option value="all">All</option><option value="winners">Winners</option><option value="losers">Losers</option><option value="finals">Grand Finals</option>
                                 </select></label>
                                 <label>Match <select id="poll-dynamic-match" class="form-control" onchange="selectPollDynamicMatch(this.value)"></select></label>
-                                <label class="poll-dynamic-follow"><input type="checkbox" id="poll-dynamic-follow" onchange="setPollDynamicView({followActive:this.checked})"> Follow active match automatically</label>
+                                <div class="toggle-row poll-dynamic-follow">
+                                    <div class="toggle-info"><div class="toggle-title">Follow active match automatically</div></div>
+                                    <label class="switch"><input type="checkbox" id="poll-dynamic-follow" aria-label="Follow active match automatically" onchange="setPollDynamicView({followActive:this.checked})"><span class="slider"></span></label>
+                                </div>
                             </div>
                             <p class="hint" id="poll-dynamic-error" role="alert" hidden></p>
                             <div class="url-box"><input type="text" class="form-control" id="poll-dynamic-url" readonly aria-label="Dynamic bracket overlay URL"><button type="button" class="btn-secondary btn-sm" onclick="copyUrl('poll-dynamic-url', this)">Copy URL</button></div>
@@ -1016,7 +1019,10 @@
                                                 <option value="compact">Compact Overview (?layout=compact)</option>
                                             </select>
                                         </div>
-                                        <label class="poll-dynamic-follow"><input type="checkbox" id="tourney-opt-live-view" onchange="updateTourneyOverlayUrl()"> Use dynamic live view (?control=live)</label>
+                                        <div class="toggle-row poll-dynamic-follow">
+                                            <div class="toggle-info"><div class="toggle-title">Use dynamic live view (<code>?control=live</code>)</div></div>
+                                            <label class="switch"><input type="checkbox" id="tourney-opt-live-view" aria-label="Use dynamic live view" onchange="updateTourneyOverlayUrl()"><span class="slider"></span></label>
+                                        </div>
                                         <div>
                                             <label for="tourney-opt-camera" style="font-size: 0.75rem; color: var(--text-muted); display: block; margin-bottom: 0.2rem;">Smart Framing Camera (?focus=)</label>
                                             <select id="tourney-opt-camera" class="form-control" style="font-size: 0.75rem; padding: 0.35rem 0.5rem;" onchange="updateTourneyOverlayUrl()">

@@ -69,8 +69,8 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
             ${tab === 'content' && !multiple ? `
             ${field('name', 'Element Name', 'text')}
             ${['text', 'number', 'shape'].includes(selected.type) ? `<div class="cs-field"><label>${selected.type === 'number' ? 'Number / Formatted Value' : 'Text'}</label><textarea data-ce="text">${esc(selected.text)}</textarea></div><p class="cs-audio-help">Use Var for live values. Number variables support $, decimal places, separators and suffixes in the shared picker.</p>` : ''}
-            ${selected.type === 'image' ? `${field('mediaUrl', 'Image URL or Variable', 'text')}<button type="button" class="cs-btn cs-btn-sm" data-composite-asset>Choose Uploaded Image / Logo</button>${select('fit', 'Image Fit', ['contain', 'cover', 'fill'])}` : ''}
-            ${selected.type === 'icon' ? `${field('iconClass', 'Icon Class', 'text')}<button type="button" class="cs-btn cs-btn-sm" data-composite-icon>Choose Icon</button>` : ''}
+            ${selected.type === 'image' ? `${field('mediaUrl', 'Image URL or Variable', 'text')}<button type="button" class="cs-btn cs-btn-sm" data-composite-asset${selected.variableBindings?.mediaUrl ? ' disabled title="Unlink Image URL variable to pick a static asset"' : ''}>Choose Uploaded Image / Logo</button>${select('fit', 'Image Fit', ['contain', 'cover', 'fill'])}` : ''}
+            ${selected.type === 'icon' ? `${field('iconClass', 'Icon Class', 'text')}<button type="button" class="cs-btn cs-btn-sm" data-composite-icon${selected.variableBindings?.iconClass ? ' disabled title="Unlink Icon Class variable to pick a static icon"' : ''}>Choose Icon</button>` : ''}
             ` : ''}
             ${tab === 'layout' ? `
             <details class="cs-acc" open><summary>Position &amp; Size</summary><div class="cs-acc-body cs-grid-2">
@@ -97,11 +97,11 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
             </div></details>` : ''}
             <details class="cs-acc"><summary>Element Background &amp; Border</summary><div class="cs-acc-body">
                 ${select('bgMode', 'Background', ['transparent', 'solid', 'gradient'])}
-                ${selected.bgMode !== 'transparent' ? color('bgColor', 'Background Color') : ''}
-                ${selected.bgMode === 'gradient' ? color('bgColor2', 'Gradient End Color') + field('bgAngle', 'Gradient Angle', 'number', 0, 360) : ''}
+                ${selection.some(item => item.bgMode !== 'transparent') ? color('bgColor', 'Background Color') : ''}
+                ${selection.some(item => item.bgMode === 'gradient') ? color('bgColor2', 'Gradient End Color') + field('bgAngle', 'Gradient Angle', 'number', 0, 360) : ''}
                 <div class="cs-grid-2">${field('padding', 'Padding (reference px)', 'number', 0, 100)}${field('radius', 'Corner Radius (reference px)', 'number', 0, 200)}
                 ${select('borderStyle', 'Border Style', getBorderStyles())}${field('borderWidth', 'Border Width (px)', 'number', 0, 24)}</div>
-                ${selected.borderWidth > 0 ? `${color('borderColor', 'Border Color')}${color('borderColor2', 'Border Accent Color')}${select('borderAnim', 'Border Animation', getBorderAnims())}${selected.borderAnim !== 'none' ? field('borderAnimSpeed', 'Border Animation Speed', 'number', '0.1', 30, '0.1') : ''}` : ''}
+                ${selection.some(item => item.borderWidth > 0) ? `${color('borderColor', 'Border Color')}${color('borderColor2', 'Border Accent Color')}${select('borderAnim', 'Border Animation', getBorderAnims())}${selection.some(item => item.borderAnim && item.borderAnim !== 'none') ? field('borderAnimSpeed', 'Border Animation Speed', 'number', '0.1', 30, '0.1') : ''}` : ''}
             </div></details>
             <div data-composite-numbers></div><div data-composite-text-effects></div>
             ` : ''}
@@ -164,8 +164,8 @@ export function mountCompositeInspector(root, state, block) {
             : { x: 0, y: 0, w: 100, h: 100 };
         const offsets = axis ? distributionOffsets(boxes, axis) : boxes.map(box => alignmentOffset(box, relative, mode));
         items.forEach((item, index) => {
-            item.x += offsets[index].x;
-            item.y += offsets[index].y;
+            item.x = Math.round((item.x + offsets[index].x) * 10) / 10;
+            item.y = Math.round((item.y + offsets[index].y) * 10) / 10;
         });
     });
     editor.querySelectorAll('[data-composite-align]').forEach(button => button.addEventListener('click', () => arrange(button.dataset.compositeAlign)));
@@ -209,10 +209,24 @@ export function mountCompositeInspector(root, state, block) {
             const alpha = /^#[\da-f]{8}$/i.test(currentColor) ? currentColor.slice(7) : 'FF';
             const value = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value)
                 : input.type === 'color' ? `${input.value}${alpha}` : input.value;
+            const colorWrap = input.closest('.cs-composite-color');
+            if (colorWrap) {
+                if (input.type === 'color') {
+                    const textInput = colorWrap.querySelector('input[type="text"]');
+                    if (textInput && !textInput.disabled) textInput.value = value;
+                } else if (input.type === 'text' && /^#[\da-f]{6}/i.test(String(value).trim())) {
+                    const picker = colorWrap.querySelector('input[type="color"]');
+                    if (picker && !picker.disabled) picker.value = String(value).trim().slice(0, 7);
+                }
+            }
+            const isGeom = ['x', 'y', 'width', 'height'].includes(key);
             state.mutateProject(project => {
-                const owners = input.hasAttribute('data-composite-canvas') ? [findBlock(project)?.composite]
-                    : findBlock(project)?.composite.elements.filter(item => ids.has(item.id)) || [];
+                const card = findBlock(project);
+                if (!card) return;
+                const owners = input.hasAttribute('data-composite-canvas') ? [card.composite]
+                    : card.composite.elements.filter(item => ids.has(item.id));
                 for (const owner of owners) if (owner && !owner.variableBindings?.[key]) owner[key] = value;
+                if (isGeom) card.composite = window.StreamPulseCreditSuiteEngine.normalizeBlock(card).composite;
             }, { reason: ['bgMode', 'borderAnim'].includes(key) ? 'project-structure' : 'project',
                 undoGroup: `composite-${block.id}-${id}-${key}` });
         };

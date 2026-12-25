@@ -4,7 +4,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const axes = bits => [bits & 1 ? 0 : bits & 2 ? 1 : 0.5, bits & 4 ? 0 : bits & 8 ? 1 : 0.5];
 const anchor = (rect, pin) => {
     const [defaultX, defaultY] = axes(rect.alignment ?? 5);
-    const ax = rect.anchorX ?? defaultX, ay = rect.anchorY ?? defaultY;
+    const ax = rect.anchorX ?? rect.ax ?? defaultX, ay = rect.anchorY ?? rect.ay ?? defaultY;
     const angle = (rect.rotation || 0) * Math.PI / 180;
     const dx = (pin[0] - ax) * rect.width, dy = (pin[1] - ay) * rect.height;
     return { x: rect.left + ax * rect.width + dx * Math.cos(angle) - dy * Math.sin(angle),
@@ -29,8 +29,9 @@ export function createDirectionalPreview({ item, from, to, start, end, rule, mov
         duration: total,
         sample(elapsed) {
             const progress = (offset, duration) => elapsed < offset ? 0 : duration ? Math.min(1, (elapsed - offset) / duration) : 1;
+            const aspectOffset = rule.order === 'move-aspect' ? moveMs : 0;
             const mt = progress(rule.order === 'aspect-move' ? aspectMs : 0, moveMs);
-            const at = progress(rule.order === 'move-aspect' ? moveMs : 0, aspectMs);
+            const at = progress(aspectOffset, aspectMs);
             const m = mt === 1 ? 1 : evalLocalEasing(mt, easing);
             const t = at === 1 ? 1 : Math.max(0, Math.min(1, evalLocalEasing(at, easing)));
             let width = lerp(start.width, end.width, m), height = lerp(start.height, end.height, m);
@@ -40,7 +41,8 @@ export function createDirectionalPreview({ item, from, to, start, end, rule, mov
                 const ratio = lerp(a.ratio, b.ratio, t);
                 let sw = Math.round(ratio < cw / ch ? Math.max(2, ch * ratio) : cw);
                 let sh = Math.round(ratio > cw / ch ? Math.max(2, cw / ratio) : ch);
-                if (bCfg.rotation === 90 || bCfg.rotation === 270) [sw, sh] = [sh, sw];
+                const activeRot = elapsed >= aspectOffset ? bCfg.rotation : aCfg.rotation;
+                if (activeRot === 90 || activeRot === 270) [sw, sh] = [sh, sw];
                 const cropX = lerp(crop(from, 'cropLeft') + crop(from, 'cropRight'), crop(to, 'cropLeft') + crop(to, 'cropRight'), m);
                 const cropY = lerp(crop(from, 'cropTop') + crop(from, 'cropBottom'), crop(to, 'cropTop') + crop(to, 'cropBottom'), m);
                 const bounds = (to.transform?.boundsType || item.transform?.boundsType || 'OBS_BOUNDS_NONE') !== 'OBS_BOUNDS_NONE';
@@ -51,8 +53,8 @@ export function createDirectionalPreview({ item, from, to, start, end, rule, mov
             const rotation = lerp(start.rotation || 0, end.rotation || 0, m);
             const alignment = end.alignment ?? 5;
             const [ax, ay] = positionalAxes({ ...item.transform, ...to.transform,
-                scaleX: lerp(from?.transform?.scaleX ?? item.transform?.scaleX ?? 1, to.transform?.scaleX ?? 1, m),
-                scaleY: lerp(from?.transform?.scaleY ?? item.transform?.scaleY ?? 1, to.transform?.scaleY ?? 1, m)
+                scaleX: lerp(from?.transform?.scaleX ?? item.transform?.scaleX ?? 1, to.transform?.scaleX ?? item.transform?.scaleX ?? 1, m),
+                scaleY: lerp(from?.transform?.scaleY ?? item.transform?.scaleY ?? 1, to.transform?.scaleY ?? item.transform?.scaleY ?? 1, m)
             }, alignment);
             const dx = (pin[0] - ax) * width, dy = (pin[1] - ay) * height, angle = rotation * Math.PI / 180;
             return { left: p.x - dx * Math.cos(angle) + dy * Math.sin(angle) - ax * width,

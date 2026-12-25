@@ -1251,6 +1251,7 @@ async function restoreHistoryIndex(targetIdx) {
         const diff = JSON.stringify(cur.rect) !== JSON.stringify(snap.rect)
             || cur.visible !== snap.visible
             || cur.locked !== snap.locked
+            || cur.transform?.alignment !== snap.transform?.alignment
             || cur.transform?.boundsType !== snap.transform?.boundsType
             || cur.transform?.cropLeft !== snap.transform?.cropLeft
             || cur.transform?.cropRight !== snap.transform?.cropRight
@@ -2914,8 +2915,15 @@ function bindEvents() {
             previewLayoutId = prevFrom;
             motionFromLayoutId = prevTo;
             itemMotionDrafts = {};
-            scenePlayback.seek(0);
+            const nextToLayout = (studioState?.layouts || []).find(l => l.id === previewLayoutId);
+            if (nextToLayout) {
+                if ($('ol-trans-type') && nextToLayout.transitionType) $('ol-trans-type').value = nextToLayout.transitionType;
+                if ($('ol-path-type') && nextToLayout.pathType) $('ol-path-type').value = nextToLayout.pathType;
+                if ($('ol-easing') && nextToLayout.easing) $('ol-easing').value = nextToLayout.easing;
+                if ($('ol-trans-dur') && Number.isFinite(Number(nextToLayout.durationMs))) $('ol-trans-dur').value = nextToLayout.durationMs;
+            }
             renderLayoutsList();
+            scenePlayback.seek(0);
             renderCanvas();
         } else {
             showNotice("Pick a saved layout in From (Start A) to swap A ↔ B.");
@@ -3068,6 +3076,12 @@ function bindEvents() {
     $('ol-path-type')?.addEventListener('change', () => {
         const pt = $('ol-path-type').value;
         if ($('ol-curve-wrap')) $('ol-curve-wrap').hidden = pt === 'direct' || pt === 'custom';
+        if (previewLayoutId) renderCanvas();
+    });
+    $('ol-trans-type')?.addEventListener('change', () => {
+        stopPreviewPlayback();
+        layoutDirections.render(true);
+        playbackPlan = null;
         if (previewLayoutId) renderCanvas();
     });
     for (const id of ['ol-trans-dur', 'ol-trans-type', 'ol-easing', 'ol-path-type', 'ol-path-curve']) {

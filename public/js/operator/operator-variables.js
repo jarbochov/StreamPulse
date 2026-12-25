@@ -43,14 +43,29 @@ function updateSubTabVisibility(status) {
     if (groupBtn) groupBtn.hidden = !showVars;
 }
 
+let lastReadOnly = null;
+
 function applyDomainReadOnlyState() {
     const readOnly = isEditLocked();
+    const changed = lastReadOnly !== null && lastReadOnly !== readOnly;
+    lastReadOnly = readOnly;
     const tableHost = document.getElementById('op-table-host');
     const voHost = document.getElementById('vo-host');
     const addBtn = document.getElementById('op-add-entry');
+    const dirOrderWrap = document.getElementById('op-dir-order-wrap');
+    const setOrderWrap = document.getElementById('op-set-order-wrap');
     if (tableHost) tableHost.inert = readOnly;
     if (voHost) voHost.inert = readOnly;
     if (addBtn) addBtn.hidden = readOnly;
+    if (dirOrderWrap) dirOrderWrap.hidden = readOnly;
+    if (setOrderWrap) setOrderWrap.hidden = readOnly;
+    if (readOnly) {
+        const dirPop = document.getElementById('op-dir-order-pop');
+        if (dirPop) dirPop.hidden = true;
+        const slotPop = document.getElementById('op-slot-order-pop');
+        if (slotPop) slotPop.hidden = true;
+    }
+    if (mounted && changed) refreshUnifiedVariablesOperator(true);
 }
 
 registerOperatorModule({

@@ -196,7 +196,7 @@ export async function pullFromGamePlan() {
 
                 $('poll-question').value = 'Which game should we play next?';
                 $('choices-container').innerHTML = '';
-                choiceCount = 0;
+                setChoiceCount(0);
                 pool.slice(0, 4).forEach(item => {
                     addChoiceField(item.title);
                 });
@@ -218,7 +218,7 @@ export async function pullFromChatters() {
                 }
                 $('poll-question').value = 'Who is your champion tonight?';
                 $('choices-container').innerHTML = '';
-                choiceCount = 0;
+                setChoiceCount(0);
                 chatters.slice(0, 4).forEach(name => {
                     addChoiceField(name);
                 });

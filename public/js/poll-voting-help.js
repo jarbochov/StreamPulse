@@ -10,8 +10,9 @@
         if (keywords) {
             let sample = '';
             for (const choice of poll?.choices || []) {
-                const word = String(choice.title || '').trim().split(/\s+/).find(w => w.length >= 3 && !/^\d+$/.test(w));
-                sample = (word || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const tokens = String(choice.title || '').trim().split(/\s+/)
+                    .map(w => w.toLowerCase().replace(/[^a-z0-9]/g, ''));
+                sample = tokens.find(t => t.length >= 3 && !/^\d+$/.test(t)) || '';
                 if (sample) break;
             }
             parts.push(sample ? `a title keyword (e.g. <code>${sample}</code>)` : 'a title keyword');

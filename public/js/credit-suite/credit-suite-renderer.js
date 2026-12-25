@@ -2207,10 +2207,12 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
             pause();
             return;
         }
-        // Re-anchor cleanly on loop wrap so elapsedSec stays small
+        // Re-anchor cleanly on loop wrap so elapsedSec stays small and animateOnLoad numbers replay
         if (frame && Math.abs(frame.timeSec - nextT) > 0.5) {
             playAnchorWallMs = nowMs;
             playAnchorTimeSec = frame.timeSec;
+            numbers.clear();
+            applyNumbers(viewport);
         }
         rafId = requestAnimationFrame(tick);
     }
