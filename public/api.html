@@ -1152,13 +1152,13 @@
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId/export',
-                    desc: 'Export Variable Set entries as CSV',
-                    details: 'Downloads text/csv roster data for the specified Variable Set.'
+                    desc: 'Export Variable Set roster as CSV or JSON',
+                    details: 'Downloads roster data for the specified Variable Set. Pass ?format=csv (default, text/csv) or ?format=json (portable { version, exportedAt, set } JSON).'
                 },
                 {
                     method: 'POST', path: '/api/variables/sets/:setId/import',
-                    desc: 'Import CSV entries into a Variable Set',
-                    details: 'Accepts text/csv body or JSON { csv, replace } (optional ?replace=1).'
+                    desc: 'Import or merge CSV / JSON entries into a Variable Set',
+                    details: 'Accepts raw text/csv body or JSON { format:"csv"|"json", csv, json, entries, mode:"merge"|"replace", replace, columnMap, matchBy:"auto"|"id"|"label"|<fieldKey>, overwriteBlanks, dryRun }. Defaults to non-destructive merge preserving unmapped fields and skipping blank imported cells unless overwriteBlanks:true. dryRun:true previews { added, updated, unchanged, skipped, removed, preview, warnings, headers, columnMap, suggestedMap } without saving.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId/group',

@@ -78,7 +78,12 @@ When tracking people, teams, or sponsors with multiple attributes (name, avatar,
 
 Enable the module in **System → Config → Modules & Services** (`variable_sets_enabled`), then open **Tools → Data & Social → Placeholders & Variables → Sets**.
 
-You can import and export Variable Set entries via **CSV** directly from the Variable Sets panel.
+You can export any Variable Set roster as **CSV** or **JSON** (`More → Export CSV` / `Export JSON`) and import or update entries in bulk using **More → Import CSV / JSON…**:
+
+- **Non-Destructive Merge (Default) or Replace**: Choose **Merge** to add new entries and update matching entries while keeping existing roster members and unmapped fields untouched (for example, keeping hand-curated avatars, handles, or accent colors while re-importing a fresh volunteer or roster CSV). Choose **Replace** to swap the entire roster (subject to dependency checks).
+- **Column Mapping & Auto-Map**: Map incoming CSV columns or JSON keys to Entry Label, Entry ID, Enabled, In Group, or any schema field—or ignore extra columns. Common roster export headers (such as `Display Name`, `Pronouns`, `Photo URL`, `Bio`, and `ID`) auto-map automatically, and your per-set mapping is remembered in your browser for repeat imports.
+- **Match Existing Entries By**: Match incoming rows against existing entries using **Auto (ID, then Label)**, **Entry ID**, **Entry Label**, or any custom schema field (such as an external volunteer/member ID).
+- **Blank Cell Preservation & Live Diff Preview**: Blank cells preserve existing values by default unless you check **Overwrite existing field values when imported cells are blank**. Every change runs a live dry-run preview showing exact `+N added`, `N updated`, `N unchanged`, and `-N removed` counts plus per-row changed fields before writing.
 
 ### Ordering sets, entries and slots
 

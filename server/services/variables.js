@@ -6,6 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { variableKey, variableGroupKey } = require('../../shared/variable-paths.cjs');
 const { resolveSetItemToken } = require('../../shared/variable-set-items.cjs');
 const setOrder = require('./variable-set-order');
+const setImport = require('./variable-set-import');
 
 const NAME_RE = /^[a-z0-9_]{1,40}$/;
 const VALID_TYPES = ['counter', 'number', 'text', 'list', 'select', 'tags', 'image', 'icon', 'toggle', 'color', 'template', 'font', 'date', 'time', 'datetime', 'duration'];
@@ -1386,116 +1387,62 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         return { ok: true, importedVars: varCount, importedSets: setCount, variables: list(), groups: listGroups(), sets: listSets(), setDirectoryOrder };
     }
 
-    function toCsvCell(val) {
-        const s = String(val ?? '');
-        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    }
-
-    function parseCsvRows(text) {
-        const rows = [];
-        let row = [];
-        let cell = '';
-        let inQuotes = false;
-        const clean = String(text || '').replace(/^\uFEFF/, '');
-        for (let i = 0; i < clean.length; i++) {
-            const ch = clean[i];
-            if (inQuotes) {
-                if (ch === '"') {
-                    if (clean[i + 1] === '"') { cell += '"'; i++; }
-                    else inQuotes = false;
-                } else {
-                    cell += ch;
-                }
-            } else if (ch === '"') {
-                inQuotes = true;
-            } else if (ch === ',') {
-                row.push(cell);
-                cell = '';
-            } else if (ch === '\r' || ch === '\n') {
-                if (ch === '\r' && clean[i + 1] === '\n') i++;
-                row.push(cell);
-                if (row.some(c => c.trim() !== '')) rows.push(row);
-                row = [];
-                cell = '';
-            } else {
-                cell += ch;
-            }
-        }
-        row.push(cell);
-        if (row.some(c => c.trim() !== '')) rows.push(row);
-        return rows;
-    }
-
     function exportSetCsv(setId) {
         const setObj = sets[normSetId(setId)];
         if (!setObj) throw new Error('Set not found');
-        const headers = ['id', 'label', ...(setObj.fields || []).map(f => f.key)];
-        const lines = [headers.map(toCsvCell).join(',')];
-        for (const entry of setObj.roster || []) {
-            const cells = [
-                entry.id,
-                entry.label,
-                ...(setObj.fields || []).map(f => {
-                    const v = entry.values?.[f.key] ?? '';
-                    return (v && typeof v === 'object') ? JSON.stringify(v) : v;
-                })
-            ];
-            lines.push(cells.map(toCsvCell).join(','));
-        }
-        return `${lines.join('\r\n')}\r\n`;
+        return setImport.exportSetCsv(setObj);
     }
 
-    function importSetCsv(setId, csvText, { replace = false } = {}) {
+    function exportSetJson(setId) {
+        const setObj = sets[normSetId(setId)];
+        if (!setObj) throw new Error('Set not found');
+        return setImport.exportSetJson(setObj);
+    }
+
+    function importSetRoster(setId, payload = {}, options = {}) {
         const cleanId = normSetId(setId);
         const setObj = sets[cleanId];
-        if (!setObj) throw new Error('Set not found');
-        const rows = parseCsvRows(csvText);
-        if (rows.length < 2) throw new Error('CSV must include a header row and at least one data row');
-
-        const rawHeaders = rows[0].map(h => String(h || '').trim());
-        const fieldByCol = rawHeaders.map(h => {
-            const lower = h.toLowerCase();
-            if (lower === 'id') return '__id';
-            if (lower === 'label') return '__label';
-            const match = (setObj.fields || []).find(f =>
-                f.key.toLowerCase() === lower || f.label.toLowerCase() === lower || normSetId(h) === f.key
-            );
-            return match ? match.key : null;
-        });
-
-        const existing = replace ? [] : [...(setObj.roster || [])];
-        const byId = new Map(existing.map((r, idx) => [r.id, idx]));
-        let imported = 0;
-
-        for (const dataRow of rows.slice(1)) {
-            let idVal = '';
-            let labelVal = '';
-            const values = {};
-            for (let c = 0; c < fieldByCol.length; c++) {
-                const target = fieldByCol[c];
-                if (!target) continue;
-                const cellVal = dataRow[c] ?? '';
-                if (target === '__id') idVal = cellVal.trim();
-                else if (target === '__label') labelVal = cellVal.trim();
-                else values[target] = cellVal;
-            }
-            const firstKey = setObj.fields?.[0]?.key || 'name';
-            const derivedLabel = labelVal || values[firstKey] || idVal;
-            if (!derivedLabel && !Object.values(values).some(Boolean)) continue;
-            const entryId = normSetId(idVal || derivedLabel) || normSetId(`entry_${existing.length + 1}`);
-            const entry = { id: entryId, label: derivedLabel || entryId, values };
-            if (byId.has(entryId)) {
-                const idx = byId.get(entryId);
-                existing[idx] = { ...existing[idx], ...entry, values: { ...existing[idx].values, ...values } };
-            } else {
-                byId.set(entryId, existing.length);
-                existing.push(entry);
-            }
-            imported++;
+        if (!setObj) throw Object.assign(new Error('Set not found'), { status: 404 });
+        const opts = {
+            mode: options.replace === true || options.mode === 'replace' ? 'replace' : 'merge',
+            columnMap: options.columnMap,
+            matchBy: options.matchBy || 'auto',
+            overwriteBlanks: Boolean(options.overwriteBlanks),
+            dryRun: Boolean(options.dryRun)
+        };
+        const table = payload.format === 'json' || payload.json !== undefined || payload.entries !== undefined
+            ? setImport.parseJsonTable(payload.json ?? payload.entries)
+            : setImport.parseCsvTable(payload.csv ?? '');
+        const plan = setImport.planRosterImport(setObj, table, opts);
+        if (opts.dryRun) {
+            return {
+                ok: true,
+                dryRun: true,
+                ...plan.summary,
+                preview: plan.preview,
+                warnings: plan.warnings,
+                headers: plan.headers,
+                columnMap: plan.columnMap,
+                suggestedMap: plan.suggestedMap
+            };
         }
+        const updated = upsertSet(cleanId, { roster: plan.nextRoster });
+        return {
+            ok: true,
+            dryRun: false,
+            ...plan.summary,
+            total: updated.roster.length,
+            preview: plan.preview,
+            warnings: plan.warnings,
+            headers: plan.headers,
+            columnMap: plan.columnMap,
+            suggestedMap: plan.suggestedMap,
+            set: updated
+        };
+    }
 
-        const updated = upsertSet(cleanId, { roster: existing });
-        return { ok: true, imported, total: updated.roster.length, set: updated };
+    function importSetCsv(setId, csvText, options = {}) {
+        return importSetRoster(setId, { format: 'csv', csv: csvText }, options);
     }
 
     const upsertSet = (...a) => atomic(() => upsertSetRaw(...a));
@@ -1727,8 +1674,18 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                         return json(200, { sets: deleteSet(setId), variables: list() }), true;
                     }
                 } else if (action === 'export' && req.method === 'GET') {
-                    const csv = exportSetCsv(setId);
+                    const fmt = String(query.format || 'csv').trim().toLowerCase();
                     const safeName = normSetId(setId) || 'set';
+                    if (fmt === 'json') {
+                        const payload = exportSetJson(setId);
+                        res.writeHead(200, {
+                            'Content-Type': 'application/json; charset=utf-8',
+                            'Content-Disposition': `attachment; filename="${safeName}-roster.json"`
+                        });
+                        res.end(JSON.stringify(payload, null, 2));
+                        return true;
+                    }
+                    const csv = exportSetCsv(setId);
                     res.writeHead(200, {
                         'Content-Type': 'text/csv; charset=utf-8',
                         'Content-Disposition': `attachment; filename="${safeName}-roster.csv"`
@@ -1736,9 +1693,24 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                     res.end(`\uFEFF${csv}`);
                     return true;
                 } else if (action === 'import' && req.method === 'POST') {
-                    const csvText = contentType.includes('text/csv') ? rawBody : String(body.csv || '');
-                    const replace = query.replace === '1' || query.replace === 'true' || body.replace === true;
-                    return json(200, importSetCsv(setId, csvText, { replace })), true;
+                    const replace = query.replace === '1' || query.replace === 'true' || body.replace === true || body.mode === 'replace';
+                    const dryRun = query.dryRun === '1' || query.dryRun === 'true' || body.dryRun === true;
+                    const overwriteBlanks = query.overwriteBlanks === '1' || query.overwriteBlanks === 'true' || body.overwriteBlanks === true;
+                    const matchBy = query.matchBy || body.matchBy || 'auto';
+                    const opts = {
+                        mode: replace ? 'replace' : 'merge',
+                        columnMap: body.columnMap,
+                        matchBy,
+                        overwriteBlanks,
+                        dryRun
+                    };
+                    if (contentType.includes('text/csv')) {
+                        return json(200, importSetRoster(setId, { format: 'csv', csv: rawBody }, opts)), true;
+                    }
+                    const isJsonImport = body.format === 'json' || body.json !== undefined || body.entries !== undefined;
+                    return json(200, importSetRoster(setId, isJsonImport
+                        ? { format: 'json', json: body.json ?? body.entries }
+                        : { format: 'csv', csv: String(body.csv || '') }, opts)), true;
                 } else if (action === 'group') {
                     if (req.method === 'GET' && !Object.keys(query).length) {
                         const s = sets[normSetId(setId)];
@@ -1857,7 +1829,9 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         clearSetSlotQueue,
         importBundle,
         exportSetCsv,
+        exportSetJson,
         importSetCsv,
+        importSetRoster,
         configureRotation,
         startRotation,
         stopRotation,

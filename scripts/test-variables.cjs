@@ -1273,6 +1273,97 @@ test('Variable Sets: multi-slot roster, assign, swap, cycle, clear, and delete',
         assert.ok(expRes.text.includes('"Pixel, Inc."'));
         assert.ok(expRes.text.includes('Vertex Studio'));
 
+        // Single-set JSON export & non-destructive merge import with column mapping, dry-run, and blank preservation
+        const expJsonRes = await callApi(store, 'GET', '/api/variables/sets/sponsor/export?format=json');
+        assert.equal(expJsonRes.status, 200);
+        assert.equal(expJsonRes.json.version, 1);
+        assert.equal(expJsonRes.json.set.id, 'sponsor');
+        assert.equal(expJsonRes.json.set.roster.length, 4);
+
+        store.upsertSet('people', {
+            name: 'People',
+            slotsCount: 2,
+            fields: [
+                { key: 'name', label: 'Name', type: 'text' },
+                { key: 'pronouns', label: 'Pronouns', type: 'text' },
+                { key: 'avatar', label: 'Avatar', type: 'image' },
+                { key: 'handle', label: 'Twitch Handle', type: 'text' }
+            ],
+            roster: [
+                { id: 'alex_custom', label: 'Alex', values: { name: 'Alex', pronouns: 'he/him', avatar: '/assets/alex-curated.png', handle: '@alex_live' } }
+            ]
+        });
+
+        const volunteerCsv = [
+            'ID,Status,Full Name,Display Name,Pronouns,Photo URL',
+            '101,Approved,Alex Rivera,Alex,they/them,',
+            '102,Approved,Sam Chen,Sam,she/her,https://example.com/sam.png'
+        ].join('\r\n');
+
+        const dryRes = await callApi(store, 'POST', '/api/variables/sets/people/import', {
+            format: 'csv',
+            csv: volunteerCsv,
+            mode: 'merge',
+            matchBy: 'label',
+            columnMap: {
+                ID: '',
+                Status: '',
+                'Full Name': '',
+                'Display Name': '__label',
+                Pronouns: 'pronouns',
+                'Photo URL': 'avatar'
+            },
+            dryRun: true
+        });
+        assert.equal(dryRes.status, 200);
+        assert.equal(dryRes.json.dryRun, true);
+        assert.equal(dryRes.json.added, 1);
+        assert.equal(dryRes.json.updated, 1);
+        assert.equal(dryRes.json.unchanged, 0);
+        assert.equal(dryRes.json.suggestedMap['Display Name'], '__label');
+        assert.equal(dryRes.json.suggestedMap.Pronouns, 'pronouns');
+        assert.equal(dryRes.json.suggestedMap['Photo URL'], 'avatar');
+        assert.equal(getSet(store, 'people').roster.length, 1, 'dryRun must not mutate stored roster');
+
+        const mergeRes = await callApi(store, 'POST', '/api/variables/sets/people/import', {
+            format: 'csv',
+            csv: volunteerCsv,
+            mode: 'merge',
+            matchBy: 'label',
+            columnMap: {
+                ID: '',
+                Status: '',
+                'Full Name': '',
+                'Display Name': '__label',
+                Pronouns: 'pronouns',
+                'Photo URL': 'avatar'
+            }
+        });
+        assert.equal(mergeRes.status, 200);
+        assert.equal(mergeRes.json.added, 1);
+        assert.equal(mergeRes.json.updated, 1);
+        const mergedAlex = getSet(store, 'people').roster.find(r => r.id === 'alex_custom');
+        assert.equal(mergedAlex.values.pronouns, 'they/them', 'mapped non-blank column updates existing entry');
+        assert.equal(mergedAlex.values.avatar, '/assets/alex-curated.png', 'blank CSV cell preserves curated avatar by default');
+        assert.equal(mergedAlex.values.handle, '@alex_live', 'unmapped curated field is preserved on merge');
+        const addedSam = getSet(store, 'people').roster.find(r => r.label === 'Sam');
+        assert.equal(addedSam.values.avatar, 'https://example.com/sam.png');
+
+        // JSON array import with overwriteBlanks: true clears explicit blank mapped cells
+        const jsonImpRes = await callApi(store, 'POST', '/api/variables/sets/people/import', {
+            format: 'json',
+            entries: [{ label: 'Alex', pronouns: '', handle: '@alex_new' }],
+            mode: 'merge',
+            matchBy: 'label',
+            overwriteBlanks: true
+        });
+        assert.equal(jsonImpRes.status, 200);
+        assert.equal(jsonImpRes.json.updated, 1);
+        const updatedAlex = getSet(store, 'people').roster.find(r => r.id === 'alex_custom');
+        assert.equal(updatedAlex.values.pronouns, '');
+        assert.equal(updatedAlex.values.handle, '@alex_new');
+        assert.equal(updatedAlex.values.avatar, '/assets/alex-curated.png', 'unmapped fields stay intact even with overwriteBlanks');
+
         // Enable / Disable roster entries & skip disabled on next / advance
         const toggleRes = await callApi(store, 'GET', '/api/variables/sets/sponsor/entry/toggle?entry=nova&enabled=false');
         assert.equal(toggleRes.status, 200);
@@ -1910,6 +2001,21 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
             slot.dispatchEvent(event);
             return event.defaultPrevented;
         }), true);
+        // Verify Import CSV / JSON wizard modal with column mapping & live preview
+        await page.click('[data-set-card="order_test"] details.set-more-menu > summary');
+        await page.click('[data-set-act="import-roster"]');
+        await page.waitForSelector('.vp-import-modal');
+        await page.click('[data-imp-toggle-paste]');
+        await page.$eval('[data-imp-paste-text]', el => {
+            el.value = 'Display Name,Name\nJordan,Jordan\nAlex,Alex';
+        });
+        await page.click('[data-imp-parse-paste]');
+        await page.waitForSelector('[data-imp-summary] .badge');
+        const summaryText = await page.$eval('[data-imp-summary]', el => el.textContent);
+        assert.match(summaryText, /\+1 added/);
+        await page.click('[data-imp-submit]');
+        await page.waitForFunction(() => !document.querySelector('.vp-import-modal'));
+        assert.ok(getSet(store, 'order_test').roster.some(entry => entry.label === 'Jordan'));
         assert.deepEqual(errors, []);
     } finally {
         await browser?.close();

@@ -1169,8 +1169,8 @@ Plain GET `/api/variables/sets/team/order` returns `{ordering}`; GET with query 
 | `/api/variables/sets/:setId/order` | `GET`, `POST` | Read or change one set's live entry and slot ordering |
 | `/api/variables/sets/:setId` | `GET`, `PUT`, `POST`, `DELETE` | Inspect, create/update, or delete a Variable Set |
 | `/api/variables/sets/:setId/dependencies` | `GET` | Inspect referencing sets, trackers, and Saved Displays (`?entry=&field=`) before deleting |
-| `/api/variables/sets/:setId/export` | `GET` | Export Variable Set entries as downloadable `text/csv` |
-| `/api/variables/sets/:setId/import` | `POST` | Import CSV entries (`text/csv` body or JSON `{ csv, replace }`, optional `?replace=1`) |
+| `/api/variables/sets/:setId/export` | `GET` | Export Variable Set roster as downloadable `text/csv` (`?format=csv`, default) or JSON (`?format=json`) |
+| `/api/variables/sets/:setId/import` | `POST` | Import or merge CSV / JSON roster entries (`text/csv` body or JSON `{ format, csv, json, entries, mode, columnMap, matchBy, overwriteBlanks, dryRun }`) |
 | `/api/variables/sets/:setId/group` | `GET`, `POST`, `PUT` | Inspect or update Group Roster formatting (`separator`, `lastSeparator`, `itemTemplate`) |
 | `/api/variables/sets/:setId/rotation` | `GET`, `POST`, `PUT` | Inspect or configure timed rotation (`enabled`, `intervalSeconds`, `mode`, `transition`, `durationMs`) |
 | `/api/variables/sets/:setId/rotation/start` | `GET`, `POST` | Start timed rotation |

@@ -3,6 +3,7 @@
 import { api, esc, pickImage, slugId, state, toast } from './variables-state.js';
 import { bindLinkControls, linkControl } from './variables-links.js';
 import { bindSetOrderControls, renderOrderGrip, renderOrderModeSelect } from './set-order-controls.js';
+import { openRosterImportModal } from './variables-import-modal.js';
 
 const SVG_PLUS = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
 const SVG_EDIT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>';
@@ -906,7 +907,7 @@ export function renderSets() {
         ? (rosterView === 'table'
             ? renderRosterTable(activeSet, filteredRoster, enabledPosById)
             : `<div class="roster-list">${filteredRoster.map(entry => renderRosterItem(activeSet, entry, enabledPosById.get(entry.id) || 0)).join('')}</div>`)
-        : `<div class="muted" style="font-size:.82rem; padding:.5rem 0;">${(activeSet.roster || []).length ? 'No entries match your filter.' : 'No entries yet. Click "+ Add Entry" or "Import CSV" above to populate this set.'}</div>`;
+        : `<div class="muted" style="font-size:.82rem; padding:.5rem 0;">${(activeSet.roster || []).length ? 'No entries match your filter.' : 'No entries yet. Click "+ Add Entry" or "Import CSV / JSON" in the More menu to populate this set.'}</div>`;
 
     const slotBadge = slotsCount === 0 ? 'Preset mode (0 slots)' : `${slotsCount} output slot${slotsCount === 1 ? '' : 's'}`;
     const useSplit = slotsCount > 0 && rosterView !== 'table';
@@ -951,7 +952,8 @@ export function renderSets() {
                                 <a class="set-more-item" href="/operator.html#${encodeURIComponent(activeSet.id)}">Open Operator Grid</a>
                                 ${trackerLinkHtml}
                                 <a class="set-more-item" href="/api/variables/sets/${encodeURIComponent(activeSet.id)}/export?format=csv" download="${esc(activeSet.id)}-roster.csv">Export CSV</a>
-                                <label class="set-more-item" style="cursor:pointer;">Import CSV<input type="file" data-set-csv-import accept=".csv,text/csv" hidden></label>
+                                <a class="set-more-item" href="/api/variables/sets/${encodeURIComponent(activeSet.id)}/export?format=json" download="${esc(activeSet.id)}-roster.json">Export JSON</a>
+                                <button type="button" class="set-more-item" data-set-act="import-roster">Import CSV / JSON…</button>
                                 <div class="set-more-sep"></div>
                                 <button type="button" class="set-more-item is-danger" data-set-act="delete-set">Delete Set</button>
                             </div>
@@ -1707,27 +1709,6 @@ export function bindSetEvents(onReload) {
             } catch (err) { toast(err.message, 'error'); }
             return;
         }
-        const csvInput = e.target.closest('[data-set-csv-import]');
-        if (csvInput && card) {
-            const file = csvInput.files?.[0];
-            csvInput.value = '';
-            if (!file) return;
-            try {
-                const csvText = await file.text();
-                const res = await fetch(`/api/variables/sets/${encodeURIComponent(card.dataset.setCard)}/import`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'text/csv; charset=utf-8' },
-                    body: csvText
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error || res.statusText);
-                toast(`Imported ${data.imported} roster ${data.imported === 1 ? 'entry' : 'entries'}`, 'success');
-                await reloadHandler();
-            } catch (err) {
-                toast('CSV import failed: ' + err.message, 'error');
-            }
-            return;
-        }
         const qSel = e.target.closest('[data-set-queue-select]');
         if (qSel && card && qSel.value) {
             const base = `/api/variables/sets/${encodeURIComponent(card.dataset.setCard)}`;
@@ -1833,6 +1814,10 @@ export function bindSetEvents(onReload) {
         try {
             if (act === 'pick-assign') return openSlotEntryPicker(btn, setObj, Number(btn.dataset.slot), 'assign');
             if (act === 'pick-queue') return openSlotEntryPicker(btn, setObj, Number(btn.dataset.slot), 'queue');
+            if (act === 'import-roster') {
+                btn.closest('details.set-more-menu')?.removeAttribute('open');
+                return openRosterImportModal(setObj, () => reloadHandler());
+            }
             if (act === 'edit-set') return openSetModal(setObj);
             if (act === 'inc-slot') {
                 await api(base, 'PUT', { slotsCount: Math.min(24, (setObj.slotsCount || 0) + 1) });
