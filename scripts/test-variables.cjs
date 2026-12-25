@@ -21,6 +21,147 @@ function makeTmpDir() {
 const getVar = (store, name) => store.list().find(v => v.name === name) || null;
 const getSet = (store, id) => store.listSets().find(s => s.id === id) || null;
 
+test('Variable Set ordering persists manual positions and reorders live aliases on edits', async () => {
+    const dir = makeTmpDir();
+    const notifications = [];
+    const store = createVariablesStore({ dataDir: dir, onChange: data => notifications.push(data) });
+    const order = (body) => callApi(store, 'POST', '/api/variables/sets/team/order', body);
+    try {
+        store.upsertSet('team', {
+            name: 'Team', slotsCount: 2, slotNames: ['Host', 'Guest'],
+            slotQueues: [['alpha'], ['beta']],
+            fields: [{ key: 'name', label: 'Name', type: 'text' }],
+            roster: [
+                { id: 'zebra', label: 'Zebra', values: { name: 'Zebra' } },
+                { id: 'alpha', label: 'Alpha', values: { name: 'Alpha' } },
+                { id: 'beta', label: 'Beta', values: { name: 'Beta' } }
+            ],
+            slots: ['zebra', 'alpha']
+        });
+        store.upsertSet('other', { name: 'Other', roster: [{ id: 'x', label: 'X', values: { name: 'X' } }] });
+        store.upsertSet('show', {
+            slotsCount: 1,
+            fields: [{ key: 'person', type: 'ref', targetSet: 'team' }],
+            roster: [{ id: 'host', values: { person: 'zebra' } }],
+            slots: ['host']
+        });
+        assert.equal((await order({ kind: 'roster', from: 'beta', to: 'zebra' })).status, 200);
+        const ids = getSet(store, 'team').ordering.slotIds;
+        assert.equal((await order({ kind: 'slots', from: ids[1], to: ids[0] })).status, 200);
+        assert.deepEqual(getSet(store, 'team').roster.map(entry => entry.id), ['beta', 'zebra', 'alpha']);
+        assert.deepEqual(getSet(store, 'team').slots, ['alpha', 'zebra']);
+        assert.deepEqual(getSet(store, 'team').slotNames, ['Guest', 'Host']);
+        assert.deepEqual(getSet(store, 'team').slotQueues, [['beta'], ['alpha']]);
+        assert.equal(store.values().team_guest_name, 'Alpha');
+        assert.equal(store.values().team_1_name, 'Alpha');
+        assert.equal(store.values().team_name, 'Alpha');
+        assert.deepEqual(JSON.parse(store.values().team_group_members).map(entry => entry.id), ['beta', 'zebra', 'alpha']);
+        const status = () => ({ customVars: store.list(), variableSets: store.listSets(), modules: { variableSets: true } });
+        assert.equal(OverlayShared.expandVariables('{{var.team.1}}', status()), 'Beta');
+
+        assert.equal((await order({ mode: 'name' })).status, 200);
+        assert.deepEqual(getSet(store, 'team').roster.map(entry => entry.id), ['alpha', 'beta', 'zebra']);
+        assert.equal(OverlayShared.expandVariables('{{var.team.1}}', status()), 'Alpha');
+        assert.equal((await order({ mode: 'recent' })).status, 200);
+        assert.equal((await callApi(store, 'PATCH', '/api/variables/sets/team/entry/set', {
+            entry: 'zebra', field: 'name', value: 'Zebra edited'
+        })).status, 200);
+        assert.equal(getSet(store, 'team').roster[0].id, 'zebra');
+        assert.equal(notifications.at(-1).sets.find(set => set.id === 'team').roster[0].id, 'zebra');
+        assert.deepEqual(getSet(store, 'team').slots, ['zebra', 'alpha']);
+        assert.deepEqual(getSet(store, 'team').slotNames, ['Host', 'Guest']);
+        assert.deepEqual(getSet(store, 'team').slotQueues, [['alpha'], ['beta']]);
+        assert.equal(store.values().team_host_name, 'Zebra edited');
+        assert.equal(store.values().show_1_person_name, 'Zebra edited');
+        assert.equal(store.values().team_name, 'Zebra edited');
+        assert.equal(OverlayShared.expandVariables('{{var.team.1}}', status()), 'Zebra edited');
+        assert.equal(getSet(store, 'other').roster[0].id, 'x');
+        store.swapSetSlots('team', 1, 2);
+        assert.deepEqual(getSet(store, 'team').slots, ['zebra', 'alpha'], 'Automatic mode stays sorted after swapping assignments');
+        assert.deepEqual(getSet(store, 'team').slotNames, ['Guest', 'Host']);
+        store.swapSetSlots('team', 1, 2);
+        assert.deepEqual(getSet(store, 'team').slotNames, ['Host', 'Guest']);
+        await callApi(store, 'POST', '/api/variables/sets/team/entry/group-toggle', { entry: 'alpha', inGroup: false });
+        assert.equal(getSet(store, 'team').roster[0].id, 'alpha');
+        assert.equal(getSet(store, 'team').slots[0], 'alpha');
+        await callApi(store, 'PATCH', '/api/variables/sets/team/entry/set', { entry: 'zebra', field: 'name', value: 'Zebra updated' });
+        assert.equal(getSet(store, 'team').roster[0].id, 'zebra');
+        assert.equal((await order({ kind: 'roster', from: 'zebra', to: 'alpha' })).status, 400);
+        assert.equal((await order({ mode: 'locked' })).status, 200);
+        const lockedSlots = [...getSet(store, 'team').slots];
+        await callApi(store, 'POST', '/api/variables/sets/team/next?slot=1');
+        assert.notDeepEqual(getSet(store, 'team').slots, lockedSlots, 'Locked ordering must not disable live rotation controls');
+        store.assignSetSlot('team', 1, lockedSlots[0]);
+        await callApi(store, 'PATCH', '/api/variables/sets/team/entry/set', { entry: 'alpha', field: 'name', value: 'Alpha edited' });
+        assert.equal(getSet(store, 'team').roster[0].id, 'zebra');
+        assert.equal((await order({ mode: 'manual' })).status, 200);
+        assert.deepEqual(getSet(store, 'team').roster.map(entry => entry.id), ['beta', 'zebra', 'alpha']);
+        assert.deepEqual(getSet(store, 'team').slots, ['alpha', 'zebra']);
+        assert.deepEqual(getSet(store, 'team').slotNames, ['Guest', 'Host']);
+        const exported = globalThis.structuredClone(getSet(store, 'team'));
+        await order({ mode: 'recent' });
+        const imported = globalThis.structuredClone(getSet(store, 'team'));
+        imported.roster.find(entry => entry.id === 'alpha').values.name = 'Imported Alpha';
+        store.importBundle({ sets: [imported] });
+        assert.equal(getSet(store, 'team').roster[0].id, 'alpha');
+        store.importBundle({ sets: [exported] });
+        assert.equal(getSet(store, 'team').ordering.mode, 'manual');
+        assert.deepEqual(getSet(store, 'team').roster.map(entry => entry.id), ['beta', 'zebra', 'alpha']);
+        store.reload();
+        assert.equal(getSet(store, 'team').ordering.mode, 'manual');
+        assert.deepEqual(getSet(store, 'team').slots, ['alpha', 'zebra']);
+        assert.deepEqual(getSet(store, 'team').roster.map(entry => entry.id), ['beta', 'zebra', 'alpha']);
+    } finally {
+        store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('Legacy Variable Sets expose stable ordering IDs without writing live data', () => {
+    const dir = makeTmpDir();
+    const filename = path.join(dir, 'variable-sets.json');
+    const legacy = { old: { id: 'old', name: 'Old', slotsCount: 1, slots: ['a'], slotNames: ['Host'], slotQueues: [[]], roster: [{ id: 'a', label: 'A', values: { name: 'A' } }] } };
+    fs.writeFileSync(filename, JSON.stringify(legacy));
+    const store = createVariablesStore({ dataDir: dir });
+    try {
+        assert.deepEqual(getSet(store, 'old').ordering.slotIds, ['slot_1']);
+        assert.deepEqual(JSON.parse(fs.readFileSync(filename, 'utf8')), legacy);
+    } finally {
+        store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('Variable Set directory order is independent, persisted and restores manual order', async () => {
+    const dir = makeTmpDir();
+    const store = createVariablesStore({ dataDir: dir });
+    const order = body => callApi(store, 'POST', '/api/variables/set-directory-order', body);
+    try {
+        store.upsertSet('z', { name: 'Zebra' });
+        store.upsertSet('a', { name: 'Alpha' });
+        store.upsertSet('b', { name: 'Beta' });
+        assert.equal((await order({ from: 'b', to: 'z' })).status, 200);
+        assert.deepEqual(store.listSets().map(set => set.id), ['b', 'z', 'a']);
+        await order({ mode: 'name' });
+        assert.deepEqual(store.listSets().map(set => set.id), ['a', 'b', 'z']);
+        await order({ mode: 'recent' });
+        await new Promise(resolve => setTimeout(resolve, 3));
+        store.upsertSet('z', { name: 'Zebra' });
+        assert.equal(store.listSets()[0].id, 'z');
+        await order({ mode: 'name' });
+        await order({ mode: 'locked' });
+        store.upsertSet('z', { name: 'Aardvark' });
+        assert.deepEqual(store.listSets().map(set => set.id), ['a', 'b', 'z']);
+        await order({ mode: 'manual' });
+        store.reload();
+        assert.deepEqual(store.listSets().map(set => set.id), ['b', 'z', 'a']);
+        assert.equal((await callApi(store, 'GET', '/api/variables/set-directory-order')).json.setDirectoryOrder.mode, 'manual');
+    } finally {
+        store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('Numbers: counter actions clamp, round, reset explicitly and preserve metadata across import/restart', async () => {
     const dir = makeTmpDir();
     const store = createVariablesStore({ dataDir: dir });
@@ -1571,6 +1712,12 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         ],
         roster: [{ id: 'alex', label: 'Alex', values: { name: 'Alex', gear: { sword: 2 } } }, { id: 'sam', label: 'Sam', values: { name: 'Sam', gear: { badge: 1 } } }]
     });
+    store.upsertSet('order_test', {
+        slotsCount: 2, slotNames: ['Host', 'Guest'], slotQueues: [['sam'], ['alex']],
+        fields: [{ key: 'name', type: 'text' }],
+        roster: [{ id: 'alex', values: { name: 'Alex' } }, { id: 'sam', values: { name: 'Sam' } }],
+        slots: ['alex', 'sam']
+    });
     store.setModuleEnabled(true);
     const publicRoot = path.resolve(__dirname, '../public');
     const requests = [];
@@ -1669,6 +1816,75 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.waitForFunction(() => !document.querySelector('#vp-entry-form'));
         assert.deepEqual(getSet(store, 'people').roster[0].values.choices, ['sword', 'badge']);
         assert.deepEqual(getSet(store, 'people').roster[0].values.gear, { sword: 3 });
+        await page.click('[data-set-order-panel] summary');
+        await page.evaluate(() => {
+            const from = document.querySelector('[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
+            const to = document.querySelector('[data-order-kind="roster"][data-order-id="alex"]');
+            const transfer = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        });
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).roster[0].id === 'sam');
+        await page.evaluate(() => {
+            const from = document.querySelector('[data-order-kind="directory"][data-order-id="people"] [data-order-grip]');
+            const to = document.querySelector('[data-order-kind="directory"][data-order-id="equipment"]');
+            const transfer = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        });
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets')).json()).sets[0].id === 'people');
+        await page.goto(`${origin}/variable-set-operator.html#people`);
+        await page.waitForSelector('[data-order-mode="set"]');
+        assert.equal(await page.$eval('[data-order-kind="roster"]', row => row.dataset.orderId), 'sam');
+        await page.select('[data-order-mode="set"]', 'name');
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).ordering.mode === 'name');
+        await page.waitForFunction(() => document.querySelector('[data-order-mode="set"]')?.value === 'name');
+        await page.select('[data-order-mode="set"]', 'manual');
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).ordering.mode === 'manual');
+        await page.waitForSelector('[data-order-kind="roster"][data-order-id="sam"] [data-order-grip]');
+        await page.evaluate(() => {
+            const from = document.querySelector('[data-order-kind="roster"][data-order-id="alex"] [data-order-grip]');
+            const to = document.querySelector('[data-order-kind="roster"][data-order-id="sam"]');
+            const transfer = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        });
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/people')).json()).roster[0].id === 'alex');
+        await page.select('#op-set-select', 'order_test');
+        await page.waitForSelector('[data-order-kind="slots"][data-order-id="slot_2"] [data-order-grip]');
+        await page.evaluate(() => {
+            const from = document.querySelector('[data-order-kind="slots"][data-order-id="slot_2"] [data-order-grip]');
+            const to = document.querySelector('[data-order-kind="slots"][data-order-id="slot_1"]');
+            const transfer = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        });
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/order_test')).json()).slots[0] === 'sam');
+        assert.deepEqual(getSet(store, 'order_test').slotNames, ['Guest', 'Host']);
+        assert.deepEqual(getSet(store, 'order_test').slotQueues, [['alex'], ['sam']]);
+        await page.goto(`${origin}/placeholders.html#sets`);
+        await page.waitForSelector('[data-select-set="order_test"]');
+        await page.click('[data-select-set="order_test"]');
+        await page.waitForSelector('[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
+        await page.evaluate(() => {
+            const from = document.querySelector('[data-order-kind="slots"][data-order-id="slot_1"] [data-order-grip]');
+            const to = document.querySelector('[data-order-kind="slots"][data-order-id="slot_2"]');
+            const transfer = new window.DataTransfer();
+            from.dispatchEvent(new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+            to.dispatchEvent(new window.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        });
+        await page.waitForFunction(async () => (await (await fetch('/api/variables/sets/order_test')).json()).slots[0] === 'alex');
+        assert.deepEqual(getSet(store, 'order_test').slotNames, ['Host', 'Guest']);
+        await page.select('[data-order-mode="set"]', 'locked');
+        await page.waitForFunction(() => document.querySelector('[data-order-mode="set"]')?.value === 'locked'
+            && !document.querySelector('[data-set-card="order_test"] .slot-card[draggable="true"]'));
+        assert.equal(await page.$('[data-set-card="order_test"] .roster-tbl-row[draggable="true"]'), null);
+        assert.equal(await page.evaluate(() => {
+            const slot = document.querySelector('[data-set-card="order_test"] .slot-card');
+            const event = new window.DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new window.DataTransfer() });
+            slot.dispatchEvent(event);
+            return event.defaultPrevented;
+        }), true);
         assert.deepEqual(errors, []);
     } finally {
         await browser?.close();

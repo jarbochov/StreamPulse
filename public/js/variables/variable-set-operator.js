@@ -2,6 +2,7 @@
 import { connectLiveSocket } from '../shared/client-core.js';
 import { api, esc, pickImage, slugId, state, toast } from './variables-state.js';
 import { bindLinkControls, linkControl } from './variables-links.js';
+import { bindSetOrderControls, renderSetOrderControls } from './set-order-controls.js';
 import { getVariableOperatorHash, initVariableOperator, renderVariableOperator, setVariableOperatorTarget, updateVariableOperatorData } from './variable-operator.js';
 
 const STORAGE_KEY = 'streampulse_operator_set';
@@ -527,6 +528,7 @@ function renderOperator() {
 
     const sets = state.sets || [];
     if (!sets.length) {
+        document.getElementById('op-set-order-host')?.remove();
         select.innerHTML = '<option value="">No variable sets</option>';
         select.disabled = true;
         if (stats) stats.textContent = '0 sets';
@@ -536,6 +538,14 @@ function renderOperator() {
     }
 
     const setObj = getActiveSet();
+    let orderHost = document.getElementById('op-set-order-host');
+    if (!orderHost) {
+        orderHost = document.createElement('div');
+        orderHost.id = 'op-set-order-host';
+        document.getElementById('op-sets-view')?.insertBefore(orderHost, host.closest('.op-card'));
+    }
+    orderHost.hidden = isUnifiedHost() && document.documentElement.dataset.operatorLock === 'show';
+    orderHost.innerHTML = orderHost.hidden ? '' : renderSetOrderControls(sets, setObj, state.setDirectoryOrder);
     select.disabled = false;
     select.innerHTML = sets.map(s => `<option value="${esc(s.id)}"${s.id === setObj.id ? ' selected' : ''}>${esc(s.name)} (${(s.roster || []).length})</option>`).join('');
 
@@ -757,6 +767,7 @@ async function loadData(preserveFocus = false) {
     if (pendingSave || trackerBusy || saveError || writesPending || dirtySets.size) return;
     if (preserveFocus && interacting(document.activeElement)) return;
     state.sets = data.sets || [];
+    state.setDirectoryOrder = data.setDirectoryOrder || { mode: 'manual' };
     for (const setObj of state.sets) savedRosters.set(setObj.id, structuredClone(setObj.roster));
     state.variables = data.variables || [];
     updateVariableOperatorData(data.variables || [], data.groups || []);
@@ -767,6 +778,11 @@ async function loadData(preserveFocus = false) {
 
 function bindEvents() {
     if (isUnifiedHost() && !unifiedUnlocked) return;
+    bindSetOrderControls(document.getElementById('op-sets-view'), getActiveSet, () => loadData(false), async () => {
+        if (isUnifiedHost() && document.documentElement.dataset.operatorLock === 'show') throw new Error('Ordering is unavailable in Show Mode');
+        await flushSaves();
+        if (saveError || dirtySets.size) throw new Error('Resolve pending edits before changing ordering');
+    });
     document.getElementById('op-mode-tabs')?.addEventListener('click', e => {
         const btn = e.target.closest('[data-op-mode]');
         if (!btn) return;

@@ -259,6 +259,7 @@ export async function loadAllVars() {
         varsLoaded = true;
         state.variableGroups = res.groups || [];
         state.variableSets = res.sets || [];
+        state.setDirectoryOrder = res.setDirectoryOrder || { mode: 'manual' };
         if (typeof res.variableSetsEnabled === 'boolean') state.variableSetsEnabled = res.variableSetsEnabled;
         state.status.customVars = state.customVars;
         if (state.customVars.some(v => v.type === 'font')) await S?.loadAssetFonts?.();
@@ -307,6 +308,7 @@ function connectVariablesWs() {
         if (Array.isArray(msg.data.sets)) {
             state.variableSets = msg.data.sets;
         }
+        if (msg.data.setDirectoryOrder) state.setDirectoryOrder = msg.data.setDirectoryOrder;
         if (typeof msg.data.variableSetsEnabled === 'boolean') {
             state.variableSetsEnabled = msg.data.variableSetsEnabled;
             if (!document.hidden) applyVariableSetsVisibility();

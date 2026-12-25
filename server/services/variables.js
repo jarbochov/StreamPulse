@@ -5,6 +5,7 @@ const path = require('path');
 const { isDeepStrictEqual } = require('node:util');
 const { variableKey, variableGroupKey } = require('../../shared/variable-paths.cjs');
 const { resolveSetItemToken } = require('../../shared/variable-set-items.cjs');
+const setOrder = require('./variable-set-order');
 
 const NAME_RE = /^[a-z0-9_]{1,40}$/;
 const VALID_TYPES = ['counter', 'number', 'text', 'list', 'select', 'tags', 'image', 'icon', 'toggle', 'color', 'template', 'font', 'date', 'time', 'datetime', 'duration'];
@@ -73,9 +74,11 @@ function sanitizeIcon(raw) {
 module.exports = function createVariables({ dataDir, onChange = null, getDependencies = null }) {
     const file = path.join(dataDir, 'variables.json');
     const setsFile = path.join(dataDir, 'variable-sets.json');
+    const setDirectoryFile = path.join(dataDir, 'variable-set-directory.json');
     const variableGroups = require('./variable-groups')(dataDir);
     let vars = {};
     let sets = {};
+    let setDirectoryOrder = { mode: 'manual', manual: [], locked: [] };
     let moduleEnabled = true;
     let variableSettingsEnabled = true;
 
@@ -83,12 +86,23 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         variableGroups.reload();
         try { vars = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { vars = {}; }
         try { sets = JSON.parse(fs.readFileSync(setsFile, 'utf8')) || {}; } catch { sets = {}; }
+        for (const setObj of Object.values(sets)) {
+            if (setObj && Array.isArray(setObj.roster)) setOrder.ensure(setObj);
+        }
+        try {
+            const saved = JSON.parse(fs.readFileSync(setDirectoryFile, 'utf8'));
+            setDirectoryOrder = {
+                mode: setOrder.MODES.includes(saved.mode) ? saved.mode : 'manual',
+                manual: Array.isArray(saved.manual) ? saved.manual : [],
+                locked: Array.isArray(saved.locked) ? saved.locked : []
+            };
+        } catch { setDirectoryOrder = { mode: 'manual', manual: [], locked: [] }; }
     }
     load();
 
     function notifyChange(extra = {}) {
         if (typeof onChange === 'function') {
-            try { onChange({ variables: list(), groups: listGroups(), sets: listSets(), variableSetsEnabled: moduleEnabled, variableSettingsEnabled, ...extra }); } catch { /* ignore listener errors */ }
+            try { onChange({ variables: list(), groups: listGroups(), sets: listSets(), setDirectoryOrder, variableSetsEnabled: moduleEnabled, variableSettingsEnabled, ...extra }); } catch { /* ignore listener errors */ }
         }
     }
 
@@ -117,7 +131,15 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
     const normName = name => String(name || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
     const normSetId = id => String(id || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
     const list = () => Object.entries(vars).map(([name, v]) => ({ name, ...v, key: variableKey({ name, ...v }) }));
-    const listSets = () => Object.entries(sets).map(([id, s]) => ({ id, ...s }));
+    const listSets = () => {
+        const result = Object.entries(sets).map(([id, s]) => ({ id, ...s }));
+        const mode = setDirectoryOrder.mode;
+        if (mode === 'name') return result.sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { sensitivity: 'base', numeric: true }));
+        if (mode === 'recent') return result.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const ids = setOrder.reconcile(mode === 'locked' ? setDirectoryOrder.locked : setDirectoryOrder.manual, result.map(s => s.id));
+        const rank = new Map(ids.map((id, index) => [id, index]));
+        return result.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+    };
     const listGroups = () => [...new Set([...variableGroups.list(), ...list().filter(v => !v.setId && !v.hidden && v.group).map(v => v.group)])];
 
     function validateNamespaces(candidateName, candidate) {
@@ -367,7 +389,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         return out;
     }
 
-    function normalizeSetPayload(rawId, patch, cur, deferTrackerLimits = false) {
+    function normalizeSetPayload(rawId, patch, cur, deferTrackerLimits = false, importOrdering = false) {
         const id = normSetId(rawId);
         if (!id || !NAME_RE.test(id)) throw new Error('Set ID must be letters, numbers or underscore');
         const name = String(patch?.name ?? cur?.name ?? id).trim().slice(0, 60) || id;
@@ -486,7 +508,9 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const rotation = (slotsCount >= 2 || !features.rotation) ? { ...rawRotation, enabled: false } : rawRotation;
         const group = normalizeGroup({ ...(cur?.group || {}), ...(patch?.group && typeof patch.group === 'object' ? patch.group : {}) });
 
-        return { id, name, slotsCount, fields, roster, slots, slotNames, slotQueues, activeEntry, rotation, group, features, updatedAt: Date.now() };
+        const ordering = importOrdering && patch?.ordering ? patch.ordering : (cur?.ordering || patch?.ordering);
+        return { id, name, slotsCount, fields, roster, slots, slotNames, slotQueues, activeEntry, rotation, group, features,
+            ...(ordering ? { ordering: globalThis.structuredClone(ordering) } : {}), updatedAt: Date.now() };
     }
 
     function normalizeSetFeatures(raw = {}) {
@@ -685,6 +709,16 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const cur = sets[cleanId];
         if (!cur && Object.keys(sets).length >= 30) throw new Error('Too many variable sets');
         const nextSet = normalizeSetPayload(cleanId, patch, cur);
+        if (Array.isArray(patch?.roster) && nextSet.ordering?.mode === 'manual') {
+            nextSet.ordering.manualRoster = nextSet.roster.map(entry => entry.id);
+        }
+        if (cur && nextSet.ordering?.mode === 'locked') {
+            const ids = setOrder.reconcile(cur.roster.map(entry => entry.id), nextSet.roster.map(entry => entry.id));
+            const positions = new Map(ids.map((id, index) => [id, index]));
+            nextSet.roster.sort((a, b) => positions.get(a.id) - positions.get(b.id));
+        }
+        setOrder.ensure(nextSet, cur || null);
+        setOrder.apply(nextSet);
         for (const field of cur?.fields || []) {
             const next = nextSet.fields.find(item => item.key === field.key);
             if (!next || next.type !== field.type || next.targetSet !== field.targetSet) assertUnreferenced(cleanId, undefined, field.key);
@@ -716,6 +750,49 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         saveSets({ saveVarsAlso: true });
         return listSets();
     }
+
+    function updateDirectoryOrder(options = {}) {
+        const before = listSets().map(set => set.id);
+        const mode = options.mode ?? setDirectoryOrder.mode;
+        if (!setOrder.MODES.includes(mode)) throw new Error('Unknown ordering mode');
+        const next = {
+            mode,
+            manual: setOrder.reconcile(setDirectoryOrder.manual, before),
+            locked: mode === 'locked' && setDirectoryOrder.mode !== 'locked'
+                ? before : setOrder.reconcile(setDirectoryOrder.locked, before)
+        };
+        if (options.from !== undefined || options.to !== undefined) {
+            if (mode !== 'manual') throw new Error('Choose Manual ordering before dragging');
+            const from = next.manual.indexOf(String(options.from));
+            const to = next.manual.indexOf(String(options.to));
+            if (from < 0 || to < 0) throw new Error('Set no longer exists; refresh and retry');
+            next.manual.splice(to, 0, next.manual.splice(from, 1)[0]);
+        }
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(`${setDirectoryFile}.tmp`, JSON.stringify(next, null, 2));
+        fs.renameSync(`${setDirectoryFile}.tmp`, setDirectoryFile);
+        setDirectoryOrder = next;
+        notifyChange();
+        return { setDirectoryOrder, sets: listSets() };
+    }
+
+    function updateSetOrderRaw(setId, options = {}) {
+        const setObj = sets[normSetId(setId)];
+        if (!setObj) throw new Error('Set not found');
+        if (options.mode !== undefined) setOrder.setMode(setObj, options.mode);
+        if (options.kind !== undefined) setOrder.move(setObj, options.kind, options.from, options.to);
+        setObj.updatedAt = Date.now();
+        materializeSetVars(setObj);
+        for (const other of Object.values(sets)) {
+            if (other.id !== setObj.id && (other.fields || []).some(f => f.type === 'ref' && normSetId(f.targetSet) === setObj.id)) {
+                materializeSetVars(other);
+            }
+        }
+        saveSets({ saveVarsAlso: true });
+        return setObj;
+    }
+
+    const updateSetOrder = (...args) => atomic(() => updateSetOrderRaw(...args));
 
     function dependencies(setId, entryId, fieldKey) {
         if (getDependencies) return getDependencies(normSetId(setId), entryId ? normSetId(entryId) : undefined, fieldKey) || [];
@@ -859,6 +936,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             setObj.slots[idx] = nextId;
         }
         setObj.updatedAt = Date.now();
+        if (['recent', 'name'].includes(setObj.ordering?.mode)) setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -879,6 +957,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             setObj.slots[idx] = '';
         }
         setObj.updatedAt = Date.now();
+        if (['recent', 'name'].includes(setObj.ordering?.mode)) setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -931,26 +1010,32 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         }
 
         setObj.updatedAt = Date.now();
+        if (['recent', 'name'].includes(setObj.ordering?.mode)) setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
     }
 
-    function toggleSetEntry(setId, entryId, enabledParam) {
+    function toggleSetEntryRaw(setId, entryId, enabledParam) {
         const cleanId = normSetId(setId);
         const setObj = sets[cleanId];
         if (!setObj) throw new Error('Set not found');
         const cleanEntry = normSetId(entryId);
         const entry = setObj.roster.find(r => r.id === cleanEntry || r.id === entryId);
         if (!entry) throw new Error('Entry not found');
+        const before = globalThis.structuredClone(setObj);
         entry.enabled = (enabledParam !== undefined && enabledParam !== '')
             ? normalizeBool(enabledParam) === 'true'
             : (entry.enabled === false);
         setObj.updatedAt = Date.now();
-        saveSets({ saveVarsAlso: false });
+        setOrder.ensure(setObj, before);
+        setOrder.apply(setObj);
+        materializeSetVars(setObj);
+        saveSets({ saveVarsAlso: true });
         scheduleRotation(cleanId);
         return setObj;
     }
+    const toggleSetEntry = (...args) => atomic(() => toggleSetEntryRaw(...args));
 
     function toggleEntryGroupRaw(setId, entryId, inGroupParam) {
         const cleanId = normSetId(setId);
@@ -959,10 +1044,13 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const cleanEntry = normSetId(entryId);
         const entry = setObj.roster.find(r => r.id === cleanEntry || r.id === entryId);
         if (!entry) throw new Error('Entry not found');
+        const before = globalThis.structuredClone(setObj);
         entry.inGroup = (inGroupParam !== undefined && inGroupParam !== '')
             ? normalizeBool(inGroupParam) === 'true'
             : (entry.inGroup === false);
         setObj.updatedAt = Date.now();
+        setOrder.ensure(setObj, before);
+        setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -1020,6 +1108,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             setObj.slots = [incoming, ...nextSlots];
         }
         setObj.updatedAt = Date.now();
+        if (['recent', 'name'].includes(setObj.ordering?.mode)) setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -1093,6 +1182,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         setObj.slots[fromIdx] = setObj.slots[toIdx];
         setObj.slots[toIdx] = tmp;
         setObj.updatedAt = Date.now();
+        if (['recent', 'name'].includes(setObj.ordering?.mode)) setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -1102,6 +1192,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const cleanId = normSetId(setId);
         const setObj = sets[cleanId];
         if (!setObj) throw new Error('Set not found');
+        const before = globalThis.structuredClone(setObj);
 
         const checklistFields = (setObj.fields || []).filter(f => f.type === 'checklist');
         const rawField = String(opts.field ?? '').trim();
@@ -1151,6 +1242,8 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 entry.values[field.key] = {};
             }
             setObj.updatedAt = Date.now();
+            setOrder.ensure(setObj, before);
+            setOrder.apply(setObj);
             materializeSetVars(setObj);
             saveSets({ saveVarsAlso: true });
             return setObj;
@@ -1197,6 +1290,8 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         else curMap[targetId] = nextVal;
         entry.values[field.key] = curMap;
         setObj.updatedAt = Date.now();
+        setOrder.ensure(setObj, before);
+        setOrder.apply(setObj);
         materializeSetVars(setObj);
         saveSets({ saveVarsAlso: true });
         return setObj;
@@ -1219,7 +1314,10 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         }
         for (const s of importedSets) {
             if (!s?.id) continue;
-            const nextSet = normalizeSetPayload(s.id, s, sets[normSetId(s.id)], true);
+            const nextSet = normalizeSetPayload(s.id, s, sets[normSetId(s.id)], true, true);
+            if (!s.ordering && nextSet.ordering?.mode === 'manual') {
+                nextSet.ordering.manualRoster = nextSet.roster.map(entry => entry.id);
+            }
             sets[nextSet.id] = nextSet;
             setCount++;
         }
@@ -1228,6 +1326,9 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             if (!s?.id) continue;
             const id = normSetId(s.id);
             sets[id] = normalizeSetPayload(id, sets[id], sets[id]);
+            const previous = previousRosters.has(id) ? { roster: previousRosters.get(id) } : null;
+            setOrder.ensure(sets[id], previous);
+            setOrder.apply(sets[id]);
         }
         for (const [id, roster] of previousRosters) {
             for (const entry of roster) {
@@ -1516,7 +1617,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             const body = contentType.includes('text/csv') ? {} : JSON.parse(rawBody || '{}');
 
             if (pathname === '/api/variables' && req.method === 'GET') {
-                return json(200, { variables: list(), groups: listGroups(), sets: listSets(), values: values(), variableSetsEnabled: moduleEnabled, variableSettingsEnabled }), true;
+                return json(200, { variables: list(), groups: listGroups(), sets: listSets(), setDirectoryOrder, values: values(), variableSetsEnabled: moduleEnabled, variableSettingsEnabled }), true;
             }
             if (pathname === '/api/variables/values' && req.method === 'GET') {
                 return json(200, values()), true;
@@ -1528,7 +1629,22 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 return json(200, importBundle(body)), true;
             }
             if (pathname === '/api/variables/sets' && req.method === 'GET') {
-                return json(200, { sets: listSets() }), true;
+                return json(200, { sets: listSets(), setDirectoryOrder }), true;
+            }
+            if (pathname === '/api/variables/set-directory-order') {
+                if (req.method === 'GET' && !Object.keys(query).length) return json(200, { setDirectoryOrder, sets: listSets() }), true;
+                if (['GET', 'POST'].includes(req.method)) return json(200, updateDirectoryOrder({ ...query, ...body })), true;
+                return json(405, { error: 'Method not allowed' }), true;
+            }
+            const orderMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)\/order$/);
+            if (orderMatch) {
+                const setId = decodeURIComponent(orderMatch[1]);
+                if (req.method === 'GET' && !Object.keys(query).length) {
+                    const setObj = sets[normSetId(setId)];
+                    return json(setObj ? 200 : 404, setObj ? { ordering: setObj.ordering || { mode: 'manual' } } : { error: 'Set not found' }), true;
+                }
+                if (['GET', 'POST'].includes(req.method)) return json(200, updateSetOrder(setId, { ...query, ...body })), true;
+                return json(405, { error: 'Method not allowed' }), true;
             }
 
             const entryMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)\/(dependencies|entry\/(set|step|add|remove|update))$/);

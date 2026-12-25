@@ -990,7 +990,7 @@
                     method: 'GET', path: '/api/variables',
                     desc: 'List all custom variables and counters',
                     companion: true,
-                    details: 'Returns {variables,groups,sets,values,variableSetsEnabled,variableSettingsEnabled}. Records include name (stable API/storage identity), key (derived placeholder path), group?, type, value, updatedAt and type options. values is a pre-resolved key-to-value lookup map (including expanded template variables and active-slot Variable Set fields) used by URL Wizards and parameterized overlays to resolve var:<key>|<fallback> settings on load/refresh. Example: {name:"accent",key:"theme.accent",group:"Theme",type:"color",value:"#38bdf8"}. Grouped tokens use {{var.theme.accent}} (or var:theme.accent in URL parameters). Types: number, counter, text, list, select, tags, image, icon, toggle, color, template, font, date, time, datetime, duration. Temporal values stay local strings; Number values stay numeric. Variable Sets also support lazy Direct Item Placeholders: {{var.<set>.1.<field>}} (1-based enabled entry), {{var.<set>.all.1.<field>}} (includes disabled entries), {{var.<set>.<slug>.<field>}} (by entry ID/slug), plus {{var.<set>.count}} (enabled) and {{var.<set>.total}} (all). Pickers and bindings use key, but API actions use name. No query parameters. Companion labels show key; IDs remain var_accent.'
+                    details: 'Returns {variables,groups,sets,setDirectoryOrder,values,variableSetsEnabled,variableSettingsEnabled}. Records include name (stable API/storage identity), key (derived placeholder path), group?, type, value, updatedAt and type options. values is a pre-resolved key-to-value lookup map (including expanded template variables and active-slot Variable Set fields) used by URL Wizards and parameterized overlays to resolve var:<key>|<fallback> settings on load/refresh. Example: {name:"accent",key:"theme.accent",group:"Theme",type:"color",value:"#38bdf8"}. Grouped tokens use {{var.theme.accent}} (or var:theme.accent in URL parameters). Types: number, counter, text, list, select, tags, image, icon, toggle, color, template, font, date, time, datetime, duration. Temporal values stay local strings; Number values stay numeric. Variable Sets also support lazy Direct Item Placeholders: {{var.<set>.1.<field>}} (1-based enabled entry), {{var.<set>.all.1.<field>}} (includes disabled entries), {{var.<set>.<slug>.<field>}} (by entry ID/slug), plus {{var.<set>.count}} (enabled) and {{var.<set>.total}} (all). Pickers and bindings use key, but API actions use name. No query parameters. Companion labels show key; IDs remain var_accent.'
                 },
                 {
                     method: 'GET', path: '/api/variables/values',
@@ -1078,7 +1078,17 @@
                     method: 'GET', path: '/api/variables/sets',
                     desc: 'List all Variable Sets',
                     companion: true,
-                    details: 'Returns { sets } with each set\'s id, name, slotsCount, slots, slotNames, slotQueues, fields, roster, group, and rotation.'
+                    details: 'Returns { sets, setDirectoryOrder } with each set\'s id, name, slotsCount, slots, slotNames, slotQueues, fields, roster, ordering, group, and rotation.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/set-directory-order',
+                    desc: 'Read or change Variable Set directory ordering', companion: true,
+                    details: 'Plain GET returns {setDirectoryOrder:{mode,manual,locked},sets:[...]}. POST JSON {mode:"manual"|"recent"|"name"|"locked"} changes the mode; POST {from:"sponsors",to:"players"} moves a set to another set position in Manual mode. GET accepts the same query parameters, for example ?mode=name. Returns the same object; invalid modes or moves return HTTP400 {error}. Directory order never changes placeholder values.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/order',
+                    desc: 'Read or change live entry and slot order', companion: true,
+                    details: 'Plain GET returns {ordering}. POST {mode:"manual"|"recent"|"name"|"locked"} changes the selected set; GET query ?mode=recent also triggers it. POST {kind:"roster",from:"alex",to:"sam"} moves an entry, and {kind:"slots",from:"slot_2",to:"slot_1"} moves a slot; GET query supports the same fields. Use roster[].id and ordering.slotIds from the full set response. Mutations return the full updated set. Moves require Manual; invalid modes, kinds or IDs return HTTP400 {error}. Manual restores its saved order; Locked freezes sorting, not assignment or rotation. Entry order affects direct numbered and Group placeholders; slot order affects numbered and first-slot aliases. Names and queues travel with their slots. Recently Edited reorders immediately after edits.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId',

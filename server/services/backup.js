@@ -223,6 +223,8 @@ function buildBackupFileSpecs({
         { src: path.join(dataDir, 'chatbot-usage.json'), dest: 'data/chatbot-usage.json' },
         { src: path.join(dataDir, 'quotes.json'), dest: 'data/quotes.json' },
         { src: path.join(dataDir, 'variables.json'), dest: 'data/variables.json' },
+        { src: path.join(dataDir, 'variable-sets.json'), dest: 'data/variable-sets.json' },
+        { src: path.join(dataDir, 'variable-set-directory.json'), dest: 'data/variable-set-directory.json' },
         { src: path.join(dataDir, 'variable-groups.json'), dest: 'data/variable-groups.json' },
         { src: path.join(dataDir, 'variable-displays.json'), dest: 'data/variable-displays.json' },
         { src: path.join(dataDir, 'display-themes.json'), dest: 'data/display-themes.json' },

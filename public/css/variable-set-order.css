@@ -1,0 +1,22 @@
+.set-order-panel {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+    margin: .7rem 0;
+}
+.set-order-panel > summary {
+    cursor: pointer;
+    padding: .55rem .7rem;
+    font-size: .82rem;
+    font-weight: 600;
+}
+.set-order-content { padding: 0 .7rem .7rem; }
+.set-order-options { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
+.set-order-options label { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
+.set-order-content p { color: var(--text-muted); font-size: .75rem; margin: .45rem 0; }
+.set-order-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: .7rem; }
+.set-order-list { min-width: 0; max-height: 16rem; overflow-y: auto; }
+.set-order-list h4 { color: var(--text-muted); font-size: .7rem; letter-spacing: .06em; margin: .4rem 0; text-transform: uppercase; }
+.set-order-row { display: flex; align-items: center; gap: .35rem; padding: .25rem; border-bottom: 1px solid var(--border); font-size: .8rem; overflow-wrap: anywhere; }
+.set-order-grip { display: inline-flex; cursor: grab; padding: .25rem; color: var(--text-muted); border: 0; background: transparent; }
+.set-order-grip:active { cursor: grabbing; }

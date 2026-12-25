@@ -1141,7 +1141,7 @@ Group management is **POST only**, body `{"name":"Theme","variables":["accent"],
 
 | Endpoint | Methods | Description |
 | --- | --- | --- |
-| `/api/variables` | `GET` | Return `{ variables, groups, sets, values, variableSetsEnabled, variableSettingsEnabled }` |
+| `/api/variables` | `GET` | Return `{ variables, groups, sets, setDirectoryOrder, values, variableSetsEnabled, variableSettingsEnabled }` |
 | `/api/variables/values` | `GET` | Return flattened map of resolved variable values |
 | `/api/variables/:name` | `GET`, `PUT`, `POST`, `DELETE` | Read, create/update, or delete a variable (`GET ?raw=1`, `?plain=1`, or `?format=text` returns plain text for Companion) |
 | `/api/variables/:name/increment` | `GET`, `POST` | Increment a `counter` or `number` variable by `step` (or `?amount=` / `{ amount }`) |
@@ -1158,9 +1158,15 @@ Group management is **POST only**, body `{"name":"Theme","variables":["accent"],
 
 ### Variable Sets, Slots, Group Roster & Rotation
 
+Ordering modes are `manual`, `recent`, `name`, and `locked`. Plain GET `/api/variables/set-directory-order` returns `{setDirectoryOrder:{mode,manual,locked},sets:[...]}`. POST `{"mode":"name"}` changes directory mode; POST `{"from":"sponsors","to":"players"}` moves a set to the other set's position in Manual mode. GET triggers accept the same URL query parameters, e.g. `/api/variables/set-directory-order?mode=recent`. Directory ordering never changes placeholder values.
+
+Plain GET `/api/variables/sets/team/order` returns `{ordering}`; GET with query parameters or POST JSON applies a change and returns the complete updated set. Examples: `POST {"mode":"recent"}` or `GET /api/variables/sets/team/order?mode=recent`; `POST {"kind":"roster","from":"alex","to":"sam"}` moves an entry; `POST {"kind":"slots","from":"slot_2","to":"slot_1"}` moves a slot. Use entry IDs from `roster[].id` and stable slot IDs from `ordering.slotIds` in the full set response. Moves require Manual mode. Unknown modes, IDs, kinds, or attempts to move in another mode return HTTP 400 `{error}`. Sorting slots moves the assignment, name, and queue together. Entry order affects numbered direct placeholders and group output; slot order affects numbered and first-slot aliases. Manual restores its saved order; Locked freezes sorting but does not stop live assignment or rotation. Edits in Recently Edited reorder immediately and persist; no Apply step is required.
+
 | Endpoint | Methods | Description |
 | --- | --- | --- |
-| `/api/variables/sets` | `GET` | List all configured Variable Sets (`{ sets }`) |
+| `/api/variables/sets` | `GET` | List all configured Variable Sets (`{ sets, setDirectoryOrder }`) |
+| `/api/variables/set-directory-order` | `GET`, `POST` | Read or change shared set directory ordering |
+| `/api/variables/sets/:setId/order` | `GET`, `POST` | Read or change one set's live entry and slot ordering |
 | `/api/variables/sets/:setId` | `GET`, `PUT`, `POST`, `DELETE` | Inspect, create/update, or delete a Variable Set |
 | `/api/variables/sets/:setId/dependencies` | `GET` | Inspect referencing sets, trackers, and Saved Displays (`?entry=&field=`) before deleting |
 | `/api/variables/sets/:setId/export` | `GET` | Export Variable Set entries as downloadable `text/csv` |

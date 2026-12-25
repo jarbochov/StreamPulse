@@ -80,6 +80,14 @@ Enable the module in **System → Config → Modules & Services** (`variable_set
 
 You can import and export Variable Set entries via **CSV** directly from the Variable Sets panel.
 
+### Ordering sets, entries and slots
+
+Open **Ordering** in Placeholder Studio or the Variable Set Operator. **Set directory** arranges only the list of sets and never changes placeholders. **Entries and slots** applies independently to the selected set: changing it can immediately change numbered roster placeholders such as `{{var.squad.1.name}}`, Group output, numbered slot tokens such as `{{var.squad_1_name}}`, and the first-slot shorthand.
+
+Choose **Manual** and drag the grip in the Sets, Entries or Output slots list to move an item. **Name** sorts by entry label; **Recently Edited** puts changed entries first and immediately reorders their occupied slots, including edits made by other clients. **Locked** freezes the current order and disables entry/slot dragging without disabling button-based assignment or rotation. Ordering grips move slot names and queues with slots, so named slot aliases remain associated; dragging existing live slot cards onto each other instead swaps their assigned entries. Returning to Manual restores the separately saved manual order. New entries append to that saved order; existing entries without an edit timestamp retain their relative order until edited. Settings and manual order are shared across clients, survive restart, and are included in backups.
+
+Operator column-header sorting and saved column layouts remain local, view-only controls; they do not change indexed placeholders. In OBS, verify any positional tokens before switching a set's live ordering mode.
+
 ### Variable Set Operator Console (`/operator.html`)
 
 For fast live-show updates, open **Operator Grid** on any Variable Set (or navigate to `/operator.html#<setId>` — or the unified **Variables** tab in [Operator Mode](operator-guide.md)) to edit all entries and fields in a dense, spreadsheet-style console with live WebSocket sync:
