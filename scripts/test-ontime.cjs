@@ -441,6 +441,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.goto(`${origin}/tools/ontime.html`);
         await page.waitForSelector('#main-nav a, #main-nav button');
         await page.waitForFunction(() => document.body.textContent.includes('Super Mario World'));
+        assert.equal(await page.$eval('#ot-disabled-banner', el => getComputedStyle(el).display), 'none');
 
         // Switch to Variable Set Sync tab and create Marathon Lineup starter set
         await page.click('[data-ot-tab="mappings"]');

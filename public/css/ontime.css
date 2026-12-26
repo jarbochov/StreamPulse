@@ -1,4 +1,8 @@
 /* Ontime & Schedule Studio Styles */
+.ot-wrap [hidden] {
+    display: none !important;
+}
+
 .ot-wrap {
     max-width: 1260px;
     margin: 0 auto;
