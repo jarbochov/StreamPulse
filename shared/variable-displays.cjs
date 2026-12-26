@@ -1,4 +1,4 @@
-const { resolveDisplayOwner, normalizeRowScope } = require('./display-source.cjs');
+const { resolveDisplayOwner, normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require('./display-source.cjs');
 const { normalizeDisplayTable } = require('./display-table.cjs');
 const { normalizeDisplayCounter } = require('./display-counter.cjs');
 const { normalizeDisplayMeter } = require('./display-meter.cjs');
@@ -59,8 +59,17 @@ function normalizeDisplay(input = {}, id = input.id) {
         ...(input.kind === 'badge' ? {
             badge: (() => {
                 const b = JSON.parse(JSON.stringify(input.badge || {}));
-                if (b.imageGroup && typeof b.imageGroup === 'object' && b.imageGroup.transition) {
-                    b.imageGroup.transition = normalizeBadgeTransition(b.imageGroup.transition);
+                if (b.imageGroup && typeof b.imageGroup === 'object') {
+                    if (b.imageGroup.transition) {
+                        b.imageGroup.transition = normalizeBadgeTransition(b.imageGroup.transition);
+                    }
+                    if (b.imageGroup.memberSource) {
+                        b.imageGroup.memberSource = normalizeMemberSource(b.imageGroup.memberSource);
+                    }
+                    if (b.imageGroup.memberFilters) {
+                        b.imageGroup.memberFilters = normalizeMemberFilters(b.imageGroup.memberFilters);
+                    }
+                    delete b.imageGroup.scheduleRoles;
                 }
                 return b;
             })()

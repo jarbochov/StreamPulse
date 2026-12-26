@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { normalizeNumericBindings } = require('../../shared/numeric-bindings.cjs');
 const { normalizeDisplayBinding } = require('../../shared/variable-displays.cjs');
-const { normalizeRowScope } = require('../../shared/display-source.cjs');
+const { normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require('../../shared/display-source.cjs');
 const { normalizeNumberAnim } = require('../../shared/number-anim.cjs');
 const { normalizeBadgeTransition } = require('../../shared/badge-transitions.cjs');
 const { sanitizeOverlayId } = require('./game-plan');
@@ -1146,11 +1146,20 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
         imageGroup: type === 'image' ? (() => {
             const ig = element.imageGroup || {};
             const normKey = raw => String(raw || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+            const SPECIAL_SEGMENTS = new Set(['$label', '$role', '$parent', '$id']);
+            const normFieldPath = raw => String(raw || '')
+                .trim()
+                .split('.')
+                .slice(0, 5)
+                .map(seg => (SPECIAL_SEGMENTS.has(seg) ? seg : normKey(seg)))
+                .filter(Boolean)
+                .join('.')
+                .slice(0, 120);
             const optNum = (raw, min, max) => (raw === null || raw === undefined || raw === '') ? null : Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
             const hasFieldsArr = Array.isArray(ig.fields);
             const normField = (f, idx) => {
                 if (!f || typeof f !== 'object') return null;
-                const key = normKey(f.key);
+                const key = normFieldPath(f.key);
                 if (!key) return null;
                 const rawIcon = String(f.icon || '').trim().replace(/^fab\b/, 'fa-brands').replace(/^fas\b/, 'fa-solid').replace(/^far\b/, 'fa-regular').replace(/\s+/g, ' ').slice(0, 80);
                 const icon = rawIcon === 'none' ? 'none' : (/^[a-z0-9 -]+$/i.test(rawIcon) && /\bfa-[a-z0-9-]+/i.test(rawIcon) ? rawIcon : '');
@@ -1185,9 +1194,10 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
             const fields = hasFieldsArr
                 ? ig.fields.map((f, idx) => normField(f, idx)).filter(Boolean).slice(0, 10)
                 : [
-                    ...(normKey(ig.labelField) ? [normField({ key: normKey(ig.labelField), role: 'title' }, 0)] : []),
-                    ...(normKey(ig.subField) ? [normField({ key: normKey(ig.subField), role: 'subtitle' }, 1)] : [])
+                    ...(normFieldPath(ig.labelField) ? [normField({ key: normFieldPath(ig.labelField), role: 'title' }, 0)] : []),
+                    ...(normFieldPath(ig.subField) ? [normField({ key: normFieldPath(ig.subField), role: 'subtitle' }, 1)] : [])
                 ];
+            const normFilters = normalizeMemberFilters(ig.memberFilters);
             return {
                 numberBindings: normalizeNumericBindings(ig.numberBindings, 'imageGroup'),
                 enabled: ig.enabled === true,
@@ -1199,12 +1209,14 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                     fields: Array.isArray(ig.linkedSource?.fields) ? [...new Set(ig.linkedSource.fields.map(normKey).filter(Boolean))].slice(0, 12) : []
                 },
                 showMode: ig.showMode === 'dim' ? 'dim' : 'active',
-                imageField: normKey(ig.imageField || 'image') || 'image',
-                labelField: fields[0]?.key || normKey(ig.labelField),
-                subField: fields[1]?.key || normKey(ig.subField),
+                imageField: normFieldPath(ig.imageField || 'image') || 'image',
+                labelField: fields[0]?.key || normFieldPath(ig.labelField),
+                subField: fields[1]?.key || normFieldPath(ig.subField),
                 fields,
                 onlySelected: ig.onlySelected === true,
                 rowScope: normalizeRowScope(ig.rowScope, 'all'),
+                ...(ig.memberSource ? { memberSource: normalizeMemberSource(ig.memberSource) } : {}),
+                ...(normFilters.length ? { memberFilters: normFilters } : {}),
                 fallbackMode: ['skip', 'hide-image', 'initials', 'placeholder', 'blank', 'icon'].includes(ig.fallbackMode) ? ig.fallbackMode : 'skip',
                 fallbackImage: String(ig.fallbackImage || '').trim().slice(0, 1000),
                 fallbackInitials: String(ig.fallbackInitials || '').trim().slice(0, 40),

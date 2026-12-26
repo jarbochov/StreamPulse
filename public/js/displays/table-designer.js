@@ -1,19 +1,35 @@
 import { F, esc, setPath } from './display-form.js';
+import { resolveMemberSourceParentSet } from './display-source.js';
 
 export const defaultTable = () => ({
     columns: [{ key: '$label', label: 'Name', width: 2, type: 'text', align: 'left' }],
     showHeader: true, rowHeight: 44, headerHeight: 40, alternateColor: '#ffffff0a',
-    sortKey: '', sortDirection: 'asc', rowOrder: [], rowScope: 'all', maxRows: 60
+    sortKey: '', sortDirection: 'asc', rowOrder: [], rowScope: 'all', maxRows: 60,
+    memberSource: { mode: 'catalog', setId: '', selector: 'active', path: [], fields: [], dedupe: true },
+    memberFilters: []
 });
 
-export function tableFieldOptions(sets, set, prefix = '', depth = 0, labelPrefix = '') {
+export function tableFieldOptions(sets, set, prefix = '', depth = 0, labelPrefix = '', memberSource = null) {
     if (!set || depth > 3) return [];
-    return [[`${prefix}$label`, `${labelPrefix}Entry label`], ...(set.fields || []).flatMap(field => {
+    const own = [[`${prefix}$label`, `${labelPrefix}Entry label`], ...(set.fields || []).flatMap(field => {
         const label = `${labelPrefix}${field.label || field.key}`;
         if (field.type === 'ref') return tableFieldOptions(sets, sets.find(candidate => candidate.id === field.targetSet), `${prefix}${field.key}.`, depth + 1, `${label} → `);
         if (['ref_list', 'checklist'].includes(field.type)) return [];
         return [[`${prefix}${field.key}`, label]];
     })];
+    if (depth === 0 && memberSource?.mode === 'linked') {
+        const parentSet = resolveMemberSourceParentSet(sets, memberSource);
+        if (parentSet) {
+            const pName = parentSet.name || parentSet.id;
+            own.push(['$role', 'Linked Role (e.g. Player 1 / Host 1)']);
+            own.push(['$parent.$label', `${pName} → Entry label`]);
+            for (const pf of (parentSet.fields || [])) {
+                if (!pf || pf.type === 'checklist') continue;
+                own.push([`$parent.${pf.key}`, `${pName} → ${pf.label || pf.key}`]);
+            }
+        }
+    }
+    return own;
 }
 
 const GRIP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>';
@@ -22,7 +38,7 @@ export function createTableDesigner(root, context) {
     function render() {
         const draft = context.getDraft(), set = context.getSets().find(set => set.id === draft.catalogId);
         draft.table ||= defaultTable();
-        const table = draft.table, choices = tableFieldOptions(context.getSets(), set);
+        const table = draft.table, choices = tableFieldOptions(context.getSets(), set, '', 0, '', table.memberSource);
         root.innerHTML = `
             <div class="builder-card-heading"><div><h3>Table columns</h3><p class="display-muted">Choose fields, including linked entry fields. Drag columns to reorder.</p></div><button class="btn btn-sm" type="button" data-table-add${table.columns.length >= 12 ? ' disabled' : ''}>Add column</button></div>
             <div id="table-column-editor">${table.columns.map((column, index) => `
@@ -42,7 +58,7 @@ export function createTableDesigner(root, context) {
                 ${F.color('alternateColor', 'Alternating row color', table.alternateColor)}
                 ${F.select('sortKey', 'Sort rows', table.sortKey, [['', 'Manual / source order'], ...choices])}
                 ${F.select('sortDirection', 'Sort direction', table.sortDirection, [['asc', 'Ascending'], ['desc', 'Descending']])}
-            </div><p class="display-muted">Row scope is chosen per overlay placement or preview, never saved as a player source in this design.</p>
+            </div><p class="display-muted">Configure default rows, linked Variable Set source, or filter rules in Step 1 above; individual placements can still override them.</p>
             <div class="table-row-order" aria-label="Manual row order">${orderedEntries(set, table).map(entry => `<div class="table-row-item" draggable="true" data-row="${esc(entry.id)}" style="display:flex;align-items:center;gap:8px;cursor:grab;"><span class="table-drag-grip" title="Drag to reorder row" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);">${GRIP_SVG}</span><span>${esc(entry.label || entry.id)}</span></div>`).join('')}</div></details>`;
     }
     function orderedEntries(set, table) {
@@ -73,7 +89,7 @@ export function createTableDesigner(root, context) {
         const column = button.closest('[data-column]'), index = Number(column?.dataset.column);
         if (button.hasAttribute('data-table-add')) {
             if (table.columns.length >= 12) return;
-            const choices = tableFieldOptions(context.getSets(), context.getSets().find(set => set.id === draft.catalogId));
+            const choices = tableFieldOptions(context.getSets(), context.getSets().find(set => set.id === draft.catalogId), '', 0, '', table.memberSource);
             const [key, label] = choices.find(([key]) => !table.columns.some(column => column.key === key)) || ['$label', 'Name'];
             table.columns.push({ key, label, width: 1, type: 'text', align: 'left' });
         } else if (button.hasAttribute('data-table-remove')) {

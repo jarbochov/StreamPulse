@@ -6024,12 +6024,56 @@ html.sp-fx-paused .sp-num-prev {
         "all-disabled": "all-including-disabled",
         any: "all-including-disabled"
       };
+      var MEMBER_FILTER_OPS = [
+        "equals",
+        "not_equals",
+        "contains",
+        "not_contains",
+        "not_empty",
+        "empty",
+        "gt",
+        "lt"
+      ];
+      var MEMBER_FILTER_OP_OPTIONS = [
+        ["equals", "equals"],
+        ["not_equals", "does not equal"],
+        ["contains", "contains"],
+        ["not_contains", "does not contain"],
+        ["not_empty", "is not empty"],
+        ["empty", "is empty"],
+        ["gt", "greater than (>)"],
+        ["lt", "less than (<)"]
+      ];
+      var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
+      var SPECIAL_PATH_SEGMENTS = /* @__PURE__ */ new Set(["$label", "$role", "$parent", "$id"]);
+      var cleanFieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_PATH_SEGMENTS.has(part) ? part : cleanKey(part)).filter(Boolean).join(".");
       function normalizeRowScope(raw, fallback = "all", extraAllowed = []) {
         const clean = String(raw || "").trim().toLowerCase();
         if (!clean) return fallback;
         const mapped = ROW_SCOPE_ALIASES[clean] || clean;
         if (DISPLAY_ROW_SCOPES.includes(mapped) || extraAllowed.includes(mapped)) return mapped;
         return fallback;
+      }
+      function normalizeMemberSource(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const mode = src.mode === "linked" ? "linked" : "catalog";
+        const setId = cleanKey(src.setId);
+        const selector = /^(active|slot:\d{1,2}|entry:[a-z0-9_-]{1,60})$/.test(src.selector || "") ? src.selector : "active";
+        const path = (Array.isArray(src.path) ? src.path : []).slice(0, 4).map(cleanKey).filter(Boolean);
+        const fields = [...new Set((Array.isArray(src.fields) ? src.fields : []).slice(0, 20).map(cleanKey).filter(Boolean))];
+        const dedupe = src.dedupe !== false;
+        return { mode, setId, selector, path, fields, dedupe };
+      }
+      function normalizeMemberFilters(input = []) {
+        if (!Array.isArray(input)) return [];
+        return input.slice(0, 12).map((rule) => {
+          if (!rule || typeof rule !== "object") return null;
+          const field = cleanFieldPath(rule.field);
+          if (!field) return null;
+          const op = MEMBER_FILTER_OPS.includes(rule.op) ? rule.op : "equals";
+          const value = String(rule.value ?? "").slice(0, 160);
+          return { field, op, value };
+        }).filter(Boolean);
       }
       function resolveDisplayOwner3(sets = [], binding = {}) {
         let set = sets.find((candidate) => candidate.id === binding.setId);
@@ -6085,12 +6129,124 @@ html.sp-fx-paused .sp-num-prev {
         }
         return roster.filter((entry) => entry && entry.enabled !== false);
       }
+      function resolveRelatedFieldValue2(sets = [], set, entry, keyPath, context = {}) {
+        if (!entry || !keyPath) return "";
+        const pathStr = String(keyPath).trim();
+        if (!pathStr) return "";
+        if (pathStr === "$id") return entry.id || "";
+        if (pathStr === "$label") return entry.label || "";
+        if (pathStr === "$role") {
+          const role = context.roleLabel ?? entry._roleLabel ?? entry.values?.$role ?? "";
+          return String(role ?? "");
+        }
+        if (pathStr.startsWith("$parent.")) {
+          const rest = pathStr.slice(8);
+          const setList2 = Array.isArray(sets) ? sets : [];
+          const parentSet = context.parentSet || (entry._parentSetId ? setList2.find((s) => s && s.id === entry._parentSetId) : null);
+          const parentEntry = context.parentEntry || (parentSet && entry._parentEntryId ? parentSet.roster?.find((e) => e && e.id === entry._parentEntryId) : null);
+          if (parentEntry) return resolveRelatedFieldValue2(setList2, parentSet, parentEntry, rest, {});
+          if (entry.values && Object.hasOwn(entry.values, pathStr)) return entry.values[pathStr] ?? "";
+          return "";
+        }
+        const setList = Array.isArray(sets) ? sets : [];
+        const parts = pathStr.split(".").slice(0, 5);
+        let curSet = set || null;
+        let curEntry = entry;
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (!curEntry) return "";
+          if (part === "$label") return curEntry.label || "";
+          if (part === "$id") return curEntry.id || "";
+          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
+          const rawVal = curEntry.values?.[part];
+          if (i < parts.length - 1) {
+            if (!field || field.type !== "ref" || !rawVal) return "";
+            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
+            curEntry = curSet?.roster?.find((e) => e && e.id === rawVal) || null;
+            continue;
+          }
+          if (field && ["ref", "ref_list", "checklist"].includes(field.type)) {
+            const target = setList.find((s) => s && s.id === field.targetSet);
+            const ids = field.type === "ref" ? rawVal ? [rawVal] : [] : field.type === "ref_list" ? Array.isArray(rawVal) ? rawVal : [] : Object.keys(rawVal || {}).filter((k) => Number(rawVal[k]) > 0);
+            const resolved = ids.map((eid) => target?.roster?.find((e) => e && e.id === eid)?.label || "").filter(Boolean).join(", ");
+            if (resolved) return resolved;
+          }
+          if (rawVal !== void 0 && rawVal !== null) return rawVal;
+          if (curEntry[part] !== void 0 && curEntry[part] !== null) return curEntry[part];
+          if (part === "name") return curEntry.label || "";
+          return "";
+        }
+        return "";
+      }
+      function resolveRelatedFieldType2(sets = [], set, keyPath, parentSet = null) {
+        const pathStr = String(keyPath || "").trim();
+        if (!pathStr) return "text";
+        if (pathStr === "$role" || pathStr === "$label" || pathStr === "$id") return "text";
+        if (pathStr.startsWith("$parent.")) {
+          return resolveRelatedFieldType2(sets, parentSet, pathStr.slice(8), null);
+        }
+        const setList = Array.isArray(sets) ? sets : [];
+        const parts = pathStr.split(".").slice(0, 5);
+        let curSet = set || null;
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (part === "$label" || part === "$id") return "text";
+          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
+          if (!field) return "text";
+          if (i < parts.length - 1) {
+            if (field.type !== "ref") return "text";
+            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
+            continue;
+          }
+          return field.type || "text";
+        }
+        return "text";
+      }
+      function matchesMemberFilters(sets = [], catalog, entry, filters = [], context = {}) {
+        if (!Array.isArray(filters) || !filters.length) return true;
+        for (const rule of filters) {
+          if (!rule || !rule.field) continue;
+          const raw = resolveRelatedFieldValue2(sets, catalog, entry, rule.field, context);
+          const actualStr = String(raw ?? "").trim();
+          const actualLower = actualStr.toLowerCase();
+          const targetStr = String(rule.value ?? "").trim();
+          const targetLower = targetStr.toLowerCase();
+          const op = rule.op || "equals";
+          if (op === "not_empty") {
+            if (!actualStr) return false;
+          } else if (op === "empty") {
+            if (actualStr) return false;
+          } else if (op === "equals") {
+            if (actualLower !== targetLower) return false;
+          } else if (op === "not_equals") {
+            if (actualLower === targetLower) return false;
+          } else if (op === "contains") {
+            if (!actualLower.includes(targetLower)) return false;
+          } else if (op === "not_contains") {
+            if (actualLower.includes(targetLower)) return false;
+          } else if (op === "gt") {
+            const a = Number(actualStr), b = Number(targetStr);
+            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
+          } else if (op === "lt") {
+            const a = Number(actualStr), b = Number(targetStr);
+            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
+          }
+        }
+        return true;
+      }
       module.exports = {
         DISPLAY_ROW_SCOPES,
         DISPLAY_ROW_SCOPE_OPTIONS,
+        MEMBER_FILTER_OPS,
+        MEMBER_FILTER_OP_OPTIONS,
         normalizeRowScope,
+        normalizeMemberSource,
+        normalizeMemberFilters,
         resolveDisplayOwner: resolveDisplayOwner3,
-        filterSetEntriesByScope: filterSetEntriesByScope4
+        filterSetEntriesByScope: filterSetEntriesByScope4,
+        resolveRelatedFieldValue: resolveRelatedFieldValue2,
+        resolveRelatedFieldType: resolveRelatedFieldType2,
+        matchesMemberFilters
       };
     }
   });
@@ -6098,10 +6254,20 @@ html.sp-fx-paused .sp-num-prev {
   // shared/display-table.cjs
   var require_display_table = __commonJS({
     "shared/display-table.cjs"(exports, module) {
-      var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope, filterSetEntriesByScope: filterSetEntriesByScope4 } = require_display_source();
+      var {
+        resolveDisplayOwner: resolveDisplayOwner3,
+        normalizeRowScope,
+        normalizeMemberSource,
+        normalizeMemberFilters,
+        filterSetEntriesByScope: filterSetEntriesByScope4,
+        resolveRelatedFieldValue: resolveRelatedFieldValue2,
+        resolveRelatedFieldType: resolveRelatedFieldType2,
+        matchesMemberFilters
+      } = require_display_source();
       var { isColorVarExpression } = require_color_contrast();
       var id = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
-      var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => part === "$label" ? part : id(part)).filter(Boolean).join(".");
+      var SPECIAL_SEGMENTS = /* @__PURE__ */ new Set(["$label", "$role", "$parent", "$id"]);
+      var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_SEGMENTS.has(part) ? part : id(part)).filter(Boolean).join(".");
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== "" ? Math.min(max, Math.max(min, Number(value))) : fallback;
       function normalizeDisplayTable(input = {}) {
         const seen = /* @__PURE__ */ new Set();
@@ -6127,65 +6293,155 @@ html.sp-fx-paused .sp-num-prev {
           sortDirection: input.sortDirection === "desc" ? "desc" : "asc",
           rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
           rowScope: normalizeRowScope(input.rowScope, "all", ["ordered"]),
-          maxRows: Math.round(bound(input.maxRows, 60, 1, 200))
+          maxRows: Math.round(bound(input.maxRows, 60, 1, 200)),
+          memberSource: normalizeMemberSource(input.memberSource),
+          memberFilters: normalizeMemberFilters(input.memberFilters)
         };
       }
       function displayFieldValue2(sets, set, entry, path) {
-        const keys = String(path || "").split(".");
-        for (let index = 0; index < keys.length && index < 5; index++) {
-          const key = keys[index];
-          if (key === "$label") return { value: entry?.label || "", type: "text" };
-          const field = set?.fields?.find((candidate) => candidate.key === key);
-          let value = entry?.values?.[key];
-          if (!field) return { value: "", type: "text" };
-          if (index < keys.length - 1) {
-            if (field.type !== "ref") return { value: "", type: "text" };
-            set = sets.find((candidate) => candidate.id === field.targetSet);
-            entry = set?.roster?.find((candidate) => candidate.id === value);
-            continue;
-          }
-          if (["ref", "ref_list", "checklist"].includes(field.type)) {
-            const target = sets.find((candidate) => candidate.id === field.targetSet);
-            const ids = field.type === "ref" ? [value] : field.type === "ref_list" ? Array.isArray(value) ? value : [] : Object.keys(value || {}).filter((id2) => Number(value[id2]) > 0);
-            value = ids.map((id2) => target?.roster?.find((candidate) => candidate.id === id2)?.label || "").filter(Boolean).join(", ");
-          }
-          return { value: value ?? "", type: field.type };
+        const cleanPath = String(path || "").trim();
+        if (!cleanPath) return { value: "", type: "text" };
+        const setList = Array.isArray(sets) ? sets : [];
+        const parentSet = entry?._parentSetId ? setList.find((s) => s && s.id === entry._parentSetId) : null;
+        const type = resolveRelatedFieldType2(setList, set, cleanPath, parentSet);
+        const value = resolveRelatedFieldValue2(setList, set, entry, cleanPath, { parentSet });
+        return { value: value ?? "", type };
+      }
+      function buildParentValues(sets, parentSet, parentEntry) {
+        if (!parentSet || !parentEntry) return {};
+        const out = { "$parent.$label": parentEntry.label || "" };
+        for (const field of parentSet.fields || []) {
+          if (!field || !field.key) continue;
+          out[`$parent.${field.key}`] = resolveRelatedFieldValue2(sets, parentSet, parentEntry, field.key);
         }
-        return { value: "", type: "text" };
+        return out;
+      }
+      function resolveLinkedEntries(sets, catalog, sourceSet, sourceEntry, fieldKeys, dedupe = true) {
+        if (!catalog || !sourceSet || !sourceEntry) return [];
+        const rosterById = new Map((catalog.roster || []).map((e) => [e.id, e]));
+        const matchingFields = (sourceSet.fields || []).filter((f) => f && ["ref", "ref_list"].includes(f.type) && f.targetSet === catalog.id);
+        const effectiveKeys = Array.isArray(fieldKeys) && fieldKeys.length ? fieldKeys : matchingFields.map((f) => f.key);
+        const parentValues = buildParentValues(sets, sourceSet, sourceEntry);
+        if (dedupe) {
+          const collected = /* @__PURE__ */ new Map();
+          for (const key of effectiveKeys) {
+            const field = matchingFields.find((f) => f.key === key);
+            if (!field) continue;
+            const roleLabel = field.label || field.key;
+            const raw = sourceEntry.values?.[key];
+            const ids = field.type === "ref" ? raw ? [raw] : [] : Array.isArray(raw) ? raw : [];
+            for (const entryId of ids) {
+              const entry = rosterById.get(entryId);
+              if (!entry) continue;
+              let rec = collected.get(entry.id);
+              if (!rec) {
+                rec = { entry, roleLabels: [] };
+                collected.set(entry.id, rec);
+              }
+              if (roleLabel && !rec.roleLabels.includes(roleLabel)) rec.roleLabels.push(roleLabel);
+            }
+          }
+          return [...collected.values()].map(({ entry, roleLabels }) => {
+            const roleStr = roleLabels.join(" \xB7 ");
+            return {
+              ...entry,
+              _roleLabel: roleStr,
+              _parentSetId: sourceSet.id,
+              _parentEntryId: sourceEntry.id,
+              values: {
+                ...entry.values || {},
+                ...parentValues,
+                $role: roleStr
+              }
+            };
+          });
+        }
+        const list = [];
+        let instanceIdx = 0;
+        for (const key of effectiveKeys) {
+          const field = matchingFields.find((f) => f.key === key);
+          if (!field) continue;
+          const roleLabel = field.label || field.key;
+          const raw = sourceEntry.values?.[key];
+          const ids = field.type === "ref" ? raw ? [raw] : [] : Array.isArray(raw) ? raw : [];
+          for (const entryId of ids) {
+            const entry = rosterById.get(entryId);
+            if (!entry) continue;
+            instanceIdx += 1;
+            list.push({
+              ...entry,
+              _instanceKey: `${entry.id}__${key}__${instanceIdx}`,
+              _roleLabel: roleLabel,
+              _parentSetId: sourceSet.id,
+              _parentEntryId: sourceEntry.id,
+              values: {
+                ...entry.values || {},
+                ...parentValues,
+                $role: roleLabel
+              }
+            });
+          }
+        }
+        return list;
       }
       function getDisplayRows3(sets = [], definition, binding = {}) {
         const catalog = sets.find((set) => set.id === definition.catalogId);
         if (!catalog) return { set: null, entries: [] };
-        const source = binding.setId ? resolveDisplayOwner3(sets, binding) : { set: catalog };
+        const savedSource = definition.kind === "badge" ? definition.badge?.imageGroup?.memberSource : definition.kind === "table" ? definition.table?.memberSource : null;
+        const savedFilters = definition.kind === "badge" ? definition.badge?.imageGroup?.memberFilters : definition.kind === "table" ? definition.table?.memberFilters : null;
+        const safeBinding = binding && typeof binding === "object" ? binding : {};
+        const hasBindingOverride = Boolean(
+          safeBinding.setId || safeBinding.tracker || Array.isArray(safeBinding.fields) && safeBinding.fields.length || Array.isArray(safeBinding.path) && safeBinding.path.length
+        );
+        const useSavedLinked = !hasBindingOverride && savedSource?.mode === "linked" && Boolean(savedSource.setId);
+        const effectiveBinding = useSavedLinked ? {
+          setId: savedSource.setId,
+          selector: savedSource.selector || "active",
+          path: Array.isArray(savedSource.path) ? savedSource.path : [],
+          fields: Array.isArray(savedSource.fields) ? savedSource.fields : []
+        } : safeBinding;
+        const dedupe = useSavedLinked ? savedSource.dedupe !== false : true;
+        const source = effectiveBinding.setId ? resolveDisplayOwner3(sets, effectiveBinding) : { set: catalog };
         let entries;
-        const linkedKeys = binding.fields || [];
+        const linkedKeys = Array.isArray(effectiveBinding.fields) ? effectiveBinding.fields : [];
         const defaultScope = definition.kind === "badge" ? definition.badge?.imageGroup?.rowScope || "all" : definition.table?.rowScope || "all";
-        const effectiveScope = normalizeRowScope(binding.rows || defaultScope, "all", ["ordered"]);
+        const effectiveScope = normalizeRowScope(safeBinding.rows || defaultScope, "all", ["ordered"]);
         const includeDisabled = effectiveScope === "disabled" || effectiveScope === "all-including-disabled";
-        if (binding.tracker) {
-          const field = source.set?.fields?.find((field2) => field2.key === binding.tracker && field2.type === "checklist" && field2.targetSet === catalog.id);
+        let parentSet = null;
+        let parentEntry = null;
+        if (effectiveBinding.tracker) {
+          const field = source.set?.fields?.find((f) => f.key === effectiveBinding.tracker && f.type === "checklist" && f.targetSet === catalog.id);
           if (!field || !source.entry) return { set: catalog, entries: [] };
           const map = source.entry.values?.[field.key] || {};
-          entries = (catalog.roster || []).filter((entry) => binding.showMode === "dim" || Number(map[entry.id]) > 0);
-        } else if (linkedKeys.length) {
-          const ids = linkedKeys.flatMap((key) => {
-            const field = source.set?.fields?.find((field2) => field2.key === key && ["ref", "ref_list"].includes(field2.type) && field2.targetSet === catalog.id);
-            const value = source.entry?.values?.[key];
-            return !field ? [] : field.type === "ref" ? [value] : Array.isArray(value) ? value : [];
-          });
-          entries = [...new Set(ids)].map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter(Boolean);
-        } else if (source.set?.id !== catalog.id) entries = [];
-        else if (binding.path?.length || effectiveScope === "active") {
-          const owner = binding.setId ? source.entry : resolveDisplayOwner3(sets, { ...binding, setId: catalog.id }).entry;
+          entries = (catalog.roster || []).filter((entry) => effectiveBinding.showMode === "dim" || Number(map[entry.id]) > 0);
+        } else if (useSavedLinked || linkedKeys.length) {
+          parentSet = source.set || null;
+          parentEntry = source.entry || null;
+          entries = resolveLinkedEntries(sets, catalog, source.set, source.entry, linkedKeys, dedupe);
+        } else if (source.set?.id !== catalog.id) {
+          entries = [];
+        } else if (effectiveBinding.path?.length || effectiveScope === "active") {
+          const owner = effectiveBinding.setId ? source.entry : resolveDisplayOwner3(sets, { ...effectiveBinding, setId: catalog.id }).entry;
           entries = owner ? [owner] : [];
         } else if (effectiveScope === "ordered") {
-          entries = (definition.table?.rowOrder || []).map((id2) => catalog.roster?.find((entry) => entry.id === id2)).filter(Boolean);
+          entries = (definition.table?.rowOrder || []).map((eid) => catalog.roster?.find((entry) => entry.id === eid)).filter(Boolean);
         } else {
-          entries = filterSetEntriesByScope4(catalog, effectiveScope, binding, sets);
+          entries = filterSetEntriesByScope4(catalog, effectiveScope, effectiveBinding, sets);
         }
         if (!includeDisabled) entries = entries.filter((entry) => entry.enabled !== false);
-        const order = new Map((definition.table?.rowOrder || []).map((id2, index) => [id2, index]));
-        if (order.size && !["slots", "group-slots", "out-group-slots", "ordered"].includes(effectiveScope) && !linkedKeys.length) {
+        const effectiveFilters = [
+          ...Array.isArray(savedFilters) ? savedFilters : [],
+          ...Array.isArray(safeBinding.memberFilters) ? safeBinding.memberFilters : []
+        ];
+        if (effectiveFilters.length) {
+          entries = entries.filter((entry) => matchesMemberFilters(sets, catalog, entry, effectiveFilters, {
+            parentSet,
+            parentEntry,
+            roleLabel: entry._roleLabel
+          }));
+        }
+        const order = new Map((definition.table?.rowOrder || []).map((eid, index) => [eid, index]));
+        if (order.size && !["slots", "group-slots", "out-group-slots", "ordered"].includes(effectiveScope) && !useSavedLinked && !linkedKeys.length) {
           entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
         }
         if (definition.table?.sortKey) {
@@ -10179,7 +10435,7 @@ html.sp-fx-paused .sp-num-prev {
   // shared/variable-displays.cjs
   var require_variable_displays = __commonJS({
     "shared/variable-displays.cjs"(exports, module) {
-      var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope } = require_display_source();
+      var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require_display_source();
       var { normalizeDisplayTable } = require_display_table();
       var { normalizeDisplayCounter: normalizeDisplayCounter2 } = require_display_counter();
       var { normalizeDisplayMeter: normalizeDisplayMeter2 } = require_display_meter();
@@ -10257,8 +10513,17 @@ html.sp-fx-paused .sp-num-prev {
           ...input.kind === "badge" ? {
             badge: (() => {
               const b = JSON.parse(JSON.stringify(input.badge || {}));
-              if (b.imageGroup && typeof b.imageGroup === "object" && b.imageGroup.transition) {
-                b.imageGroup.transition = normalizeBadgeTransition2(b.imageGroup.transition);
+              if (b.imageGroup && typeof b.imageGroup === "object") {
+                if (b.imageGroup.transition) {
+                  b.imageGroup.transition = normalizeBadgeTransition2(b.imageGroup.transition);
+                }
+                if (b.imageGroup.memberSource) {
+                  b.imageGroup.memberSource = normalizeMemberSource(b.imageGroup.memberSource);
+                }
+                if (b.imageGroup.memberFilters) {
+                  b.imageGroup.memberFilters = normalizeMemberFilters(b.imageGroup.memberFilters);
+                }
+                delete b.imageGroup.scheduleRoles;
               }
               return b;
             })()
@@ -10345,7 +10610,8 @@ html.sp-fx-paused .sp-num-prev {
   // public/js/overlay/display-table.js
   function renderDisplayTable(host, element, status, definition) {
     const { set, entries } = (0, import_display_table.getDisplayRows)(status.variableSets, definition, element.display);
-    if (!set || !entries.length && (element.display?.setId || ["active", "slots", "group", "ordered"].includes(element.display?.rows))) return false;
+    const hasLinkedSource = Boolean(element.display?.setId || definition.table?.memberSource?.mode === "linked" && definition.table?.memberSource?.setId);
+    if (!set || !entries.length && (hasLinkedSource || ["active", "slots", "group", "ordered"].includes(element.display?.rows))) return false;
     const config = definition.table;
     const style = definition.style;
     const rc = (val, fb) => resolveColorToken(val, status, {}) || fb;
@@ -10468,9 +10734,14 @@ html.sp-fx-paused .sp-num-prev {
     const binding = element.display || {};
     const badge = definition.badge || {};
     if (!options.skipSignature) {
-      const relevantSet = (status.variableSets || []).find((s) => s && s.id === definition.catalogId) || null;
-      const ownerSet = binding.setId ? (status.variableSets || []).find((s) => s && s.id === binding.setId) || null : null;
-      const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, status.modules?.variableSets]);
+      const sets = status.variableSets || [];
+      const relevantSet = sets.find((s) => s && s.id === definition.catalogId) || null;
+      const ownerSet = binding.setId ? sets.find((s) => s && s.id === binding.setId) || null : null;
+      const savedSourceId = badge.imageGroup?.memberSource?.mode === "linked" ? badge.imageGroup.memberSource.setId : "";
+      const savedSourceSet = savedSourceId ? sets.find((s) => s && s.id === savedSourceId) || null : null;
+      const refTargetIds = new Set((relevantSet?.fields || []).filter((f) => f && f.type === "ref" && f.targetSet).map((f) => f.targetSet));
+      const refSets = refTargetIds.size ? sets.filter((s) => s && refTargetIds.has(s.id)) : null;
+      const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, savedSourceSet, refSets, status.modules?.variableSets]);
       if (host._badgeSignature === signature && host.querySelector(".sp-variable-display")) return true;
       host._badgeSignature = signature;
     }
@@ -18738,7 +19009,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       return null;
     }) : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
+    const scheduleSig = definition?.kind === "timeline" && status.scheduleFeed ? [status.scheduleFeed.updatedAt, status.scheduleFeed.current?.id, status.scheduleFeed.current?.resolvedRoles, status.scheduleFeed.current?.tagsMeta, status.scheduleFeed.current?.resolvedCatalogs, status.scheduleFeed.next?.id, status.scheduleFeed.next?.resolvedRoles] : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
     if (definition?.kind === "badge") {
@@ -20619,9 +20891,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       bgColor: String(f.bgColor || "").trim()
     }));
   }
-  function readMemberFieldValue(member, key, fallbackLabel = "") {
-    const vals = member.values || {};
-    const raw = key ? vals[key] ?? member[key] ?? (key === "name" ? member.label : "") : "";
+  function readMemberFieldValue(member, key, fallbackLabel = "", status = null, setObj = null) {
+    if (!key) return fallbackLabel;
+    const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+    const raw = (0, import_display_source5.resolveRelatedFieldValue)(sets, setObj, member, key);
     const str = String(raw ?? "").trim();
     if (str) return str;
     return fallbackLabel;
@@ -21039,6 +21312,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const trackerField = filterMode === "checklist" ? linked.fields[0] : null;
     const map = linked.entry?.values?.[trackerField?.key] || {};
     const targetId = ["linked", "checklist"].includes(filterMode) ? linked.fields[0]?.targetSet : cfg.setId;
+    const setObj = (status?.variableSets || []).find((s) => s && s.id === targetId) || null;
     const followsLinks = ["linked", "checklist"].includes(filterMode);
     let rawMembers = followsLinks && !linked.entry ? [] : resolveGroupMembers(targetId, status, !followsLinks && cfg.onlySelected === true, followsLinks ? "all" : filterMode);
     if (filterMode === "linked") {
@@ -21059,15 +21333,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (tier?.[key] && Object.hasOwn(vals, key)) vals[key] = tier[key];
       }
       m = { ...m, values: vals, label: tier?.label || m.label };
-      const rawImgField = String(vals[imgField] ?? m[imgField] ?? m.image ?? "").trim();
+      const rawImgField = String((0, import_display_source5.resolveRelatedFieldValue)(status?.variableSets || [], setObj, m, imgField) || m[imgField] || m.image || "").trim();
       const hasTierImages = (m.tiers || []).some((tier2) => tier2.image);
       const imgUrl = (filterMode === "checklist" ? resolveTieredValue(m, imgField, level, true) : "") || rawImgField;
       const autoFallbackLabel = String(m.text || m.label || Object.values(vals).find((v) => typeof v === "string" && v.trim() && v.trim() !== imgUrl && v.trim() !== rawImgField) || "").trim();
       const tieredLabel = filterMode === "checklist" && primarySpec.key ? resolveTieredValue(m, primarySpec.key, level, false) : "";
-      const labelText = primarySpec.key ? tieredLabel || readMemberFieldValue(m, primarySpec.key, "") : autoFallbackLabel;
-      const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, "") : "";
-      const hasAnyText = Boolean(labelText || subText || fieldSpecs.some((s) => readMemberFieldValue(m, s.key, "")));
-      return { id: m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: (0, import_variable_links3.trackerMax)(trackerField, m), isInactive: filterMode === "checklist" && level <= 0 };
+      const labelText = primarySpec.key ? tieredLabel || readMemberFieldValue(m, primarySpec.key, "", status, setObj) : autoFallbackLabel;
+      const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, "", status, setObj) : "";
+      const hasAnyText = Boolean(labelText || subText || fieldSpecs.some((s) => readMemberFieldValue(m, s.key, "", status, setObj)));
+      return { id: m.id, instanceId: m._instanceKey || m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: (0, import_variable_links3.trackerMax)(trackerField, m), isInactive: filterMode === "checklist" && level <= 0 };
     }).filter((item) => {
       if (filterMode === "checklist" && showMode !== "dim" && item.level <= 0) return false;
       if (!showAvatar || fallbackMode === "hide-image") return item.hasAnyText || item.imgUrl !== "";
@@ -21086,7 +21360,6 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (!items.length) return false;
     const st = resolveStyleVariables(element.style || {}, status, {});
     if (typeof loadGoogleFont === "function" && st.fontFamily) loadGoogleFont(st.fontFamily);
-    const setObj = (status?.variableSets || []).find((s) => s && s.id === targetId) || null;
     const setFieldTypes = new Map((setObj?.fields || []).map((f) => [f.key, f.type]));
     const setFieldIcons = new Map((setObj?.fields || []).filter((f) => f.icon).map((f) => [f.key, f.icon]));
     const resolveMemberColor = (val, member, fallback = "") => resolveColorToken(val, status, {}, member, setObj) || fallback;
@@ -21205,7 +21478,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const horizontalItem = showLabels && !inside && !splitMode && (!showMemberAvatar || labelPosition === "right" || labelPosition === "left" || (isChip || isBanner) && labelPosition === "below");
       const isFitText = cfg.textWrap === "fit" || cfg.textWrap === "fit-fill";
       const card = document.createElement("div");
-      card.dataset.groupEntryId = item.id;
+      card.dataset.groupEntryId = item.instanceId || item.id;
       if (filterMode === "checklist") card.dataset.checklistLevel = String(item.level);
       card.className = `sp-image-group-item${isFramed && !isChip ? " sp-image-group-card" : ""}${isChip ? " sp-image-group-chip" : ""}${isBanner ? " sp-image-group-banner" : ""}${isSpotlightLead ? " sp-image-group-lead" : ""}${cfg.textWrap === "wrap" ? " is-wrap" : ""}${isFitText ? " is-fit" : ""}${item.isInactive ? " sp-image-group-inactive" : ""}`;
       card.style.position = "relative";
@@ -21313,9 +21586,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       let labelCount = 0;
       let subCount = 0;
       const activeSpecs = fieldSpecs.length ? fieldSpecs : item.labelText ? [{ key: "", kind: "text", role: "title", slot: "main", align: "auto", inline: false, prefix: "", suffix: "", sizeScale: 100, color: "", bgColor: "" }] : [];
+      const itemParentSet = item.raw?._parentSetId ? (status?.variableSets || []).find((s) => s && s.id === item.raw._parentSetId) || null : null;
       activeSpecs.forEach((spec, fIdx) => {
-        const sfType = setFieldTypes.get(spec.key);
-        let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== "image" ? item.labelText : "") : spec.kind === "image" ? "" : item.labelText;
+        const sfType = setFieldTypes.get(spec.key) || (0, import_display_source5.resolveRelatedFieldType)(status?.variableSets || [], setObj, spec.key, itemParentSet);
+        let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== "image" ? item.labelText : "", status, setObj) : spec.kind === "image" ? "" : item.labelText;
         if (sfType === "template" && memberRaw) {
           const vals = item.raw?.values || {};
           memberRaw = memberRaw.replace(/@([a-z0-9_]{1,20})\b/gi, (_, k) => vals[k] !== void 0 && vals[k] !== null ? String(vals[k]) : "");
@@ -21995,7 +22269,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_numeric_bindings3, import_variable_links3, import_color_contrast3, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
+  var import_numeric_bindings3, import_variable_links3, import_color_contrast3, import_display_source5, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
   var init_media = __esm({
     "public/js/overlay/media.js"() {
       init_fonts();
@@ -22005,6 +22279,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_numeric_bindings3 = __toESM(require_numeric_bindings());
       import_variable_links3 = __toESM(require_variable_links());
       import_color_contrast3 = __toESM(require_color_contrast());
+      import_display_source5 = __toESM(require_display_source());
       LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
       STREAMPULSE_EMBED_PATHS = /* @__PURE__ */ new Set([
         "/music.html",
@@ -25246,7 +25521,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_numeric_bindings4 = __toESM(require_numeric_bindings());
       var import_variable_links4 = __toESM(require_variable_links());
       var import_variable_displays2 = __toESM(require_variable_displays());
-      var import_display_source5 = __toESM(require_display_source());
+      var import_display_source6 = __toESM(require_display_source());
       var import_display_table4 = __toESM(require_display_table());
       var import_display_counter3 = __toESM(require_display_counter());
       var import_display_meter3 = __toESM(require_display_meter());
@@ -25272,7 +25547,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
       Object.assign(root.OverlayShared, import_numeric_bindings4.default);
       Object.assign(root.OverlayShared, import_variable_links4.default);
-      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source5.default, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
+      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source6.default, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
       Object.assign(root.OverlayShared, import_display_table4.default);
       Object.assign(root.OverlayShared, import_display_counter3.default, { renderMiniCounterHtml });
       Object.assign(root.OverlayShared, import_display_meter3.default);

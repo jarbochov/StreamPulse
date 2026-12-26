@@ -100,6 +100,19 @@ Existing badge/strip layers are migrated to reusable designs while their placeme
 
 There is no separate Group Strip creation or editing workflow in Custom Overlay Editor. **Badge** designs cover both single cards and multi-member strips. Existing source settings are converted to the same source controls used by new Saved Displays, not kept in a hidden alternate configuration.
 
+### Saved Linked Sources, Related Fields & Filter Rules
+
+For **Badge** and **Table** displays, Step 1 (**Member source**) can either read **Direct from catalog** (using `rowScope` such as All, In Group, Live Slots, or Active Entry) or pull **From linked Variable Set** (`memberSource: { mode: "linked", setId, selector, path, fields, dedupe }`):
+
+- **Pick Exact Linked Roles or Whole Casts:** Point a People badge at a parent Variable Set (for example, `Marathon Lineup` → `Now` / `slot:1`, or any active/slotted/fixed entry) and check the exact linking fields you want—such as **Player 1** alone, **Player 1 + Player 2**, or all Players, Hosts, and Commentators together. Leave all checkboxes cleared to include every reference field targeting the catalog. This works identically whether the parent Variable Set is driven manually, via Operator Mode, via Bitfocus Companion, or via Ontime Schedule Sync.
+- **Deduplication & Combined Role Labels:** When **Combine duplicate entries** (`dedupe: true`) is enabled, a person assigned to multiple checked roles appears once with their role labels merged (e.g., `Player 1 · Host 1`). Uncheck it to render one card/row per role assignment.
+- **Pull Related & Linked Fields:** Badge fields (including avatars and secondary images) and Table columns can read:
+  - **`$role`** — the linking field’s label from the parent set (e.g., `Player 1`, `Host 1`, `Commentator 1`).
+  - **`$parent.<fieldKey>`** — fields from the parent entry (e.g., `$parent.game`, `$parent.system_original`, `$parent.$label`).
+  - **Chained `ref` fields** — dot-paths following reference fields on catalog entries up to 4 hops (e.g., `team.name`, `team.logo`, `sponsor.image`), working for both text and secondary images.
+- **Composable Filter Rules (`memberFilters`):** Add optional AND-combined filter rules (`equals`, `not_equals`, `contains`, `not_contains`, `not_empty`, `empty`, `gt`, `lt`) against any catalog field, `$role`, `$parent.<fieldKey>`, or chained `ref` path.
+- **Per-Placement & URL Overrides:** Standalone OBS URLs (`/overlays/display.html?id=<id>`) use Step 1’s saved `memberSource` and `memberFilters` automatically without extra query parameters. Individual Custom Overlay placements or URL parameters (`?set=`, `?selector=`, `?path=`, `?fields=`, `?rows=`, `?tracker=`) can still override the source per scene.
+
 ### Understand the live source
 
 The source panel shows a readable path, for example **Schedule → Active entry → Player 1 → Equipment**, the resolved owner and the number of enabled items. Empty selections explain what to assign or enable in Variable Set Operator. These diagnostics appear only in editors, never on a production overlay.

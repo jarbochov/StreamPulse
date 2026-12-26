@@ -1666,3 +1666,226 @@ test('unified Variable Set rowScope filtering supports group, out-group, slots, 
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('saved linked memberSource, related fields ($role, $parent.*, chained ref), and memberFilters work independently in Badge & Table', async t => {
+    const logoSvg = 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2338bdf8%22%2F%3E%3C%2Fsvg%3E';
+    const sets = [
+        {
+            id: 'teams',
+            name: 'Teams',
+            slotsCount: 0,
+            fields: [
+                { key: 'name', label: 'Team Name', type: 'text' },
+                { key: 'logo', label: 'Team Logo', type: 'image' }
+            ],
+            roster: [
+                { id: 't_blue', label: 'Blue', enabled: true, values: { name: 'Blue Falcons', logo: logoSvg } },
+                { id: 't_red', label: 'Red', enabled: true, values: { name: 'Red Comets', logo: '' } }
+            ]
+        },
+        {
+            id: 'people',
+            name: 'People',
+            slotsCount: 0,
+            fields: [
+                { key: 'name', label: 'Name', type: 'text' },
+                { key: 'pronouns', label: 'Pronouns', type: 'text' },
+                { key: 'wins', label: 'Wins', type: 'number' },
+                { key: 'team', label: 'Team', type: 'ref', targetSet: 'teams' }
+            ],
+            roster: [
+                { id: 'erica', label: 'Erica', enabled: true, values: { name: 'Erica', pronouns: 'she/her', wins: 5, team: 't_blue' } },
+                { id: 'jimmy', label: 'Jimmy', enabled: true, values: { name: 'Jimmy', pronouns: 'he/him', wins: 2, team: 't_red' } },
+                { id: 'john', label: 'John', enabled: true, values: { name: 'John', pronouns: 'they/them', wins: 8, team: 't_blue' } },
+                { id: 'bench', label: 'Bench', enabled: true, values: { name: 'Bench', pronouns: '', wins: 0, team: '' } }
+            ]
+        },
+        {
+            id: 'lineup',
+            name: 'Lineup',
+            slotsCount: 2,
+            slotNames: ['Now', 'Next'],
+            slots: ['run_1', 'run_2'],
+            fields: [
+                { key: 'game', label: 'Game', type: 'text' },
+                { key: 'player_1', label: 'Player 1', type: 'ref', targetSet: 'people' },
+                { key: 'player_2', label: 'Player 2', type: 'ref', targetSet: 'people' },
+                { key: 'host_1', label: 'Host 1', type: 'ref', targetSet: 'people' }
+            ],
+            roster: [
+                { id: 'run_1', label: 'Run 1', enabled: true, values: { game: 'Magic Knight Rayearth', player_1: 'erica', player_2: 'jimmy', host_1: 'erica' } },
+                { id: 'run_2', label: 'Run 2', enabled: true, values: { game: 'Chrono Trigger', player_1: 'john', player_2: '', host_1: 'jimmy' } }
+            ]
+        }
+    ];
+
+    // 1. Exact field selection (Player 1 only)
+    const p1Only = normalizeDisplay({
+        id: 'p1_badge',
+        name: 'Player 1 Only',
+        kind: 'badge',
+        catalogId: 'people',
+        badge: {
+            imageGroup: {
+                enabled: true,
+                showAvatar: false,
+                showLabels: true,
+                memberSource: { mode: 'linked', setId: 'lineup', selector: 'slot:1', fields: ['player_1'], dedupe: true },
+                fields: [
+                    { key: 'name', role: 'title', slot: 'main' },
+                    { key: '$role', role: 'badge', slot: 'trailing' },
+                    { key: '$parent.game', role: 'subtitle', slot: 'main' },
+                    { key: 'team.name', role: 'caption', slot: 'main' },
+                    { key: 'team.logo', kind: 'image', slot: 'trailing' }
+                ]
+            }
+        }
+    });
+    const p1Rows = getDisplayRows(sets, p1Only, {}).entries;
+    assert.deepEqual(p1Rows.map(e => e.id), ['erica']);
+    assert.equal(p1Rows[0].values.$role, 'Player 1');
+    assert.equal(p1Rows[0].values['$parent.game'], 'Magic Knight Rayearth');
+
+    // 2. Deduplication merges $role labels ('Player 1 · Host 1'), dedupe=false yields two entries
+    const allRolesDedup = normalizeDisplay({
+        id: 'all_cast',
+        name: 'All Cast',
+        kind: 'badge',
+        catalogId: 'people',
+        badge: {
+            imageGroup: {
+                enabled: true,
+                memberSource: { mode: 'linked', setId: 'lineup', selector: 'slot:1', fields: [], dedupe: true }
+            }
+        }
+    });
+    const dedupEntries = getDisplayRows(sets, allRolesDedup, {}).entries;
+    assert.deepEqual(dedupEntries.map(e => e.id), ['erica', 'jimmy']);
+    assert.equal(dedupEntries[0].values.$role, 'Player 1 · Host 1');
+    assert.equal(dedupEntries[1].values.$role, 'Player 2');
+
+    const noDedupe = normalizeDisplay({
+        ...allRolesDedup,
+        badge: { imageGroup: { ...allRolesDedup.badge.imageGroup, memberSource: { mode: 'linked', setId: 'lineup', selector: 'slot:1', fields: [], dedupe: false } } }
+    });
+    const nonDedupEntries = getDisplayRows(sets, noDedupe, {}).entries;
+    assert.equal(nonDedupEntries.length, 3);
+    assert.deepEqual(nonDedupEntries.map(e => `${e.id}:${e.values.$role}`), ['erica:Player 1', 'jimmy:Player 2', 'erica:Host 1']);
+
+    // 3. General-purpose memberFilters (catalog field, $role, numeric gt, chained ref team.name)
+    const filteredTable = normalizeDisplay({
+        id: 'filtered_tbl',
+        name: 'Filtered Cast Table',
+        kind: 'table',
+        catalogId: 'people',
+        table: {
+            columns: [
+                { key: 'name', label: 'Name', width: 2, type: 'text', align: 'left' },
+                { key: '$role', label: 'Role', width: 1, type: 'text', align: 'left' },
+                { key: '$parent.game', label: 'Game', width: 2, type: 'text', align: 'left' },
+                { key: 'team.name', label: 'Team', width: 1, type: 'text', align: 'left' }
+            ],
+            memberSource: { mode: 'linked', setId: 'lineup', selector: 'slot:1', fields: ['player_1', 'player_2', 'host_1'], dedupe: true },
+            memberFilters: [
+                { field: 'team.name', op: 'contains', value: 'falcon' },
+                { field: 'wins', op: 'gt', value: '3' }
+            ]
+        }
+    });
+    const tblEntries = getDisplayRows(sets, filteredTable, {}).entries;
+    assert.deepEqual(tblEntries.map(e => e.id), ['erica']);
+    assert.equal(displayFieldValue(sets, sets[1], tblEntries[0], '$role').value, 'Player 1 · Host 1');
+    assert.equal(displayFieldValue(sets, sets[1], tblEntries[0], '$parent.game').value, 'Magic Knight Rayearth');
+    assert.equal(displayFieldValue(sets, sets[1], tblEntries[0], 'team.name').value, 'Blue Falcons');
+
+    // Direct catalog filter (no linked source at all!)
+    const directFiltered = normalizeDisplay({
+        id: 'direct_flt',
+        name: 'Direct Filtered',
+        kind: 'badge',
+        catalogId: 'people',
+        badge: {
+            imageGroup: {
+                enabled: true,
+                memberSource: { mode: 'catalog' },
+                memberFilters: [
+                    { field: 'pronouns', op: 'not_empty', value: '' },
+                    { field: 'wins', op: 'gt', value: '4' }
+                ]
+            }
+        }
+    });
+    assert.deepEqual(getDisplayRows(sets, directFiltered, {}).entries.map(e => e.id), ['erica', 'john']);
+
+    // 3b. Verify full server-side displays.save() persistence preserves memberSource, memberFilters, $role, $parent.*, and dotted ref keys
+    const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-linked-persist-'));
+    t.after(() => fs.rmSync(persistDir, { recursive: true, force: true }));
+    const persistSvc = createDisplays({ dataDir: persistDir });
+    const savedBadgeRoundTrip = persistSvc.save({
+        ...p1Only,
+        badge: {
+            ...p1Only.badge,
+            imageGroup: {
+                ...p1Only.badge.imageGroup,
+                memberFilters: [{ field: '$role', op: 'contains', value: 'Player' }]
+            }
+        }
+    });
+    assert.deepEqual(savedBadgeRoundTrip.badge.imageGroup.memberSource, {
+        mode: 'linked', setId: 'lineup', selector: 'slot:1', path: [], fields: ['player_1'], dedupe: true
+    });
+    assert.deepEqual(savedBadgeRoundTrip.badge.imageGroup.memberFilters, [{ field: '$role', op: 'contains', value: 'Player' }]);
+    assert.deepEqual(savedBadgeRoundTrip.badge.imageGroup.fields.map(f => f.key), ['name', '$role', '$parent.game', 'team.name', 'team.logo']);
+
+    // 4. Live browser render of Badge with saved memberSource + $role + $parent.game + chained ref team.name & team.logo
+    const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        if (url.pathname === '/api/variable-displays') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ displays: [p1Only, filteredTable], themes: [], defaultThemeId: '' }));
+        } else if (url.pathname === '/api/variables') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ sets, variables: [] }));
+        } else if (url.pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end('{}');
+        } else if (!router.handleRequest(req, res)) {
+            res.writeHead(404); res.end();
+        }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox'] });
+    t.after(async () => {
+        await browser.close();
+        await new Promise(resolve => server.close(resolve));
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.evaluateOnNewDocument(() => { window.WebSocket = class extends window.EventTarget {}; });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+
+    await page.goto(`${origin}/overlays/display.html?id=p1_badge`, { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.textContent.includes('Erica') && document.body.textContent.includes('Player 1'));
+    const badgeText = await page.evaluate(() => document.body.textContent);
+    assert.match(badgeText, /Magic Knight Rayearth/, '$parent.game must render on linked badge');
+    assert.match(badgeText, /Blue Falcons/, 'chained ref team.name must render on linked badge');
+    assert.ok(!badgeText.includes('Jimmy'), 'Player 1-only linked badge must exclude Player 2');
+    const logoImgCount = await page.$$eval('img', imgs => imgs.filter(img => img.src.startsWith('data:image/svg+xml')).length);
+    assert.ok(logoImgCount >= 1, 'chained ref image field (team.logo) must render as an <img>');
+
+    await page.goto(`${origin}/overlays/display.html?id=filtered_tbl`, { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.textContent.includes('Blue Falcons') && document.body.textContent.includes('Player 1 · Host 1'));
+    const tblText = await page.evaluate(() => document.body.textContent);
+    assert.ok(!tblText.includes('Jimmy'), 'memberFilters on table must filter out Red Comets / wins <= 3');
+
+    // 5. Display Library builder UI renders Linked Member Source & Filter controls cleanly
+    await page.goto(`${origin}/variable-displays.html?id=p1_badge`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#member-source-mode');
+    assert.equal(await page.$eval('#member-source-mode', el => el.value), 'linked');
+    assert.equal(await page.$eval('#ms-parent-set', el => el.value), 'lineup');
+    assert.equal(await page.$eval('[data-ms-field="player_1"]', el => el.checked), true);
+    assert.equal(await page.$eval('[data-ms-field="player_2"]', el => el.checked), false);
+    assert.deepEqual(errors, []);
+});

@@ -4,7 +4,8 @@ import { applyDisplayBorderEffects } from './styles.js';
 
 export function renderDisplayTable(host, element, status, definition) {
     const { set, entries } = getDisplayRows(status.variableSets, definition, element.display);
-    if (!set || (!entries.length && (element.display?.setId || ['active', 'slots', 'group', 'ordered'].includes(element.display?.rows)))) return false;
+    const hasLinkedSource = Boolean(element.display?.setId || (definition.table?.memberSource?.mode === 'linked' && definition.table?.memberSource?.setId));
+    if (!set || (!entries.length && (hasLinkedSource || ['active', 'slots', 'group', 'ordered'].includes(element.display?.rows)))) return false;
     const config = definition.table;
     const style = definition.style;
     const rc = (val, fb) => resolveColorToken(val, status, {}) || fb;

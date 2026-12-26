@@ -664,6 +664,31 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             rotateSeconds: 5
         }
     });
+    const castBadgeDisp = displays.save({
+        id: 'disp_cast_badge',
+        name: 'Active Run Cast Badge',
+        kind: 'badge',
+        catalogId: 'people',
+        badge: {
+            imageGroup: {
+                enabled: true,
+                memberSource: {
+                    mode: 'linked',
+                    setId: 'lineup',
+                    selector: 'slot:1',
+                    path: [],
+                    fields: ['player_1', 'player_2', 'host_1', 'commentator_1'],
+                    dedupe: true
+                },
+                showAvatar: false,
+                showLabels: true,
+                fields: [
+                    { key: 'pronouns', role: 'subtitle', slot: 'main' },
+                    { key: '$role', role: 'badge', slot: 'trailing' }
+                ]
+            }
+        }
+    });
 
     const publicRoot = path.resolve(__dirname, '../public');
     const server = http.createServer(async (req, res) => {
@@ -876,7 +901,15 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         assert.ok(!opText.includes('Intro & News'), 'Operator dock for schedule-mode timeline must NOT render dummy custom segments');
         assert.match(opText, /Re-Sync/);
 
-        // 6. Display Library Timeline Designer visual Blueprint & geometry controls render with zero errors
+        // 6. Badge Display with saved linked memberSource (lineup -> slot:1) renders active cast + People fields + $role badge (with zero Ontime coupling in Display Library!)
+        await page.goto(`${origin}/overlays/display.html?id=${castBadgeDisp.id}`);
+        await page.waitForFunction(() => document.body.textContent.includes('he/him') && document.body.textContent.includes('Player 1'));
+        const castBadgeText = await page.evaluate(() => document.body.textContent);
+        assert.match(castBadgeText, /she\/her/, 'Active cue overridden Player 2 (Jordan) must render with People set fields');
+        assert.match(castBadgeText, /Player 2/, '$role badge must show exact linking field label (Player 2)');
+        assert.ok(!castBadgeText.includes('they/them'), 'Inactive person (Sam, swapped out of cue_1) must NOT appear in linked badge');
+
+        // 7. Display Library Timeline Designer visual Blueprint & geometry controls render with zero errors
         await page.goto(`${origin}/variable-displays.html?id=${stackedDisp.id}`);
         await page.waitForSelector('.tl-blueprint .tl-bp-zone[data-bc-tl-zone="footer"]');
         await page.click('.tl-bp-zone[data-bc-tl-zone="footer"]');

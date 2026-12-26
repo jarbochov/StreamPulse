@@ -291,7 +291,10 @@ export function renderVariableDisplay(host, element, status = {}) {
             return null;
         })
         : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState]);
+    const scheduleSig = definition?.kind === 'timeline' && status.scheduleFeed
+        ? [status.scheduleFeed.updatedAt, status.scheduleFeed.current?.id, status.scheduleFeed.current?.resolvedRoles, status.scheduleFeed.current?.tagsMeta, status.scheduleFeed.current?.resolvedCatalogs, status.scheduleFeed.next?.id, status.scheduleFeed.next?.resolvedRoles]
+        : null;
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     if (definition?.kind === 'badge') {

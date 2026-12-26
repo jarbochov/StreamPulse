@@ -6,6 +6,7 @@ import { expandVariables, resolveColorToken, resolveStyleVariables } from './var
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import { trackerMax, linkedSourceFields } from '../../../shared/variable-links.cjs';
 import { pickAutoContrastTextColor } from '../../../shared/color-contrast.cjs';
+import { resolveRelatedFieldValue, resolveRelatedFieldType } from '../../../shared/display-source.cjs';
 
 function parseYouTubeUrl(urlStr) {
     if (!urlStr || typeof urlStr !== 'string') return null;
@@ -360,9 +361,10 @@ function resolveGroupFieldSpecs(cfg = {}) {
     }));
 }
 
-function readMemberFieldValue(member, key, fallbackLabel = '') {
-    const vals = member.values || {};
-    const raw = key ? (vals[key] ?? member[key] ?? (key === 'name' ? member.label : '')) : '';
+function readMemberFieldValue(member, key, fallbackLabel = '', status = null, setObj = null) {
+    if (!key) return fallbackLabel;
+    const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+    const raw = resolveRelatedFieldValue(sets, setObj, member, key);
     const str = String(raw ?? '').trim();
     if (str) return str;
     return fallbackLabel;
@@ -824,6 +826,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     const trackerField = filterMode === 'checklist' ? linked.fields[0] : null;
     const map = linked.entry?.values?.[trackerField?.key] || {};
     const targetId = ['linked', 'checklist'].includes(filterMode) ? linked.fields[0]?.targetSet : cfg.setId;
+    const setObj = (status?.variableSets || []).find(s => s && s.id === targetId) || null;
     const followsLinks = ['linked', 'checklist'].includes(filterMode);
     let rawMembers = followsLinks && !linked.entry ? [] : resolveGroupMembers(targetId, status, !followsLinks && cfg.onlySelected === true, followsLinks ? 'all' : filterMode);
     if (filterMode === 'linked') {
@@ -844,15 +847,15 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             if (tier?.[key] && Object.hasOwn(vals, key)) vals[key] = tier[key];
         }
         m = { ...m, values: vals, label: tier?.label || m.label };
-        const rawImgField = String(vals[imgField] ?? m[imgField] ?? m.image ?? '').trim();
+        const rawImgField = String(resolveRelatedFieldValue(status?.variableSets || [], setObj, m, imgField) || m[imgField] || m.image || '').trim();
         const hasTierImages = (m.tiers || []).some(tier => tier.image);
         const imgUrl = (filterMode === 'checklist' ? resolveTieredValue(m, imgField, level, true) : '') || rawImgField;
         const autoFallbackLabel = String(m.text || m.label || Object.values(vals).find(v => typeof v === 'string' && v.trim() && v.trim() !== imgUrl && v.trim() !== rawImgField) || '').trim();
         const tieredLabel = (filterMode === 'checklist' && primarySpec.key) ? resolveTieredValue(m, primarySpec.key, level, false) : '';
-        const labelText = primarySpec.key ? (tieredLabel || readMemberFieldValue(m, primarySpec.key, '')) : autoFallbackLabel;
-        const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, '') : '';
-        const hasAnyText = Boolean(labelText || subText || fieldSpecs.some(s => readMemberFieldValue(m, s.key, '')));
-        return { id: m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: trackerMax(trackerField, m), isInactive: filterMode === 'checklist' && level <= 0 };
+        const labelText = primarySpec.key ? (tieredLabel || readMemberFieldValue(m, primarySpec.key, '', status, setObj)) : autoFallbackLabel;
+        const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, '', status, setObj) : '';
+        const hasAnyText = Boolean(labelText || subText || fieldSpecs.some(s => readMemberFieldValue(m, s.key, '', status, setObj)));
+        return { id: m.id, instanceId: m._instanceKey || m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: trackerMax(trackerField, m), isInactive: filterMode === 'checklist' && level <= 0 };
     }).filter(item => {
         if (filterMode === 'checklist' && showMode !== 'dim' && item.level <= 0) return false;
         if (!showAvatar || fallbackMode === 'hide-image') return item.hasAnyText || item.imgUrl !== '';
@@ -875,7 +878,6 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
     const st = resolveStyleVariables(element.style || {}, status, {});
     if (typeof loadGoogleFont === 'function' && st.fontFamily) loadGoogleFont(st.fontFamily);
-    const setObj = (status?.variableSets || []).find(s => s && s.id === targetId) || null;
     const setFieldTypes = new Map((setObj?.fields || []).map(f => [f.key, f.type]));
     const setFieldIcons = new Map((setObj?.fields || []).filter(f => f.icon).map(f => [f.key, f.icon]));
     const resolveMemberColor = (val, member, fallback = '') => resolveColorToken(val, status, {}, member, setObj) || fallback;
@@ -1013,7 +1015,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
         const isFitText = cfg.textWrap === 'fit' || cfg.textWrap === 'fit-fill';
         const card = document.createElement('div');
-        card.dataset.groupEntryId = item.id;
+        card.dataset.groupEntryId = item.instanceId || item.id;
         if (filterMode === 'checklist') card.dataset.checklistLevel = String(item.level);
         card.className = `sp-image-group-item${isFramed && !isChip ? ' sp-image-group-card' : ''}${isChip ? ' sp-image-group-chip' : ''}${isBanner ? ' sp-image-group-banner' : ''}${isSpotlightLead ? ' sp-image-group-lead' : ''}${cfg.textWrap === 'wrap' ? ' is-wrap' : ''}${isFitText ? ' is-fit' : ''}${item.isInactive ? ' sp-image-group-inactive' : ''}`;
         card.style.position = 'relative';
@@ -1105,9 +1107,12 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         let labelCount = 0;
         let subCount = 0;
         const activeSpecs = fieldSpecs.length ? fieldSpecs : (item.labelText ? [{ key: '', kind: 'text', role: 'title', slot: 'main', align: 'auto', inline: false, prefix: '', suffix: '', sizeScale: 100, color: '', bgColor: '' }] : []);
+        const itemParentSet = item.raw?._parentSetId
+            ? ((status?.variableSets || []).find(s => s && s.id === item.raw._parentSetId) || null)
+            : null;
         activeSpecs.forEach((spec, fIdx) => {
-            const sfType = setFieldTypes.get(spec.key);
-            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '') : (spec.kind === 'image' ? '' : item.labelText);
+            const sfType = setFieldTypes.get(spec.key) || resolveRelatedFieldType(status?.variableSets || [], setObj, spec.key, itemParentSet);
+            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '', status, setObj) : (spec.kind === 'image' ? '' : item.labelText);
             if (sfType === 'template' && memberRaw) {
                 const vals = item.raw?.values || {};
                 memberRaw = memberRaw.replace(/@([a-z0-9_]{1,20})\b/gi, (_, k) => (vals[k] !== undefined && vals[k] !== null ? String(vals[k]) : ''));

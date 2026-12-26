@@ -83,6 +83,21 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
     const tagsMeta = Array.isArray(raw.tagsMeta)
         ? raw.tagsMeta.map(normalizeCatalogMeta).filter(Boolean).slice(0, 24)
         : [];
+    let resolvedRoles = null;
+    if (raw.resolvedRoles && typeof raw.resolvedRoles === 'object') {
+        const cleanRoles = {};
+        for (const [rk, rv] of Object.entries(raw.resolvedRoles)) {
+            const k = cleanStr(rk, 60);
+            if (!k || !rv || typeof rv !== 'object') continue;
+            cleanRoles[k] = {
+                raw: cleanStr(rv.raw, 120),
+                entryId: cleanStr(rv.entryId, 80),
+                label: cleanStr(rv.label, 120),
+                status: cleanStr(rv.status, 24)
+            };
+        }
+        if (Object.keys(cleanRoles).length) resolvedRoles = cleanRoles;
+    }
     const systemMeta = normalizeCatalogMeta(raw.systemMeta);
     const systemTechMeta = normalizeCatalogMeta(raw.systemTechMeta);
     const gameMeta = normalizeCatalogMeta(raw.gameMeta);
@@ -105,6 +120,7 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
         ...(systemTechMeta ? { systemTechMeta } : {}),
         ...(gameMeta ? { gameMeta } : {}),
         ...(raw.resolvedCatalogs && typeof raw.resolvedCatalogs === 'object' ? { resolvedCatalogs: raw.resolvedCatalogs } : {}),
+        ...(resolvedRoles ? { resolvedRoles } : {}),
         durationMs,
         expectedStartMs,
         expectedEndMs,
@@ -155,6 +171,7 @@ function computeBroadcastSig(snap) {
             commentators: snap.current.commentators,
             tags: snap.current.tags || [],
             resolvedCatalogs: snap.current.resolvedCatalogs || null,
+            resolvedRoles: snap.current.resolvedRoles || null,
             coverArt: snap.current.coverArt || '',
             systemIcon: snap.current.systemMeta?.icon || '',
             systemColor: snap.current.systemMeta?.color || '',
@@ -175,6 +192,7 @@ function computeBroadcastSig(snap) {
             commentators: u.commentators,
             tags: u.tags || [],
             resolvedCatalogs: u.resolvedCatalogs || null,
+            resolvedRoles: u.resolvedRoles || null,
             coverArt: u.coverArt || '',
             systemIcon: u.systemMeta?.icon || '',
             systemColor: u.systemMeta?.color || '',

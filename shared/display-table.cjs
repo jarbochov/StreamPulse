@@ -1,7 +1,23 @@
-const { resolveDisplayOwner, normalizeRowScope, filterSetEntriesByScope } = require('./display-source.cjs');
+const {
+    resolveDisplayOwner,
+    normalizeRowScope,
+    normalizeMemberSource,
+    normalizeMemberFilters,
+    filterSetEntriesByScope,
+    resolveRelatedFieldValue,
+    resolveRelatedFieldType,
+    matchesMemberFilters
+} = require('./display-source.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
+
 const id = value => String(value || '').replace(/[^a-z0-9_-]/gi, '_').slice(0, 60);
-const fieldPath = value => String(value || '').split('.').slice(0, 5).map(part => part === '$label' ? part : id(part)).filter(Boolean).join('.');
+const SPECIAL_SEGMENTS = new Set(['$label', '$role', '$parent', '$id']);
+const fieldPath = value => String(value || '')
+    .split('.')
+    .slice(0, 5)
+    .map(part => (SPECIAL_SEGMENTS.has(part) ? part : id(part)))
+    .filter(Boolean)
+    .join('.');
 const bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== '' ? Math.min(max, Math.max(min, Number(value))) : fallback;
 
 function normalizeDisplayTable(input = {}) {
@@ -27,69 +43,186 @@ function normalizeDisplayTable(input = {}) {
         sortDirection: input.sortDirection === 'desc' ? 'desc' : 'asc',
         rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
         rowScope: normalizeRowScope(input.rowScope, 'all', ['ordered']),
-        maxRows: Math.round(bound(input.maxRows, 60, 1, 200))
+        maxRows: Math.round(bound(input.maxRows, 60, 1, 200)),
+        memberSource: normalizeMemberSource(input.memberSource),
+        memberFilters: normalizeMemberFilters(input.memberFilters)
     };
 }
 
 function displayFieldValue(sets, set, entry, path) {
-    const keys = String(path || '').split('.');
-    for (let index = 0; index < keys.length && index < 5; index++) {
-        const key = keys[index];
-        if (key === '$label') return { value: entry?.label || '', type: 'text' };
-        const field = set?.fields?.find(candidate => candidate.key === key);
-        let value = entry?.values?.[key];
-        if (!field) return { value: '', type: 'text' };
-        if (index < keys.length - 1) {
-            if (field.type !== 'ref') return { value: '', type: 'text' };
-            set = sets.find(candidate => candidate.id === field.targetSet);
-            entry = set?.roster?.find(candidate => candidate.id === value);
-            continue;
-        }
-        if (['ref', 'ref_list', 'checklist'].includes(field.type)) {
-            const target = sets.find(candidate => candidate.id === field.targetSet);
-            const ids = field.type === 'ref' ? [value] : field.type === 'ref_list' ? (Array.isArray(value) ? value : []) : Object.keys(value || {}).filter(id => Number(value[id]) > 0);
-            value = ids.map(id => target?.roster?.find(candidate => candidate.id === id)?.label || '').filter(Boolean).join(', ');
-        }
-        return { value: value ?? '', type: field.type };
+    const cleanPath = String(path || '').trim();
+    if (!cleanPath) return { value: '', type: 'text' };
+    const setList = Array.isArray(sets) ? sets : [];
+    const parentSet = entry?._parentSetId ? setList.find(s => s && s.id === entry._parentSetId) : null;
+    const type = resolveRelatedFieldType(setList, set, cleanPath, parentSet);
+    const value = resolveRelatedFieldValue(setList, set, entry, cleanPath, { parentSet });
+    return { value: value ?? '', type };
+}
+
+function buildParentValues(sets, parentSet, parentEntry) {
+    if (!parentSet || !parentEntry) return {};
+    const out = { '$parent.$label': parentEntry.label || '' };
+    for (const field of (parentSet.fields || [])) {
+        if (!field || !field.key) continue;
+        out[`$parent.${field.key}`] = resolveRelatedFieldValue(sets, parentSet, parentEntry, field.key);
     }
-    return { value: '', type: 'text' };
+    return out;
+}
+
+function resolveLinkedEntries(sets, catalog, sourceSet, sourceEntry, fieldKeys, dedupe = true) {
+    if (!catalog || !sourceSet || !sourceEntry) return [];
+    const rosterById = new Map((catalog.roster || []).map(e => [e.id, e]));
+    const matchingFields = (sourceSet.fields || []).filter(f => f && ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalog.id);
+    const effectiveKeys = Array.isArray(fieldKeys) && fieldKeys.length
+        ? fieldKeys
+        : matchingFields.map(f => f.key);
+    const parentValues = buildParentValues(sets, sourceSet, sourceEntry);
+
+    if (dedupe) {
+        const collected = new Map();
+        for (const key of effectiveKeys) {
+            const field = matchingFields.find(f => f.key === key);
+            if (!field) continue;
+            const roleLabel = field.label || field.key;
+            const raw = sourceEntry.values?.[key];
+            const ids = field.type === 'ref' ? (raw ? [raw] : []) : (Array.isArray(raw) ? raw : []);
+            for (const entryId of ids) {
+                const entry = rosterById.get(entryId);
+                if (!entry) continue;
+                let rec = collected.get(entry.id);
+                if (!rec) {
+                    rec = { entry, roleLabels: [] };
+                    collected.set(entry.id, rec);
+                }
+                if (roleLabel && !rec.roleLabels.includes(roleLabel)) rec.roleLabels.push(roleLabel);
+            }
+        }
+        return [...collected.values()].map(({ entry, roleLabels }) => {
+            const roleStr = roleLabels.join(' · ');
+            return {
+                ...entry,
+                _roleLabel: roleStr,
+                _parentSetId: sourceSet.id,
+                _parentEntryId: sourceEntry.id,
+                values: {
+                    ...(entry.values || {}),
+                    ...parentValues,
+                    $role: roleStr
+                }
+            };
+        });
+    }
+
+    const list = [];
+    let instanceIdx = 0;
+    for (const key of effectiveKeys) {
+        const field = matchingFields.find(f => f.key === key);
+        if (!field) continue;
+        const roleLabel = field.label || field.key;
+        const raw = sourceEntry.values?.[key];
+        const ids = field.type === 'ref' ? (raw ? [raw] : []) : (Array.isArray(raw) ? raw : []);
+        for (const entryId of ids) {
+            const entry = rosterById.get(entryId);
+            if (!entry) continue;
+            instanceIdx += 1;
+            list.push({
+                ...entry,
+                _instanceKey: `${entry.id}__${key}__${instanceIdx}`,
+                _roleLabel: roleLabel,
+                _parentSetId: sourceSet.id,
+                _parentEntryId: sourceEntry.id,
+                values: {
+                    ...(entry.values || {}),
+                    ...parentValues,
+                    $role: roleLabel
+                }
+            });
+        }
+    }
+    return list;
 }
 
 function getDisplayRows(sets = [], definition, binding = {}) {
     const catalog = sets.find(set => set.id === definition.catalogId);
     if (!catalog) return { set: null, entries: [] };
-    const source = binding.setId ? resolveDisplayOwner(sets, binding) : { set: catalog };
+
+    const savedSource = definition.kind === 'badge'
+        ? definition.badge?.imageGroup?.memberSource
+        : definition.kind === 'table'
+            ? definition.table?.memberSource
+            : null;
+    const savedFilters = definition.kind === 'badge'
+        ? definition.badge?.imageGroup?.memberFilters
+        : definition.kind === 'table'
+            ? definition.table?.memberFilters
+            : null;
+
+    const safeBinding = binding && typeof binding === 'object' ? binding : {};
+    const hasBindingOverride = Boolean(
+        safeBinding.setId
+        || safeBinding.tracker
+        || (Array.isArray(safeBinding.fields) && safeBinding.fields.length)
+        || (Array.isArray(safeBinding.path) && safeBinding.path.length)
+    );
+    const useSavedLinked = !hasBindingOverride && savedSource?.mode === 'linked' && Boolean(savedSource.setId);
+    const effectiveBinding = useSavedLinked
+        ? {
+            setId: savedSource.setId,
+            selector: savedSource.selector || 'active',
+            path: Array.isArray(savedSource.path) ? savedSource.path : [],
+            fields: Array.isArray(savedSource.fields) ? savedSource.fields : []
+        }
+        : safeBinding;
+    const dedupe = useSavedLinked ? (savedSource.dedupe !== false) : true;
+
+    const source = effectiveBinding.setId ? resolveDisplayOwner(sets, effectiveBinding) : { set: catalog };
     let entries;
-    const linkedKeys = binding.fields || [];
+    const linkedKeys = Array.isArray(effectiveBinding.fields) ? effectiveBinding.fields : [];
     const defaultScope = definition.kind === 'badge'
         ? (definition.badge?.imageGroup?.rowScope || 'all')
         : (definition.table?.rowScope || 'all');
-    const effectiveScope = normalizeRowScope(binding.rows || defaultScope, 'all', ['ordered']);
+    const effectiveScope = normalizeRowScope(safeBinding.rows || defaultScope, 'all', ['ordered']);
     const includeDisabled = effectiveScope === 'disabled' || effectiveScope === 'all-including-disabled';
-    if (binding.tracker) {
-        const field = source.set?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === catalog.id);
+
+    let parentSet = null;
+    let parentEntry = null;
+
+    if (effectiveBinding.tracker) {
+        const field = source.set?.fields?.find(f => f.key === effectiveBinding.tracker && f.type === 'checklist' && f.targetSet === catalog.id);
         if (!field || !source.entry) return { set: catalog, entries: [] };
         const map = source.entry.values?.[field.key] || {};
-        entries = (catalog.roster || []).filter(entry => binding.showMode === 'dim' || Number(map[entry.id]) > 0);
-    } else if (linkedKeys.length) {
-        const ids = linkedKeys.flatMap(key => {
-            const field = source.set?.fields?.find(field => field.key === key && ['ref', 'ref_list'].includes(field.type) && field.targetSet === catalog.id);
-            const value = source.entry?.values?.[key];
-            return !field ? [] : field.type === 'ref' ? [value] : Array.isArray(value) ? value : [];
-        });
-        entries = [...new Set(ids)].map(id => catalog.roster?.find(entry => entry.id === id)).filter(Boolean);
-    } else if (source.set?.id !== catalog.id) entries = [];
-    else if (binding.path?.length || effectiveScope === 'active') {
-        const owner = binding.setId ? source.entry : resolveDisplayOwner(sets, { ...binding, setId: catalog.id }).entry;
+        entries = (catalog.roster || []).filter(entry => effectiveBinding.showMode === 'dim' || Number(map[entry.id]) > 0);
+    } else if (useSavedLinked || linkedKeys.length) {
+        parentSet = source.set || null;
+        parentEntry = source.entry || null;
+        entries = resolveLinkedEntries(sets, catalog, source.set, source.entry, linkedKeys, dedupe);
+    } else if (source.set?.id !== catalog.id) {
+        entries = [];
+    } else if (effectiveBinding.path?.length || effectiveScope === 'active') {
+        const owner = effectiveBinding.setId ? source.entry : resolveDisplayOwner(sets, { ...effectiveBinding, setId: catalog.id }).entry;
         entries = owner ? [owner] : [];
     } else if (effectiveScope === 'ordered') {
-        entries = (definition.table?.rowOrder || []).map(id => catalog.roster?.find(entry => entry.id === id)).filter(Boolean);
+        entries = (definition.table?.rowOrder || []).map(eid => catalog.roster?.find(entry => entry.id === eid)).filter(Boolean);
     } else {
-        entries = filterSetEntriesByScope(catalog, effectiveScope, binding, sets);
+        entries = filterSetEntriesByScope(catalog, effectiveScope, effectiveBinding, sets);
     }
+
     if (!includeDisabled) entries = entries.filter(entry => entry.enabled !== false);
-    const order = new Map((definition.table?.rowOrder || []).map((id, index) => [id, index]));
-    if (order.size && !['slots', 'group-slots', 'out-group-slots', 'ordered'].includes(effectiveScope) && !linkedKeys.length) {
+
+    const effectiveFilters = [
+        ...(Array.isArray(savedFilters) ? savedFilters : []),
+        ...(Array.isArray(safeBinding.memberFilters) ? safeBinding.memberFilters : [])
+    ];
+    if (effectiveFilters.length) {
+        entries = entries.filter(entry => matchesMemberFilters(sets, catalog, entry, effectiveFilters, {
+            parentSet,
+            parentEntry,
+            roleLabel: entry._roleLabel
+        }));
+    }
+
+    const order = new Map((definition.table?.rowOrder || []).map((eid, index) => [eid, index]));
+    if (order.size && !['slots', 'group-slots', 'out-group-slots', 'ordered'].includes(effectiveScope) && !useSavedLinked && !linkedKeys.length) {
         entries.sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
     }
     if (definition.table?.sortKey) {

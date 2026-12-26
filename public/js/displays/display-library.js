@@ -1,4 +1,4 @@
-import { displaySourceFields, displaySourceSummary, updateDisplaySource } from './display-source.js';
+import { displaySourceFields, displaySourceSummary, updateDisplaySource, MEMBER_FILTER_OP_OPTIONS, relatedFieldChoices, resolveMemberSourceParentSet } from './display-source.js';
 import { createTableDesigner, defaultTable, tableFieldOptions } from './table-designer.js';
 import { createBadgeDesigner } from './badge-designer.js';
 import { createCounterDesigner, defaultCounter } from './counter-designer.js';
@@ -108,7 +108,7 @@ const isColorVarToken = value => {
 };
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
-    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
+    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], scheduleFeed: null, draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
@@ -316,12 +316,13 @@ function renderBuilderThemeBar() {
 }
 
 async function loadLibrary() {
-    const [library, variables, timersRes, palettesRes, obsAudioRes] = await Promise.all([
+    const [library, variables, timersRes, palettesRes, obsAudioRes, schedRes] = await Promise.all([
         request('/api/variable-displays'),
         request('/api/variables'),
         request('/api/timers').catch(() => ({ timers: {} })),
         request('/api/palettes').catch(() => ({ palettes: [] })),
-        request('/api/obs-layout/source-slots/obs-catalog').catch(() => ({ audioInputs: [] }))
+        request('/api/obs-layout/source-slots/obs-catalog').catch(() => ({ audioInputs: [] })),
+        request('/api/schedule/feed').catch(() => ({ schedule: null }))
     ]);
     state.displays = Array.isArray(library.displays) ? library.displays : [];
     state.themes = Array.isArray(library.themes) ? library.themes : [];
@@ -334,6 +335,7 @@ async function loadLibrary() {
     state.variables = Array.isArray(variables.variables) ? variables.variables : [];
     state.timers = timersRes?.timers && typeof timersRes.timers === 'object' ? timersRes.timers : {};
     state.palettes = Array.isArray(palettesRes?.palettes) ? palettesRes.palettes : (Array.isArray(palettesRes) ? palettesRes : []);
+    state.scheduleFeed = schedRes?.schedule || null;
     state.loaded = true;
     updateThemesCountPill();
     await window.OverlayShared?.loadAssetFonts?.();
@@ -812,12 +814,197 @@ function availableFields(kind) {
     return keys.map(key => [key, seen.get(key) || key]);
 }
 
+function draftMemberContainer() {
+    if (!state.draft) return null;
+    if (state.draft.kind === 'badge') {
+        state.draft.badge ||= {};
+        state.draft.badge.imageGroup ||= {};
+        return state.draft.badge.imageGroup;
+    }
+    if (state.draft.kind === 'table') {
+        state.draft.table ||= defaultTable();
+        return state.draft.table;
+    }
+    return null;
+}
+
+function ensureMemberSource() {
+    const box = draftMemberContainer();
+    if (!box) return null;
+    if (!box.memberSource || typeof box.memberSource !== 'object') {
+        box.memberSource = { mode: 'catalog', setId: '', selector: 'active', path: [], fields: [], dedupe: true };
+    }
+    if (!Array.isArray(box.memberSource.path)) box.memberSource.path = [];
+    if (!Array.isArray(box.memberSource.fields)) box.memberSource.fields = [];
+    if (box.memberSource.dedupe === undefined) box.memberSource.dedupe = true;
+    return box.memberSource;
+}
+
+function ensureMemberFilters() {
+    const box = draftMemberContainer();
+    if (!box) return [];
+    if (!Array.isArray(box.memberFilters)) box.memberFilters = [];
+    return box.memberFilters;
+}
+
+function memberSelectorOptions(set, current = 'active') {
+    const opts = [['active', 'Active entry']];
+    const count = Math.max(0, Number(set?.slotsCount) || Number(set?.slots?.length) || 0);
+    for (let i = 1; i <= count; i++) {
+        opts.push([`slot:${i}`, set?.slotNames?.[i - 1] || `Slot ${i}`]);
+    }
+    for (const entry of (set?.roster || [])) {
+        opts.push([`entry:${entry.id}`, entry.label || entry.id]);
+    }
+    if (current && !opts.some(([v]) => v === current)) {
+        opts.push([current, current]);
+    }
+    return opts;
+}
+
+function renderMemberSourceControls(kind) {
+    const catalogId = state.draft.catalogId;
+    if (!catalogId || (kind !== 'badge' && kind !== 'table')) return '';
+    const box = kind === 'badge' ? state.draft.badge?.imageGroup : state.draft.table;
+    const rawMs = box?.memberSource && typeof box.memberSource === 'object' ? box.memberSource : null;
+    const ms = {
+        mode: rawMs?.mode === 'linked' ? 'linked' : 'catalog',
+        setId: rawMs?.setId || '',
+        selector: rawMs?.selector || 'active',
+        path: Array.isArray(rawMs?.path) ? rawMs.path : [],
+        fields: Array.isArray(rawMs?.fields) ? rawMs.fields : [],
+        dedupe: rawMs?.dedupe !== false
+    };
+    const filters = Array.isArray(box?.memberFilters) ? box.memberFilters : [];
+    const mode = ms.mode;
+
+    let modeHtml = '';
+    if (mode === 'catalog') {
+        const scopeBind = kind === 'badge' ? 'badge.imageGroup.rowScope' : 'table.rowScope';
+        const scopeVal = box?.rowScope || 'all';
+        modeHtml = `<div class="control-field"><label for="member-row-scope">Default ${kind === 'table' ? 'rows' : 'members'}</label>
+            <select id="member-row-scope" class="select input" data-bind="${scopeBind}">${rowScopeOptionsHtml(scopeVal, { includeOrdered: kind === 'table' })}</select>
+        </div>`;
+    } else {
+        const directParents = state.sets.filter(s => s && (s.fields || []).some(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId));
+        const directIds = new Set(directParents.map(s => s.id));
+        const otherParents = state.sets.filter(s => s && !directIds.has(s.id) && (s.fields || []).some(f => f.type === 'ref'));
+        const rootParent = state.sets.find(s => s.id === ms.setId) || null;
+        const resolvedParent = resolveMemberSourceParentSet(state.sets, ms);
+        const linkingFields = (resolvedParent?.fields || []).filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId);
+
+        let chainHtml = '';
+        if (rootParent) {
+            let cur = rootParent;
+            const path = ms.path || [];
+            for (let idx = 0; idx < Math.min(path.length + 1, 4); idx++) {
+                const chosen = path[idx] || '';
+                const intermediateRefs = (cur?.fields || []).filter(f => f.type === 'ref' && f.targetSet && f.targetSet !== catalogId && state.sets.some(s => s.id === f.targetSet));
+                if (!intermediateRefs.length && !chosen) break;
+                chainHtml += `<div class="control-field"><label for="ms-path-${idx}">${idx === 0 ? 'Follow linked role (optional)' : `Linked role · hop ${idx + 1}`}</label>
+                    <select id="ms-path-${idx}" class="select input" data-ms-path-idx="${idx}">
+                        <option value="">Stay on ${esc(cur?.name || 'this set')}</option>
+                        ${intermediateRefs.map(f => `<option value="${esc(f.key)}"${chosen === f.key ? ' selected' : ''}>${esc(f.label || f.key)} → ${esc(state.sets.find(s => s.id === f.targetSet)?.name || f.targetSet)}</option>`).join('')}
+                    </select>
+                </div>`;
+                if (!chosen) break;
+                const refField = cur?.fields?.find(f => f.key === chosen && f.type === 'ref');
+                cur = refField ? state.sets.find(s => s.id === refField.targetSet) : null;
+                if (!cur) break;
+            }
+        }
+
+        modeHtml = `
+            <div class="control-field"><label for="ms-parent-set">Parent Variable Set</label>
+                <select id="ms-parent-set" class="select input" data-ms-prop="setId">
+                    <option value="">Choose a parent set…</option>
+                    ${directParents.length ? `<optgroup label="Sets linking directly to this catalog">${directParents.map(s => {
+                        const cnt = (s.fields || []).filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId).length;
+                        return `<option value="${esc(s.id)}"${ms.setId === s.id ? ' selected' : ''}>${esc(s.name || s.id)} (${cnt} linking ${cnt === 1 ? 'field' : 'fields'})</option>`;
+                    }).join('')}</optgroup>` : ''}
+                    ${otherParents.length ? `<optgroup label="Other sets (multi-hop)">${otherParents.map(s => `<option value="${esc(s.id)}"${ms.setId === s.id ? ' selected' : ''}>${esc(s.name || s.id)}</option>`).join('')}</optgroup>` : ''}
+                </select>
+            </div>
+            ${rootParent ? `
+            <div class="control-field"><label for="ms-parent-selector">Parent Entry / Slot</label>
+                <select id="ms-parent-selector" class="select input" data-ms-prop="selector">
+                    ${memberSelectorOptions(rootParent, ms.selector || 'active').map(([val, lbl]) => `<option value="${esc(val)}"${(ms.selector || 'active') === val ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                </select>
+            </div>
+            ${chainHtml}
+            <fieldset class="control-field" style="grid-column:1/-1;border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+                <legend style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);padding:0 6px;">Linked fields to include</legend>
+                ${linkingFields.length ? `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                        <span class="display-muted" style="font-size:.78rem;">Pick exact roles (e.g. Player 1 only, or Players 1 &amp; 2). Leave all unchecked to include every field below.</span>
+                        <div style="display:inline-flex;gap:6px;">
+                            <button type="button" class="btn btn-sm" data-ms-act="select-all">Select all</button>
+                            <button type="button" class="btn btn-sm" data-ms-act="clear-fields">Clear</button>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:10px 14px;flex-wrap:wrap;">
+                        ${linkingFields.map(f => `
+                            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:.86rem;">
+                                <input type="checkbox" data-ms-field="${esc(f.key)}"${ms.fields.includes(f.key) ? ' checked' : ''}>
+                                <span>${esc(f.label || f.key)}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                ` : `<p class="display-muted" style="margin:0;font-size:.82rem;">No fields on “${esc(resolvedParent?.name || rootParent.name)}” target this catalog yet. Add a Reference or Reference List field in Variable Sets, or follow an intermediate linked role above.</p>`}
+            </fieldset>
+            <div class="control-field toggle-field" style="grid-column:1/-1;">
+                <input id="ms-dedupe" type="checkbox" data-ms-prop="dedupe"${ms.dedupe !== false ? ' checked' : ''}>
+                <label for="ms-dedupe">Combine duplicate entries (merges <code>$role</code> labels, e.g. Player 1 · Host 1)</label>
+            </div>` : ''}
+        `;
+    }
+
+    const filterFieldChoices = relatedFieldChoices(state.sets, catalogId, ms, { includeLabel: true });
+    const filterHtml = `
+        <details class="sect" style="grid-column:1/-1;margin-top:4px;"${filters.length ? ' open' : ''}>
+            <summary style="cursor:pointer;font-size:.86rem;font-weight:600;">Filter rules ${filters.length ? `(${filters.length} active)` : '(optional)'}</summary>
+            <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
+                ${filters.length ? filters.map((rule, idx) => {
+                    const needsVal = rule.op !== 'empty' && rule.op !== 'not_empty';
+                    const hasField = filterFieldChoices.some(c => c.key === rule.field);
+                    return `<div style="display:grid;grid-template-columns:minmax(140px,1.2fr) minmax(130px,1fr) minmax(110px,1fr) auto;gap:8px;align-items:center;">
+                        <select class="select input input-sm" data-mf-idx="${idx}" data-mf-prop="field" aria-label="Filter field ${idx + 1}">
+                            ${filterFieldChoices.map(c => `<option value="${esc(c.key)}"${rule.field === c.key ? ' selected' : ''}>${esc(c.label)} (${esc(c.key)})</option>`).join('')}
+                            ${hasField ? '' : `<option value="${esc(rule.field)}" selected>${esc(rule.field)}</option>`}
+                        </select>
+                        <select class="select input input-sm" data-mf-idx="${idx}" data-mf-prop="op" aria-label="Filter operator ${idx + 1}">
+                            ${MEMBER_FILTER_OP_OPTIONS.map(([opVal, opLbl]) => `<option value="${esc(opVal)}"${rule.op === opVal ? ' selected' : ''}>${esc(opLbl)}</option>`).join('')}
+                        </select>
+                        <input class="input input-sm" type="text" maxlength="160" data-mf-idx="${idx}" data-mf-prop="value" value="${esc(rule.value || '')}" placeholder="${needsVal ? 'Match value…' : 'No value needed'}"${needsVal ? '' : ' disabled'} aria-label="Filter value ${idx + 1}">
+                        <button type="button" class="btn btn-sm btn-danger" data-mf-del="${idx}" aria-label="Remove filter rule ${idx + 1}">Remove</button>
+                    </div>`;
+                }).join('') : '<p class="display-muted" style="margin:0;font-size:.82rem;">No filter rules yet. Filter by any catalog field, <code>$role</code>, <code>$parent.*</code>, or related reference field.</p>'}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" data-mf-add${filters.length >= 12 ? ' disabled' : ''}>+ Add filter rule</button>
+                    <span class="display-muted" style="font-size:.76rem;">All active rules must match (AND).</span>
+                </div>
+            </div>
+        </details>
+    `;
+
+    return `
+        <div class="control-field"><label for="member-source-mode">Member source</label>
+            <select id="member-source-mode" class="select input" data-ms-prop="mode">
+                <option value="catalog"${mode === 'catalog' ? ' selected' : ''}>Direct from catalog</option>
+                <option value="linked"${mode === 'linked' ? ' selected' : ''}>From linked Variable Set</option>
+            </select>
+        </div>
+        ${modeHtml}
+        ${filterHtml}
+    `;
+}
+
 function renderCatalogControls() {
     const currentSet = catalogSet();
     const kind = state.draft.kind, inventory = kind === 'inventory';
     $('#catalog-heading').textContent = `1. Choose ${kind === 'badge' ? 'a member' : kind === 'table' ? 'a table' : 'an item'} catalog`;
-    $('#catalog-intro').textContent = inventory ? 'Arrange saved catalog items and explicitly configured tiers.' : kind === 'table' ? 'Choose the entries and linked fields used by your table columns.' : 'Choose the member fields used by badge text, images and icons.';
-    $('#preview-binding-help').textContent = inventory ? 'Reuse this inventory with a separate checklist tracker for each player or placement.' : kind === 'table' ? 'Each placement chooses its own row scope and linked source; the saved columns are shared.' : 'Each placement chooses its own members or linked source; the badge design is shared.';
+    $('#catalog-intro').textContent = inventory ? 'Arrange saved catalog items and explicitly configured tiers.' : kind === 'table' ? 'Choose the catalog, optional linked Variable Set source, and filter rules used by your table columns.' : 'Choose the catalog, optional linked Variable Set source, and filter rules used by badge text, images, and icons.';
+    $('#preview-binding-help').textContent = inventory ? 'Reuse this inventory with a separate checklist tracker for each player or placement.' : kind === 'table' ? 'Override rows or linked source per placement/URL, or leave blank to use Step 1’s saved source.' : 'Override members or linked source per placement/URL, or leave blank to use Step 1’s saved source.';
     $('#placement-source-step').textContent = inventory ? 'Choose the player or owner entry and its checklist tracker.' : kind === 'table' ? 'Choose the live row scope or linked entries for this table placement.' : 'Choose the live members or linked source for this badge placement.';
     $('#appearance-description').textContent = inventory ? 'Item cells, labels and unselected states' : 'Column cells, table rows and labels';
     const fields = state.draft.catalogId ? currentSet?.fields || [] : [];
@@ -828,14 +1015,7 @@ function renderCatalogControls() {
                 <option value="">Choose a catalog</option>${catalogs.map(set => { const count = (set.roster || []).length; return `<option value="${esc(set.id)}"${state.draft.catalogId === set.id ? ' selected' : ''}>${esc(set.name || 'Unnamed set')} · ${count} ${count === 1 ? (inventory ? 'item' : 'entry') : (inventory ? 'items' : 'entries')}</option>`; }).join('')}
             </select>
         </div>
-        ${state.draft.catalogId && state.draft.kind === 'badge' ? `
-        <div class="control-field"><label for="badge-row-scope">Default members</label>
-            <select id="badge-row-scope" class="select input" data-bind="badge.imageGroup.rowScope">${rowScopeOptionsHtml(state.draft.badge?.imageGroup?.rowScope || 'all')}</select>
-        </div>` : ''}
-        ${state.draft.catalogId && state.draft.kind === 'table' ? `
-        <div class="control-field"><label for="table-row-scope">Default rows</label>
-            <select id="table-row-scope" class="select input" data-bind="table.rowScope">${rowScopeOptionsHtml(state.draft.table?.rowScope || 'all', { includeOrdered: true })}</select>
-        </div>` : ''}
+        ${renderMemberSourceControls(kind)}
         ${state.draft.catalogId && state.draft.kind === 'inventory' ? `
         <div class="control-field"><label for="image-field">Item image field</label>
             <select id="image-field" class="select input" data-bind="imageField">${availableFields('image').map(([key, label]) => `<option value="${esc(key)}"${state.draft.imageField === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
@@ -1306,6 +1486,7 @@ function schedulePreview() {
             variableSets: previewSets,
             customVars: previewVars,
             timers: state.timers,
+            scheduleFeed: state.scheduleFeed,
             countdownPreview: state.draft.kind === 'countdown' && state.countdownPreviewMode === 'simulate'
                 ? {
                     mode: 'simulate',
@@ -1364,7 +1545,20 @@ function updateBoundInput(input) {
             state.draft.table.columns = choices.map(([key, label]) => ({ key, label, width: 1, type: catalogSet()?.fields?.find(field => field.key === key)?.type === 'image' ? 'image' : 'text', align: 'left' }));
             tableDesigner.render();
         }
-        if (state.draft.kind === 'badge') badgeDesigner.render();
+        if (state.draft.kind === 'badge') {
+            if (state.draft.badge?.imageGroup) {
+                state.draft.badge.imageGroup.memberSource = { mode: 'catalog', setId: '', selector: 'active', path: [], fields: [], dedupe: true };
+                state.draft.badge.imageGroup.memberFilters = [];
+            }
+            renderCatalogControls();
+            badgeDesigner.render();
+        }
+    } else if (path === 'badge.imageGroup.rowScope') {
+        state.draft.badge ||= {};
+        state.draft.badge.imageGroup ||= {};
+        state.draft.badge.imageGroup.rowScope = value || 'all';
+        renderCatalogControls();
+        badgeDesigner.render();
     } else if (path.startsWith('layout.')) {
         const key = path.slice('layout.'.length);
         if (value === '') {
@@ -1839,6 +2033,17 @@ function onBuilderInput(event) {
         const varBtn = colorPair.querySelector('[data-action="pick-style-color"]');
         if (varBtn) varBtn.classList.toggle('active', isColorVarToken(colorPair.querySelector('input[type=text]').value));
     }
+    if (input.matches('[data-mf-prop="value"]')) {
+        const filters = ensureMemberFilters();
+        const idx = Number(input.dataset.mfIdx);
+        if (filters[idx]) {
+            filters[idx].value = input.value;
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     if (input.matches('[data-bind]')) updateBoundInput(input);
     else if (input.matches('[data-section-title]')) {
         const section = sectionById(input.dataset.sectionTitle);
@@ -1859,8 +2064,79 @@ function onBuilderInput(event) {
     }
 }
 
+function refreshMemberSourceDesigners() {
+    renderCatalogControls();
+    renderPreviewControls();
+    if (state.draft?.kind === 'badge') badgeDesigner.render();
+    else if (state.draft?.kind === 'table') tableDesigner.render();
+    markDirty();
+    schedulePreview();
+}
+
 function onBuilderChange(event) {
     const input = event.target;
+    if (input.matches('[data-ms-prop]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        const prop = input.dataset.msProp;
+        if (prop === 'mode') {
+            ms.mode = input.value === 'linked' ? 'linked' : 'catalog';
+            if (ms.mode === 'linked' && !ms.setId) {
+                const autoParent = state.sets.find(s => s && (s.fields || []).some(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === state.draft.catalogId));
+                if (autoParent) {
+                    ms.setId = autoParent.id;
+                    ms.selector = autoParent.slotsCount > 0 ? 'slot:1' : 'active';
+                    ms.path = [];
+                    ms.fields = [];
+                }
+            }
+        } else if (prop === 'setId') {
+            ms.setId = input.value || '';
+            const nextSet = state.sets.find(s => s.id === ms.setId);
+            ms.selector = nextSet?.slotsCount > 0 ? 'slot:1' : 'active';
+            ms.path = [];
+            ms.fields = [];
+        } else if (prop === 'selector') {
+            ms.selector = input.value || 'active';
+        } else if (prop === 'dedupe') {
+            ms.dedupe = input.checked;
+        }
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (input.matches('[data-ms-path-idx]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        const idx = Number(input.dataset.msPathIdx);
+        const nextPath = (ms.path || []).slice(0, idx);
+        if (input.value) nextPath.push(input.value);
+        ms.path = nextPath.slice(0, 4);
+        ms.fields = [];
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (input.matches('[data-ms-field]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        ms.fields = [...$('#catalog-controls').querySelectorAll('[data-ms-field]:checked')].map(el => el.dataset.msField);
+        renderPreviewControls();
+        markDirty();
+        schedulePreview();
+        return;
+    }
+    if (input.matches('[data-mf-prop]')) {
+        const filters = ensureMemberFilters();
+        const idx = Number(input.dataset.mfIdx);
+        const prop = input.dataset.mfProp;
+        if (filters[idx]) {
+            filters[idx][prop] = input.value;
+            if (prop === 'op') renderCatalogControls();
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     if (input.id === 'style-fontFamily-select') {
         if (input.value !== '__custom__') {
             state.draft.style.fontFamily = input.value;
@@ -1902,6 +2178,46 @@ function onBuilderChange(event) {
 }
 
 function onBuilderClick(event) {
+    const msActBtn = event.target.closest('[data-ms-act]');
+    if (msActBtn) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        if (msActBtn.dataset.msAct === 'select-all') {
+            const parentSet = resolveMemberSourceParentSet(state.sets, ms);
+            ms.fields = (parentSet?.fields || [])
+                .filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === state.draft.catalogId)
+                .map(f => f.key);
+        } else if (msActBtn.dataset.msAct === 'clear-fields') {
+            ms.fields = [];
+        }
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (event.target.closest('[data-mf-add]')) {
+        const filters = ensureMemberFilters();
+        if (filters.length >= 12) return;
+        const choices = relatedFieldChoices(state.sets, state.draft.catalogId, ensureMemberSource(), { includeLabel: true });
+        const firstKey = choices[0]?.key || '$label';
+        filters.push({ field: firstKey, op: 'not_empty', value: '' });
+        renderCatalogControls();
+        renderPreviewControls();
+        markDirty();
+        schedulePreview();
+        return;
+    }
+    const delFilterBtn = event.target.closest('[data-mf-del]');
+    if (delFilterBtn) {
+        const filters = ensureMemberFilters();
+        const idx = Number(delFilterBtn.dataset.mfDel);
+        if (Number.isInteger(idx) && idx >= 0 && idx < filters.length) {
+            filters.splice(idx, 1);
+            renderCatalogControls();
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const menu = button.closest('details.display-card-menu');
@@ -2413,6 +2729,14 @@ function startLiveSources() {
         socket.addEventListener('message', event => {
             let message;
             try { message = JSON.parse(event.data); } catch { return; }
+            if (message.type === 'schedule-feed-update' && message.data) {
+                state.scheduleFeed = message.data;
+                if (state.draft && !builderView.hidden) {
+                    if (document.hidden) state.pendingPreviewRedraw = true;
+                    else schedulePreview();
+                }
+                return;
+            }
             if (message.type === 'variables-update' && message.data) {
                 state.sets = message.data.sets || state.sets;
                 state.variables = message.data.variables || state.variables;

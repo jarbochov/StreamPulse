@@ -1,4 +1,5 @@
 import { F, esc } from './display-form.js';
+import { relatedFieldChoices } from './display-source.js';
 import { defaultImageGroupConfig, resolveImageGroupFields, syncLegacyGroupFields, normalizeGroupFieldItem, IMAGE_GROUP_FIELD_ROLES, IMAGE_GROUP_SLOTS } from './badge-model.js';
 
 // The original Badge Builder edits reusable definitions through this library-local adapter.
@@ -248,16 +249,23 @@ const IG_CARD_ALIGNS = [['top', 'Top'], ['center', 'Center'], ['bottom', 'Bottom
 
 function imageGroupFieldMeta(ig = {}) {
     const sets = Array.isArray(state.liveStatus?.variableSets) ? state.liveStatus.variableSets : [];
-    const targetId = context.getDraft().catalogId;
+    const draft = context.getDraft();
+    const targetId = draft.catalogId;
     const setObj = sets.find(s => s.id === targetId) || null;
-    const fields = setObj?.fields || [];
+    const memberSource = ig?.memberSource || draft?.badge?.imageGroup?.memberSource || null;
+    const allFields = relatedFieldChoices(sets, targetId, memberSource, { includeLabel: false });
+    const fields = allFields.length ? allFields : (setObj?.fields || []);
+    const imageChoices = fields.length
+        ? [
+            ...fields.filter(f => f.type === 'image' || f.type === 'url'),
+            ...fields.filter(f => f.type !== 'image' && f.type !== 'url')
+        ].map(f => [f.key, f.group === 'Catalog' && setObj ? `${f.label} ({{var.${setObj.id}_${f.key}}})` : `${f.label} (${f.key})`])
+        : [['image', 'image']];
     return {
         sets,
         setObj,
         fields,
-        imageFieldOpts: fields.length
-            ? [...fields.filter(f => f.type === 'image' || f.type === 'url'), ...fields.filter(f => f.type !== 'image' && f.type !== 'url')].map(f => [f.key, `${f.label} ({{var.${setObj.id}_${f.key}}})`])
-            : [['image', 'image']],
+        imageFieldOpts: imageChoices,
         labelFieldOpts: [['', 'Auto / None'], ...fields.map(f => [f.key, `${f.label} (${f.key})`])],
         subFieldOpts: [['', 'None'], ...fields.map(f => [f.key, `${f.label} (${f.key})`])]
     };
