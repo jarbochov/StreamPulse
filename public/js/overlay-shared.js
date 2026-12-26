@@ -9260,6 +9260,7 @@ html.sp-fx-paused .sp-num-prev {
         "hosts",
         "commentators",
         "duration",
+        "catalog",
         "custom"
       ];
       var TIMELINE_FIELD_ROLES = ["subtitle", "badge", "caption", "title"];
@@ -9273,6 +9274,7 @@ html.sp-fx-paused .sp-num-prev {
         return {
           id: txt(raw.id, `tf_${idx + 1}`, 40),
           key,
+          fieldKey: raw.fieldKey !== void 0 ? String(raw.fieldKey).trim().slice(0, 80) : "",
           slot: pick(raw.slot, TIMELINE_FIELD_SLOTS, "main"),
           role: pick(raw.role, TIMELINE_FIELD_ROLES, "subtitle"),
           inline: raw.inline === true,
@@ -16207,6 +16209,24 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       raw = Array.isArray(item.commentators) ? item.commentators.join(", ") : "";
     } else if (k === "duration") {
       raw = item.durationMin > 0 ? `${item.durationMin}m` : item.estimate || "";
+    } else if (k === "catalog") {
+      const fk = (field.fieldKey || "").trim();
+      if (fk) {
+        const rc = item.resolvedCatalogs?.[fk];
+        if (Array.isArray(rc)) raw = rc.map((x) => x.label).filter(Boolean).join(", ");
+        else if (rc && typeof rc === "object" && rc.label) raw = rc.label;
+        else if (rc && typeof rc === "object") raw = Object.values(rc).flatMap((v) => Array.isArray(v) ? v.map((x) => x.label) : [v?.label]).filter(Boolean).join(", ");
+        else if (item.custom && Object.prototype.hasOwnProperty.call(item.custom, fk)) raw = String(item.custom[fk] || "");
+        else if (item.custom) {
+          const lower = fk.toLowerCase();
+          for (const [ck, cv] of Object.entries(item.custom)) {
+            if (ck.toLowerCase() === lower) {
+              raw = String(cv || "");
+              break;
+            }
+          }
+        }
+      }
     } else if (k === "custom") {
       raw = field.customText ? expandVariables(field.customText, status) : "";
     }
@@ -16223,57 +16243,69 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (fieldKey === "system" || fieldKey === "system_full") return item.systemMeta || item.systemTechMeta || null;
     return null;
   }
+  function renderMetaPillGroup(metaList, field, { cfg, metaColor, palette, status }) {
+    const wrap = document.createElement("span");
+    wrap.className = "sp-tl-tags-group";
+    Object.assign(wrap.style, { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "4px" });
+    const size = field.fontSize || Math.max(9, cfg.metaSize - 1);
+    for (const tm of metaList) {
+      const pill = document.createElement("span");
+      pill.className = "sp-tl-tag-pill";
+      const tagColor = tm.color && cfg.useSystemColor !== false ? tm.color : "";
+      const bg = field.bgColor ? resolveOptionalColor(field.bgColor, `${palette.accent}24`, status) : tagColor || (palette.isTransparent ? "transparent" : `${palette.accent}24`);
+      const fg = field.color ? resolveOptionalColor(field.color, metaColor, status) : tagColor && bg === tagColor ? (0, import_color_contrast.pickAutoContrastTextColor)(tagColor, "#ffffff", "#090d16") : palette.accent;
+      if (tm.icon && cfg.showSystemIcon !== false) {
+        if (tm.iconType === "icon") {
+          const ic = document.createElement("i");
+          ic.className = tm.icon;
+          ic.setAttribute("aria-hidden", "true");
+          Object.assign(ic.style, { fontSize: `${Math.max(9, Math.round(size * 0.95))}px`, lineHeight: "1" });
+          pill.append(ic);
+        } else {
+          const im = document.createElement("img");
+          im.src = tm.icon;
+          im.alt = "";
+          im.loading = "lazy";
+          im.referrerPolicy = "no-referrer";
+          Object.assign(im.style, { height: `${Math.max(11, Math.round(size * 1.1))}px`, width: "auto", objectFit: "contain", display: "block" });
+          pill.append(im);
+        }
+      }
+      const lbl = document.createElement("span");
+      lbl.textContent = `${field.prefix || ""}${tm.label}${field.suffix || ""}`;
+      pill.append(lbl);
+      Object.assign(pill.style, {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        fontSize: `${size}px`,
+        fontWeight: field.fontWeight || "inherit",
+        textTransform: field.textTransform || "none",
+        color: fg,
+        background: bg,
+        padding: "1px 7px",
+        borderRadius: "999px",
+        border: bg !== "transparent" ? `1px solid ${tagColor && bg === tagColor ? "rgba(255,255,255,0.22)" : `${fg}44`}` : "none",
+        lineHeight: "1.3"
+      });
+      wrap.append(pill);
+    }
+    return { el: wrap, isBadge: true };
+  }
   function buildFieldChipNode(field, text, { item, cfg, metaColor, palette, status }) {
     if (field.key === "tags") {
       const tagMetaList = Array.isArray(item?.tagsMeta) && item.tagsMeta.length ? item.tagsMeta : Array.isArray(item?.tags) ? item.tags.map((t) => ({ label: t, icon: "", iconType: "", color: "" })) : [];
       if (tagMetaList.length) {
-        const wrap = document.createElement("span");
-        wrap.className = "sp-tl-tags-group";
-        Object.assign(wrap.style, { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "4px" });
-        const size2 = field.fontSize || Math.max(9, cfg.metaSize - 1);
-        for (const tm of tagMetaList) {
-          const pill = document.createElement("span");
-          pill.className = "sp-tl-tag-pill";
-          const tagColor = tm.color && cfg.useSystemColor !== false ? tm.color : "";
-          const bg = field.bgColor ? resolveOptionalColor(field.bgColor, `${palette.accent}24`, status) : tagColor || (palette.isTransparent ? "transparent" : `${palette.accent}24`);
-          const fg = field.color ? resolveOptionalColor(field.color, metaColor, status) : tagColor && bg === tagColor ? (0, import_color_contrast.pickAutoContrastTextColor)(tagColor, "#ffffff", "#090d16") : palette.accent;
-          if (tm.icon && cfg.showSystemIcon !== false) {
-            if (tm.iconType === "icon") {
-              const ic = document.createElement("i");
-              ic.className = tm.icon;
-              ic.setAttribute("aria-hidden", "true");
-              Object.assign(ic.style, { fontSize: `${Math.max(9, Math.round(size2 * 0.95))}px`, lineHeight: "1" });
-              pill.append(ic);
-            } else {
-              const im = document.createElement("img");
-              im.src = tm.icon;
-              im.alt = "";
-              im.loading = "lazy";
-              im.referrerPolicy = "no-referrer";
-              Object.assign(im.style, { height: `${Math.max(11, Math.round(size2 * 1.1))}px`, width: "auto", objectFit: "contain", display: "block" });
-              pill.append(im);
-            }
-          }
-          const lbl = document.createElement("span");
-          lbl.textContent = `${field.prefix || ""}${tm.label}${field.suffix || ""}`;
-          pill.append(lbl);
-          Object.assign(pill.style, {
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "4px",
-            fontSize: `${size2}px`,
-            fontWeight: field.fontWeight || "inherit",
-            textTransform: field.textTransform || "none",
-            color: fg,
-            background: bg,
-            padding: "1px 7px",
-            borderRadius: "999px",
-            border: bg !== "transparent" ? `1px solid ${tagColor && bg === tagColor ? "rgba(255,255,255,0.22)" : `${fg}44`}` : "none",
-            lineHeight: "1.3"
-          });
-          wrap.append(pill);
-        }
-        return { el: wrap, isBadge: true };
+        return renderMetaPillGroup(tagMetaList, field, { cfg, metaColor, palette, status });
+      }
+    }
+    if (field.key === "catalog" && field.fieldKey) {
+      const rc = item?.resolvedCatalogs?.[field.fieldKey];
+      if (Array.isArray(rc) && rc.length) {
+        return renderMetaPillGroup(rc, field, { cfg, metaColor, palette, status });
+      }
+      if (rc && typeof rc === "object" && rc.label) {
+        return renderMetaPillGroup([rc], field, { cfg, metaColor, palette, status });
       }
     }
     const el = document.createElement("span");

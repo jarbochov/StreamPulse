@@ -35,11 +35,10 @@ const KIND_ICONS = {
 };
 
 const KIND_DESCRIPTIONS = {
-    people: 'Replaces Ontime player, host, and commentator names across Schedule Overlays, Live Rundown, and linked Variable Sets.',
-    systems: 'Matches Original & Hardware systems to your Systems Variable Set so Schedule Overlays show console logos, brand colors, and clean names, and Variable Sets sync automatically.',
-    games: 'Links Ontime run titles to your Games Variable Set to supply curated cover art (falling back to IGDB/Twitch automatically) and drive game-specific overlays.',
-    tags: 'Splits multi-value Ontime tag fields (e.g. #speedrun #any% or Speedrun, Co-op) into individual entries, enriches Schedule Overlay tag pills with icons/colors, and syncs multi-entry Variable Sets.',
-    custom: 'Matches any custom Ontime field(s) to a Variable Set catalog with optional multi-value splitting, persistent aliases, and 1-click entry creation.'
+    people: 'Auto-matches Ontime players, hosts, and commentators to your People Variable Set, and lets you swap people per run in Live Rundown.',
+    systems: 'Associates Systems (logos & brand colors) to each run — either auto-matched from Ontime fields or assigned per game right in StreamPulse.',
+    tags: 'Associates one or more Tags (e.g. #speedrun, #any%) to each game/run — auto-matched from an Ontime field or toggled per run in StreamPulse with zero Ontime custom fields required.',
+    custom: 'Attach any Variable Set to your schedule so you can associate one or multiple entries directly to each game/run (with optional Ontime auto-matching).'
 };
 
 export function getOntimeFieldChoices(ontimeState) {
@@ -213,6 +212,89 @@ export function renderMappingsTab({
     const activeRoster = (activeSet?.roster || []).filter(e => e && e.enabled !== false);
     const activeSetMediaFields = (activeSet?.fields || []).filter(f => f.type === 'image' || f.type === 'icon');
     const activeSetColorFields = (activeSet?.fields || []).filter(f => f.type === 'color');
+    const activeHasOntimeFields = Boolean(activeLink?.ontimeFields?.length);
+    const nonBreakRuns = (ontimeState?.schedule?.allEvents || []).filter(ev => ev && !ev.isBreak);
+    const cueOverrides = ontimeState?.cueOverrides || {};
+
+    const renderPerRunAssignmentTable = () => {
+        if (!activeLink || !activeSet) {
+            return '<div class="ot-subtext">Select a Target Variable Set above to associate entries with each game/run on your schedule.</div>';
+        }
+        if (!nonBreakRuns.length) {
+            return '<div class="ot-subtext">No schedule runs loaded yet. Once your Ontime rundown is loaded, every game/run appears here for quick assignment.</div>';
+        }
+        const ovKey = activeLink.kind === 'tags'
+            ? 'tags'
+            : (activeLink.kind === 'systems' ? 'system' : activeLink.id);
+        return `
+            <div class="ot-table-wrap">
+                <table class="ot-table">
+                    <thead>
+                        <tr>
+                            <th>Schedule Game / Run</th>
+                            <th>Assigned ${esc(activeSet.name || activeSet.id)} (${activeLink.multiValue ? 'Click to toggle multiple' : 'Pick entry'})</th>
+                            <th style="text-align:right;"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${nonBreakRuns.map(ev => {
+                            const ovCats = cueOverrides[ev.id]?.catalogs || {};
+                            const isOver = Object.prototype.hasOwnProperty.call(ovCats, ovKey);
+                            if (activeLink.multiValue) {
+                                const resolvedArr = activeLink.kind === 'tags'
+                                    ? (ev.tagsMeta || [])
+                                    : (Array.isArray(ev.resolvedCatalogs?.[activeLink.id]) ? ev.resolvedCatalogs[activeLink.id] : []);
+                                const activeIds = isOver
+                                    ? (Array.isArray(ovCats[ovKey]) ? ovCats[ovKey] : [])
+                                    : resolvedArr.map(r => r.entryId).filter(Boolean);
+                                const activeIdSet = new Set(activeIds);
+                                return `
+                                    <tr>
+                                        <td>
+                                            <strong>${esc(ev.title || '(Untitled)')}</strong>
+                                            ${ev.system ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc([ev.system, ev.year].filter(Boolean).join(' · '))}</div>` : ''}
+                                        </td>
+                                        <td>
+                                            <div class="ot-tag-toggle-grid" data-ot-tag-active="${esc(activeIds.join(','))}">
+                                                ${activeRoster.length ? activeRoster.map(entry => {
+                                                    const isOn = activeIdSet.has(entry.id);
+                                                    return `<button type="button" class="ot-tag-toggle${isOn ? ' is-on' : ''}${isOn && isOver ? ' is-overridden' : ''}" data-ot-cat-tag-cue="${esc(ev.id)}" data-ot-cat-tag-key="${esc(ovKey)}" data-ot-cat-tag-id="${esc(entry.id)}" aria-pressed="${isOn}">${esc(entry.label || entry.id)}</button>`;
+                                                }).join('') : '<span style="font-size:0.78rem;color:var(--text-muted);">Add entries to this Variable Set first</span>'}
+                                            </div>
+                                        </td>
+                                        <td style="text-align:right;white-space:nowrap;">
+                                            ${isOver ? `<button type="button" class="btn btn-sm" data-ot-cat-tag-reset="${esc(ev.id)}" data-ot-cat-tag-key="${esc(ovKey)}">Reset</button>` : ''}
+                                        </td>
+                                    </tr>
+                                `;
+                            }
+                            const singleMeta = activeLink.kind === 'systems'
+                                ? ev.systemMeta
+                                : (ev.resolvedCatalogs?.[activeLink.id] || null);
+                            const currentVal = isOver ? String(ovCats[ovKey] || '') : (singleMeta?.entryId || '');
+                            return `
+                                <tr>
+                                    <td>
+                                        <strong>${esc(ev.title || '(Untitled)')}</strong>
+                                        ${ev.system && activeLink.kind !== 'systems' ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc([ev.system, ev.year].filter(Boolean).join(' · '))}</div>` : ''}
+                                    </td>
+                                    <td>
+                                        <select class="ot-role-select${isOver ? ' is-overridden' : ''}" data-ot-cat-ov-cue="${esc(ev.id)}" data-ot-cat-ov-key="${esc(ovKey)}">
+                                            <option value="__reset__">— None / Unassigned —</option>
+                                            ${activeRoster.map(entry => `<option value="${esc(entry.id)}"${currentVal === entry.id ? ' selected' : ''}>${esc(entry.label || entry.id)}</option>`).join('')}
+                                        </select>
+                                    </td>
+                                    <td style="text-align:right;white-space:nowrap;">
+                                        ${isOver ? `<button type="button" class="btn btn-sm" data-ot-cat-tag-reset="${esc(ev.id)}" data-ot-cat-tag-key="${esc(ovKey)}">Clear</button>` : ''}
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    };
 
     const visibleCatalogItems = activeAudit
         ? (onlyUnmatchedCatalog
@@ -256,17 +338,16 @@ export function renderMappingsTab({
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong class="ot-card-title">1. Variable Set Catalog Linkers (People, Systems, Games, Tags &amp; Custom)</strong>
+                    <strong class="ot-card-title">1. Attach Variable Sets to Schedule Runs</strong>
                     <div class="ot-subtext">
-                        Bind any Ontime field group to a Variable Set. Matched entries automatically enrich <strong>Schedule Overlays</strong> (clean names, System logos &amp; colors, Game cover art, multi-value <code>#tags</code> pills) and stay synced with linked Variable Sets.
+                        Bring any Variable Set (<strong>People</strong>, <strong>Systems</strong>, <strong>Tags</strong>, <strong>Sponsors</strong>, etc.) into your schedule so you can associate entries directly to each game/run — with optional Ontime auto-matching and 1-click live sync to your Variable Set&rsquo;s <strong>In Group</strong> or <strong>Slots</strong>.
                     </div>
                 </div>
                 <div class="ot-toolbar">
                     ${variableSetsEnabled ? `
-                        <button type="button" class="btn btn-sm" data-ot-add-preset="systems">${KIND_ICONS.systems} ${hasKind('systems') ? 'Systems' : '+ Link Systems'}</button>
-                        <button type="button" class="btn btn-sm" data-ot-add-preset="games">${KIND_ICONS.games} ${hasKind('games') ? 'Games' : '+ Link Games'}</button>
-                        <button type="button" class="btn btn-sm" data-ot-add-preset="tags">${KIND_ICONS.tags} ${hasKind('tags') ? 'Tags' : '+ Link Tags'}</button>
-                        <button type="button" class="btn btn-sm" data-ot-add-preset="custom">${KIND_ICONS.custom} + Custom Linker</button>
+                        <button type="button" class="btn btn-sm" data-ot-add-preset="systems">${KIND_ICONS.systems} ${hasKind('systems') ? 'Systems' : '+ Systems'}</button>
+                        <button type="button" class="btn btn-sm" data-ot-add-preset="tags">${KIND_ICONS.tags} ${hasKind('tags') ? 'Tags' : '+ Tags'}</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-ot-add-preset="custom">${KIND_ICONS.custom} + Attach Variable Set</button>
                     ` : ''}
                     <a class="btn btn-sm" href="/placeholders.html#sets" target="_blank" rel="noopener">Manage Variable Sets</a>
                 </div>
@@ -315,12 +396,12 @@ export function renderMappingsTab({
                             </select>
                         </label>
                         <label class="ot-field">
-                            <span>Ontime Fields Bound (comma-separated)</span>
-                            <input type="text" id="ot-cat-fields" list="ot-detected-fields-list" value="${esc((activeLink.ontimeFields || []).join(', '))}" placeholder="e.g. Tags or System_Original, System_Tech">
+                            <span>Ontime Auto-Match Field(s) (optional)</span>
+                            <input type="text" id="ot-cat-fields" list="ot-detected-fields-list" value="${esc((activeLink.ontimeFields || []).join(', '))}" placeholder="Leave blank to assign directly per game/run">
                         </label>
                         ${activeSet && activeSetMediaFields.length ? `
                             <label class="ot-field">
-                                <span>Logo / Cover Art Field</span>
+                                <span>Logo / Icon Field</span>
                                 <select id="ot-cat-icon-field">
                                     <option value="">Auto (${esc(activeAudit?.iconField || activeSetMediaFields[0].key)})</option>
                                     ${activeSetMediaFields.map(f => `<option value="${esc(f.key)}"${activeLink.iconField === f.key ? ' selected' : ''}>${esc(f.label || f.key)} (${esc(f.type)})</option>`).join('')}
@@ -336,89 +417,118 @@ export function renderMappingsTab({
                                 </select>
                             </label>
                         ` : ''}
-                        <label class="ot-check" style="padding-bottom:0.45rem;" title="Split one Ontime cell containing multiple values like #speedrun #any% or Speedrun, Co-op into individual matched entries">
-                            <input type="checkbox" id="ot-cat-multi"${activeLink.multiValue ? ' checked' : ''}>
-                            <span>Split Multiple Values (<code>#tags</code> / comma list)</span>
-                        </label>
-                        <div class="ot-toolbar" style="justify-content:flex-end;">
-                            <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-catalog-link">Save Linker</button>
-                            ${activeLink.kind !== 'people' ? `<button type="button" class="btn btn-sm" data-ot-del-catalog="${esc(activeLink.id)}">Remove</button>` : ''}
+                        <div style="grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:0.75rem 1.25rem;align-items:center;justify-content:space-between;padding-top:0.25rem;">
+                            <div style="display:flex;flex-wrap:wrap;gap:0.75rem 1.25rem;align-items:center;">
+                                ${activeLink.kind !== 'people' ? `
+                                    <label class="ot-check" title="Allow assigning multiple entries per run (e.g. #speedrun #any%)">
+                                        <input type="checkbox" id="ot-cat-multi"${activeLink.multiValue ? ' checked' : ''}>
+                                        <span>Multiple per run (e.g. <code>#tags</code>)</span>
+                                    </label>
+                                ` : ''}
+                                <label class="ot-check" title="When a run goes live in Ontime, automatically mark its assigned entries In Group on this Variable Set">
+                                    <input type="checkbox" id="ot-cat-sync-group"${activeLink.syncInGroup ? ' checked' : ''}>
+                                    <span>Auto-sync active run to Set&rsquo;s <strong>In Group</strong></span>
+                                </label>
+                                ${activeSet && (Number(activeSet.slotsCount) || 0) > 0 ? `
+                                    <label class="ot-check" title="Automatically assign this run's entries to Slots 1–${activeSet.slotsCount} on this Variable Set">
+                                        <input type="checkbox" id="ot-cat-sync-slots"${activeLink.syncSlots ? ' checked' : ''}>
+                                        <span>Fill Set&rsquo;s Slots (1–${activeSet.slotsCount})</span>
+                                    </label>
+                                ` : ''}
+                            </div>
+                            <div class="ot-toolbar">
+                                <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-catalog-link">Save</button>
+                                ${activeLink.kind !== 'people' ? `<button type="button" class="btn btn-sm" data-ot-del-catalog="${esc(activeLink.id)}">Remove</button>` : ''}
+                            </div>
                         </div>
                     </div>
 
-                    <div class="ot-card-head-plain">
-                        <div class="ot-toolbar">
-                            ${activeAudit?.totalValues ? `<span class="ot-pill is-live">${activeAudit.matchedCount + activeAudit.aliasedCount} / ${activeAudit.totalValues} matched</span>` : ''}
-                            ${activeAudit?.unmatchedCount > 0 ? `<span class="ot-pill is-danger">${activeAudit.unmatchedCount} need match</span>` : ''}
-                            ${activeLink.multiValue ? '<span class="ot-pill is-accent">Multi-Value Split</span>' : ''}
-                            ${activeAudit?.iconField ? `<span class="ot-pill is-accent">Media: ${esc(activeAudit.iconField)}</span>` : ''}
-                            ${activeAudit?.colorField ? `<span class="ot-pill is-accent">Color: ${esc(activeAudit.colorField)}</span>` : ''}
+                    ${!activeHasOntimeFields && activeLink.kind !== 'people' ? `
+                        <div class="ot-card-head-plain">
+                            <div class="ot-toolbar">
+                                <span class="ot-pill is-accent">Assigned Directly in StreamPulse</span>
+                                ${activeLink.multiValue ? '<span class="ot-pill">Multiple per run</span>' : '<span class="ot-pill">Single per run</span>'}
+                                ${activeLink.syncInGroup ? '<span class="ot-pill is-live">Syncs In-Group Live</span>' : ''}
+                                ${activeLink.syncSlots ? '<span class="ot-pill is-live">Fills Slots Live</span>' : ''}
+                            </div>
                         </div>
-                        <label class="ot-check">
-                            <input type="checkbox" data-ot-catalog-filter="unmatched"${onlyUnmatchedCatalog ? ' checked' : ''}>
-                            <span>Show unmatched only</span>
-                        </label>
-                    </div>
+                        ${renderPerRunAssignmentTable()}
+                    ` : `
+                        <div class="ot-card-head-plain">
+                            <div class="ot-toolbar">
+                                ${activeAudit?.totalValues ? `<span class="ot-pill is-live">${activeAudit.matchedCount + activeAudit.aliasedCount} / ${activeAudit.totalValues} matched</span>` : ''}
+                                ${activeAudit?.unmatchedCount > 0 ? `<span class="ot-pill is-danger">${activeAudit.unmatchedCount} need match</span>` : ''}
+                                ${activeLink.multiValue ? '<span class="ot-pill is-accent">Multi-Value Split</span>' : ''}
+                                ${activeLink.syncInGroup ? '<span class="ot-pill is-live">Syncs In-Group Live</span>' : ''}
+                                ${activeAudit?.iconField ? `<span class="ot-pill is-accent">Media: ${esc(activeAudit.iconField)}</span>` : ''}
+                                ${activeAudit?.colorField ? `<span class="ot-pill is-accent">Color: ${esc(activeAudit.colorField)}</span>` : ''}
+                            </div>
+                            <label class="ot-check">
+                                <input type="checkbox" data-ot-catalog-filter="unmatched"${onlyUnmatchedCatalog ? ' checked' : ''}>
+                                <span>Show unmatched only</span>
+                            </label>
+                        </div>
 
-                    <div class="ot-table-wrap">
-                        <table class="ot-table">
-                            <thead>
-                                <tr>
-                                    <th>Ontime Value</th>
-                                    <th>Runs</th>
-                                    <th>Status</th>
-                                    <th>Associated Variable Set Entry</th>
-                                    <th style="text-align:right;">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${visibleCatalogItems.length ? visibleCatalogItems.map(item => `
+                        <div class="ot-table-wrap">
+                            <table class="ot-table">
+                                <thead>
                                     <tr>
-                                        <td>
-                                            <strong>${esc(item.rawValue)}</strong>
-                                            ${item.sampleCues?.length ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc(item.sampleCues.join(', '))}</div>` : ''}
-                                        </td>
-                                        <td style="white-space:nowrap;">${item.cueCount}</td>
-                                        <td style="white-space:nowrap;">${statusPillHtml(item)}</td>
-                                        <td>
-                                            ${activeSet ? `
-                                                <div class="ot-catalog-match-cell">
-                                                    ${renderCatalogItemPreview(item)}
-                                                    <select class="ot-role-select${item.status === 'aliased' ? ' is-overridden' : (item.status === 'unmatched' ? ' is-unmatched' : '')}"
-                                                        data-ot-cat-alias-link="${esc(activeLink.id)}"
-                                                        data-ot-cat-alias-raw="${esc(item.rawValue)}"
-                                                        aria-label="Associate ${esc(item.rawValue)} in ${esc(activeSet.name || activeSet.id)}">
-                                                        <option value="">${item.status === 'matched' ? `Auto-matched: ${esc(item.matchedLabel)}` : `— Pick Entry from ${esc(activeSet.name || activeSet.id)} —`}</option>
-                                                        ${activeRoster.map(entry => `<option value="${esc(entry.id)}"${item.matchedEntryId === entry.id ? ' selected' : ''}>${esc(entry.label || entry.id)}</option>`).join('')}
-                                                    </select>
-                                                </div>
-                                            ` : '<span style="font-size:0.78rem;color:var(--text-muted);">Select a target Variable Set above</span>'}
-                                        </td>
-                                        <td style="text-align:right;white-space:nowrap;">
-                                            <div class="ot-row-actions">
-                                                ${item.status === 'unmatched' && activeSet ? `
-                                                    <button type="button" class="btn btn-primary btn-sm"
-                                                        data-ot-add-entry-set="${esc(activeSet.id)}"
-                                                        data-ot-add-entry-link="${esc(activeLink.id)}"
-                                                        data-ot-add-entry-raw="${esc(item.rawValue)}"
-                                                        title="Create a new entry named ${esc(item.rawValue)} inside ${esc(activeSet.name || activeSet.id)}">
-                                                        + Add to Set
-                                                    </button>
-                                                ` : ''}
-                                                ${item.status === 'aliased' ? `
-                                                    <button type="button" class="btn btn-sm"
-                                                        data-ot-del-cat-alias-link="${esc(activeLink.id)}"
-                                                        data-ot-del-cat-alias-raw="${esc(item.rawValue)}">
-                                                        Reset
-                                                    </button>
-                                                ` : ''}
-                                            </div>
-                                        </td>
+                                        <th>Ontime Value</th>
+                                        <th>Runs</th>
+                                        <th>Status</th>
+                                        <th>Associated Variable Set Entry</th>
+                                        <th style="text-align:right;">Action</th>
                                     </tr>
-                                `).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1rem;">${activeAudit?.totalValues ? `Every Ontime value for ${esc(activeLink.name)} is matched.` : `No values detected yet for fields: ${esc((activeLink.ontimeFields || []).join(', ') || 'none')}.`}</td></tr>`}
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody>
+                                    ${visibleCatalogItems.length ? visibleCatalogItems.map(item => `
+                                        <tr>
+                                            <td>
+                                                <strong>${esc(item.rawValue)}</strong>
+                                                ${item.sampleCues?.length ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc(item.sampleCues.join(', '))}</div>` : ''}
+                                            </td>
+                                            <td style="white-space:nowrap;">${item.cueCount}</td>
+                                            <td style="white-space:nowrap;">${statusPillHtml(item)}</td>
+                                            <td>
+                                                ${activeSet ? `
+                                                    <div class="ot-catalog-match-cell">
+                                                        ${renderCatalogItemPreview(item)}
+                                                        <select class="ot-role-select${item.status === 'aliased' ? ' is-overridden' : (item.status === 'unmatched' ? ' is-unmatched' : '')}"
+                                                            data-ot-cat-alias-link="${esc(activeLink.id)}"
+                                                            data-ot-cat-alias-raw="${esc(item.rawValue)}"
+                                                            aria-label="Associate ${esc(item.rawValue)} in ${esc(activeSet.name || activeSet.id)}">
+                                                            <option value="">${item.status === 'matched' ? `Auto-matched: ${esc(item.matchedLabel)}` : `— Pick Entry from ${esc(activeSet.name || activeSet.id)} —`}</option>
+                                                            ${activeRoster.map(entry => `<option value="${esc(entry.id)}"${item.matchedEntryId === entry.id ? ' selected' : ''}>${esc(entry.label || entry.id)}</option>`).join('')}
+                                                        </select>
+                                                    </div>
+                                                ` : '<span style="font-size:0.78rem;color:var(--text-muted);">Select a target Variable Set above</span>'}
+                                            </td>
+                                            <td style="text-align:right;white-space:nowrap;">
+                                                <div class="ot-row-actions">
+                                                    ${item.status === 'unmatched' && activeSet ? `
+                                                        <button type="button" class="btn btn-primary btn-sm"
+                                                            data-ot-add-entry-set="${esc(activeSet.id)}"
+                                                            data-ot-add-entry-link="${esc(activeLink.id)}"
+                                                            data-ot-add-entry-raw="${esc(item.rawValue)}"
+                                                            title="Create a new entry named ${esc(item.rawValue)} inside ${esc(activeSet.name || activeSet.id)}">
+                                                            + Add to Set
+                                                        </button>
+                                                    ` : ''}
+                                                    ${item.status === 'aliased' ? `
+                                                        <button type="button" class="btn btn-sm"
+                                                            data-ot-del-cat-alias-link="${esc(activeLink.id)}"
+                                                            data-ot-del-cat-alias-raw="${esc(item.rawValue)}">
+                                                            Reset
+                                                        </button>
+                                                    ` : ''}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    `).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1rem;">${activeAudit?.totalValues ? `Every Ontime value for ${esc(activeLink.name)} is matched.` : `No values detected in Ontime for "${esc((activeLink.ontimeFields || []).join(', '))}". Clear the Ontime Auto-Match field above to assign directly per game/run.`}</td></tr>`}
+                                </tbody>
+                            </table>
+                        </div>
+                    `}
                 ` : ''}
             `)}
         </div>

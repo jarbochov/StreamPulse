@@ -27,6 +27,7 @@ const FIELD_META = {
     hosts: 'Hosts',
     commentators: 'Comms',
     duration: 'Duration',
+    catalog: 'Attached Set / Field',
     custom: 'Custom'
 };
 
@@ -47,6 +48,7 @@ const QUICK_ADD_FIELDS = [
     ['hosts', 'Hosts'],
     ['commentators', 'Comms'],
     ['duration', 'Duration'],
+    ['catalog', 'Ontime / Set Field'],
     ['custom', 'Custom']
 ];
 
@@ -316,6 +318,12 @@ export function renderTimelineDesignerHtml({
                                 ['true', 'Same Row']
                             ])}
                         </div>
+                        ${activeField.key === 'catalog' ? `
+                            <label class="field-label">
+                                <span>Attached Variable Set ID or Ontime Field Name</span>
+                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="fieldKey" value="${esc(activeField.fieldKey || '')}" placeholder="e.g. sponsors, tags, Stage, or any Ontime custom field">
+                            </label>
+                        ` : ''}
                         ${activeField.key === 'custom' ? `
                             <label class="field-label">
                                 <span>Custom Text or {{Placeholder}}</span>

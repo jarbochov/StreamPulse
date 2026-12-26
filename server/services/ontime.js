@@ -35,7 +35,8 @@ const {
     resolveEffectiveCatalogLinks,
     buildCatalogAuditForLink,
     enrichEventWithCatalogs,
-    getCatalogOverrideForOntimeField
+    getCatalogOverrideForOntimeField,
+    getResolvedEntryIdsForLink
 } = require('./ontime-catalogs');
 
 const DEFAULT_CONFIG = Object.freeze({
@@ -509,6 +510,39 @@ function createOntimeService({
                     appliedCount += 1;
                 }
             }
+
+            // Direct 1-click auto-sync on Attached Variable Sets (syncInGroup / syncSlots — works even with zero Ontime fields!)
+            if (currentEvent) {
+                for (const link of effectiveLinks) {
+                    if (!link || link.enabled === false || !link.setId) continue;
+                    if (!link.syncInGroup && !link.syncSlots) continue;
+                    const targetSet = setsById.get(link.setId);
+                    if (!targetSet) continue;
+                    const activeIds = getResolvedEntryIdsForLink(currentEvent, link);
+                    if (link.syncInGroup) {
+                        const activeSet = new Set(activeIds);
+                        const nextRoster = (targetSet.roster || []).map(entry => ({
+                            ...entry,
+                            inGroup: activeSet.has(entry.id)
+                        }));
+                        variablesStore.upsertSet(targetSet.id, { roster: nextRoster });
+                        appliedCount += 1;
+                    }
+                    if (link.syncSlots && (Number(targetSet.slotsCount) || 0) > 0) {
+                        const maxSlots = Number(targetSet.slotsCount) || 0;
+                        for (let s = 1; s <= maxSlots; s++) {
+                            const entryId = activeIds[s - 1] || '';
+                            try {
+                                if (entryId) variablesStore.assignSetSlot(targetSet.id, s, entryId);
+                                else variablesStore.clearSetSlot(targetSet.id, s);
+                                appliedCount += 1;
+                            } catch (err) {
+                                warnings.push(err.message);
+                            }
+                        }
+                    }
+                }
+            }
         } finally {
             syncingVariables = false;
         }
@@ -763,6 +797,8 @@ function createOntimeService({
                 setId: l.setId,
                 ontimeFields: l.ontimeFields,
                 multiValue: Boolean(l.multiValue),
+                syncInGroup: Boolean(l.syncInGroup),
+                syncSlots: Boolean(l.syncSlots),
                 iconField: l.iconField,
                 colorField: l.colorField,
                 enabled: l.enabled !== false,

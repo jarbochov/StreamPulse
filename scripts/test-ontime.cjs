@@ -518,6 +518,26 @@ test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects 
         assert.deepEqual(tagsAfterOverride.roster.filter(e => e.inGroup).map(e => e.id), ['casual'], 'Per-cue tag override must update synced In-Group set');
         assert.deepEqual(tagsAfterOverride.slots, ['casual', '', ''], 'Per-cue tag override must update spread slots and clear extras');
         ontime.deleteCueOverride('cue_1');
+
+        // StreamPulse-owned Variable Set attachment (zero Ontime fields!) with 1-click syncInGroup directly on the linker!
+        store.upsertSet('sponsors', {
+            name: 'Sponsors',
+            slotsCount: 0,
+            fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'color', label: 'Color', type: 'color' }],
+            roster: [
+                { id: 'acme', label: 'Acme Corp', values: { name: 'Acme Corp', color: '#f59e0b' } },
+                { id: 'pixel', label: 'Pixel Cafe', values: { name: 'Pixel Cafe', color: '#ec4899' } }
+            ]
+        });
+        ontime.setCatalogLinks({
+            link: { id: 'sponsors', name: 'Sponsors', kind: 'custom', setId: 'sponsors', ontimeFields: [], multiValue: true, syncInGroup: true }
+        });
+        ontime.setCueOverride('cue_1', { catalogs: { sponsors: ['acme', 'pixel'] } });
+        const feedWithSponsors = scheduleFeed.getSnapshot();
+        assert.equal(feedWithSponsors.current.resolvedCatalogs.sponsors.length, 2, 'StreamPulse-owned attached set must enrich Schedule Feed with zero Ontime fields');
+        const syncedSponsors = store.listSets().find(s => s.id === 'sponsors');
+        assert.deepEqual(syncedSponsors.roster.filter(e => e.inGroup).map(e => e.id), ['acme', 'pixel'], 'syncInGroup on attached Variable Set must auto-sync active run entries');
+        ontime.deleteCueOverride('cue_1');
     } finally {
         ontime.destroy();
         matchup.destroy();
@@ -553,6 +573,18 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         ],
         roster: [
             { id: 'snes', label: 'Super Nintendo', values: { name: 'Super Nintendo', logo: snesLogoUri, brand_color: '#7c3aed' } }
+        ]
+    });
+    store.upsertSet('tags', {
+        name: 'Tags',
+        slotsCount: 0,
+        fields: [
+            { key: 'name', label: 'Name', type: 'text' },
+            { key: 'color', label: 'Color', type: 'color' }
+        ],
+        roster: [
+            { id: 'speedrun', label: '#speedrun', values: { name: '#speedrun', color: '#0ea5e9' } },
+            { id: 'any_percent', label: '#any%', values: { name: '#any%', color: '#8b5cf6' } }
         ]
     });
     const displays = createVariableDisplays({ dataDir: dir });
@@ -768,6 +800,19 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         ]);
         await page.waitForFunction(() => !document.querySelector('button[data-ot-add-entry-raw="Analogue Pocket"]'));
 
+        // Attach Tags preset (StreamPulse-owned direct per-game assignment with zero Ontime fields + syncInGroup!), toggle #speedrun on cue_1 directly in #catalogs/tags!
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/catalog-links') && r.status() === 200),
+            page.click('[data-ot-add-preset="tags"]')
+        ]);
+        await page.waitForFunction(() => window.location.hash === '#catalogs/tags');
+        await page.waitForSelector('#ot-panel-catalogs button[data-ot-cat-tag-cue="cue_1"][data-ot-cat-tag-id="speedrun"]');
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/overrides/cue_1') && r.status() === 200),
+            page.click('#ot-panel-catalogs button[data-ot-cat-tag-cue="cue_1"][data-ot-cat-tag-id="speedrun"]')
+        ]);
+        await page.waitForFunction(() => document.querySelector('#ot-panel-catalogs button[data-ot-cat-tag-cue="cue_1"][data-ot-cat-tag-id="speedrun"]')?.classList.contains('is-on'));
+
         await page.waitForSelector('[data-ot-act="create-starter"]');
         await page.click('[data-ot-act="create-starter"]');
         await page.waitForFunction(() => document.body.textContent.includes('Marathon Lineup'));
@@ -778,7 +823,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.click('[data-ot-act="rule-save"]');
         await page.waitForFunction(() => document.body.textContent.includes('Saved Variable Set Mappings (1)'));
 
-        // 3b. Dedicated Filters & Fields tab (#filters): verify hash deep-link & multi-rule cue filters + field schema map
+        // 3b. Dedicated Filters & Timing tab (#filters): verify hash deep-link, cue filters & auto-detected Ontime fields (no hardcoded schema form or Soon display text)
         await page.goto(`${origin}/tools/ontime.html#filters`);
         await page.waitForSelector('[data-ot-act="add-filter"]');
         assert.equal(await page.evaluate(() => window.location.hash), '#filters');
@@ -791,7 +836,10 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             page.click('[data-ot-act="save-schedule-rules"]')
         ]);
         await page.waitForFunction(() => document.querySelectorAll('[data-ot-filter-idx]').length === 2);
-        await page.waitForSelector('#ot-fm-tags');
+        const filtersText = await page.evaluate(() => document.body.textContent);
+        assert.match(filtersText, /\{\{schedule\.now\.custom\.system_original\}\}/, 'Auto-detected Ontime fields must display copyable placeholders');
+        assert.equal(await page.$('#ot-soon-label'), null, 'Soon text belongs in Display Library settings, not Ontime Filters');
+        assert.equal(await page.$('#ot-fm-tags'), null, 'Filters tab must not render a hardcoded marathon field schema form');
 
         // Verify Live Rundown (#rundown) exposes per-cue Linked Catalog dropdowns (System / System Tech) once Systems is linked!
         await page.goto(`${origin}/tools/ontime.html#rundown`);

@@ -71,8 +71,9 @@ function normalizeCatalogLink(raw = {}, idx = 0, fieldMap = DEFAULT_FIELD_MAP) {
     const id = slugifyId(raw.id || (kind !== 'custom' ? kind : `cat_${idx + 1}`), 48) || `cat_${idx + 1}`;
     const name = cleanStr(raw.name, 60) || defaultNameForKind(kind);
     const setId = cleanStr(raw.setId, 80);
-    const parsedFields = parseFieldList(raw.ontimeFields);
-    const ontimeFields = parsedFields.length ? parsedFields : defaultFieldsForKind(kind, fieldMap);
+    // Respect explicit empty ontimeFields (StreamPulse-owned per-run assignment with no Ontime field!)
+    const hasExplicitFields = raw.ontimeFields !== undefined;
+    const ontimeFields = hasExplicitFields ? parseFieldList(raw.ontimeFields) : defaultFieldsForKind(kind, fieldMap);
     const multiValue = raw.multiValue !== undefined ? Boolean(raw.multiValue) : kind === 'tags';
     return {
         id,
@@ -81,6 +82,8 @@ function normalizeCatalogLink(raw = {}, idx = 0, fieldMap = DEFAULT_FIELD_MAP) {
         setId,
         ontimeFields,
         multiValue,
+        syncInGroup: Boolean(raw.syncInGroup),
+        syncSlots: Boolean(raw.syncSlots),
         iconField: cleanStr(raw.iconField, 60),
         colorField: cleanStr(raw.colorField, 60),
         enabled: raw.enabled !== false
@@ -578,8 +581,11 @@ function enrichEventWithCatalogs(event, {
                 }
             }
         } else if (link.kind === 'tags') {
-            if (Object.prototype.hasOwnProperty.call(ovCatalogs, 'tags')) {
-                const ovIds = Array.isArray(ovCatalogs.tags) ? ovCatalogs.tags : splitMultiValues(ovCatalogs.tags);
+            const ovKey = Object.prototype.hasOwnProperty.call(ovCatalogs, 'tags')
+                ? 'tags'
+                : (Object.prototype.hasOwnProperty.call(ovCatalogs, link.id) ? link.id : '');
+            if (ovKey) {
+                const ovIds = Array.isArray(ovCatalogs[ovKey]) ? ovCatalogs[ovKey] : splitMultiValues(ovCatalogs[ovKey]);
                 const outLabels = [];
                 const outMeta = [];
                 for (const id of ovIds) {
@@ -623,51 +629,74 @@ function enrichEventWithCatalogs(event, {
                 }
             }
         } else {
-            // Custom catalog linker: resolve each configured Ontime field (single or multiValue, honoring per-cue catalog overrides!)
-            const entries = {};
-            for (const fName of (link.ontimeFields || [])) {
-                const ovKey = `${link.id}:${fName}`;
-                if (Object.prototype.hasOwnProperty.call(ovCatalogs, ovKey)) {
-                    const ovVal = ovCatalogs[ovKey];
+            // Custom attached Variable Set: works BOTH with zero Ontime fields (StreamPulse-owned per-run assignment)
+            // AND with optional Ontime field(s) for auto-matching!
+            const fields = link.ontimeFields || [];
+            if (!fields.length) {
+                if (Object.prototype.hasOwnProperty.call(ovCatalogs, link.id)) {
+                    const ovVal = ovCatalogs[link.id];
                     if (link.multiValue) {
                         const ovIds = Array.isArray(ovVal) ? ovVal : splitMultiValues(ovVal);
-                        entries[fName] = ovIds.map(id => {
-                            const entry = (targetSet.roster || []).find(e => e && e.id === id);
-                            if (entry) return { ...extractEntryMeta(entry, targetSet, link), raw: id, status: 'overridden' };
-                            return { entryId: '', label: id, icon: '', iconType: '', color: '', raw: id, status: 'overridden' };
-                        });
+                        resolvedCatalogs[link.id] = ovIds
+                            .map(id => {
+                                const entry = (targetSet.roster || []).find(e => e && e.id === id);
+                                return entry ? { ...extractEntryMeta(entry, targetSet, link), raw: id, status: 'overridden' } : null;
+                            })
+                            .filter(Boolean);
                     } else {
                         const ovId = cleanStr(ovVal, 120);
                         const entry = ovId ? (targetSet.roster || []).find(e => e && e.id === ovId) : null;
-                        entries[fName] = entry
-                            ? { ...extractEntryMeta(entry, targetSet, link), raw: ovId, status: 'overridden' }
-                            : { entryId: '', label: '', icon: '', iconType: '', color: '', raw: '', status: 'cleared' };
+                        if (entry) resolvedCatalogs[link.id] = { ...extractEntryMeta(entry, targetSet, link), raw: ovId, status: 'overridden' };
                     }
-                    continue;
                 }
-                const vals = extractFieldValuesFromEvent(event, fName, fm, { multiValue: Boolean(link.multiValue) });
-                if (!vals.length) continue;
-                if (link.multiValue) {
-                    entries[fName] = vals.map(rawVal => {
+            } else {
+                const entries = {};
+                for (const fName of fields) {
+                    const ovKey = Object.prototype.hasOwnProperty.call(ovCatalogs, `${link.id}:${fName}`)
+                        ? `${link.id}:${fName}`
+                        : (fields.length === 1 && Object.prototype.hasOwnProperty.call(ovCatalogs, link.id) ? link.id : '');
+                    if (ovKey) {
+                        const ovVal = ovCatalogs[ovKey];
+                        if (link.multiValue) {
+                            const ovIds = Array.isArray(ovVal) ? ovVal : splitMultiValues(ovVal);
+                            entries[fName] = ovIds.map(id => {
+                                const entry = (targetSet.roster || []).find(e => e && e.id === id);
+                                if (entry) return { ...extractEntryMeta(entry, targetSet, link), raw: id, status: 'overridden' };
+                                return { entryId: '', label: id, icon: '', iconType: '', color: '', raw: id, status: 'overridden' };
+                            });
+                        } else {
+                            const ovId = cleanStr(ovVal, 120);
+                            const entry = ovId ? (targetSet.roster || []).find(e => e && e.id === ovId) : null;
+                            entries[fName] = entry
+                                ? { ...extractEntryMeta(entry, targetSet, link), raw: ovId, status: 'overridden' }
+                                : { entryId: '', label: '', icon: '', iconType: '', color: '', raw: '', status: 'cleared' };
+                        }
+                        continue;
+                    }
+                    const vals = extractFieldValuesFromEvent(event, fName, fm, { multiValue: Boolean(link.multiValue) });
+                    if (!vals.length) continue;
+                    if (link.multiValue) {
+                        entries[fName] = vals.map(rawVal => {
+                            const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
+                            if (entry) {
+                                const meta = extractEntryMeta(entry, targetSet, link);
+                                return { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                            }
+                            return { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
+                        });
+                    } else {
+                        const rawVal = vals[0];
                         const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
                         if (entry) {
                             const meta = extractEntryMeta(entry, targetSet, link);
-                            return { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                            entries[fName] = { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                        } else {
+                            entries[fName] = { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
                         }
-                        return { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
-                    });
-                } else {
-                    const rawVal = vals[0];
-                    const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
-                    if (entry) {
-                        const meta = extractEntryMeta(entry, targetSet, link);
-                        entries[fName] = { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
-                    } else {
-                        entries[fName] = { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
                     }
                 }
+                if (Object.keys(entries).length) resolvedCatalogs[link.id] = entries;
             }
-            if (Object.keys(entries).length) resolvedCatalogs[link.id] = entries;
         }
     }
 
@@ -717,7 +746,12 @@ function getCatalogOverrideForOntimeField(event, ontimeField, effectiveLinks = [
         return { hasOverride: true, value: ovCatalogs.tags };
     }
     for (const link of effectiveLinks) {
-        if (!link || link.kind !== 'custom') continue;
+        if (!link || link.kind === 'people') continue;
+        if (lower === link.id.toLowerCase() || lower === `catalog:${link.id.toLowerCase()}`) {
+            if (Object.prototype.hasOwnProperty.call(ovCatalogs, link.id)) {
+                return { hasOverride: true, value: ovCatalogs[link.id] };
+            }
+        }
         for (const fName of (link.ontimeFields || [])) {
             if (fName.toLowerCase() === lower) {
                 const key = `${link.id}:${fName}`;
@@ -728,6 +762,42 @@ function getCatalogOverrideForOntimeField(event, ontimeField, effectiveLinks = [
         }
     }
     return { hasOverride: false, value: '' };
+}
+
+function getResolvedEntryIdsForLink(enrichedEvent, link) {
+    if (!enrichedEvent || !link) return [];
+    const ids = [];
+    const add = id => { if (id && !ids.includes(id)) ids.push(id); };
+    if (link.kind === 'people') {
+        for (const role of Object.values(enrichedEvent.resolvedRoles || {})) add(role?.entryId);
+        return ids;
+    }
+    if (link.kind === 'systems') {
+        add(enrichedEvent.systemMeta?.entryId);
+        add(enrichedEvent.systemTechMeta?.entryId);
+        return ids;
+    }
+    if (link.kind === 'games') {
+        add(enrichedEvent.gameMeta?.entryId);
+        return ids;
+    }
+    if (link.kind === 'tags') {
+        for (const t of (enrichedEvent.tagsMeta || [])) add(t?.entryId);
+        return ids;
+    }
+    const res = enrichedEvent.resolvedCatalogs?.[link.id];
+    if (!res) return ids;
+    if (Array.isArray(res)) {
+        for (const item of res) add(item?.entryId);
+    } else if (res.entryId) {
+        add(res.entryId);
+    } else if (typeof res === 'object') {
+        for (const val of Object.values(res)) {
+            if (Array.isArray(val)) for (const item of val) add(item?.entryId);
+            else add(val?.entryId);
+        }
+    }
+    return ids;
 }
 
 module.exports = {
@@ -747,5 +817,6 @@ module.exports = {
     resolveEffectiveCatalogLinks,
     buildCatalogAuditForLink,
     enrichEventWithCatalogs,
-    getCatalogOverrideForOntimeField
+    getCatalogOverrideForOntimeField,
+    getResolvedEntryIdsForLink
 };

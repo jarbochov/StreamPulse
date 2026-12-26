@@ -318,31 +318,58 @@ function renderRundownPanel() {
                     setRoster: catRoster
                 }));
             } else {
-                const resolvedMap = ev.resolvedCatalogs?.[link.id] || {};
-                for (const fName of (link.ontimeFields || [])) {
-                    const key = `${link.id}:${fName}`;
+                const fields = link.ontimeFields || [];
+                if (!fields.length) {
+                    const key = link.id;
+                    const resolved = ev.resolvedCatalogs?.[link.id] || null;
                     if (link.multiValue) {
                         const isOver = Object.prototype.hasOwnProperty.call(ovCats, key);
-                        const resolvedArr = Array.isArray(resolvedMap[fName]) ? resolvedMap[fName] : [];
                         const activeIds = isOver
                             ? (Array.isArray(ovCats[key]) ? ovCats[key] : [])
-                            : resolvedArr.map(r => r.entryId).filter(Boolean);
+                            : (Array.isArray(resolved) ? resolved.map(r => r.entryId).filter(Boolean) : []);
                         cells.push(renderMultiTagCell({
-                            label: `${link.name} (${fName})`,
+                            label: link.name,
                             key,
                             activeIds,
                             isOver,
                             setRoster: catRoster
                         }));
                     } else {
-                        const meta = resolvedMap[fName] || null;
                         cells.push(renderSelectCell({
-                            label: (link.ontimeFields || []).length > 1 ? `${link.name}: ${fName}` : link.name,
+                            label: link.name,
                             key,
-                            rawVal: meta?.raw || ev.custom?.[fName] || '',
-                            matchedMeta: meta,
+                            rawVal: '',
+                            matchedMeta: resolved,
                             setRoster: catRoster
                         }));
+                    }
+                } else {
+                    const resolvedMap = ev.resolvedCatalogs?.[link.id] || {};
+                    for (const fName of fields) {
+                        const key = `${link.id}:${fName}`;
+                        if (link.multiValue) {
+                            const isOver = Object.prototype.hasOwnProperty.call(ovCats, key);
+                            const resolvedArr = Array.isArray(resolvedMap[fName]) ? resolvedMap[fName] : [];
+                            const activeIds = isOver
+                                ? (Array.isArray(ovCats[key]) ? ovCats[key] : [])
+                                : resolvedArr.map(r => r.entryId).filter(Boolean);
+                            cells.push(renderMultiTagCell({
+                                label: `${link.name} (${fName})`,
+                                key,
+                                activeIds,
+                                isOver,
+                                setRoster: catRoster
+                            }));
+                        } else {
+                            const meta = resolvedMap[fName] || null;
+                            cells.push(renderSelectCell({
+                                label: fields.length > 1 ? `${link.name}: ${fName}` : link.name,
+                                key,
+                                rawVal: meta?.raw || ev.custom?.[fName] || '',
+                                matchedMeta: meta,
+                                setRoster: catRoster
+                            }));
+                        }
                     }
                 }
             }
@@ -876,12 +903,10 @@ document.addEventListener('click', async e => {
             const name = kind === 'systems' ? 'Systems' : (kind === 'games' ? 'Games' : (kind === 'tags' ? 'Tags' : (kind === 'people' ? 'People' : 'Custom Catalog')));
             const ontimeFields = kind === 'systems'
                 ? [fm.system, fm.systemTech].filter(Boolean)
-                : (kind === 'games'
-                    ? [fm.title || 'title']
-                    : (kind === 'tags' ? [fm.tags || 'Tags'] : []));
+                : (kind === 'tags' ? [] : []);
             const nextLinks = [
                 ...links.filter(l => !l.virtual || l.setId).map(l => ({ ...l })),
-                { id, name, kind, setId: guessSet?.id || '', ontimeFields, multiValue: kind === 'tags', iconField: '', colorField: '', enabled: true }
+                { id, name, kind, setId: guessSet?.id || '', ontimeFields, multiValue: kind === 'tags', syncInGroup: kind === 'tags', syncSlots: false, iconField: '', colorField: '', enabled: true }
             ];
             ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
             activeCatalogLinkId = id;
@@ -1139,9 +1164,7 @@ document.addEventListener('click', async e => {
             ontimeState = await api('/api/ontime/config', 'POST', {
                 filters: cleaned,
                 overlayDelaySeconds: Number($('ot-overlay-delay')?.value) || 0,
-                timeZone: $('ot-timezone')?.value || '',
-                soonLabel: ($('ot-soon-label')?.value || '').trim() || 'SOON',
-                soonThresholdMin: Math.max(0, Math.min(120, Number($('ot-soon-min')?.value) || 0))
+                timeZone: $('ot-timezone')?.value || ''
             });
             filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
             renderAll();
@@ -1241,6 +1264,8 @@ document.addEventListener('click', async e => {
                 setId: $('ot-cat-set')?.value || '',
                 ontimeFields: String($('ot-cat-fields')?.value || '').split(',').map(s => s.trim()).filter(Boolean),
                 multiValue: Boolean($('ot-cat-multi')?.checked),
+                syncInGroup: Boolean($('ot-cat-sync-group')?.checked),
+                syncSlots: Boolean($('ot-cat-sync-slots')?.checked),
                 iconField: $('ot-cat-icon-field')?.value || '',
                 colorField: $('ot-cat-color-field')?.value || '',
                 enabled: true
@@ -1252,27 +1277,6 @@ document.addEventListener('click', async e => {
             ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
             renderAll();
             toast(`Saved "${updatedLink.name}" catalog linker`);
-        } else if (act === 'save-field-map') {
-            const extraRaw = $('ot-fm-extra')?.value || '';
-            const fieldMap = {
-                title: ($('ot-fm-title')?.value || '').trim() || DEFAULT_FIELD_MAP.title,
-                category: ($('ot-fm-category')?.value || '').trim() || DEFAULT_FIELD_MAP.category,
-                system: ($('ot-fm-system')?.value || '').trim() || DEFAULT_FIELD_MAP.system,
-                systemTech: ($('ot-fm-system-tech')?.value || '').trim() || DEFAULT_FIELD_MAP.systemTech,
-                year: ($('ot-fm-year')?.value || '').trim() || DEFAULT_FIELD_MAP.year,
-                tags: ($('ot-fm-tags')?.value || '').trim() || DEFAULT_FIELD_MAP.tags,
-                players: ($('ot-fm-players')?.value || '').trim() || DEFAULT_FIELD_MAP.players,
-                hosts: ($('ot-fm-hosts')?.value || '').trim() || DEFAULT_FIELD_MAP.hosts,
-                commentators: ($('ot-fm-commentators')?.value || '').trim() || DEFAULT_FIELD_MAP.commentators,
-                extraFields: extraRaw.split(',').map(s => s.trim()).filter(Boolean)
-            };
-            ontimeState = await api('/api/ontime/config', 'POST', { fieldMap });
-            renderAll();
-            toast('Ontime field schema map saved');
-        } else if (act === 'reset-field-map') {
-            ontimeState = await api('/api/ontime/config', 'POST', { fieldMap: { ...DEFAULT_FIELD_MAP } });
-            renderAll();
-            toast('Field map reset to marathon defaults');
         } else if (act === 'create-starter') {
             const peopleSetId = $('ot-starter-people')?.value;
             const systemsSetId = $('ot-starter-systems')?.value || '';
@@ -1387,7 +1391,7 @@ document.addEventListener('change', async e => {
         renderMappingsPanel();
         return;
     }
-    if (t.matches('[data-ot-cat-set-link]') || t.id === 'ot-cat-icon-field' || t.id === 'ot-cat-color-field' || t.id === 'ot-cat-multi') {
+    if (t.matches('[data-ot-cat-set-link]') || t.id === 'ot-cat-icon-field' || t.id === 'ot-cat-color-field' || t.id === 'ot-cat-multi' || t.id === 'ot-cat-sync-group' || t.id === 'ot-cat-sync-slots') {
         const strip = document.querySelector('[data-ot-active-link]');
         const linkId = t.dataset.otCatSetLink || strip?.dataset.otActiveLink || activeCatalogLinkId;
         const links = ontimeState?.catalogLinks || [];
@@ -1395,13 +1399,20 @@ document.addEventListener('change', async e => {
         if (!curLink) return;
         const setChanged = t.matches('[data-ot-cat-set-link]');
         try {
+            const setIdVal = $('ot-cat-set')?.value || '';
+            const chosenSet = variableSets.find(s => s.id === setIdVal);
+            const autoName = curLink.kind === 'custom' && setChanged && chosenSet && (!curLink.name || curLink.name === 'Custom Catalog')
+                ? (chosenSet.name || chosenSet.id)
+                : (($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name);
             const updatedLink = {
                 id: curLink.id,
                 kind: curLink.kind,
-                name: ($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name,
-                setId: $('ot-cat-set')?.value || '',
-                ontimeFields: String($('ot-cat-fields')?.value || (curLink.ontimeFields || []).join(', ')).split(',').map(s => s.trim()).filter(Boolean),
-                multiValue: Boolean($('ot-cat-multi')?.checked),
+                name: autoName,
+                setId: setIdVal,
+                ontimeFields: String($('ot-cat-fields')?.value ?? (curLink.ontimeFields || []).join(', ')).split(',').map(s => s.trim()).filter(Boolean),
+                multiValue: $('ot-cat-multi') ? Boolean($('ot-cat-multi').checked) : Boolean(curLink.multiValue),
+                syncInGroup: $('ot-cat-sync-group') ? Boolean($('ot-cat-sync-group').checked) : Boolean(curLink.syncInGroup),
+                syncSlots: $('ot-cat-sync-slots') ? Boolean($('ot-cat-sync-slots').checked) : Boolean(curLink.syncSlots),
                 iconField: setChanged ? '' : ($('ot-cat-icon-field')?.value || ''),
                 colorField: setChanged ? '' : ($('ot-cat-color-field')?.value || ''),
                 enabled: true

@@ -92,7 +92,7 @@ const optCol = v => {
 
 const TIMELINE_FIELD_KEYS = [
     'system_full', 'system', 'system_tech', 'year', 'subtitle',
-    'tags', 'players', 'hosts', 'commentators', 'duration', 'custom'
+    'tags', 'players', 'hosts', 'commentators', 'duration', 'catalog', 'custom'
 ];
 const TIMELINE_FIELD_ROLES = ['subtitle', 'badge', 'caption', 'title'];
 const TIMELINE_FIELD_SLOTS = ['header', 'title-row', 'main', 'trailing', 'footer'];
@@ -108,6 +108,7 @@ function normalizeTimelineField(raw, idx = 0) {
     return {
         id: txt(raw.id, `tf_${idx + 1}`, 40),
         key,
+        fieldKey: raw.fieldKey !== undefined ? String(raw.fieldKey).trim().slice(0, 80) : '',
         slot: pick(raw.slot, TIMELINE_FIELD_SLOTS, 'main'),
         role: pick(raw.role, TIMELINE_FIELD_ROLES, 'subtitle'),
         inline: raw.inline === true,

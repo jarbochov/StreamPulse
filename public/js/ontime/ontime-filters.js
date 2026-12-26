@@ -1,31 +1,33 @@
 /**
- * Ontime Studio — Schedule Cue Filters, Timing Rules & Ontime Field Schema Map
- * Dedicated tab (#filters) separated cleanly from Variable Set Catalogs & Sync (#catalogs).
+ * Ontime Studio — Schedule Cue Filters, Timing Rules & Auto-Detected Ontime Fields (#filters)
+ *
+ * Zero hardcoded field schema forms: all Ontime custom fields are auto-detected live from
+ * your rundown and made directly available to Catalog Linkers and Schedule Displays.
  */
 
 import { esc } from '../shared/client-core.js';
-import { DEFAULT_FIELD_MAP, getOntimeFieldChoices } from './ontime-mappings.js';
+import { getOntimeFieldChoices } from './ontime-mappings.js';
+
+function slugForPlaceholder(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+}
 
 export function renderFiltersTab({ host, ontimeState, filterDraft }) {
     if (!host) return;
     const cfg = ontimeState?.config || {};
-    const fm = { ...DEFAULT_FIELD_MAP, ...(cfg.fieldMap || {}) };
     const ontimeFields = getOntimeFieldChoices(ontimeState);
     const detectedCustom = ontimeState?.availableFields?.custom || [];
     const filters = Array.isArray(filterDraft) ? filterDraft : (cfg.filters || []);
+    const sampleEvents = ontimeState?.schedule?.allEvents || [];
+    const curEvent = ontimeState?.schedule?.current || sampleEvents[0] || null;
 
-    const hasCustomFieldMap = Boolean(
-        fm.title !== DEFAULT_FIELD_MAP.title
-        || fm.category !== DEFAULT_FIELD_MAP.category
-        || fm.system !== DEFAULT_FIELD_MAP.system
-        || fm.systemTech !== DEFAULT_FIELD_MAP.systemTech
-        || fm.year !== DEFAULT_FIELD_MAP.year
-        || fm.tags !== DEFAULT_FIELD_MAP.tags
-        || fm.players !== DEFAULT_FIELD_MAP.players
-        || fm.hosts !== DEFAULT_FIELD_MAP.hosts
-        || fm.commentators !== DEFAULT_FIELD_MAP.commentators
-        || (Array.isArray(fm.extraFields) && fm.extraFields.length > 0)
-    );
+    const sampleValueFor = fieldName => {
+        if (curEvent?.custom?.[fieldName]) return curEvent.custom[fieldName];
+        for (const ev of sampleEvents) {
+            if (ev?.custom?.[fieldName]) return ev.custom[fieldName];
+        }
+        return '';
+    };
 
     host.innerHTML = `
         <datalist id="ot-filters-fields-list">
@@ -36,7 +38,7 @@ export function renderFiltersTab({ host, ontimeState, filterDraft }) {
             <div class="ot-card-head">
                 <div>
                     <strong class="ot-card-title">1. Schedule Cue Filters &amp; Timing Rules</strong>
-                    <div class="ot-subtext">Hide non-game cues (breaks, tech checks, sponsors, setup blocks) from Schedule Overlays and Twitch auto-sync while keeping linked delays and countdowns accurate.</div>
+                    <div class="ot-subtext">Hide non-game cues (breaks, tech checks, sponsors, setup blocks) from Schedule Overlays and Twitch auto-sync while keeping linked delays and countdowns accurate. Display text (such as &ldquo;Soon&rdquo; or badge labels) is configured per overlay in Display Library.</div>
                 </div>
                 <div class="ot-toolbar">
                     <button type="button" class="btn btn-sm" data-ot-act="add-filter">+ Add Filter Rule</button>
@@ -49,7 +51,7 @@ export function renderFiltersTab({ host, ontimeState, filterDraft }) {
                     <div class="ot-filter-row" data-ot-filter-idx="${idx}">
                         <label class="ot-field">
                             <span>Ontime Field</span>
-                            <input type="text" list="ot-filters-fields-list" data-ot-flt-field="${idx}" value="${esc(rule.field)}" placeholder="System_Original or title">
+                            <input type="text" list="ot-filters-fields-list" data-ot-flt-field="${idx}" value="${esc(rule.field)}" placeholder="e.g. title or any Ontime field">
                         </label>
                         <label class="ot-field">
                             <span>Hide When Value Contains (comma-separated)</span>
@@ -69,82 +71,49 @@ export function renderFiltersTab({ host, ontimeState, filterDraft }) {
                     <span>Timezone (optional IANA)</span>
                     <input type="text" id="ot-timezone" value="${esc(cfg.timeZone || '')}" placeholder="Local system time (e.g. America/New_York)">
                 </label>
-                <label class="ot-field">
-                    <span>Imminent / &ldquo;Soon&rdquo; Text</span>
-                    <input type="text" id="ot-soon-label" value="${esc(cfg.soonLabel || 'SOON')}" placeholder="SOON">
-                </label>
-                <label class="ot-field">
-                    <span>Show &ldquo;Soon&rdquo; Under (minutes)</span>
-                    <input type="number" id="ot-soon-min" min="0" max="120" value="${Number(cfg.soonThresholdMin) || 0}">
-                </label>
             </div>
         </div>
 
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong class="ot-card-title">2. Ontime Field Schema Map</strong>
+                    <strong class="ot-card-title">2. Auto-Detected Ontime Fields</strong>
                     <div class="ot-subtext">
-                        Choose which Ontime fields populate Game Title, Category, System (Original &amp; Tech), Release Year, Tags (e.g. <code>#speedrun #any%</code>), Players, Hosts, Commentators, and extra custom fields (<code>{{schedule.now.custom.&lt;field&gt;}}</code>).
+                        StreamPulse reads every custom field from your Ontime rundown automatically — no manual schema mapping required. Pick any detected field directly in <a href="#catalogs" data-ot-tab="catalogs">Catalogs &amp; Sync</a> or in any Schedule Display&rsquo;s Card Zone Blueprint.
                     </div>
                 </div>
                 <div class="ot-toolbar">
-                    <span class="ot-pill">${detectedCustom.length ? `${detectedCustom.length} custom fields detected` : 'Marathon defaults'}</span>
-                    ${hasCustomFieldMap ? '<span class="ot-pill is-accent">Customized</span>' : ''}
-                    <button type="button" class="btn btn-sm" data-ot-act="reset-field-map">Reset Defaults</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-field-map">Save Field Map</button>
+                    <span class="ot-pill is-accent">${detectedCustom.length} custom field${detectedCustom.length === 1 ? '' : 's'} detected</span>
+                    <button type="button" class="btn btn-sm" data-ot-act="refresh">Re-Scan Rundown</button>
                 </div>
             </div>
 
             ${detectedCustom.length ? `
-                <div class="ot-chip-row">
-                    <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-right:0.2rem;">Detected Ontime Fields:</span>
-                    ${detectedCustom.map(f => `<span class="ot-chip"><code>${esc(f)}</code></span>`).join('')}
+                <div class="ot-table-wrap">
+                    <table class="ot-table">
+                        <thead>
+                            <tr>
+                                <th>Ontime Field Name</th>
+                                <th>Sample Value</th>
+                                <th>Overlay Placeholder</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${detectedCustom.map(fieldName => {
+                                const sample = sampleValueFor(fieldName);
+                                const token = `{{schedule.now.custom.${slugForPlaceholder(fieldName)}}}`;
+                                return `
+                                    <tr>
+                                        <td><code>${esc(fieldName)}</code></td>
+                                        <td style="color:var(--text-muted);">${sample ? esc(sample) : '—'}</td>
+                                        <td><code>${esc(token)}</code></td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
                 </div>
-            ` : ''}
-
-            <div class="ot-form-grid">
-                <label class="ot-field">
-                    <span>Title Field</span>
-                    <input type="text" id="ot-fm-title" list="ot-filters-fields-list" value="${esc(fm.title)}" placeholder="title">
-                </label>
-                <label class="ot-field">
-                    <span>Category / Subtitle Field</span>
-                    <input type="text" id="ot-fm-category" list="ot-filters-fields-list" value="${esc(fm.category)}" placeholder="Game_Type">
-                </label>
-                <label class="ot-field">
-                    <span>System (Original) Field</span>
-                    <input type="text" id="ot-fm-system" list="ot-filters-fields-list" value="${esc(fm.system)}" placeholder="System_Original">
-                </label>
-                <label class="ot-field">
-                    <span>System (Tech / Hardware) Field</span>
-                    <input type="text" id="ot-fm-system-tech" list="ot-filters-fields-list" value="${esc(fm.systemTech)}" placeholder="System_Tech">
-                </label>
-                <label class="ot-field">
-                    <span>Release Year Field</span>
-                    <input type="text" id="ot-fm-year" list="ot-filters-fields-list" value="${esc(fm.year)}" placeholder="Release_Year">
-                </label>
-                <label class="ot-field">
-                    <span>Tags / Hashtags Field (multi-value)</span>
-                    <input type="text" id="ot-fm-tags" list="ot-filters-fields-list" value="${esc(fm.tags || 'Tags')}" placeholder="Tags (e.g. #speedrun #any%)">
-                </label>
-                <label class="ot-field">
-                    <span>Players Fields (prefix or comma list)</span>
-                    <input type="text" id="ot-fm-players" list="ot-filters-fields-list" value="${esc(fm.players)}" placeholder="Player_1, Player_2, Player_3, Player_4, Player_5">
-                </label>
-                <label class="ot-field">
-                    <span>Hosts Fields</span>
-                    <input type="text" id="ot-fm-hosts" list="ot-filters-fields-list" value="${esc(fm.hosts)}" placeholder="Host_1, Host_2">
-                </label>
-                <label class="ot-field">
-                    <span>Commentators Fields</span>
-                    <input type="text" id="ot-fm-commentators" list="ot-filters-fields-list" value="${esc(fm.commentators)}" placeholder="Commentator_1, Commentator_2, Commentator_3">
-                </label>
-                <label class="ot-field" style="grid-column:1 / -1;">
-                    <span>Extra Custom Pass-Through Fields (comma-separated)</span>
-                    <input type="text" id="ot-fm-extra" list="ot-filters-fields-list" value="${esc((fm.extraFields || []).join(', '))}" placeholder="e.g. Incentive, Tech_Notes, Donation_Goal">
-                </label>
-            </div>
+            ` : '<div class="ot-subtext">No custom fields detected yet. Connect to Ontime or click <strong>Re-Scan Rundown</strong> once your rundown is loaded.</div>'}
         </div>
     `;
 }
