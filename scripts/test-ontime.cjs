@@ -1,0 +1,472 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+
+const { mapOntimeSchedule, DAY_MS } = require('../server/services/ontime-schedule');
+const { createScheduleFeedService, formatRelativeTime } = require('../server/services/schedule-feed');
+const { createTwitchChannelService } = require('../server/services/twitch-channel');
+const { createOntimeService } = require('../server/services/ontime');
+const { createOntimeAndScheduleRoutes } = require('../server/routes/ontime');
+const createVariablesStore = require('../server/services/variables');
+const { createMatchupService } = require('../server/services/matchup');
+const createVariableDisplays = require('../server/services/variable-displays');
+const createVariableDisplayRoutes = require('../server/routes/variable-displays');
+
+function makeTmpDir() {
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'sp-ontime-'));
+}
+
+function sampleRundown() {
+    const H = 3600000;
+    const M = 60000;
+    return {
+        order: ['cue_1', 'brk_1', 'del_1', 'cue_skip', 'cue_2', 'cue_3'],
+        entries: {
+            cue_1: {
+                id: 'cue_1',
+                type: 'event',
+                cue: '1',
+                title: 'Super Mario World',
+                timeStart: 22 * H,
+                duration: 90 * M,
+                dayOffset: 0,
+                custom: {
+                    System_Original: 'SNES',
+                    System_Tech: 'Analogue Pocket',
+                    Release_Year: '1990',
+                    Game_Type: '96 Exit Race',
+                    Player_1: 'Alex',
+                    Player_2: 'Sam',
+                    Host_1: 'Riley'
+                }
+            },
+            brk_1: {
+                id: 'brk_1',
+                type: 'event',
+                cue: 'B1',
+                title: 'Setup Break',
+                timeStart: 23 * H + 30 * M,
+                duration: 20 * M,
+                linkStart: true,
+                custom: { System_Original: 'Break' }
+            },
+            del_1: {
+                id: 'del_1',
+                type: 'delay',
+                duration: 15 * M
+            },
+            cue_skip: {
+                id: 'cue_skip',
+                type: 'event',
+                cue: 'S',
+                title: 'Skipped Bonus',
+                skip: true,
+                timeStart: 23 * H + 50 * M,
+                duration: 30 * M
+            },
+            cue_2: {
+                id: 'cue_2',
+                type: 'event',
+                cue: '2',
+                title: 'A Link to the Past',
+                timeStart: 0,
+                duration: 120 * M,
+                linkStart: true,
+                custom: {
+                    System_Original: 'SNES',
+                    System_Tech: 'Original Hardware',
+                    Release_Year: '1991',
+                    Player_1: 'Jordan',
+                    Player_2: 'UnknownRunner',
+                    Host_1: 'Alex'
+                }
+            },
+            cue_3: {
+                id: 'cue_3',
+                type: 'event',
+                cue: '3',
+                title: 'Super Metroid',
+                timeStart: 2 * H,
+                duration: 60 * M,
+                dayOffset: 1,
+                custom: {
+                    System_Original: 'SNES',
+                    Release_Year: '1994',
+                    Player_1: 'Sam'
+                }
+            }
+        }
+    };
+}
+
+test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnight rollover, and frozen vs live countdown', () => {
+    const H = 3600000;
+    const M = 60000;
+    const nowMs = new Date(2026, 5, 10, 22, 30, 0).getTime();
+    const rundown = sampleRundown();
+
+    // 1. Playing cue_1 with live expectedFinish -> countdownActive = true
+    const playing = mapOntimeSchedule(rundown, {
+        timer: { playback: 'play', expectedFinish: 23 * H + 30 * M, current: 60 * M },
+        eventNow: { id: 'cue_1' }
+    }, { nowMs });
+    assert.equal(playing.countdownActive, true);
+    assert.equal(playing.current.id, 'cue_1');
+    assert.equal(playing.current.isUpNext, false);
+    assert.deepEqual(playing.upcoming.map(u => u.id), ['cue_2', 'cue_3'], 'Break and skipped cues must be excluded from upcoming');
+    // cue_2 links after cue_1 (23:30) + brk_1 (20m) = 23:50 same day; cue_3 has dayOffset=1 + 15m delay = next day 02:15
+    assert.ok(playing.upcoming[1].expectedStartMs - playing.upcoming[0].expectedStartMs > 2 * H);
+
+    // 2. Active cue is a Break (brk_1) -> promotes cue_2 to displayCurrent with isUpNext = true
+    const onBreak = mapOntimeSchedule(rundown, {
+        timer: { playback: 'pause', expectedFinish: null, current: 20 * M },
+        eventNow: { id: 'brk_1' }
+    }, { nowMs });
+    assert.equal(onBreak.countdownActive, false, 'Paused clock freezes countdown');
+    assert.equal(onBreak.rawCurrent.id, 'brk_1');
+    assert.equal(onBreak.current.id, 'cue_2');
+    assert.equal(onBreak.current.isUpNext, true);
+    assert.deepEqual(onBreak.upcoming.map(u => u.id), ['cue_3']);
+
+    // 3. Relative time formatter rules
+    assert.equal(formatRelativeTime(0), 'SOON');
+    assert.equal(formatRelativeTime(-5000), 'SOON');
+    assert.equal(formatRelativeTime(45 * M), '45 min');
+    assert.equal(formatRelativeTime(45 * M, { prefix: true }), 'in 45 min');
+    assert.equal(formatRelativeTime(135 * M), '2 h 15 m');
+    assert.equal(formatRelativeTime(DAY_MS + 3 * H + 10 * M), '1 d 3 h 10 m');
+});
+
+test('Twitch Category Sync resolves exact/contains/regex mappings, templates titles, skips breaks, and dedupes updates', async () => {
+    const dir = makeTmpDir();
+    const helixCalls = [];
+    const markerCalls = [];
+    const mockTwitch = {
+        getGameCategoryByName: async name => {
+            if (/super mario world/i.test(name)) return { id: '1229', name: 'Super Mario World' };
+            if (/retro/i.test(name)) return { id: '27284', name: 'Retro' };
+            return null;
+        },
+        updateChannelInfo: async payload => {
+            helixCalls.push(payload);
+            return { ok: true, gameId: payload.gameId || '1229', categoryName: payload.categoryName || 'Super Mario World', title: payload.title || '' };
+        },
+        createStreamMarker: async desc => {
+            markerCalls.push(desc);
+            return { ok: true, marker: { id: 'm1', description: desc } };
+        }
+    };
+
+    try {
+        const svc = createTwitchChannelService({ dataDir: dir, twitchService: mockTwitch });
+        svc.updateConfig({
+            autoUpdateCategory: true,
+            autoUpdateTitle: true,
+            titleTemplate: '{{title}} ({{system}}) — Marathon',
+            createMarkers: true,
+            skipBreaks: true,
+            fallbackCategory: 'Retro'
+        });
+        svc.upsertMapping({ match: 'SMW 96 Exit', matchType: 'exact', categoryName: 'Super Mario World', categoryId: '1229' });
+        svc.upsertMapping({ match: 'Mario', matchType: 'contains', categoryName: 'Super Mario Bros.' });
+
+        // Exact wins over contains
+        const r1 = svc.resolveForTitle('SMW 96 Exit', { system: 'SNES' });
+        assert.equal(r1.matched, true);
+        assert.equal(r1.categoryId, '1229');
+        assert.equal(r1.title, 'SMW 96 Exit (SNES) — Marathon');
+
+        // Break skipped
+        const brkRes = await svc.applyForItem({ id: 'b1', title: 'Setup Break', isBreak: true });
+        assert.equal(brkRes.skipped, true);
+        assert.equal(helixCalls.length, 0);
+
+        // Live apply hits Helix + marker once; second identical call is deduped
+        const liveItem = { id: 'c1', title: 'SMW 96 Exit', system: 'SNES', players: ['Alex', 'Sam'] };
+        const a1 = await svc.applyForItem(liveItem);
+        assert.equal(a1.ok, true);
+        assert.equal(helixCalls.length, 1);
+        assert.equal(markerCalls.length, 1);
+        const a2 = await svc.applyForItem(liveItem);
+        assert.equal(a2.unchanged, true);
+        assert.equal(helixCalls.length, 1);
+
+        // Unknown title uses fallback category ("Retro")
+        const a3 = await svc.applyForItem({ id: 'c2', title: 'Obscure Homebrew 1988', system: 'NES' });
+        assert.equal(a3.ok, true);
+        assert.equal(helixCalls.at(-1).gameId, '27284');
+
+        // Pre-show validation
+        const report = await svc.validateItems([
+            { id: 'c1', title: 'SMW 96 Exit' },
+            { id: 'c2', title: 'Obscure Homebrew 1988' }
+        ], { lookupTwitch: true });
+        assert.equal(report.total, 2);
+        assert.equal(report.mappedCount, 1);
+        assert.equal(report.unverifiedCount, 1);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects cueOverrides, overlayDelay, and opt-in gate', async () => {
+    const dir = makeTmpDir();
+    let ontimeEnabled = false;
+    let matchup = null;
+    const store = createVariablesStore({
+        dataDir: dir,
+        onChange: () => matchup?.syncFromVariableSets({ reason: 'variables-change' })
+    });
+    store.setModuleEnabled(true);
+    store.upsertSet('people', {
+        name: 'People',
+        slotsCount: 0,
+        fields: [
+            { key: 'pronouns', label: 'Pronouns', type: 'text' },
+            { key: 'accent', label: 'Accent', type: 'color' }
+        ],
+        roster: [
+            { id: 'alex', label: 'Alex', values: { pronouns: 'he/him', accent: '#ef4444' } },
+            { id: 'sam', label: 'Sam', values: { pronouns: 'they/them', accent: '#3b82f6' } },
+            { id: 'jordan', label: 'Jordan', values: { pronouns: 'she/her', accent: '#10b981' } },
+            { id: 'riley', label: 'Riley', values: { pronouns: 'he/they', accent: '#f59e0b' } }
+        ]
+    });
+    matchup = createMatchupService({
+        dataDir: dir,
+        getVariableSets: () => store.listSets(),
+        isVariableSetsEnabled: () => true
+    });
+    const scheduleFeed = createScheduleFeedService();
+    const ontime = createOntimeService({
+        dataDir: dir,
+        isEnabled: () => ontimeEnabled,
+        variablesStore: store,
+        scheduleFeed
+    });
+
+    try {
+        // Disabled gate
+        assert.equal(ontime.getStatus().enabled, false);
+        assert.throws(() => ontime.resyncActiveCue(), /disabled/i);
+
+        // Enable and scaffold Marathon Lineup set in 1 click
+        ontimeEnabled = true;
+        const { set: lineupSet } = ontime.createStarterLineupSet({ peopleSetId: 'people', setId: 'lineup' });
+        assert.equal(lineupSet.id, 'lineup');
+        assert.equal(lineupSet.slotsCount, 2);
+
+        // Link Versus to Lineup -> People
+        matchup.setVariableSource({
+            enabled: true,
+            setId: 'lineup',
+            mode: 'linked',
+            selector: 'slot:1',
+            roleFields: ['player_1', 'player_2', 'player_3', 'player_4'],
+            nameField: '$label',
+            tagField: 'pronouns',
+            colorField: 'accent',
+            titleField: 'game'
+        });
+
+        // Ingest Ontime cue_1 -> Lineup Now updates -> Versus auto-updates!
+        ontime.ingestSnapshot({
+            rundown: sampleRundown(),
+            runtime: { timer: { playback: 'play', expectedFinish: 23.5 * 3600000, current: 3600000 }, eventNow: { id: 'cue_1' } },
+            nowMs: new Date(2026, 5, 10, 22, 30, 0).getTime()
+        });
+        const m1 = matchup.getMatchup();
+        assert.equal(m1.title, 'Super Mario World');
+        assert.deepEqual(m1.competitors.map(c => c.name), ['Alex', 'Sam']);
+        assert.deepEqual(m1.competitors.map(c => c.tag), ['he/him', 'they/them']);
+
+        // StreamPulse-owned cue override swaps Player 2 to Jordan immediately without touching Ontime!
+        ontime.setCueOverride('cue_1', { roles: { player_2: 'jordan' } });
+        assert.deepEqual(matchup.getMatchup().competitors.map(c => c.name), ['Alex', 'Jordan']);
+
+        // Pre-show validation flags UnknownRunner on cue_2
+        const report = await ontime.validateRundown();
+        assert.equal(report.unmatchedRoles, 1);
+        assert.equal(report.issues[0].rawValue, 'UnknownRunner');
+
+        // Clearing override reverts back to Sam
+        ontime.deleteCueOverride('cue_1');
+        assert.deepEqual(matchup.getMatchup().competitors.map(c => c.name), ['Alex', 'Sam']);
+    } finally {
+        ontime.destroy();
+        matchup.destroy();
+        store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render cleanly in browser with zero errors', async () => {
+    const puppeteer = (await import('puppeteer')).default;
+    const dir = makeTmpDir();
+    let ontimeEnabled = false;
+    const store = createVariablesStore({ dataDir: dir });
+    store.setModuleEnabled(true);
+    store.upsertSet('people', {
+        name: 'People',
+        slotsCount: 0,
+        fields: [{ key: 'pronouns', label: 'Pronouns', type: 'text' }],
+        roster: [
+            { id: 'alex', label: 'Alex', values: { pronouns: 'he/him' } },
+            { id: 'sam', label: 'Sam', values: { pronouns: 'they/them' } },
+            { id: 'jordan', label: 'Jordan', values: { pronouns: 'she/her' } }
+        ]
+    });
+    const displays = createVariableDisplays({ dataDir: dir });
+    const handleDisplayRoutes = createVariableDisplayRoutes(displays);
+    const scheduleFeed = createScheduleFeedService();
+    const twitchChannel = createTwitchChannelService({
+        dataDir: dir,
+        twitchService: {
+            searchCategories: async q => [{ id: '1229', name: `Category: ${q}` }],
+            getGameCategoryByName: async name => ({ id: '1229', name }),
+            updateChannelInfo: async payload => ({ ok: true, ...payload })
+        }
+    });
+    const ontime = createOntimeService({
+        dataDir: dir,
+        isEnabled: () => ontimeEnabled,
+        variablesStore: store,
+        scheduleFeed,
+        twitchChannelService: twitchChannel
+    });
+    const handleOntimeRoutes = createOntimeAndScheduleRoutes({
+        scheduleFeed,
+        twitchChannelService: twitchChannel,
+        twitchService: { searchCategories: async q => [{ id: '1229', name: `Category: ${q}` }] },
+        ontimeService: ontime,
+        isOntimeEnabled: () => ontimeEnabled
+    });
+
+    // Save two decoupled Display Library timelines (stacked-schedule & rotating-strip)
+    const stackedDisp = displays.save({
+        id: 'disp_stacked_sched',
+        name: 'Full Marathon Schedule',
+        kind: 'timeline',
+        timeline: { title: 'MARATHON SCHEDULE', layout: 'stacked-schedule', sourceMode: 'schedule', showCurrent: true, maxItems: 3 }
+    });
+    const stripDisp = displays.save({
+        id: 'disp_strip_sched',
+        name: 'Bottom Strip Schedule',
+        kind: 'timeline',
+        timeline: { title: 'UP NEXT', layout: 'rotating-strip', sourceMode: 'schedule', maxItems: 3, rotateSeconds: 5 }
+    });
+
+    const publicRoot = path.resolve(__dirname, '../public');
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        const pathname = url.pathname;
+        if (await handleOntimeRoutes(req, res, url, pathname)) return;
+        if (await handleDisplayRoutes(req, res, url, pathname)) return;
+        if (pathname.startsWith('/api/variables')) {
+            await store.handleApi(req, res, pathname, async r => {
+                const chunks = [];
+                for await (const c of r) chunks.push(c);
+                return Buffer.concat(chunks).toString();
+            });
+            return;
+        }
+        if (pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(pathname === '/api/timers' ? { timers: {} } : { status: 'ok', modules: { ontime: ontimeEnabled } }));
+            return;
+        }
+        const mapped = pathname === '/ontime.html' ? '/tools/ontime.html'
+            : pathname === '/overlay-shared.js' ? '/js/overlay-shared.js' : pathname;
+        const file = path.resolve(publicRoot, `.${mapped}`);
+        const contentType = pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : 'text/html';
+        res.writeHead(200, { 'Content-Type': contentType });
+        res.end(file.startsWith(`${publicRoot}${path.sep}`) && fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : '');
+    });
+
+    let browser;
+    try {
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        const origin = `http://127.0.0.1:${server.address().port}`;
+
+        // 1. Push a schedule feed via generic HTTP API while Ontime is DISABLED (proves total decoupling!)
+        const now = Date.now();
+        const pushRes = await fetch(`${origin}/api/schedule/feed`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                provider: 'external',
+                countdownActive: true,
+                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'] },
+                upcoming: [
+                    { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 }
+                ]
+            })
+        });
+        assert.equal(pushRes.status, 200);
+        // Ontime write endpoint must still return 403 while disabled
+        const blocked = await fetch(`${origin}/api/ontime/resync`, { method: 'POST' });
+        assert.equal(blocked.status, 403);
+
+        browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', err => errors.push(err.message));
+        await page.evaluateOnNewDocument(() => { window.WebSocket = class extends window.EventTarget {}; });
+        await page.setRequestInterception(true);
+        page.on('request', req => (req.url().startsWith(origin) || req.url().startsWith('data:') ? req.continue() : req.abort()));
+
+        // Verify stacked-schedule Display Library overlay renders generic external feed (Ontime OFF!)
+        await page.goto(`${origin}/overlays/display.html?id=${stackedDisp.id}`);
+        await page.waitForFunction(() => document.body.textContent.includes('Chrono Trigger') && document.body.textContent.includes('EarthBound'));
+        assert.match(await page.evaluate(() => document.body.textContent), /40 min/);
+
+        // Verify rotating-strip Display Library overlay renders generic external feed
+        await page.goto(`${origin}/overlays/display.html?id=${stripDisp.id}`);
+        await page.waitForFunction(() => document.body.textContent.includes('EarthBound'));
+        assert.match(await page.evaluate(() => document.body.textContent), /in 40 min/);
+
+        // 2. Enable Ontime, ingest rundown, test Ontime Studio end-to-end
+        ontimeEnabled = true;
+        ontime.ingestSnapshot({
+            rundown: sampleRundown(),
+            runtime: { timer: { playback: 'play', expectedFinish: 23.5 * 3600000, current: 3600000 }, eventNow: { id: 'cue_1' } },
+            nowMs: new Date(2026, 5, 10, 22, 30, 0).getTime()
+        });
+        await page.goto(`${origin}/tools/ontime.html`);
+        await page.waitForFunction(() => document.body.textContent.includes('Super Mario World'));
+
+        // Switch to Variable Set Sync tab and create Marathon Lineup starter set
+        await page.click('[data-ot-tab="mappings"]');
+        await page.waitForSelector('[data-ot-act="create-starter"]');
+        await page.click('[data-ot-act="create-starter"]');
+        await page.waitForFunction(() => document.body.textContent.includes('Marathon Lineup'));
+
+        // Switch back to Live Rundown and override Player 2 via dropdown
+        await page.click('[data-ot-tab="rundown"]');
+        await page.waitForSelector('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]');
+        await page.select('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]', 'jordan');
+        await page.waitForFunction(() => document.querySelector('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]')?.classList.contains('is-overridden'));
+
+        // Switch to Twitch Category Sync tab and add a category mapping
+        await page.click('[data-ot-tab="twitch"]');
+        await page.waitForSelector('#ot-tw-match');
+        await page.type('#ot-tw-match', 'SMW 96 Exit');
+        await page.type('#ot-tw-cat-name', 'Super Mario World');
+        await page.click('[data-ot-act="tw-add-map"]');
+        await page.waitForFunction(() => document.body.textContent.includes('SMW 96 Exit'));
+
+        assert.deepEqual(errors, []);
+    } finally {
+        if (browser) await browser.close();
+        server.closeAllConnections?.();
+        server.close();
+        ontime.destroy();
+        store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

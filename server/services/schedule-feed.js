@@ -1,0 +1,220 @@
+'use strict';
+
+/**
+ * Provider-agnostic Live Schedule Feed for StreamPulse.
+ *
+ * Any schedule provider (Ontime, external HTTP push, embedded NodeCG/custom host,
+ * or future schedulers) publishes normalized schedule snapshots here.
+ * Display Library (timeline), Twitch Category Sync, and overlay placeholders
+ * consume this feed without coupling to any specific provider.
+ */
+
+function formatRelativeTime(diffMs, { prefix = false } = {}) {
+    const ms = Number(diffMs);
+    if (!Number.isFinite(ms) || ms <= 0) return 'SOON';
+    const totalMins = Math.ceil(ms / 60000);
+    if (totalMins <= 0) return 'SOON';
+    let body = '';
+    if (totalMins <= 90) {
+        body = `${totalMins} min`;
+    } else {
+        const days = Math.floor(totalMins / 1440);
+        const hours = Math.floor((totalMins % 1440) / 60);
+        const mins = totalMins % 60;
+        const parts = [];
+        if (days > 0) parts.push(`${days} d`);
+        if (hours > 0) parts.push(`${hours} h`);
+        if (mins > 0 || parts.length === 0) parts.push(`${mins} m`);
+        body = parts.join(' ');
+    }
+    return prefix ? `in ${body}` : body;
+}
+
+function cleanStr(val, max = 200) {
+    return String(val ?? '').trim().slice(0, max);
+}
+
+function normalizeScheduleItem(raw = {}, idx = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const title = cleanStr(raw.title || raw.name, 160);
+    const id = cleanStr(raw.id, 80) || `sched_${idx + 1}`;
+    const expectedStartMs = Number.isFinite(Number(raw.expectedStartMs)) ? Number(raw.expectedStartMs) : null;
+    const expectedEndMs = Number.isFinite(Number(raw.expectedEndMs)) ? Number(raw.expectedEndMs) : null;
+    const durationMs = Number.isFinite(Number(raw.durationMs)) ? Math.max(0, Number(raw.durationMs)) : 0;
+    const players = Array.isArray(raw.players)
+        ? raw.players.map(p => cleanStr(p, 80)).filter(Boolean).slice(0, 12)
+        : (typeof raw.players === 'string' && raw.players.trim() ? raw.players.split(',').map(s => cleanStr(s, 80)).filter(Boolean).slice(0, 12) : []);
+    const commentators = Array.isArray(raw.commentators)
+        ? raw.commentators.map(p => cleanStr(p, 80)).filter(Boolean).slice(0, 8)
+        : [];
+    const hosts = Array.isArray(raw.hosts)
+        ? raw.hosts.map(p => cleanStr(p, 80)).filter(Boolean).slice(0, 8)
+        : [];
+    return {
+        id,
+        title,
+        subtitle: cleanStr(raw.subtitle || raw.category, 160),
+        category: cleanStr(raw.category, 120),
+        system: cleanStr(raw.system || raw.systemOriginal, 80),
+        systemTech: cleanStr(raw.systemTech, 80),
+        year: cleanStr(raw.year || raw.releaseYear, 20),
+        players,
+        commentators,
+        hosts,
+        durationMs,
+        expectedStartMs,
+        expectedEndMs,
+        timeIso: expectedStartMs ? new Date(expectedStartMs).toISOString() : cleanStr(raw.timeIso, 60),
+        isBreak: Boolean(raw.isBreak),
+        isUpNext: Boolean(raw.isUpNext),
+        custom: raw.custom && typeof raw.custom === 'object' ? { ...raw.custom } : {}
+    };
+}
+
+function emptySnapshot() {
+    return {
+        provider: '',
+        connected: false,
+        playback: '',
+        countdownActive: false,
+        countdownReference: 0,
+        delayMs: 0,
+        timeRemainingMs: 0,
+        current: null,
+        next: null,
+        upcoming: [],
+        updatedAt: 0
+    };
+}
+
+function computeBroadcastSig(snap) {
+    return JSON.stringify({
+        provider: snap.provider,
+        connected: snap.connected,
+        playback: snap.playback,
+        countdownActive: snap.countdownActive,
+        countdownReference: snap.countdownActive ? 0 : Math.floor((snap.countdownReference || 0) / 60000),
+        delayMs: Math.round((snap.delayMs || 0) / 1000),
+        current: snap.current ? {
+            id: snap.current.id,
+            title: snap.current.title,
+            subtitle: snap.current.subtitle,
+            system: snap.current.system,
+            systemTech: snap.current.systemTech,
+            year: snap.current.year,
+            players: snap.current.players,
+            isBreak: snap.current.isBreak,
+            isUpNext: snap.current.isUpNext,
+            expectedEndMs: snap.current.expectedEndMs ? Math.floor(snap.current.expectedEndMs / 60000) : null
+        } : null,
+        upcoming: (snap.upcoming || []).slice(0, 20).map(u => ({
+            id: u.id,
+            title: u.title,
+            subtitle: u.subtitle,
+            system: u.system,
+            systemTech: u.systemTech,
+            year: u.year,
+            players: u.players,
+            expectedStartMs: u.expectedStartMs ? Math.floor(u.expectedStartMs / 60000) : null
+        }))
+    });
+}
+
+function createScheduleFeedService({
+    onChange = () => {},
+    onCurrentChange = () => {}
+} = {}) {
+    let snapshot = emptySnapshot();
+    let lastBroadcastSig = '';
+    let lastCurrentKey = '';
+
+    function getSnapshot() {
+        const nowRef = snapshot.countdownActive ? Date.now() : (snapshot.countdownReference || Date.now());
+        const enrichItem = item => {
+            if (!item) return null;
+            const inMs = item.expectedStartMs ? Math.max(0, item.expectedStartMs - nowRef) : null;
+            return {
+                ...item,
+                inMs,
+                inText: inMs !== null ? formatRelativeTime(inMs) : '',
+                inPrefixText: inMs !== null ? formatRelativeTime(inMs, { prefix: true }) : ''
+            };
+        };
+        const upcoming = (snapshot.upcoming || []).map(enrichItem);
+        const current = enrichItem(snapshot.current);
+        const next = upcoming[0] || enrichItem(snapshot.next) || null;
+        return {
+            ...snapshot,
+            current,
+            next,
+            upcoming
+        };
+    }
+
+    function setSnapshot(provider, payload = {}) {
+        const prov = cleanStr(provider, 40) || 'external';
+        const upcoming = Array.isArray(payload.upcoming)
+            ? payload.upcoming.map((item, i) => normalizeScheduleItem(item, i)).filter(Boolean).slice(0, 40)
+            : [];
+        const current = payload.current ? normalizeScheduleItem(payload.current, 0) : null;
+        const next = payload.next ? normalizeScheduleItem(payload.next, 1) : (upcoming[0] || null);
+        const nextSnap = {
+            provider: prov,
+            connected: payload.connected !== false,
+            playback: cleanStr(payload.playback, 24).toLowerCase(),
+            countdownActive: Boolean(payload.countdownActive),
+            countdownReference: Number.isFinite(Number(payload.countdownReference))
+                ? Number(payload.countdownReference)
+                : Date.now(),
+            delayMs: Number.isFinite(Number(payload.delayMs)) ? Number(payload.delayMs) : 0,
+            timeRemainingMs: Number.isFinite(Number(payload.timeRemainingMs)) ? Math.max(0, Number(payload.timeRemainingMs)) : 0,
+            current,
+            next,
+            upcoming,
+            updatedAt: Date.now()
+        };
+
+        snapshot = nextSnap;
+        const sig = computeBroadcastSig(nextSnap);
+        const enriched = getSnapshot();
+        if (sig !== lastBroadcastSig) {
+            lastBroadcastSig = sig;
+            try { onChange(enriched); } catch { /* ignore listener errors */ }
+        }
+
+        const currentKey = current ? `${prov}:${current.id}:${current.title}` : '';
+        if (currentKey && currentKey !== lastCurrentKey) {
+            lastCurrentKey = currentKey;
+            try { onCurrentChange(enriched.current, enriched); } catch { /* ignore listener errors */ }
+        } else if (!currentKey && lastCurrentKey) {
+            lastCurrentKey = '';
+        }
+
+        return enriched;
+    }
+
+    function clear(provider = '') {
+        if (provider && snapshot.provider && snapshot.provider !== provider) return getSnapshot();
+        snapshot = emptySnapshot();
+        lastCurrentKey = '';
+        const sig = computeBroadcastSig(snapshot);
+        if (sig !== lastBroadcastSig) {
+            lastBroadcastSig = sig;
+            try { onChange(getSnapshot()); } catch { /* ignore */ }
+        }
+        return getSnapshot();
+    }
+
+    return {
+        getSnapshot,
+        setSnapshot,
+        clear,
+        formatRelativeTime
+    };
+}
+
+module.exports = {
+    createScheduleFeedService,
+    formatRelativeTime,
+    normalizeScheduleItem
+};

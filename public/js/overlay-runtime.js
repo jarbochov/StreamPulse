@@ -1780,6 +1780,10 @@
                     liveStatus = { ...liveStatus, external };
                     if (currentOverlay && shared.variableSnapshot(liveStatus, variableContext()) !== before) render(currentOverlay);
                 }
+                else if (message.type === 'schedule-feed-update' && message.data) {
+                    liveStatus = { ...liveStatus, scheduleFeed: message.data };
+                    if (currentOverlay) render(currentOverlay);
+                }
                 else if (message.type === 'variable-displays-update' && message.data) {
                     shared.setDisplayLibrary(message.data);
                     liveStatus.variableDisplays = message.data.displays;

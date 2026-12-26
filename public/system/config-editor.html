@@ -662,6 +662,25 @@
                             <a class="module-link" href="/tools/credit-suite.html">Open Credit Suite <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
                         </div>
                     </div>
+
+                    <!-- Ontime & Schedule Sync Card -->
+                    <div class="module-card" data-module="ontime">
+                        <div class="module-card-head">
+                            <div class="module-card-title">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                <span>Ontime Schedule Sync</span>
+                            </div>
+                            <span class="module-badge" id="badge-ontime">Disabled</span>
+                        </div>
+                        <p class="hint">Read-only LAN Ontime rundown integration driving StreamPulse Schedule Displays, Variable Set role lineups, and optional Twitch category/title updates.</p>
+                        <div class="cfg-toggle">
+                            <input type="checkbox" id="cfg-ontime-enabled">
+                            <label for="cfg-ontime-enabled">Enable Ontime Schedule Sync</label>
+                        </div>
+                        <div class="module-links">
+                            <a class="module-link" href="/tools/ontime.html">Open Ontime Studio <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1452,6 +1471,7 @@
         updateBadge('badge-obs-patterns', document.getElementById('cfg-obs-patterns-enabled')?.checked);
         updateBadge('badge-obs-layout', document.getElementById('cfg-obs-layout-enabled')?.checked);
         updateBadge('badge-credit-suite', document.getElementById('cfg-credit-suite-enabled')?.checked);
+        updateBadge('badge-ontime', document.getElementById('cfg-ontime-enabled')?.checked);
         updateBadge('badge-multiplayer-bingo', document.getElementById('cfg-multiplayer-bingo-enabled')?.checked);
         updateBadge('badge-promo-creator', document.getElementById('cfg-promo-creator-enabled')?.checked);
         updateBadge('badge-variable-sets', document.getElementById('cfg-variable-sets-enabled')?.checked);
@@ -1548,6 +1568,7 @@
             document.getElementById('cfg-obs-patterns-enabled').checked = cfg.obs_patterns_enabled !== false;
             document.getElementById('cfg-obs-layout-enabled').checked = cfg.obs_layout_enabled === true;
             document.getElementById('cfg-credit-suite-enabled').checked = cfg.credit_suite_enabled === true;
+            document.getElementById('cfg-ontime-enabled').checked = cfg.ontime_enabled === true;
             document.getElementById('cfg-multiplayer-bingo-enabled').checked = cfg.multiplayer_bingo_enabled === true;
             document.getElementById('cfg-promo-creator-enabled').checked = cfg.promo_creator_enabled === true;
             document.getElementById('cfg-obs-host').value = obs.host || '127.0.0.1';
@@ -1638,6 +1659,7 @@
             obs_patterns_enabled: document.getElementById('cfg-obs-patterns-enabled').checked,
             obs_layout_enabled: document.getElementById('cfg-obs-layout-enabled').checked,
             credit_suite_enabled: document.getElementById('cfg-credit-suite-enabled').checked,
+            ontime_enabled: document.getElementById('cfg-ontime-enabled').checked,
             multiplayer_bingo_enabled: document.getElementById('cfg-multiplayer-bingo-enabled').checked,
             promo_creator_enabled: document.getElementById('cfg-promo-creator-enabled').checked,
             polls_enabled: document.getElementById('cfg-polls-enabled').checked,
@@ -1822,7 +1844,7 @@
     document.getElementById('cfg-twitch-disconnect-btn')?.addEventListener('click', disconnectTwitch);
 
     // Module toggles update badges live
-    ['cfg-chatbot-enabled', 'cfg-music-enabled', 'cfg-wx-enabled', 'cfg-clips-enabled', 'cfg-polls-enabled', 'cfg-versus-enabled', 'cfg-trivia-enabled', 'cfg-subathon-enabled', 'cfg-variable-sets-enabled', 'cfg-variable-settings-enabled', 'cfg-obs-enabled', 'cfg-obs-scene-sync-enabled', 'cfg-obs-borders-enabled', 'cfg-obs-patterns-enabled', 'cfg-obs-layout-enabled', 'cfg-credit-suite-enabled', 'cfg-multiplayer-bingo-enabled', 'cfg-promo-creator-enabled', 'cfg-speaker-badges-enabled'].forEach(id => {
+    ['cfg-chatbot-enabled', 'cfg-music-enabled', 'cfg-wx-enabled', 'cfg-clips-enabled', 'cfg-polls-enabled', 'cfg-versus-enabled', 'cfg-trivia-enabled', 'cfg-subathon-enabled', 'cfg-variable-sets-enabled', 'cfg-variable-settings-enabled', 'cfg-obs-enabled', 'cfg-obs-scene-sync-enabled', 'cfg-obs-borders-enabled', 'cfg-obs-patterns-enabled', 'cfg-obs-layout-enabled', 'cfg-credit-suite-enabled', 'cfg-ontime-enabled', 'cfg-multiplayer-bingo-enabled', 'cfg-promo-creator-enabled', 'cfg-speaker-badges-enabled'].forEach(id => {
         document.getElementById(id)?.addEventListener('change', updateModuleBadges);
     });
 

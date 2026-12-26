@@ -1570,3 +1570,89 @@ registerCardBackedDomain({
     description: 'Advance questions, reveal answers, and control live trivia rounds.',
     isEnabled: status => status?.modules?.trivia !== false
 });
+
+// ============================================================
+// 9. Ontime Schedule Sync Card
+// ============================================================
+registerCardType({
+    type: 'ontime-sync',
+    moduleId: 'variables',
+    label: 'Ontime Schedule Sync',
+    description: 'Monitor Now & Up Next cues, toggle automatic Variable Set role sync, re-sync active cue, or push Twitch category.',
+    iconSvg: OP_ICONS.timers,
+    isEnabled: status => status?.modules?.ontime === true,
+    getPickerItems() {
+        return [{ title: 'Ontime Schedule Sync', subtitle: 'Now/Next rundown, Auto-Sync & Twitch push', defaultTitle: 'Ontime Schedule', config: {} }];
+    },
+    mount(el) {
+        const draw = async () => {
+            try {
+                const st = await api('/api/ontime/status');
+                if (!st?.enabled) {
+                    el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Ontime integration is disabled in System Config.</div>';
+                    return;
+                }
+                const readOnly = isEditLocked();
+                const cur = st.current;
+                const next = st.next;
+                el.innerHTML = `
+                    <div style="display:grid;gap:.5rem;">
+                        <div class="op-panel-row" style="flex-wrap:wrap;gap:.35rem;">
+                            <span class="op-pill ${st.connected ? 'is-live' : ''}">${st.connected ? 'Connected' : 'Disconnected'}</span>
+                            <span class="op-pill">${st.countdownActive ? 'Live Clock' : 'Frozen'}</span>
+                            ${st.warningCount > 0 ? `<span class="op-pill">${st.warningCount} warning${st.warningCount === 1 ? '' : 's'}</span>` : ''}
+                        </div>
+                        <div style="display:grid;gap:.2rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:7px;background:var(--bg-inset);">
+                            <span style="font-size:.66rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);">${cur?.isUpNext ? 'Up Next (Break)' : 'Current Cue'}</span>
+                            <strong style="font-size:.86rem;">${esc(cur?.title || 'No active cue')}</strong>
+                            ${next ? `<span style="font-size:.74rem;color:var(--text-muted);">Next: ${esc(next.title)}${next.inText ? ` (${esc(next.inText)})` : ''}</span>` : ''}
+                        </div>
+                        <div class="op-btn-row" style="flex-wrap:wrap;">
+                            <button type="button" class="op-btn sm ${st.autoAssignEnabled ? 'primary' : ''}" data-op-ot="auto" ${readOnly ? 'disabled' : ''}>Auto-Sync: ${st.autoAssignEnabled ? 'ON' : 'OFF'}</button>
+                            <button type="button" class="op-btn sm" data-op-ot="resync" ${readOnly ? 'disabled' : ''}>Re-Sync</button>
+                            <button type="button" class="op-btn sm" data-op-ot="twitch" ${readOnly ? 'disabled' : ''}>Push Twitch</button>
+                            <a class="op-btn sm" href="/tools/ontime.html" target="_blank" rel="noopener" style="text-decoration:none;">Studio</a>
+                        </div>
+                    </div>
+                `;
+            } catch (err) {
+                el.innerHTML = `<div style="font-size:12px;color:#f87171;">${esc(err.message)}</div>`;
+            }
+        };
+        const onClick = async e => {
+            const btn = e.target.closest('[data-op-ot]');
+            if (!btn || isEditLocked()) return;
+            const act = btn.dataset.opOt;
+            try {
+                if (act === 'auto') {
+                    await api('/api/ontime/auto-assign', 'POST', { enabled: 'toggle' });
+                    toast('Toggled Ontime Auto-Sync', 'success');
+                } else if (act === 'resync') {
+                    await api('/api/ontime/resync', 'POST', {});
+                    toast('Re-synced active cue', 'success');
+                } else if (act === 'twitch') {
+                    const res = await api('/api/twitch/category-mappings/apply', 'POST', {});
+                    if (res?.ok) toast(`Updated Twitch: ${res.categoryName || res.title || 'ok'}`, 'success');
+                    else toast(res?.error || 'Twitch update failed', 'error');
+                }
+                await draw();
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+        };
+        el.addEventListener('click', onClick);
+        el._opOtCleanup = () => el.removeEventListener('click', onClick);
+        el._opOtDraw = draw;
+        draw();
+    },
+    unmount(el) {
+        if (typeof el._opOtCleanup === 'function') el._opOtCleanup();
+        delete el._opOtCleanup;
+        delete el._opOtDraw;
+    },
+    onSocket(el, _card, type) {
+        if (['ontime-update', 'schedule-feed-update'].includes(type)) {
+            el._opOtDraw?.();
+        }
+    }
+});

@@ -59,6 +59,10 @@ const { createOverlayService, TEXT_SOURCE_TYPES, TEXT_SOURCE_EXTS, TEXT_SOURCE_M
 const { createClipService, normalizeClipCandidateConfig, DEFAULT_CLIP_CANDIDATE_CONFIG } = require('./server/services/clips');
 const { createPollService } = require('./server/services/polls');
 const { createMatchupService } = require('./server/services/matchup');
+const { createScheduleFeedService } = require('./server/services/schedule-feed');
+const { createTwitchChannelService } = require('./server/services/twitch-channel');
+const { createOntimeService } = require('./server/services/ontime');
+const { createOntimeAndScheduleRoutes } = require('./server/routes/ontime');
 const { createTierListService } = require('./server/services/tier-list');
 const { createTierListRoutes } = require('./server/routes/tier-list');
 const { createTriviaService } = require('./server/services/trivia');
@@ -1208,6 +1212,7 @@ function applyRuntimeConfig(nextConfig) {
         try { creditSuiteExporter?.cancelAll?.(); } catch {}
         try { creditSuiteService?.pauseIfDisabled?.(); } catch {}
     }
+    try { ontimeService?.syncEnabledState?.(); } catch {}
 
     const prevMusicConfig = { ...MUSIC_CONFIG, push: { ...(MUSIC_CONFIG.push || {}) } };
     const nextMusicConfig = config.music || { enabled: false, source: 'apple_music', poll_seconds: 5 };
@@ -1463,6 +1468,38 @@ const handleCreditSuiteRoutes = createCreditSuiteRoutes({
     isAuthorizedExportRequest: isObsControlAuthorized
 });
 
+let twitchChannelService = null;
+const scheduleFeed = createScheduleFeedService({
+    onChange: snap => broadcastToOverlays('schedule-feed-update', snap),
+    onCurrentChange: item => {
+        if (item && twitchChannelService) {
+            void twitchChannelService.applyForItem(item, { force: false }).catch(() => {});
+        }
+    }
+});
+twitchChannelService = createTwitchChannelService({
+    dataDir: DATA_DIR,
+    twitchService,
+    safeWriteFileSync,
+    broadcastToOverlays
+});
+const ontimeService = createOntimeService({
+    dataDir: DATA_DIR,
+    isEnabled: () => config.ontime_enabled === true,
+    variablesStore,
+    scheduleFeed,
+    twitchChannelService,
+    safeWriteFileSync,
+    broadcastToOverlays
+});
+const handleOntimeAndScheduleRoutes = createOntimeAndScheduleRoutes({
+    scheduleFeed,
+    twitchChannelService,
+    twitchService,
+    ontimeService,
+    isOntimeEnabled: () => config.ontime_enabled === true
+});
+
 
 // ============================================================================
 // HTTP SERVER
@@ -1696,6 +1733,8 @@ const statusService = createStatusService({
     getTierListService: () => tierListService,
     getTriviaService: () => triviaService,
     getSubathonService: () => subathonService,
+    getScheduleFeed: () => scheduleFeed,
+    getOntimeService: () => ontimeService,
     getWsService: () => wsService,
     getSessionService: () => sessionService,
     getProcessStartedAt: () => PROCESS_STARTED_AT,
@@ -1838,6 +1877,8 @@ function handleRestoreReload({ previousConfig }) {
     } catch (err) { console.warn('[Restore] OBS layout reload failed:', err.message); }
     try { obsPatternsService.reload(); } catch (err) { console.warn('[Restore] OBS patterns reload failed:', err.message); }
     try { creditSuiteService.reload(); } catch (err) { console.warn('[Restore] Credit Suite reload failed:', err.message); }
+    try { twitchChannelService.reload(); } catch (err) { console.warn('[Restore] Twitch channel mappings reload failed:', err.message); }
+    try { ontimeService.reload(); } catch (err) { console.warn('[Restore] Ontime reload failed:', err.message); }
     variableDisplays.reload();
     multiplayerBingo.reload();
     migrateSavedBadges();
@@ -2069,6 +2110,7 @@ const server = createHttpServer(async (req, res) => {
     if (await handlePalettesRoutes(req, res, url, pathname)) return;
     if (await handleObsLayoutRoutes(req, res, url, pathname)) return;
     if (await handleCreditSuiteRoutes(req, res, url, pathname)) return;
+    if (await handleOntimeAndScheduleRoutes(req, res, url, pathname)) return;
 
     // Static file serving via cascading static router
     if (staticRouter.handleRequest(req, res)) {
@@ -2197,6 +2239,11 @@ function initializeServer() {
     if (normalizeObsConfig(config.obs).enabled) {
         obsService.connect();
     }
+
+    // Connect read-only Ontime WebSocket if enabled
+    if (config.ontime_enabled === true) {
+        ontimeService.start();
+    }
 }
 
 function startServer() {
@@ -2272,6 +2319,7 @@ function stopServer({ preserveSession = false } = {}) {
         attempt(() => obsPatternsService.stop());
         attempt(() => pollService.destroy());
         attempt(() => matchupService.destroy());
+        attempt(() => ontimeService.destroy());
         for (const wait of [() => sessionService.waitForPendingEnd(), () => backupService.waitForIdle()]) {
             try { await wait(); } catch (err) {
                 errors.push(err);

@@ -3038,6 +3038,95 @@
             ]
         },
         {
+            section: 'Schedule Feed, Ontime & Twitch Category Sync',
+            items: [
+                {
+                    method: 'GET', path: '/api/schedule/feed',
+                    desc: 'Get normalized provider-agnostic live schedule snapshot',
+                    details: 'Returns { schedule: { provider, connected, playback, countdownActive, countdownReference, delayMs, current, next, upcoming[] } }. Drives Display Library Run-of-Show schedule layouts and {{schedule.*}} placeholders independently of Ontime.'
+                },
+                {
+                    method: 'POST', path: '/api/schedule/feed',
+                    desc: 'Push a live schedule snapshot from any external provider',
+                    details: 'Publishes normalized { provider, playback, countdownActive, countdownReference, current, next, upcoming } to StreamPulse overlays and triggers Twitch Category Sync when the current item changes.',
+                    body: '{ "provider": "external", "countdownActive": true, "current": { "id": "c1", "title": "Super Mario World", "system": "SNES" }, "upcoming": [] }'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings',
+                    desc: 'Get persistent Twitch category mappings and auto-sync settings',
+                    details: 'Returns { autoUpdateCategory, autoUpdateTitle, titleTemplate, createMarkers, skipBreaks, fallbackCategory, mappings[], lastResult } stored in data/twitch-category-mappings.json.'
+                },
+                {
+                    method: 'POST', path: '/api/twitch/category-mappings',
+                    desc: 'Update Twitch category/title auto-sync configuration',
+                    body: '{ "autoUpdateCategory": true, "autoUpdateTitle": false, "titleTemplate": "{{title}} — Marathon", "fallbackCategory": "Retro" }'
+                },
+                {
+                    method: 'POST', path: '/api/twitch/category-mappings/entry',
+                    desc: 'Add or update a game title → Twitch category mapping',
+                    body: '{ "match": "SMW 96 Exit", "matchType": "exact", "categoryName": "Super Mario World", "categoryId": "1229" }'
+                },
+                {
+                    method: 'DELETE', path: '/api/twitch/category-mappings/entry/:id',
+                    desc: 'Remove a Twitch category mapping'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings/search',
+                    desc: 'Search Twitch Helix categories (?q=...)',
+                    details: 'Returns matching Twitch categories { categories: [{ id, name, boxArtUrl }] } for live autocomplete.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings/apply',
+                    desc: 'Push current schedule game (or ?title=...) to Twitch channel category/title',
+                    companion: true,
+                    details: 'Accepts GET or POST. Applies mapped Twitch category, optional title template, and optional stream marker.'
+                },
+                {
+                    method: 'GET', path: '/api/ontime/status',
+                    desc: 'Get Ontime integration status & current/next summary (readable when disabled)',
+                    companion: true,
+                    details: 'Returns { enabled, connected, playback, countdownActive, autoAssignEnabled, current, next, upcomingCount, warningCount }.'
+                },
+                {
+                    method: 'GET', path: '/api/ontime',
+                    desc: 'Get full Ontime state, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/config',
+                    desc: 'Update Ontime URL, auth token, break filter, timezone, overlay delay, or autoAssignEnabled',
+                    body: '{ "url": "http://192.168.1.4:4001", "filterField": "System_Original", "filterContains": "Break", "overlayDelaySeconds": 0 }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/create-starter-set',
+                    desc: 'Create a 2-slot Marathon Lineup Variable Set linked to a People set and wire Ontime mappings',
+                    body: '{ "peopleSetId": "people", "setId": "lineup", "name": "Marathon Lineup" }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/overrides/:cueId',
+                    desc: 'Save StreamPulse-owned role dropdown overrides for a cue (read-only to Ontime)',
+                    body: '{ "roles": { "host_1": "riley", "player_2": "jordan" } }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/overrides/:cueId',
+                    desc: 'Clear local StreamPulse overrides for a cue'
+                },
+                {
+                    method: 'GET', path: '/api/ontime/resync',
+                    desc: 'Companion trigger to immediately re-sync active Ontime cue to Variable Sets',
+                    companion: true
+                },
+                {
+                    method: 'GET', path: '/api/ontime/auto-assign',
+                    desc: 'Companion trigger to pause, resume, or toggle Ontime auto-sync (?enabled=1|0|toggle)',
+                    companion: true
+                },
+                {
+                    method: 'GET', path: '/api/ontime/validate',
+                    desc: 'Pre-show rundown validation against Variable Sets and Twitch category mappings (?lookupTwitch=1)'
+                }
+            ]
+        },
+        {
             section: 'Versus & Speedrun Matchups',
             items: [
                 {

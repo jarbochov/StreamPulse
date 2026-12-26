@@ -442,6 +442,37 @@ To create a fresh tournament from a template through the API, fetch its settings
 
 ---
 
+## 2.6 Live Schedule Feed, Twitch Category Sync & Opt-In Ontime Integration
+
+### Provider-Agnostic Live Schedule Feed
+- `GET /api/schedule/feed` — Returns `{ schedule: { provider, connected, playback, countdownActive, countdownReference, delayMs, current, next, upcoming[] } }`. Feeds Display Library's Run-of-Show (`timeline`) `stacked-schedule` and `rotating-strip` layouts plus `{{schedule.now.*}}` / `{{schedule.next.*}}` / `{{schedule.upcoming.1.*}}` placeholders independently of Ontime.
+- `POST /api/schedule/feed` — Pushes a normalized schedule snapshot from any external scheduler or script (`{ provider, playback, countdownActive, current, next, upcoming }`).
+- `DELETE /api/schedule/feed` — Clears the active schedule snapshot.
+
+### Shared Twitch Category Mapping & Channel Auto-Sync
+Persisted in `data/twitch-category-mappings.json` (included in backups) and works independently of Ontime:
+- `GET /api/twitch/category-mappings` — Returns auto-sync flags (`autoUpdateCategory`, `autoUpdateTitle`, `titleTemplate`, `createMarkers`, `skipBreaks`, `fallbackCategory`), saved `mappings[]`, and `lastResult`.
+- `POST /api/twitch/category-mappings` — Updates auto-sync configuration.
+- `POST /api/twitch/category-mappings/entry` — Upserts `{ match, matchType: "exact"|"contains"|"regex", categoryName, categoryId, titleOverride }`.
+- `DELETE /api/twitch/category-mappings/entry/:id` — Deletes a category mapping.
+- `GET /api/twitch/category-mappings/search?q=...` — Searches Twitch Helix categories for live autocomplete.
+- `GET / POST /api/twitch/category-mappings/validate?lookup=1` — Validates scheduled game titles against mappings and Twitch Helix.
+- `GET / POST /api/twitch/category-mappings/apply` — Companion-friendly trigger to push the current schedule item (or `?title=...`) to Twitch category/title and optional stream marker.
+
+### Opt-In Read-Only Ontime Integration (`ontime_enabled: true`)
+Completely idle (zero sockets/timers) when disabled; write/sync endpoints return HTTP `403` when `ontime_enabled` is false:
+- `GET /api/ontime/status` — Always readable connection health, playback, current/next cue summary, `autoAssignEnabled`, and warning count.
+- `GET /api/ontime` — Full config, mappings, StreamPulse-owned `cueOverrides`, enriched schedule, and raw current cue.
+- `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, `timeZone`, `filterField`, `filterContains`, `overlayDelaySeconds`, and `autoAssignEnabled`.
+- `POST /api/ontime/mappings` — Saves ordered Variable Set mapping rules (`linked` Now/Next set or direct `slots`).
+- `POST /api/ontime/create-starter-set` — 1-click helper creating a 2-slot `Lineup` Variable Set (`Now`/`Next`) linked to a `People` set and wiring default Ontime role mappings.
+- `POST / DELETE /api/ontime/overrides/:cueId` — Saves or clears StreamPulse-owned role dropdown overrides per cue (read-only to Ontime).
+- `GET / POST /api/ontime/resync` — Companion trigger to immediately re-apply the active cue to Variable Sets.
+- `GET / POST /api/ontime/auto-assign?enabled=1|0|toggle` — Companion trigger to pause/resume automatic cue syncing.
+- `GET /api/ontime/validate?lookupTwitch=1` — Pre-show validation report of matched/unmatched people and Twitch categories across all rundown cues.
+
+---
+
 ## 2.5 Matchup Scoreboard & Versus Endpoints
 
 Dedicated scoreboard system for fighting games, speedrun races, multi-player showdowns, and sports matches between 2, 3, or 4 competitors.

@@ -105,6 +105,28 @@ const TIMELINE_PRESETS = {
         layout: 'horizontal',
         style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
     },
+    'marathon-schedule': {
+        label: 'Marathon Full Schedule',
+        layout: 'stacked-schedule',
+        sourceMode: 'schedule',
+        showCurrent: true,
+        maxItems: 4,
+        showRelativeTime: true,
+        showMeta: true,
+        style: { background: '#0b1222ee', bgMode: 'gradient', bgGradientTo: '#14203cee', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#38bdf844', borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
+    'bottom-schedule-strip': {
+        label: 'Rotating Bottom Strip',
+        layout: 'rotating-strip',
+        sourceMode: 'schedule',
+        showHeader: false,
+        showCurrent: false,
+        maxItems: 6,
+        rotateSeconds: 12,
+        showRelativeTime: true,
+        showMeta: true,
+        style: { background: '#0b1222ee', bgMode: 'solid', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 10, padding: 10, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
     'text-only': {
         label: 'Pure White Text (Transparent)',
         layout: 'compact',
@@ -130,12 +152,17 @@ function normalizeTimeline(input = {}) {
     }));
     return {
         title: txt(src.title, 'RUN OF SHOW', 80),
-        layout: pick(src.layout, ['horizontal', 'vertical', 'compact'], 'horizontal'),
+        layout: pick(src.layout, ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'], 'horizontal'),
         showHeader: src.showHeader !== false,
         showProgress: src.showProgress !== false,
         showDuration: src.showDuration !== false,
         showNumbers: src.showNumbers !== false,
-        sourceMode: pick(src.sourceMode, ['segments', 'set'], 'segments'),
+        showCurrent: src.showCurrent !== false,
+        showRelativeTime: src.showRelativeTime !== false,
+        showMeta: src.showMeta !== false,
+        maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
+        rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
+        sourceMode: pick(src.sourceMode, ['segments', 'set', 'schedule'], 'segments'),
         setId: txt(src.setId, '', 80),
         rowScope: normalizeRowScope(src.rowScope, 'all'),
         titleField: txt(src.titleField, 'label', 60),

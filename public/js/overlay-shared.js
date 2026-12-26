@@ -9265,6 +9265,28 @@ html.sp-fx-paused .sp-num-prev {
           layout: "horizontal",
           style: { background: "#0b0820f2", bgMode: "gradient", bgGradientTo: "#240b36f2", surface: "#1a1138cc", accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
         },
+        "marathon-schedule": {
+          label: "Marathon Full Schedule",
+          layout: "stacked-schedule",
+          sourceMode: "schedule",
+          showCurrent: true,
+          maxItems: 4,
+          showRelativeTime: true,
+          showMeta: true,
+          style: { background: "#0b1222ee", bgMode: "gradient", bgGradientTo: "#14203cee", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#38bdf844", borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "bottom-schedule-strip": {
+          label: "Rotating Bottom Strip",
+          layout: "rotating-strip",
+          sourceMode: "schedule",
+          showHeader: false,
+          showCurrent: false,
+          maxItems: 6,
+          rotateSeconds: 12,
+          showRelativeTime: true,
+          showMeta: true,
+          style: { background: "#0b1222ee", bgMode: "solid", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 10, padding: 10, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
         "text-only": {
           label: "Pure White Text (Transparent)",
           layout: "compact",
@@ -9287,12 +9309,17 @@ html.sp-fx-paused .sp-num-prev {
         }));
         return {
           title: txt(src.title, "RUN OF SHOW", 80),
-          layout: pick(src.layout, ["horizontal", "vertical", "compact"], "horizontal"),
+          layout: pick(src.layout, ["horizontal", "vertical", "compact", "stacked-schedule", "rotating-strip"], "horizontal"),
           showHeader: src.showHeader !== false,
           showProgress: src.showProgress !== false,
           showDuration: src.showDuration !== false,
           showNumbers: src.showNumbers !== false,
-          sourceMode: pick(src.sourceMode, ["segments", "set"], "segments"),
+          showCurrent: src.showCurrent !== false,
+          showRelativeTime: src.showRelativeTime !== false,
+          showMeta: src.showMeta !== false,
+          maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
+          rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
+          sourceMode: pick(src.sourceMode, ["segments", "set", "schedule"], "segments"),
           setId: txt(src.setId, "", 80),
           rowScope: normalizeRowScope(src.rowScope, "all"),
           titleField: txt(src.titleField, "label", 60),
@@ -15705,13 +15732,118 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
+  function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
+    const ms = Number(diffMs);
+    if (!Number.isFinite(ms) || ms <= 0) return "SOON";
+    const mins = Math.ceil(ms / 6e4);
+    if (mins <= 0) return "SOON";
+    let out = "";
+    if (mins <= 90) {
+      out = `${mins} min`;
+    } else {
+      const d = Math.floor(mins / 1440);
+      const h = Math.floor(mins % 1440 / 60);
+      const m = mins % 60;
+      const parts = [];
+      if (d > 0) parts.push(`${d} d`);
+      if (h > 0) parts.push(`${h} h`);
+      if (m > 0 || !parts.length) parts.push(`${m} m`);
+      out = parts.join(" ");
+    }
+    return prefix ? `in ${out}` : out;
+  }
+  function getTimelineUrlOverrides() {
+    if (typeof window === "undefined" || !window.location?.search) return {};
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const out = {};
+      if (p.has("layout")) out.layout = p.get("layout");
+      if (p.has("showCurrent")) out.showCurrent = p.get("showCurrent") !== "0" && p.get("showCurrent") !== "false";
+      if (p.has("maxItems") || p.has("maxGames")) {
+        const n = parseInt(p.get("maxItems") ?? p.get("maxGames"), 10);
+        if (Number.isFinite(n) && n >= 1) out.maxItems = Math.min(20, n);
+      }
+      if (p.has("rotateSeconds") || p.has("rotateTime")) {
+        const n = parseInt(p.get("rotateSeconds") ?? p.get("rotateTime"), 10);
+        if (Number.isFinite(n) && n >= 3) out.rotateSeconds = Math.min(120, n);
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+  function buildMetaLine(item) {
+    const parts = [];
+    if (item.system) {
+      parts.push(item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase() ? `${item.system} (${item.systemTech})` : item.system);
+    } else if (item.systemTech) {
+      parts.push(item.systemTech);
+    }
+    if (item.year) parts.push(item.year);
+    if (Array.isArray(item.players) && item.players.length) parts.push(item.players.join(", "));
+    else if (item.subtitle) parts.push(item.subtitle);
+    return parts.filter(Boolean).join(" \xB7 ");
+  }
+  function sampleScheduleData() {
+    const base = Date.now();
+    return {
+      countdownActive: true,
+      countdownReference: base,
+      current: {
+        id: "sample_now",
+        title: "Super Mario World",
+        subtitle: "96 Exit Race",
+        system: "SNES",
+        systemTech: "Analogue Pocket",
+        year: "1990",
+        players: ["Alex", "Sam"],
+        durationMin: 85,
+        isUpNext: false
+      },
+      upcoming: [
+        { id: "sample_1", title: "A Link to the Past", subtitle: "Any% NMG", system: "SNES", year: "1991", players: ["Jordan"], expectedStartMs: base + 45 * 6e4, durationMin: 95 },
+        { id: "sample_2", title: "Chrono Trigger", subtitle: "Any% Glitchless", system: "SNES", year: "1995", players: ["Riley"], expectedStartMs: base + 140 * 6e4, durationMin: 180 },
+        { id: "sample_3", title: "Super Metroid", subtitle: "100% Race", system: "SNES", year: "1994", players: ["Alex", "Jordan"], expectedStartMs: base + 320 * 6e4, durationMin: 75 }
+      ]
+    };
+  }
   function renderDisplayTimeline(host, element, status, definition) {
-    const cfg = (0, import_display_timing.normalizeTimeline)(definition.timeline);
+    const prevCleanup = timelineCleanups.get(host);
+    if (typeof prevCleanup === "function") {
+      prevCleanup();
+      timelineCleanups.delete(host);
+    }
+    const rawCfg = (0, import_display_timing.normalizeTimeline)(definition.timeline);
+    const overrides = getTimelineUrlOverrides();
+    const cfg = {
+      ...rawCfg,
+      ...overrides.layout && ["horizontal", "vertical", "compact", "stacked-schedule", "rotating-strip"].includes(overrides.layout) ? { layout: overrides.layout } : {},
+      ...overrides.showCurrent !== void 0 ? { showCurrent: overrides.showCurrent } : {},
+      ...overrides.maxItems !== void 0 ? { maxItems: overrides.maxItems } : {},
+      ...overrides.rotateSeconds !== void 0 ? { rotateSeconds: overrides.rotateSeconds } : {}
+    };
     const live = status?.broadcastState?.[definition.id] || {};
     const activeIdx = Math.max(0, Number(live.activeIndex) || 0);
     const completed = new Set(Array.isArray(live.completed) ? live.completed : []);
-    let segs = cfg.segments;
-    if (cfg.sourceMode === "set" && cfg.setId) {
+    let segs = cfg.segments.map((s) => ({ ...s }));
+    let scheduleCurrent = null;
+    let scheduleUpcoming = [];
+    let countdownActive = false;
+    let countdownReference = Date.now();
+    if (cfg.sourceMode === "schedule") {
+      const feed = status?.scheduleFeed && (status.scheduleFeed.current || (status.scheduleFeed.upcoming || []).length) ? status.scheduleFeed : sampleScheduleData();
+      countdownActive = Boolean(feed.countdownActive);
+      countdownReference = Number(feed.countdownReference) || Date.now();
+      scheduleCurrent = feed.current ? {
+        ...feed.current,
+        durationMin: feed.current.durationMin || Math.round((Number(feed.current.durationMs) || 0) / 6e4)
+      } : null;
+      scheduleUpcoming = (feed.upcoming || []).map((u) => ({
+        ...u,
+        durationMin: u.durationMin || Math.round((Number(u.durationMs) || 0) / 6e4)
+      }));
+      segs = [scheduleCurrent, ...scheduleUpcoming].filter(Boolean);
+    } else if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
         const binding = element?.display || {};
@@ -15723,88 +15855,366 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }));
       }
     }
+    if (cfg.sourceMode !== "schedule") {
+      const clampedActive = Math.min(activeIdx, Math.max(0, segs.length - 1));
+      scheduleCurrent = segs[clampedActive] || null;
+      let cumMin = Number(scheduleCurrent?.durationMin) || 0;
+      const baseNow = Date.now();
+      countdownActive = false;
+      countdownReference = baseNow;
+      scheduleUpcoming = segs.slice(clampedActive + 1).map((s) => {
+        const expectedStartMs = cumMin > 0 ? baseNow + cumMin * 6e4 : null;
+        cumMin += Number(s.durationMin) || 0;
+        return { ...s, expectedStartMs };
+      });
+    }
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-bc-root";
     const card = document.createElement("div");
     card.className = "sp-bc-card";
     Object.assign(card.style, { display: "flex", flexDirection: "column", gap: "10px" });
     const palette = applyBroadcastSurface(card, cfg.style, status);
-    if (cfg.showHeader && cfg.title) {
-      const head = document.createElement("div");
-      Object.assign(head.style, {
+    const relTimeNodes = [];
+    const registerRelNode = (el, expectedStartMs, prefix = false) => {
+      if (!el || !expectedStartMs) return;
+      const update = () => {
+        const ref = countdownActive ? Date.now() : countdownReference;
+        el.textContent = formatRelativeScheduleTime(expectedStartMs - ref, { prefix });
+      };
+      update();
+      relTimeNodes.push(update);
+    };
+    const startCleanupBag = [];
+    const registerInterval = (fn, ms) => {
+      const id = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        fn();
+      }, ms);
+      startCleanupBag.push(() => clearInterval(id));
+    };
+    if (cfg.layout === "stacked-schedule") {
+      if (cfg.showHeader && cfg.title) {
+        const head = document.createElement("div");
+        Object.assign(head.style, {
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+          fontWeight: "inherit",
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          color: palette.accent
+        });
+        const lbl = document.createElement("span");
+        lbl.textContent = expandVariables(cfg.title, status);
+        head.append(lbl);
+        card.append(head);
+      }
+      if (cfg.showCurrent && scheduleCurrent) {
+        const hero = document.createElement("div");
+        Object.assign(hero.style, {
+          display: "flex",
+          flexDirection: "column",
+          gap: "4px",
+          padding: "10px 12px",
+          borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+          background: palette.isTransparent ? "transparent" : `${palette.accent}22`,
+          border: palette.hasBorder ? `1px solid ${palette.accent}` : "none"
+        });
+        const topRow = document.createElement("div");
+        Object.assign(topRow.style, { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" });
+        const badge = document.createElement("span");
+        badge.textContent = scheduleCurrent.isUpNext ? "UP NEXT" : "NOW";
+        Object.assign(badge.style, {
+          fontSize: "10px",
+          fontWeight: "inherit",
+          letterSpacing: "0.08em",
+          padding: "2px 7px",
+          borderRadius: "4px",
+          background: palette.accent,
+          color: "#090d16"
+        });
+        topRow.append(badge);
+        if (cfg.showDuration && scheduleCurrent.durationMin > 0) {
+          const dur = document.createElement("span");
+          dur.textContent = `${scheduleCurrent.durationMin}m`;
+          Object.assign(dur.style, { fontSize: "11px", color: palette.muted, fontVariantNumeric: "tabular-nums" });
+          topRow.append(dur);
+        }
+        hero.append(topRow);
+        const titleEl = document.createElement("div");
+        titleEl.textContent = scheduleCurrent.title;
+        Object.assign(titleEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: "inherit", wordBreak: "break-word" });
+        hero.append(titleEl);
+        if (cfg.showMeta) {
+          const metaText = buildMetaLine(scheduleCurrent);
+          if (metaText) {
+            const metaEl = document.createElement("div");
+            metaEl.textContent = metaText;
+            Object.assign(metaEl.style, { fontSize: `${Math.max(10, cfg.fontSize - 2)}px`, color: palette.muted, wordBreak: "break-word" });
+            hero.append(metaEl);
+          }
+        }
+        card.append(hero);
+      }
+      const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
+      if (upcomingSlice.length) {
+        const list = document.createElement("div");
+        Object.assign(list.style, { display: "flex", flexDirection: "column", gap: "7px" });
+        for (const item of upcomingSlice) {
+          const row = document.createElement("div");
+          Object.assign(row.style, {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            padding: "8px 11px",
+            borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+            background: palette.surface,
+            border: palette.hasBorder ? `1px solid ${palette.borderColor}` : "none"
+          });
+          const left = document.createElement("div");
+          Object.assign(left.style, { display: "flex", flexDirection: "column", gap: "2px", minWidth: "0", flex: "1" });
+          const ttl = document.createElement("div");
+          ttl.textContent = item.title;
+          Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", wordBreak: "break-word" });
+          left.append(ttl);
+          if (cfg.showMeta) {
+            const metaText = buildMetaLine(item);
+            if (metaText) {
+              const sub = document.createElement("div");
+              sub.textContent = metaText;
+              Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted, wordBreak: "break-word" });
+              left.append(sub);
+            }
+          }
+          row.append(left);
+          if (cfg.showRelativeTime && item.expectedStartMs) {
+            const rel = document.createElement("span");
+            Object.assign(rel.style, {
+              fontSize: `${Math.max(10, cfg.fontSize - 2)}px`,
+              fontWeight: "inherit",
+              color: palette.accent,
+              padding: "2px 7px",
+              borderRadius: "999px",
+              background: palette.isTransparent ? "transparent" : `${palette.accent}1f`,
+              fontVariantNumeric: "tabular-nums",
+              whiteSpace: "nowrap",
+              flex: "none"
+            });
+            registerRelNode(rel, item.expectedStartMs, false);
+            row.append(rel);
+          } else if (cfg.showDuration && item.durationMin > 0) {
+            const dur = document.createElement("span");
+            dur.textContent = `${item.durationMin}m`;
+            Object.assign(dur.style, { fontSize: "11px", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
+            row.append(dur);
+          }
+          list.append(row);
+        }
+        card.append(list);
+      }
+      if (countdownActive && relTimeNodes.length) {
+        registerInterval(() => relTimeNodes.forEach((fn) => fn()), 15e3);
+      }
+    } else if (cfg.layout === "rotating-strip") {
+      const pool = (scheduleUpcoming.length ? scheduleUpcoming : scheduleCurrent ? [scheduleCurrent] : []).slice(0, cfg.maxItems);
+      const strip = document.createElement("div");
+      Object.assign(strip.style, {
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
-        fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+        gap: "12px",
+        minWidth: "0"
+      });
+      const tag = document.createElement("span");
+      tag.textContent = cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : "UP NEXT";
+      Object.assign(tag.style, {
+        fontSize: `${Math.max(10, cfg.fontSize - 3)}px`,
         fontWeight: "inherit",
         letterSpacing: "0.08em",
         textTransform: "uppercase",
-        color: palette.accent
+        padding: "3px 8px",
+        borderRadius: "4px",
+        background: palette.accent,
+        color: "#090d16",
+        whiteSpace: "nowrap",
+        flex: "none"
       });
-      const pct = segs.length ? Math.round(completed.size / segs.length * 100) : 0;
-      head.innerHTML = `<span></span><span style="color:${palette.muted};font-variant-numeric:tabular-nums;">${Math.min(activeIdx + 1, segs.length)} / ${segs.length}${cfg.showProgress ? ` \xB7 ${pct}%` : ""}</span>`;
-      head.firstChild.textContent = expandVariables(cfg.title, status);
-      card.append(head);
-    }
-    const list = document.createElement("div");
-    const isHoriz = cfg.layout === "horizontal";
-    Object.assign(list.style, {
-      display: "grid",
-      gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, segs.length)}, minmax(0, 1fr))` : "1fr",
-      gap: "8px"
-    });
-    segs.forEach((seg, idx) => {
-      const isActive = idx === activeIdx;
-      const isDone = completed.has(idx) && !isActive;
-      const item = document.createElement("div");
-      Object.assign(item.style, {
+      const content = document.createElement("div");
+      Object.assign(content.style, {
         display: "flex",
-        flexDirection: isHoriz ? "column" : "row",
-        alignItems: isHoriz ? "flex-start" : "center",
-        gap: "6px",
-        padding: cfg.layout === "compact" ? "6px 10px" : "9px 12px",
-        borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-        background: isActive ? palette.isTransparent ? "transparent" : `${palette.accent}26` : palette.surface,
-        border: palette.hasBorder ? `1px solid ${isActive ? palette.accent : palette.borderColor}` : "none",
-        opacity: isDone ? "0.52" : "1"
+        flexDirection: "column",
+        gap: "2px",
+        flex: "1",
+        minWidth: "0",
+        transition: "opacity 0.28s ease, transform 0.28s ease"
       });
-      if (cfg.showNumbers) {
-        const num = document.createElement("span");
-        num.textContent = isDone ? "DONE" : isActive ? "NOW" : String(idx + 1).padStart(2, "0");
-        Object.assign(num.style, {
-          fontSize: "10px",
+      const titleEl = document.createElement("div");
+      Object.assign(titleEl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", wordBreak: "break-word" });
+      const metaEl = document.createElement("div");
+      Object.assign(metaEl.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted, wordBreak: "break-word" });
+      content.append(titleEl, metaEl);
+      const rightCol = document.createElement("div");
+      Object.assign(rightCol.style, { display: "flex", alignItems: "center", gap: "8px", flex: "none" });
+      const relEl = document.createElement("span");
+      Object.assign(relEl.style, {
+        fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+        fontWeight: "inherit",
+        color: palette.accent,
+        fontVariantNumeric: "tabular-nums",
+        whiteSpace: "nowrap"
+      });
+      const pagerEl = document.createElement("span");
+      Object.assign(pagerEl.style, {
+        fontSize: "10px",
+        color: palette.muted,
+        fontVariantNumeric: "tabular-nums",
+        whiteSpace: "nowrap"
+      });
+      rightCol.append(relEl, pagerEl);
+      strip.append(tag, content, rightCol);
+      card.append(strip);
+      let rotIdx = 0;
+      const paintTimeOnly = () => {
+        const cur = pool[rotIdx];
+        if (!cur) {
+          relEl.textContent = "";
+          return;
+        }
+        if (cfg.showRelativeTime && cur.expectedStartMs) {
+          const ref = countdownActive ? Date.now() : countdownReference;
+          relEl.textContent = formatRelativeScheduleTime(cur.expectedStartMs - ref, { prefix: true });
+        } else if (cfg.showDuration && cur.durationMin > 0) {
+          relEl.textContent = `${cur.durationMin}m`;
+        } else {
+          relEl.textContent = "";
+        }
+      };
+      const paintSlide = (animate = false) => {
+        const cur = pool[rotIdx];
+        if (!cur) {
+          titleEl.textContent = "Schedule Clear";
+          metaEl.textContent = "";
+          relEl.textContent = "";
+          pagerEl.textContent = "";
+          return;
+        }
+        const apply = () => {
+          titleEl.textContent = cur.title;
+          const mText = cfg.showMeta ? buildMetaLine(cur) : "";
+          metaEl.textContent = mText;
+          metaEl.style.display = mText ? "block" : "none";
+          pagerEl.textContent = pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : "";
+          paintTimeOnly();
+          content.style.opacity = "1";
+          content.style.transform = "translateY(0)";
+        };
+        if (!animate) {
+          apply();
+          return;
+        }
+        content.style.opacity = "0";
+        content.style.transform = "translateY(4px)";
+        const swapTimer = setTimeout(apply, 180);
+        startCleanupBag.push(() => clearTimeout(swapTimer));
+      };
+      paintSlide(false);
+      if (pool.length > 1) {
+        registerInterval(() => {
+          rotIdx = (rotIdx + 1) % pool.length;
+          paintSlide(true);
+        }, cfg.rotateSeconds * 1e3);
+      }
+      if (countdownActive && pool.length > 0) {
+        registerInterval(paintTimeOnly, 15e3);
+      }
+    } else {
+      if (cfg.showHeader && cfg.title) {
+        const head = document.createElement("div");
+        Object.assign(head.style, {
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
           fontWeight: "inherit",
-          letterSpacing: "0.07em",
-          padding: "2px 6px",
-          borderRadius: "4px",
-          background: isActive ? palette.accent : isDone ? `${palette.accentSecondary}33` : `${palette.muted}22`,
-          color: isActive ? "#090d16" : isDone ? palette.accentSecondary : palette.muted,
-          flex: "none"
+          letterSpacing: "0.08em",
+          textTransform: "uppercase",
+          color: palette.accent
         });
-        item.append(num);
+        const pct = segs.length ? Math.round(completed.size / segs.length * 100) : 0;
+        head.innerHTML = `<span></span><span style="color:${palette.muted};font-variant-numeric:tabular-nums;">${Math.min(activeIdx + 1, segs.length)} / ${segs.length}${cfg.showProgress ? ` \xB7 ${pct}%` : ""}</span>`;
+        head.firstChild.textContent = expandVariables(cfg.title, status);
+        card.append(head);
       }
-      const meta = document.createElement("div");
-      Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px", flex: "1", minWidth: "0" });
-      const ttl = document.createElement("span");
-      ttl.textContent = seg.title;
-      Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", textDecoration: isDone ? "line-through" : "none", wordBreak: "break-word" });
-      meta.append(ttl);
-      if (seg.subtitle && cfg.layout !== "compact") {
-        const sub = document.createElement("span");
-        sub.textContent = seg.subtitle;
-        Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted });
-        meta.append(sub);
-      }
-      item.append(meta);
-      if (cfg.showDuration && seg.durationMin > 0) {
-        const dur = document.createElement("span");
-        dur.textContent = `${seg.durationMin}m`;
-        Object.assign(dur.style, { fontSize: "11px", fontWeight: "inherit", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
-        item.append(dur);
-      }
-      list.append(item);
-    });
-    card.append(list);
+      const list = document.createElement("div");
+      const isHoriz = cfg.layout === "horizontal";
+      Object.assign(list.style, {
+        display: "grid",
+        gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, segs.length)}, minmax(0, 1fr))` : "1fr",
+        gap: "8px"
+      });
+      segs.forEach((seg, idx) => {
+        const isActive = idx === activeIdx;
+        const isDone = completed.has(idx) && !isActive;
+        const item = document.createElement("div");
+        Object.assign(item.style, {
+          display: "flex",
+          flexDirection: isHoriz ? "column" : "row",
+          alignItems: isHoriz ? "flex-start" : "center",
+          gap: "6px",
+          padding: cfg.layout === "compact" ? "6px 10px" : "9px 12px",
+          borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
+          background: isActive ? palette.isTransparent ? "transparent" : `${palette.accent}26` : palette.surface,
+          border: palette.hasBorder ? `1px solid ${isActive ? palette.accent : palette.borderColor}` : "none",
+          opacity: isDone ? "0.52" : "1"
+        });
+        if (cfg.showNumbers) {
+          const num = document.createElement("span");
+          num.textContent = isDone ? "DONE" : isActive ? "NOW" : String(idx + 1).padStart(2, "0");
+          Object.assign(num.style, {
+            fontSize: "10px",
+            fontWeight: "inherit",
+            letterSpacing: "0.07em",
+            padding: "2px 6px",
+            borderRadius: "4px",
+            background: isActive ? palette.accent : isDone ? `${palette.accentSecondary}33` : `${palette.muted}22`,
+            color: isActive ? "#090d16" : isDone ? palette.accentSecondary : palette.muted,
+            flex: "none"
+          });
+          item.append(num);
+        }
+        const meta = document.createElement("div");
+        Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "2px", flex: "1", minWidth: "0" });
+        const ttl = document.createElement("span");
+        ttl.textContent = seg.title;
+        Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: "inherit", textDecoration: isDone ? "line-through" : "none", wordBreak: "break-word" });
+        meta.append(ttl);
+        if (seg.subtitle && cfg.layout !== "compact") {
+          const sub = document.createElement("span");
+          sub.textContent = seg.subtitle;
+          Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted });
+          meta.append(sub);
+        }
+        item.append(meta);
+        if (cfg.showDuration && seg.durationMin > 0) {
+          const dur = document.createElement("span");
+          dur.textContent = `${seg.durationMin}m`;
+          Object.assign(dur.style, { fontSize: "11px", fontWeight: "inherit", color: palette.muted, fontVariantNumeric: "tabular-nums", flex: "none" });
+          item.append(dur);
+        }
+        list.append(item);
+      });
+      card.append(list);
+    }
+    if (startCleanupBag.length) {
+      timelineCleanups.set(host, () => startCleanupBag.forEach((fn) => {
+        try {
+          fn();
+        } catch {
+        }
+      }));
+    }
     root2.append(card);
     host.append(root2);
     return true;
@@ -16239,13 +16649,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_display_timing, import_display_source4, ROMAN_HOURS;
+  var import_display_timing, import_display_source4, timelineCleanups, ROMAN_HOURS;
   var init_display_timing = __esm({
     "public/js/overlay/display-timing.js"() {
       import_display_timing = __toESM(require_display_timing());
       import_display_source4 = __toESM(require_display_source());
       init_display_broadcast();
       init_variables();
+      timelineCleanups = /* @__PURE__ */ new WeakMap();
       ROMAN_HOURS = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
     }
   });
@@ -17498,6 +17909,58 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
     return out;
   }
+  function scheduleValues(status) {
+    const feed = status.scheduleFeed;
+    if (!feed || typeof feed !== "object") return {};
+    const out = {};
+    const writePrefixes = feed.provider === "ontime" ? ["schedule", "ontime"] : ["schedule"];
+    const emit = (suffix, val) => {
+      if (val === void 0 || val === null) return;
+      for (const p of writePrefixes) out[`${p}.${suffix}`] = val;
+    };
+    emit("provider", feed.provider || "");
+    emit("playback", feed.playback || "");
+    emit("countdown_active", feed.countdownActive ? "true" : "false");
+    emit("delay", Math.round((Number(feed.delayMs) || 0) / 6e4));
+    if (feed.current) {
+      const c = feed.current;
+      emit("now.id", c.id || "");
+      emit("now.title", c.title || "");
+      emit("now.subtitle", c.subtitle || "");
+      emit("now.category", c.category || "");
+      emit("now.system", c.system || "");
+      emit("now.system_tech", c.systemTech || "");
+      emit("now.year", c.year || "");
+      emit("now.players", Array.isArray(c.players) ? c.players.join(", ") : "");
+      emit("now.hosts", Array.isArray(c.hosts) ? c.hosts.join(", ") : "");
+      emit("now.commentators", Array.isArray(c.commentators) ? c.commentators.join(", ") : "");
+    }
+    if (feed.next) {
+      const n = feed.next;
+      emit("next.id", n.id || "");
+      emit("next.title", n.title || "");
+      emit("next.system", n.system || "");
+      emit("next.system_tech", n.systemTech || "");
+      emit("next.year", n.year || "");
+      emit("next.players", Array.isArray(n.players) ? n.players.join(", ") : "");
+      emit("next.in", n.inText || "");
+      emit("next.in_prefix", n.inPrefixText || "");
+      emit("next.time_iso", n.timeIso || "");
+    }
+    const upcoming = Array.isArray(feed.upcoming) ? feed.upcoming.slice(0, 10) : [];
+    upcoming.forEach((u, idx) => {
+      const n = idx + 1;
+      emit(`upcoming.${n}.id`, u.id || "");
+      emit(`upcoming.${n}.title`, u.title || "");
+      emit(`upcoming.${n}.system`, u.system || "");
+      emit(`upcoming.${n}.system_tech`, u.systemTech || "");
+      emit(`upcoming.${n}.year`, u.year || "");
+      emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(", ") : "");
+      emit(`upcoming.${n}.in`, u.inText || "");
+      emit(`upcoming.${n}.in_prefix`, u.inPrefixText || "");
+    });
+    return out;
+  }
   function externalValues(status) {
     const out = {};
     for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
@@ -17852,6 +18315,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ...triviaValues(status, now),
       ...tierListValues(status, now),
       ...subathonValues(status),
+      ...scheduleValues(status),
       ...customVarValues(status, linked, now),
       "stream.category": status.stream?.category?.name,
       "stream.live": status.viewers?.live ? "yes" : "no",

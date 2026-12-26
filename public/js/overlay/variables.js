@@ -248,6 +248,59 @@ function flattenExternal(value, prefix, out, depth = 0) {
     for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
     return out;
 }
+function scheduleValues(status) {
+    const feed = status.scheduleFeed;
+    if (!feed || typeof feed !== 'object') return {};
+    const out = {};
+    const writePrefixes = feed.provider === 'ontime' ? ['schedule', 'ontime'] : ['schedule'];
+    const emit = (suffix, val) => {
+        if (val === undefined || val === null) return;
+        for (const p of writePrefixes) out[`${p}.${suffix}`] = val;
+    };
+    emit('provider', feed.provider || '');
+    emit('playback', feed.playback || '');
+    emit('countdown_active', feed.countdownActive ? 'true' : 'false');
+    emit('delay', Math.round((Number(feed.delayMs) || 0) / 60000));
+    if (feed.current) {
+        const c = feed.current;
+        emit('now.id', c.id || '');
+        emit('now.title', c.title || '');
+        emit('now.subtitle', c.subtitle || '');
+        emit('now.category', c.category || '');
+        emit('now.system', c.system || '');
+        emit('now.system_tech', c.systemTech || '');
+        emit('now.year', c.year || '');
+        emit('now.players', Array.isArray(c.players) ? c.players.join(', ') : '');
+        emit('now.hosts', Array.isArray(c.hosts) ? c.hosts.join(', ') : '');
+        emit('now.commentators', Array.isArray(c.commentators) ? c.commentators.join(', ') : '');
+    }
+    if (feed.next) {
+        const n = feed.next;
+        emit('next.id', n.id || '');
+        emit('next.title', n.title || '');
+        emit('next.system', n.system || '');
+        emit('next.system_tech', n.systemTech || '');
+        emit('next.year', n.year || '');
+        emit('next.players', Array.isArray(n.players) ? n.players.join(', ') : '');
+        emit('next.in', n.inText || '');
+        emit('next.in_prefix', n.inPrefixText || '');
+        emit('next.time_iso', n.timeIso || '');
+    }
+    const upcoming = Array.isArray(feed.upcoming) ? feed.upcoming.slice(0, 10) : [];
+    upcoming.forEach((u, idx) => {
+        const n = idx + 1;
+        emit(`upcoming.${n}.id`, u.id || '');
+        emit(`upcoming.${n}.title`, u.title || '');
+        emit(`upcoming.${n}.system`, u.system || '');
+        emit(`upcoming.${n}.system_tech`, u.systemTech || '');
+        emit(`upcoming.${n}.year`, u.year || '');
+        emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(', ') : '');
+        emit(`upcoming.${n}.in`, u.inText || '');
+        emit(`upcoming.${n}.in_prefix`, u.inPrefixText || '');
+    });
+    return out;
+}
+
 function externalValues(status) {
     const out = {};
     for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
@@ -621,6 +674,7 @@ function variableTable(status = {}, context = {}, now = Date.now()) {
         ...triviaValues(status, now),
         ...tierListValues(status, now),
         ...subathonValues(status),
+        ...scheduleValues(status),
         ...customVarValues(status, linked, now),
         'stream.category': status.stream?.category?.name,
         'stream.live': status.viewers?.live ? 'yes' : 'no',

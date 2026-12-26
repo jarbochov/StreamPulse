@@ -388,14 +388,21 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     </div>
                 </div>`;
         } else if (k === 'timeline') {
+            const isScheduleLayout = cfg.layout === 'stacked-schedule' || cfg.layout === 'rotating-strip';
             designHost.innerHTML = `
                 <div class="inspector-section">
-                    <div class="micro-head">Rundown Layout</div>
+                    <div class="micro-head">Rundown &amp; Schedule Layout</div>
                     <div class="dl-theme-form-grid">
                         <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
-                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['horizontal', 'Horizontal Bar'], ['vertical', 'Vertical Sidebar'], ['compact', 'Compact']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Segments</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout" data-bc-rerender="1">${[['horizontal', 'Horizontal Bar'], ['vertical', 'Vertical Sidebar'], ['compact', 'Compact'], ['stacked-schedule', 'Stacked Full Schedule'], ['rotating-strip', 'Rotating Bottom Strip']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Segments</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option><option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Live Schedule Feed (API / Ontime)</option></select></label>
                         <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
+                        ${isScheduleLayout ? `
+                            <label class="field-label"><span>Max Upcoming</span><input type="number" class="input" data-bc-num="maxItems" min="1" max="20" value="${cfg.maxItems || 4}"></label>
+                        ` : ''}
+                        ${cfg.layout === 'rotating-strip' ? `
+                            <label class="field-label"><span>Rotate Interval (sec)</span><input type="number" class="input" data-bc-num="rotateSeconds" min="3" max="120" value="${cfg.rotateSeconds || 12}"></label>
+                        ` : ''}
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
                             <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
@@ -404,9 +411,15 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     </div>
                     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
                         <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress %</span></label>
+                        ${isScheduleLayout ? `
+                            ${cfg.layout === 'stacked-schedule' ? `<label class="check-row"><input type="checkbox" data-bc-bool="showCurrent" ${cfg.showCurrent !== false ? 'checked' : ''}><span>Current / Up Next Card</span></label>` : ''}
+                            <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Relative Times</span></label>
+                            <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" ${cfg.showMeta !== false ? 'checked' : ''}><span>System &amp; Players Meta</span></label>
+                        ` : `
+                            <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress %</span></label>
+                            <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Status Badges</span></label>
+                        `}
                         <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Durations</span></label>
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Status Badges</span></label>
                     </div>
                 </div>
                 ${cfg.sourceMode === 'segments' ? `
