@@ -74,8 +74,11 @@ async function api(url, method = 'GET', body = undefined) {
 
 function formatRel(diffMs) {
     const ms = Number(diffMs);
-    if (!Number.isFinite(ms) || ms <= 0) return 'SOON';
+    const soonText = (ontimeState?.config?.soonLabel || 'SOON').trim() || 'SOON';
+    const thresh = Math.max(0, Number(ontimeState?.config?.soonThresholdMin) || 0);
+    if (!Number.isFinite(ms) || ms <= 0) return soonText;
     const mins = Math.ceil(ms / 60000);
+    if (mins <= thresh) return soonText;
     if (mins <= 90) return `${mins} min`;
     const d = Math.floor(mins / 1440);
     const h = Math.floor((mins % 1440) / 60);
@@ -921,7 +924,9 @@ document.addEventListener('click', async e => {
             ontimeState = await api('/api/ontime/config', 'POST', {
                 filters: cleaned,
                 overlayDelaySeconds: Number($('ot-overlay-delay')?.value) || 0,
-                timeZone: $('ot-timezone')?.value || ''
+                timeZone: $('ot-timezone')?.value || '',
+                soonLabel: ($('ot-soon-label')?.value || '').trim() || 'SOON',
+                soonThresholdMin: Math.max(0, Math.min(120, Number($('ot-soon-min')?.value) || 0))
             });
             filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
             renderAll();

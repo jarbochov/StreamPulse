@@ -476,6 +476,9 @@ export function renderTimelineDesignerHtml({
                 <label class="field-label"><span>Active Badge Text</span><input type="text" class="input" data-bc-f="nowLabel" value="${esc(cfg.nowLabel || 'NOW')}" placeholder="NOW PLAYING"></label>
                 <label class="field-label"><span>Up-Next Badge Text</span><input type="text" class="input" data-bc-f="upNextLabel" value="${esc(cfg.upNextLabel || 'UP NEXT')}" placeholder="(UP NEXT)"></label>
                 ${isStacked ? `<label class="field-label"><span>Upcoming Section Label</span><input type="text" class="input" data-bc-f="upcomingHeader" value="${esc(cfg.upcomingHeader || '')}" placeholder="e.g. COMING UP"></label>` : ''}
+                <label class="field-label"><span>Imminent / &ldquo;Soon&rdquo; Text</span><input type="text" class="input" data-bc-f="soonLabel" value="${esc(cfg.soonLabel || '')}" placeholder="SOON (or global default)"></label>
+                <label class="field-label"><span>Show &ldquo;Soon&rdquo; Under (min)</span><input type="number" class="input" data-bc-num="soonThresholdMin" min="0" max="120" value="${Number(cfg.soonThresholdMin) || 0}"></label>
+                <label class="field-label"><span>Relative Time Prefix</span><input type="text" class="input" data-bc-f="relativePrefix" value="${esc(cfg.relativePrefix ?? 'in ')}" placeholder="in "></label>
             </div>
             <div class="tl-controls-grid" style="margin-bottom:10px;">
                 ${segControl('Inline Separator', 'metaSeparator', cfg.metaSeparator || ' · ', [

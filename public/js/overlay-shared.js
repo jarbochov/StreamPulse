@@ -9577,6 +9577,9 @@ html.sp-fx-paused .sp-num-prev {
           nowLabel: txt(src.nowLabel, "NOW", 32),
           upNextLabel: txt(src.upNextLabel, "UP NEXT", 32),
           upcomingHeader: txt(src.upcomingHeader, "", 48),
+          soonLabel: src.soonLabel !== void 0 ? String(src.soonLabel).trim().slice(0, 32) : "",
+          soonThresholdMin: Math.round(clamp(src.soonThresholdMin, 0, 0, 120)),
+          relativePrefix: src.relativePrefix !== void 0 ? String(src.relativePrefix).slice(0, 24) : "in ",
           currentBadgeMode: pick(src.currentBadgeMode, ["auto", "up-next", "now-and-up-next"], "auto"),
           currentBadgePosition: pick(src.currentBadgePosition, ["above", "inline", "right"], "above"),
           currentTimeMode: pick(src.currentTimeMode, ["hidden", "duration", "remaining"], defaultCurrentTimeMode),
@@ -16087,11 +16090,18 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 `;
     document.head.append(style);
   }
-  function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
+  function formatRelativeScheduleTime(diffMs, {
+    prefix = false,
+    relativePrefix = "in ",
+    soonLabel = "SOON",
+    soonThresholdMin = 0
+  } = {}) {
     const ms = Number(diffMs);
-    if (!Number.isFinite(ms) || ms <= 0) return "SOON";
+    const soonText = soonLabel || "SOON";
+    const thresh = Math.max(0, Number(soonThresholdMin) || 0);
+    if (!Number.isFinite(ms) || ms <= 0) return soonText;
     const mins = Math.ceil(ms / 6e4);
-    if (mins <= 0) return "SOON";
+    if (mins <= thresh) return soonText;
     let out = "";
     if (mins <= 90) {
       out = `${mins} min`;
@@ -16105,9 +16115,18 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (m > 0 || !parts.length) parts.push(`${m} m`);
       out = parts.join(" ");
     }
-    return prefix ? `in ${out}` : out;
+    if (!prefix) return out;
+    const pre = String(relativePrefix ?? "in ");
+    return pre ? /\s$/.test(pre) ? `${pre}${out}` : `${pre} ${out}` : out;
   }
-  function formatScheduleTimeValue(expectedStartMs, { style = "pill", countdownActive = false, countdownReference = Date.now() } = {}) {
+  function formatScheduleTimeValue(expectedStartMs, {
+    style = "pill",
+    countdownActive = false,
+    countdownReference = Date.now(),
+    soonLabel = "SOON",
+    soonThresholdMin = 0,
+    relativePrefix = "in "
+  } = {}) {
     if (!expectedStartMs) return "";
     if (style === "clock") {
       try {
@@ -16117,7 +16136,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     const ref = countdownActive ? Date.now() : countdownReference;
-    return formatRelativeScheduleTime(expectedStartMs - ref, { prefix: style === "prefix" });
+    return formatRelativeScheduleTime(expectedStartMs - ref, {
+      prefix: style === "prefix",
+      relativePrefix,
+      soonLabel,
+      soonThresholdMin
+    });
   }
   function getTimelineUrlOverrides() {
     if (typeof window === "undefined" || !window.location?.search) return {};
@@ -16130,6 +16154,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (p.has("currentBadge")) out.currentBadgeMode = p.get("currentBadge");
       if (p.has("currentTime")) out.currentTimeMode = p.get("currentTime");
       if (p.has("upcomingTimePos")) out.upcomingTimePosition = p.get("upcomingTimePos");
+      if (p.has("soonLabel")) out.soonLabel = p.get("soonLabel");
+      if (p.has("relativePrefix")) out.relativePrefix = p.get("relativePrefix");
+      if (p.has("soonMin")) {
+        const n = parseInt(p.get("soonMin"), 10);
+        if (Number.isFinite(n) && n >= 0) out.soonThresholdMin = Math.min(120, n);
+      }
       if (p.has("showCurrent")) out.showCurrent = p.get("showCurrent") !== "0" && p.get("showCurrent") !== "false";
       if (p.has("maxItems") || p.has("maxGames")) {
         const n = parseInt(p.get("maxItems") ?? p.get("maxGames"), 10);
@@ -16524,8 +16554,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ...overrides.upcomingTimePosition && ["right", "left", "below", "inline-title"].includes(overrides.upcomingTimePosition) ? { upcomingTimePosition: overrides.upcomingTimePosition } : {},
       ...overrides.showCurrent !== void 0 ? { showCurrent: overrides.showCurrent } : {},
       ...overrides.maxItems !== void 0 ? { maxItems: overrides.maxItems } : {},
-      ...overrides.rotateSeconds !== void 0 ? { rotateSeconds: overrides.rotateSeconds } : {}
+      ...overrides.rotateSeconds !== void 0 ? { rotateSeconds: overrides.rotateSeconds } : {},
+      ...overrides.soonLabel !== void 0 ? { soonLabel: overrides.soonLabel } : {},
+      ...overrides.soonThresholdMin !== void 0 ? { soonThresholdMin: overrides.soonThresholdMin } : {},
+      ...overrides.relativePrefix !== void 0 ? { relativePrefix: overrides.relativePrefix } : {}
     };
+    const effectiveSoonLabel = (cfg.soonLabel || "").trim() || (status?.scheduleFeed?.soonLabel || "").trim() || "SOON";
+    const effectiveSoonThresholdMin = cfg.soonThresholdMin > 0 ? cfg.soonThresholdMin : Number(status?.scheduleFeed?.soonThresholdMin) || 0;
+    const effectiveRelativePrefix = cfg.relativePrefix !== void 0 ? cfg.relativePrefix : "in ";
     const live = status?.broadcastState?.[definition.id] || {};
     const activeIdx = Math.max(0, Number(live.activeIndex) || 0);
     const completed = new Set(Array.isArray(live.completed) ? live.completed : []);
@@ -16614,7 +16650,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const registerRelNode = (el, expectedStartMs, styleMode = cfg.relativeTimeStyle) => {
       if (!el || !expectedStartMs) return;
       const update = () => {
-        el.textContent = formatScheduleTimeValue(expectedStartMs, { style: styleMode, countdownActive, countdownReference });
+        el.textContent = formatScheduleTimeValue(expectedStartMs, {
+          style: styleMode,
+          countdownActive,
+          countdownReference,
+          soonLabel: effectiveSoonLabel,
+          soonThresholdMin: effectiveSoonThresholdMin,
+          relativePrefix: effectiveRelativePrefix
+        });
       };
       update();
       relTimeNodes.push(update);
@@ -17057,7 +17100,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         if (cfg.showRelativeTime && cur.expectedStartMs) {
           const mode = cfg.relativeTimeStyle === "pill" ? "prefix" : cfg.relativeTimeStyle;
-          relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, { style: mode, countdownActive, countdownReference });
+          relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, {
+            style: mode,
+            countdownActive,
+            countdownReference,
+            soonLabel: effectiveSoonLabel,
+            soonThresholdMin: effectiveSoonThresholdMin,
+            relativePrefix: effectiveRelativePrefix
+          });
           relEl.style.display = relEl.textContent ? "inline-block" : "none";
           return Boolean(relEl.textContent);
         }

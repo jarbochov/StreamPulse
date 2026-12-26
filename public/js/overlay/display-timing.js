@@ -153,11 +153,18 @@ function ensureTimelineAnimCss() {
     document.head.append(style);
 }
 
-function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
+function formatRelativeScheduleTime(diffMs, {
+    prefix = false,
+    relativePrefix = 'in ',
+    soonLabel = 'SOON',
+    soonThresholdMin = 0
+} = {}) {
     const ms = Number(diffMs);
-    if (!Number.isFinite(ms) || ms <= 0) return 'SOON';
+    const soonText = soonLabel || 'SOON';
+    const thresh = Math.max(0, Number(soonThresholdMin) || 0);
+    if (!Number.isFinite(ms) || ms <= 0) return soonText;
     const mins = Math.ceil(ms / 60000);
-    if (mins <= 0) return 'SOON';
+    if (mins <= thresh) return soonText;
     let out = '';
     if (mins <= 90) {
         out = `${mins} min`;
@@ -171,10 +178,19 @@ function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
         if (m > 0 || !parts.length) parts.push(`${m} m`);
         out = parts.join(' ');
     }
-    return prefix ? `in ${out}` : out;
+    if (!prefix) return out;
+    const pre = String(relativePrefix ?? 'in ');
+    return pre ? (/\s$/.test(pre) ? `${pre}${out}` : `${pre} ${out}`) : out;
 }
 
-function formatScheduleTimeValue(expectedStartMs, { style = 'pill', countdownActive = false, countdownReference = Date.now() } = {}) {
+function formatScheduleTimeValue(expectedStartMs, {
+    style = 'pill',
+    countdownActive = false,
+    countdownReference = Date.now(),
+    soonLabel = 'SOON',
+    soonThresholdMin = 0,
+    relativePrefix = 'in '
+} = {}) {
     if (!expectedStartMs) return '';
     if (style === 'clock') {
         try {
@@ -184,7 +200,12 @@ function formatScheduleTimeValue(expectedStartMs, { style = 'pill', countdownAct
         }
     }
     const ref = countdownActive ? Date.now() : countdownReference;
-    return formatRelativeScheduleTime(expectedStartMs - ref, { prefix: style === 'prefix' });
+    return formatRelativeScheduleTime(expectedStartMs - ref, {
+        prefix: style === 'prefix',
+        relativePrefix,
+        soonLabel,
+        soonThresholdMin
+    });
 }
 
 function getTimelineUrlOverrides() {
@@ -198,6 +219,12 @@ function getTimelineUrlOverrides() {
         if (p.has('currentBadge')) out.currentBadgeMode = p.get('currentBadge');
         if (p.has('currentTime')) out.currentTimeMode = p.get('currentTime');
         if (p.has('upcomingTimePos')) out.upcomingTimePosition = p.get('upcomingTimePos');
+        if (p.has('soonLabel')) out.soonLabel = p.get('soonLabel');
+        if (p.has('relativePrefix')) out.relativePrefix = p.get('relativePrefix');
+        if (p.has('soonMin')) {
+            const n = parseInt(p.get('soonMin'), 10);
+            if (Number.isFinite(n) && n >= 0) out.soonThresholdMin = Math.min(120, n);
+        }
         if (p.has('showCurrent')) out.showCurrent = p.get('showCurrent') !== '0' && p.get('showCurrent') !== 'false';
         if (p.has('maxItems') || p.has('maxGames')) {
             const n = parseInt(p.get('maxItems') ?? p.get('maxGames'), 10);
@@ -627,8 +654,17 @@ export function renderDisplayTimeline(host, element, status, definition) {
         ...(overrides.upcomingTimePosition && ['right', 'left', 'below', 'inline-title'].includes(overrides.upcomingTimePosition) ? { upcomingTimePosition: overrides.upcomingTimePosition } : {}),
         ...(overrides.showCurrent !== undefined ? { showCurrent: overrides.showCurrent } : {}),
         ...(overrides.maxItems !== undefined ? { maxItems: overrides.maxItems } : {}),
-        ...(overrides.rotateSeconds !== undefined ? { rotateSeconds: overrides.rotateSeconds } : {})
+        ...(overrides.rotateSeconds !== undefined ? { rotateSeconds: overrides.rotateSeconds } : {}),
+        ...(overrides.soonLabel !== undefined ? { soonLabel: overrides.soonLabel } : {}),
+        ...(overrides.soonThresholdMin !== undefined ? { soonThresholdMin: overrides.soonThresholdMin } : {}),
+        ...(overrides.relativePrefix !== undefined ? { relativePrefix: overrides.relativePrefix } : {})
     };
+
+    const effectiveSoonLabel = (cfg.soonLabel || '').trim() || (status?.scheduleFeed?.soonLabel || '').trim() || 'SOON';
+    const effectiveSoonThresholdMin = cfg.soonThresholdMin > 0
+        ? cfg.soonThresholdMin
+        : (Number(status?.scheduleFeed?.soonThresholdMin) || 0);
+    const effectiveRelativePrefix = cfg.relativePrefix !== undefined ? cfg.relativePrefix : 'in ';
 
     const live = status?.broadcastState?.[definition.id] || {};
     const activeIdx = Math.max(0, Number(live.activeIndex) || 0);
@@ -720,7 +756,14 @@ export function renderDisplayTimeline(host, element, status, definition) {
     const registerRelNode = (el, expectedStartMs, styleMode = cfg.relativeTimeStyle) => {
         if (!el || !expectedStartMs) return;
         const update = () => {
-            el.textContent = formatScheduleTimeValue(expectedStartMs, { style: styleMode, countdownActive, countdownReference });
+            el.textContent = formatScheduleTimeValue(expectedStartMs, {
+                style: styleMode,
+                countdownActive,
+                countdownReference,
+                soonLabel: effectiveSoonLabel,
+                soonThresholdMin: effectiveSoonThresholdMin,
+                relativePrefix: effectiveRelativePrefix
+            });
         };
         update();
         relTimeNodes.push(update);
@@ -1198,7 +1241,14 @@ export function renderDisplayTimeline(host, element, status, definition) {
             }
             if (cfg.showRelativeTime && cur.expectedStartMs) {
                 const mode = cfg.relativeTimeStyle === 'pill' ? 'prefix' : cfg.relativeTimeStyle;
-                relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, { style: mode, countdownActive, countdownReference });
+                relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, {
+                    style: mode,
+                    countdownActive,
+                    countdownReference,
+                    soonLabel: effectiveSoonLabel,
+                    soonThresholdMin: effectiveSoonThresholdMin,
+                    relativePrefix: effectiveRelativePrefix
+                });
                 relEl.style.display = relEl.textContent ? 'inline-block' : 'none';
                 return Boolean(relEl.textContent);
             }

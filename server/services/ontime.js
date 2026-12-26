@@ -44,6 +44,8 @@ const DEFAULT_CONFIG = Object.freeze({
     filterContains: 'Break',
     filters: [{ field: 'System_Original', contains: 'Break' }],
     fieldMap: DEFAULT_FIELD_MAP,
+    soonLabel: 'SOON',
+    soonThresholdMin: 0,
     overlayDelaySeconds: 0,
     autoAssignEnabled: true
 });
@@ -165,6 +167,8 @@ function normalizePersistedState(input = {}) {
             filterField: filters[0]?.field || 'System_Original',
             filterContains: filters[0]?.contains || '',
             fieldMap,
+            soonLabel: cleanStr(cfg.soonLabel, 32) || 'SOON',
+            soonThresholdMin: Math.max(0, Math.min(120, Math.round(Number(cfg.soonThresholdMin) || 0))),
             overlayDelaySeconds: Math.max(0, Math.min(120, Number(cfg.overlayDelaySeconds) || 0)),
             autoAssignEnabled: cfg.autoAssignEnabled !== undefined ? Boolean(cfg.autoAssignEnabled) : true
         },
@@ -436,6 +440,8 @@ function createOntimeService({
                 countdownReference: scheduleState.countdownReference,
                 delayMs: scheduleState.delayMs,
                 timeRemainingMs: scheduleState.timeRemainingMs,
+                soonLabel: persisted.config.soonLabel,
+                soonThresholdMin: persisted.config.soonThresholdMin,
                 current: scheduleFeed.getSnapshot().current,
                 next: enrichedNext,
                 upcoming: enrichedUpcoming
@@ -465,6 +471,8 @@ function createOntimeService({
             countdownReference: scheduleState.countdownReference,
             delayMs: scheduleState.delayMs,
             timeRemainingMs: scheduleState.timeRemainingMs,
+            soonLabel: persisted.config.soonLabel,
+            soonThresholdMin: persisted.config.soonThresholdMin,
             current: enrichedCurrent,
             next: enrichedNext,
             upcoming: enrichedUpcoming

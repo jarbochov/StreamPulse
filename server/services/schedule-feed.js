@@ -9,11 +9,18 @@
  * consume this feed without coupling to any specific provider.
  */
 
-function formatRelativeTime(diffMs, { prefix = false } = {}) {
+function formatRelativeTime(diffMs, {
+    prefix = false,
+    soonLabel = 'SOON',
+    soonThresholdMin = 0,
+    relativePrefix = 'in '
+} = {}) {
     const ms = Number(diffMs);
-    if (!Number.isFinite(ms) || ms <= 0) return 'SOON';
+    const soonText = cleanStr(soonLabel, 32) || 'SOON';
+    const thresh = Math.max(0, Number(soonThresholdMin) || 0);
+    if (!Number.isFinite(ms) || ms <= 0) return soonText;
     const totalMins = Math.ceil(ms / 60000);
-    if (totalMins <= 0) return 'SOON';
+    if (totalMins <= thresh) return soonText;
     let body = '';
     if (totalMins <= 90) {
         body = `${totalMins} min`;
@@ -27,7 +34,9 @@ function formatRelativeTime(diffMs, { prefix = false } = {}) {
         if (mins > 0 || parts.length === 0) parts.push(`${mins} m`);
         body = parts.join(' ');
     }
-    return prefix ? `in ${body}` : body;
+    if (!prefix) return body;
+    const pre = String(relativePrefix ?? 'in ');
+    return pre ? (/\s$/.test(pre) ? `${pre}${body}` : `${pre} ${body}`) : body;
 }
 
 function cleanStr(val, max = 200) {
@@ -107,6 +116,8 @@ function emptySnapshot() {
         countdownReference: 0,
         delayMs: 0,
         timeRemainingMs: 0,
+        soonLabel: 'SOON',
+        soonThresholdMin: 0,
         current: null,
         next: null,
         upcoming: [],
@@ -122,6 +133,8 @@ function computeBroadcastSig(snap) {
         countdownActive: snap.countdownActive,
         countdownReference: snap.countdownActive ? 0 : Math.floor((snap.countdownReference || 0) / 60000),
         delayMs: Math.round((snap.delayMs || 0) / 1000),
+        soonLabel: snap.soonLabel || 'SOON',
+        soonThresholdMin: Number(snap.soonThresholdMin) || 0,
         current: snap.current ? {
             id: snap.current.id,
             title: snap.current.title,
@@ -186,6 +199,10 @@ function createScheduleFeedService({
 
     function getSnapshot() {
         const nowRef = snapshot.countdownActive ? Date.now() : (snapshot.countdownReference || Date.now());
+        const soonOpts = {
+            soonLabel: snapshot.soonLabel || 'SOON',
+            soonThresholdMin: Number(snapshot.soonThresholdMin) || 0
+        };
         const enrichItem = item => {
             if (!item) return null;
             const withArt = attachArt(item);
@@ -193,8 +210,8 @@ function createScheduleFeedService({
             return {
                 ...withArt,
                 inMs,
-                inText: inMs !== null ? formatRelativeTime(inMs) : '',
-                inPrefixText: inMs !== null ? formatRelativeTime(inMs, { prefix: true }) : ''
+                inText: inMs !== null ? formatRelativeTime(inMs, soonOpts) : '',
+                inPrefixText: inMs !== null ? formatRelativeTime(inMs, { ...soonOpts, prefix: true }) : ''
             };
         };
         const upcoming = (snapshot.upcoming || []).map(enrichItem);
@@ -225,6 +242,8 @@ function createScheduleFeedService({
                 : Date.now(),
             delayMs: Number.isFinite(Number(payload.delayMs)) ? Number(payload.delayMs) : 0,
             timeRemainingMs: Number.isFinite(Number(payload.timeRemainingMs)) ? Math.max(0, Number(payload.timeRemainingMs)) : 0,
+            soonLabel: cleanStr(payload.soonLabel, 32) || 'SOON',
+            soonThresholdMin: Number.isFinite(Number(payload.soonThresholdMin)) ? Math.max(0, Math.min(120, Math.round(Number(payload.soonThresholdMin)))) : 0,
             current,
             next,
             upcoming,

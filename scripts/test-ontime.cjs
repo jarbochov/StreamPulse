@@ -134,11 +134,14 @@ test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnigh
     assert.equal(onBreak.current.isUpNext, true);
     assert.deepEqual(onBreak.upcoming.map(u => u.id), ['cue_3']);
 
-    // 3. Relative time formatter rules
+    // 3. Relative time formatter rules (including customizable soonLabel, soonThresholdMin & relativePrefix)
     assert.equal(formatRelativeTime(0), 'SOON');
     assert.equal(formatRelativeTime(-5000), 'SOON');
+    assert.equal(formatRelativeTime(0, { soonLabel: 'ANY MOMENT' }), 'ANY MOMENT');
+    assert.equal(formatRelativeTime(2 * M, { soonLabel: 'STARTING SOON', soonThresholdMin: 3 }), 'STARTING SOON');
     assert.equal(formatRelativeTime(45 * M), '45 min');
     assert.equal(formatRelativeTime(45 * M, { prefix: true }), 'in 45 min');
+    assert.equal(formatRelativeTime(45 * M, { prefix: true, relativePrefix: 'Starts in ' }), 'Starts in 45 min');
     assert.equal(formatRelativeTime(135 * M), '2 h 15 m');
     assert.equal(formatRelativeTime(DAY_MS + 3 * H + 10 * M), '1 d 3 h 10 m');
 
@@ -653,6 +656,10 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         assert.match(await page.evaluate(() => document.body.textContent), /in 40 min/);
         assert.ok(await page.$('.sp-tl-anim-time'), 'choreographed-zoom must attach .sp-tl-anim-time');
         assert.ok(await page.$('.sp-tl-anim-title'), 'choreographed-zoom must attach .sp-tl-anim-title');
+
+        // Verify URL query overrides (?soonLabel=...&soonMin=...) override imminent text cleanly
+        await page.goto(`${origin}/overlays/display.html?id=${stripDisp.id}&soonLabel=SHORTLY&soonMin=60`);
+        await page.waitForFunction(() => document.body.textContent.includes('SHORTLY'));
 
         // 2. Enable Ontime, ingest rundown, test Ontime Studio end-to-end
         ontimeEnabled = true;

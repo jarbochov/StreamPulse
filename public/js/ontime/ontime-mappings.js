@@ -489,6 +489,14 @@ export function renderMappingsTab({
                     <span>Timezone (optional IANA)</span>
                     <input type="text" id="ot-timezone" value="${esc(cfg.timeZone || '')}" placeholder="Local system time (e.g. America/New_York)">
                 </label>
+                <label class="ot-field">
+                    <span>Imminent / &ldquo;Soon&rdquo; Text</span>
+                    <input type="text" id="ot-soon-label" value="${esc(cfg.soonLabel || 'SOON')}" placeholder="SOON">
+                </label>
+                <label class="ot-field">
+                    <span>Show &ldquo;Soon&rdquo; Under (minutes)</span>
+                    <input type="number" id="ot-soon-min" min="0" max="120" value="${Number(cfg.soonThresholdMin) || 0}">
+                </label>
             </div>
         </div>
 
