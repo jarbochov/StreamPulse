@@ -24,6 +24,8 @@ import { expandVariables, resolveColorToken } from './variables.js';
 const { variableKey } = variablePaths;
 
 let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, broadcastStateCache = {}, revision = null, pending = null;
+const csvSnapshotIds = new WeakMap();
+let nextCsvSnapshotId = 0;
 let rundownCache = null, rundownPending = null, rundownRequested = 0, rundownLoaded = -1, rundownGeneration = 0;
 export async function loadScheduleRundown(status, elements, force = false) {
     if (force) rundownRequested += 1;
@@ -348,7 +350,9 @@ export function renderVariableDisplay(host, element, status = {}) {
     const scheduleSig = definition?.kind === 'timeline' || definition?.table?.sourceMode === 'schedule' || definition?.ticker?.sourceMode === 'schedule' || definition?.carousel?.sourceMode === 'schedule' || definition?.lowerThird?.sourceMode === 'schedule' || definition?.quoteCard?.sourceMode === 'schedule'
         ? [status.scheduleRundown?.revision, status.scheduleFeed?.updatedAt, status.scheduleFeed?.current?.id, status.scheduleFeed?.current?.resolvedRoles, status.scheduleFeed?.current?.tagsMeta, status.scheduleFeed?.current?.resolvedCatalogs, status.scheduleFeed?.next?.id, status.scheduleFeed?.next?.resolvedRoles]
         : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
+    const csvSnapshot = definition?.table?.sourceMode === 'csv' ? status.csvTables?.[definition.id] : null;
+    if (csvSnapshot && !csvSnapshotIds.has(csvSnapshot)) csvSnapshotIds.set(csvSnapshot, ++nextCsvSnapshotId);
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig, csvSnapshot ? csvSnapshotIds.get(csvSnapshot) : null]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
     host._displaySignature = signature;
     if (definition?.kind === 'badge') {
@@ -401,7 +405,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (definition.kind === 'timeline') return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'comparison') return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'clock') return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
-    if (definition.kind === 'table' && ['schedule', 'manual'].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
+    if (definition.kind === 'table' && ['schedule', 'manual', 'csv'].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);
     if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition, { skipSignature: true });

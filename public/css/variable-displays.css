@@ -25,6 +25,7 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 .display-empty p { max-width: 600px; margin: 0 auto 16px; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
 .display-empty a, .preview-footer a, .placement-note a { color: var(--accent); }
 .display-alert { margin: 0 0 16px; padding: 10px 13px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-soft-bg); color: var(--text); font-size: 13px; line-height: 1.45; }
+.csv-source-warning { color: var(--danger); }
 .display-alert[data-kind="success"] { border-color: var(--success); background: color-mix(in srgb, var(--success) 12%, var(--bg-card)); }
 .display-alert[data-kind="info"] { border-color: var(--accent); background: var(--accent-bg); }
 .display-builder[hidden], .display-library[hidden] { display: none; }

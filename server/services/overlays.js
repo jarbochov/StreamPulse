@@ -819,7 +819,7 @@ const ASSET_KIND_BY_EXT = {
     '.mp4': 'video', '.webm': 'video', '.ogg': 'video',
     '.ttf': 'font', '.otf': 'font', '.woff': 'font', '.woff2': 'font',
     '.mp3': 'audio', '.wav': 'audio', '.m4a': 'audio', '.aac': 'audio', '.oga': 'audio',
-    '.txt': 'text', '.md': 'text', '.markdown': 'text', '.text': 'text'
+    '.txt': 'text', '.md': 'text', '.markdown': 'text', '.text': 'text', '.csv': 'text'
 };
 const assetKind = name => ASSET_KIND_BY_EXT[path.extname(name).toLowerCase()] || 'other';
 const assetLabel = name => name.replace(/^[a-z0-9]{6,}-/, '').replace(/\.[A-Za-z0-9]+$/, '').replace(/^[-_.]+|[-_.]+$/g, '');

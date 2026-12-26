@@ -39,15 +39,15 @@ export function createTableDesigner(root, context) {
     function render() {
         const draft = context.getDraft(), set = context.getSets().find(set => set.id === draft.catalogId);
         draft.table ||= defaultTable();
-        const table = draft.table, isSchedule = table.sourceMode === 'schedule', isManual = table.sourceMode === 'manual';
+        const table = draft.table, isSchedule = table.sourceMode === 'schedule', isManual = table.sourceMode === 'manual', isCsv = table.sourceMode === 'csv';
         const choices = isSchedule ? scheduleFieldOptions(context.getRundown(), context.getSets())
-            : isManual ? table.columns.map(column => [column.key, column.label]) : tableFieldOptions(context.getSets(), set, '', 0, '', table.memberSource);
-        const filterChoices = !isSchedule && !isManual
+            : isManual ? table.columns.map(column => [column.key, column.label]) : isCsv ? (context.getCsv()?.fields || []).map(field => [field.key, field.label]) : tableFieldOptions(context.getSets(), set, '', 0, '', table.memberSource);
+        const filterChoices = !isSchedule && !isManual && !isCsv
             ? relatedFieldChoices(context.getSets(), draft.catalogId, table.memberSource).map(field => [field.key, field.label])
             : choices;
         const filters = isSchedule ? table.scheduleFilters || [] : table.memberFilters || [];
         root.innerHTML = `
-            <div class="builder-card-heading"><div><h3>Table columns</h3><p class="display-muted">Choose fields, including linked entry fields. Drag columns to reorder.</p></div><button class="btn btn-sm" type="button" data-table-add${table.columns.length >= 12 ? ' disabled' : ''}>Add column</button></div>
+            <div class="builder-card-heading"><div><h3>Table columns</h3><p class="display-muted">Choose fields, including linked entry fields. Drag columns to reorder.</p></div><button class="btn btn-sm" type="button" data-table-add${table.columns.length >= 12 || (isCsv && !choices.some(([key]) => !table.columns.some(column => column.key === key))) ? ' disabled' : ''}>Add column</button></div>
             <div id="table-column-editor">${table.columns.map((column, index) => `
                 <fieldset class="table-column" data-column="${index}" draggable="true"><legend style="display:inline-flex;align-items:center;gap:6px;"><span class="table-drag-grip" title="Drag to reorder column" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);">${GRIP_SVG}</span>Column ${index + 1}</legend>
                     ${isManual ? `<p class="display-muted">Column ID: <code>${esc(column.key)}</code></p>` : ''}
@@ -55,7 +55,7 @@ export function createTableDesigner(root, context) {
                     ${F.text('label', 'Header label', column.label)}
                     ${F.number('width', 'Relative width', column.width, { min: .2, max: 12, step: .1 })}
                     ${F.select('type', 'Cell type', column.type, [['text', 'Text'], ['image', 'Image'], ['color', 'Color'], ['toggle', 'Toggle']])}
-                    ${column.type === 'text' && !isSchedule && !isManual ? `${F.select('contentSource', 'Content', column.contentSource || 'value', [['value', 'Entry value'], ['field-label', 'Field label']])}
+                    ${column.type === 'text' && !isSchedule && !isManual && !isCsv ? `${F.select('contentSource', 'Content', column.contentSource || 'value', [['value', 'Entry value'], ['field-label', 'Field label']])}
                     ${F.select('valueFormat', 'Format', column.valueFormat || 'inherit', [['inherit', 'Use source default'], ['full', 'Full'], ['short', 'Short']])}
                     ${column.valueFormat === 'short' && column.contentSource !== 'field-label' ? F.select('shortField', 'Alternate short field', column.shortField || '', [['', 'Use saved short value'], ...choices.filter(([key]) => key !== column.key)]) : ''}` : ''}
                     ${F.select('align', 'Alignment', column.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])}</div>
@@ -71,8 +71,8 @@ export function createTableDesigner(root, context) {
                 ${F.color('alternateColor', 'Alternating row color', table.alternateColor)}
                 ${F.select('sortKey', 'Sort rows', table.sortKey, [['', 'Manual / source order'], ...choices])}
                 ${F.select('sortDirection', 'Sort direction', table.sortDirection, [['asc', 'Ascending'], ['desc', 'Descending']])}
-            </div><p class="display-muted">${isSchedule ? 'Entire rundown includes past events. A maximum of 0 shows every matching row.' : isManual ? 'Drag rows below to reorder them.' : 'Configure default rows and linked Variable Set source in Step 1 above; individual placements can still override them.'}</p>
-            <div class="table-row-order" aria-label="Manual row order">${isSchedule || isManual ? '' : orderedEntries(set, table).map(entry => `<div class="table-row-item" draggable="true" data-row="${esc(entry.id)}" style="display:flex;align-items:center;gap:8px;cursor:grab;"><span class="table-drag-grip" title="Drag to reorder row" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);">${GRIP_SVG}</span><span>${esc(entry.label || entry.id)}</span></div>`).join('')}</div></details>
+            </div><p class="display-muted">${isSchedule ? 'Entire rundown includes past events. A maximum of 0 shows every matching row.' : isManual ? 'Drag rows below to reorder them.' : isCsv ? 'Rows follow the CSV file order unless a sort field is selected.' : 'Configure default rows and linked Variable Set source in Step 1 above; individual placements can still override them.'}</p>
+            <div class="table-row-order" aria-label="Manual row order">${isSchedule || isManual || isCsv ? '' : orderedEntries(set, table).map(entry => `<div class="table-row-item" draggable="true" data-row="${esc(entry.id)}" style="display:flex;align-items:center;gap:8px;cursor:grab;"><span class="table-drag-grip" title="Drag to reorder row" style="cursor:grab;display:inline-flex;align-items:center;color:var(--text-muted);">${GRIP_SVG}</span><span>${esc(entry.label || entry.id)}</span></div>`).join('')}</div></details>
             ${isManual ? `<details class="sect" open><summary>Manual rows</summary>
                 <p class="display-muted">Rows are saved with this display. Drag to reorder, or turn a row off to hide it.</p>
                 ${(table.manualRows || []).map((row, index) => `<fieldset class="table-row-item" draggable="true" data-row="${esc(row.id)}"><legend><span class="table-drag-grip" title="Drag to reorder">${GRIP_SVG}</span> Row ${index + 1}</legend><p class="display-muted">Row ID: <code>${esc(row.id)}</code></p>
@@ -148,7 +148,7 @@ export function createTableDesigner(root, context) {
         if (button.hasAttribute('data-schedule-filter-add')) {
             const filterKey = table.sourceMode === 'schedule' ? 'scheduleFilters' : 'memberFilters';
             table[filterKey] ||= [];
-            if (table[filterKey].length < 12) table[filterKey].push({ field: table.sourceMode === 'schedule' ? 'schedule:standard:title' : table.sourceMode === 'manual' ? table.columns[0].key : '$label', op: 'contains', value: '' });
+            if (table[filterKey].length < 12) table[filterKey].push({ field: table.sourceMode === 'schedule' ? 'schedule:standard:title' : table.sourceMode === 'csv' ? context.getCsv()?.fields?.[0]?.key : table.sourceMode === 'manual' ? table.columns[0].key : '$label', op: 'contains', value: '' });
             context.onChange(); render(); return;
         }
         if (button.hasAttribute('data-schedule-filter-remove')) {
@@ -160,6 +160,7 @@ export function createTableDesigner(root, context) {
             if (table.columns.length >= 12) return;
             const choices = table.sourceMode === 'schedule'
                 ? scheduleFieldOptions(context.getRundown(), context.getSets())
+                : table.sourceMode === 'csv' ? (context.getCsv()?.fields || []).map(field => [field.key, field.label])
                 : tableFieldOptions(context.getSets(), context.getSets().find(set => set.id === draft.catalogId), '', 0, '', table.memberSource);
             const [key, label] = table.sourceMode === 'manual'
                 ? [`col_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, `Column ${table.columns.length + 1}`]

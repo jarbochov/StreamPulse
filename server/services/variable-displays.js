@@ -23,6 +23,11 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     const carouselState = {};
     let revision = Date.now();
     const copy = value => globalThis.structuredClone(value);
+    const csvAssetName = source => {
+        if (source?.mode !== 'library') return '';
+        try { return decodeURIComponent(String(source.path || '').replace(/^\/custom-overlay-assets\//, '')); }
+        catch { return ''; }
+    };
     const emitState = () => ({
         displays: copy(displays),
         themes: copy(themes),
@@ -124,6 +129,23 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     }
     reload();
     return {
+        csvAssetUsers(name) {
+            return displays.filter(display => display.kind === 'table' && display.table?.sourceMode === 'csv'
+                && csvAssetName(display.table.csv) === name)
+                .map(display => ({ id: display.id, name: display.name }));
+        },
+        renameCsvAsset(oldName, newName) {
+            const newUrl = `/custom-overlay-assets/${encodeURIComponent(newName)}`;
+            let changed = false;
+            const next = displays.map(display => {
+                if (display.kind !== 'table' || display.table?.sourceMode !== 'csv'
+                    || csvAssetName(display.table.csv) !== oldName) return display;
+                changed = true;
+                return { ...display, table: { ...display.table, csv: { ...display.table.csv, path: newUrl } } };
+            });
+            if (changed) persist(next);
+            return changed;
+        },
         reload,
         getState: () => emitState(),
         getRevision: () => revision,
@@ -586,7 +608,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 || (display.kind === 'bingo' && display.bingo?.sourceMode === 'set')
                 || (display.kind === 'checklist' && display.checklist?.sourceMode === 'set')
                 || (display.kind === 'carousel' && display.carousel?.sourceMode === 'set')
-                || (!NO_CATALOG_KINDS.has(display.kind) && !(display.kind === 'table' && ['schedule', 'manual'].includes(display.table?.sourceMode)));
+                || (!NO_CATALOG_KINDS.has(display.kind) && !(display.kind === 'table' && ['schedule', 'manual', 'csv'].includes(display.table?.sourceMode)));
             if (!display.id || (needsCatalog && !display.catalogId)) throw new Error('Choose an item catalog and a display ID');
             if (display.id !== id) throw new Error('Invalid display ID');
             if (!displays.some(item => item.id === display.id) && displays.length >= 100) throw new Error('Display library is full');

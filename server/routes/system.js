@@ -69,11 +69,14 @@ function createSystemRoutes({
             }
             let wanted = 'text';
             try {
-                wanted = JSON.parse(await readRequestBody(req) || '{}').kind === 'media' ? 'media' : 'text';
+                const kind = JSON.parse(await readRequestBody(req) || '{}').kind;
+                wanted = ['media', 'csv'].includes(kind) ? kind : 'text';
             } catch {
                 /* default to text */
             }
-            const chooser = wanted === 'media'
+            const chooser = wanted === 'csv'
+                ? { prompt: 'Choose a CSV file', types: '"public.comma-separated-values-text", "csv"' }
+                : wanted === 'media'
                 ? { prompt: 'Choose an image or video', types: '"public.image", "public.movie", "png", "jpg", "jpeg", "gif", "webp", "svg", "mp4", "webm", "ogg"' }
                 : { prompt: 'Choose a text or Markdown file', types: '"public.plain-text", "net.daringfireball.markdown", "txt", "md", "markdown"' };
             const script = `tell application "System Events"\n activate\n set chosen to choose file with prompt "${chooser.prompt}" of type {${chooser.types}}\n return POSIX path of chosen\nend tell`;

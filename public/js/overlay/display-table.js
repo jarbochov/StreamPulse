@@ -6,8 +6,12 @@ import { scheduleRows, scheduleFieldValue, matchesScheduleFilters, sortScheduleR
 
 export function renderDisplayTable(host, element, status, definition) {
     const schedule = definition.table?.sourceMode === 'schedule';
+    const csv = definition.table?.sourceMode === 'csv';
+    const source = definition.table.csv;
+    const csvData = status.csvTables?.[definition.id];
+    const csvKey = JSON.stringify([source?.mode, source?.path, source?.headers !== false]);
     let { set, entries } = schedule ? { set: null, entries: scheduleRows(status.scheduleRundown, status.scheduleFeed, definition.table.scheduleRange, definition.table.scheduleIncludeBreaks) }
-        : getDisplayRows(status.variableSets, definition, element.display);
+        : getDisplayRows(status.variableSets, definition, element.display, csvData?._csvSourceKey === csvKey ? csvData : null);
     if (schedule && definition.table.scheduleFilters?.length) {
         entries = entries.filter(entry => matchesScheduleFilters(entry, definition.table.scheduleFilters, status.scheduleRundown, status.variableSets || []));
     }
@@ -15,7 +19,7 @@ export function renderDisplayTable(host, element, status, definition) {
         entries = sortScheduleRows(entries, definition.table.sortKey, definition.table.sortDirection, status.scheduleRundown, status.variableSets || []);
     }
     if (schedule && definition.table.maxRows > 0) entries = entries.slice(0, definition.table.maxRows);
-    const manual = definition.table?.sourceMode === 'manual';
+    const manual = definition.table?.sourceMode === 'manual' || csv;
     const hasLinkedSource = Boolean(element.display?.setId || (definition.table?.memberSource?.mode === 'linked' && definition.table?.memberSource?.setId));
     if (!schedule && !manual && (!set || (!entries.length && (hasLinkedSource || ['active', 'slots', 'group', 'ordered'].includes(element.display?.rows))))) return false;
     const config = definition.table;

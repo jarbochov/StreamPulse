@@ -1176,6 +1176,9 @@
         }
 
         currentPage = nextId;
+        if (!isHidden()) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
+            if (changed && currentOverlay) render(currentOverlay);
+        });
         triggerPageVarRotations(nextId);
         const { masked, top } = ensureLayers();
         const activeCutouts = pageElements(currentOverlay).filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
@@ -1518,6 +1521,7 @@
                 if (liveStatus.modules?.variableSets !== false) setupVarRotations(overlay);
             }
             await shared.loadLiveExtras(liveStatus, overlay.elements);
+            await shared.refreshCsvTables(liveStatus, pageElements(overlay), overlay.elements);
             await shared.refreshTextSources(overlay.elements);
             if (pagesOn(overlay) && !pageParam) {
                 try {
@@ -1841,7 +1845,7 @@
                         } else {
                             setupVarRotations(message.data.overlay);
                         }
-                        Promise.all([shared.refreshTextSources(message.data.overlay.elements), shared.loadLiveExtras(liveStatus, message.data.overlay.elements)]).finally(() => render(message.data.overlay));
+                        Promise.all([shared.refreshTextSources(message.data.overlay.elements), shared.loadLiveExtras(liveStatus, message.data.overlay.elements)]).then(() => shared.refreshCsvTables(liveStatus, pageElements(message.data.overlay), message.data.overlay.elements)).finally(() => render(message.data.overlay));
                     }
                     else { clearVarRotTimers(); stopAlerts(); root.replaceChildren(); }
                 }
@@ -1863,6 +1867,7 @@
     const textSourceTimer = setInterval(async () => {
         if (isHidden()) return;
         if (currentOverlay && await shared.refreshTextSources(currentOverlay.elements)) render(currentOverlay);
+        if (currentOverlay && await shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements)) render(currentOverlay);
     }, 3000);
     const statusPollTimer = setInterval(refreshStatus, 5000);
     const placeholderTickTimer = setInterval(tickPlaceholders, 1000);
@@ -1899,6 +1904,9 @@
                     if (changed && currentOverlay) render(currentOverlay);
                 });
             }
+            if (currentOverlay) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
+                if (changed && currentOverlay) render(currentOverlay);
+            });
         }
     };
     if (window.StreamPulseIdle) window.StreamPulseIdle.onChange(handleVisibilityChange);

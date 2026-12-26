@@ -36,6 +36,7 @@ import displayTiming from '../../../shared/display-timing.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
 import borderCatalog from '../../../shared/border-catalog.cjs';
 import { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown } from './displays.js';
+import { refreshCsvTables, csvSourceError } from './display-csv.js';
 import { renderMiniCounterHtml } from './display-counter.js';
 import { playCountdownTone } from './display-countdown.js';
 import { applyNumberAnimation, cleanupNumberAnimation } from './number-anim.js';
@@ -51,7 +52,7 @@ Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, r
 Object.assign(root.OverlayShared, numericBindings);
 Object.assign(root.OverlayShared, displaySchedule);
 Object.assign(root.OverlayShared, variableLinks);
-Object.assign(root.OverlayShared, variableDisplays, displaySource, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, playCountdownTone });
+Object.assign(root.OverlayShared, variableDisplays, displaySource, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, refreshCsvTables, csvSourceError, playCountdownTone });
 Object.assign(root.OverlayShared, displayTable);
 Object.assign(root.OverlayShared, displayCounter, { renderMiniCounterHtml });
 Object.assign(root.OverlayShared, displayMeter);

@@ -5,36 +5,42 @@ function toCsvCell(val) {
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function parseCsvRows(text) {
+function parseCsvRows(text, { strict = false } = {}) {
     const rows = [];
     let row = [];
     let cell = '';
     let inQuotes = false;
+    let closedQuote = false;
     const clean = String(text || '').replace(/^\uFEFF/, '');
     for (let i = 0; i < clean.length; i++) {
         const ch = clean[i];
         if (inQuotes) {
             if (ch === '"') {
                 if (clean[i + 1] === '"') { cell += '"'; i++; }
-                else inQuotes = false;
+                else { inQuotes = false; closedQuote = true; }
             } else {
                 cell += ch;
             }
         } else if (ch === '"') {
+            if (strict && (cell || closedQuote)) throw new Error('CSV contains an invalid quoted field');
             inQuotes = true;
         } else if (ch === ',') {
             row.push(cell);
             cell = '';
+            closedQuote = false;
         } else if (ch === '\r' || ch === '\n') {
             if (ch === '\r' && clean[i + 1] === '\n') i++;
             row.push(cell);
             if (row.some(c => c.trim() !== '')) rows.push(row);
             row = [];
             cell = '';
+            closedQuote = false;
         } else {
+            if (strict && closedQuote) throw new Error('CSV contains text after a closing quote');
             cell += ch;
         }
     }
+    if (strict && inQuotes) throw new Error('CSV contains an unterminated quoted field');
     row.push(cell);
     if (row.some(c => c.trim() !== '')) rows.push(row);
     return rows;

@@ -1323,6 +1323,7 @@ Table text columns also accept `contentSource`, `valueFormat` (`"inherit"`, `"fu
 | `/api/variable-displays/:id` | `POST`, `PUT` | Update an existing Saved Display design by ID |
 | `/api/variable-displays/:id` | `DELETE` | Delete a Saved Display (returns `409` with `{ error, dependencies }` if still placed in overlays/presets) |
 | `/api/variable-displays/:id/table/row` | `GET`, `POST` | Update a manual Table cell or row visibility; see below |
+| `/api/variable-displays/csv-source` | `GET` | Read a CSV source for a Table; see below |
 | `/api/variable-displays/:id/bingo` | `GET` | Read persisted Bingo Card board state (`{ id, state }`) |
 | `/api/variable-displays/:id/bingo/toggle` | `GET`, `POST` | Stamp or unstamp a square (`?cell=0`, optional `?stamped=0\|1` or JSON `{ cell, stamped }`) |
 | `/api/variable-displays/:id/bingo/shuffle` | `GET`, `POST` | Shuffle prompt order (`?count=25` or `{ count }`) and clear stamps |
@@ -1335,6 +1336,8 @@ Table text columns also accept `contentSource`, `valueFormat` (`"inherit"`, `"fu
 See [Display Library](variable-displays.md) for layout behavior and Operator Mode integration.
 
 For manual Tables, `table.sourceMode` is `"manual"` and `table.manualRows` contains `{id, enabled, values:{columnId:value}}`. Row and column IDs are shown in the Table designer. Update a single cell with `POST /api/variable-displays/my-table/table/row` and `{"row":"row_1","field":"column_1","value":"Opening"}`, or show/hide it with `{"row":"row_1","enabled":false}`. A Companion-friendly equivalent is `GET /api/variable-displays/my-table/table/row?row=row_1&field=column_1&value=Opening` or `?row=row_1&enabled=0`. `enabled` accepts `true`, `false`, `1`, or `0`; an empty string is a valid cell value. Query parameters take precedence over JSON fields. Success returns `{ok:true,display:<complete updated display>}` and broadcasts the saved design; invalid IDs, missing updates, and invalid values return HTTP 400 `{error}`. This endpoint updates one row without replacing other rows or columns.
+
+For CSV Tables, save `table.sourceMode:"csv"` and `table.csv:{mode:"library"|"file",path:"...",headers:true|false}`. `GET /api/variable-displays/csv-source?mode=file&path=%2Fpath%2Flineup.csv&headers=1` returns `{name,mtimeMs,fields:[{key,label,type}],rows:[{id,enabled,values}],truncated}`. Library paths use `/custom-overlay-assets/<encoded-name>`. `headers=0` names columns `Column 1`, etc.; omitted or `1` treats the first row as headers. Send the response `ETag` as `If-None-Match` for HTTP 304 when unchanged. Reads are limited to 512 KB, 100 columns and 2,000 rows, with HTTP 400 `{error}` for invalid data and 404 for a missing file. Remote computer-file reads require the exact path to be referenced by a saved CSV Table (403 otherwise); local/admin clients can preview unsaved paths. CSV rows are read-only through the Table row API. Upload a library copy using `POST /api/custom-overlays/assets` with `Content-Type: text/csv`, `X-Asset-Name`, and the CSV bytes.
 
 ---
 

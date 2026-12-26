@@ -8,6 +8,7 @@ const puppeteer = require('puppeteer');
 const { WebSocketServer } = require('ws');
 const { normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner } = require('../shared/variable-displays.cjs');
 const { getDisplayRows, displayFieldValue } = require('../shared/display-table.cjs');
+const { readDisplayCsv, MAX_BYTES } = require('../server/services/display-csv');
 const { resolveShortRelatedFieldValue, resolveRelatedFieldLabel } = require('../shared/display-source.cjs');
 const { normalizeDisplayCounter, resolveCounterCap, formatCounterReadout, resolveCounterRows } = require('../shared/display-counter.cjs');
 const createDisplays = require('../server/services/variable-displays');
@@ -155,6 +156,157 @@ test('manual tables filter and persist individual live edits without affecting o
     assert.equal(saved.table.manualRows[1].values.name, 'Beta');
     assert.equal(saved.table.manualRows[1].enabled, false);
     assert.deepEqual(getDisplayRows([], saved).entries, []);
+});
+
+test('CSV tables read headers, preserve field identities, filter and protect remote file access', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-csv-table-'));
+    const file = path.join(dir, 'lineup.csv');
+    fs.writeFileSync(file, 'Name,Name,,Score\r\n"Alpha, A",Other,First,2\r\nBeta,Second,Third,10\r\n');
+    const read = headers => readDisplayCsv({ mode: 'file', sourcePath: file, headers });
+    const data = await read(true);
+    assert.deepEqual(data.fields.map(field => field.label), ['Name', 'Name (2)', 'Column 3', 'Score']);
+    assert.equal(data.rows[0].values[data.fields[0].key], 'Alpha, A');
+    assert.deepEqual((await read(false)).fields.map(field => field.label), ['Column 1', 'Column 2', 'Column 3', 'Column 4']);
+    const service = createDisplays({ dataDir: dir });
+    const table = service.save({ id: 'csv', name: 'CSV', kind: 'table', table: {
+        sourceMode: 'csv', csv: { mode: 'file', path: file, headers: true },
+        columns: data.fields.map(field => ({ key: field.key, label: field.label })),
+        memberFilters: [{ field: data.fields[0].key, op: 'contains', value: 'a' }],
+        sortKey: data.fields[3].key, sortDirection: 'desc'
+    } });
+    assert.deepEqual(getDisplayRows([], table, {}, data).entries.map(row => row.values[data.fields[0].key]), ['Beta', 'Alpha, A']);
+    const route = createRoutes(service, { assetsDir: dir, isLoopbackRequest: () => false });
+    const server = http.createServer(async (req, res) => {
+        if (!await route(req, res, new URL(req.url, 'http://fixture.local'))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); });
+    const endpoint = `http://127.0.0.1:${server.address().port}/api/variable-displays/csv-source`;
+    const first = await fetch(`${endpoint}?mode=file&path=${encodeURIComponent(file)}`);
+    assert.equal(first.status, 200);
+    assert.equal((await fetch(`${endpoint}?mode=file&path=${encodeURIComponent(file)}`, { headers: { 'If-None-Match': first.headers.get('etag') } })).status, 304);
+    assert.equal((await fetch(`${endpoint}?mode=file&path=${encodeURIComponent(path.join(dir, 'other.csv'))}`)).status, 403);
+    assert.equal((await fetch(`${endpoint}?mode=library&path=${encodeURIComponent('/custom-overlay-assets/..%2Flineup.csv')}`)).status, 400);
+    service.save({ ...table, id: 'library-csv', table: { ...table.table, csv: { mode: 'library', path: '/custom-overlay-assets/old%20name.csv', headers: true } } });
+    assert.deepEqual(service.csvAssetUsers('old name.csv').map(item => item.id), ['library-csv']);
+    assert.equal(service.renameCsvAsset('old name.csv', 'new name.csv'), true);
+    assert.equal(service.get('library-csv').table.csv.path, '/custom-overlay-assets/new%20name.csv');
+    assert.deepEqual(service.csvAssetUsers('old name.csv'), []);
+    service.save({ ...service.get('library-csv'), table: { ...service.get('library-csv').table, csv: { mode: 'library', path: '/custom-overlay-assets/new name.csv', headers: true } } });
+    assert.equal(service.csvAssetUsers('new name.csv')[0].id, 'library-csv');
+    fs.writeFileSync(file, 'Score,Name\n10,Beta\n');
+    assert.equal((await read(true)).fields[1].key, data.fields[0].key);
+    fs.writeFileSync(file, '"unfinished');
+    await assert.rejects(read(true), /unterminated/);
+    fs.writeFileSync(file, '"bad"suffix\n');
+    await assert.rejects(read(true), /closing quote/);
+    fs.writeFileSync(file, Buffer.alloc(MAX_BYTES + 1));
+    await assert.rejects(read(true), /512 KB/);
+});
+
+test('CSV standalone display refreshes and retains only its last successful source', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-csv-browser-'));
+    const file = path.join(dir, 'lineup.csv');
+    fs.writeFileSync(file, 'Name\nAlpha\n');
+    const data = await readDisplayCsv({ mode: 'file', sourcePath: file, headers: true });
+    const service = createDisplays({ dataDir: dir });
+    service.save({ id: 'csv', name: 'CSV', kind: 'table', table: { sourceMode: 'csv', csv: { mode: 'file', path: file, headers: true }, columns: [{ key: data.fields[0].key, label: 'Name' }] } });
+    const overlay = normalizeCustomOverlay({
+        id: 'csv-fixture', canvas: { width: 1280, height: 720 },
+        elements: [{ id: 'csv-table', type: 'data-display', width: 800, height: 400, display: { displayId: 'csv' } }]
+    });
+    const route = createRoutes(service, { assetsDir: dir, isLoopbackRequest: () => true });
+    const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture.local');
+        if (url.pathname.startsWith('/api/variable-displays')) await route(req, res, url);
+        else if (url.pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(url.pathname === '/api/custom-overlays/assets' ? []
+                : url.pathname === '/api/custom-overlays/csv-fixture' ? overlay
+                    : url.pathname === '/api/status' ? { modules: { variableSets: true }, variableDisplaysRevision: service.getRevision() } : {}));
+        }
+        else if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
+    });
+    const sockets = new WebSocketServer({ server });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const browser = await puppeteer.launch({ headless: true, pipe: true, args: ['--no-sandbox'] });
+    t.after(async () => { await browser.close(); await new Promise(resolve => sockets.close(resolve)); await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); });
+    let page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await page.setRequestInterception(true);
+    page.on('request', request => request.url().startsWith(origin) || request.url().startsWith('data:')
+        ? request.continue() : request.respond({ status: 200, body: '' }));
+    await page.goto(`${origin}/overlays/display.html?id=csv`);
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Alpha'));
+    fs.writeFileSync(file, 'Name\nBeta\n');
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Beta'), { timeout: 8000 });
+    fs.writeFileSync(file, '"unfinished');
+    await new Promise(resolve => setTimeout(resolve, 3500));
+    assert.match(await page.$eval('.sp-display-table', node => node.textContent), /Beta/);
+    service.save({ ...service.get('csv'), table: { ...service.get('csv').table, csv: { mode: 'file', path: path.join(dir, 'missing.csv'), headers: true } } });
+    for (const client of sockets.clients) client.send(JSON.stringify({ type: 'variable-displays-update', data: service.getState() }));
+    await page.waitForFunction(() => !document.querySelector('.sp-display-table')?.textContent.includes('Beta'), { timeout: 8000 });
+    fs.writeFileSync(file, 'Name\nAlpha\n');
+    service.save({ ...service.get('csv'), table: { ...service.get('csv').table, csv: { mode: 'file', path: file, headers: true } } });
+    await page.goto(`http://127.0.0.1:${server.address().port}/variable-displays.html?id=csv`);
+    await page.waitForSelector('[data-bind="table.csv.path"]');
+    await page.waitForFunction(() => document.querySelector('#display-preview')?.textContent.includes('Alpha'), { timeout: 8000 });
+    assert.match(await page.$eval('#csv-status', node => node.textContent), /1 row/);
+    await page.select('[data-bind="table.csv.mode"]', 'library');
+    await page.waitForSelector('[data-csv-upload]');
+    await page.select('[data-bind="table.sourceMode"]', 'manual');
+    await page.waitForSelector('[data-manual-add]');
+    const cacheCheck = await page.evaluate(async () => {
+        const realFetch = window.fetch;
+        const shared = window.OverlayShared;
+        const table = { id: 'check', kind: 'table', table: { sourceMode: 'csv', csv: { mode: 'file', path: '/first.csv', headers: true } } };
+        let status = { variableDisplays: [table] };
+        const elements = [{ type: 'data-display', display: { displayId: 'check' } }];
+        try {
+            window.fetch = async () => new window.Response(JSON.stringify({ fields: [], rows: [{ id: 'good' }] }), { status: 200 });
+            await shared.refreshCsvTables(status, elements);
+            status = { ...status };
+            window.fetch = async () => new window.Response(JSON.stringify({ error: 'unreadable' }), { status: 400 });
+            await shared.refreshCsvTables(status, elements);
+            const retained = status.csvTables.check?.rows[0].id;
+            table.table.csv.path = '/other.csv';
+            await shared.refreshCsvTables(status, elements);
+            const switched = Boolean(status.csvTables.check);
+            let finish;
+            window.fetch = () => new Promise(resolve => { finish = resolve; });
+            table.table.csv.path = '/slow.csv';
+            const pending = shared.refreshCsvTables(status, elements);
+            table.table.csv.path = '/new.csv';
+            window.fetch = async () => new window.Response(JSON.stringify({ fields: [], rows: [{ id: 'new' }] }), { status: 200 });
+            await shared.refreshCsvTables(status, elements);
+            finish(new window.Response(JSON.stringify({ fields: [], rows: [{ id: 'old' }] }), { status: 200 }));
+            await pending;
+            return { retained, switched, latest: status.csvTables.check?.rows[0].id };
+        } finally { window.fetch = realFetch; }
+    });
+    assert.deepEqual(cacheCheck, { retained: 'good', switched: false, latest: 'new' });
+    await page.close();
+    page = await browser.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setRequestInterception(true);
+    page.on('request', request => request.url().startsWith(origin) || request.url().startsWith('data:')
+        ? request.continue() : request.respond({ status: 200, body: '' }));
+    await page.goto(`http://127.0.0.1:${server.address().port}/custom-overlay.html?id=csv-fixture`);
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Alpha'));
+    fs.writeFileSync(file, 'Name\nGamma\n');
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Gamma'), { timeout: 8000 });
+    fs.writeFileSync(file, '"unfinished');
+    await new Promise(resolve => setTimeout(resolve, 6000));
+    assert.match(await page.$eval('.sp-display-table', node => node.textContent), /Gamma/);
+    fs.writeFileSync(file, 'Name\nAlpha\n');
+    await page.goto(`http://127.0.0.1:${server.address().port}/custom-overlay-editor.html?id=csv-fixture&select=csv-table`);
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Alpha'), { timeout: 10000 });
+    fs.writeFileSync(file, 'Name\nEditor update\n');
+    await page.waitForFunction(() => document.querySelector('.sp-display-table')?.textContent.includes('Editor update'), { timeout: 10000 });
+    assert.deepEqual(errors, []);
 });
 
 test('standalone countdown autostarts only its selected timer and never restarts a running timer', async t => {

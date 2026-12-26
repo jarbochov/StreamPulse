@@ -1,7 +1,29 @@
 const { readRequestBody, sendJson, sendError } = require('./helpers');
+const { readDisplayCsv } = require('../services/display-csv');
 
-module.exports = function createVariableDisplayRoutes(service) {
+module.exports = function createVariableDisplayRoutes(service, { assetsDir = '', isLoopbackRequest = () => false } = {}) {
     return async (req, res, url) => {
+        if (url.pathname === '/api/variable-displays/csv-source' && req.method === 'GET') {
+            const mode = url.searchParams.get('mode');
+            const sourcePath = String(url.searchParams.get('path') || '').trim();
+            if (mode === 'file' && !isLoopbackRequest(req) && !service.getState().displays.some(display =>
+                display.kind === 'table' && display.table?.sourceMode === 'csv'
+                && display.table.csv?.mode === 'file' && display.table.csv.path === sourcePath)) {
+                sendError(res, 'File is not used by a saved table', 403);
+                return true;
+            }
+            try {
+                const result = await readDisplayCsv({ mode, sourcePath, headers: url.searchParams.get('headers') !== '0', assetsDir, ifNoneMatch: req.headers['if-none-match'] });
+                if (result.notModified) { res.writeHead(304, { ETag: result.etag, 'Cache-Control': 'no-store' }); res.end(); }
+                else {
+                    const { etag, ...data } = result;
+                    sendJson(res, data, 200, { ETag: etag, 'Cache-Control': 'no-store' });
+                }
+            } catch (error) {
+                sendError(res, error.code === 'ENOENT' ? 'CSV file not found' : error.message, error.code === 'ENOENT' ? 404 : 400);
+            }
+            return true;
+        }
         if (url.pathname === '/api/variable-displays/themes/default' && req.method === 'POST') {
             try {
                 const body = JSON.parse(await readRequestBody(req, 16 * 1024) || '{}');

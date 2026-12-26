@@ -297,7 +297,9 @@ const variableDependencies = require('./server/services/variable-dependencies')(
     getPresets: () => overlayService.getOverlayPresets(),
     getVariables: () => variablesStore.list()
 });
-const handleVariableDisplayRoutes = require('./server/routes/variable-displays')(variableDisplays);
+const handleVariableDisplayRoutes = require('./server/routes/variable-displays')(variableDisplays, {
+    assetsDir: CUSTOM_OVERLAY_ASSETS_DIR, isLoopbackRequest
+});
 const multiplayerBingo = require('./server/services/multiplayer-bingo')({
     dataDir: DATA_DIR,
     onChange: data => broadcastToOverlays('multiplayer-bingo-update', data)
@@ -1751,12 +1753,14 @@ const handleOverlayRoutes = createOverlayRoutes({
     promoAssetUsers: name => promoService.assetUsers(name),
     alertAssetUsers: name => alertEngine.alertAssetUsers(name, assetReferencedIn),
     tierListAssetUsers: name => tierListService.tierListAssetUsers(name, assetReferencedIn),
+    displayAssetUsers: name => variableDisplays.csvAssetUsers(name),
     rewriteTimerSoundReferences,
     rewriteGamePlanReferences,
     rewritePromoReferences: (oldName, newName) => promoService.renameAsset(oldName, newName),
     rewriteCreditsReferences,
     rewriteAlertReferences: (oldName, newName) => alertEngine.rewriteAlertReferences(oldName, newName, rewriteAssetReferences),
     rewriteTierListReferences: (oldName, newName) => tierListService.rewriteTierListReferences(oldName, newName, rewriteAssetReferences),
+    rewriteDisplayAssetReferences: (oldName, newName) => variableDisplays.renameCsvAsset(oldName, newName),
     broadcastToOverlays,
     getChatData: () => chatData,
     getStatsData: () => statsData,

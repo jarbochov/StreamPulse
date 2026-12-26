@@ -55,7 +55,7 @@ try {
         assert.equal(await page.evaluate(() => window.fixtureImmediate), 'Hello Fictional show', 'blocking classic consumers receive the API immediately');
         assert.deepEqual(await page.evaluate(() => Object.keys(window.OverlayShared).sort()), [
             ...publicKeys,
-            'applyDisplayBorderEffects', 'playCountdownTone',
+            'applyDisplayBorderEffects', 'playCountdownTone', 'refreshCsvTables', 'csvSourceError',
             'NUMBER_ANIM_MODES', 'NUMBER_ANIM_EASINGS', 'NUMBER_ANIM_DIRECTIONS', 'NUMBER_ANIM_DECIMALS', 'NUMBER_ANIM_SEPARATORS',
             'defaultNumberAnim', 'normalizeNumberAnim', 'parseFormattedNumber', 'formatAnimatedNumber', 'evaluateNumberEasing', 'resolveNumberDurationMs',
             'applyNumberAnimation', 'cleanupNumberAnimation',

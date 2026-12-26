@@ -21,7 +21,7 @@ const fieldPath = value => String(value || '')
 const bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== '' ? Math.min(max, Math.max(min, Number(value))) : fallback;
 
 function normalizeDisplayTable(input = {}) {
-    const sourceMode = ['schedule', 'manual'].includes(input.sourceMode) ? input.sourceMode : 'set';
+    const sourceMode = ['schedule', 'manual', 'csv'].includes(input.sourceMode) ? input.sourceMode : 'set';
     const columnKey = value => sourceMode === 'schedule' && /^schedule:(?:standard|custom|role|catalog|builtin):/.test(String(value || ''))
         ? String(value).slice(0, 1000)
         : fieldPath(value);
@@ -40,7 +40,7 @@ function normalizeDisplayTable(input = {}) {
             ...(fieldPath(column.shortField) ? { shortField: fieldPath(column.shortField) } : {})
         };
     });
-    if (!columns.length) columns.push({ key: sourceMode === 'schedule' ? 'schedule:standard:title' : sourceMode === 'manual' ? 'column_1' : '$label', label: 'Name', width: 1, type: 'text', align: 'left' });
+    if (!columns.length && sourceMode !== 'csv') columns.push({ key: sourceMode === 'schedule' ? 'schedule:standard:title' : sourceMode === 'manual' ? 'column_1' : '$label', label: 'Name', width: 1, type: 'text', align: 'left' });
     const rowIds = new Set();
     const manualRows = sourceMode === 'manual' ? (Array.isArray(input.manualRows) ? input.manualRows : []).slice(0, 200).map((row, index) => {
         const rowId = id(row?.id) || `row_${index + 1}`;
@@ -54,6 +54,11 @@ function normalizeDisplayTable(input = {}) {
     }) : [];
     return {
         sourceMode,
+        ...(sourceMode === 'csv' ? { csv: {
+            mode: input.csv?.mode === 'file' ? 'file' : 'library',
+            path: String(input.csv?.path || '').trim().slice(0, 2048),
+            headers: input.csv?.headers !== false
+        } } : {}),
         scheduleRange: ['current', 'current-upcoming', 'all'].includes(input.scheduleRange) ? input.scheduleRange : 'current-upcoming',
         scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
         scheduleFilters: (Array.isArray(input.scheduleFilters) ? input.scheduleFilters : []).filter(filter => filter && typeof filter === 'object').slice(0, 12).map(filter => ({
@@ -174,10 +179,11 @@ function resolveLinkedEntries(sets, catalog, sourceSet, sourceEntry, fieldKeys, 
     return list;
 }
 
-function getDisplayRows(sets = [], definition, binding = {}) {
-    if (definition.table?.sourceMode === 'manual') {
+function getDisplayRows(sets = [], definition, binding = {}, csvData = null) {
+    if (definition.table?.sourceMode === 'manual' || definition.table?.sourceMode === 'csv') {
         const table = definition.table;
-        const set = { id: '', fields: table.columns.map(column => ({ key: column.key, label: column.label, type: column.type })), roster: table.manualRows || [] };
+        const csv = table.sourceMode === 'csv';
+        const set = { id: '', fields: csv ? (csvData?.fields || []) : table.columns.map(column => ({ key: column.key, label: column.label, type: column.type })), roster: csv ? (csvData?.rows || []) : (table.manualRows || []) };
         let entries = set.roster.filter(entry => entry.enabled !== false && matchesMemberFilters([], set, entry, table.memberFilters));
         if (table.sortKey) {
             const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

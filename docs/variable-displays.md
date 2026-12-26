@@ -94,7 +94,11 @@ For a direct Ontime table, enable Ontime, connect its rundown, create a Table, a
 
 Choose **Manual table** to create columns and enter rows without a Variable Set. Drag rows and columns to reorder them; disable a row to hide it. Operator can edit cell values or show and hide rows live, and Companion can target the row and column IDs shown in the designer. Up to 12 columns and 200 rows are saved with the display.
 
-All three Table sources support AND-combined row filters and sorting. Filters can compare full field values, including linked fields on Variable Set and Ontime sources; they do not use short display labels. Ontime start and end times sort chronologically, with missing times last.
+Choose **CSV file** to read tabular data without a Variable Set. Select a CSV in the Asset Library or upload a copy; edits to the original require another upload. Alternatively choose **File on computer** and enter an absolute path on the StreamPulse host (the Browse button is available locally on macOS). Enable **First row contains headers** or turn it off for numbered columns. Choose and reorder columns, configure types and filters, and save the display; use its OBS URL or place it in a Custom Overlay. Operator shows CSV rows read-only; edit the file to change them.
+
+Computer files refresh automatically while visible. If a read fails, the preview reports the error and the overlay retains its last successfully loaded rows for that source until the overlay restarts. A different file never inherits those rows. The CSV limit is 512 KB, 100 source columns and 2,000 source rows; the designer reports truncation, and a display may select up to 12 columns and show up to 200 rows. Header names identify columns, so reordering uniquely named columns preserves mappings; changing a header requires remapping it. Duplicate headers are distinguished by occurrence.
+
+All four Table sources support AND-combined row filters and sorting. Filters can compare full field values, including linked fields on Variable Set and Ontime sources; they do not use short display labels. Ontime start and end times sort chronologically, with missing times last.
 
 Ticker and Carousel offer an Ontime schedule source with field and range selectors; their limits are 100 items and 30 slides respectively. Lower-Third and Quote Card can use the rundown as their cue list. Timeline offers both the provider-agnostic live feed and a separate Ontime rundown source, with an optional unlimited item count.
 

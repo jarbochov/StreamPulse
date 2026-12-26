@@ -914,10 +914,18 @@ export const sourceSignature = el => {
 };
 
 const usesLivePlaceholders = el => /\{\{/.test(`${el.content || ''} ${el.src || ''} ${el.progress?.label || ''} ${(el.items || []).join(' ')}`);
+const csvPreviewIds = new WeakMap();
+let nextCsvPreviewId = 0;
+const csvPreviewRevision = el => {
+    const snapshot = state.liveStatus.csvTables?.[el.display?.displayId];
+    if (!snapshot) return 0;
+    if (!csvPreviewIds.has(snapshot)) csvPreviewIds.set(snapshot, ++nextCsvPreviewId);
+    return csvPreviewIds.get(snapshot);
+};
 
 export const contentSignature = (el, live) =>
     el.type === 'embed' ? JSON.stringify([el.type, expand(el.src), el.video]) :
-    el.type === 'data-display' ? JSON.stringify([el.type, el.display, el.style, el.width, el.height, live]) :
+    el.type === 'data-display' ? JSON.stringify([el.type, el.display, el.style, el.width, el.height, live, csvPreviewRevision(el)]) :
     el.type === 'speaker-badge' ? JSON.stringify([el.type, el.speakerBadge, speakerIsSpeaking(el), el.style, el.width, el.height]) :
     el.type === 'slideshow' ? JSON.stringify([el.type, el.slideshow]) :
     (el.type === 'pattern' || el.type === 'procedural-pattern') ? JSON.stringify([el.type, el.pattern, expand(el.src), el.content, el.style?.color, el.style?.objectFit, el.style?.focusX, el.style?.focusY, el.style?.textStroke, el.style?.textShadow]) :

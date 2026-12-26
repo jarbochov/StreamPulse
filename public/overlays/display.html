@@ -137,6 +137,16 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     }
 
     let speakerReleaseTimer = 0;
+    let csvTimer = 0;
+
+    function syncCsvTimer() {
+        const definition = state.variableDisplays.find(item => item.id === displayId);
+        const active = !document.hidden && definition?.kind === 'table' && definition.table?.sourceMode === 'csv' && definition.table.csv?.path;
+        if (!active && csvTimer) { clearInterval(csvTimer); csvTimer = 0; }
+        if (active && !csvTimer) csvTimer = setInterval(() => {
+            window.OverlayShared?.refreshCsvTables?.(state, [buildElement()]).then(changed => { if (changed) scheduleRender(); });
+        }, 3000);
+    }
 
     function handleSpeakerAudioMeter(data) {
         if (!data?.input || !Number.isFinite(data.db)) return;
@@ -168,6 +178,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
             if (!res.ok) return;
             const data = await res.json();
             state.variableDisplays = Array.isArray(data.displays) ? data.displays : [];
+            syncCsvTimer();
             if (Array.isArray(data.themes)) state.displayThemes = data.themes;
             if (data.bingoState && typeof data.bingoState === 'object') state.bingoState = data.bingoState;
             if (data.checklistState && typeof data.checklistState === 'object') state.checklistState = data.checklistState;
@@ -175,6 +186,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
             if (data.broadcastState && typeof data.broadcastState === 'object') state.broadcastState = data.broadcastState;
             window.OverlayShared?.setDisplayLibrary?.(data);
             await window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true);
+            await window.OverlayShared?.refreshCsvTables?.(state, [buildElement()]);
             scheduleRender();
         } catch { /* retry on ws */ }
     }
@@ -219,6 +231,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                     const msg = JSON.parse(ev.data);
                     if ((msg.type === 'variable-displays' || msg.type === 'variable-displays-update') && msg.data) {
                         state.variableDisplays = Array.isArray(msg.data.displays) ? msg.data.displays : state.variableDisplays;
+                        syncCsvTimer();
                         if (Array.isArray(msg.data.themes)) state.displayThemes = msg.data.themes;
                         if (msg.data.bingoState) state.bingoState = msg.data.bingoState;
                         if (msg.data.checklistState) state.checklistState = msg.data.checklistState;
@@ -269,11 +282,13 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
 
     document.addEventListener('visibilitychange', () => {
         document.documentElement.classList.toggle('sp-fx-paused', document.hidden);
+        syncCsvTimer();
         if (!document.hidden && rundownStale) {
             rundownStale = false;
             window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true).then(scheduleRender);
         }
         if (!document.hidden && pendingRender) scheduleRender();
+        if (!document.hidden) window.OverlayShared?.refreshCsvTables?.(state, [buildElement()]).then(changed => { if (changed) scheduleRender(); });
     });
     if (document.hidden) document.documentElement.classList.add('sp-fx-paused');
 
@@ -281,6 +296,8 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     window.addEventListener('pagehide', () => {
         clearTimeout(reconnectTimer);
         clearTimeout(speakerReleaseTimer);
+        clearInterval(csvTimer);
+        csvTimer = 0;
         if (renderRaf) cancelAnimationFrame(renderRaf);
         renderRaf = 0;
         window.OverlayShared?.cleanupNode?.(host);

@@ -6445,7 +6445,7 @@ html.sp-fx-paused .sp-num-prev {
       var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_SEGMENTS.has(part) ? part : id(part)).filter(Boolean).join(".");
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== "" ? Math.min(max, Math.max(min, Number(value))) : fallback;
       function normalizeDisplayTable(input = {}) {
-        const sourceMode = ["schedule", "manual"].includes(input.sourceMode) ? input.sourceMode : "set";
+        const sourceMode = ["schedule", "manual", "csv"].includes(input.sourceMode) ? input.sourceMode : "set";
         const columnKey = (value) => sourceMode === "schedule" && /^schedule:(?:standard|custom|role|catalog|builtin):/.test(String(value || "")) ? String(value).slice(0, 1e3) : fieldPath(value);
         const seen = /* @__PURE__ */ new Set();
         const columns = (Array.isArray(input.columns) ? input.columns : []).slice(0, 12).map((column) => {
@@ -6463,7 +6463,7 @@ html.sp-fx-paused .sp-num-prev {
             ...fieldPath(column.shortField) ? { shortField: fieldPath(column.shortField) } : {}
           };
         });
-        if (!columns.length) columns.push({ key: sourceMode === "schedule" ? "schedule:standard:title" : sourceMode === "manual" ? "column_1" : "$label", label: "Name", width: 1, type: "text", align: "left" });
+        if (!columns.length && sourceMode !== "csv") columns.push({ key: sourceMode === "schedule" ? "schedule:standard:title" : sourceMode === "manual" ? "column_1" : "$label", label: "Name", width: 1, type: "text", align: "left" });
         const rowIds = /* @__PURE__ */ new Set();
         const manualRows = sourceMode === "manual" ? (Array.isArray(input.manualRows) ? input.manualRows : []).slice(0, 200).map((row, index) => {
           const rowId = id(row?.id) || `row_${index + 1}`;
@@ -6477,6 +6477,11 @@ html.sp-fx-paused .sp-num-prev {
         }) : [];
         return {
           sourceMode,
+          ...sourceMode === "csv" ? { csv: {
+            mode: input.csv?.mode === "file" ? "file" : "library",
+            path: String(input.csv?.path || "").trim().slice(0, 2048),
+            headers: input.csv?.headers !== false
+          } } : {},
           scheduleRange: ["current", "current-upcoming", "all"].includes(input.scheduleRange) ? input.scheduleRange : "current-upcoming",
           scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
           scheduleFilters: (Array.isArray(input.scheduleFilters) ? input.scheduleFilters : []).filter((filter) => filter && typeof filter === "object").slice(0, 12).map((filter) => ({
@@ -6589,10 +6594,11 @@ html.sp-fx-paused .sp-num-prev {
         }
         return list;
       }
-      function getDisplayRows3(sets = [], definition, binding = {}) {
-        if (definition.table?.sourceMode === "manual") {
+      function getDisplayRows3(sets = [], definition, binding = {}, csvData = null) {
+        if (definition.table?.sourceMode === "manual" || definition.table?.sourceMode === "csv") {
           const table = definition.table;
-          const set = { id: "", fields: table.columns.map((column) => ({ key: column.key, label: column.label, type: column.type })), roster: table.manualRows || [] };
+          const csv = table.sourceMode === "csv";
+          const set = { id: "", fields: csv ? csvData?.fields || [] : table.columns.map((column) => ({ key: column.key, label: column.label, type: column.type })), roster: csv ? csvData?.rows || [] : table.manualRows || [] };
           let entries2 = set.roster.filter((entry) => entry.enabled !== false && matchesMemberFilters([], set, entry, table.memberFilters));
           if (table.sortKey) {
             const collator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
@@ -11114,7 +11120,11 @@ html.sp-fx-paused .sp-num-prev {
   // public/js/overlay/display-table.js
   function renderDisplayTable(host, element, status, definition) {
     const schedule = definition.table?.sourceMode === "schedule";
-    let { set, entries } = schedule ? { set: null, entries: (0, import_display_schedule.scheduleRows)(status.scheduleRundown, status.scheduleFeed, definition.table.scheduleRange, definition.table.scheduleIncludeBreaks) } : (0, import_display_table.getDisplayRows)(status.variableSets, definition, element.display);
+    const csv = definition.table?.sourceMode === "csv";
+    const source = definition.table.csv;
+    const csvData = status.csvTables?.[definition.id];
+    const csvKey = JSON.stringify([source?.mode, source?.path, source?.headers !== false]);
+    let { set, entries } = schedule ? { set: null, entries: (0, import_display_schedule.scheduleRows)(status.scheduleRundown, status.scheduleFeed, definition.table.scheduleRange, definition.table.scheduleIncludeBreaks) } : (0, import_display_table.getDisplayRows)(status.variableSets, definition, element.display, csvData?._csvSourceKey === csvKey ? csvData : null);
     if (schedule && definition.table.scheduleFilters?.length) {
       entries = entries.filter((entry) => (0, import_display_schedule.matchesScheduleFilters)(entry, definition.table.scheduleFilters, status.scheduleRundown, status.variableSets || []));
     }
@@ -11122,7 +11132,7 @@ html.sp-fx-paused .sp-num-prev {
       entries = (0, import_display_schedule.sortScheduleRows)(entries, definition.table.sortKey, definition.table.sortDirection, status.scheduleRundown, status.variableSets || []);
     }
     if (schedule && definition.table.maxRows > 0) entries = entries.slice(0, definition.table.maxRows);
-    const manual = definition.table?.sourceMode === "manual";
+    const manual = definition.table?.sourceMode === "manual" || csv;
     const hasLinkedSource = Boolean(element.display?.setId || definition.table?.memberSource?.mode === "linked" && definition.table?.memberSource?.setId);
     if (!schedule && !manual && (!set || !entries.length && (hasLinkedSource || ["active", "slots", "group", "ordered"].includes(element.display?.rows)))) return false;
     const config = definition.table;
@@ -19640,7 +19650,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       return null;
     }) : null;
     const scheduleSig = definition?.kind === "timeline" || definition?.table?.sourceMode === "schedule" || definition?.ticker?.sourceMode === "schedule" || definition?.carousel?.sourceMode === "schedule" || definition?.lowerThird?.sourceMode === "schedule" || definition?.quoteCard?.sourceMode === "schedule" ? [status.scheduleRundown?.revision, status.scheduleFeed?.updatedAt, status.scheduleFeed?.current?.id, status.scheduleFeed?.current?.resolvedRoles, status.scheduleFeed?.current?.tagsMeta, status.scheduleFeed?.current?.resolvedCatalogs, status.scheduleFeed?.next?.id, status.scheduleFeed?.next?.resolvedRoles] : null;
-    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
+    const csvSnapshot = definition?.table?.sourceMode === "csv" ? status.csvTables?.[definition.id] : null;
+    if (csvSnapshot && !csvSnapshotIds.has(csvSnapshot)) csvSnapshotIds.set(csvSnapshot, ++nextCsvSnapshotId);
+    const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig, csvSnapshot ? csvSnapshotIds.get(csvSnapshot) : null]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
     if (definition?.kind === "badge") {
@@ -19693,7 +19705,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (definition.kind === "timeline") return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === "comparison") return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === "clock") return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
-    if (definition.kind === "table" && ["schedule", "manual"].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
+    if (definition.kind === "table" && ["schedule", "manual", "csv"].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
     if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition, { skipSignature: true });
@@ -19785,7 +19797,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_display_source6, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending, rundownCache, rundownPending, rundownRequested, rundownLoaded, rundownGeneration;
+  var import_variable_displays, import_display_source6, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending, csvSnapshotIds, nextCsvSnapshotId, rundownCache, rundownPending, rundownRequested, rundownLoaded, rundownGeneration;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
@@ -19819,6 +19831,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       broadcastStateCache = {};
       revision = null;
       pending = null;
+      csvSnapshotIds = /* @__PURE__ */ new WeakMap();
+      nextCsvSnapshotId = 0;
       rundownCache = null;
       rundownPending = null;
       rundownRequested = 0;
@@ -26158,6 +26172,76 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
   });
 
+  // public/js/overlay/display-csv.js
+  function cacheFor(status) {
+    const token = status[cacheToken] || (status[cacheToken] = {});
+    let cache = caches.get(token);
+    if (!cache) {
+      cache = { entries: /* @__PURE__ */ new Map(), generation: 0 };
+      caches.set(token, cache);
+    }
+    return cache;
+  }
+  async function refreshCsvTables(status, elements, retainedElements = elements) {
+    const cache = cacheFor(status);
+    const generation = ++cache.generation;
+    const definitions = (elements || []).filter((element) => element.type === "data-display").map((element) => status.variableDisplays?.find((display) => display.id === element.display?.displayId)).filter((display) => display?.kind === "table" && display.table?.sourceMode === "csv" && display.table.csv?.path);
+    const retained = new Set((retainedElements || []).filter((element) => element.type === "data-display").map((element) => status.variableDisplays?.find((display) => display.id === element.display?.displayId)).filter((display) => display?.kind === "table" && display.table?.sourceMode === "csv" && display.table.csv?.path).map((display) => sourceKey(display.table.csv)));
+    const next = {};
+    await Promise.all(definitions.map(async (display) => {
+      const source = display.table.csv;
+      const key = sourceKey(source);
+      let entry = cache.entries.get(key);
+      if (!entry) {
+        entry = { data: null, error: "", signature: "", etag: "", pending: null };
+        cache.entries.set(key, entry);
+      }
+      if (!entry.pending) {
+        const query = new URLSearchParams({ mode: source.mode, path: source.path, headers: source.headers === false ? "0" : "1" });
+        entry.pending = fetch(`/api/variable-displays/csv-source?${query}`, { cache: "no-store", headers: entry.etag ? { "If-None-Match": entry.etag } : {} }).then(async (response) => {
+          if (response.status === 304 && entry.data) {
+            entry.error = "";
+            return;
+          }
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.error || "Could not read CSV");
+          Object.defineProperty(data, "_csvSourceKey", { value: key });
+          const signature = JSON.stringify(data);
+          if (signature !== entry.signature) {
+            entry.data = data;
+            entry.signature = signature;
+          }
+          entry.etag = response.headers.get("etag") || "";
+          entry.error = "";
+        }).catch((error) => {
+          entry.error = error.message || "Could not read CSV";
+        }).finally(() => {
+          entry.pending = null;
+        });
+      }
+      await entry.pending;
+      const current = status.variableDisplays?.find((item) => item.id === display.id);
+      if (current?.table?.sourceMode === "csv" && sourceKey(current.table.csv) === key && entry.data) next[display.id] = entry.data;
+    }));
+    if (generation !== cache.generation) return false;
+    for (const key of cache.entries.keys()) if (!retained.has(key)) cache.entries.delete(key);
+    const previous = status.csvTables || {};
+    const changed = Object.keys(previous).length !== Object.keys(next).length || Object.keys(next).some((id) => previous[id] !== next[id]);
+    status.csvTables = next;
+    return changed;
+  }
+  function csvSourceError(source, status) {
+    return status ? cacheFor(status).entries.get(sourceKey(source))?.error || "" : "";
+  }
+  var caches, cacheToken, sourceKey;
+  var init_display_csv = __esm({
+    "public/js/overlay/display-csv.js"() {
+      caches = /* @__PURE__ */ new WeakMap();
+      cacheToken = Symbol("csv-cache-token");
+      sourceKey = (source) => JSON.stringify([source?.mode, source?.path, source?.headers !== false]);
+    }
+  });
+
   // public/js/overlay/index.js
   var require_index = __commonJS({
     "public/js/overlay/index.js"() {
@@ -26199,6 +26283,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       var import_variable_paths3 = __toESM(require_variable_paths());
       var import_border_catalog2 = __toESM(require_border_catalog());
       init_displays();
+      init_display_csv();
       init_display_counter();
       init_display_countdown();
       init_number_anim();
@@ -26212,7 +26297,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       Object.assign(root.OverlayShared, import_numeric_bindings4.default);
       Object.assign(root.OverlayShared, import_display_schedule3.default);
       Object.assign(root.OverlayShared, import_variable_links4.default);
-      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source8.default, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, playCountdownTone });
+      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source8.default, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, refreshCsvTables, csvSourceError, playCountdownTone });
       Object.assign(root.OverlayShared, import_display_table4.default);
       Object.assign(root.OverlayShared, import_display_counter3.default, { renderMiniCounterHtml });
       Object.assign(root.OverlayShared, import_display_meter3.default);

@@ -87,6 +87,22 @@ async function renderTableCard(el, card) {
             el.innerHTML = '<p style="color:var(--text-muted);font-size:.8rem;">Ontime is disabled. This saved table will resume when Ontime is enabled.</p>';
             return;
         }
+        if (display.table?.sourceMode === 'csv') {
+            const shared = window.OverlayShared;
+            const status = el._opCsvStatus ||= { variableDisplays: [], csvTables: {} };
+            status.variableDisplays = [display];
+            await shared.refreshCsvTables(status, [{ type: 'data-display', display: { displayId } }]);
+            const snapshot = status.csvTables[displayId];
+            const error = shared.csvSourceError(display.table.csv, status);
+            const rows = shared.getDisplayRows([], display, {}, snapshot).entries;
+            const columns = display.table.columns || [];
+            el._opTableMeta = null;
+            el.innerHTML = `<p style="color:var(--text-muted);font-size:.8rem;">${error ? esc(`${error}${snapshot ? ' Showing last loaded rows.' : ''}`) : 'Read-only CSV. Edit the source file to update rows.'}</p>
+                <div class="op-tbl-scroll" style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;"><table class="op-live-table" style="width:100%;border-collapse:collapse;font-size:.78rem;">
+                <thead><tr>${columns.map(column => `<th style="padding:6px 8px;text-align:left;">${esc(column.label)}</th>`).join('')}</tr></thead>
+                <tbody>${rows.map(row => `<tr>${columns.map(column => `<td style="padding:5px 8px;">${esc(row.values?.[column.key] ?? '')}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length || 1}">No matching CSV rows.</td></tr>`}</tbody></table></div>`;
+            return;
+        }
         const [rundownRes, feedRes] = await Promise.all([api('/api/ontime/rundown'), api('/api/schedule/feed')]);
         const rundown = rundownRes.rundown;
         const shared = window.OverlayShared;

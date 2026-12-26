@@ -109,7 +109,7 @@ const isColorVarToken = value => {
 };
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
-    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], scheduleFeed: null, scheduleRundown: null, ontimeEnabled: false, draft: null, baseline: '', previewBinding: null,
+    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], scheduleFeed: null, scheduleRundown: null, ontimeEnabled: false, csvTables: {}, csvAssets: [], csvStatus: '', csvWarning: false, draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
@@ -127,9 +127,75 @@ const itemName = item => String(item?.values?.[state.draft?.labelField] ?? item?
 const itemImage = item => String(item?.values?.[state.draft?.imageField] ?? '');
 const totalItems = () => state.draft?.sections.reduce((sum, section) => sum + section.items.length, 0) || 0;
 const displayPreviewId = () => state.draft.id || 'display-preview-draft';
+let csvPreviewTimer = 0, csvPreviewDebounce = 0, csvHeaderRemap = null;
+const csvPreviewStatus = { variableDisplays: [], csvTables: {} };
+
+async function refreshCsvAssets() {
+    try {
+        const response = await fetch('/api/custom-overlays/assets', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not load Asset Library');
+        state.csvAssets = (await response.json()).filter(asset => /\.csv$/i.test(asset.name));
+        if (state.draft?.table?.sourceMode === 'csv' && state.draft.table.csv?.mode === 'library') renderCatalogControls();
+    } catch (error) { showAlert(error.message); }
+}
+
+async function refreshCsvPreview() {
+    const draft = state.draft;
+    if (!draft || builderView.hidden || draft.kind !== 'table' || draft.table?.sourceMode !== 'csv') return;
+    const id = displayPreviewId();
+    const source = { ...draft.table.csv };
+    csvPreviewStatus.variableDisplays = [{ ...draft, id, table: { ...draft.table, csv: source } }];
+    const changed = await window.OverlayShared.refreshCsvTables(csvPreviewStatus, [{ type: 'data-display', display: { displayId: id } }]);
+    if (state.draft !== draft || draft.table?.sourceMode !== 'csv' || JSON.stringify(draft.table.csv) !== JSON.stringify(source)) return;
+    const data = csvPreviewStatus.csvTables[id];
+    state.csvTables = { ...csvPreviewStatus.csvTables };
+    const error = window.OverlayShared.csvSourceError(source, csvPreviewStatus);
+    state.csvWarning = Boolean(error || data?.truncated);
+    state.csvStatus = !source.path ? 'Choose a CSV file to select columns.'
+        : error ? `${error}${data ? ' Showing the last successfully loaded rows.' : ''}`
+        : data ? `${data.rows.length} ${data.rows.length === 1 ? 'row' : 'rows'}, ${data.fields.length} ${data.fields.length === 1 ? 'column' : 'columns'} loaded.${data.truncated ? ' CSV exceeds the 2,000-row or 100-column limit; extra data is omitted.' : ''}`
+        : 'No CSV data loaded.';
+    const status = $('#csv-status');
+    if (status) {
+        status.textContent = state.csvStatus;
+        status.classList.toggle('csv-source-warning', state.csvWarning);
+    }
+    if (data && csvHeaderRemap) {
+        const mapping = new Map(csvHeaderRemap.map((field, index) => [field.key, data.fields[index]]));
+        for (const column of draft.table.columns) {
+            const replacement = mapping.get(column.key);
+            if (replacement) {
+                if (column.label === csvHeaderRemap.find(field => field.key === column.key)?.label) column.label = replacement.label;
+                column.key = replacement.key;
+            }
+        }
+        for (const filter of draft.table.memberFilters || []) if (mapping.get(filter.field)) filter.field = mapping.get(filter.field).key;
+        if (mapping.get(draft.table.sortKey)) draft.table.sortKey = mapping.get(draft.table.sortKey).key;
+        csvHeaderRemap = null;
+        markDirty();
+    }
+    if (data && !draft.table.columns.length && data.fields.length) {
+        draft.table.columns = data.fields.slice(0, 12).map(field => ({ key: field.key, label: field.label, width: 1, type: 'text', align: 'left' }));
+        markDirty();
+    }
+    if (changed) {
+        if (!$('#table-design-controls').contains(document.activeElement)) tableDesigner.render();
+        schedulePreview();
+    }
+}
+
+function syncCsvPreviewTimer() {
+    const active = !document.hidden && !builderView.hidden && state.draft?.kind === 'table' && state.draft.table?.sourceMode === 'csv';
+    if (!active && csvPreviewTimer) { clearInterval(csvPreviewTimer); csvPreviewTimer = 0; }
+    if (active && !csvPreviewTimer) {
+        void refreshCsvPreview();
+        csvPreviewTimer = setInterval(() => { void refreshCsvPreview(); }, 3000);
+    }
+}
 setDisplayFormContext(() => state.draft?.kind === 'badge' ? { badge: state.draft.badge, variables: state.variables, sets: state.sets, catalogId: state.draft.catalogId } : null);
 const tableDesigner = createTableDesigner($('#table-design-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getRundown: () => state.scheduleRundown,
+    getCsv: () => state.csvTables[displayPreviewId()],
     onChange: () => { markDirty(); schedulePreview(); }
 });
 const openFontPicker = ({ onSelect }) => window.PlaceholderPicker?.open({
@@ -411,7 +477,7 @@ function displaySummary(display) {
     const set = state.sets.find(candidate => candidate.id === display.catalogId);
     const items = (display.sections || []).reduce((count, section) => count + (section.items || []).length, 0);
     const columnCount = display.table?.columns?.length || 0, fieldCount = display.badge?.imageGroup?.fields?.length || 0;
-    if (display.kind === 'table') return [display.table?.sourceMode === 'manual' ? 'Manual rows' : display.table?.sourceMode === 'schedule' ? 'Ontime schedule' : set?.name || 'Catalog unavailable', `${columnCount} ${columnCount === 1 ? 'column' : 'columns'}`, 'Table'];
+    if (display.kind === 'table') return [display.table?.sourceMode === 'manual' ? 'Manual rows' : display.table?.sourceMode === 'schedule' ? 'Ontime schedule' : display.table?.sourceMode === 'csv' ? 'CSV file' : set?.name || 'Catalog unavailable', `${columnCount} ${columnCount === 1 ? 'column' : 'columns'}`, 'Table'];
     if (display.kind === 'badge') return [set?.name || 'Catalog unavailable', `${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`, 'Badge / strip'];
     if (display.kind === 'counter') {
         const c = display.counter || {};
@@ -793,6 +859,10 @@ async function confirmDiscard() {
 
 function beginDraft(display = defaults()) {
     state.draft = { ...defaults(), ...clone(display) };
+    state.csvTables = {};
+    state.csvStatus = '';
+    state.csvWarning = false;
+    csvHeaderRemap = null;
     state.counterPreviewDelta = 0;
     state.carouselPreviewIndex = 0;
     state.carouselPreviewPaused = false;
@@ -842,6 +912,8 @@ function beginDraft(display = defaults()) {
     builderView.hidden = false;
     clearAlert();
     renderBuilder();
+    if (state.draft.kind === 'table' && state.draft.table?.sourceMode === 'csv') void refreshCsvAssets();
+    syncCsvPreviewTimer();
     history.replaceState(null, '', display.id ? `/variable-displays.html?id=${encodeURIComponent(display.id)}` : `/variable-displays.html?kind=${state.draft.kind}`);
     window.scrollTo(0, 0);
 }
@@ -849,6 +921,7 @@ function beginDraft(display = defaults()) {
 function openLibrary() {
     window.OverlayShared?.cleanupNode?.($('#display-preview'));
     state.draft = null;
+    syncCsvPreviewTimer();
     libraryView.hidden = false;
     builderView.hidden = true;
     history.replaceState(null, '', '/variable-displays.html');
@@ -1077,6 +1150,8 @@ function renderCatalogControls() {
     const kind = state.draft.kind, inventory = kind === 'inventory';
     const scheduleTable = kind === 'table' && state.draft.table?.sourceMode === 'schedule';
     const manualTable = kind === 'table' && state.draft.table?.sourceMode === 'manual';
+    const csvTable = kind === 'table' && state.draft.table?.sourceMode === 'csv';
+    const csv = state.draft.table?.csv || { mode: 'library', path: '', headers: true };
     $('#catalog-heading').textContent = kind === 'table' ? '1. Choose table source' : `1. Choose ${kind === 'badge' ? 'a member' : 'an item'} catalog`;
     $('#catalog-intro').textContent = inventory ? 'Arrange saved catalog items and explicitly configured tiers.' : kind === 'table' ? 'Choose the catalog, optional linked Variable Set source, and filter rules used by your table columns.' : 'Choose the catalog, optional linked Variable Set source, and filter rules used by badge text, images, and icons.';
     $('#preview-binding-help').textContent = inventory ? 'Reuse this inventory with a separate checklist tracker for each player or placement.' : kind === 'table' ? 'Override rows or linked source per placement/URL, or leave blank to use Step 1’s saved source.' : 'Override members or linked source per placement/URL, or leave blank to use Step 1’s saved source.';
@@ -1087,12 +1162,20 @@ function renderCatalogControls() {
     $('#catalog-controls').innerHTML = `
         ${kind === 'table' ? `<div class="control-field"><label for="table-source">Table source</label>
             <select id="table-source" class="select input" data-bind="table.sourceMode">
-                <option value="set"${scheduleTable || manualTable ? '' : ' selected'}>Variable Set / Lineup</option>
+                <option value="set"${scheduleTable || manualTable || csvTable ? '' : ' selected'}>Variable Set / Lineup</option>
                 ${state.ontimeEnabled ? `<option value="schedule"${scheduleTable ? ' selected' : ''}>Ontime schedule</option>` : scheduleTable ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}
                 <option value="manual"${manualTable ? ' selected' : ''}>Manual table</option>
+                <option value="csv"${csvTable ? ' selected' : ''}>CSV file</option>
             </select></div>` : ''}
         ${manualTable ? '<p class="display-muted">Create columns and enter rows below. This table does not require a Variable Set.</p>' : ''}
-        ${!scheduleTable && !manualTable ? `
+        ${csvTable ? `<div class="control-field"><label for="csv-mode">CSV location</label><select id="csv-mode" class="select input" data-bind="table.csv.mode">
+            <option value="library"${csv.mode === 'library' ? ' selected' : ''}>Asset Library</option><option value="file"${csv.mode === 'file' ? ' selected' : ''}>File on computer</option></select></div>
+            ${csv.mode === 'library' ? `<div class="control-field"><label for="csv-asset">CSV asset</label><select id="csv-asset" class="select input" data-bind="table.csv.path"><option value="">Choose a CSV asset</option>${state.csvAssets.map(asset => `<option value="${esc(asset.url)}"${csv.path === asset.url ? ' selected' : ''}>${esc(asset.label || asset.name)}</option>`).join('')}${csv.path && !state.csvAssets.some(asset => asset.url === csv.path) ? `<option value="${esc(csv.path)}" selected>Current asset (unavailable)</option>` : ''}</select></div>
+            <label class="control-field">Upload CSV<input type="file" accept=".csv,text/csv" data-csv-upload><span class="display-muted">Uploads a copy; re-upload after editing the original.</span></label>`
+            : `<label class="control-field">File path<span class="display-color-pair"><input class="input" type="text" data-bind="table.csv.path" value="${esc(csv.path)}" placeholder="/path/to/table.csv"><button class="btn btn-sm" type="button" data-csv-browse>Browse…</button></span><span class="display-muted">Reads the file on the StreamPulse computer and refreshes it automatically.</span></label>`}
+            <label class="control-field"><span><input type="checkbox" data-bind="table.csv.headers"${csv.headers !== false ? ' checked' : ''}> First row contains headers</span></label>
+            <p class="display-muted${state.csvWarning ? ' csv-source-warning' : ''}" id="csv-status" role="status">${esc(state.csvStatus || 'Choose a CSV file to select columns.')}</p>` : ''}
+        ${!scheduleTable && !manualTable && !csvTable ? `
         <div class="control-field"><label for="catalog-set">Variable Set catalog</label>
             <select id="catalog-set" class="select input" data-bind="catalogId">
                 <option value="">Choose a catalog</option>${catalogs.map(set => { const count = (set.roster || []).length; return `<option value="${esc(set.id)}"${state.draft.catalogId === set.id ? ' selected' : ''}>${esc(set.name || 'Unnamed set')} · ${count} ${count === 1 ? (inventory ? 'item' : 'entry') : (inventory ? 'items' : 'entries')}</option>`; }).join('')}
@@ -1108,7 +1191,9 @@ function renderCatalogControls() {
             <select id="label-field" class="select input" data-bind="labelField">${availableFields('label').map(([key, label]) => `<option value="${esc(key)}"${state.draft.labelField === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
         </div>` : ''}
     `;
-    if (manualTable) {
+    if (csvTable) {
+        $('#catalog-help').textContent = 'Select CSV columns and optional filters below. If a read fails, the last loaded rows remain visible until the overlay restarts.';
+    } else if (manualTable) {
         $('#catalog-help').textContent = 'Enter and reorder your own rows below; no Variable Set is needed.';
     } else if (scheduleTable) {
         $('#catalog-help').textContent = !state.ontimeEnabled ? 'Ontime is disabled. Your saved source is preserved; enable Ontime in Config Editor to use it.'
@@ -1621,6 +1706,7 @@ function schedulePreview() {
             display: { ...state.previewBinding, displayId: display.id }
         }, {
             variableDisplays: [display, ...state.displays.filter(d => d && d.id !== display.id)],
+            csvTables: state.csvTables,
             displayThemes: state.themes,
             preview: true,
             simulateSpeaking: state.draft.kind === 'speaker-badge' ? state.speakerSimulateSpeaking : false,
@@ -1674,8 +1760,8 @@ function updateBoundInput(input) {
     if (!path) return;
     const value = readControlValue(input);
     if (path === 'table.sourceMode') {
-        const oldMode = ['schedule', 'manual'].includes(state.draft.table.sourceMode) ? state.draft.table.sourceMode : 'set';
-        const nextMode = ['schedule', 'manual'].includes(value) ? value : 'set';
+        const oldMode = ['schedule', 'manual', 'csv'].includes(state.draft.table.sourceMode) ? state.draft.table.sourceMode : 'set';
+        const nextMode = ['schedule', 'manual', 'csv'].includes(value) ? value : 'set';
         if (oldMode === nextMode) return;
         const drafts = tableSourceDrafts.get(state.draft) || {};
         drafts[oldMode] = structuredClone(state.draft.table);
@@ -1685,7 +1771,9 @@ function updateBoundInput(input) {
             columns: nextMode === 'schedule'
                 ? [{ key: 'schedule:standard:title', label: 'Title', width: 2, type: 'text', align: 'left' }]
                 : nextMode === 'manual' ? [{ key: 'column_1', label: 'Name', width: 2, type: 'text', align: 'left' }]
+                : nextMode === 'csv' ? []
                 : [{ key: '$label', label: 'Name', width: 2, type: 'text', align: 'left' }],
+            ...(nextMode === 'csv' ? { csv: { mode: 'library', path: '', headers: true } } : {}),
             manualRows: [],
             maxRows: nextMode === 'schedule' ? 0 : 60
         };
@@ -1693,6 +1781,23 @@ function updateBoundInput(input) {
         renderCatalogControls();
         tableDesigner.render();
         if (nextMode === 'schedule') void refreshScheduleRundown();
+        if (nextMode === 'csv') { void refreshCsvAssets(); void refreshCsvPreview(); }
+        syncCsvPreviewTimer();
+    } else if (path.startsWith('table.csv.')) {
+        if (state.draft.table.csv?.[path.slice('table.csv.'.length)] === value) return;
+        const previousFields = state.csvTables[displayPreviewId()]?.fields || [];
+        if (path === 'table.csv.headers') csvHeaderRemap = previousFields;
+        else csvHeaderRemap = null;
+        state.csvTables = {};
+        if (path === 'table.csv.mode') {
+            state.draft.table.csv.mode = value;
+            state.draft.table.csv.path = '';
+            state.csvStatus = '';
+            renderCatalogControls();
+            if (value === 'library') void refreshCsvAssets();
+        } else setNested(state.draft, path, value);
+        clearTimeout(csvPreviewDebounce);
+        csvPreviewDebounce = setTimeout(() => { void refreshCsvPreview(); }, path === 'table.csv.path' && input.tagName === 'INPUT' ? 500 : 0);
     } else if (path === 'catalogId') {
         state.draft.catalogId = value;
         state.draft.imageField = 'image';
@@ -2118,7 +2223,8 @@ function validateDraft() {
         return;
     }
     if (state.draft.kind === 'countdown' || state.draft.kind === 'speaker-badge' || isBroadcastKind(state.draft.kind)) return;
-    if (!(state.draft.kind === 'table' && ['schedule', 'manual'].includes(state.draft.table?.sourceMode)) && !catalogSet()) throw new Error('Choose a Variable Set catalog.');
+    if (!(state.draft.kind === 'table' && ['schedule', 'manual', 'csv'].includes(state.draft.table?.sourceMode)) && !catalogSet()) throw new Error('Choose a Variable Set catalog.');
+    if (state.draft.kind === 'table' && state.draft.table?.sourceMode === 'csv' && (!state.draft.table.csv?.path || !state.draft.table.columns.length)) throw new Error('Choose a CSV file and at least one column.');
     if (state.draft.kind === 'badge') return;
     if (state.draft.kind === 'table') {
         if (!state.draft.table.columns.length) throw new Error('Add at least one table column.');
@@ -2193,6 +2299,7 @@ async function saveDisplay() {
 
 function onBuilderInput(event) {
     const input = event.target;
+    if (input.matches('select[data-bind^="table.csv."], input[type=checkbox][data-bind^="table.csv."]')) return;
     const colorPair = input.closest('.display-color-pair');
     if (colorPair) {
         if (input.type === 'color') colorPair.querySelector('input[type=text]').value = input.value;
@@ -2242,6 +2349,28 @@ function refreshMemberSourceDesigners() {
 
 function onBuilderChange(event) {
     const input = event.target;
+    if (input.matches('[data-csv-upload]')) {
+        const file = input.files?.[0], draft = state.draft;
+        if (!file) return;
+        void (async () => {
+            try {
+                if (!/\.csv$/i.test(file.name)) throw new Error('Choose a .csv file');
+                if (file.size > 512 * 1024) throw new Error('CSV file is larger than 512 KB');
+                const response = await fetch('/api/custom-overlays/assets', {
+                    method: 'POST', headers: { 'Content-Type': 'text/csv', 'X-Asset-Name': file.name.replace(/[^\x20-\x7e]+/g, '-') }, body: file
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Upload failed');
+                if (state.draft !== draft || draft.table?.sourceMode !== 'csv') return;
+                draft.table.csv.path = data.url;
+                state.csvTables = {};
+                markDirty();
+                await refreshCsvAssets();
+                await refreshCsvPreview();
+            } catch (error) { showAlert(error.message); }
+        })();
+        return;
+    }
     if (input.matches('[data-ms-prop]')) {
         const ms = ensureMemberSource();
         if (!ms) return;
@@ -2348,6 +2477,24 @@ function onBuilderChange(event) {
 }
 
 function onBuilderClick(event) {
+    if (event.target.closest('[data-csv-browse]')) {
+        const draft = state.draft;
+        void (async () => {
+            try {
+                const response = await fetch('/api/system/choose-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'csv' }) });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not open file chooser');
+                if (data.path && state.draft === draft && draft.table?.sourceMode === 'csv' && draft.table.csv.mode === 'file') {
+                    draft.table.csv.path = data.path;
+                    state.csvTables = {};
+                    renderCatalogControls();
+                    markDirty();
+                    await refreshCsvPreview();
+                }
+            } catch (error) { showAlert(error.message); }
+        })();
+        return;
+    }
     const msActBtn = event.target.closest('[data-ms-act]');
     if (msActBtn) {
         const ms = ensureMemberSource();
@@ -2902,6 +3049,7 @@ function installEvents() {
 function startLiveSources() {
     let socket, retry, stopped = false;
     const onVisibilityChange = () => {
+        syncCsvPreviewTimer();
         if (document.hidden) return;
         if (state.pendingModuleRender) {
             state.pendingModuleRender = false;
@@ -3010,6 +3158,9 @@ function startLiveSources() {
     };
     connect();
     window.addEventListener('pagehide', () => {
+        clearInterval(csvPreviewTimer);
+        clearTimeout(csvPreviewDebounce);
+        csvPreviewTimer = 0;
         stopped = true;
         clearTimeout(retry);
         socket?.close();
@@ -3045,7 +3196,13 @@ async function start() {
         startLiveSources();
         const observer = new ResizeObserver(() => { if (state.draft && !builderView.hidden) schedulePreview(); });
         observer.observe($('#display-preview'));
-        window.addEventListener('pagehide', () => observer.disconnect(), { once: true });
+        window.addEventListener('pagehide', () => observer.disconnect());
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            observer.observe($('#display-preview'));
+            startLiveSources();
+            syncCsvPreviewTimer();
+        });
     } catch (error) {
         showAlert(`Could not load the Display Library or Variable Sets: ${error.message}. Check the server connection and retry.`, 'error');
         $('#display-list').innerHTML = '<div class="display-empty"><h3>Library could not be loaded</h3><p>Saved designs and source sets were not changed. Reload this page to retry.</p></div>';

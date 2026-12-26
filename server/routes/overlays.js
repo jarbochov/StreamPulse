@@ -10,7 +10,7 @@ const ASSET_KIND_BY_EXT = {
     '.mp4': 'video', '.webm': 'video', '.ogg': 'video',
     '.ttf': 'font', '.otf': 'font', '.woff': 'font', '.woff2': 'font',
     '.mp3': 'audio', '.wav': 'audio', '.m4a': 'audio', '.aac': 'audio', '.oga': 'audio',
-    '.txt': 'text', '.md': 'text', '.markdown': 'text', '.text': 'text'
+    '.txt': 'text', '.md': 'text', '.markdown': 'text', '.text': 'text', '.csv': 'text'
 };
 const assetKind = name => ASSET_KIND_BY_EXT[path.extname(name).toLowerCase()] || 'other';
 const assetLabel = name => name.replace(/^[a-z0-9]{6,}-/, '').replace(/\.[A-Za-z0-9]+$/, '').replace(/^[-_.]+|[-_.]+$/g, '');
@@ -161,6 +161,7 @@ function createOverlayRoutes({
     promoAssetUsers = () => [],
     alertAssetUsers = (name) => (alertEngine?.alertAssetUsers ? alertEngine.alertAssetUsers(name, assetReferencedIn) : []),
     tierListAssetUsers = () => [],
+    displayAssetUsers = () => [],
     randomizerAssetUsers = (name) => (overlayService?.randomizerAssetUsers ? overlayService.randomizerAssetUsers(name, assetReferencedIn) : []),
     rewriteTimerSoundReferences = () => false,
     rewriteGamePlanReferences = () => false,
@@ -168,6 +169,7 @@ function createOverlayRoutes({
     rewriteCreditsReferences = () => false,
     rewriteAlertReferences = (oldName, newName) => (alertEngine?.rewriteAlertReferences ? alertEngine.rewriteAlertReferences(oldName, newName, rewriteAssetReferences) : false),
     rewriteTierListReferences = () => false,
+    rewriteDisplayAssetReferences = () => false,
     rewriteRandomizerReferences = (oldName, newName) => (overlayService?.rewriteRandomizerReferences ? overlayService.rewriteRandomizerReferences(oldName, newName, rewriteAssetReferences) : false),
     normalizeCustomOverlay = overlayService ? overlayService.normalizeCustomOverlay : (o) => o,
     saveCustomOverlays = overlayService ? overlayService.saveCustomOverlays : () => {},
@@ -545,6 +547,7 @@ function createOverlayRoutes({
                     ...promoAssetUsers(name),
                     ...alertAssetUsers(name),
                     ...tierListAssetUsers(name),
+                    ...displayAssetUsers(name),
                     ...randomizerAssetUsers(name)
                 ];
                 return {
@@ -596,6 +599,7 @@ function createOverlayRoutes({
                     ...promoAssetUsers(name).map(u => u.id),
                     ...alertAssetUsers(name).map(u => u.id),
                     ...tierListAssetUsers(name).map(u => u.id),
+                    ...displayAssetUsers(name).map(u => u.id),
                     ...randomizerAssetUsers(name).map(u => u.id)
                 ];
                 if (usedBy.length && url.searchParams.get('force') !== '1') {
@@ -679,6 +683,7 @@ function createOverlayRoutes({
             if (rewriteCreditsReferences(name, newName)) updated.push('credits');
             if (rewriteAlertReferences(name, newName)) updated.push('alerts');
             if (rewriteTierListReferences(name, newName)) updated.push('tier-list');
+            if (rewriteDisplayAssetReferences(name, newName)) updated.push('display-library');
             if (rewriteRandomizerReferences(name, newName)) updated.push('randomizer');
             if (updated.some(id => customOverlays[id])) {
                 saveCustomOverlays();
@@ -780,7 +785,7 @@ function createOverlayRoutes({
                 'video/mp4', 'video/webm', 'video/ogg',
                 'font/ttf', 'font/otf', 'font/woff', 'font/woff2',
                 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg',
-                'text/plain', 'text/markdown'
+                'text/plain', 'text/markdown', 'text/csv'
             ]);
             const declaredName = String(req.headers['x-asset-name'] || 'asset').trim();
             const safeBase = path.basename(declaredName).replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 120) || 'asset';
@@ -788,20 +793,20 @@ function createOverlayRoutes({
                 'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav',
                 'audio/wave': '.wav', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/aac': '.aac', 'audio/ogg': '.oga'
             };
-            const typeExt = { 'text/plain': '.txt', 'text/markdown': '.md' }[contentType] || audioExts[contentType] || (contentType.split('/')[1] === 'jpeg' ? '.jpg' : `.${contentType.split('/')[1] || ''}`);
+            const typeExt = { 'text/plain': '.txt', 'text/markdown': '.md', 'text/csv': '.csv' }[contentType] || audioExts[contentType] || (contentType.split('/')[1] === 'jpeg' ? '.jpg' : `.${contentType.split('/')[1] || ''}`);
             const namedBase = contentType === 'audio/ogg' ? safeBase.replace(/\.ogg$/i, '') : safeBase;
-            const filename = `${Date.now().toString(36)}-${namedBase.includes('.') ? namedBase : `${namedBase}${typeExt}`}`;
+            const filename = `${Date.now().toString(36)}-${contentType === 'text/csv' && !/\.csv$/i.test(namedBase) ? `${namedBase}.csv` : namedBase.includes('.') ? namedBase : `${namedBase}${typeExt}`}`;
             const target = path.join(customOverlayAssetsDir, filename);
 
             if (!allowedTypes.has(contentType)) {
-                sendError(res, 'Only common image, video, audio (MP3, WAV, M4A, AAC, OGG) and font (TTF, OTF, WOFF, WOFF2) and text (TXT, MD) asset types are supported', 415);
+                sendError(res, 'Only common image, video, audio, font and text (TXT, MD, CSV) asset types are supported', 415);
                 return true;
             }
             const isVideo = contentType.startsWith('video/');
             streamAssetUpload(req, res, {
                 target,
-                maxBytes: isVideo ? MAX_VIDEO_ASSET_BYTES : MAX_STANDARD_ASSET_BYTES,
-                limitLabel: isVideo ? '1 GB' : '100 MB',
+                maxBytes: contentType === 'text/csv' ? 512 * 1024 : isVideo ? MAX_VIDEO_ASSET_BYTES : MAX_STANDARD_ASSET_BYTES,
+                limitLabel: contentType === 'text/csv' ? '512 KB' : isVideo ? '1 GB' : '100 MB',
                 onComplete: total => {
                     const uploadTags = normalizeAssetTagList(decodeURIComponent(String(req.headers['x-asset-tags'] || '')));
                     if (uploadTags.length) {
