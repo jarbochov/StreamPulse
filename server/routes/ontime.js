@@ -9,6 +9,10 @@
 
 const { readRequestBody, sendJson, sendError, parseJsonOrQuery } = require('./helpers');
 
+function isTruthyFlag(v) {
+    return v === true || v === 1 || v === '1' || String(v ?? '').toLowerCase() === 'true';
+}
+
 function createOntimeAndScheduleRoutes({
     scheduleFeed = null,
     twitchChannelService = null,
@@ -117,13 +121,28 @@ function createOntimeAndScheduleRoutes({
             }
             try {
                 const body = await parseJsonOrQuery(req, url);
-                const lookupTwitch = body.lookup === true || body.lookup === '1' || body.lookup === 'true';
+                const lookupTwitch = isTruthyFlag(body.lookup);
                 let items = Array.isArray(body.items) ? body.items : null;
+                if (!items && ontimeService && isOntimeEnabled()) {
+                    const st = ontimeService.getState();
+                    const all = (st?.schedule?.allEvents || []).filter(e => e && !e.isBreak && e.title);
+                    if (all.length) items = all;
+                }
                 if (!items && scheduleFeed) {
                     const snap = scheduleFeed.getSnapshot();
                     items = [snap.current, ...(snap.upcoming || [])].filter(Boolean);
                 }
-                const report = await twitchChannelService.validateItems(items || [], { lookupTwitch });
+                // Deduplicate by case-insensitive title so each scheduled game appears once
+                const seen = new Set();
+                const unique = [];
+                for (const item of (items || [])) {
+                    const title = String(item?.title || item || '').trim();
+                    const key = title.toLowerCase();
+                    if (!title || seen.has(key)) continue;
+                    seen.add(key);
+                    unique.push(typeof item === 'object' ? item : { title });
+                }
+                const report = await twitchChannelService.validateItems(unique, { lookupTwitch });
                 sendJson(res, { status: 'ok', report });
             } catch (err) {
                 sendError(res, 400, err.message);
@@ -141,13 +160,13 @@ function createOntimeAndScheduleRoutes({
                 const item = body.title
                     ? { id: body.id || 'manual', title: body.title, system: body.system || '', players: body.players || [] }
                     : (scheduleFeed?.getSnapshot()?.current || null);
-                const dryRun = body.dryRun === true || body.dryRun === '1' || body.dryRun === 'true';
+                const dryRun = isTruthyFlag(body.dryRun);
                 const result = await twitchChannelService.applyForItem(item, {
                     force: true,
                     dryRun,
-                    updateCategory: body.updateCategory !== undefined ? (body.updateCategory === true || body.updateCategory === '1' || body.updateCategory === 'true') : true,
-                    updateTitle: body.updateTitle !== undefined ? (body.updateTitle === true || body.updateTitle === '1' || body.updateTitle === 'true') : undefined,
-                    createMarker: body.createMarker !== undefined ? (body.createMarker === true || body.createMarker === '1' || body.createMarker === 'true') : undefined
+                    updateCategory: body.updateCategory !== undefined ? isTruthyFlag(body.updateCategory) : true,
+                    updateTitle: body.updateTitle !== undefined ? isTruthyFlag(body.updateTitle) : undefined,
+                    createMarker: body.createMarker !== undefined ? isTruthyFlag(body.createMarker) : undefined
                 });
                 sendJson(res, { status: result.ok ? 'ok' : 'error', ...result });
             } catch (err) {
@@ -218,6 +237,27 @@ function createOntimeAndScheduleRoutes({
                 sendJson(res, { status: 'ok', ...ontimeService.deleteCueOverride(cueId) });
                 return true;
             }
+        }
+
+        if (pathname === '/api/ontime/people-aliases' && (req.method === 'POST' || req.method === 'PUT')) {
+            try {
+                const raw = await readRequestBody(req);
+                const body = raw ? JSON.parse(raw) : {};
+                sendJson(res, { status: 'ok', ...ontimeService.setPersonAlias(body.rawName || body.name, body.entryId || '') });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname.startsWith('/api/ontime/people-aliases/') && req.method === 'DELETE') {
+            const rawName = decodeURIComponent(pathname.replace('/api/ontime/people-aliases/', ''));
+            try {
+                sendJson(res, { status: 'ok', ...ontimeService.deletePersonAlias(rawName) });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
         }
 
         if (pathname === '/api/ontime/create-starter-set' && req.method === 'POST') {

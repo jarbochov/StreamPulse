@@ -84,15 +84,57 @@ function collectRoleNames(event, prefix, maxCount = 5) {
     return out;
 }
 
-function isFilteredBreakEvent(event, filterField = 'System_Original', filterContains = 'Break') {
-    const terms = String(filterContains || '')
-        .split(',')
-        .map(t => t.trim().toLowerCase())
-        .filter(Boolean);
-    if (!terms.length) return false;
-    const fieldVal = getCustomValue(event, filterField).toLowerCase();
-    if (!fieldVal) return false;
-    return terms.some(term => fieldVal.includes(term));
+function normalizeFilterRules(filters, fallbackField = 'System_Original', fallbackContains = 'Break') {
+    if (Array.isArray(filters)) {
+        return filters
+            .filter(r => r && typeof r === 'object')
+            .map(r => ({
+                field: cleanStr(r.field, 60) || 'title',
+                contains: cleanStr(r.contains, 200)
+            }))
+            .filter(r => r.field && r.contains)
+            .slice(0, 20);
+    }
+    const field = cleanStr(fallbackField, 60) || 'System_Original';
+    const contains = cleanStr(fallbackContains, 200);
+    return contains ? [{ field, contains }] : [];
+}
+
+function isFilteredEvent(event, filtersOrField = 'System_Original', legacyContains = 'Break') {
+    const rules = Array.isArray(filtersOrField)
+        ? filtersOrField
+        : normalizeFilterRules(null, filtersOrField, legacyContains);
+    for (const rule of rules) {
+        const terms = String(rule?.contains || '')
+            .split(',')
+            .map(t => t.trim().toLowerCase())
+            .filter(Boolean);
+        if (!terms.length) continue;
+        const fieldVal = getCustomValue(event, rule.field).toLowerCase();
+        if (fieldVal && terms.some(term => fieldVal.includes(term))) return true;
+    }
+    return false;
+}
+
+const isFilteredBreakEvent = isFilteredEvent;
+
+function discoverOntimeFields(rundown) {
+    const builtIns = ['title', 'estimate', 'cue', 'note'];
+    const customSet = new Set();
+    for (const entry of extractOrderedEntries(rundown)) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (entry.custom && typeof entry.custom === 'object') {
+            for (const key of Object.keys(entry.custom)) {
+                const k = cleanStr(key, 80);
+                if (k) customSet.add(k);
+            }
+        }
+    }
+    return {
+        builtIns,
+        custom: [...customSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+        all: [...builtIns, ...[...customSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))]
+    };
 }
 
 function formatDurationEstimate(ms) {
@@ -149,6 +191,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
     const timeZone = cleanStr(options.timeZone, 64);
     const filterField = cleanStr(options.filterField, 60) || 'System_Original';
     const filterContains = options.filterContains !== undefined ? String(options.filterContains) : 'Break';
+    const filterRules = normalizeFilterRules(options.filters, filterField, filterContains);
 
     const timer = runtime?.timer && typeof runtime.timer === 'object' ? runtime.timer : {};
     const playback = cleanStr(timer.playback || runtime?.playback, 24).toLowerCase();
@@ -205,7 +248,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
         const expectedEndRel = expectedStartRel + duration;
         prevEndTotalMs = expectedEndRel;
 
-        const isBreak = isFilteredBreakEvent(entry, filterField, filterContains);
+        const isBreak = isFilteredEvent(entry, filterRules);
         enrichedEvents.push({
             raw: entry,
             id: cleanStr(entry.id, 80),
@@ -271,7 +314,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
             upcoming = afterActive;
         }
     } else if (eventNowRaw && eventNowRaw.id) {
-        const fallbackBreak = isFilteredBreakEvent(eventNowRaw, filterField, filterContains);
+        const fallbackBreak = isFilteredEvent(eventNowRaw, filterRules);
         rawCurrent = normalizeOntimeEvent(eventNowRaw, { isBreak: fallbackBreak });
         displayCurrent = rawCurrent;
         upcoming = allEvents.filter(e => !e.isBreak && e.id !== rawCurrent.id);
@@ -316,7 +359,10 @@ module.exports = {
     extractOrderedEntries,
     getCustomValue,
     collectRoleNames,
+    normalizeFilterRules,
+    isFilteredEvent,
     isFilteredBreakEvent,
+    discoverOntimeFields,
     formatDurationEstimate,
     normalizeOntimeEvent,
     mapOntimeSchedule

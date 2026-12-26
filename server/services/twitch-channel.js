@@ -24,6 +24,113 @@ function cleanStr(val, max = 200) {
     return String(val ?? '').trim().slice(0, max);
 }
 
+const MARATHON_QUALIFIER_RE = /\b(any%|100%|low%|glitchless|randomizer|rando|race|co-?op|coop|speedrun|relay|tournament|showdown|showcase|marathon|blind|ng\+|all\s+bosses|all\s+stages|\d+\s*exit|1v1|2v2|3v3|4v4|\d+p|hard\s+mode|expert|demo)\b/gi;
+
+function normalizeForCompare(str) {
+    return String(str || '')
+        .toLowerCase()
+        .replace(/&/g, ' and ')
+        .replace(/['’`]/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function swapRomanArabic(str) {
+    const pairs = [
+        [/\bviii\b/gi, '8'], [/\bvii\b/gi, '7'], [/\bvi\b/gi, '6'],
+        [/\biv\b/gi, '4'], [/\biii\b/gi, '3'], [/\bii\b/gi, '2'], [/\bix\b/gi, '9'], [/\bx\b/gi, '10']
+    ];
+    let out = str;
+    for (const [re, rep] of pairs) out = out.replace(re, rep);
+    return out;
+}
+
+function buildSearchCandidates(rawTitle) {
+    const raw = cleanStr(rawTitle, 160);
+    if (!raw) return [];
+    const out = [];
+    const push = s => {
+        const c = cleanStr(String(s || '').replace(/\s{2,}/g, ' '), 120);
+        if (c && !out.some(x => x.toLowerCase() === c.toLowerCase())) out.push(c);
+    };
+
+    push(raw);
+    // Strip parentheticals & bracket tags: "Super Mario World (96 Exit) [SNES]" -> "Super Mario World"
+    const noParens = raw.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, ' ').trim();
+    push(noParens);
+    // Strip trailing dash/pipe segments: "SMW - 96 Exit Race" -> "SMW"
+    const beforeDash = noParens.split(/\s+(?:[-–—|]|vs\.?)\s+/i)[0].trim();
+    push(beforeDash);
+    // Strip common marathon/speedrun qualifiers
+    const noQual = beforeDash.replace(MARATHON_QUALIFIER_RE, ' ').replace(/[:\-–—|]+$/, '').trim();
+    push(noQual);
+    // Roman -> Arabic numeral variant (e.g. "Final Fantasy VI" -> "Final Fantasy 6")
+    push(swapRomanArabic(noQual));
+    // Prefix before colon if long subtitle exists
+    if (noQual.includes(':')) {
+        const preColon = noQual.split(':')[0].trim();
+        if (preColon.length >= 4) push(preColon);
+    }
+    return out.slice(0, 5);
+}
+
+function scoreCategoryMatch(rawTitle, candidateName) {
+    const normCand = normalizeForCompare(candidateName);
+    if (!normCand) return 0;
+    const forms = buildSearchCandidates(rawTitle).map(normalizeForCompare).filter(Boolean);
+    let best = 0;
+
+    for (let i = 0; i < forms.length; i++) {
+        const a = forms[i];
+        const aAlt = normalizeForCompare(swapRomanArabic(a));
+        const cAlt = normalizeForCompare(swapRomanArabic(normCand));
+        const penalty = i === 0 ? 0 : Math.min(4, i);
+
+        if (a === normCand || aAlt === cAlt) return Math.max(best, 100 - penalty);
+
+        const aTokens = a.split(' ').filter(Boolean);
+        const cTokens = normCand.split(' ').filter(Boolean);
+        const aSet = new Set(aTokens);
+        const cSet = new Set(cTokens);
+        let overlap = 0;
+        for (const t of aSet) if (cSet.has(t)) overlap += 1;
+
+        if (normCand.startsWith(a) || a.startsWith(normCand)) {
+            const ratio = Math.min(a.length, normCand.length) / Math.max(a.length, normCand.length);
+            best = Math.max(best, Math.round(74 + (ratio * 20)) - penalty);
+        }
+        if (aSet.size && cSet.size && overlap > 0) {
+            const precision = overlap / cSet.size;
+            const recall = overlap / aSet.size;
+            const f1 = (2 * precision * recall) / (precision + recall);
+            // Boost when every token of the shorter title appears in the candidate
+            const allIn = overlap === Math.min(aSet.size, cSet.size) ? 10 : 0;
+            best = Math.max(best, Math.min(93, Math.round(f1 * 82) + allIn) - penalty);
+        }
+        // Bigram Dice similarity for typos / slight spelling variations
+        if (a.length >= 3 && normCand.length >= 3) {
+            const bigrams = s => {
+                const m = new Map();
+                for (let j = 0; j < s.length - 1; j++) {
+                    const bg = s.slice(j, j + 2);
+                    m.set(bg, (m.get(bg) || 0) + 1);
+                }
+                return m;
+            };
+            const ba = bigrams(a);
+            const bc = bigrams(normCand);
+            let inter = 0;
+            for (const [bg, cnt] of ba.entries()) {
+                if (bc.has(bg)) inter += Math.min(cnt, bc.get(bg));
+            }
+            const dice = (2 * inter) / ((a.length - 1) + (normCand.length - 1));
+            best = Math.max(best, Math.round(dice * 85) - penalty);
+        }
+    }
+    return Math.max(0, Math.min(100, best));
+}
+
 function normalizeMapping(raw = {}, idx = 0) {
     const match = cleanStr(raw.match || raw.game || raw.pattern, 160);
     if (!match) return null;
@@ -56,25 +163,37 @@ function normalizeState(input = {}) {
     };
 }
 
-function formatTitleTemplate(template, item = {}) {
+function formatTitleTemplate(template, item = {}, resolvePlaceholders = null) {
     const tpl = String(template || '{{title}}');
     const players = Array.isArray(item.players) ? item.players.join(', ') : String(item.players || '');
+    const hosts = Array.isArray(item.hosts) ? item.hosts.join(', ') : String(item.hosts || '');
+    const commentators = Array.isArray(item.commentators) ? item.commentators.join(', ') : String(item.commentators || '');
     const map = {
         title: String(item.title || '').trim(),
         subtitle: String(item.subtitle || '').trim(),
         category: String(item.category || '').trim(),
         system: String(item.system || '').trim(),
         system_tech: String(item.systemTech || '').trim(),
+        systemtech: String(item.systemTech || '').trim(),
         year: String(item.year || '').trim(),
-        players
+        players,
+        hosts,
+        commentators
     };
-    const rendered = tpl.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, key) => map[key.toLowerCase()] ?? '');
+    let rendered = tpl.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (full, key) => {
+        const lower = key.toLowerCase();
+        return Object.prototype.hasOwnProperty.call(map, lower) ? map[lower] : full;
+    });
+    if (typeof resolvePlaceholders === 'function' && rendered.includes('{{')) {
+        try { rendered = String(resolvePlaceholders(rendered, item) ?? rendered); } catch { /* ignore */ }
+    }
     return rendered.replace(/\s{2,}/g, ' ').trim().slice(0, 140);
 }
 
 function createTwitchChannelService({
     dataDir,
     twitchService = null,
+    resolvePlaceholders = null,
     safeWriteFileSync = (p, c) => fs.writeFileSync(p, c, 'utf8'),
     broadcastToOverlays = () => {},
     log = console.log,
@@ -186,8 +305,8 @@ function createTwitchChannelService({
         }
 
         const resolvedTitle = hit?.titleOverride
-            ? formatTitleTemplate(hit.titleOverride, { ...(item || {}), title })
-            : formatTitleTemplate(state.titleTemplate, { ...(item || {}), title });
+            ? formatTitleTemplate(hit.titleOverride, { ...(item || {}), title }, resolvePlaceholders)
+            : formatTitleTemplate(state.titleTemplate, { ...(item || {}), title }, resolvePlaceholders);
 
         if (hit) {
             return {
@@ -211,6 +330,70 @@ function createTwitchChannelService({
         };
     }
 
+    async function resolveBestTwitchCategory(queryTitle, cache = null) {
+        const candidates = buildSearchCandidates(queryTitle);
+        if (!candidates.length) return { exact: null, bestGuess: null, suggestions: [] };
+
+        const pool = new Map();
+        const addHit = hit => {
+            if (!hit || !hit.id) return;
+            const id = String(hit.id);
+            const name = String(hit.name || '').trim();
+            if (!name) return;
+            const score = scoreCategoryMatch(queryTitle, name);
+            const prev = pool.get(id);
+            if (!prev || score > prev.score) {
+                pool.set(id, { id, name, boxArtUrl: hit.boxArtUrl || hit.box_art_url || '', score });
+            }
+        };
+
+        // 1. Try direct lookup on primary + stripped title first
+        if (twitchService?.getGameCategoryByName) {
+            for (const q of candidates.slice(0, 2)) {
+                const ck = `exact:${q.toLowerCase()}`;
+                let hit;
+                if (cache && cache.has(ck)) {
+                    hit = cache.get(ck);
+                } else {
+                    hit = await twitchService.getGameCategoryByName(q);
+                    if (cache) cache.set(ck, hit);
+                }
+                if (hit?.id) {
+                    addHit(hit);
+                    if (scoreCategoryMatch(queryTitle, hit.name || q) >= 92) break;
+                }
+            }
+        }
+
+        // 2. If not already a strong match, search Twitch categories across cleaned candidates
+        const topSoFar = [...pool.values()].sort((a, b) => b.score - a.score)[0];
+        if ((!topSoFar || topSoFar.score < 92) && twitchService?.searchCategories) {
+            for (const q of candidates.slice(0, 3)) {
+                const ck = `search:${q.toLowerCase()}`;
+                let hits;
+                if (cache && cache.has(ck)) {
+                    hits = cache.get(ck);
+                } else {
+                    hits = await twitchService.searchCategories(q, 10);
+                    if (cache) cache.set(ck, hits);
+                }
+                for (const h of (Array.isArray(hits) ? hits : [])) addHit(h);
+                const bestNow = [...pool.values()].sort((a, b) => b.score - a.score)[0];
+                if (bestNow && bestNow.score >= 92) break;
+            }
+        }
+
+        const ranked = [...pool.values()].sort((a, b) => b.score - a.score || a.name.length - b.name.length);
+        const top = ranked[0] || null;
+        if (top && top.score >= 92) {
+            return { exact: top, bestGuess: null, suggestions: ranked.slice(0, 6) };
+        }
+        if (top && top.score >= 52) {
+            return { exact: null, bestGuess: top, suggestions: ranked.slice(0, 6) };
+        }
+        return { exact: null, bestGuess: null, suggestions: ranked.slice(0, 6) };
+    }
+
     async function applyForItem(item, { force = false, dryRun = false, updateCategory = null, updateTitle = null, createMarker = null } = {}) {
         if (!item || !cleanStr(item.title, 160)) {
             return { ok: false, skipped: true, reason: 'No active item title' };
@@ -231,12 +414,13 @@ function createTwitchChannelService({
         let categoryName = resolved.categoryName;
         let gameId = resolved.categoryId;
 
-        if (doCat && !gameId && categoryName && twitchService?.getGameCategoryByName) {
-            const found = await twitchService.getGameCategoryByName(categoryName);
-            if (found?.id) {
-                gameId = found.id;
-                categoryName = found.name || categoryName;
-            } else if (state.fallbackCategory) {
+        if (doCat && !gameId && categoryName) {
+            const lookup = await resolveBestTwitchCategory(categoryName);
+            const picked = lookup.exact || lookup.bestGuess;
+            if (picked?.id) {
+                gameId = picked.id;
+                categoryName = picked.name || categoryName;
+            } else if (state.fallbackCategory && twitchService?.getGameCategoryByName) {
                 const fb = await twitchService.getGameCategoryByName(state.fallbackCategory);
                 if (fb?.id) {
                     gameId = fb.id;
@@ -314,18 +498,21 @@ function createTwitchChannelService({
             let twitchFound = Boolean(resolved.categoryId);
             let twitchCategoryName = resolved.categoryName;
             let twitchCategoryId = resolved.categoryId;
+            let bestGuess = null;
+            let suggestions = [];
             let usedFallback = false;
 
-            if (lookupTwitch && !twitchFound && twitchService?.getGameCategoryByName) {
-                const cacheKey = resolved.categoryName.toLowerCase();
-                if (!lookupCache.has(cacheKey)) {
-                    lookupCache.set(cacheKey, await twitchService.getGameCategoryByName(resolved.categoryName));
-                }
-                const hit = lookupCache.get(cacheKey);
-                if (hit?.id) {
+            if (lookupTwitch && !twitchFound && (twitchService?.getGameCategoryByName || twitchService?.searchCategories)) {
+                const lookup = await resolveBestTwitchCategory(resolved.categoryName, lookupCache);
+                suggestions = lookup.suggestions || [];
+                if (lookup.exact?.id) {
                     twitchFound = true;
-                    twitchCategoryId = hit.id;
-                    twitchCategoryName = hit.name || resolved.categoryName;
+                    twitchCategoryId = lookup.exact.id;
+                    twitchCategoryName = lookup.exact.name || resolved.categoryName;
+                } else if (lookup.bestGuess?.id) {
+                    bestGuess = lookup.bestGuess;
+                    twitchCategoryId = lookup.bestGuess.id;
+                    twitchCategoryName = lookup.bestGuess.name;
                 } else if (state.fallbackCategory) {
                     usedFallback = true;
                     twitchCategoryName = state.fallbackCategory;
@@ -339,6 +526,8 @@ function createTwitchChannelService({
                 categoryName: twitchCategoryName,
                 categoryId: twitchCategoryId,
                 twitchVerified: lookupTwitch ? twitchFound : null,
+                bestGuess,
+                suggestions,
                 usedFallback,
                 resolvedTitle: resolved.title
             });
@@ -346,7 +535,9 @@ function createTwitchChannelService({
         return {
             total: results.length,
             mappedCount: results.filter(r => r.matchedByMapping).length,
-            unverifiedCount: lookupTwitch ? results.filter(r => !r.twitchVerified).length : 0,
+            verifiedCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && r.twitchVerified).length : 0,
+            guessCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && !r.twitchVerified && Boolean(r.bestGuess)).length : 0,
+            unverifiedCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && !r.twitchVerified).length : 0,
             items: results
         };
     }
@@ -371,6 +562,8 @@ function createTwitchChannelService({
 module.exports = {
     createTwitchChannelService,
     formatTitleTemplate,
+    buildSearchCandidates,
+    scoreCategoryMatch,
     normalizeState,
     normalizeMapping
 };

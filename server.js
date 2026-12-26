@@ -265,6 +265,7 @@ const staticRouter = createStaticRouter({
 let obsBordersService = null;
 let obsPatternsService = null;
 let matchupService = null;
+let ontimeService = null;
 const variablesStore = require('./server/services/variables')({
     dataDir: DATA_DIR,
     getDependencies: (id, entryId, fieldKey) => fieldKey
@@ -274,6 +275,7 @@ const variablesStore = require('./server/services/variables')({
         obsBordersService?.syncResolvedManifest();
         obsPatternsService?.syncResolvedManifest();
         matchupService?.syncFromVariableSets({ reason: 'variables-change' });
+        ontimeService?.onVariablesChanged();
     }
 });
 const isVariableSetsEnabled = (cfg = config) => (typeof cfg?.variable_sets_enabled === 'boolean'
@@ -1480,10 +1482,51 @@ const scheduleFeed = createScheduleFeedService({
 twitchChannelService = createTwitchChannelService({
     dataDir: DATA_DIR,
     twitchService,
+    resolvePlaceholders: text => {
+        if (!text || !text.includes('{{')) return text;
+        const customVars = typeof variablesStore.list === 'function' ? variablesStore.list() : [];
+        const varMap = new Map();
+        for (const v of customVars) {
+            const k = String(v.key || v.name || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+            if (k) varMap.set(`var.${k}`, String(v.value ?? ''));
+            if (v.name) varMap.set(`var.${String(v.name).trim().toLowerCase()}`, String(v.value ?? ''));
+        }
+        const snap = scheduleFeed?.getSnapshot?.() || {};
+        const cur = snap.current || {};
+        const nxt = snap.next || {};
+        varMap.set('schedule.current.title', String(cur.title || ''));
+        varMap.set('schedule.current.system', String(cur.system || ''));
+        varMap.set('schedule.current.system_tech', String(cur.systemTech || ''));
+        varMap.set('schedule.current.year', String(cur.year || ''));
+        varMap.set('schedule.current.players', Array.isArray(cur.players) ? cur.players.join(', ') : '');
+        varMap.set('schedule.current.hosts', Array.isArray(cur.hosts) ? cur.hosts.join(', ') : '');
+        varMap.set('schedule.current.commentators', Array.isArray(cur.commentators) ? cur.commentators.join(', ') : '');
+        varMap.set('schedule.next.title', String(nxt.title || ''));
+        varMap.set('schedule.next.system', String(nxt.system || ''));
+        const sets = typeof variablesStore.listSets === 'function' ? variablesStore.listSets() : [];
+        for (const set of sets) {
+            const slots = Array.isArray(set.slots) ? set.slots : [];
+            const rosterById = new Map((set.roster || []).map(e => [e.id, e]));
+            slots.forEach((entryId, i) => {
+                const entry = rosterById.get(entryId);
+                if (!entry) return;
+                const base = `set.${String(set.id).toLowerCase()}.slot${i + 1}`;
+                varMap.set(`${base}.name`, String(entry.label || entry.id));
+                varMap.set(`${base}.label`, String(entry.label || entry.id));
+                for (const [fk, fv] of Object.entries(entry.values || {})) {
+                    varMap.set(`${base}.${fk.toLowerCase()}`, String(fv ?? ''));
+                }
+            });
+        }
+        return String(text).replace(/\{\{\s*([^}|]+?)(?:\|[^}]*)?\s*\}\}/g, (full, rawKey) => {
+            const key = String(rawKey).trim().toLowerCase();
+            return varMap.has(key) ? varMap.get(key) : '';
+        });
+    },
     safeWriteFileSync,
     broadcastToOverlays
 });
-const ontimeService = createOntimeService({
+ontimeService = createOntimeService({
     dataDir: DATA_DIR,
     isEnabled: () => config.ontime_enabled === true,
     variablesStore,

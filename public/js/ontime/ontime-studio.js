@@ -1,14 +1,18 @@
 /**
  * StreamPulse — Ontime & Schedule Sync Studio Controller
  *
- * Modular 4-tab studio:
- *  1. Live Rundown & Roles (StreamPulse-owned role dropdown overrides per cue + pre-show validation)
- *  2. Variable Set Sync (1-click Marathon Lineup starter + mapping rules + schedule filter/delay)
- *  3. Twitch Category Sync (provider-agnostic persistent category/title mappings + live Twitch search)
- *  4. Connection & Inspector (Ontime URL, optional auth token, live status, raw current cue JSON)
+ * Modular 5-tab studio:
+ *  1. Live Rundown (inline quick-connect + always-on People Variable Set role dropdowns + validation)
+ *  2. Schedule Overlays (1-click Full Schedule & Up-Next Strip creation, OBS URLs, live embedded preview)
+ *  3. People & Sync (People Roster + Global Name Association table, multi-rule cue filters, optional Variable Set sync)
+ *  4. Twitch Category Sync (PlaceholderPicker Stream Title Template + smart Best-Guess Category Audit + inline Fix)
+ *  5. Connection & Inspector (Ontime URL, optional auth token, WebSocket status, raw current cue JSON)
  */
 
 import { connectLiveSocket, esc, toast } from '../shared/client-core.js';
+import { autoSuggestFieldRows, createMappingsDraft, getOntimeFieldChoices, renderMappingsTab } from './ontime-mappings.js';
+import { getScheduleDisplays, renderOverlaysTab } from './ontime-overlays.js';
+import { renderTwitchTab } from './ontime-twitch.js';
 
 const TAB_STORAGE_KEY = 'sp_ontime_active_tab';
 
@@ -16,11 +20,29 @@ let activeTab = 'rundown';
 let ontimeEnabled = false;
 let variableSetsEnabled = false;
 let ontimeState = null;
+let scheduleSnapshot = null;
 let twitchState = null;
 let variableSets = [];
+let allDisplays = [];
+let selectedOverlayId = '';
+let liveStatusCache = null;
 let validationReport = null;
-let twitchSearchHits = [];
-let selectedTwitchMatch = { categoryName: '', categoryId: '' };
+
+// Draft state for People & Sync tab
+let filterDraft = null;
+let ruleDraft = null;
+let onlyUnmatchedPeople = false;
+let showCustomBuilder = false;
+
+// State for Twitch Category Audit & inline Fix
+let auditReport = null;
+let auditLoading = false;
+let onlyUnmapped = false;
+let fixingTitle = '';
+let fixSearchQuery = '';
+let fixSearchHits = [];
+let manualSearchHits = [];
+let selectedManualMatch = { categoryName: '', categoryId: '' };
 
 const $ = id => document.getElementById(id);
 
@@ -64,7 +86,7 @@ function formatRel(diffMs) {
 }
 
 function switchTab(tab) {
-    activeTab = ['rundown', 'mappings', 'twitch', 'connection'].includes(tab) ? tab : 'rundown';
+    activeTab = ['rundown', 'overlays', 'mappings', 'twitch', 'connection'].includes(tab) ? tab : 'rundown';
     try { localStorage.setItem(TAB_STORAGE_KEY, activeTab); } catch { /* ignore */ }
     document.querySelectorAll('[data-ot-tab]').forEach(btn => {
         const isOn = btn.dataset.otTab === activeTab;
@@ -74,51 +96,74 @@ function switchTab(tab) {
     document.querySelectorAll('[data-ot-panel]').forEach(panel => {
         panel.hidden = panel.dataset.otPanel !== activeTab;
     });
+    if (activeTab === 'twitch' && !auditReport) {
+        void loadTwitchAudit({ lookupTwitch: false });
+    }
 }
 
 function updateConnPill() {
     const pill = $('ot-conn-pill');
     if (!pill) return;
     if (!ontimeEnabled) {
-        pill.className = 'ot-pill';
+        pill.className = 'badge';
         pill.textContent = 'Disabled';
         return;
     }
     const st = ontimeState?.status;
     if (st?.connected) {
-        pill.className = 'ot-pill is-live';
+        pill.className = 'badge badge-success';
         pill.textContent = `Connected · ${st.playback || 'ready'}`;
     } else if (st?.lastError) {
-        pill.className = 'ot-pill is-warn';
+        pill.className = 'badge badge-warn';
         pill.textContent = 'Reconnecting';
     } else {
-        pill.className = 'ot-pill';
+        pill.className = 'badge';
         pill.textContent = 'Disconnected';
     }
 }
 
-function getRoleColumnsFromMappings() {
-    const cols = [];
+function getActivePeopleSet() {
+    const id = ontimeState?.config?.peopleSetId || ontimeState?.config?.resolvedPeopleSetId || '';
+    if (id) {
+        const found = variableSets.find(s => s.id === id);
+        if (found) return found;
+    }
+    return variableSets.find(s => /^(people|volunteers|runners|casters|hosts|talent)$/i.test(String(s.id || ''))
+        || /^(people|volunteers|runners|casters|hosts|talent)$/i.test(String(s.name || '').trim())) || null;
+}
+
+function getCueRoleSlots(ev, peopleSet) {
+    if (!peopleSet) return [];
+    const roles = [];
     const seen = new Set();
-    for (const rule of (ontimeState?.mappings || [])) {
-        if (!rule.enabled) continue;
-        const targetSet = variableSets.find(s => s.id === rule.targetSetId);
-        for (const f of (rule.fields || [])) {
-            if (f.kind !== 'ref' || seen.has(f.roleKey)) continue;
-            const schemaField = targetSet?.fields?.find(sf => sf.key === f.targetField);
-            const catalogId = rule.targetMode === 'linked' ? (schemaField?.targetSet || rule.targetSetId) : rule.targetSetId;
-            const catalog = variableSets.find(s => s.id === catalogId);
-            if (!catalog) continue;
-            seen.add(f.roleKey);
-            cols.push({
-                roleKey: f.roleKey,
-                ontimeField: f.ontimeField,
-                label: schemaField?.label || f.roleKey,
-                catalog
-            });
+    const addRole = (roleKey, label, ontimeField) => {
+        if (seen.has(roleKey)) return;
+        seen.add(roleKey);
+        roles.push({ roleKey, label, ontimeField });
+    };
+
+    const resolved = ev.resolvedRoles || {};
+    const checkList = [
+        ['player_1', 'Player 1', 'Player_1'],
+        ['player_2', 'Player 2', 'Player_2'],
+        ['player_3', 'Player 3', 'Player_3'],
+        ['player_4', 'Player 4', 'Player_4'],
+        ['commentator_1', 'Commentator 1', 'Commentator_1'],
+        ['commentator_2', 'Commentator 2', 'Commentator_2'],
+        ['host_1', 'Host 1', 'Host_1'],
+        ['host_2', 'Host 2', 'Host_2']
+    ];
+    for (const [rk, lbl, field] of checkList) {
+        if (resolved[rk] || ev.custom?.[field] || ontimeState?.cueOverrides?.[ev.id]?.roles?.[rk] !== undefined) {
+            addRole(rk, lbl, field);
         }
     }
-    return cols;
+    // Always show at least Player 1 & Host 1 if nothing was populated on the cue yet
+    if (!roles.length) {
+        addRole('player_1', 'Player 1', 'Player_1');
+        addRole('host_1', 'Host 1', 'Host_1');
+    }
+    return roles;
 }
 
 function renderRundownPanel() {
@@ -134,17 +179,19 @@ function renderRundownPanel() {
     const next = ontimeState.schedule?.next;
     const allEvents = ontimeState.schedule?.allEvents || [];
     const overrides = ontimeState.cueOverrides || {};
-    const roleCols = getRoleColumnsFromMappings();
+    const peopleSet = getActivePeopleSet();
+    const roster = (peopleSet?.roster || []).filter(e => e && e.enabled !== false);
+    const peopleAudit = ontimeState.peopleAudit || {};
     const nowRef = st.countdownActive ? Date.now() : (cur?.expectedStartMs || Date.now());
     const needsSetup = !st.connected && !allEvents.length;
 
     host.innerHTML = `
         ${needsSetup ? `
-            <div class="ot-card" style="border-color: rgba(56, 189, 248, 0.45);">
+            <div class="ot-card is-accent">
                 <div class="ot-card-head">
                     <div>
-                        <strong>Connect to Ontime Server (Read-Only)</strong>
-                        <div style="font-size:0.78rem;color:var(--text-muted);">Enter your LAN or Docker Ontime address (for example <code>http://192.168.1.4:4001</code> or <code>http://ontime:4001</code>). StreamPulse reads your rundown and live clock without modifying Ontime.</div>
+                        <strong class="ot-card-title">Connect to Ontime Server (Read-Only)</strong>
+                        <div class="ot-subtext">Enter your LAN or Docker Ontime address (for example <code>http://192.168.1.4:4001</code> or <code>http://ontime:4001</code>). StreamPulse reads your rundown and live clock without modifying Ontime.</div>
                     </div>
                 </div>
                 <div class="ot-form-grid" style="align-items:end;">
@@ -157,8 +204,8 @@ function renderRundownPanel() {
                         <input type="password" id="ot-quick-token" value="${esc(cfg.authToken || '')}" placeholder="Leave blank on open LAN">
                     </label>
                     <div class="ot-toolbar">
-                        <button type="button" class="btn primary sm" data-ot-act="save-quick-conn">Save &amp; Connect</button>
-                        <button type="button" class="btn sm" data-ot-act="refresh">Test Rundown</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-quick-conn">Save &amp; Connect</button>
+                        <button type="button" class="btn btn-sm" data-ot-act="refresh">Test Rundown</button>
                     </div>
                 </div>
                 ${st.lastError ? `<div class="ot-error">${esc(st.lastError)}</div>` : ''}
@@ -168,7 +215,7 @@ function renderRundownPanel() {
         <div class="ot-hero">
             <div class="ot-now-card is-live">
                 <div class="ot-micro">
-                    <span>${cur?.isUpNext ? 'Up Next (Break Active)' : 'Current Cue'}</span>
+                    <span>${cur?.isUpNext ? 'Up Next (Filtered Cue Active)' : 'Current Cue'}</span>
                     <span class="ot-pill ${st.countdownActive ? 'is-live' : ''}">${st.countdownActive ? 'Live Clock' : 'Frozen / Paused'}</span>
                 </div>
                 <div class="ot-now-title">${esc(cur?.title || 'No active cue')}</div>
@@ -191,16 +238,20 @@ function renderRundownPanel() {
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong>Live Rundown &amp; StreamPulse Role Overrides</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">Ontime owns schedule &amp; timing. Dropdown overrides here stay inside StreamPulse and never write back to Ontime.</div>
+                    <strong class="ot-card-title">Live Rundown &amp; People Assignments</strong>
+                    <div class="ot-subtext">
+                        Swapping a person on a run replaces them immediately on your <strong>Schedule Overlays</strong> and synced Variable Sets without writing back to Ontime.
+                        ${peopleAudit.unmatchedCount > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="mappings">Fix ${peopleAudit.unmatchedCount} Unmatched People</button>` : ''}
+                    </div>
                 </div>
                 <div class="ot-toolbar">
-                    <button type="button" class="btn sm" data-ot-act="toggle-auto">
+                    <button type="button" class="btn btn-sm" data-ot-tab="overlays">Schedule Overlays</button>
+                    <button type="button" class="btn btn-sm" data-ot-act="toggle-auto">
                         Auto-Sync: ${st.autoAssignEnabled ? 'ON' : 'OFF'}
                     </button>
-                    <button type="button" class="btn sm" data-ot-act="refresh">Refresh</button>
-                    <button type="button" class="btn primary sm" data-ot-act="resync">Re-Sync Active Cue</button>
-                    <button type="button" class="btn sm" data-ot-act="validate">Validate Rundown</button>
+                    <button type="button" class="btn btn-sm" data-ot-act="refresh">Refresh</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="resync">Re-Sync Active Cue</button>
+                    <button type="button" class="btn btn-sm" data-ot-act="validate">Validate Rundown</button>
                 </div>
             </div>
 
@@ -214,7 +265,7 @@ function renderRundownPanel() {
                         <div style="display:grid;gap:0.25rem;font-size:0.78rem;">
                             ${validationReport.issues.slice(0, 20).map(i => `<div><strong>${esc(i.cueTitle || i.cueId)}</strong> (${esc(i.roleKey)}): ${esc(i.message)}</div>`).join('')}
                         </div>
-                    ` : '<div style="font-size:0.8rem;color:#4ade80;">All mapped roles match entries in your Variable Sets.</div>'}
+                    ` : '<div class="ot-ok-note">All mapped roles match entries in your Variable Sets.</div>'}
                 </div>
             ` : ''}
 
@@ -225,7 +276,7 @@ function renderRundownPanel() {
                             <th>Status</th>
                             <th>Title &amp; System</th>
                             <th>In</th>
-                            ${roleCols.length ? '<th>Role Assignments (StreamPulse Overrides)</th>' : '<th>Ontime Roles</th>'}
+                            <th>${peopleSet ? `People (${esc(peopleSet.name || peopleSet.id)} Set)` : 'Ontime People'}</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -235,10 +286,11 @@ function renderRundownPanel() {
                             const ov = overrides[ev.id];
                             const hasOv = Boolean(ov && Object.keys(ov.roles || {}).length);
                             const relText = ev.expectedStartMs && !isCurrent ? formatRel(ev.expectedStartMs - nowRef) : (isCurrent ? 'NOW' : '—');
+                            const slots = peopleSet && !ev.isBreak ? getCueRoleSlots(ev, peopleSet) : [];
                             return `
                                 <tr class="${isCurrent ? 'is-active' : ''}${ev.isBreak ? ' is-break' : ''}">
                                     <td>
-                                        <span class="ot-pill ${isCurrent ? 'is-live' : (ev.isBreak ? '' : 'is-accent')}">${isCurrent ? 'NOW' : (ev.isBreak ? 'Break' : (ev.cue || 'Cue'))}</span>
+                                        <span class="ot-pill ${isCurrent ? 'is-live' : (ev.isBreak ? '' : 'is-accent')}">${isCurrent ? 'NOW' : (ev.isBreak ? 'Filtered' : (ev.cue || 'Cue'))}</span>
                                     </td>
                                     <td>
                                         <div style="font-weight:600;">${esc(ev.title || '(Untitled)')}</div>
@@ -246,21 +298,23 @@ function renderRundownPanel() {
                                     </td>
                                     <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(relText)}</td>
                                     <td>
-                                        ${roleCols.length && !ev.isBreak ? `
+                                        ${slots.length ? `
                                             <div class="ot-role-grid">
-                                                ${roleCols.slice(0, 8).map(col => {
+                                                ${slots.map(col => {
+                                                    const meta = ev.resolvedRoles?.[col.roleKey] || {};
                                                     const ovVal = ov?.roles?.[col.roleKey];
                                                     const isOver = ovVal !== undefined;
-                                                    const rawOntime = ev.custom?.[col.ontimeField] || '';
-                                                    const roster = (col.catalog.roster || []).filter(e => e && e.enabled !== false);
-                                                    const autoMatch = !isOver && rawOntime
-                                                        ? roster.find(e => e.id === rawOntime || String(e.label || '').toLowerCase() === rawOntime.toLowerCase())
-                                                        : null;
-                                                    const currentVal = isOver ? ovVal : (autoMatch?.id || '');
+                                                    const isUnmatched = !isOver && meta.status === 'unmatched';
+                                                    const rawOntime = meta.raw || ev.custom?.[col.ontimeField] || '';
+                                                    const currentVal = isOver ? ovVal : (meta.entryId || '');
+                                                    const cls = isOver ? ' is-overridden' : (isUnmatched ? ' is-unmatched' : '');
                                                     return `
                                                         <label class="ot-role-cell">
-                                                            <span class="ot-role-label">${esc(col.label)}</span>
-                                                            <select class="ot-role-select${isOver ? ' is-overridden' : ''}" data-ot-ov-cue="${esc(ev.id)}" data-ot-ov-role="${esc(col.roleKey)}">
+                                                            <span class="ot-role-label">
+                                                                ${esc(col.label)}
+                                                                ${isUnmatched ? ' · <span style="color:var(--warn);">Unmatched</span>' : (meta.status === 'aliased' && !isOver ? ' · <span style="color:var(--accent);">Linked</span>' : '')}
+                                                            </span>
+                                                            <select class="ot-role-select${cls}" data-ot-ov-cue="${esc(ev.id)}" data-ot-ov-role="${esc(col.roleKey)}">
                                                                 <option value="__reset__">— Ontime (${esc(rawOntime || 'Empty')}) —</option>
                                                                 <option value=""${isOver && ovVal === '' ? ' selected' : ''}>(Clear / None)</option>
                                                                 ${roster.map(entry => `<option value="${esc(entry.id)}"${currentVal === entry.id ? ' selected' : ''}>${esc(entry.label || entry.id)}</option>`).join('')}
@@ -272,7 +326,7 @@ function renderRundownPanel() {
                                         ` : `<span style="font-size:0.76rem;color:var(--text-muted);">${esc([...(ev.players || []), ...(ev.hosts || []), ...(ev.commentators || [])].join(', ') || '—')}</span>`}
                                     </td>
                                     <td style="white-space:nowrap;">
-                                        ${hasOv ? `<button type="button" class="btn sm" data-ot-clear-ov="${esc(ev.id)}">Reset</button>` : ''}
+                                        ${hasOv ? `<button type="button" class="btn btn-sm" data-ot-clear-ov="${esc(ev.id)}">Reset</button>` : ''}
                                     </td>
                                 </tr>
                             `;
@@ -284,6 +338,15 @@ function renderRundownPanel() {
     `;
 }
 
+function renderOverlaysPanel() {
+    renderOverlaysTab({
+        host: $('ot-panel-overlays'),
+        displays: allDisplays,
+        selectedOverlayId,
+        scheduleSnapshot: scheduleSnapshot || (ontimeState?.schedule ? { provider: 'ontime', ...ontimeState.schedule } : null)
+    });
+}
+
 function renderMappingsPanel() {
     const host = $('ot-panel-mappings');
     if (!host) return;
@@ -291,184 +354,66 @@ function renderMappingsPanel() {
         host.innerHTML = '';
         return;
     }
-    const cfg = ontimeState.config || {};
-    const mappings = ontimeState.mappings || [];
+    if (!Array.isArray(filterDraft)) {
+        filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
+    }
+    if (!ruleDraft && variableSets.length) {
+        ruleDraft = createMappingsDraft(ontimeState, variableSets);
+    }
+    renderMappingsTab({
+        host,
+        ontimeState,
+        variableSets,
+        variableSetsEnabled,
+        filterDraft,
+        ruleDraft,
+        onlyUnmatchedPeople,
+        showCustomBuilder
+    });
+}
 
-    host.innerHTML = `
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <div>
-                    <strong>Schedule Filter &amp; Timing Rules</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">Applies to Display Library Schedule overlays, placeholders, and Variable Set syncing.</div>
-                </div>
-                <button type="button" class="btn primary sm" data-ot-act="save-schedule-rules">Save Rules</button>
-            </div>
-            <div class="ot-form-grid">
-                <label class="ot-field">
-                    <span>Break Filter Field</span>
-                    <input type="text" id="ot-filter-field" value="${esc(cfg.filterField || 'System_Original')}" placeholder="System_Original">
-                </label>
-                <label class="ot-field">
-                    <span>Filter Out When Contains (comma-separated)</span>
-                    <input type="text" id="ot-filter-contains" value="${esc(cfg.filterContains || '')}" placeholder="Break, Intermission">
-                </label>
-                <label class="ot-field">
-                    <span>Overlay Sync Delay (seconds)</span>
-                    <input type="number" id="ot-overlay-delay" min="0" max="120" value="${Number(cfg.overlayDelaySeconds) || 0}">
-                </label>
-                <label class="ot-field">
-                    <span>Timezone (optional IANA)</span>
-                    <input type="text" id="ot-timezone" value="${esc(cfg.timeZone || '')}" placeholder="Local system time (e.g. America/New_York)">
-                </label>
-            </div>
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <div>
-                    <strong>Optional: Auto-Fill Variable Sets from Ontime</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">Not required for Schedule Displays or Twitch Category Sync. Use this if you want Ontime cue changes to automatically populate Badges, Lower-Thirds, or Versus from a People catalog.</div>
-                </div>
-            </div>
-            ${!variableSetsEnabled ? `
-                <div style="font-size:0.8rem;color:var(--text-muted);">Variable Sets are currently disabled. Enable <strong>Variable Sets</strong> in <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a> if you want to link Ontime roles to Variable Sets.</div>
-            ` : `
-                <div class="ot-form-grid" style="align-items:end;">
-                    <label class="ot-field">
-                        <span>People Catalog Set</span>
-                        <select id="ot-starter-people">
-                            ${variableSets.length
-                                ? variableSets.map(s => `<option value="${esc(s.id)}">${esc(s.name || s.id)} (${(s.roster || []).length})</option>`).join('')
-                                : '<option value="">No Variable Sets created yet</option>'}
-                        </select>
-                    </label>
-                    <label class="ot-field">
-                        <span>Lineup Set ID</span>
-                        <input type="text" id="ot-starter-id" value="lineup" placeholder="lineup">
-                    </label>
-                    <div>
-                        <button type="button" class="btn primary sm" data-ot-act="create-starter"${!variableSets.length ? ' disabled' : ''}>Create &amp; Bind Marathon Lineup Set</button>
-                    </div>
-                </div>
-            `}
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <strong>Active Variable Set Mappings (${mappings.length})</strong>
-            </div>
-            ${mappings.length ? mappings.map(rule => `
-                <div class="ot-rule-card">
-                    <div class="ot-card-head">
-                        <div>
-                            <strong>${esc(rule.name || rule.targetSetId)}</strong>
-                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${rule.targetMode === 'linked' ? 'Linked Set (Now & Next)' : 'Direct Slots'}</span>
-                        </div>
-                        <button type="button" class="btn sm" data-ot-del-rule="${esc(rule.id)}">Remove</button>
-                    </div>
-                    <div class="ot-chip-row">
-                        ${(rule.fields || []).map(f => `<span class="ot-chip"><code>${esc(f.ontimeField)}</code> → <code>${esc(f.targetField || `Slot ${f.slot}`)}</code></span>`).join('')}
-                    </div>
-                </div>
-            `).join('') : '<div style="font-size:0.82rem;color:var(--text-muted);">No Variable Set mappings configured yet.</div>'}
-        </div>
-    `;
+function computeTitlePreview(templateText) {
+    const cur = ontimeState?.schedule?.current || scheduleSnapshot?.current || null;
+    if (!cur) return '';
+    const map = {
+        title: cur.title || '',
+        subtitle: cur.subtitle || '',
+        category: cur.category || '',
+        system: cur.system || '',
+        system_tech: cur.systemTech || '',
+        systemtech: cur.systemTech || '',
+        year: cur.year || '',
+        players: (cur.players || []).join(', '),
+        hosts: (cur.hosts || []).join(', '),
+        commentators: (cur.commentators || []).join(', ')
+    };
+    let out = String(templateText || '{{title}}').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (full, key) => {
+        const lower = key.toLowerCase();
+        return Object.prototype.hasOwnProperty.call(map, lower) ? map[lower] : full;
+    });
+    if (window.OverlayShared?.renderTemplate && liveStatusCache && out.includes('{{')) {
+        try {
+            out = window.OverlayShared.renderTemplate(out, { ...liveStatusCache, variableSets });
+        } catch { /* ignore */ }
+    }
+    return out.replace(/\s{2,}/g, ' ').trim();
 }
 
 function renderTwitchPanel() {
-    const host = $('ot-panel-twitch');
-    if (!host) return;
-    const tw = twitchState || { autoUpdateCategory: false, autoUpdateTitle: false, titleTemplate: '{{title}}', createMarkers: false, skipBreaks: true, fallbackCategory: '', mappings: [] };
-
-    host.innerHTML = `
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <div>
-                    <strong>Twitch Channel &amp; Category Auto-Sync</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">Provider-agnostic: automatically updates your Twitch category/title whenever StreamPulse's active schedule cue changes, or push manually in 1 click.</div>
-                </div>
-                <div class="ot-toolbar">
-                    <button type="button" class="btn sm" data-ot-act="tw-apply">Push Current Game to Twitch</button>
-                    <button type="button" class="btn primary sm" data-ot-act="tw-save-cfg">Save Settings</button>
-                </div>
-            </div>
-
-            <div class="ot-toolbar" style="gap:1rem;">
-                <label class="ot-check"><input type="checkbox" id="ot-tw-cat"${tw.autoUpdateCategory ? ' checked' : ''}><span>Auto-update Twitch Category</span></label>
-                <label class="ot-check"><input type="checkbox" id="ot-tw-title"${tw.autoUpdateTitle ? ' checked' : ''}><span>Auto-update Stream Title</span></label>
-                <label class="ot-check"><input type="checkbox" id="ot-tw-markers"${tw.createMarkers ? ' checked' : ''}><span>Create Stream Marker on new run</span></label>
-                <label class="ot-check"><input type="checkbox" id="ot-tw-breaks"${tw.skipBreaks !== false ? ' checked' : ''}><span>Skip break cues</span></label>
-            </div>
-
-            <div class="ot-form-grid">
-                <label class="ot-field">
-                    <span>Stream Title Template</span>
-                    <input type="text" id="ot-tw-template" value="${esc(tw.titleTemplate || '{{title}}')}" placeholder="{{title}} — Marathon">
-                </label>
-                <label class="ot-field">
-                    <span>Fallback Category (when title not found)</span>
-                    <input type="text" id="ot-tw-fallback" value="${esc(tw.fallbackCategory || '')}" placeholder="Retro or Special Events">
-                </label>
-            </div>
-
-            ${tw.lastResult ? `
-                <div style="font-size:0.78rem;color:var(--text-muted);">
-                    Last Twitch push: <strong>${esc(tw.lastResult.itemTitle)}</strong> → ${tw.lastResult.ok ? `Category "${esc(tw.lastResult.categoryName || 'unchanged')}"` : `Error: ${esc(tw.lastResult.error)}`}
-                </div>
-            ` : ''}
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <strong>Category Mapping Overrides (${(tw.mappings || []).length})</strong>
-            </div>
-            <div class="ot-form-grid" style="align-items:end;">
-                <label class="ot-field">
-                    <span>Schedule / Game Title Match</span>
-                    <input type="text" id="ot-tw-match" placeholder="e.g. Super Mario World 96 Exit">
-                </label>
-                <label class="ot-field">
-                    <span>Match Type</span>
-                    <select id="ot-tw-match-type">
-                        <option value="exact">Exact (case-insensitive)</option>
-                        <option value="contains">Contains</option>
-                        <option value="regex">Regex</option>
-                    </select>
-                </label>
-                <label class="ot-field">
-                    <span>Twitch Category Name</span>
-                    <input type="text" id="ot-tw-cat-name" value="${esc(selectedTwitchMatch.categoryName)}" placeholder="Search or enter Twitch category">
-                </label>
-                <div class="ot-toolbar">
-                    <button type="button" class="btn sm" data-ot-act="tw-search">Search Twitch</button>
-                    <button type="button" class="btn primary sm" data-ot-act="tw-add-map">Add Mapping</button>
-                </div>
-            </div>
-            ${twitchSearchHits.length ? `
-                <div class="ot-search-results">
-                    ${twitchSearchHits.map(c => `<button type="button" class="ot-search-hit" data-ot-pick-tw-cat="${esc(c.name)}" data-ot-pick-tw-id="${esc(c.id)}"><span>${esc(c.name)}</span><span style="font-size:0.72rem;color:var(--text-muted);">ID: ${esc(c.id)}</span></button>`).join('')}
-                </div>
-            ` : ''}
-
-            <div class="ot-table-wrap">
-                <table class="ot-table">
-                    <thead>
-                        <tr><th>Match</th><th>Type</th><th>Twitch Category</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                        ${(tw.mappings || []).length ? tw.mappings.map(m => `
-                            <tr>
-                                <td><strong>${esc(m.match)}</strong></td>
-                                <td><span class="ot-pill">${esc(m.matchType)}</span></td>
-                                <td>${esc(m.categoryName)}${m.categoryId ? ` <span style="font-size:0.72rem;color:var(--text-muted);">(#${esc(m.categoryId)})</span>` : ''}</td>
-                                <td style="text-align:right;"><button type="button" class="btn sm" data-ot-del-tw="${esc(m.id)}">Delete</button></td>
-                            </tr>
-                        `).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:1rem;">No custom category overrides yet. Exact game titles look up automatically on Twitch.</td></tr>'}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    `;
+    const tpl = $('ot-tw-template')?.value ?? twitchState?.titleTemplate ?? '{{title}}';
+    renderTwitchTab({
+        host: $('ot-panel-twitch'),
+        twitchState,
+        auditReport,
+        auditLoading,
+        onlyUnmapped,
+        fixingTitle,
+        fixSearchQuery,
+        fixSearchHits,
+        manualSearchHits,
+        selectedManualMatch,
+        titlePreview: computeTitlePreview(tpl)
+    });
 }
 
 function renderConnectionPanel() {
@@ -497,8 +442,8 @@ function renderConnectionPanel() {
                 </label>
             </div>
             <div class="ot-toolbar">
-                <button type="button" class="btn primary sm" data-ot-act="save-conn">Save &amp; Reconnect</button>
-                <button type="button" class="btn sm" data-ot-act="refresh">Test &amp; Fetch Rundown</button>
+                <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-conn">Save &amp; Reconnect</button>
+                <button type="button" class="btn btn-sm" data-ot-act="refresh">Test &amp; Fetch Rundown</button>
             </div>
             ${st.lastError ? `<div class="ot-error">${esc(st.lastError)}</div>` : ''}
         </div>
@@ -517,33 +462,159 @@ function renderAll() {
     const disabledBanner = $('ot-disabled-banner');
     if (disabledBanner) disabledBanner.hidden = ontimeEnabled;
     renderRundownPanel();
+    renderOverlaysPanel();
     renderMappingsPanel();
     renderTwitchPanel();
     renderConnectionPanel();
 }
 
+async function loadTwitchAudit({ lookupTwitch = false } = {}) {
+    auditLoading = true;
+    renderTwitchPanel();
+    try {
+        const res = await api(`/api/twitch/category-mappings/validate?lookup=${lookupTwitch ? '1' : '0'}`);
+        auditReport = res.report || null;
+    } catch (err) {
+        showError(err.message);
+    } finally {
+        auditLoading = false;
+        renderTwitchPanel();
+    }
+}
+
 async function loadAll() {
     showError('');
     try {
-        const [statusRes, varsRes, twRes] = await Promise.all([
+        const [statusRes, varsRes, twRes, dispRes, feedRes, sysStatus, auditRes] = await Promise.all([
             api('/api/ontime/status').catch(() => ({ enabled: false })),
             api('/api/variables').catch(() => ({ sets: [] })),
-            api('/api/twitch/category-mappings').catch(() => null)
+            api('/api/twitch/category-mappings').catch(() => null),
+            api('/api/variable-displays').catch(() => ({ displays: [] })),
+            api('/api/schedule/feed').catch(() => ({ schedule: null })),
+            api('/api/status').catch(() => ({})),
+            api('/api/twitch/category-mappings/validate?lookup=0').catch(() => null)
         ]);
         ontimeEnabled = Boolean(statusRes?.enabled);
         variableSetsEnabled = Boolean(varsRes?.variableSetsEnabled);
         variableSets = Array.isArray(varsRes?.sets) ? varsRes.sets : [];
         twitchState = twRes;
+        auditReport = auditRes?.report || null;
+        allDisplays = Array.isArray(dispRes?.displays) ? dispRes.displays : [];
+        scheduleSnapshot = feedRes?.schedule || null;
+        liveStatusCache = { ...(sysStatus || {}), variableSets };
+
+        const schedDisplays = getScheduleDisplays(allDisplays);
+        if (!selectedOverlayId && schedDisplays.length) selectedOverlayId = schedDisplays[0].id;
+
         if (ontimeEnabled) {
             ontimeState = await api('/api/ontime');
+            filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
+            if (!ruleDraft && variableSets.length) {
+                ruleDraft = createMappingsDraft(ontimeState, variableSets);
+            }
         } else {
             ontimeState = null;
-            if (activeTab !== 'twitch') switchTab('twitch');
+            if (!['overlays', 'twitch'].includes(activeTab)) switchTab('overlays');
         }
         renderAll();
+        if (activeTab === 'twitch') void loadTwitchAudit({ lookupTwitch: false });
     } catch (err) {
         showError(err.message);
     }
+}
+
+function captureFilterDraftFromDom() {
+    const rows = document.querySelectorAll('[data-ot-filter-idx]');
+    if (!rows.length) return;
+    filterDraft = [...rows].map(row => ({
+        field: row.querySelector('[data-ot-flt-field]')?.value?.trim() || '',
+        contains: row.querySelector('[data-ot-flt-contains]')?.value?.trim() || ''
+    }));
+}
+
+function captureRuleDraftFromDom() {
+    if (!ruleDraft) return;
+    const nameEl = $('ot-rule-name');
+    if (nameEl) ruleDraft.name = nameEl.value;
+    const syncNextEl = $('ot-rule-sync-next');
+    if (syncNextEl) ruleDraft.syncNext = syncNextEl.checked;
+    const srcInputs = document.querySelectorAll('[data-ot-mf-src]');
+    srcInputs.forEach(inp => {
+        const idx = Number(inp.dataset.otMfSrc);
+        if (ruleDraft.fields[idx]) ruleDraft.fields[idx].ontimeField = inp.value.trim();
+    });
+}
+
+async function createScheduleOverlay(layout) {
+    const isStrip = layout === 'rotating-strip';
+    const payload = {
+        name: isStrip ? 'Up-Next Rotating Strip' : 'Full Marathon Schedule',
+        kind: 'timeline',
+        timeline: {
+            title: isStrip ? 'UP NEXT' : 'SCHEDULE',
+            layout,
+            sourceMode: 'schedule',
+            showCurrent: !isStrip,
+            maxItems: isStrip ? 5 : 4,
+            rotateSeconds: 6,
+            showSystem: true,
+            showYear: true,
+            showPlayers: true,
+            relativeTimeFormat: isStrip ? 'prefix' : 'short'
+        }
+    };
+    const res = await api('/api/variable-displays', 'POST', payload);
+    const saved = res.display || res;
+    const dispRes = await api('/api/variable-displays').catch(() => ({ displays: allDisplays }));
+    allDisplays = Array.isArray(dispRes?.displays) ? dispRes.displays : allDisplays;
+    if (saved?.id) selectedOverlayId = saved.id;
+    renderOverlaysPanel();
+    toast(`Created "${payload.name}"`);
+}
+
+function openTitlePlaceholderPicker() {
+    const field = $('ot-tw-template');
+    if (!field || !window.PlaceholderPicker) {
+        toast('Placeholder picker is not loaded yet');
+        return;
+    }
+    const cur = ontimeState?.schedule?.current || scheduleSnapshot?.current || {};
+    const extraValues = {
+        title: cur.title || 'Super Mario World',
+        system: cur.system || 'SNES',
+        system_tech: cur.systemTech || 'Analogue Pocket',
+        year: cur.year || '1990',
+        players: (cur.players || []).join(', ') || 'Alex, Sam',
+        hosts: (cur.hosts || []).join(', ') || 'Riley',
+        commentators: (cur.commentators || []).join(', ') || 'Jordan',
+        category: cur.category || '96 Exit Race'
+    };
+    window.PlaceholderPicker.open({
+        title: 'Insert Stream Title Placeholder',
+        subtitle: 'Insert active schedule details or any live StreamPulse variable into your Twitch stream title.',
+        getStatus: () => ({ ...(liveStatusCache || {}), variableSets }),
+        extraValues,
+        extraGroups: [
+            {
+                label: 'Current Schedule Run',
+                items: [
+                    ['title', 'Current Game / Cue Title'],
+                    ['system', 'System (Original)'],
+                    ['system_tech', 'System (Tech / Hardware)'],
+                    ['year', 'Release Year'],
+                    ['players', 'Active Players (comma-separated)'],
+                    ['hosts', 'Active Hosts'],
+                    ['commentators', 'Active Commentators'],
+                    ['category', 'Run Category / Game Type']
+                ]
+            }
+        ],
+        onWarn: toast,
+        onPick: token => {
+            window.PlaceholderPicker.insertInto(field, token);
+            if (twitchState) twitchState.titleTemplate = field.value;
+        }
+    });
 }
 
 document.addEventListener('click', async e => {
@@ -553,15 +624,89 @@ document.addEventListener('click', async e => {
         return;
     }
 
+    const selOv = e.target.closest('[data-ot-select-overlay]');
+    if (selOv) {
+        selectedOverlayId = selOv.dataset.otSelectOverlay || '';
+        renderOverlaysPanel();
+        return;
+    }
+
+    const copyBtn = e.target.closest('[data-ot-copy-url]');
+    if (copyBtn) {
+        const url = copyBtn.dataset.otCopyUrl || '';
+        try {
+            await navigator.clipboard.writeText(url);
+            toast('Copied OBS Browser Source URL');
+        } catch {
+            toast('Copy failed — select the URL field to copy');
+        }
+        return;
+    }
+
+    const delAlias = e.target.closest('[data-ot-del-alias]');
+    if (delAlias) {
+        try {
+            ontimeState = await api(`/api/ontime/people-aliases/${encodeURIComponent(delAlias.dataset.otDelAlias)}`, 'DELETE');
+            renderAll();
+            toast('Person association reset');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
+    // Inline Twitch audit fix toggle
+    const fixBtn = e.target.closest('[data-ot-fix-game]');
+    if (fixBtn) {
+        const title = fixBtn.dataset.otFixGame || '';
+        if (fixingTitle && fixingTitle.toLowerCase() === title.toLowerCase()) {
+            fixingTitle = '';
+            fixSearchHits = [];
+        } else {
+            fixingTitle = title;
+            fixSearchQuery = title;
+            const existingItem = (auditReport?.items || []).find(i => i.title.toLowerCase() === title.toLowerCase());
+            fixSearchHits = existingItem?.suggestions || [];
+            renderTwitchPanel();
+            if (!fixSearchHits.length) {
+                try {
+                    const res = await api(`/api/twitch/category-mappings/search?q=${encodeURIComponent(title)}`);
+                    fixSearchHits = res.categories || [];
+                } catch { /* ignore */ }
+            }
+        }
+        renderTwitchPanel();
+        return;
+    }
+
+    // Pick a Twitch category hit inside inline fixer or 1-click Accept Best Guess
+    const fixPick = e.target.closest('[data-ot-fix-pick-game]');
+    if (fixPick) {
+        try {
+            const gameTitle = fixPick.dataset.otFixPickGame || '';
+            const categoryName = fixPick.dataset.otFixPickCat || '';
+            const categoryId = fixPick.dataset.otFixPickId || '';
+            twitchState = await api('/api/twitch/category-mappings/entry', 'POST', {
+                match: gameTitle,
+                matchType: 'exact',
+                categoryName,
+                categoryId
+            });
+            if (fixingTitle.toLowerCase() === gameTitle.toLowerCase()) {
+                fixingTitle = '';
+                fixSearchHits = [];
+            }
+            await loadTwitchAudit({ lookupTwitch: false });
+            toast(`Mapped "${gameTitle}" → ${categoryName}`);
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
     const pickTw = e.target.closest('[data-ot-pick-tw-cat]');
     if (pickTw) {
-        selectedTwitchMatch = {
+        selectedManualMatch = {
             categoryName: pickTw.dataset.otPickTwCat || '',
             categoryId: pickTw.dataset.otPickTwId || ''
         };
-        twitchSearchHits = [];
-        const inp = $('ot-tw-cat-name');
-        if (inp) inp.value = selectedTwitchMatch.categoryName;
+        manualSearchHits = [];
         renderTwitchPanel();
         return;
     }
@@ -570,9 +715,36 @@ document.addEventListener('click', async e => {
     if (delTw) {
         try {
             twitchState = await api(`/api/twitch/category-mappings/entry/${encodeURIComponent(delTw.dataset.otDelTw)}`, 'DELETE');
-            renderTwitchPanel();
+            await loadTwitchAudit({ lookupTwitch: false });
             toast('Mapping removed');
         } catch (err) { showError(err.message); }
+        return;
+    }
+
+    const delFilter = e.target.closest('[data-ot-del-filter]');
+    if (delFilter) {
+        captureFilterDraftFromDom();
+        filterDraft.splice(Number(delFilter.dataset.otDelFilter), 1);
+        renderMappingsPanel();
+        return;
+    }
+
+    const delFieldRow = e.target.closest('[data-ot-mf-del]');
+    if (delFieldRow && ruleDraft) {
+        captureRuleDraftFromDom();
+        ruleDraft.fields.splice(Number(delFieldRow.dataset.otMfDel), 1);
+        renderMappingsPanel();
+        return;
+    }
+
+    const editRule = e.target.closest('[data-ot-edit-rule]');
+    if (editRule) {
+        const found = (ontimeState?.mappings || []).find(m => m.id === editRule.dataset.otEditRule);
+        if (found) {
+            showCustomBuilder = true;
+            ruleDraft = createMappingsDraft(ontimeState, variableSets, found);
+            renderMappingsPanel();
+        }
         return;
     }
 
@@ -581,6 +753,9 @@ document.addEventListener('click', async e => {
         try {
             const next = (ontimeState?.mappings || []).filter(m => m.id !== delRule.dataset.otDelRule);
             ontimeState = await api('/api/ontime/mappings', 'POST', { mappings: next });
+            if (ruleDraft?.id === delRule.dataset.otDelRule) {
+                ruleDraft = createMappingsDraft(ontimeState, variableSets);
+            }
             renderAll();
             toast('Mapping removed');
         } catch (err) { showError(err.message); }
@@ -602,7 +777,14 @@ document.addEventListener('click', async e => {
     const act = actBtn.dataset.otAct;
     showError('');
     try {
-        if (act === 'toggle-auto') {
+        if (act === 'create-overlay-stacked') {
+            await createScheduleOverlay('stacked-schedule');
+        } else if (act === 'create-overlay-strip') {
+            await createScheduleOverlay('rotating-strip');
+        } else if (act === 'toggle-custom-builder') {
+            showCustomBuilder = !showCustomBuilder;
+            renderMappingsPanel();
+        } else if (act === 'toggle-auto') {
             ontimeState = await api('/api/ontime/auto-assign', 'POST', { enabled: 'toggle' });
             renderAll();
             toast(`Ontime Auto-Sync ${ontimeState.status?.autoAssignEnabled ? 'enabled' : 'paused'}`);
@@ -618,6 +800,78 @@ document.addEventListener('click', async e => {
             const res = await api('/api/ontime/validate');
             validationReport = res.report;
             renderRundownPanel();
+        } else if (act === 'add-filter') {
+            captureFilterDraftFromDom();
+            filterDraft = Array.isArray(filterDraft) ? filterDraft : [];
+            filterDraft.push({ field: 'System_Original', contains: '' });
+            renderMappingsPanel();
+        } else if (act === 'save-schedule-rules') {
+            captureFilterDraftFromDom();
+            const cleaned = (filterDraft || []).filter(f => f.field && f.contains);
+            ontimeState = await api('/api/ontime/config', 'POST', {
+                filters: cleaned,
+                overlayDelaySeconds: Number($('ot-overlay-delay')?.value) || 0,
+                timeZone: $('ot-timezone')?.value || ''
+            });
+            filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
+            renderAll();
+            toast('Schedule filters & timing saved');
+        } else if (act === 'rule-autosuggest' && ruleDraft) {
+            captureRuleDraftFromDom();
+            const setObj = variableSets.find(s => s.id === ruleDraft.targetSetId);
+            ruleDraft.fields = autoSuggestFieldRows(setObj, ruleDraft.targetMode, getOntimeFieldChoices(ontimeState));
+            renderMappingsPanel();
+        } else if (act === 'rule-add-row' && ruleDraft) {
+            captureRuleDraftFromDom();
+            const nextSlot = ruleDraft.targetMode === 'slots' ? Math.min(24, ruleDraft.fields.length + 1) : 0;
+            ruleDraft.fields.push({
+                roleKey: `field_${ruleDraft.fields.length + 1}`,
+                ontimeField: '',
+                targetField: '',
+                kind: ruleDraft.targetMode === 'slots' ? 'ref' : 'text',
+                slot: nextSlot
+            });
+            renderMappingsPanel();
+        } else if (act === 'rule-cancel-edit') {
+            ruleDraft = createMappingsDraft(ontimeState, variableSets);
+            renderMappingsPanel();
+        } else if (act === 'rule-save' && ruleDraft) {
+            captureRuleDraftFromDom();
+            const setObj = variableSets.find(s => s.id === ruleDraft.targetSetId);
+            if (!setObj) throw new Error('Choose a target Variable Set');
+            const normalizedFields = (ruleDraft.fields || [])
+                .filter(f => f.ontimeField && (ruleDraft.targetMode === 'slots' ? Number(f.slot) > 0 : f.targetField))
+                .map(f => {
+                    const sf = (setObj.fields || []).find(item => item.key === f.targetField);
+                    return {
+                        roleKey: ruleDraft.targetMode === 'slots' ? `slot_${f.slot}` : f.targetField,
+                        ontimeField: f.ontimeField,
+                        targetField: ruleDraft.targetMode === 'slots' ? '' : f.targetField,
+                        kind: ruleDraft.targetMode === 'slots' ? 'ref' : (sf?.type === 'ref' ? 'ref' : 'text'),
+                        slot: ruleDraft.targetMode === 'slots' ? Number(f.slot) : 0
+                    };
+                });
+            if (!normalizedFields.length) throw new Error('Add at least one valid field mapping row');
+            const newRule = {
+                id: ruleDraft.id || `otm_${Date.now().toString(36)}`,
+                name: (ruleDraft.name || '').trim() || `${setObj.name || setObj.id} Sync`,
+                enabled: true,
+                targetMode: ruleDraft.targetMode,
+                targetSetId: setObj.id,
+                nowEntryId: ruleDraft.nowEntryId || 'now',
+                nextEntryId: ruleDraft.nextEntryId || 'next',
+                syncNext: ruleDraft.syncNext !== false,
+                fields: normalizedFields
+            };
+            const existing = ontimeState?.mappings || [];
+            const idx = existing.findIndex(m => m.id === newRule.id);
+            const nextMappings = idx >= 0
+                ? existing.map((m, i) => (i === idx ? newRule : m))
+                : [...existing, newRule];
+            ontimeState = await api('/api/ontime/mappings', 'POST', { mappings: nextMappings });
+            ruleDraft = createMappingsDraft(ontimeState, variableSets);
+            renderAll();
+            toast(`Saved mapping "${newRule.name}"`);
         } else if (act === 'create-starter') {
             const peopleSetId = $('ot-starter-people')?.value;
             const setId = $('ot-starter-id')?.value || 'lineup';
@@ -625,17 +879,9 @@ document.addEventListener('click', async e => {
             ontimeState = res.state;
             const varsRes = await api('/api/variables').catch(() => ({ sets: [] }));
             variableSets = Array.isArray(varsRes?.sets) ? varsRes.sets : variableSets;
+            ruleDraft = createMappingsDraft(ontimeState, variableSets);
             renderAll();
             toast(`Created and linked Variable Set "${res.set?.name || setId}"`);
-        } else if (act === 'save-schedule-rules') {
-            ontimeState = await api('/api/ontime/config', 'POST', {
-                filterField: $('ot-filter-field')?.value || 'System_Original',
-                filterContains: $('ot-filter-contains')?.value ?? '',
-                overlayDelaySeconds: Number($('ot-overlay-delay')?.value) || 0,
-                timeZone: $('ot-timezone')?.value || ''
-            });
-            renderAll();
-            toast('Schedule rules saved');
         } else if (act === 'save-conn' || act === 'save-quick-conn') {
             const urlVal = act === 'save-quick-conn' ? $('ot-quick-url')?.value : $('ot-url')?.value;
             const tokVal = act === 'save-quick-conn' ? $('ot-quick-token')?.value : $('ot-token')?.value;
@@ -645,6 +891,8 @@ document.addEventListener('click', async e => {
             });
             renderAll();
             toast('Ontime connection saved');
+        } else if (act === 'tw-pick-placeholder') {
+            openTitlePlaceholderPicker();
         } else if (act === 'tw-save-cfg') {
             twitchState = await api('/api/twitch/category-mappings', 'POST', {
                 autoUpdateCategory: Boolean($('ot-tw-cat')?.checked),
@@ -656,20 +904,52 @@ document.addEventListener('click', async e => {
             });
             renderTwitchPanel();
             toast('Twitch category sync settings saved');
+        } else if (act === 'tw-audit-twitch') {
+            await loadTwitchAudit({ lookupTwitch: true });
+        } else if (act === 'tw-accept-all-guesses') {
+            const guesses = (auditReport?.items || []).filter(i => !i.matchedByMapping && !i.twitchVerified && i.bestGuess?.id);
+            for (const g of guesses) {
+                twitchState = await api('/api/twitch/category-mappings/entry', 'POST', {
+                    match: g.title,
+                    matchType: 'exact',
+                    categoryName: g.bestGuess.name,
+                    categoryId: g.bestGuess.id
+                });
+            }
+            await loadTwitchAudit({ lookupTwitch: false });
+            toast(`Accepted ${guesses.length} best-guess category mappings`);
+        } else if (act === 'tw-fix-search') {
+            fixSearchQuery = ($('ot-fix-query')?.value || fixingTitle).trim();
+            const res = await api(`/api/twitch/category-mappings/search?q=${encodeURIComponent(fixSearchQuery)}`);
+            fixSearchHits = res.categories || [];
+            renderTwitchPanel();
+        } else if (act === 'tw-fix-save-manual') {
+            const gameTitle = actBtn.dataset.otGameTitle || fixingTitle;
+            const categoryName = ($('ot-fix-query')?.value || '').trim();
+            if (!categoryName) throw new Error('Enter a Twitch category name first');
+            twitchState = await api('/api/twitch/category-mappings/entry', 'POST', {
+                match: gameTitle,
+                matchType: 'exact',
+                categoryName
+            });
+            fixingTitle = '';
+            fixSearchHits = [];
+            await loadTwitchAudit({ lookupTwitch: false });
+            toast(`Mapped "${gameTitle}" → ${categoryName}`);
         } else if (act === 'tw-search') {
             const q = ($('ot-tw-cat-name')?.value || $('ot-tw-match')?.value || '').trim();
             const res = await api(`/api/twitch/category-mappings/search?q=${encodeURIComponent(q)}`);
-            twitchSearchHits = res.categories || [];
+            manualSearchHits = res.categories || [];
             renderTwitchPanel();
         } else if (act === 'tw-add-map') {
             const match = ($('ot-tw-match')?.value || '').trim();
             const matchType = $('ot-tw-match-type')?.value || 'exact';
             const categoryName = ($('ot-tw-cat-name')?.value || '').trim();
-            const categoryId = selectedTwitchMatch.categoryName === categoryName ? selectedTwitchMatch.categoryId : '';
+            const categoryId = selectedManualMatch.categoryName === categoryName ? selectedManualMatch.categoryId : '';
             twitchState = await api('/api/twitch/category-mappings/entry', 'POST', { match, matchType, categoryName, categoryId });
-            selectedTwitchMatch = { categoryName: '', categoryId: '' };
-            twitchSearchHits = [];
-            renderTwitchPanel();
+            selectedManualMatch = { categoryName: '', categoryId: '' };
+            manualSearchHits = [];
+            await loadTwitchAudit({ lookupTwitch: false });
             toast('Category mapping saved');
         } else if (act === 'tw-apply') {
             const res = await api('/api/twitch/category-mappings/apply', 'POST', {});
@@ -683,8 +963,78 @@ document.addEventListener('click', async e => {
     }
 });
 
+document.addEventListener('input', e => {
+    if (e.target.id === 'ot-tw-template') {
+        const preview = computeTitlePreview(e.target.value);
+        const wrap = $('ot-tw-template-preview-wrap');
+        const out = $('ot-tw-template-preview');
+        if (out) out.textContent = preview;
+        if (wrap) wrap.hidden = !preview;
+    }
+});
+
 document.addEventListener('change', async e => {
-    const sel = e.target.closest('select[data-ot-ov-cue]');
+    const t = e.target;
+    if (t.matches('[data-ot-tw-filter="unmapped"]')) {
+        onlyUnmapped = t.checked;
+        renderTwitchPanel();
+        return;
+    }
+    if (t.matches('[data-ot-people-filter="unmatched"]')) {
+        onlyUnmatchedPeople = t.checked;
+        renderMappingsPanel();
+        return;
+    }
+    if (t.id === 'ot-people-set') {
+        try {
+            ontimeState = await api('/api/ontime/config', 'POST', { peopleSetId: t.value || '' });
+            renderAll();
+            toast('People Roster Variable Set updated');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+    if (t.matches('[data-ot-alias-raw]')) {
+        const rawName = t.dataset.otAliasRaw;
+        try {
+            ontimeState = await api('/api/ontime/people-aliases', 'POST', { rawName, entryId: t.value || '' });
+            renderAll();
+            toast(t.value ? `Linked "${rawName}" across the entire schedule` : `Cleared alias for "${rawName}"`);
+        } catch (err) { showError(err.message); }
+        return;
+    }
+    if (t.id === 'ot-rule-set' && ruleDraft) {
+        const setObj = variableSets.find(s => s.id === t.value);
+        const hasRefs = Boolean(setObj?.fields?.some(f => f.type === 'ref'));
+        const mode = hasRefs ? 'linked' : ((Number(setObj?.slotsCount) || 0) > 0 ? 'slots' : 'linked');
+        ruleDraft = {
+            ...ruleDraft,
+            targetSetId: t.value,
+            targetMode: mode,
+            name: ruleDraft.id ? ruleDraft.name : `${setObj?.name || t.value} Sync`,
+            fields: autoSuggestFieldRows(setObj, mode, getOntimeFieldChoices(ontimeState))
+        };
+        renderMappingsPanel();
+        return;
+    }
+    if (t.id === 'ot-rule-mode' && ruleDraft) {
+        captureRuleDraftFromDom();
+        const setObj = variableSets.find(s => s.id === ruleDraft.targetSetId);
+        ruleDraft.targetMode = t.value === 'slots' ? 'slots' : 'linked';
+        ruleDraft.fields = autoSuggestFieldRows(setObj, ruleDraft.targetMode, getOntimeFieldChoices(ontimeState));
+        renderMappingsPanel();
+        return;
+    }
+    if (t.matches('[data-ot-mf-target]') && ruleDraft) {
+        const idx = Number(t.dataset.otMfTarget);
+        if (ruleDraft.fields[idx]) ruleDraft.fields[idx].targetField = t.value;
+        return;
+    }
+    if (t.matches('[data-ot-mf-slot]') && ruleDraft) {
+        const idx = Number(t.dataset.otMfSlot);
+        if (ruleDraft.fields[idx]) ruleDraft.fields[idx].slot = Number(t.value) || 1;
+        return;
+    }
+    const sel = t.closest('select[data-ot-ov-cue]');
     if (!sel) return;
     const cueId = sel.dataset.otOvCue;
     const roleKey = sel.dataset.otOvRole;
@@ -692,12 +1042,30 @@ document.addEventListener('change', async e => {
         ontimeState = await api(`/api/ontime/overrides/${encodeURIComponent(cueId)}`, 'POST', {
             roles: { [roleKey]: sel.value }
         });
-        renderRundownPanel();
-        toast('Role assignment updated');
+        renderAll();
+        toast('Role updated across schedule & overlays');
     } catch (err) {
         showError(err.message);
     }
 });
+
+function isUserEditingPanel(panelId) {
+    if (document.querySelector('#sp-picker[open]')) return true;
+    const panel = $(panelId);
+    if (!panel || panel.hidden) return false;
+    const active = document.activeElement;
+    return Boolean(active && panel.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName));
+}
+
+function renderLiveSyncUpdate() {
+    updateConnPill();
+    const disabledBanner = $('ot-disabled-banner');
+    if (disabledBanner) disabledBanner.hidden = ontimeEnabled;
+    if (!isUserEditingPanel('ot-panel-rundown')) renderRundownPanel();
+    if (!isUserEditingPanel('ot-panel-mappings')) renderMappingsPanel();
+    if (!fixingTitle && !isUserEditingPanel('ot-panel-twitch')) renderTwitchPanel();
+    if (!isUserEditingPanel('ot-panel-connection')) renderConnectionPanel();
+}
 
 function init() {
     try {
@@ -708,14 +1076,19 @@ function init() {
     connectLiveSocket({
         reconnectMs: 2500,
         onMessage: msg => {
+            if (msg.type === 'schedule-feed-update' && msg.data) {
+                scheduleSnapshot = msg.data;
+            }
             if (msg.type === 'ontime-update' || msg.type === 'schedule-feed-update') {
-                if (ontimeEnabled) void api('/api/ontime').then(d => { ontimeState = d; renderAll(); }).catch(() => {});
+                if (ontimeEnabled) void api('/api/ontime').then(d => { ontimeState = d; renderLiveSyncUpdate(); }).catch(() => {});
             } else if (msg.type === 'twitch-channel-sync-update' && msg.data) {
                 twitchState = msg.data;
-                renderTwitchPanel();
+                if (!fixingTitle && !isUserEditingPanel('ot-panel-twitch')) renderTwitchPanel();
             } else if (msg.type === 'variables-update' && Array.isArray(msg.data?.sets)) {
                 variableSets = msg.data.sets;
-                renderAll();
+                if (typeof msg.data.variableSetsEnabled === 'boolean') variableSetsEnabled = msg.data.variableSetsEnabled;
+                if (liveStatusCache) liveStatusCache.variableSets = variableSets;
+                renderLiveSyncUpdate();
             }
         }
     });

@@ -456,14 +456,15 @@ Persisted in `data/twitch-category-mappings.json` (included in backups) and work
 - `POST /api/twitch/category-mappings/entry` — Upserts `{ match, matchType: "exact"|"contains"|"regex", categoryName, categoryId, titleOverride }`.
 - `DELETE /api/twitch/category-mappings/entry/:id` — Deletes a category mapping.
 - `GET /api/twitch/category-mappings/search?q=...` — Searches Twitch Helix categories for live autocomplete.
-- `GET / POST /api/twitch/category-mappings/validate?lookup=1` — Validates scheduled game titles against mappings and Twitch Helix.
+- `GET / POST /api/twitch/category-mappings/validate?lookup=1` — Audits every unique non-filtered scheduled game against saved overrides and (when `lookup=1`) live Twitch Helix categories, reporting Mapped / Verified / Needs Mapping status.
 - `GET / POST /api/twitch/category-mappings/apply` — Companion-friendly trigger to push the current schedule item (or `?title=...`) to Twitch category/title and optional stream marker.
 
 ### Opt-In Read-Only Ontime Integration (`ontime_enabled: true`)
 Completely idle (zero sockets/timers) when disabled; write/sync endpoints return HTTP `403` when `ontime_enabled` is false:
 - `GET /api/ontime/status` — Always readable connection health, playback, current/next cue summary, `autoAssignEnabled`, and warning count.
-- `GET /api/ontime` — Full config, mappings, StreamPulse-owned `cueOverrides`, enriched schedule, and raw current cue.
-- `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, `timeZone`, `filterField`, `filterContains`, `overlayDelaySeconds`, and `autoAssignEnabled`.
+- `GET /api/ontime` — Full config, detected `availableFields`, `peopleAudit` match report, `personAliases`, mappings, StreamPulse-owned `cueOverrides`, enriched schedule, and raw current cue.
+- `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, `peopleSetId`, `timeZone`, multi-rule cue `filters` (`[{ field, contains }]`, plus legacy `filterField`/`filterContains`), `overlayDelaySeconds`, and `autoAssignEnabled`.
+- `POST / DELETE /api/ontime/people-aliases` (`/:rawName`) — Associates an Ontime person name with a People Variable Set entry across every cue on the Schedule Feed, Schedule Overlays, and Variable Sets.
 - `POST /api/ontime/mappings` — Saves ordered Variable Set mapping rules (`linked` Now/Next set or direct `slots`).
 - `POST /api/ontime/create-starter-set` — 1-click helper creating a 2-slot `Lineup` Variable Set (`Now`/`Next`) linked to a `People` set and wiring default Ontime role mappings.
 - `POST / DELETE /api/ontime/overrides/:cueId` — Saves or clears StreamPulse-owned role dropdown overrides per cue (read-only to Ontime).

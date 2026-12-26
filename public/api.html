@@ -3076,6 +3076,11 @@
                     details: 'Returns matching Twitch categories { categories: [{ id, name, boxArtUrl }] } for live autocomplete.'
                 },
                 {
+                    method: 'GET', path: '/api/twitch/category-mappings/validate',
+                    desc: 'Audit all unique scheduled games against saved overrides and Twitch Helix (?lookup=1)',
+                    details: 'Accepts GET or POST. Deduplicates non-filtered schedule titles and reports Mapped, Verified on Twitch, Unchecked, or Needs Mapping.'
+                },
+                {
                     method: 'GET', path: '/api/twitch/category-mappings/apply',
                     desc: 'Push current schedule game (or ?title=...) to Twitch channel category/title',
                     companion: true,
@@ -3089,12 +3094,21 @@
                 },
                 {
                     method: 'GET', path: '/api/ontime',
-                    desc: 'Get full Ontime state, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
+                    desc: 'Get full Ontime state, detected fields, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
                 },
                 {
                     method: 'POST', path: '/api/ontime/config',
-                    desc: 'Update Ontime URL, auth token, break filter, timezone, overlay delay, or autoAssignEnabled',
-                    body: '{ "url": "http://192.168.1.4:4001", "filterField": "System_Original", "filterContains": "Break", "overlayDelaySeconds": 0 }'
+                    desc: 'Update Ontime URL, auth token, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
+                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "filters": [{ "field": "System_Original", "contains": "Break, Tech" }, { "field": "title", "contains": "Sponsor" }], "overlayDelaySeconds": 0 }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/people-aliases',
+                    desc: 'Associate an Ontime person name with a People Variable Set entry across the entire schedule and overlays',
+                    body: '{ "rawName": "Jarbo", "entryId": "jared" }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/people-aliases/:rawName',
+                    desc: 'Remove a saved Ontime person name alias'
                 },
                 {
                     method: 'POST', path: '/api/ontime/create-starter-set',

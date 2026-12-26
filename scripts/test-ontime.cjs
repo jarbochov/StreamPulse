@@ -7,9 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
-const { mapOntimeSchedule, DAY_MS } = require('../server/services/ontime-schedule');
+const { mapOntimeSchedule, discoverOntimeFields, DAY_MS } = require('../server/services/ontime-schedule');
 const { createScheduleFeedService, formatRelativeTime } = require('../server/services/schedule-feed');
-const { createTwitchChannelService } = require('../server/services/twitch-channel');
+const { createTwitchChannelService, buildSearchCandidates, scoreCategoryMatch } = require('../server/services/twitch-channel');
 const { createOntimeService } = require('../server/services/ontime');
 const { createOntimeAndScheduleRoutes } = require('../server/routes/ontime');
 const { createSystemRoutes } = require('../server/routes/system');
@@ -141,6 +141,23 @@ test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnigh
     assert.equal(formatRelativeTime(45 * M, { prefix: true }), 'in 45 min');
     assert.equal(formatRelativeTime(135 * M), '2 h 15 m');
     assert.equal(formatRelativeTime(DAY_MS + 3 * H + 10 * M), '1 d 3 h 10 m');
+
+    // 4. Multi-rule cue filtering & field discovery
+    const multiFiltered = mapOntimeSchedule(rundown, {
+        timer: { playback: 'play', expectedFinish: 23 * H + 30 * M, current: 60 * M },
+        eventNow: { id: 'cue_1' }
+    }, {
+        nowMs,
+        filters: [
+            { field: 'System_Original', contains: 'Break' },
+            { field: 'title', contains: 'Link to the Past' }
+        ]
+    });
+    assert.deepEqual(multiFiltered.upcoming.map(u => u.id), ['cue_3'], 'Both filter rules must hide matching cues');
+    const discovered = discoverOntimeFields(rundown);
+    assert.ok(discovered.custom.includes('System_Original'));
+    assert.ok(discovered.custom.includes('Player_1'));
+    assert.ok(discovered.all.includes('title'));
 });
 
 test('Twitch Category Sync resolves exact/contains/regex mappings, templates titles, skips breaks, and dedupes updates', async () => {
@@ -149,9 +166,15 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
     const markerCalls = [];
     const mockTwitch = {
         getGameCategoryByName: async name => {
-            if (/super mario world/i.test(name)) return { id: '1229', name: 'Super Mario World' };
-            if (/retro/i.test(name)) return { id: '27284', name: 'Retro' };
+            if (/^super mario world$/i.test(name)) return { id: '1229', name: 'Super Mario World' };
+            if (/^super metroid$/i.test(name)) return { id: '7605', name: 'Super Metroid' };
+            if (/^retro$/i.test(name)) return { id: '27284', name: 'Retro' };
             return null;
+        },
+        searchCategories: async q => {
+            if (/link to the past/i.test(q)) return [{ id: '9435', name: 'The Legend of Zelda: A Link to the Past' }];
+            if (/super metroid/i.test(q)) return [{ id: '7605', name: 'Super Metroid' }];
+            return [];
         },
         updateChannelInfo: async payload => {
             helixCalls.push(payload);
@@ -164,11 +187,15 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
     };
 
     try {
-        const svc = createTwitchChannelService({ dataDir: dir, twitchService: mockTwitch });
+        const svc = createTwitchChannelService({
+            dataDir: dir,
+            twitchService: mockTwitch,
+            resolvePlaceholders: text => text.replace(/\{\{\s*var\.event\s*\}\}/gi, 'MMM 2026')
+        });
         svc.updateConfig({
             autoUpdateCategory: true,
             autoUpdateTitle: true,
-            titleTemplate: '{{title}} ({{system}}) — Marathon',
+            titleTemplate: '{{title}} ({{system}}) — {{var.event}}',
             createMarkers: true,
             skipBreaks: true,
             fallbackCategory: 'Retro'
@@ -176,11 +203,16 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
         svc.upsertMapping({ match: 'SMW 96 Exit', matchType: 'exact', categoryName: 'Super Mario World', categoryId: '1229' });
         svc.upsertMapping({ match: 'Mario', matchType: 'contains', categoryName: 'Super Mario Bros.' });
 
-        // Exact wins over contains
+        // Exact wins over contains & global StreamPulse placeholder resolves in title template
         const r1 = svc.resolveForTitle('SMW 96 Exit', { system: 'SNES' });
         assert.equal(r1.matched, true);
         assert.equal(r1.categoryId, '1229');
-        assert.equal(r1.title, 'SMW 96 Exit (SNES) — Marathon');
+        assert.equal(r1.title, 'SMW 96 Exit (SNES) — MMM 2026');
+
+        // Smart candidate stripping & best-guess scoring
+        assert.ok(buildSearchCandidates('Super Mario World (96 Exit) — Race').includes('Super Mario World'));
+        assert.ok(scoreCategoryMatch('Super Mario World (96 Exit)', 'Super Mario World') >= 95);
+        assert.ok(scoreCategoryMatch('A Link to the Past', 'The Legend of Zelda: A Link to the Past') >= 60);
 
         // Break skipped
         const brkRes = await svc.applyForItem({ id: 'b1', title: 'Setup Break', isBreak: true });
@@ -202,14 +234,18 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
         assert.equal(a3.ok, true);
         assert.equal(helixCalls.at(-1).gameId, '27284');
 
-        // Pre-show validation
+        // Pre-show validation: exact mapped + cleaned suffix verified + best guess + unverified
         const report = await svc.validateItems([
             { id: 'c1', title: 'SMW 96 Exit' },
+            { id: 'c3', title: 'Super Metroid (Any% Race)' },
+            { id: 'c4', title: 'A Link to the Past' },
             { id: 'c2', title: 'Obscure Homebrew 1988' }
         ], { lookupTwitch: true });
-        assert.equal(report.total, 2);
+        assert.equal(report.total, 4);
         assert.equal(report.mappedCount, 1);
-        assert.equal(report.unverifiedCount, 1);
+        assert.equal(report.verifiedCount, 1, 'Suffix-stripped Super Metroid (Any% Race) should verify automatically');
+        assert.equal(report.guessCount, 1, 'A Link to the Past should surface as a Best Guess');
+        assert.equal(report.items.find(i => i.id === 'c4').bestGuess.name, 'The Legend of Zelda: A Link to the Past');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -295,6 +331,17 @@ test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects 
         assert.equal(report.unmatchedRoles, 1);
         assert.equal(report.issues[0].rawValue, 'UnknownRunner');
 
+        // Global person alias maps UnknownRunner -> Riley across the entire schedule & Schedule Feed!
+        ontime.setPersonAlias('UnknownRunner', 'riley');
+        const feedAfterAlias = scheduleFeed.getSnapshot();
+        assert.deepEqual(feedAfterAlias.next.players, ['Jordan', 'Riley'], 'Person alias must replace raw name on Schedule Feed');
+        assert.equal(ontime.getState().peopleAudit.unmatchedCount, 0);
+
+        // Renaming a Person in Variable Sets propagates to Schedule Feed via onVariablesChanged()
+        store.mutateEntry('people', 'update', { entry: 'riley', patch: { label: 'Riley R.' } });
+        ontime.onVariablesChanged();
+        assert.deepEqual(scheduleFeed.getSnapshot().next.players, ['Jordan', 'Riley R.']);
+
         // Clearing override reverts back to Sam
         ontime.deleteCueOverride('cue_1');
         assert.deepEqual(matchup.getMatchup().competitors.map(c => c.name), ['Alex', 'Sam']);
@@ -328,8 +375,11 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
     const twitchChannel = createTwitchChannelService({
         dataDir: dir,
         twitchService: {
-            searchCategories: async q => [{ id: '1229', name: `Category: ${q}` }],
-            getGameCategoryByName: async name => ({ id: '1229', name }),
+            searchCategories: async q => {
+                if (/link to the past/i.test(q)) return [{ id: '9435', name: 'The Legend of Zelda: A Link to the Past' }];
+                return [{ id: '1229', name: `Category: ${q}` }];
+            },
+            getGameCategoryByName: async name => (/^super mario world$/i.test(name) ? { id: '1229', name: 'Super Mario World' } : null),
             updateChannelInfo: async payload => ({ ok: true, ...payload })
         }
     });
@@ -443,20 +493,59 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.waitForFunction(() => document.body.textContent.includes('Super Mario World'));
         assert.equal(await page.$eval('#ot-disabled-banner', el => getComputedStyle(el).display), 'none');
 
-        // Switch to Variable Set Sync tab and create Marathon Lineup starter set
-        await page.click('[data-ot-tab="mappings"]');
-        await page.waitForSelector('[data-ot-act="create-starter"]');
-        await page.click('[data-ot-act="create-starter"]');
-        await page.waitForFunction(() => document.body.textContent.includes('Marathon Lineup'));
-
-        // Switch back to Live Rundown and override Player 2 via dropdown
-        await page.click('[data-ot-tab="rundown"]');
+        // 1. Live Rundown: inline People role dropdown works immediately even BEFORE creating a Lineup set!
         await page.waitForSelector('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]');
         await page.select('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]', 'jordan');
         await page.waitForFunction(() => document.querySelector('select[data-ot-ov-cue="cue_1"][data-ot-ov-role="player_2"]')?.classList.contains('is-overridden'));
 
-        // Switch to Twitch Category Sync tab and add a category mapping
+        // 2. Schedule Overlays tab: lists existing overlays, live preview iframe, and 1-click preset creation
+        await page.click('[data-ot-tab="overlays"]');
+        await page.waitForSelector('iframe.ot-preview-frame');
+        await page.click('[data-ot-act="create-overlay-strip"]');
+        await page.waitForFunction(() => document.body.textContent.includes('Up-Next Rotating Strip'));
+
+        // 3. People & Sync tab: associate UnknownRunner -> Jordan globally, add multi-rule filter, create starter Lineup set & edit rule
+        await page.click('[data-ot-tab="mappings"]');
+        await page.waitForSelector('select[data-ot-alias-raw="UnknownRunner"]');
+        await page.select('select[data-ot-alias-raw="UnknownRunner"]', 'jordan');
+        await page.waitForFunction(() => document.body.textContent.includes('Linked Alias'));
+
+        await page.click('[data-ot-act="add-filter"]');
+        await page.waitForSelector('[data-ot-flt-field="1"]');
+        await page.$eval('[data-ot-flt-field="1"]', el => { el.value = 'title'; });
+        await page.$eval('[data-ot-flt-contains="1"]', el => { el.value = 'Sponsor'; });
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/config') && r.status() === 200),
+            page.click('[data-ot-act="save-schedule-rules"]')
+        ]);
+        await page.waitForFunction(() => document.querySelectorAll('[data-ot-filter-idx]').length === 2);
+
+        await page.waitForSelector('[data-ot-act="create-starter"]');
+        await page.click('[data-ot-act="create-starter"]');
+        await page.waitForFunction(() => document.body.textContent.includes('Marathon Lineup'));
+
+        await page.waitForSelector('[data-ot-edit-rule]');
+        await page.click('[data-ot-edit-rule]');
+        await page.waitForSelector('[data-ot-act="rule-save"]');
+        await page.click('[data-ot-act="rule-save"]');
+        await page.waitForFunction(() => document.body.textContent.includes('Saved Variable Set Mappings (1)'));
+
+        // 4. Twitch Category Sync tab: PlaceholderPicker on Stream Title Template + smart Best Guess + 1-click Accept + manual rule
         await page.click('[data-ot-tab="twitch"]');
+        await page.waitForSelector('[data-ot-act="tw-pick-placeholder"]');
+        await page.click('[data-ot-act="tw-pick-placeholder"]');
+        await page.waitForSelector('#sp-picker[open] button[data-token="players"]');
+        await page.click('#sp-picker[open] button[data-token="players"]');
+        await page.waitForFunction(() => document.getElementById('ot-tw-template')?.value.includes('{{players}}'));
+
+        await page.click('[data-ot-act="tw-audit-twitch"]');
+        await page.waitForFunction(() => document.body.textContent.includes('Best Guess') && document.body.textContent.includes('Verified on Twitch'));
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/twitch/category-mappings/validate') && r.status() === 200),
+            page.click('[data-ot-fix-pick-game="A Link to the Past"]')
+        ]);
+        await page.waitForFunction(() => document.body.textContent.includes('The Legend of Zelda: A Link to the Past'));
+
         await page.waitForSelector('#ot-tw-match');
         await page.type('#ot-tw-match', 'SMW 96 Exit');
         await page.type('#ot-tw-cat-name', 'Super Mario World');
