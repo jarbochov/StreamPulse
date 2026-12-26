@@ -481,10 +481,18 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         }
         if (pathname.startsWith('/api/')) {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(pathname === '/api/timers' ? { timers: {} } : { status: 'ok', modules: { ontime: ontimeEnabled } }));
+            const body = pathname === '/api/timers' ? { timers: {} }
+                : pathname === '/api/operator' ? { profiles: [{ id: 'default', name: 'Default', cards: [] }], activeProfileId: 'default', runbooks: [] }
+                : pathname === '/api/operator/runbooks' ? { runbooks: [] }
+                : pathname === '/api/display-themes' ? { themes: [], defaultThemeId: '' }
+                : { status: 'ok', modules: { ontime: ontimeEnabled, variableSets: true } };
+            res.end(JSON.stringify(body));
             return;
         }
         const mapped = pathname === '/ontime.html' ? '/tools/ontime.html'
+            : pathname === '/operator.html' ? '/tools/operator.html'
+            : pathname === '/variable-displays.html' ? '/library/variable-displays.html'
+            : pathname === '/admin.css' ? '/css/admin.css'
             : pathname === '/overlay-shared.js' ? '/js/overlay-shared.js' : pathname;
         const file = path.resolve(publicRoot, `.${mapped}`);
         const contentType = pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : 'text/html';
@@ -614,6 +622,21 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.type('#ot-tw-cat-name', 'Super Mario World');
         await page.click('[data-ot-act="tw-add-map"]');
         await page.waitForFunction(() => document.body.textContent.includes('SMW 96 Exit'));
+
+        // 5. Operator Mode #display=<id> dock for an Ontime schedule display must show live Ontime schedule (NOT dummy segments!)
+        await page.goto(`${origin}/operator.html?dock=1&bare=1&preset=default#display=${stackedDisp.id}`);
+        await page.waitForFunction(() => document.body.textContent.includes('Super Mario World') && document.body.textContent.includes('A Link to the Past'));
+        const opText = await page.evaluate(() => document.body.textContent);
+        assert.ok(!opText.includes('Intro & News'), 'Operator dock for schedule-mode timeline must NOT render dummy custom segments');
+        assert.match(opText, /Re-Sync/);
+
+        // 6. Display Library Timeline Designer visual Blueprint & geometry controls render with zero errors
+        await page.goto(`${origin}/variable-displays.html?id=${stackedDisp.id}`);
+        await page.waitForSelector('.tl-blueprint .tl-bp-zone[data-bc-tl-zone="footer"]');
+        await page.click('.tl-bp-zone[data-bc-tl-zone="footer"]');
+        await page.waitForSelector('.tl-geom-btn[data-bc-tl-geom="bottom-bar"]');
+        await page.click('.tl-geom-btn[data-bc-tl-geom="bottom-bar"]');
+        await page.waitForFunction(() => document.querySelector('.tl-geom-btn[data-bc-tl-geom="bottom-bar"]')?.classList.contains('active'));
 
         assert.deepEqual(errors, []);
     } finally {

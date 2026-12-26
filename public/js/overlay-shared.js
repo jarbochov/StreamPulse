@@ -9262,7 +9262,7 @@ html.sp-fx-paused .sp-num-prev {
         "custom"
       ];
       var TIMELINE_FIELD_ROLES = ["subtitle", "badge", "caption", "title"];
-      var TIMELINE_FIELD_SLOTS = ["main", "title-row"];
+      var TIMELINE_FIELD_SLOTS = ["header", "title-row", "main", "trailing", "footer"];
       var TIMELINE_FIELD_SHOW_ON = ["both", "current", "upcoming"];
       function normalizeTimelineField(raw, idx = 0) {
         if (!raw || typeof raw !== "object") return null;
@@ -9319,7 +9319,7 @@ html.sp-fx-paused .sp-num-prev {
             { id: "tf_2", key: "year", slot: "main", role: "caption", inline: true, showOn: "both", prefix: "", suffix: "" },
             { id: "tf_3", key: "subtitle", slot: "main", role: "caption", inline: true, showOn: "both", prefix: "", suffix: "" },
             { id: "tf_4", key: "players", slot: "main", role: "subtitle", inline: false, showOn: "both", prefix: "", suffix: "" },
-            { id: "tf_5", key: "hosts", slot: "main", role: "caption", inline: true, showOn: "current", prefix: "Host: ", suffix: "" }
+            { id: "tf_5", key: "hosts", slot: "footer", role: "caption", inline: false, showOn: "current", prefix: "Host: ", suffix: "" }
           ],
           style: { background: "#0b1222ee", bgMode: "gradient", bgGradientTo: "#14203cee", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#38bdf844", borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
@@ -16064,24 +16064,24 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     style.id = "sp-timeline-anim-css";
     style.textContent = `
 @keyframes sp-tl-time-zoom {
-    0% { opacity: 0; transform: translateY(16px) scale(2.35); }
-    18% { opacity: 1; transform: translateY(16px) scale(2.35); }
-    55% { opacity: 1; transform: translateY(16px) scale(2.35); }
+    0% { opacity: 0; transform: translateY(var(--tl-zoom-y, 12px)) scale(var(--tl-zoom-scale, 1.85)); }
+    20% { opacity: 1; transform: translateY(var(--tl-zoom-y, 12px)) scale(var(--tl-zoom-scale, 1.85)); }
+    56% { opacity: 1; transform: translateY(var(--tl-zoom-y, 12px)) scale(var(--tl-zoom-scale, 1.85)); }
     100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes sp-tl-title-pop {
-    0% { opacity: 0; transform: scale(1.2); }
-    22% { opacity: 1; transform: scale(1.2); }
-    68% { opacity: 1; transform: scale(1.2); }
-    100% { opacity: 1; transform: scale(1); }
+    0% { opacity: 0; transform: translateY(4px) scale(var(--tl-title-scale, 1.16)); }
+    25% { opacity: 1; transform: translateY(4px) scale(var(--tl-title-scale, 1.16)); }
+    66% { opacity: 1; transform: translateY(4px) scale(var(--tl-title-scale, 1.16)); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes sp-tl-meta-in {
     0% { opacity: 0; transform: translateY(6px); }
     100% { opacity: 1; transform: translateY(0); }
 }
-.sp-tl-anim-time { animation: sp-tl-time-zoom 2s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: center center; will-change: transform, opacity; }
-.sp-tl-anim-title { opacity: 0; animation: sp-tl-title-pop 1.9s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards; transform-origin: center center; will-change: transform, opacity; }
-.sp-tl-anim-meta { opacity: 0; animation: sp-tl-meta-in 0.8s ease 1.85s forwards; will-change: transform, opacity; }
+.sp-tl-anim-time { opacity: 0; animation: sp-tl-time-zoom var(--tl-time-dur, 1.8s) cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: var(--tl-time-origin, center center); will-change: transform, opacity; }
+.sp-tl-anim-title { opacity: 0; animation: sp-tl-title-pop var(--tl-title-dur, 1.5s) cubic-bezier(0.22, 1, 0.36, 1) var(--tl-title-delay, 0.8s) forwards; transform-origin: var(--tl-title-origin, center center); will-change: transform, opacity; }
+.sp-tl-anim-meta { opacity: 0; animation: sp-tl-meta-in 0.7s ease var(--tl-meta-delay, 1.45s) forwards; will-change: transform, opacity; }
 `;
     document.head.append(style);
   }
@@ -16201,26 +16201,25 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     });
     return { el, isBadge };
   }
-  function renderComposableMeta(parent, item, cfg, { isCurrent = false, metaColor, palette, status, align = "left" }) {
-    if (cfg.showMeta === false) return { titleRowNodes: [] };
-    const fields = Array.isArray(cfg.itemFields) ? cfg.itemFields : [];
-    const activeRole = isCurrent ? "current" : "upcoming";
-    const visible = fields.filter((f) => f && (f.showOn === "both" || f.showOn === activeRole)).map((f) => ({ field: f, text: resolveTimelineFieldValue(item, f, status) })).filter((x) => Boolean(x.text));
-    const titleRowNodes = [];
-    const mainRows = [];
+  function buildZoneRowsElement(entries, { cfg, metaColor, palette, status, align = "left" }) {
+    if (!entries.length) return null;
     const sep = cfg.metaSeparator || " \xB7 ";
     const justify = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
-    for (const entry of visible) {
+    const rows = [];
+    for (const entry of entries) {
       const chip = buildFieldChipNode(entry.field, entry.text, { cfg, metaColor, palette, status });
-      if (entry.field.slot === "title-row") {
-        titleRowNodes.push(chip);
-      } else if (entry.field.inline && mainRows.length > 0) {
-        mainRows[mainRows.length - 1].push(chip);
-      } else {
-        mainRows.push([chip]);
-      }
+      if (entry.field.inline && rows.length > 0) rows[rows.length - 1].push(chip);
+      else rows.push([chip]);
     }
-    for (const rowChips of mainRows) {
+    const wrap = document.createElement("div");
+    Object.assign(wrap.style, {
+      display: "flex",
+      flexDirection: "column",
+      alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start",
+      gap: "2px",
+      width: "100%"
+    });
+    for (const rowChips of rows) {
       const rowEl = document.createElement("div");
       Object.assign(rowEl.style, {
         display: "flex",
@@ -16239,9 +16238,34 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         rowEl.append(chip.el);
       });
-      parent.append(rowEl);
+      wrap.append(rowEl);
     }
-    return { titleRowNodes };
+    return wrap;
+  }
+  function renderComposableZones(item, cfg, { isCurrent = false, metaColor, palette, status, align = "left" }) {
+    const empty = { headerEl: null, titleRowNodes: [], mainEl: null, trailingEl: null, footerEl: null };
+    if (cfg.showMeta === false) return empty;
+    const fields = Array.isArray(cfg.itemFields) ? cfg.itemFields : [];
+    const activeRole = isCurrent ? "current" : "upcoming";
+    const visible = fields.filter((f) => f && (f.showOn === "both" || f.showOn === activeRole)).map((f) => ({ field: f, text: resolveTimelineFieldValue(item, f, status) })).filter((x) => Boolean(x.text));
+    const buckets = { header: [], "title-row": [], main: [], trailing: [], footer: [] };
+    for (const entry of visible) {
+      const slot = buckets[entry.field.slot] ? entry.field.slot : "main";
+      buckets[slot].push(entry);
+    }
+    const opts = { cfg, metaColor, palette, status, align };
+    const titleRowNodes = buckets["title-row"].map((e) => buildFieldChipNode(e.field, e.text, opts));
+    const headerEl = buildZoneRowsElement(buckets.header, opts);
+    const mainEl = buildZoneRowsElement(buckets.main, opts);
+    const trailingEl = buildZoneRowsElement(buckets.trailing, { ...opts, align: "right" });
+    if (trailingEl) trailingEl.style.width = "auto";
+    const footerEl = buildZoneRowsElement(buckets.footer, opts);
+    if (footerEl) {
+      footerEl.style.paddingTop = "4px";
+      footerEl.style.marginTop = "2px";
+      if (palette.hasBorder) footerEl.style.borderTop = `1px solid ${palette.borderColor}`;
+    }
+    return { headerEl, titleRowNodes, mainEl, trailingEl, footerEl };
   }
   function buildTitleRow(titleText, titleRowNodes, { fontSize, fontWeight, color, align = "left" }) {
     const row = document.createElement("div");
@@ -16625,29 +16649,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         const isSideArt = showHeroArt && cfg.artPosition !== "background";
         Object.assign(hero.style, {
           display: "flex",
-          flexDirection: isSideArt ? cfg.artPosition === "right" ? "row-reverse" : "row" : "column",
-          alignItems: isSideArt ? "center" : flexAlign,
-          gap: isSideArt ? "12px" : "4px"
+          flexDirection: "column",
+          alignItems: flexAlign,
+          gap: "5px"
         });
         applyCurrentItemStyle(hero, cfg, colors, palette);
         if (showHeroArt && cfg.artPosition === "background") {
           attachBackgroundArt(hero, scheduleCurrent.coverArt, cfg);
         }
-        const heroBody = document.createElement("div");
-        Object.assign(heroBody.style, {
-          display: "flex",
-          flexDirection: "column",
-          alignItems: flexAlign,
-          gap: "4px",
-          flex: "1",
-          minWidth: "0",
-          width: isSideArt ? "auto" : "100%",
-          position: "relative",
-          zIndex: "1"
-        });
-        const metaHost = document.createElement("div");
-        Object.assign(metaHost.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", width: "100%" });
-        const { titleRowNodes } = renderComposableMeta(metaHost, scheduleCurrent, cfg, {
+        const zones = renderComposableZones(scheduleCurrent, cfg, {
           isCurrent: true,
           metaColor: colors.currentMetaColor,
           palette,
@@ -16656,6 +16666,35 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         });
         const curTimeEl = makeCurrentTimeEl(scheduleCurrent);
         const curBadgeEl = cfg.showNowBadge ? makeBadgeEl(resolveCurrentBadgeText(scheduleCurrent)) : null;
+        if (zones.headerEl) {
+          zones.headerEl.style.position = "relative";
+          zones.headerEl.style.zIndex = "1";
+          hero.append(zones.headerEl);
+        }
+        const coreRow = document.createElement("div");
+        Object.assign(coreRow.style, {
+          display: "flex",
+          flexDirection: isSideArt && cfg.artPosition === "right" ? "row-reverse" : "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          width: "100%",
+          position: "relative",
+          zIndex: "1"
+        });
+        if (isSideArt) {
+          const thumb = createArtThumb(scheduleCurrent.coverArt, cfg, { isCurrent: true, palette });
+          if (thumb) coreRow.append(thumb);
+        }
+        const heroBody = document.createElement("div");
+        Object.assign(heroBody.style, {
+          display: "flex",
+          flexDirection: "column",
+          alignItems: flexAlign,
+          gap: "4px",
+          flex: "1",
+          minWidth: "0"
+        });
         if (cfg.currentBadgePosition === "above") {
           if (curBadgeEl || curTimeEl) {
             const topRow = document.createElement("div");
@@ -16670,7 +16709,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             if (curTimeEl) topRow.append(curTimeEl);
             heroBody.append(topRow);
           }
-          heroBody.append(buildTitleRow(scheduleCurrent.title, titleRowNodes, {
+          heroBody.append(buildTitleRow(scheduleCurrent.title, zones.titleRowNodes, {
             fontSize: cfg.currentTitleSize,
             fontWeight: cfg.currentWeight,
             color: colors.currentTitleColor,
@@ -16686,7 +16725,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             gap: "8px",
             width: "100%"
           });
-          const titleBlock = buildTitleRow(scheduleCurrent.title, titleRowNodes, {
+          const titleBlock = buildTitleRow(scheduleCurrent.title, zones.titleRowNodes, {
             fontSize: cfg.currentTitleSize,
             fontWeight: cfg.currentWeight,
             color: colors.currentTitleColor,
@@ -16708,12 +16747,18 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           }
           heroBody.append(headerLine);
         }
-        if (metaHost.childNodes.length) heroBody.append(metaHost);
-        if (isSideArt) {
-          const thumb = createArtThumb(scheduleCurrent.coverArt, cfg, { isCurrent: true, palette });
-          if (thumb) hero.append(thumb);
+        if (zones.mainEl) heroBody.append(zones.mainEl);
+        coreRow.append(heroBody);
+        if (zones.trailingEl) {
+          zones.trailingEl.style.flex = "none";
+          coreRow.append(zones.trailingEl);
         }
-        hero.append(heroBody);
+        hero.append(coreRow);
+        if (zones.footerEl) {
+          zones.footerEl.style.position = "relative";
+          zones.footerEl.style.zIndex = "1";
+          hero.append(zones.footerEl);
+        }
         card.append(hero);
       }
       const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
@@ -16742,38 +16787,46 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           const isSideArt = showRowArt && cfg.artPosition !== "background";
           const timePos = cfg.upcomingTimePosition || "right";
           const isRowStackedTime = timePos === "below";
-          const rowDir = isRowStackedTime && !isSideArt ? "column" : timePos === "left" && !isSideArt ? "row-reverse" : cfg.align === "right" && !isSideArt ? "row-reverse" : "row";
           Object.assign(row.style, {
             display: "flex",
-            flexDirection: rowDir,
-            alignItems: isRowStackedTime && !isSideArt ? flexAlign : "center",
-            justifyContent: "space-between",
-            gap: isRowStackedTime && !isSideArt ? "4px" : "10px"
+            flexDirection: "column",
+            gap: "4px"
           });
           applyUpcomingItemStyle(row, cfg, colors, palette, { idx, total: upcomingSlice.length });
           if (showRowArt && cfg.artPosition === "background") {
             attachBackgroundArt(row, item.coverArt, cfg);
           }
-          const thumb = isSideArt ? createArtThumb(item.coverArt, cfg, { isCurrent: false, palette }) : null;
-          if (thumb && cfg.artPosition === "left") {
-            thumb.style.position = "relative";
-            thumb.style.zIndex = "1";
-            row.append(thumb);
-          }
-          const left = document.createElement("div");
-          Object.assign(left.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", minWidth: "0", flex: "1", position: "relative", zIndex: "1" });
-          const metaHost = document.createElement("div");
-          Object.assign(metaHost.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", width: "100%" });
-          const { titleRowNodes } = renderComposableMeta(metaHost, item, cfg, {
+          const zones = renderComposableZones(item, cfg, {
             isCurrent: false,
             metaColor: colors.upcomingMetaColor,
             palette,
             status,
             align: cfg.align
           });
+          if (zones.headerEl) {
+            zones.headerEl.style.position = "relative";
+            zones.headerEl.style.zIndex = "1";
+            row.append(zones.headerEl);
+          }
+          const coreRow = document.createElement("div");
+          Object.assign(coreRow.style, {
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            width: "100%",
+            position: "relative",
+            zIndex: "1"
+          });
+          const thumb = isSideArt ? createArtThumb(item.coverArt, cfg, { isCurrent: false, palette }) : null;
+          if (thumb && cfg.artPosition === "left") coreRow.append(thumb);
           const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
+          if (timePos === "left" && timeEl) coreRow.append(timeEl);
+          const left = document.createElement("div");
+          Object.assign(left.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", minWidth: "0", flex: "1" });
           const showUpNextTag = idx === 0 && cfg.currentBadgeMode === "now-and-up-next" && cfg.showNowBadge;
-          const titleRow = buildTitleRow(item.title, titleRowNodes, {
+          const titleRow = buildTitleRow(item.title, zones.titleRowNodes, {
             fontSize: cfg.upcomingTitleSize,
             fontWeight: cfg.upcomingWeight,
             color: colors.upcomingTitleColor,
@@ -16782,23 +16835,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           if (showUpNextTag) titleRow.prepend(makeBadgeEl(cfg.upNextLabel || "UP NEXT", { subtle: true }));
           if (timePos === "inline-title" && timeEl) titleRow.append(timeEl);
           left.append(titleRow);
-          if (metaHost.childNodes.length) left.append(metaHost);
+          if (zones.mainEl) left.append(zones.mainEl);
           if (isRowStackedTime && timeEl) left.append(timeEl);
-          if (timePos === "left" && timeEl && isSideArt) {
-            timeEl.style.position = "relative";
-            timeEl.style.zIndex = "1";
-            row.append(timeEl);
+          coreRow.append(left);
+          if (zones.trailingEl || timeEl && timePos === "right") {
+            const trailCol = document.createElement("div");
+            Object.assign(trailCol.style, { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "3px", flex: "none" });
+            if (timeEl && timePos === "right") trailCol.append(timeEl);
+            if (zones.trailingEl) trailCol.append(zones.trailingEl);
+            coreRow.append(trailCol);
           }
-          row.append(left);
-          if (timeEl && timePos !== "inline-title" && !isRowStackedTime && !(timePos === "left" && isSideArt)) {
-            timeEl.style.position = "relative";
-            timeEl.style.zIndex = "1";
-            row.append(timeEl);
-          }
-          if (thumb && cfg.artPosition === "right") {
-            thumb.style.position = "relative";
-            thumb.style.zIndex = "1";
-            row.append(thumb);
+          if (thumb && cfg.artPosition === "right") coreRow.append(thumb);
+          row.append(coreRow);
+          if (zones.footerEl) {
+            zones.footerEl.style.position = "relative";
+            zones.footerEl.style.zIndex = "1";
+            row.append(zones.footerEl);
           }
           list.append(row);
         });
@@ -16822,18 +16874,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         gap: "4px",
         minWidth: "0",
         width: "100%",
-        overflow: "hidden",
-        padding: "4px 0"
+        padding: isChoreo ? "8px 4px" : "2px 0",
+        transition: "opacity 0.22s ease"
       } : {
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: "12px",
         minWidth: "0",
-        overflow: isChoreo ? "visible" : "hidden"
+        width: "100%",
+        padding: isChoreo ? "4px 6px" : "0",
+        transition: "opacity 0.22s ease"
       });
       const tag = makeBadgeEl(cfg.upNextLabel || "UP NEXT");
       if (!cfg.showNowBadge) tag.style.display = "none";
+      const headerSlot = document.createElement("div");
+      Object.assign(headerSlot.style, { width: "100%", display: "none" });
       const content = document.createElement("div");
       Object.assign(content.style, {
         display: "flex",
@@ -16843,7 +16899,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         flex: isStackedStrip ? "0 1 auto" : "1",
         minWidth: "0",
         width: isStackedStrip ? "100%" : "auto",
-        transition: cfg.rotateTransition === "none" || isChoreo ? "none" : "opacity 0.28s ease, transform 0.28s ease"
+        transition: cfg.rotateTransition === "none" || isChoreo ? "none" : "opacity 0.26s ease, transform 0.26s ease"
       });
       const titleEl = document.createElement("div");
       Object.assign(titleEl.style, {
@@ -16854,8 +16910,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         wordBreak: "break-word"
       });
       const metaWrap = document.createElement("div");
-      Object.assign(metaWrap.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "1px" });
-      content.append(titleEl, metaWrap);
+      Object.assign(metaWrap.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", width: "100%" });
+      const footerSlot = document.createElement("div");
+      Object.assign(footerSlot.style, { width: "100%", display: "none" });
+      if (!isStackedStrip) content.append(headerSlot);
+      content.append(titleEl, metaWrap, footerSlot);
       const rightCol = document.createElement("div");
       Object.assign(rightCol.style, { display: "flex", alignItems: "center", justifyContent: flexAlign, gap: "8px", flex: "none" });
       const relEl = document.createElement("span");
@@ -16870,6 +16929,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap"
       });
+      const trailSlot = document.createElement("div");
+      Object.assign(trailSlot.style, { display: "none" });
       const pagerEl = document.createElement("span");
       Object.assign(pagerEl.style, {
         fontSize: `${Math.max(9, cfg.badgeSize)}px`,
@@ -16877,15 +16938,27 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap"
       });
-      rightCol.append(relEl, pagerEl);
+      rightCol.append(relEl, trailSlot, pagerEl);
       const artSlot = document.createElement("div");
       Object.assign(artSlot.style, { flex: "none", display: "none" });
+      let beat1El = relEl;
       if (isStackedStrip) {
         const topBar = document.createElement("div");
         Object.assign(topBar.style, { display: "flex", alignItems: "center", justifyContent: flexAlign, gap: "8px", width: "100%" });
         if (cfg.showNowBadge) topBar.append(tag);
         topBar.append(rightCol);
-        strip.append(topBar, content);
+        beat1El = topBar;
+        const stackedWrap = document.createElement("div");
+        Object.assign(stackedWrap.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "4px", flex: "1", minWidth: "0", width: "100%" });
+        stackedWrap.append(headerSlot, topBar, content);
+        if (shouldShowArt(cfg, false) && cfg.artPosition !== "background") {
+          strip.style.flexDirection = cfg.artPosition === "right" ? "row-reverse" : "row";
+          strip.style.alignItems = "center";
+          strip.style.gap = "12px";
+          strip.append(artSlot, stackedWrap);
+        } else {
+          strip.append(stackedWrap);
+        }
       } else if (cfg.artPosition === "right") {
         strip.append(tag, content, rightCol, artSlot);
       } else {
@@ -16898,41 +16971,60 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (!cur) {
           relEl.textContent = "";
           relEl.style.display = "none";
-          return;
+          return false;
         }
         const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
         if (isNowItem) {
           if (cfg.currentTimeMode === "hidden") {
             relEl.textContent = "";
             relEl.style.display = "none";
-            return;
+            return false;
           }
           const cEl = makeCurrentTimeEl(cur);
           relEl.textContent = cEl ? cEl.textContent : "";
           relEl.style.display = relEl.textContent ? "inline-block" : "none";
-          return;
+          return Boolean(relEl.textContent);
         }
         if (cfg.showRelativeTime && cur.expectedStartMs) {
           const mode = cfg.relativeTimeStyle === "pill" ? "prefix" : cfg.relativeTimeStyle;
           relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, { style: mode, countdownActive, countdownReference });
           relEl.style.display = relEl.textContent ? "inline-block" : "none";
-        } else if (cfg.showDuration && cur.durationMin > 0) {
+          return Boolean(relEl.textContent);
+        }
+        if (cfg.showDuration && cur.durationMin > 0) {
           relEl.textContent = `${cur.durationMin}m`;
           relEl.style.display = "inline-block";
-        } else {
-          relEl.textContent = "";
-          relEl.style.display = "none";
+          return true;
         }
+        relEl.textContent = "";
+        relEl.style.display = "none";
+        return false;
       };
-      const restartChoreoClasses = () => {
+      const restartChoreoClasses = (hasBeat1) => {
         if (!isChoreo) return;
-        relEl.classList.remove("sp-tl-anim-time");
+        const sec = Math.max(3, Number(cfg.rotateSeconds) || 12);
+        const timeDur = Math.min(1.85, Math.max(0.85, sec * 0.24));
+        const titleDelay = hasBeat1 ? Math.min(0.85, Math.max(0.35, sec * 0.11)) : 0;
+        const titleDur = Math.min(1.5, Math.max(0.7, sec * 0.2));
+        const metaDelay = hasBeat1 ? Math.min(1.5, Math.max(0.65, sec * 0.19)) : Math.min(0.5, sec * 0.09);
+        strip.style.setProperty("--tl-time-dur", `${timeDur.toFixed(2)}s`);
+        strip.style.setProperty("--tl-title-dur", `${titleDur.toFixed(2)}s`);
+        strip.style.setProperty("--tl-title-delay", `${titleDelay.toFixed(2)}s`);
+        strip.style.setProperty("--tl-meta-delay", `${metaDelay.toFixed(2)}s`);
+        strip.style.setProperty("--tl-zoom-scale", isStackedStrip ? "1.85" : "1.32");
+        strip.style.setProperty("--tl-zoom-y", isStackedStrip ? "12px" : "0px");
+        strip.style.setProperty("--tl-title-scale", isStackedStrip ? "1.16" : "1.08");
+        strip.style.setProperty("--tl-time-origin", isStackedStrip ? `${cfg.align} center` : "right center");
+        strip.style.setProperty("--tl-title-origin", `${cfg.align} center`);
+        beat1El.classList.remove("sp-tl-anim-time");
         titleEl.classList.remove("sp-tl-anim-title");
         metaWrap.classList.remove("sp-tl-anim-meta");
+        footerSlot.classList.remove("sp-tl-anim-meta");
         void strip.offsetWidth;
-        relEl.classList.add("sp-tl-anim-time");
+        if (hasBeat1) beat1El.classList.add("sp-tl-anim-time");
         titleEl.classList.add("sp-tl-anim-title");
         metaWrap.classList.add("sp-tl-anim-meta");
+        if (footerSlot.style.display !== "none") footerSlot.classList.add("sp-tl-anim-meta");
       };
       const paintSlide = (animate = false) => {
         const cur = pool[rotIdx];
@@ -16940,6 +17032,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           tag.textContent = cfg.upNextLabel || "UP NEXT";
           titleEl.textContent = "Schedule Clear";
           metaWrap.innerHTML = "";
+          headerSlot.innerHTML = "";
+          footerSlot.innerHTML = "";
           relEl.textContent = "";
           pagerEl.textContent = "";
           return;
@@ -16947,41 +17041,63 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         const apply = () => {
           const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
           tag.textContent = isNowItem ? resolveCurrentBadgeText(cur) : cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : cfg.upNextLabel || "UP NEXT";
-          metaWrap.innerHTML = "";
-          const { titleRowNodes } = renderComposableMeta(metaWrap, cur, cfg, {
+          const zones = renderComposableZones(cur, cfg, {
             isCurrent: isNowItem,
             metaColor: colors.upcomingMetaColor,
             palette,
             status,
             align: cfg.align
           });
+          headerSlot.innerHTML = "";
+          if (zones.headerEl) {
+            headerSlot.append(zones.headerEl);
+            headerSlot.style.display = "block";
+          } else headerSlot.style.display = "none";
           titleEl.innerHTML = "";
-          titleEl.append(buildTitleRow(cur.title, titleRowNodes, {
+          titleEl.append(buildTitleRow(cur.title, zones.titleRowNodes, {
             fontSize: cfg.currentTitleSize,
             fontWeight: cfg.currentWeight,
             color: colors.currentTitleColor,
             align: cfg.align
           }));
+          metaWrap.innerHTML = "";
+          if (zones.mainEl) metaWrap.append(zones.mainEl);
+          trailSlot.innerHTML = "";
+          if (zones.trailingEl) {
+            trailSlot.append(zones.trailingEl);
+            trailSlot.style.display = "block";
+          } else trailSlot.style.display = "none";
+          footerSlot.innerHTML = "";
+          if (zones.footerEl) {
+            footerSlot.append(zones.footerEl);
+            footerSlot.style.display = "block";
+          } else footerSlot.style.display = "none";
           artSlot.innerHTML = "";
-          if (!isStackedStrip && shouldShowArt(cfg, isNowItem) && cur.coverArt) {
-            const thumb = createArtThumb(cur.coverArt, cfg, { isCurrent: false, palette });
+          if (shouldShowArt(cfg, isNowItem) && cur.coverArt && cfg.artPosition !== "background") {
+            const thumb = createArtThumb(cur.coverArt, cfg, { isCurrent: isNowItem, palette });
             if (thumb) {
               artSlot.append(thumb);
               artSlot.style.display = "block";
-            } else {
-              artSlot.style.display = "none";
-            }
+            } else artSlot.style.display = "none";
           } else {
             artSlot.style.display = "none";
           }
           pagerEl.textContent = cfg.showPager && pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : "";
-          paintTimeOnly();
+          const hasTimeText = paintTimeOnly();
+          const hasBeat1 = isStackedStrip ? hasTimeText || cfg.showNowBadge : hasTimeText;
+          strip.style.opacity = "1";
           content.style.opacity = "1";
           content.style.transform = "translate(0, 0)";
-          if (isChoreo) restartChoreoClasses();
+          if (isChoreo) restartChoreoClasses(hasBeat1);
         };
-        if (!animate || cfg.rotateTransition === "none" || isChoreo) {
+        if (!animate || cfg.rotateTransition === "none") {
           apply();
+          return;
+        }
+        if (isChoreo) {
+          strip.style.opacity = "0";
+          const swapTimer2 = setTimeout(apply, 220);
+          startCleanupBag.push(() => clearTimeout(swapTimer2));
           return;
         }
         content.style.opacity = "0";
@@ -17065,9 +17181,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         const item = document.createElement("div");
         Object.assign(item.style, {
           display: "flex",
-          flexDirection: isHoriz ? "column" : cfg.align === "right" ? "row-reverse" : "row",
-          alignItems: isHoriz ? flexAlign : "center",
-          gap: "8px"
+          flexDirection: "column",
+          gap: "4px"
         });
         if (isActive) {
           applyCurrentItemStyle(item, cfg, colors, palette, { isHoriz });
@@ -17075,6 +17190,31 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           applyUpcomingItemStyle(item, cfg, colors, palette, { idx: visIdx, total: filtered.length });
           if (isDone) item.style.opacity = String((Number(cfg.pastOpacity) || 48) / 100);
         }
+        if (shouldShowArt(cfg, isActive) && seg.coverArt && cfg.artPosition === "background") {
+          attachBackgroundArt(item, seg.coverArt, cfg);
+        }
+        const zones = cfg.layout !== "compact" ? renderComposableZones(seg, cfg, {
+          isCurrent: isActive,
+          metaColor: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
+          palette,
+          status,
+          align: cfg.align
+        }) : { headerEl: null, titleRowNodes: [], mainEl: null, trailingEl: null, footerEl: null };
+        if (zones.headerEl) {
+          zones.headerEl.style.position = "relative";
+          zones.headerEl.style.zIndex = "1";
+          item.append(zones.headerEl);
+        }
+        const coreRow = document.createElement("div");
+        Object.assign(coreRow.style, {
+          display: "flex",
+          flexDirection: isHoriz ? "column" : cfg.align === "right" ? "row-reverse" : "row",
+          alignItems: isHoriz ? flexAlign : "center",
+          gap: "8px",
+          width: "100%",
+          position: "relative",
+          zIndex: "1"
+        });
         if (isActive && cfg.showNowBadge || isFirstUpcoming && cfg.showNowBadge || !isActive && cfg.showNumbers) {
           const badgeText = isDone ? "DONE" : isActive ? resolveCurrentBadgeText(seg) : isFirstUpcoming ? cfg.upNextLabel || "UP NEXT" : String(idx + 1).padStart(2, "0");
           const num = makeBadgeEl(badgeText, { subtle: !isActive });
@@ -17082,20 +17222,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             num.style.background = isDone ? `${palette.accentSecondary}33` : `${colors.upcomingMetaColor}22`;
             num.style.color = isDone ? palette.accentSecondary : colors.upcomingMetaColor;
           }
-          item.append(num);
+          coreRow.append(num);
         }
+        const thumb = shouldShowArt(cfg, isActive) && seg.coverArt && cfg.artPosition !== "background" ? createArtThumb(seg.coverArt, cfg, { isCurrent: isActive, palette }) : null;
+        if (thumb && cfg.artPosition === "left") coreRow.append(thumb);
         const meta = document.createElement("div");
-        Object.assign(meta.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", flex: "1", minWidth: "0", position: "relative", zIndex: "1" });
-        const metaHost = document.createElement("div");
-        Object.assign(metaHost.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", width: "100%" });
-        const { titleRowNodes } = cfg.layout !== "compact" ? renderComposableMeta(metaHost, seg, cfg, {
-          isCurrent: isActive,
-          metaColor: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
-          palette,
-          status,
-          align: cfg.align
-        }) : { titleRowNodes: [] };
-        const titleRow = buildTitleRow(seg.title, titleRowNodes, {
+        Object.assign(meta.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", flex: "1", minWidth: "0" });
+        const titleRow = buildTitleRow(seg.title, zones.titleRowNodes, {
           fontSize: isActive ? cfg.currentTitleSize : cfg.upcomingTitleSize,
           fontWeight: isActive ? cfg.currentWeight : cfg.upcomingWeight,
           color: isActive ? colors.currentTitleColor : colors.upcomingTitleColor,
@@ -17103,30 +17236,23 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         });
         if (isDone && titleRow.firstChild) titleRow.firstChild.style.textDecoration = "line-through";
         meta.append(titleRow);
-        if (cfg.layout !== "compact" && metaHost.childNodes.length) {
-          meta.append(metaHost);
-        }
-        if (shouldShowArt(cfg, isActive) && seg.coverArt) {
-          if (cfg.artPosition === "background") {
-            attachBackgroundArt(item, seg.coverArt, cfg);
-          } else {
-            const thumb = createArtThumb(seg.coverArt, cfg, { isCurrent: isActive, palette });
-            if (thumb) {
-              thumb.style.position = "relative";
-              thumb.style.zIndex = "1";
-              if (cfg.artPosition === "left") item.append(thumb);
-              else item._trailingThumb = thumb;
-            }
-          }
-        }
-        item.append(meta);
+        if (zones.mainEl) meta.append(zones.mainEl);
+        coreRow.append(meta);
         const timeEl = isActive ? makeCurrentTimeEl(seg) : makeTimeChip(seg, cfg.relativeTimeStyle);
-        if (timeEl) {
-          timeEl.style.position = "relative";
-          timeEl.style.zIndex = "1";
-          item.append(timeEl);
+        if (timeEl || zones.trailingEl) {
+          const trailCol = document.createElement("div");
+          Object.assign(trailCol.style, { display: "flex", flexDirection: "column", alignItems: isHoriz ? flexAlign : "flex-end", gap: "3px", flex: "none" });
+          if (timeEl) trailCol.append(timeEl);
+          if (zones.trailingEl) trailCol.append(zones.trailingEl);
+          coreRow.append(trailCol);
         }
-        if (item._trailingThumb) item.append(item._trailingThumb);
+        if (thumb && cfg.artPosition === "right") coreRow.append(thumb);
+        item.append(coreRow);
+        if (zones.footerEl) {
+          zones.footerEl.style.position = "relative";
+          zones.footerEl.style.zIndex = "1";
+          item.append(zones.footerEl);
+        }
         list.append(item);
       });
       card.append(list);

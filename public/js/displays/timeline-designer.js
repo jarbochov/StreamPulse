@@ -1,31 +1,41 @@
 'use strict';
 
 /**
- * Modular Run-of-Show / Schedule Timeline Designer for StreamPulse Display Library.
+ * Flagship Run-of-Show / Schedule Timeline Designer for StreamPulse Display Library.
  *
- * Provides granular power-user controls for:
- *  - Source mode, layout, event windowing & max visible event count across all layouts
- *  - Current vs. Upcoming visual emphasis, opacity hierarchy, and custom labels
- *  - Independent typography sizing, weights, alignment, spacing, and card radii
- *  - Fine-grained metadata visibility (System, Hardware, Year, Players, Hosts, Commentators, Subtitle)
- *  - Dedicated Current & Upcoming color overrides (with #RRGGBBAA, Transparent, and Var binding)
+ * Follows the exact visual UX pattern established by Badge Display:
+ *  - Visual SVG Layout Geometry tiles (zero dropdown walls)
+ *  - Interactive clickable 5-Zone Card Blueprint (Header, Title Row, Main, Trailing, Footer + Box Art)
+ *  - Drag-and-drop field strip with 1-click "Same Row" toggle + focused selected-field inspector
+ *  - Segmented pill bars for emphasis, badges, time display, game box art, and transitions
+ *  - Clean collapsible disclosures for deep typography, labels, and Current vs. Upcoming colors
  */
 
 import { esc } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
 
-const FIELD_KEY_LABELS = [
-    ['system_full', 'System + Tech (SNES · Analogue)'],
-    ['system', 'System (Original Only)'],
-    ['system_tech', 'Tech / Hardware Only'],
-    ['year', 'Release Year'],
-    ['subtitle', 'Category / Subtitle'],
-    ['players', 'Players'],
-    ['hosts', 'Hosts'],
-    ['commentators', 'Commentators'],
-    ['duration', 'Duration / Estimate'],
-    ['custom', 'Custom Text / {{Placeholder}}']
-];
+const GRIP_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+
+const FIELD_META = {
+    system_full: 'System + Tech',
+    system: 'System',
+    system_tech: 'Hardware',
+    year: 'Year',
+    subtitle: 'Category',
+    players: 'Players',
+    hosts: 'Hosts',
+    commentators: 'Comms',
+    duration: 'Duration',
+    custom: 'Custom'
+};
+
+const ZONE_LABELS = {
+    header: 'Card Header',
+    'title-row': 'Title Row',
+    main: 'Main Details',
+    trailing: 'Trailing (Right)',
+    footer: 'Card Footer'
+};
 
 const QUICK_ADD_FIELDS = [
     ['system_full', 'System'],
@@ -38,15 +48,67 @@ const QUICK_ADD_FIELDS = [
     ['custom', 'Custom']
 ];
 
-const WEIGHT_OPTIONS = [
-    ['inherit', 'Inherit Base Weight'],
-    ['400', '400 (Normal)'],
-    ['500', '500 (Medium)'],
-    ['600', '600 (Semi-Bold)'],
-    ['700', '700 (Bold)'],
-    ['800', '800 (Extra-Bold)'],
-    ['900', '900 (Black)']
+const GEOMETRIES = [
+    {
+        id: 'full-schedule',
+        label: 'Full Schedule',
+        match: cfg => cfg.layout === 'stacked-schedule',
+        svg: '<svg viewBox="0 0 60 30" fill="none"><rect x="2" y="2" width="56" height="11" rx="3" fill="currentColor" fill-opacity=".28" stroke="currentColor" stroke-width="1.2"/><rect x="6" y="5.5" width="24" height="3" rx="1.5" fill="currentColor"/><rect x="2" y="16" width="56" height="5" rx="2" fill="currentColor" fill-opacity=".15"/><rect x="2" y="23" width="56" height="5" rx="2" fill="currentColor" fill-opacity=".15"/></svg>'
+    },
+    {
+        id: 'bottom-bar',
+        label: 'Bottom Bar',
+        match: cfg => cfg.layout === 'rotating-strip' && cfg.stripStyle === 'stacked-center',
+        svg: '<svg viewBox="0 0 60 30" fill="none"><rect x="2" y="4" width="56" height="22" rx="3" stroke="currentColor" stroke-opacity=".45"/><rect x="20" y="7" width="20" height="3.5" rx="1.5" fill="currentColor" fill-opacity=".7"/><rect x="11" y="13" width="38" height="4.5" rx="1.5" fill="currentColor"/><rect x="17" y="20" width="26" height="2.5" rx="1" fill="currentColor" fill-opacity=".45"/></svg>'
+    },
+    {
+        id: 'ticker-strip',
+        label: 'Ticker Strip',
+        match: cfg => cfg.layout === 'rotating-strip' && cfg.stripStyle !== 'stacked-center',
+        svg: '<svg viewBox="0 0 60 30" fill="none"><rect x="2" y="8" width="56" height="14" rx="3" stroke="currentColor" stroke-opacity=".45"/><rect x="5" y="12" width="11" height="6" rx="2" fill="currentColor"/><rect x="19" y="12" width="22" height="3" rx="1.5" fill="currentColor" fill-opacity=".85"/><rect x="19" y="16.5" width="14" height="2" rx="1" fill="currentColor" fill-opacity=".45"/><rect x="46" y="12.5" width="9" height="5" rx="2" fill="currentColor" fill-opacity=".45"/></svg>'
+    },
+    {
+        id: 'horizontal',
+        label: 'Horizontal',
+        match: cfg => cfg.layout === 'horizontal',
+        svg: '<svg viewBox="0 0 60 30" fill="none"><rect x="2" y="5" width="17" height="20" rx="2.5" fill="currentColor" fill-opacity=".28" stroke="currentColor"/><rect x="21.5" y="5" width="17" height="20" rx="2.5" fill="currentColor" fill-opacity=".14"/><rect x="41" y="5" width="17" height="20" rx="2.5" fill="currentColor" fill-opacity=".14"/></svg>'
+    },
+    {
+        id: 'sidebar',
+        label: 'Sidebar List',
+        match: cfg => cfg.layout === 'vertical' || cfg.layout === 'compact',
+        svg: '<svg viewBox="0 0 60 30" fill="none"><rect x="12" y="2" width="36" height="7" rx="2" fill="currentColor" fill-opacity=".3" stroke="currentColor"/><rect x="12" y="11.5" width="36" height="6.5" rx="2" fill="currentColor" fill-opacity=".14"/><rect x="12" y="20.5" width="36" height="6.5" rx="2" fill="currentColor" fill-opacity=".14"/></svg>'
+    }
 ];
+
+const EMPHASIS_CARDS = [
+    ['hero-card', 'Hero Card', '<svg viewBox="0 0 60 24" fill="none"><rect x="4" y="3" width="52" height="18" rx="4" fill="currentColor" fill-opacity=".24" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="9" width="26" height="4" rx="1.5" fill="currentColor"/></svg>'],
+    ['accent-bar', 'Accent Rail', '<svg viewBox="0 0 60 24" fill="none"><rect x="4" y="3" width="52" height="18" rx="3" fill="currentColor" fill-opacity=".12"/><rect x="4" y="3" width="4" height="18" rx="1.5" fill="currentColor"/><rect x="13" y="9" width="26" height="4" rx="1.5" fill="currentColor"/></svg>'],
+    ['glow-frame', 'Glow Frame', '<svg viewBox="0 0 60 24" fill="none"><rect x="4" y="3" width="52" height="18" rx="4" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="2"/><rect x="10" y="9" width="26" height="4" rx="1.5" fill="currentColor"/></svg>'],
+    ['solid-accent', 'Solid Fill', '<svg viewBox="0 0 60 24" fill="none"><rect x="4" y="3" width="52" height="18" rx="4" fill="currentColor"/><rect x="10" y="9" width="26" height="4" rx="1.5" fill="#0b1120" fill-opacity=".85"/></svg>'],
+    ['minimal', 'Minimal', '<svg viewBox="0 0 60 24" fill="none"><rect x="10" y="7" width="32" height="4.5" rx="1.5" fill="currentColor"/><rect x="10" y="14" width="20" height="2.5" rx="1" fill="currentColor" fill-opacity=".45"/></svg>']
+];
+
+const WEIGHT_OPTIONS = [
+    ['inherit', 'Base'],
+    ['400', '400'],
+    ['500', '500'],
+    ['600', '600'],
+    ['700', '700'],
+    ['800', '800']
+];
+
+function segControl(label, key, value, options, { rerender = false } = {}) {
+    return `
+        <div class="tl-seg-row">
+            <span class="tl-seg-label">${esc(label)}</span>
+            <div class="tl-seg" role="group" aria-label="${esc(label)}">
+                ${options.map(([v, text]) => `
+                    <button type="button" class="tl-seg-btn${String(value) === String(v) ? ' active' : ''}" data-bc-set-k="${esc(key)}" data-bc-set-v="${esc(v)}"${rerender ? ' data-bc-rerender="1"' : ''} aria-pressed="${String(value) === String(v)}">${esc(text)}</button>
+                `).join('')}
+            </div>
+        </div>`;
+}
 
 function optColorRow(label, key, value, { allowVar = true, fallbackHex = '#38bdf8' } = {}) {
     const clean = String(value || '').trim();
@@ -64,171 +126,328 @@ function optColorRow(label, key, value, { allowVar = true, fallbackHex = '#38bdf
         </label>`;
 }
 
+export function applyTimelineGeometry(cfg, geomId) {
+    if (geomId === 'full-schedule') {
+        Object.assign(cfg, { layout: 'stacked-schedule', eventWindow: 'current-upcoming', showCurrent: true });
+    } else if (geomId === 'bottom-bar') {
+        Object.assign(cfg, { layout: 'rotating-strip', stripStyle: 'stacked-center', rotateTransition: 'choreographed-zoom', align: 'center', eventWindow: 'upcoming-only', showHeader: false, showNowBadge: false, relativeTimeStyle: 'prefix' });
+    } else if (geomId === 'ticker-strip') {
+        Object.assign(cfg, { layout: 'rotating-strip', stripStyle: 'horizontal', rotateTransition: 'slide-up', align: 'left', eventWindow: 'upcoming-only', showNowBadge: true });
+    } else if (geomId === 'horizontal') {
+        Object.assign(cfg, { layout: 'horizontal' });
+    } else if (geomId === 'sidebar') {
+        Object.assign(cfg, { layout: 'vertical' });
+    }
+}
+
 export function renderTimelineDesignerHtml({
     cfg,
     sets,
     setOptions,
     setFieldOptions,
     renderListCard,
+    selectedFieldIdx = 0,
     allowVarColor = true
 }) {
     const isRotating = cfg.layout === 'rotating-strip';
     const isStacked = cfg.layout === 'stacked-schedule';
     const isScheduleSource = cfg.sourceMode === 'schedule';
+    const fields = Array.isArray(cfg.itemFields) ? cfg.itemFields : [];
+    const safeSel = fields.length ? Math.max(0, Math.min(fields.length - 1, selectedFieldIdx)) : -1;
+    const activeField = safeSel >= 0 ? fields[safeSel] : null;
+    const hasArt = Boolean(cfg.showArt && cfg.showArt !== 'off');
+    const showSideArt = hasArt && cfg.artPosition !== 'background';
+
+    const membersIn = slot => fields
+        .map((field, index) => ({ field, index }))
+        .filter(item => (item.field.slot || 'main') === slot);
+
+    const renderZone = (slot, label, anchorHtml = '') => {
+        const items = membersIn(slot);
+        const isTarget = Boolean(activeField && (activeField.slot || 'main') === slot);
+        const pills = items.map(({ field, index }) => {
+            const name = FIELD_META[field.key] || field.key;
+            const inlineMark = field.inline ? '+ ' : '';
+            return `<button type="button" class="tl-bp-pill${index === safeSel ? ' is-selected' : ''}" data-bc-tl-pick-field="${index}" title="Select ${esc(name)}">${esc(inlineMark + name)}</button>`;
+        }).join('');
+        return `
+            <div class="tl-bp-zone${isTarget ? ' is-target' : ''}${items.length ? ' has-items' : ''}" data-bc-tl-zone="${slot}" role="button" tabindex="0" title="Click to place selected field in ${esc(ZONE_LABELS[slot])}">
+                <span class="tl-bp-zone-label">${esc(label)}</span>
+                ${anchorHtml}
+                ${pills}
+            </div>`;
+    };
+
     const hasColorOverrides = Boolean(
         cfg.headerColor || cfg.currentBg || cfg.currentBorder || cfg.currentTitleColor || cfg.currentMetaColor
         || cfg.nowBadgeBg || cfg.nowBadgeColor || cfg.upcomingBg || cfg.upcomingBorder
         || cfg.upcomingTitleColor || cfg.upcomingMetaColor || cfg.timePillBg || cfg.timePillColor
     );
 
+    const badgeModeValue = cfg.showNowBadge === false ? 'hidden' : (cfg.currentBadgeMode || 'auto');
+    const timeFormatValue = cfg.showRelativeTime === false ? 'off' : (cfg.relativeTimeStyle || 'pill');
+
     return `
         <div class="inspector-section">
-            <div class="micro-head">Source, Layout &amp; Event Window</div>
-            <div class="dl-theme-form-grid">
-                <label class="field-label">
-                    <span>Layout Style</span>
-                    <select class="input" data-bc-f="layout" data-bc-rerender="1">
-                        ${[
-                            ['stacked-schedule', 'Stacked Full Schedule'],
-                            ['rotating-strip', 'Rotating Bottom Strip'],
-                            ['horizontal', 'Horizontal Broadcast Bar'],
-                            ['vertical', 'Vertical Sidebar List'],
-                            ['compact', 'Compact Ticker List']
-                        ].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Data Source</span>
-                    <select class="input" data-bc-f="sourceMode" data-bc-rerender="1">
-                        <option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Live Schedule Feed (Ontime / API)</option>
-                        <option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Show Segments</option>
-                        <option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Event Filter Window</span>
-                    <select class="input" data-bc-f="eventWindow" data-bc-rerender="1">
-                        <option value="current-upcoming"${cfg.eventWindow === 'current-upcoming' ? ' selected' : ''}>Current + Upcoming Only</option>
-                        <option value="upcoming-only"${cfg.eventWindow === 'upcoming-only' ? ' selected' : ''}>Upcoming Events Only (Hide Current)</option>
-                        <option value="all"${cfg.eventWindow === 'all' ? ' selected' : ''}>All Events (Past + Current + Upcoming)</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Max Visible Events (1–20)</span>
+            <div class="micro-head">Layout &amp; Data Source</div>
+            <div class="tl-geom-grid" style="margin-bottom:10px;">
+                ${GEOMETRIES.map(g => `
+                    <button type="button" class="tl-geom-btn${g.match(cfg) ? ' active' : ''}" data-bc-tl-geom="${g.id}">
+                        ${g.svg}
+                        <span>${esc(g.label)}</span>
+                    </button>
+                `).join('')}
+            </div>
+
+            <div class="tl-controls-grid">
+                ${segControl('Data Source', 'sourceMode', cfg.sourceMode, [
+                    ['schedule', 'Live Schedule'],
+                    ['segments', 'Custom Segments'],
+                    ['set', 'Variable Set']
+                ], { rerender: true })}
+                ${segControl('Event Window', 'eventWindow', cfg.eventWindow, [
+                    ['current-upcoming', 'Current + Next'],
+                    ['upcoming-only', 'Upcoming Only'],
+                    ['all', 'All']
+                ], { rerender: true })}
+                ${segControl('Align', 'align', cfg.align, [
+                    ['left', 'Left'],
+                    ['center', 'Center'],
+                    ['right', 'Right']
+                ])}
+                <label class="field-label" style="width:105px;">
+                    <span>Max Events</span>
                     <input type="number" class="input" data-bc-num="maxItems" min="1" max="20" value="${Number(cfg.maxItems) || 4}">
                 </label>
-                <label class="field-label">
-                    <span>Text Alignment</span>
-                    <select class="input" data-bc-f="align">
-                        <option value="left"${cfg.align === 'left' ? ' selected' : ''}>Left Aligned</option>
-                        <option value="center"${cfg.align === 'center' ? ' selected' : ''}>Centered</option>
-                        <option value="right"${cfg.align === 'right' ? ' selected' : ''}>Right Aligned</option>
-                    </select>
-                </label>
-                ${isRotating ? `
-                    <label class="field-label">
-                        <span>Strip Arrangement</span>
-                        <select class="input" data-bc-f="stripStyle">
-                            <option value="horizontal"${cfg.stripStyle === 'horizontal' ? ' selected' : ''}>Horizontal Strip (Tag | Title | Time)</option>
-                            <option value="stacked-center"${cfg.stripStyle === 'stacked-center' ? ' selected' : ''}>Stacked Broadcast Bar (Time → Title → Meta)</option>
-                        </select>
-                    </label>
-                    <label class="field-label">
-                        <span>Rotate Interval (sec)</span>
+            </div>
+
+            ${cfg.sourceMode === 'set' ? `
+                <div class="dl-theme-form-grid" style="margin-top:10px;">
+                    <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
+                    <label class="field-label"><span>Entries Scope</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
+                    <label class="field-label"><span>Title Field</span><select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select></label>
+                    <label class="field-label"><span>Subtitle Field</span><select class="input" data-bc-f="subtitleField">${setFieldOptions(sets, cfg.setId, cfg.subtitleField, { includeLabel: false })}</select></label>
+                </div>
+            ` : ''}
+
+            ${isRotating ? `
+                <div class="tl-controls-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+                    ${segControl('Slide Animation', 'rotateTransition', cfg.rotateTransition, [
+                        ['choreographed-zoom', 'Time-Zoom Choreo'],
+                        ['slide-up', 'Slide Up'],
+                        ['slide-left', 'Slide Left'],
+                        ['fade', 'Fade'],
+                        ['none', 'Cut']
+                    ], { rerender: true })}
+                    ${segControl('Bar Arrangement', 'stripStyle', cfg.stripStyle, [
+                        ['stacked-center', 'Stacked Bar'],
+                        ['horizontal', 'Horizontal Strip']
+                    ], { rerender: true })}
+                    <label class="field-label" style="width:110px;">
+                        <span>Rotate (sec)</span>
                         <input type="number" class="input" data-bc-num="rotateSeconds" min="3" max="120" value="${Number(cfg.rotateSeconds) || 12}">
                     </label>
-                    <label class="field-label">
-                        <span>Slide Animation</span>
-                        <select class="input" data-bc-f="rotateTransition">
-                            <option value="choreographed-zoom"${cfg.rotateTransition === 'choreographed-zoom' ? ' selected' : ''}>Broadcast Time-Zoom Choreo (Time → Title → Meta)</option>
-                            <option value="slide-up"${cfg.rotateTransition === 'slide-up' ? ' selected' : ''}>Slide Up + Fade</option>
-                            <option value="slide-left"${cfg.rotateTransition === 'slide-left' ? ' selected' : ''}>Slide Left + Fade</option>
-                            <option value="fade"${cfg.rotateTransition === 'fade' ? ' selected' : ''}>Smooth Crossfade</option>
-                            <option value="none"${cfg.rotateTransition === 'none' ? ' selected' : ''}>Instant Cut</option>
-                        </select>
-                    </label>
-                ` : ''}
-                ${cfg.sourceMode === 'set' ? `
-                    <label class="field-label">
-                        <span>Variable Set</span>
-                        <select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select>
-                    </label>
-                    <label class="field-label">
-                        <span>Entries to Include</span>
-                        <select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select>
-                    </label>
-                    <label class="field-label">
-                        <span>Title Field</span>
-                        <select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select>
-                    </label>
-                    <label class="field-label">
-                        <span>Subtitle Field</span>
-                        <select class="input" data-bc-f="subtitleField">${setFieldOptions(sets, cfg.setId, cfg.subtitleField, { includeLabel: false })}</select>
-                    </label>
-                ` : ''}
-            </div>
-            ${!isScheduleSource ? `
-                <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
-                    <label class="check-row"><input type="checkbox" data-bc-bool="hideCompleted" ${cfg.hideCompleted ? 'checked' : ''}><span>Hide Completed Segments</span></label>
                 </div>
             ` : ''}
         </div>
 
         <div class="inspector-section">
-            <div class="micro-head">Current vs. Upcoming Emphasis, Badges &amp; Time</div>
+            <div class="micro-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span>Card Zone Blueprint &amp; Fields</span>
+                <span style="font-size:11px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--text-muted);">Click a field pill, then click any zone to place it</span>
+            </div>
+
+            <div class="tl-blueprint">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                    <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-right:2px;">Add:</span>
+                    ${QUICK_ADD_FIELDS.map(([fk, fl]) => `<button type="button" class="btn btn-secondary btn-sm" data-bc-tl-add-field="${fk}">+ ${fl}</button>`).join('')}
+                </div>
+
+                <div class="tl-bp-card">
+                    ${renderZone('header', 'Card Header')}
+                    <div class="tl-bp-core${showSideArt ? '' : ' no-art'}">
+                        ${showSideArt && cfg.artPosition === 'left' ? '<div class="tl-bp-art">Box Art<br>Left</div>' : ''}
+                        <div class="tl-bp-center">
+                            ${renderZone('title-row', 'Title Row', '<span class="tl-bp-title-anchor">Game Title</span>')}
+                            ${renderZone('main', 'Main Details')}
+                        </div>
+                        ${renderZone('trailing', 'Trailing')}
+                        ${showSideArt && cfg.artPosition === 'right' ? '<div class="tl-bp-art">Box Art<br>Right</div>' : ''}
+                    </div>
+                    ${renderZone('footer', 'Card Footer')}
+                </div>
+
+                ${fields.length ? `
+                    <div class="tl-field-strip">
+                        ${fields.map((f, idx) => `
+                            <div class="tl-field-chip-row bc-list-row${idx === safeSel ? ' is-selected' : ''}" draggable="true" data-bc-list="itemFields" data-bc-idx="${idx}" data-bc-tl-pick-field="${idx}">
+                                <span class="bc-drag-handle" title="Drag to reorder" style="cursor:grab;color:var(--text-muted);flex:none;">${GRIP_SVG}</span>
+                                <strong style="font-size:12px;flex:1;min-width:0;">${esc(FIELD_META[f.key] || f.key)}${f.prefix ? ` <span style="font-weight:400;color:var(--text-muted);">(${esc(f.prefix.trim())})</span>` : ''}</strong>
+                                <span style="font-size:10.5px;color:var(--text-muted);">${esc(ZONE_LABELS[f.slot || 'main'])}</span>
+                                <button type="button" class="tl-seg-btn${f.inline ? ' active' : ''}" style="border:1px solid var(--border);" data-bc-tl-toggle-inline="${idx}" title="Put side-by-side with the previous field in the same zone">${f.inline ? 'Same Row' : 'New Line'}</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-bc-list-del="itemFields" data-bc-idx="${idx}" title="Remove field">×</button>
+                            </div>
+                        `).join('')}
+                    </div>
+                ` : '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:6px;">No detail fields yet. Click any <strong>+</strong> button above to add System, Year, Players, or Hosts.</div>'}
+
+                ${activeField ? `
+                    <div class="tl-field-inspector">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                            <strong style="font-size:12px;">Editing Field #${safeSel + 1}: ${esc(FIELD_META[activeField.key] || activeField.key)}</strong>
+                            <span style="font-size:11px;color:var(--text-muted);">Zone: <strong>${esc(ZONE_LABELS[activeField.slot || 'main'])}</strong></span>
+                        </div>
+                        <div class="tl-controls-grid">
+                            ${segControl('Display Style', '__item_role', activeField.role, [
+                                ['subtitle', 'Text'],
+                                ['badge', 'Badge Pill'],
+                                ['caption', 'Caption'],
+                                ['title', 'Bold']
+                            ])}
+                            ${segControl('Show On', '__item_showOn', activeField.showOn, [
+                                ['both', 'All Items'],
+                                ['current', 'Current Only'],
+                                ['upcoming', 'Upcoming Only']
+                            ])}
+                            ${segControl('Row Flow', '__item_inline', activeField.inline ? 'true' : 'false', [
+                                ['false', 'New Line'],
+                                ['true', 'Same Row']
+                            ])}
+                        </div>
+                        ${activeField.key === 'custom' ? `
+                            <label class="field-label">
+                                <span>Custom Text or {{Placeholder}}</span>
+                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="customText" value="${esc(activeField.customText || '')}" placeholder="e.g. {{var.event_name}}">
+                            </label>
+                        ` : ''}
+                        <div class="dl-theme-form-grid">
+                            <label class="field-label">
+                                <span>Prefix (e.g. "Host: " or "(")</span>
+                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="prefix" value="${esc(activeField.prefix || '')}" placeholder="None">
+                            </label>
+                            <label class="field-label">
+                                <span>Suffix (e.g. ")")</span>
+                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="suffix" value="${esc(activeField.suffix || '')}" placeholder="None">
+                            </label>
+                            <label class="field-label">
+                                <span>Font Size (px, blank = auto)</span>
+                                <input type="number" class="input" data-bc-item-optnum="itemFields" data-bc-idx="${safeSel}" data-bc-k="fontSize" min="8" max="48" value="${activeField.fontSize ?? ''}" placeholder="Auto">
+                            </label>
+                            <label class="field-label">
+                                <span>Text Color</span>
+                                <div class="color-row">
+                                    <input type="color" data-bc-item-color-pick="itemFields" data-bc-idx="${safeSel}" data-bc-k="color" value="${esc(/^#[a-f0-9]{6}/i.test(activeField.color || '') ? activeField.color.slice(0, 7) : '#f8fafc')}">
+                                    <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="color" value="${esc(activeField.color || '')}" placeholder="Theme default">
+                                    ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${safeSel}" data-bc-k="color">Var</button>` : ''}
+                                </div>
+                            </label>
+                            <label class="field-label">
+                                <span>Pill Background Fill</span>
+                                <div class="color-row">
+                                    <input type="color" data-bc-item-color-pick="itemFields" data-bc-idx="${safeSel}" data-bc-k="bgColor" value="${esc(/^#[a-f0-9]{6}/i.test(activeField.bgColor || '') ? activeField.bgColor.slice(0, 7) : '#38bdf8')}">
+                                    <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${safeSel}" data-bc-k="bgColor" value="${esc(activeField.bgColor || '')}" placeholder="None / Auto">
+                                    ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${safeSel}" data-bc-k="bgColor">Var</button>` : ''}
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+                ` : ''}
+            </div>
+        </div>
+
+        <div class="inspector-section">
+            <div class="micro-head">Current vs. Upcoming Emphasis, Badges, Time &amp; Box Art</div>
+            <div class="tl-geom-grid" style="margin-bottom:10px;">
+                ${EMPHASIS_CARDS.map(([id, label, svg]) => `
+                    <button type="button" class="tl-geom-btn${cfg.currentEmphasis === id ? ' active' : ''}" data-bc-set-k="currentEmphasis" data-bc-set-v="${id}" data-bc-rerender="1">
+                        ${svg}
+                        <span>${esc(label)}</span>
+                    </button>
+                `).join('')}
+            </div>
+
+            <div class="tl-controls-grid">
+                ${segControl('Upcoming Style', 'upcomingStyle', cfg.upcomingStyle, [
+                    ['cards', 'Cards'],
+                    ['rows', 'Rows'],
+                    ['dividers', 'Dividers'],
+                    ['minimal', 'Minimal']
+                ], { rerender: true })}
+                ${segControl('Current Badge', '__badge_mode', badgeModeValue, [
+                    ['auto', 'Auto'],
+                    ['up-next', 'Always UP NEXT'],
+                    ['now-and-up-next', 'NOW + UP NEXT'],
+                    ['hidden', 'Off']
+                ], { rerender: true })}
+                ${badgeModeValue !== 'hidden' ? segControl('Badge Position', 'currentBadgePosition', cfg.currentBadgePosition, [
+                    ['above', 'Above Title'],
+                    ['inline', 'Before Title'],
+                    ['right', 'Right']
+                ], { rerender: true }) : ''}
+                ${segControl('Current Item Time', 'currentTimeMode', cfg.currentTimeMode, [
+                    ['hidden', 'Hidden'],
+                    ['duration', 'Duration'],
+                    ['remaining', 'Remaining']
+                ], { rerender: true })}
+                ${segControl('Upcoming Time', '__time_fmt', timeFormatValue, [
+                    ['pill', 'Pill (45m)'],
+                    ['prefix', 'in 45m'],
+                    ['plain', 'Plain'],
+                    ['clock', 'Clock'],
+                    ['off', 'Off']
+                ], { rerender: true })}
+                ${timeFormatValue !== 'off' && isStacked ? segControl('Time Position', 'upcomingTimePosition', cfg.upcomingTimePosition, [
+                    ['right', 'Right'],
+                    ['left', 'Left'],
+                    ['inline-title', 'Next to Title'],
+                    ['below', 'Below']
+                ], { rerender: true }) : ''}
+            </div>
+
+            <div class="tl-controls-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+                ${segControl('Game Box Art (IGDB / Twitch)', 'showArt', cfg.showArt || 'off', [
+                    ['off', 'Off'],
+                    ['both', 'All'],
+                    ['current-only', 'Current Only'],
+                    ['upcoming-only', 'Upcoming Only']
+                ], { rerender: true })}
+                ${hasArt ? segControl('Art Placement', 'artPosition', cfg.artPosition || 'left', [
+                    ['left', 'Left'],
+                    ['right', 'Right'],
+                    ['background', 'Backdrop']
+                ], { rerender: true }) : ''}
+                ${hasArt && cfg.artPosition !== 'background' ? segControl('Aspect', 'artAspect', cfg.artAspect || '3:4', [
+                    ['3:4', '3:4 Box'],
+                    ['1:1', '1:1'],
+                    ['16:9', '16:9']
+                ], { rerender: true }) : ''}
+                ${hasArt && cfg.artPosition === 'background' ? `
+                    <label class="field-label" style="min-width:160px;">
+                        <span>Backdrop Opacity (${Number(cfg.artBgOpacity) || 22}%)</span>
+                        <input type="range" data-bc-num="artBgOpacity" min="6" max="65" step="2" value="${Number(cfg.artBgOpacity) || 22}">
+                    </label>
+                ` : ''}
+                ${hasArt && cfg.artPosition !== 'background' ? `
+                    <label class="field-label" style="width:92px;"><span>Current px</span><input type="number" class="input" data-bc-num="artCurrentSize" min="28" max="180" value="${Number(cfg.artCurrentSize) || 72}"></label>
+                    <label class="field-label" style="width:92px;"><span>Next px</span><input type="number" class="input" data-bc-num="artUpcomingSize" min="22" max="120" value="${Number(cfg.artUpcomingSize) || 44}"></label>
+                    <label class="field-label" style="width:82px;"><span>Radius</span><input type="number" class="input" data-bc-num="artRadius" min="0" max="24" value="${Number(cfg.artRadius) || 6}"></label>
+                ` : ''}
+            </div>
+        </div>
+
+        <details class="tl-details">
+            <summary>Typography, Sizing, Dimming &amp; Spacing</summary>
             <div class="dl-theme-form-grid">
-                <label class="field-label">
-                    <span>Current Event Emphasis</span>
-                    <select class="input" data-bc-f="currentEmphasis">
-                        <option value="hero-card"${cfg.currentEmphasis === 'hero-card' ? ' selected' : ''}>Hero Card (Elevated Accent Tint)</option>
-                        <option value="accent-bar"${cfg.currentEmphasis === 'accent-bar' ? ' selected' : ''}>Accent Rail (Bold Edge Bar)</option>
-                        <option value="glow-frame"${cfg.currentEmphasis === 'glow-frame' ? ' selected' : ''}>Glow Frame (Illuminated Border)</option>
-                        <option value="solid-accent"${cfg.currentEmphasis === 'solid-accent' ? ' selected' : ''}>Solid Accent Fill (High Contrast)</option>
-                        <option value="minimal"${cfg.currentEmphasis === 'minimal' ? ' selected' : ''}>Minimal (Pure Typography)</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Upcoming Items Style</span>
-                    <select class="input" data-bc-f="upcomingStyle">
-                        <option value="cards"${cfg.upcomingStyle === 'cards' ? ' selected' : ''}>Bordered Cards</option>
-                        <option value="rows"${cfg.upcomingStyle === 'rows' ? ' selected' : ''}>Clean Flat Rows</option>
-                        <option value="dividers"${cfg.upcomingStyle === 'dividers' ? ' selected' : ''}>Hairline Dividers</option>
-                        <option value="minimal"${cfg.upcomingStyle === 'minimal' ? ' selected' : ''}>Minimal Text List</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Current Item Badge Mode</span>
-                    <select class="input" data-bc-f="currentBadgeMode">
-                        <option value="auto"${cfg.currentBadgeMode === 'auto' ? ' selected' : ''}>Auto (NOW live → UP NEXT on breaks)</option>
-                        <option value="up-next"${cfg.currentBadgeMode === 'up-next' ? ' selected' : ''}>Always Show UP NEXT on Current Item</option>
-                        <option value="now-and-up-next"${cfg.currentBadgeMode === 'now-and-up-next' ? ' selected' : ''}>NOW on Current + UP NEXT on First Upcoming</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Current Badge Placement</span>
-                    <select class="input" data-bc-f="currentBadgePosition">
-                        <option value="above"${cfg.currentBadgePosition === 'above' ? ' selected' : ''}>Stacked Above Title</option>
-                        <option value="inline"${cfg.currentBadgePosition === 'inline' ? ' selected' : ''}>Inline Before Title</option>
-                        <option value="right"${cfg.currentBadgePosition === 'right' ? ' selected' : ''}>Inline Right of Title</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Current Item Time Display</span>
-                    <select class="input" data-bc-f="currentTimeMode">
-                        <option value="hidden"${cfg.currentTimeMode === 'hidden' ? ' selected' : ''}>Hidden (No Time on Current Item)</option>
-                        <option value="duration"${cfg.currentTimeMode === 'duration' ? ' selected' : ''}>Show Duration / Estimate</option>
-                        <option value="remaining"${cfg.currentTimeMode === 'remaining' ? ' selected' : ''}>Show Live Time Remaining</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Upcoming Time Placement</span>
-                    <select class="input" data-bc-f="upcomingTimePosition">
-                        <option value="right"${cfg.upcomingTimePosition === 'right' ? ' selected' : ''}>Inline Right</option>
-                        <option value="left"${cfg.upcomingTimePosition === 'left' ? ' selected' : ''}>Inline Left (Timetable)</option>
-                        <option value="inline-title"${cfg.upcomingTimePosition === 'inline-title' ? ' selected' : ''}>Inline Next to Title</option>
-                        <option value="below"${cfg.upcomingTimePosition === 'below' ? ' selected' : ''}>Stacked Below Details</option>
-                    </select>
-                </label>
+                <label class="field-label"><span>Current Title (px)</span><input type="number" class="input" data-bc-num="currentTitleSize" min="11" max="56" value="${Number(cfg.currentTitleSize) || 18}"></label>
+                <label class="field-label"><span>Upcoming Title (px)</span><input type="number" class="input" data-bc-num="upcomingTitleSize" min="10" max="42" value="${Number(cfg.upcomingTitleSize) || 14}"></label>
+                <label class="field-label"><span>Metadata (px)</span><input type="number" class="input" data-bc-num="metaSize" min="9" max="28" value="${Number(cfg.metaSize) || 12}"></label>
+                <label class="field-label"><span>Time / Countdown (px)</span><input type="number" class="input" data-bc-num="timeSize" min="9" max="32" value="${Number(cfg.timeSize) || 12}"></label>
+                <label class="field-label"><span>Header (px)</span><input type="number" class="input" data-bc-num="headerSize" min="9" max="36" value="${Number(cfg.headerSize) || 13}"></label>
+                <label class="field-label"><span>Badge (px)</span><input type="number" class="input" data-bc-num="badgeSize" min="8" max="24" value="${Number(cfg.badgeSize) || 10}"></label>
+                <label class="field-label"><span>Current Padding (px)</span><input type="number" class="input" data-bc-num="currentPadding" min="2" max="36" value="${Number(cfg.currentPadding) || 12}"></label>
+                <label class="field-label"><span>Upcoming Padding (px)</span><input type="number" class="input" data-bc-num="itemPadding" min="2" max="28" value="${Number(cfg.itemPadding) || 9}"></label>
+                <label class="field-label"><span>Item Gap (px)</span><input type="number" class="input" data-bc-num="itemGap" min="2" max="32" value="${Number(cfg.itemGap) || 8}"></label>
+                <label class="field-label"><span>Item Radius (px)</span><input type="number" class="input" data-bc-num="itemRadius" min="0" max="28" value="${Number(cfg.itemRadius) || 8}"></label>
                 <label class="field-label">
                     <span>Upcoming Dimming (${Number(cfg.upcomingOpacity) || 88}%)</span>
                     <input type="range" data-bc-num="upcomingOpacity" min="30" max="100" step="2" value="${Number(cfg.upcomingOpacity) || 88}">
@@ -239,315 +458,79 @@ export function renderTimelineDesignerHtml({
                         <input type="range" data-bc-num="pastOpacity" min="15" max="100" step="2" value="${Number(cfg.pastOpacity) || 48}">
                     </label>
                 ` : ''}
-                <label class="field-label">
-                    <span>Header Title</span>
-                    <input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}" placeholder="RUN OF SHOW">
-                </label>
-                <label class="field-label">
-                    <span>Active Badge Text</span>
-                    <input type="text" class="input" data-bc-f="nowLabel" value="${esc(cfg.nowLabel || 'NOW')}" placeholder="NOW PLAYING">
-                </label>
-                <label class="field-label">
-                    <span>Up-Next Badge Text</span>
-                    <input type="text" class="input" data-bc-f="upNextLabel" value="${esc(cfg.upNextLabel || 'UP NEXT')}" placeholder="UP NEXT or (Up Next)">
-                </label>
-                ${isStacked ? `
-                    <label class="field-label">
-                        <span>Upcoming Section Label (optional)</span>
-                        <input type="text" class="input" data-bc-f="upcomingHeader" value="${esc(cfg.upcomingHeader || '')}" placeholder="e.g. COMING UP">
-                    </label>
-                ` : ''}
             </div>
-        </div>
-
-        <div class="inspector-section">
-            <div class="micro-head">Typography Sizing, Weights &amp; Card Spacing</div>
-            <div class="dl-theme-form-grid">
-                <label class="field-label">
-                    <span>Current Title Size (px)</span>
-                    <input type="number" class="input" data-bc-num="currentTitleSize" min="11" max="56" value="${Number(cfg.currentTitleSize) || 18}">
-                </label>
-                <label class="field-label">
-                    <span>Upcoming Title Size (px)</span>
-                    <input type="number" class="input" data-bc-num="upcomingTitleSize" min="10" max="42" value="${Number(cfg.upcomingTitleSize) || 14}">
-                </label>
-                <label class="field-label">
-                    <span>Current Title Weight</span>
-                    <select class="input" data-bc-f="currentWeight">
-                        ${WEIGHT_OPTIONS.map(([v, l]) => `<option value="${v}"${String(cfg.currentWeight) === v ? ' selected' : ''}>${l}</option>`).join('')}
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Upcoming Title Weight</span>
-                    <select class="input" data-bc-f="upcomingWeight">
-                        ${WEIGHT_OPTIONS.map(([v, l]) => `<option value="${v}"${String(cfg.upcomingWeight) === v ? ' selected' : ''}>${l}</option>`).join('')}
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Metadata Size (px)</span>
-                    <input type="number" class="input" data-bc-num="metaSize" min="9" max="28" value="${Number(cfg.metaSize) || 12}">
-                </label>
-                <label class="field-label">
-                    <span>Time / Countdown Size (px)</span>
-                    <input type="number" class="input" data-bc-num="timeSize" min="9" max="32" value="${Number(cfg.timeSize) || 12}">
-                </label>
-                <label class="field-label">
-                    <span>Header Size (px)</span>
-                    <input type="number" class="input" data-bc-num="headerSize" min="9" max="36" value="${Number(cfg.headerSize) || 13}">
-                </label>
-                <label class="field-label">
-                    <span>Status Badge Size (px)</span>
-                    <input type="number" class="input" data-bc-num="badgeSize" min="8" max="24" value="${Number(cfg.badgeSize) || 10}">
-                </label>
-                <label class="field-label">
-                    <span>Current Card Padding (px)</span>
-                    <input type="number" class="input" data-bc-num="currentPadding" min="2" max="36" value="${Number(cfg.currentPadding) || 12}">
-                </label>
-                <label class="field-label">
-                    <span>Upcoming Row Padding (px)</span>
-                    <input type="number" class="input" data-bc-num="itemPadding" min="2" max="28" value="${Number(cfg.itemPadding) || 9}">
-                </label>
-                <label class="field-label">
-                    <span>Gap Between Events (px)</span>
-                    <input type="number" class="input" data-bc-num="itemGap" min="2" max="32" value="${Number(cfg.itemGap) || 8}">
-                </label>
-                <label class="field-label">
-                    <span>Item Corner Radius (px)</span>
-                    <input type="number" class="input" data-bc-num="itemRadius" min="0" max="28" value="${Number(cfg.itemRadius) || 8}">
-                </label>
+            <div class="tl-controls-grid" style="margin-top:10px;">
+                ${segControl('Current Weight', 'currentWeight', String(cfg.currentWeight || 'inherit'), WEIGHT_OPTIONS, { rerender: true })}
+                ${segControl('Upcoming Weight', 'upcomingWeight', String(cfg.upcomingWeight || 'inherit'), WEIGHT_OPTIONS, { rerender: true })}
             </div>
-        </div>
+        </details>
 
-        <div class="inspector-section">
-            <div class="micro-head">Game Box Art (IGDB &amp; Twitch Category Mapping)</div>
-            <div class="dl-theme-form-grid">
-                <label class="field-label">
-                    <span>Show Game Art</span>
-                    <select class="input" data-bc-f="showArt" data-bc-rerender="1">
-                        <option value="off"${(cfg.showArt || 'off') === 'off' ? ' selected' : ''}>Off (Text Only)</option>
-                        <option value="both"${cfg.showArt === 'both' ? ' selected' : ''}>Current &amp; Upcoming Events</option>
-                        <option value="current-only"${cfg.showArt === 'current-only' ? ' selected' : ''}>Current Event Only (Hero)</option>
-                        <option value="upcoming-only"${cfg.showArt === 'upcoming-only' ? ' selected' : ''}>Upcoming Events Only</option>
-                    </select>
-                </label>
-                ${cfg.showArt && cfg.showArt !== 'off' ? `
-                    <label class="field-label">
-                        <span>Art Placement</span>
-                        <select class="input" data-bc-f="artPosition" data-bc-rerender="1">
-                            <option value="left"${(cfg.artPosition || 'left') === 'left' ? ' selected' : ''}>Left Thumbnail</option>
-                            <option value="right"${cfg.artPosition === 'right' ? ' selected' : ''}>Right Thumbnail</option>
-                            <option value="background"${cfg.artPosition === 'background' ? ' selected' : ''}>Atmospheric Card Backdrop</option>
-                        </select>
-                    </label>
-                    ${cfg.artPosition === 'background' ? `
-                        <label class="field-label">
-                            <span>Backdrop Art Opacity (${Number(cfg.artBgOpacity) || 22}%)</span>
-                            <input type="range" data-bc-num="artBgOpacity" min="6" max="65" step="2" value="${Number(cfg.artBgOpacity) || 22}">
-                        </label>
-                    ` : `
-                        <label class="field-label">
-                            <span>Art Aspect Ratio</span>
-                            <select class="input" data-bc-f="artAspect">
-                                <option value="3:4"${(cfg.artAspect || '3:4') === '3:4' ? ' selected' : ''}>3:4 Box Cover</option>
-                                <option value="1:1"${cfg.artAspect === '1:1' ? ' selected' : ''}>1:1 Square</option>
-                                <option value="16:9"${cfg.artAspect === '16:9' ? ' selected' : ''}>16:9 Banner</option>
-                            </select>
-                        </label>
-                        <label class="field-label">
-                            <span>Current Art Width (px)</span>
-                            <input type="number" class="input" data-bc-num="artCurrentSize" min="28" max="180" value="${Number(cfg.artCurrentSize) || 72}">
-                        </label>
-                        <label class="field-label">
-                            <span>Upcoming Art Width (px)</span>
-                            <input type="number" class="input" data-bc-num="artUpcomingSize" min="22" max="120" value="${Number(cfg.artUpcomingSize) || 44}">
-                        </label>
-                        <label class="field-label">
-                            <span>Art Corner Radius (px)</span>
-                            <input type="number" class="input" data-bc-num="artRadius" min="0" max="24" value="${Number(cfg.artRadius) || 6}">
-                        </label>
-                        <label class="field-label">
-                            <span>Art Image Fit</span>
-                            <select class="input" data-bc-f="artFit">
-                                <option value="cover"${(cfg.artFit || 'cover') === 'cover' ? ' selected' : ''}>Fill (Cover)</option>
-                                <option value="contain"${cfg.artFit === 'contain' ? ' selected' : ''}>Fit (Contain)</option>
-                            </select>
-                        </label>
-                        <label class="field-label">
-                            <span>Art Border Width (px)</span>
-                            <input type="number" class="input" data-bc-num="artBorderWidth" min="0" max="4" value="${Number(cfg.artBorderWidth) || 1}">
-                        </label>
-                    `}
-                ` : ''}
+        <details class="tl-details">
+            <summary>Headers, Custom Labels &amp; Toggles</summary>
+            <div class="dl-theme-form-grid" style="margin-bottom:10px;">
+                <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}" placeholder="RUN OF SHOW"></label>
+                <label class="field-label"><span>Active Badge Text</span><input type="text" class="input" data-bc-f="nowLabel" value="${esc(cfg.nowLabel || 'NOW')}" placeholder="NOW PLAYING"></label>
+                <label class="field-label"><span>Up-Next Badge Text</span><input type="text" class="input" data-bc-f="upNextLabel" value="${esc(cfg.upNextLabel || 'UP NEXT')}" placeholder="(UP NEXT)"></label>
+                ${isStacked ? `<label class="field-label"><span>Upcoming Section Label</span><input type="text" class="input" data-bc-f="upcomingHeader" value="${esc(cfg.upcomingHeader || '')}" placeholder="e.g. COMING UP"></label>` : ''}
             </div>
-        </div>
-
-        <div class="inspector-section">
-            <div class="micro-head">Elements, Countdown &amp; Composable Schedule Fields</div>
-            <div class="dl-theme-form-grid" style="margin-bottom:8px;">
-                <label class="field-label">
-                    <span>Time / Countdown Format</span>
-                    <select class="input" data-bc-f="relativeTimeStyle">
-                        <option value="pill"${cfg.relativeTimeStyle === 'pill' ? ' selected' : ''}>Badge Pill (45 min)</option>
-                        <option value="prefix"${cfg.relativeTimeStyle === 'prefix' ? ' selected' : ''}>Prefixed Text (in 45 min)</option>
-                        <option value="plain"${cfg.relativeTimeStyle === 'plain' ? ' selected' : ''}>Clean Plain Text (45 min)</option>
-                        <option value="clock"${cfg.relativeTimeStyle === 'clock' ? ' selected' : ''}>Scheduled Clock Time (11:30 PM)</option>
-                    </select>
-                </label>
-                <label class="field-label">
-                    <span>Inline Detail Separator</span>
-                    <select class="input" data-bc-f="metaSeparator">
-                        <option value=" · "${(cfg.metaSeparator || ' · ') === ' · ' ? ' selected' : ''}>Dot ( · )</option>
-                        <option value=" | "${cfg.metaSeparator === ' | ' ? ' selected' : ''}>Pipe ( | )</option>
-                        <option value=" — "${cfg.metaSeparator === ' — ' ? ' selected' : ''}>Dash ( — )</option>
-                        <option value=" / "${cfg.metaSeparator === ' / ' ? ' selected' : ''}>Slash ( / )</option>
-                        <option value="  "${cfg.metaSeparator === '  ' ? ' selected' : ''}>Spaces Only</option>
-                    </select>
-                </label>
+            <div class="tl-controls-grid" style="margin-bottom:10px;">
+                ${segControl('Inline Separator', 'metaSeparator', cfg.metaSeparator || ' · ', [
+                    [' · ', '·'],
+                    [' | ', '|'],
+                    [' — ', '—'],
+                    [' / ', '/'],
+                    ['  ', 'Space']
+                ], { rerender: true })}
             </div>
             <div style="display:flex;gap:10px 14px;flex-wrap:wrap;">
                 <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header Bar</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showCurrent" ${cfg.showCurrent !== false ? 'checked' : ''}><span>Current Event</span></label>
-                <label class="check-row"><input type="checkbox" data-bc-bool="showNowBadge" ${cfg.showNowBadge !== false ? 'checked' : ''}><span>NOW / UP NEXT Badge</span></label>
-                <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Upcoming Countdown / Start Time</span></label>
-                <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Upcoming Fallback Durations</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" data-bc-rerender="1" ${cfg.showMeta !== false ? 'checked' : ''}><span>Show Card Fields</span></label>
+                <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Fallback Durations</span></label>
+                ${!isScheduleSource ? `<label class="check-row"><input type="checkbox" data-bc-bool="hideCompleted" ${cfg.hideCompleted ? 'checked' : ''}><span>Hide Completed</span></label>` : ''}
                 ${!isStacked && !isRotating ? `
                     <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress Counter</span></label>
                     <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Step Numbers</span></label>
                 ` : ''}
                 ${isRotating ? `<label class="check-row"><input type="checkbox" data-bc-bool="showPager" ${cfg.showPager !== false ? 'checked' : ''}><span>Slide Counter (1/4)</span></label>` : ''}
             </div>
+        </details>
 
-            ${cfg.showMeta !== false ? `
-                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                        <span class="micro-head" style="margin:0;">Card Fields (Drag to Reorder · Check "Same Row" to Place Side-by-Side)</span>
-                    </div>
-                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                        ${QUICK_ADD_FIELDS.map(([fk, fl]) => `<button type="button" class="btn btn-secondary btn-sm" data-bc-tl-add-field="${fk}">+ ${fl}</button>`).join('')}
-                    </div>
-                    <div style="display:grid;gap:7px;">
-                        ${(cfg.itemFields || []).length ? (cfg.itemFields || []).map((f, idx) => renderListCard('itemFields', idx, `
-                            <div style="display:grid;grid-template-columns:minmax(130px,1.2fr) minmax(95px,0.85fr) minmax(85px,0.75fr) auto;gap:6px;align-items:center;">
-                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="key" data-bc-rerender="1" aria-label="Field">
-                                    ${FIELD_KEY_LABELS.map(([v, l]) => `<option value="${v}"${f.key === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}
-                                </select>
-                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="role" aria-label="Style role">
-                                    <option value="subtitle"${f.role === 'subtitle' ? ' selected' : ''}>Text</option>
-                                    <option value="badge"${f.role === 'badge' ? ' selected' : ''}>Badge Pill</option>
-                                    <option value="caption"${f.role === 'caption' ? ' selected' : ''}>Caption</option>
-                                    <option value="title"${f.role === 'title' ? ' selected' : ''}>Bold Text</option>
-                                </select>
-                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="showOn" aria-label="Show on">
-                                    <option value="both"${f.showOn === 'both' ? ' selected' : ''}>All Items</option>
-                                    <option value="current"${f.showOn === 'current' ? ' selected' : ''}>Current Only</option>
-                                    <option value="upcoming"${f.showOn === 'upcoming' ? ' selected' : ''}>Upcoming Only</option>
-                                </select>
-                                <label class="check-row" style="white-space:nowrap;" title="Place next to the previous field on the same row">
-                                    <input type="checkbox" data-bc-item-bool="itemFields" data-bc-idx="${idx}" data-bc-k="inline" ${f.inline ? 'checked' : ''}>
-                                    <span>Same Row</span>
-                                </label>
-                            </div>
-                            ${f.key === 'custom' ? `
-                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="customText" value="${esc(f.customText || '')}" placeholder="Custom text or {{placeholder}}...">
-                            ` : ''}
-                            <details style="font-size:12px;">
-                                <summary style="cursor:pointer;color:var(--text-muted);user-select:none;">Slot, prefix/suffix, size &amp; colors…</summary>
-                                <div class="dl-theme-form-grid" style="margin-top:6px;">
-                                    <label class="field-label">
-                                        <span>Position Slot</span>
-                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="slot">
-                                            <option value="main"${(f.slot || 'main') === 'main' ? ' selected' : ''}>Details Area</option>
-                                            <option value="title-row"${f.slot === 'title-row' ? ' selected' : ''}>Inline Next to Title</option>
-                                        </select>
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Prefix (e.g. "Host: " or "(")</span>
-                                        <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="prefix" value="${esc(f.prefix || '')}" placeholder="None">
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Suffix (e.g. ")")</span>
-                                        <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="suffix" value="${esc(f.suffix || '')}" placeholder="None">
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Font Size (px, blank = auto)</span>
-                                        <input type="number" class="input" data-bc-item-optnum="itemFields" data-bc-idx="${idx}" data-bc-k="fontSize" min="8" max="48" value="${f.fontSize ?? ''}" placeholder="Auto">
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Weight</span>
-                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="fontWeight">
-                                            <option value=""${!f.fontWeight ? ' selected' : ''}>Inherit</option>
-                                            ${['400', '500', '600', '700', '800'].map(w => `<option value="${w}"${String(f.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
-                                        </select>
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Text Transform</span>
-                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="textTransform">
-                                            <option value=""${!f.textTransform ? ' selected' : ''}>Auto</option>
-                                            <option value="none"${f.textTransform === 'none' ? ' selected' : ''}>Normal</option>
-                                            <option value="uppercase"${f.textTransform === 'uppercase' ? ' selected' : ''}>UPPERCASE</option>
-                                            <option value="capitalize"${f.textTransform === 'capitalize' ? ' selected' : ''}>Capitalize</option>
-                                        </select>
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Text Color</span>
-                                        <div class="color-row">
-                                            <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="color" value="${esc(f.color || '')}" placeholder="Theme default">
-                                            ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${idx}" data-bc-k="color">Var</button>` : ''}
-                                        </div>
-                                    </label>
-                                    <label class="field-label">
-                                        <span>Pill Background</span>
-                                        <div class="color-row">
-                                            <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="bgColor" value="${esc(f.bgColor || '')}" placeholder="None / Auto">
-                                            ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${idx}" data-bc-k="bgColor">Var</button>` : ''}
-                                        </div>
-                                    </label>
-                                </div>
-                            </details>
-                        `)).join('') : '<div style="font-size:12px;color:var(--text-muted);">No card fields added. Click any + button above to add System, Year, Players, Hosts, or Custom details.</div>'}
+        <details class="tl-details"${hasColorOverrides ? ' open' : ''}>
+            <summary style="display:flex;align-items:center;justify-content:space-between;">
+                <span>Current vs. Upcoming Color Overrides (Blank = Theme)</span>
+                ${hasColorOverrides ? '<button type="button" class="btn btn-secondary btn-sm" data-bc-tl-reset-colors="1">Reset All to Theme</button>' : ''}
+            </summary>
+            <div style="display:grid;gap:12px;">
+                <div>
+                    <div class="micro-head" style="margin-bottom:6px;">Current / Active Event</div>
+                    <div class="dl-theme-form-grid">
+                        ${optColorRow('Current Card Fill', 'currentBg', cfg.currentBg, { allowVar: allowVarColor, fallbackHex: '#1e3a5f' })}
+                        ${optColorRow('Current Border / Rail', 'currentBorder', cfg.currentBorder, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
+                        ${optColorRow('Current Title Color', 'currentTitleColor', cfg.currentTitleColor, { allowVar: allowVarColor, fallbackHex: '#ffffff' })}
+                        ${optColorRow('Current Meta Color', 'currentMetaColor', cfg.currentMetaColor, { allowVar: allowVarColor, fallbackHex: '#cbd5e1' })}
+                        ${optColorRow('NOW Badge Fill', 'nowBadgeBg', cfg.nowBadgeBg, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
+                        ${optColorRow('NOW Badge Text', 'nowBadgeColor', cfg.nowBadgeColor, { allowVar: allowVarColor, fallbackHex: '#090d16' })}
                     </div>
                 </div>
-            ` : ''}
-        </div>
-
-        <div class="inspector-section">
-            <details ${hasColorOverrides ? 'open' : ''}>
-                <summary class="micro-head" style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
-                    <span>Current vs. Upcoming Color Overrides (Optional — Blank Inherits Theme)</span>
-                    ${hasColorOverrides ? '<button type="button" class="btn btn-secondary btn-sm" data-bc-tl-reset-colors="1">Reset All to Theme</button>' : ''}
-                </summary>
-                <div style="display:grid;gap:12px;margin-top:10px;">
-                    <div>
-                        <div class="micro-head" style="margin-bottom:6px;">Current / Active Event Colors</div>
-                        <div class="dl-theme-form-grid">
-                            ${optColorRow('Current Card Fill', 'currentBg', cfg.currentBg, { allowVar: allowVarColor, fallbackHex: '#1e3a5f' })}
-                            ${optColorRow('Current Border / Rail', 'currentBorder', cfg.currentBorder, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
-                            ${optColorRow('Current Title Color', 'currentTitleColor', cfg.currentTitleColor, { allowVar: allowVarColor, fallbackHex: '#ffffff' })}
-                            ${optColorRow('Current Meta Color', 'currentMetaColor', cfg.currentMetaColor, { allowVar: allowVarColor, fallbackHex: '#cbd5e1' })}
-                            ${optColorRow('NOW Badge Fill', 'nowBadgeBg', cfg.nowBadgeBg, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
-                            ${optColorRow('NOW Badge Text', 'nowBadgeColor', cfg.nowBadgeColor, { allowVar: allowVarColor, fallbackHex: '#090d16' })}
-                        </div>
-                    </div>
-                    <div>
-                        <div class="micro-head" style="margin-bottom:6px;">Upcoming Events, Header &amp; Countdown Colors</div>
-                        <div class="dl-theme-form-grid">
-                            ${optColorRow('Upcoming Card Fill', 'upcomingBg', cfg.upcomingBg, { allowVar: allowVarColor, fallbackHex: '#1e293b' })}
-                            ${optColorRow('Upcoming Border / Divider', 'upcomingBorder', cfg.upcomingBorder, { allowVar: allowVarColor, fallbackHex: '#334155' })}
-                            ${optColorRow('Upcoming Title Color', 'upcomingTitleColor', cfg.upcomingTitleColor, { allowVar: allowVarColor, fallbackHex: '#f8fafc' })}
-                            ${optColorRow('Upcoming Meta Color', 'upcomingMetaColor', cfg.upcomingMetaColor, { allowVar: allowVarColor, fallbackHex: '#94a3b8' })}
-                            ${optColorRow('Time Pill Fill', 'timePillBg', cfg.timePillBg, { allowVar: allowVarColor, fallbackHex: '#1e3a5f' })}
-                            ${optColorRow('Time Text Color', 'timePillColor', cfg.timePillColor, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
-                            ${optColorRow('Header Title Color', 'headerColor', cfg.headerColor, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
-                        </div>
+                <div>
+                    <div class="micro-head" style="margin-bottom:6px;">Upcoming Events, Header &amp; Time</div>
+                    <div class="dl-theme-form-grid">
+                        ${optColorRow('Upcoming Card Fill', 'upcomingBg', cfg.upcomingBg, { allowVar: allowVarColor, fallbackHex: '#1e293b' })}
+                        ${optColorRow('Upcoming Border / Divider', 'upcomingBorder', cfg.upcomingBorder, { allowVar: allowVarColor, fallbackHex: '#334155' })}
+                        ${optColorRow('Upcoming Title Color', 'upcomingTitleColor', cfg.upcomingTitleColor, { allowVar: allowVarColor, fallbackHex: '#f8fafc' })}
+                        ${optColorRow('Upcoming Meta Color', 'upcomingMetaColor', cfg.upcomingMetaColor, { allowVar: allowVarColor, fallbackHex: '#94a3b8' })}
+                        ${optColorRow('Time Pill Fill', 'timePillBg', cfg.timePillBg, { allowVar: allowVarColor, fallbackHex: '#1e3a5f' })}
+                        ${optColorRow('Time Text Color', 'timePillColor', cfg.timePillColor, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
+                        ${optColorRow('Header Title Color', 'headerColor', cfg.headerColor, { allowVar: allowVarColor, fallbackHex: '#38bdf8' })}
                     </div>
                 </div>
-            </details>
-        </div>
+            </div>
+        </details>
 
         ${cfg.sourceMode === 'segments' ? `
             <div class="inspector-section">
-                <div class="micro-head">Show Segments (Drag Handle to Reorder)</div>
+                <div class="micro-head">Show Segments (Drag to Reorder)</div>
                 <div style="display:grid;gap:8px;">
                     ${(cfg.segments || []).map((seg, idx) => renderListCard('segments', idx, `
                         <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:6px;">

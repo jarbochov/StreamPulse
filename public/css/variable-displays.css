@@ -1080,3 +1080,281 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
     .dl-theme-modal-grid { grid-template-columns: 1fr; }
     .dl-theme-form-grid, .form-grid-2 { grid-template-columns: 1fr; }
 }
+
+/* ==========================================================================
+   Run-of-Show / Schedule Timeline Designer (Badge-Style Visual Blueprint UI)
+   ========================================================================== */
+.tl-geom-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 8px;
+}
+
+.tl-geom-btn {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    padding: 8px 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    font: 600 11px/1.2 inherit;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.tl-geom-btn:hover {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.tl-geom-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    color: var(--text);
+}
+
+.tl-geom-btn svg {
+    display: block;
+    width: 60px;
+    height: 30px;
+}
+
+.tl-seg-row {
+    display: grid;
+    gap: 4px;
+}
+
+.tl-seg-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.tl-seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    width: fit-content;
+    max-width: 100%;
+}
+
+.tl-seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font: 600 11.5px/1.25 inherit;
+    padding: 5px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+}
+
+.tl-seg-btn:hover {
+    color: var(--text);
+}
+
+.tl-seg-btn.active {
+    background: var(--bg-card);
+    color: var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.tl-controls-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: flex-end;
+}
+
+.tl-blueprint {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-inset);
+}
+
+.tl-bp-card {
+    display: grid;
+    gap: 6px;
+    padding: 9px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-card);
+}
+
+.tl-bp-core {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: stretch;
+}
+
+.tl-bp-core.no-art {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.tl-bp-center {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+
+.tl-bp-art {
+    display: grid;
+    place-items: center;
+    min-width: 56px;
+    padding: 6px;
+    border: 1px solid var(--accent-border);
+    border-radius: 6px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    text-align: center;
+}
+
+.tl-bp-zone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 5px 8px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.tl-bp-zone:hover {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.tl-bp-zone.has-items {
+    border-style: solid;
+    border-color: var(--accent-border);
+}
+
+.tl-bp-zone.is-target {
+    border-color: var(--accent);
+    border-style: solid;
+    background: var(--accent-bg);
+}
+
+.tl-bp-zone-label {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-right: 3px;
+}
+
+.tl-bp-title-anchor {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    margin-right: 4px;
+}
+
+.tl-bp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-bg);
+    color: var(--text);
+    cursor: pointer;
+}
+
+.tl-bp-pill.is-selected {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.tl-field-strip {
+    display: grid;
+    gap: 5px;
+}
+
+.tl-field-chip-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.tl-field-chip-row:hover {
+    border-color: var(--border-strong);
+}
+
+.tl-field-chip-row.is-selected {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.tl-field-inspector {
+    display: grid;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--accent-border);
+    background: var(--bg-card);
+}
+
+.tl-details {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    background: var(--bg-inset);
+}
+
+.tl-details > summary {
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    user-select: none;
+}
+
+.tl-details[open] > summary {
+    margin-bottom: 10px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+}
+
+@media (max-width: 640px) {
+    .tl-bp-core {
+        grid-template-columns: 1fr;
+    }
+}

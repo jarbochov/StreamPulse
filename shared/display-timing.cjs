@@ -95,7 +95,7 @@ const TIMELINE_FIELD_KEYS = [
     'players', 'hosts', 'commentators', 'duration', 'custom'
 ];
 const TIMELINE_FIELD_ROLES = ['subtitle', 'badge', 'caption', 'title'];
-const TIMELINE_FIELD_SLOTS = ['main', 'title-row'];
+const TIMELINE_FIELD_SLOTS = ['header', 'title-row', 'main', 'trailing', 'footer'];
 const TIMELINE_FIELD_SHOW_ON = ['both', 'current', 'upcoming'];
 
 function normalizeTimelineField(raw, idx = 0) {
@@ -156,7 +156,7 @@ const TIMELINE_PRESETS = {
             { id: 'tf_2', key: 'year', slot: 'main', role: 'caption', inline: true, showOn: 'both', prefix: '', suffix: '' },
             { id: 'tf_3', key: 'subtitle', slot: 'main', role: 'caption', inline: true, showOn: 'both', prefix: '', suffix: '' },
             { id: 'tf_4', key: 'players', slot: 'main', role: 'subtitle', inline: false, showOn: 'both', prefix: '', suffix: '' },
-            { id: 'tf_5', key: 'hosts', slot: 'main', role: 'caption', inline: true, showOn: 'current', prefix: 'Host: ', suffix: '' }
+            { id: 'tf_5', key: 'hosts', slot: 'footer', role: 'caption', inline: false, showOn: 'current', prefix: 'Host: ', suffix: '' }
         ],
         style: { background: '#0b1222ee', bgMode: 'gradient', bgGradientTo: '#14203cee', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#38bdf844', borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },

@@ -3,7 +3,7 @@
 import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
 import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
-import { renderTimelineDesignerHtml } from './timeline-designer.js';
+import { applyTimelineGeometry, renderTimelineDesignerHtml } from './timeline-designer.js';
 
 const KIND_PROP = {
     'lower-third': 'lowerThird',
@@ -117,6 +117,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
     pickFont
 }) {
     let dragSrc = null;
+    let tlSelectedFieldIdx = 0;
 
     function getCfg() {
         const d = getDraft();
@@ -395,6 +396,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 setOptions,
                 setFieldOptions,
                 renderListCard,
+                selectedFieldIdx: tlSelectedFieldIdx,
                 allowVarColor: Boolean(pickColor)
             });
         } else if (k === 'comparison') {
@@ -573,22 +575,81 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 });
                 return;
             }
+            const geomBtn = e.target.closest('[data-bc-tl-geom]');
+            if (geomBtn) {
+                applyTimelineGeometry(cfg, geomBtn.dataset.bcTlGeom);
+                renderDesign();
+                onChange();
+                return;
+            }
+            const toggleInlineBtn = e.target.closest('[data-bc-tl-toggle-inline]');
+            if (toggleInlineBtn) {
+                e.stopPropagation();
+                const idx = Number(toggleInlineBtn.dataset.bcTlToggleInline);
+                if (cfg.itemFields?.[idx]) {
+                    cfg.itemFields[idx].inline = !cfg.itemFields[idx].inline;
+                    tlSelectedFieldIdx = idx;
+                    renderDesign();
+                    onChange();
+                }
+                return;
+            }
+            const pickFieldBtn = e.target.closest('[data-bc-tl-pick-field]');
+            if (pickFieldBtn && !e.target.closest('[data-bc-list-del]')) {
+                e.stopPropagation();
+                tlSelectedFieldIdx = Number(pickFieldBtn.dataset.bcTlPickField) || 0;
+                renderDesign();
+                return;
+            }
+            const zoneEl = e.target.closest('[data-bc-tl-zone]');
+            if (zoneEl && !e.target.closest('[data-bc-tl-pick-field]')) {
+                const list = cfg.itemFields || [];
+                const idx = Math.max(0, Math.min(list.length - 1, tlSelectedFieldIdx));
+                if (list[idx]) {
+                    list[idx].slot = zoneEl.dataset.bcTlZone;
+                    renderDesign();
+                    onChange();
+                }
+                return;
+            }
+            const segBtn = e.target.closest('[data-bc-set-k]');
+            if (segBtn) {
+                const k = segBtn.dataset.bcSetK;
+                const v = segBtn.dataset.bcSetV;
+                if (k === '__badge_mode') {
+                    if (v === 'hidden') cfg.showNowBadge = false;
+                    else { cfg.showNowBadge = true; cfg.currentBadgeMode = v; }
+                } else if (k === '__time_fmt') {
+                    if (v === 'off') cfg.showRelativeTime = false;
+                    else { cfg.showRelativeTime = true; cfg.relativeTimeStyle = v; }
+                } else if (k.startsWith('__item_')) {
+                    const subKey = k.slice('__item_'.length);
+                    const list = cfg.itemFields || [];
+                    const idx = Math.max(0, Math.min(list.length - 1, tlSelectedFieldIdx));
+                    if (list[idx]) list[idx][subKey] = subKey === 'inline' ? (v === 'true') : v;
+                } else {
+                    cfg[k] = v;
+                }
+                renderDesign();
+                onChange();
+                return;
+            }
             const tlAddField = e.target.closest('[data-bc-tl-add-field]');
             if (tlAddField) {
                 const key = tlAddField.dataset.bcTlAddField;
                 cfg.itemFields ||= [];
                 const defaults = {
-                    hosts: { prefix: 'Host: ', role: 'caption' },
-                    commentators: { prefix: 'Comms: ', role: 'caption' },
-                    system_full: { role: 'badge' },
-                    year: { inline: true, role: 'caption' },
-                    duration: { inline: true, role: 'caption' }
+                    hosts: { prefix: 'Host: ', role: 'caption', slot: 'footer' },
+                    commentators: { prefix: 'Comms: ', role: 'caption', slot: 'footer' },
+                    system_full: { role: 'badge', slot: 'main' },
+                    year: { inline: true, role: 'caption', slot: 'main' },
+                    duration: { inline: true, role: 'caption', slot: 'trailing' }
                 };
                 const preset = defaults[key] || {};
                 cfg.itemFields.push({
                     id: `tf_${Date.now().toString(36)}`,
                     key,
-                    slot: 'main',
+                    slot: preset.slot || 'main',
                     role: preset.role || 'subtitle',
                     inline: Boolean(preset.inline && cfg.itemFields.length > 0),
                     showOn: 'both',
@@ -601,6 +662,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     color: '',
                     bgColor: ''
                 });
+                tlSelectedFieldIdx = cfg.itemFields.length - 1;
                 renderDesign();
                 onChange();
                 return;
@@ -642,6 +704,9 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third' || key === 'itemFields';
                 if (Array.isArray(cfg[key]) && (allowEmpty || cfg[key].length > 1)) {
                     cfg[key].splice(idx, 1);
+                    if (key === 'itemFields') {
+                        tlSelectedFieldIdx = Math.max(0, Math.min(tlSelectedFieldIdx, cfg[key].length - 1));
+                    }
                     renderDesign();
                     onChange();
                 }
@@ -688,6 +753,20 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 const idx = Number(t.dataset.bcIdx);
                 if (list?.[idx]) list[idx][t.dataset.bcK] = t.value;
                 if (t.dataset.bcRerender) renderDesign();
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemColorPick) {
+                const list = cfg[t.dataset.bcItemColorPick];
+                const idx = Number(t.dataset.bcIdx);
+                const k = t.dataset.bcK;
+                if (list?.[idx]) {
+                    const prev = String(list[idx][k] || '');
+                    const alpha = /^#[a-f0-9]{8}$/i.test(prev) ? prev.slice(7) : '';
+                    list[idx][k] = `${t.value}${alpha}`;
+                    const txtEl = designHost.querySelector(`[data-bc-item="${t.dataset.bcItemColorPick}"][data-bc-idx="${idx}"][data-bc-k="${k}"]`);
+                    if (txtEl) txtEl.value = list[idx][k];
+                }
                 onChange();
                 return;
             }
