@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { normalizeScheduleMetadata } = require('./schedule-metadata');
 
 const DEFAULT_STATE = Object.freeze({
     autoUpdateCategory: false,
@@ -143,7 +144,8 @@ function normalizeMapping(raw = {}, idx = 0) {
         matchType,
         categoryName: cleanStr(raw.categoryName || raw.category, 120),
         categoryId: cleanStr(raw.categoryId || raw.gameId, 40),
-        titleOverride: cleanStr(raw.titleOverride, 140)
+        titleOverride: cleanStr(raw.titleOverride, 140),
+        metadata: normalizeScheduleMetadata(raw.metadata)
     };
 }
 
@@ -197,6 +199,7 @@ function createTwitchChannelService({
     resolvePlaceholders = null,
     safeWriteFileSync = (p, c) => fs.writeFileSync(p, c, 'utf8'),
     broadcastToOverlays = () => {},
+    onMappingsChanged = () => {},
     log = console.log,
     warn = console.warn
 } = {}) {
@@ -205,6 +208,7 @@ function createTwitchChannelService({
     let lastAppliedKey = '';
     let lastResult = null;
     const verifiedLookupCache = new Map();
+    const regexCache = new Map();
 
     function load() {
         if (!filePath) return;
@@ -237,36 +241,55 @@ function createTwitchChannelService({
     }
 
     function updateConfig(patch = {}) {
+        const previousMappings = JSON.stringify(state.mappings);
         state = normalizeState({ ...state, ...patch });
+        regexCache.clear();
         save();
         broadcastToOverlays('twitch-channel-sync-update', getState());
+        if (previousMappings !== JSON.stringify(state.mappings)) onMappingsChanged({});
         return getState();
     }
 
     function upsertMapping(raw = {}) {
-        const entry = normalizeMapping(raw, state.mappings.length);
+        if (raw.metadata !== undefined && (!raw.metadata || typeof raw.metadata !== 'object' || Array.isArray(raw.metadata))) throw new Error('Metadata must be an object');
+        let entry = normalizeMapping(raw, state.mappings.length);
         if (!entry) throw new Error('Match text is required');
-        if (!entry.categoryName && !entry.categoryId && !entry.titleOverride) {
-            throw new Error('Specify a Twitch category or title override');
-        }
         const existingIdx = state.mappings.findIndex(m =>
             m.id === entry.id || (m.matchType === entry.matchType && m.match.toLowerCase() === entry.match.toLowerCase())
         );
+        const previous = existingIdx >= 0 ? state.mappings[existingIdx] : null;
+        const previousMetadata = previous?.metadata || {};
         if (existingIdx >= 0) {
-            state.mappings[existingIdx] = { ...state.mappings[existingIdx], ...entry, id: state.mappings[existingIdx].id };
+            const categoryChanged = raw.categoryName !== undefined && raw.categoryName !== previous.categoryName;
+            entry = normalizeMapping({ ...previous, ...(categoryChanged && raw.categoryId === undefined ? { categoryId: '' } : {}), ...raw, id: previous.id }, existingIdx);
+        }
+        if (!entry.categoryName && !entry.categoryId && !entry.titleOverride && !Object.keys(entry.metadata).length) {
+            if (existingIdx >= 0) return deleteMapping(state.mappings[existingIdx].id);
+            if (raw.metadata !== undefined) return getState();
+            throw new Error('Specify a Twitch category, title override, or game metadata');
+        }
+        if (existingIdx >= 0) {
+            state.mappings[existingIdx] = entry;
         } else {
             state.mappings.push(entry);
         }
+        regexCache.clear();
         save();
         broadcastToOverlays('twitch-channel-sync-update', getState());
+        const matchChanged = previous && (previous.match !== entry.match || previous.matchType !== entry.matchType);
+        if (matchChanged && Object.keys(previousMetadata).length) onMappingsChanged(previous);
+        if (matchChanged || JSON.stringify(previousMetadata) !== JSON.stringify(entry.metadata)) onMappingsChanged(entry);
         return getState();
     }
 
     function deleteMapping(id) {
         const cleanId = cleanStr(id, 64);
+        const removed = state.mappings.find(m => m.id === cleanId);
         state.mappings = state.mappings.filter(m => m.id !== cleanId);
+        regexCache.clear();
         save();
         broadcastToOverlays('twitch-channel-sync-update', getState());
+        if (Object.keys(removed?.metadata || {}).length) onMappingsChanged(removed);
         return getState();
     }
 
@@ -284,27 +307,19 @@ function createTwitchChannelService({
             };
         }
 
-        // Priority 1: exact case-insensitive match
-        let hit = state.mappings.find(m => m.matchType === 'exact' && m.match.toLowerCase() === lower);
-        // Priority 2: contains match (longest first for specificity)
-        if (!hit) {
-            const containsHits = state.mappings
-                .filter(m => m.matchType === 'contains' && lower.includes(m.match.toLowerCase()))
-                .sort((a, b) => b.match.length - a.match.length);
-            hit = containsHits[0] || null;
-        }
-        // Priority 3: regex match
-        if (!hit) {
-            for (const m of state.mappings) {
-                if (m.matchType !== 'regex') continue;
-                try {
-                    if (new RegExp(m.match, 'i').test(title)) {
-                        hit = m;
-                        break;
-                    }
-                } catch { /* ignore invalid user regex */ }
+        const exact = state.mappings.filter(m => m.matchType === 'exact' && m.match.toLowerCase() === lower);
+        const contains = state.mappings.filter(m => m.matchType === 'contains' && lower.includes(m.match.toLowerCase()))
+            .sort((a, b) => b.match.length - a.match.length);
+        const matches = [...exact, ...contains];
+        for (const m of state.mappings) {
+            if (m.matchType !== 'regex') continue;
+            if (!regexCache.has(m.match)) {
+                try { regexCache.set(m.match, new RegExp(m.match, 'i')); } catch { regexCache.set(m.match, null); }
             }
+            if (regexCache.get(m.match)?.test(title)) matches.push(m);
         }
+        const hit = matches.find(m => m.categoryName || m.categoryId || m.titleOverride) || matches[0] || null;
+        const metadata = Object.assign({}, ...matches.slice().reverse().map(m => m.metadata || {}));
 
         const resolvedTitle = hit?.titleOverride
             ? formatTitleTemplate(hit.titleOverride, { ...(item || {}), title }, resolvePlaceholders)
@@ -314,7 +329,7 @@ function createTwitchChannelService({
             return {
                 matched: true,
                 source: 'mapping',
-                mapping: { ...hit },
+                mapping: { ...hit, metadata },
                 categoryName: hit.categoryName || title,
                 categoryId: hit.categoryId || '',
                 title: resolvedTitle
@@ -499,6 +514,7 @@ function createTwitchChannelService({
             if (!title) continue;
             if (state.skipBreaks && item?.isBreak) continue;
             const resolved = resolveForTitle(title, typeof item === 'object' ? item : { title });
+            const hasCategoryMapping = Boolean(resolved.mapping?.categoryName || resolved.mapping?.categoryId);
             let twitchFound = Boolean(resolved.categoryId);
             let twitchCategoryName = resolved.categoryName;
             let twitchCategoryId = resolved.categoryId;
@@ -553,13 +569,13 @@ function createTwitchChannelService({
 
             // Reuse StreamPulse's shared IGDB / Game Info cache (game-info.js) — zero duplicate IGDB calls!
             let gameInfo = null;
-            if (gameInfoService && twitchCategoryName) {
+            if (gameInfoService && title) {
                 if (lookupTwitch && typeof gameInfoService.refreshGameInfo === 'function') {
-                    try { await gameInfoService.refreshGameInfo(twitchCategoryName); } catch { /* best-effort */ }
+                    try { await gameInfoService.refreshGameInfo(title); } catch { /* best-effort */ }
                 }
                 if (typeof gameInfoService.publicGameInfo === 'function') {
-                    const pub = gameInfoService.publicGameInfo(twitchCategoryName);
-                    if (pub?.twitchId && !twitchFound && !bestGuess) {
+                    const pub = gameInfoService.publicGameInfo(title);
+                    if (pub?.twitchId && !hasCategoryMapping && !twitchFound && !bestGuess) {
                         twitchFound = true;
                         checkedAgainstTwitch = true;
                         twitchCategoryId = String(pub.twitchId);
@@ -579,7 +595,7 @@ function createTwitchChannelService({
             }
 
             let matchReason = '';
-            if (resolved.matched && resolved.mapping) {
+            if (hasCategoryMapping && resolved.mapping) {
                 matchReason = `Rule (${resolved.mapping.matchType}): "${resolved.mapping.match}"`;
             } else if (usedFallback) {
                 matchReason = `Fallback category`;
@@ -600,7 +616,7 @@ function createTwitchChannelService({
                 title,
                 system: item?.system || '',
                 year: item?.year || '',
-                matchedByMapping: resolved.matched,
+                matchedByMapping: hasCategoryMapping,
                 mapping: resolved.mapping || null,
                 matchReason,
                 categoryName: twitchCategoryName,

@@ -1,5 +1,6 @@
 const { resolveDisplayOwner, normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require('./display-source.cjs');
 const { normalizeDisplayTable } = require('./display-table.cjs');
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 const { normalizeDisplayCounter } = require('./display-counter.cjs');
 const { normalizeDisplayMeter } = require('./display-meter.cjs');
 const { normalizeDisplayTicker } = require('./display-ticker.cjs');
@@ -22,6 +23,8 @@ const color = (value, fallback) => {
     if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || clean === 'transparent' || isColorVarExpression(clean)) return clean;
     return fallback;
 };
+const normalizeTextFormats = value => Object.fromEntries(Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {}).slice(0, 40)
+    .filter(([name, format]) => /^[a-z0-9_-]{1,60}$/i.test(name) && ['full', 'short', 'field-label', 'short-field-label'].includes(format)));
 
 const DISPLAY_KINDS = [
     'inventory', 'table', 'badge', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel', 'countdown', 'speaker-badge',
@@ -51,6 +54,7 @@ function normalizeDisplay(input = {}, id = input.id) {
     });
     if (seen.size > 60) throw new Error('A display supports up to 60 items');
     const style = input.style || {};
+    const textFormats = normalizeTextFormats(input.textFormats);
     return {
         id: key(id), name: text(input.name) || `${input.kind || 'inventory'} display`, kind: input.kind || 'inventory',
         themeId: key(input.themeId || ''),
@@ -92,6 +96,7 @@ function normalizeDisplay(input = {}, id = input.id) {
         ...(input.kind === 'timeline' ? { timeline: normalizeTimeline(input.timeline) } : {}),
         ...(input.kind === 'comparison' ? { comparison: normalizeComparison(input.comparison) } : {}),
         ...(input.kind === 'clock' ? { clock: normalizeClock(input.clock) } : {}),
+        ...(Object.keys(textFormats).length ? { textFormats } : {}),
         catalogId: key(input.catalogId), imageField: key(input.imageField) || 'image', labelField: key(input.labelField) || 'name',
         layout: {
             mode: input.layout?.mode === 'fixed' ? 'fixed' : 'flow',
@@ -102,11 +107,14 @@ function normalizeDisplay(input = {}, id = input.id) {
             sectionGap: number(input.layout?.sectionGap, 16, 0, 100)
         },
         style: {
+            ...preserveThemeBorder(style),
+            ...normalizeLegacySurface(style),
+            ...(Object.prototype.hasOwnProperty.call(style, 'showImages') ? { showImages: style.showImages !== false } : {}),
             background: color(style.background, '#10182700'), cellBackground: color(style.cellBackground, '#182338cc'),
             color: color(style.color, '#eef4ff'), borderColor: color(style.borderColor, '#ffffff22'),
             borderWidth: number(style.borderWidth, 1, 0, 12), radius: number(style.radius, 8, 0, 100),
             padding: number(style.padding, 12, 0, 100), fontSize: number(style.fontSize, 12, 8, 60),
-            fontFamily: text(style.fontFamily, 120).replace(/[;{}<>]/g, '') || 'sans-serif',
+            fontFamily: text(style.fontFamily, 120).replace(/[;<>]/g, '') || 'sans-serif',
             inactiveOpacity: number(style.inactiveOpacity, 0.3, 0, 1),
             showLabels: style.showLabels !== false, showLevels: style.showLevels === true,
             showOwner: style.showOwner === true, showSectionTitles: style.showSectionTitles !== false

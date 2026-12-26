@@ -112,12 +112,25 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
     getSets,
     getVariables,
     getTimers,
+    getRundown = () => null,
+    getOntimeEnabled = () => true,
+    onScheduleSource = () => {},
     onChange,
     pickColor,
     pickFont
 }) {
     let dragSrc = null;
     let tlSelectedFieldIdx = 0;
+    function scheduleControls(cfg, roles) {
+        const choices = window.OverlayShared?.scheduleFieldOptions?.(getRundown(), getSets()) || [];
+        return `<label class="field-label"><span>Schedule range</span><select class="input" data-bc-f="scheduleRange">${[['current', 'Current only'], ['current-upcoming', 'Current and upcoming'], ['all', 'Entire rundown']].map(([value, label]) => `<option value="${value}"${cfg.scheduleRange === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+            <label class="check-row"><input type="checkbox" data-bc-bool="scheduleIncludeBreaks"${cfg.scheduleIncludeBreaks ? ' checked' : ''}><span>Include breaks</span></label>
+            ${roles.map(([key, label]) => {
+                const current = cfg[key] || '';
+                const options = choices.some(([value]) => value === current) || !current ? choices : [...choices, [current, `${current} (unavailable)`]];
+                return `<label class="field-label"><span>${label}</span><select class="input" data-bc-f="${key}"><option value="">None</option>${options.map(([value, name]) => `<option value="${esc(value)}"${current === value ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+            }).join('')}`;
+    }
 
     function getCfg() {
         const d = getDraft();
@@ -158,7 +171,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 <div class="inspector-section">
                     <div class="micro-head">Cue Source</div>
                     <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option>${getOntimeEnabled() ? `<option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Ontime schedule</option>` : cfg.sourceMode === 'schedule' ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}</select></label>
+                        ${cfg.sourceMode === 'schedule' ? scheduleControls(cfg, [['scheduleHeadlineField', 'Headline'], ['scheduleKickerField', 'Kicker'], ['scheduleTagField', 'Tag'], ['scheduleAvatarField', 'Avatar']]) : ''}
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
                             <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
@@ -202,7 +216,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 <div class="inspector-section">
                     <div class="micro-head">Quote Queue</div>
                     <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option>${getOntimeEnabled() ? `<option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Ontime schedule</option>` : cfg.sourceMode === 'schedule' ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}</select></label>
+                        ${cfg.sourceMode === 'schedule' ? scheduleControls(cfg, [['scheduleQuoteField', 'Quote'], ['scheduleAuthorField', 'Author'], ['scheduleRoleField', 'Role'], ['scheduleCategoryField', 'Category'], ['scheduleAvatarField', 'Avatar']]) : ''}
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
                             <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
@@ -397,6 +412,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 setFieldOptions,
                 renderListCard,
                 selectedFieldIdx: tlSelectedFieldIdx,
+                ontimeEnabled: getOntimeEnabled(),
                 allowVarColor: Boolean(pickColor)
             });
         } else if (k === 'comparison') {
@@ -809,6 +825,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             }
             if (t.dataset.bcF) {
                 cfg[t.dataset.bcF] = t.value;
+                if (t.dataset.bcF === 'sourceMode' && ['ontime', 'schedule'].includes(t.value)) onScheduleSource();
                 if (t.dataset.bcRerender) renderDesign();
                 onChange();
             }

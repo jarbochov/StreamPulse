@@ -1,7 +1,8 @@
 'use strict';
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 
 const { COUNTER_THEME_PRESETS } = require('./display-counter.cjs');
-const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope, formatDisplaySetText } = require('./display-source.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const BINGO_SIZES = [3, 4, 5];
@@ -79,6 +80,8 @@ function normalizeDisplayBingo(input = {}) {
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
 
     return {
+        ...preserveThemeBorder(input),
+        ...normalizeLegacySurface(input),
         sourceMode: ['custom', 'list', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
         rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         items: items.length ? items : [...DEFAULT_BINGO_ITEMS],
@@ -177,7 +180,7 @@ function resolveBingoBoard(definition, binding = {}, status = {}, runtimeState =
             pool = filterSetEntriesByScope(setObj, scope, binding, sets)
                 .map(entry => ({
                     id: entry.id,
-                    label: cfg.labelField === '$label' ? (entry.label || entry.id) : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),
+                    label: formatDisplaySetText(definition, 'label', sets, setObj, entry, cfg.labelField, cfg.labelField === '$label' ? (entry.label || entry.id) : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id)),
                     image: cfg.showImages && imgKey ? String(entry.values?.[imgKey] ?? '').trim() : '',
                     entry
                 }));

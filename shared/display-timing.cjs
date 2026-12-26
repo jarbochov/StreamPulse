@@ -398,7 +398,7 @@ function normalizeTimeline(input = {}) {
     return {
         title: txt(src.title, 'RUN OF SHOW', 80),
         layout: pick(src.layout, ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'], 'horizontal'),
-        sourceMode: pick(src.sourceMode, ['segments', 'set', 'schedule'], 'segments'),
+        sourceMode: pick(src.sourceMode, ['segments', 'set', 'schedule', 'ontime'], 'segments'),
         setId: txt(src.setId, '', 80),
         rowScope: normalizeRowScope(src.rowScope, 'all'),
         titleField: txt(src.titleField, 'label', 60),
@@ -406,7 +406,8 @@ function normalizeTimeline(input = {}) {
 
         // Filtering & windowing
         eventWindow: pick(src.eventWindow, ['all', 'current-upcoming', 'upcoming-only'], defaultWindow),
-        maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
+        maxItems: Math.round(clamp(src.maxItems, 4, src.sourceMode === 'ontime' ? 0 : 1, src.sourceMode === 'ontime' ? 200 : 20)),
+        includeBreaks: src.includeBreaks === true,
         hideCompleted: src.hideCompleted === true,
         rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
         rotateTransition: pick(src.rotateTransition, ['choreographed-zoom', 'slide-up', 'fade', 'slide-left', 'none'], 'slide-up'),

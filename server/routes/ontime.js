@@ -76,14 +76,15 @@ function createOntimeAndScheduleRoutes({
             return true;
         }
 
-        if (pathname === '/api/twitch/category-mappings/entry' && req.method === 'POST') {
+        if (pathname === '/api/twitch/category-mappings/entry' && (req.method === 'POST' || req.method === 'GET')) {
             if (!twitchChannelService) {
                 sendError(res, 501, 'Twitch channel sync service not available');
                 return true;
             }
             try {
-                const raw = await readRequestBody(req);
-                const body = raw ? JSON.parse(raw) : {};
+                const raw = req.method === 'POST' ? await readRequestBody(req) : '';
+                const body = raw ? JSON.parse(raw) : Object.fromEntries(url.searchParams);
+                if (typeof body.metadata === 'string') body.metadata = JSON.parse(body.metadata);
                 const next = twitchChannelService.upsertMapping(body);
                 sendJson(res, { status: 'ok', ...next });
             } catch (err) {
@@ -198,6 +199,11 @@ function createOntimeAndScheduleRoutes({
             return true;
         }
 
+        if (pathname === '/api/ontime/rundown' && req.method === 'GET') {
+            sendJson(res, { status: 'ok', rundown: ontimeService.getRundown() });
+            return true;
+        }
+
         if (pathname === '/api/ontime/config' && (req.method === 'POST' || req.method === 'PUT')) {
             try {
                 const raw = await readRequestBody(req);
@@ -223,6 +229,15 @@ function createOntimeAndScheduleRoutes({
 
         if (pathname.startsWith('/api/ontime/overrides/')) {
             const cueId = decodeURIComponent(pathname.replace('/api/ontime/overrides/', ''));
+            if (req.method === 'GET' && url.searchParams.has('metadata')) {
+                try {
+                    const metadata = JSON.parse(url.searchParams.get('metadata'));
+                    sendJson(res, { status: 'ok', ...ontimeService.setCueOverride(cueId, { metadata }) });
+                } catch (err) {
+                    sendError(res, 400, err.message);
+                }
+                return true;
+            }
             if (req.method === 'POST' || req.method === 'PUT') {
                 try {
                     const raw = await readRequestBody(req);

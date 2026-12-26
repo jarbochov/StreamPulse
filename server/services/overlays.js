@@ -368,7 +368,7 @@ const IMAGE_GROUP_SHAPES = ['rounded', 'circle', 'square', 'squircle', 'hexagon'
 const IMAGE_GROUP_ASPECTS = ['1:1', '4:3', '16:9', '3:4', '21:9'];
 const IMAGE_GROUP_LABEL_POSITIONS = ['below', 'above', 'left', 'right', 'inside-bottom', 'inside-top', 'split'];
 const IMAGE_GROUP_FIELD_ROLES = ['title', 'subtitle', 'badge', 'accent', 'caption'];
-const IMAGE_GROUP_SLOTS = ['main', 'header', 'footer', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br'];
+const IMAGE_GROUP_SLOTS = ['main', 'header', 'footer', 'leading', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br'];
 const IMAGE_GROUP_FIELD_ALIGNS = ['auto', 'left', 'center', 'right'];
 const IMAGE_GROUP_CARD_WIDTH_MODES = ['auto', 'full', 'fixed'];
 const PATTERN_LAYOUTS = ['grid', 'brick', 'stagger', 'alternating', 'checkerboard'];
@@ -1165,6 +1165,9 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
                 const icon = rawIcon === 'none' ? 'none' : (/^[a-z0-9 -]+$/i.test(rawIcon) && /\bfa-[a-z0-9-]+/i.test(rawIcon) ? rawIcon : '');
                 return {
                     key,
+                    contentSource: f.contentSource === 'field-label' ? 'field-label' : 'value',
+                    valueFormat: f.valueFormat === 'short' ? 'short' : 'full',
+                    shortField: normFieldPath(f.shortField),
                     kind: ['auto', 'text', 'image'].includes(f.kind) ? f.kind : 'auto',
                     customSrc: String(f.customSrc || '').trim().slice(0, 1000),
                     role: IMAGE_GROUP_FIELD_ROLES.includes(f.role) ? f.role : (idx === 0 ? 'title' : 'subtitle'),

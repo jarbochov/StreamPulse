@@ -1055,9 +1055,9 @@ export function openSetModal(existing = null) {
             const subConfig = ['ref', 'ref_list', 'checklist'].includes(f.type)
                 ? `<div class="vp-link-config"><label>${f.type === 'checklist' ? 'Track items from' : 'Choose entries from'}<select data-f-prop="targetSet">${targetOptions}</select></label>${f.type === 'checklist'
                     ? `<label title="For items without custom levels. Items with levels use their own level count. Zero is always Not started / Not owned.">Default levels<input type="number" min="1" max="100" data-f-prop="maxTier" value="${Math.max(1, Number(f.maxTier) || 1)}"></label><p class="muted">Each owner keeps separate progress. Define item upgrade labels and images in the linked set.</p>`
-                    : `<p class="muted">Choose ${f.type === 'ref' ? 'one reusable entry' : 'several reusable entries'}. Links never change live slots.</p>`}</div>`
+                    : `<p class="muted">Choose ${f.type === 'ref' ? 'one reusable entry' : 'several reusable entries'}. The field label also identifies its linked role.</p>`}</div>`
                 : ['counter', 'number'].includes(f.type)
-                    ? `<div class="vp-link-config" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;">
+                    ? `<div class="vp-link-config vp-set-number-config">
                         <label title="Optional lower bound">Min (optional)<input type="number" step="any" data-f-prop="min" value="${f.min ?? ''}" placeholder="None"></label>
                         <label title="Optional cap / maximum (used automatically by Counter &amp; Pips displays)">Cap / Max (optional)<input type="number" step="any" data-f-prop="max" value="${f.max ?? ''}" placeholder="Grow"></label>
                         <label title="Default increment/decrement step">Step<input type="number" step="any" min="0.01" data-f-prop="step" value="${f.step ?? ''}" placeholder="1"></label>
@@ -1065,17 +1065,26 @@ export function openSetModal(existing = null) {
                     </div>`
                     : ['select', 'tags'].includes(f.type)
                         ? `<div class="vp-link-config">
-                            <label>Preset options (one per line · optional <code>| #color | fa-solid fa-star</code>)
-                                <textarea rows="3" data-f-prop="optionsText" placeholder="Ready | #22c55e&#10;Away | #f59e0b&#10;Eliminated | #ef4444">${esc(f.optionsText !== undefined ? f.optionsText : (Array.isArray(f.options) ? f.options.map(o => [o.label || o.value, o.color || '', o.icon || ''].filter(Boolean).join(' | ')).join('\n') : ''))}</textarea>
+                            <label>Preset options (one per line · optional <code>| short: R | #color | fa-solid fa-star</code>)
+                                <textarea rows="3" data-f-prop="optionsText" placeholder="Ready | short: R | #22c55e&#10;Away | short: A | #f59e0b">${esc(f.optionsText !== undefined ? f.optionsText : (Array.isArray(f.options) ? f.options.map(o => [o.label || o.value, o.shortLabel ? `short: ${o.shortLabel}` : '', o.color || '', o.icon || ''].filter(Boolean).join(' | ')).join('\n') : ''))}</textarea>
                             </label>
                             <p class="muted" style="margin:0;">${f.type === 'select' ? 'One active choice per entry. Operator Mode renders clean quick-select controls.' : 'Multiple active tags per entry. Operator Mode renders clickable toggle chips.'}</p>
                         </div>`
                         : '';
             return `
             <div class="vp-field-row" data-f-idx="${idx}">
-                <input type="text" data-f-prop="label" value="${esc(f.label)}" placeholder="Label (e.g. Name)">
-                <input type="text" data-f-prop="key" value="${esc(f.key)}" placeholder="key (e.g. name)">
-                <select data-f-prop="type">
+                <div class="vp-set-field-head">
+                    <span>Field ${idx + 1}</span>
+                    <div class="vp-set-field-actions">
+                        <button type="button" class="b sm vp-f-icon-btn" data-f-icon="${idx}" title="${f.icon ? `Field icon: ${esc(f.icon)}` : 'Optional field icon'}">${f.icon ? `<i class="${esc(f.icon)}"></i>` : 'Icon'}</button>
+                        <button type="button" class="b sm danger" data-f-remove="${idx}" aria-label="Remove field ${esc(f.label)}" ${fields.length <= 1 ? 'disabled' : ''}>${SVG_TRASH}</button>
+                    </div>
+                </div>
+                <div class="vp-set-field-grid">
+                <label>Field label<input type="text" data-f-prop="label" value="${esc(f.label)}" placeholder="e.g. Name"></label>
+                ${!['image', 'icon', 'color', 'toggle', 'font', 'checklist'].includes(f.type) ? `<label><span>Short label <span class="vp-optional">Optional</span></span><input type="text" data-f-prop="shortLabel" maxlength="40" value="${esc(f.shortLabel || '')}" placeholder="Use full label"></label>` : ''}
+                <label>Field key<input type="text" data-f-prop="key" value="${esc(f.key)}" placeholder="e.g. name"></label>
+                <label>Type<select data-f-prop="type">
                     <option value="text" ${f.type === 'text' ? 'selected' : ''}>Text</option>
                     <option value="number" ${f.type === 'number' ? 'selected' : ''}>Number</option>
                     <option value="counter" ${f.type === 'counter' ? 'selected' : ''}>Counter</option>
@@ -1095,9 +1104,8 @@ export function openSetModal(existing = null) {
                     <option value="ref" ${f.type === 'ref' ? 'selected' : ''}>Linked entry</option>
                     <option value="ref_list" ${f.type === 'ref_list' ? 'selected' : ''}>Linked entries</option>
                     <option value="checklist" ${f.type === 'checklist' ? 'selected' : ''}>Tracker</option>
-                </select>
-                <button type="button" class="b sm vp-f-icon-btn" data-f-icon="${idx}" title="${f.icon ? `Field icon: ${esc(f.icon)}` : 'Optional icon (e.g. fa-brands fa-twitch)'}">${f.icon ? `<i class="${esc(f.icon)}"></i>` : 'Icon'}</button>
-                <button type="button" class="b sm danger" data-f-remove="${idx}" ${fields.length <= 1 ? 'disabled' : ''}>${SVG_TRASH}</button>
+                </select></label>
+                </div>
                 ${subConfig}
             </div>
         `;
@@ -1105,20 +1113,23 @@ export function openSetModal(existing = null) {
     };
 
     showModal(isEdit ? `Edit Set: ${existing.name}` : 'Create Variable Set', `
-        <form id="vp-set-form" class="vp-form">
-            <div class="vp-row-2">
+        <form id="vp-set-form" class="vp-form vp-set-form">
+            <section class="vp-set-section">
+            <div class="vp-set-section-heading"><span>Set details</span><p>Name the set and configure its output slots.</p></div>
+            <div class="vp-set-details-grid">
                 <label>Display Name
                     <input type="text" id="vp-set-name" value="${esc(existing?.name || '')}" placeholder="e.g. Sponsors, Casters, Teams" required>
                 </label>
                 <label>Set ID
                     <input type="text" id="vp-set-id" value="${esc(existing?.id || '')}" placeholder="e.g. sponsor" ${isEdit ? 'readonly' : ''} required>
                 </label>
-            </div>
             <label>Output Slots (0 = Direct Preset mode, 1+ = Multi-Slot channels)
                 <input type="number" id="vp-set-slots" min="0" max="24" value="${existing?.slotsCount ?? 0}">
             </label>
-            <div class="vp-features-box">
-                <span class="muted" style="font-weight:600; font-size:.76rem; text-transform:uppercase; letter-spacing:.05em;">Optional Features</span>
+            </div>
+            </section>
+            <section class="vp-set-section">
+                <div class="vp-set-section-heading"><span>Optional features</span><p>Choose which controls and outputs to show.</p></div>
                 <div class="vp-features-grid">
                     <label class="vp-check" title="Generate {{var.${esc(existing?.id || 'set')}_group}} tokens and show In Group toggles on entries">
                         <input type="checkbox" id="vp-set-feat-group" ${existing?.features?.group !== false ? 'checked' : ''}>
@@ -1133,19 +1144,20 @@ export function openSetModal(existing = null) {
                         <span>Direct item tokens panel</span>
                     </label>
                 </div>
-            </div>
-            <div class="vp-fields-box">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:.5rem;">
-                    <span class="muted" style="font-weight:600;">Entry fields</span>
+            </section>
+            <section class="vp-set-section">
+                <div class="vp-set-section-top">
+                    <div class="vp-set-section-heading"><span>Entry fields</span><p>Short labels name fields; short values are edited per entry.</p></div>
                     <button type="button" class="b sm" id="vp-add-field">${SVG_PLUS} Add Field</button>
                 </div>
                 <div id="vp-fields-list" class="vp-fields-list"></div>
-            </div>
+            </section>
         </form>
     `, `
         <button type="button" class="b" data-vp-close>Cancel</button>
         <button type="submit" form="vp-set-form" class="b primary">${isEdit ? 'Save Set' : 'Create Set'}</button>
     `, (modal, close) => {
+        modal.querySelector('.vp-modal').classList.add('vp-set-editor-modal');
         const nameInput = modal.querySelector('#vp-set-name');
         const idInput = modal.querySelector('#vp-set-id');
         const fieldsHost = modal.querySelector('#vp-fields-list');
@@ -1215,6 +1227,7 @@ export function openSetModal(existing = null) {
                 },
                 fields: fields.map(f => {
                     const base = { key: slugId(f.key) || 'field', label: f.label.trim() || f.key, type: f.type, ...(f.icon ? { icon: f.icon } : {}) };
+                    if (!['image', 'icon', 'color', 'toggle', 'font', 'checklist'].includes(f.type)) base.shortLabel = String(f.shortLabel || '').trim();
                     if (f.type === 'ref') {
                         base.targetSet = String(f.targetSet || '').trim();
                     } else if (f.type === 'ref_list') {
@@ -1232,9 +1245,11 @@ export function openSetModal(existing = null) {
                                 const parts = line.split('|').map(s => s.trim()).filter(Boolean);
                                 if (!parts.length) return null;
                                 const label = parts[0];
+                                const old = (f.options || []).find(option => option.label === label);
+                                const shortLabel = parts.find(p => /^short:\s*/i.test(p))?.replace(/^short:\s*/i, '') || '';
                                 const color = parts.find(p => /^#[0-9a-f]{3,8}$/i.test(p)) || '';
                                 const icon = parts.find(p => /\bfa-[a-z0-9-]+/i.test(p)) || '';
-                                return { value: label, label, ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
+                                return { value: old?.value || label, label, ...(shortLabel ? { shortLabel } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
                             }).filter(Boolean);
                         } else if (Array.isArray(f.options)) {
                             base.options = f.options;
@@ -1438,6 +1453,11 @@ function openEntryModal(setObj, existingEntry = null) {
             <div class="vp-entry-grid ${useTwoCol ? '' : 'single-col'}">
                 ${fieldsHtml}
             </div>
+            <details style="margin-top:.75rem;border:1px solid var(--border);border-radius:8px;padding:.5rem .7rem;">
+                <summary style="cursor:pointer;font-size:.8rem;font-weight:600;">Short values (optional)</summary>
+                <p class="muted">Used only when a display field chooses Short. Empty values fall back to the full value or preset choice. A linked field's short value overrides its linked names, even if its selection changes.</p>
+                <div class="vp-entry-grid ${useTwoCol ? '' : 'single-col'}">${fields.filter(f => !['checklist', 'image', 'icon', 'color', 'toggle', 'font'].includes(f.type)).map(f => `<label>${esc(f.label)}<input type="text" data-entry-short="${esc(f.key)}" maxlength="500" value="${esc(existingEntry?.shortValues?.[f.key] || '')}" placeholder="Use full value"></label>`).join('')}</div>
+            </details>
             <details id="vp-entry-tiers-wrap" style="margin-top:.75rem;border:1px solid var(--border);border-radius:8px;padding:.5rem .7rem;" ${(existingEntry?.tiers?.length) ? 'open' : ''}>
                 <summary style="cursor:pointer;font-size:.8rem;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
                     <span>Item upgrade levels (optional)</span>
@@ -1596,9 +1616,11 @@ function openEntryModal(setObj, existingEntry = null) {
                 .filter(t => t.label || t.image || t.description || t.color || t.icon)
                 .map((t, idx) => ({ ...t, level: idx + 1, label: t.label.trim(), image: t.image.trim(), description: t.description.trim() }));
             const nextEnabled = modal.querySelector('#vp-entry-enabled')?.checked !== false;
+            const shortValues = { ...(existingEntry?.shortValues || {}) };
+            modal.querySelectorAll('[data-entry-short]').forEach(input => { shortValues[input.dataset.entryShort] = input.value.trim(); });
             const firstKey = fields[0]?.key || 'name';
             const label = String(nextValues[firstKey] || existingEntry?.label || `Entry ${(setObj.roster?.length || 0) + 1}`).trim();
-            const patch = { label, enabled: nextEnabled, values: nextValues, tiers: nextTiers };
+            const patch = { label, enabled: nextEnabled, values: nextValues, shortValues, tiers: nextTiers };
             try {
                 await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/entry/${isEdit ? 'update' : 'add'}`, 'PATCH',
                     isEdit ? { entry: existingEntry.id, expected: existingEntry, patch }

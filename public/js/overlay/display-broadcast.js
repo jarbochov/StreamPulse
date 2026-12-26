@@ -3,7 +3,9 @@ import {
     normalizeQuoteCard,
     normalizeStatusBug
 } from '../../../shared/display-broadcast.cjs';
-import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
+import { filterSetEntriesByScope, formatDisplaySetText } from '../../../shared/display-source.cjs';
+import { formatBoundSetText } from '../../../shared/variable-set-items.cjs';
+import { scheduleRows, scheduleFieldValue } from '../../../shared/display-schedule.cjs';
 import { loadGoogleFont } from './fonts.js';
 import { applyDisplayBorderEffects, gradientStyle } from './styles.js';
 import { expandVariables, resolveColorToken } from './variables.js';
@@ -138,22 +140,28 @@ export function renderDisplayLowerThird(host, element, status, definition) {
     const visible = live.visible !== false;
 
     let items = cfg.cues;
-    if (cfg.sourceMode === 'set' && cfg.setId) {
+    if (cfg.sourceMode === 'schedule') {
+        items = scheduleRows(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(event => {
+            const value = field => scheduleFieldValue(event, field, status.scheduleRundown, status.variableSets || []);
+            return { id: event.id, headline: value(cfg.scheduleHeadlineField), kicker: value(cfg.scheduleKickerField), tag: value(cfg.scheduleTagField), avatar: value(cfg.scheduleAvatarField), accent: '' };
+        });
+    } else if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
             const binding = element?.display || {};
             items = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
-                headline: cfg.headlineField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.headlineField] ?? e.label ?? ''),
-                kicker: cfg.kickerField ? String(e.values?.[cfg.kickerField] ?? '') : '',
-                tag: cfg.tagField ? String(e.values?.[cfg.tagField] ?? '') : '',
+                headline: formatDisplaySetText(definition, 'headline', status.variableSets, set, e, cfg.headlineField === 'label' ? '$label' : cfg.headlineField, cfg.headlineField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.headlineField] ?? e.label ?? '')),
+                kicker: cfg.kickerField ? formatDisplaySetText(definition, 'kicker', status.variableSets, set, e, cfg.kickerField, String(e.values?.[cfg.kickerField] ?? '')) : '',
+                tag: cfg.tagField ? formatDisplaySetText(definition, 'tag', status.variableSets, set, e, cfg.tagField, String(e.values?.[cfg.tagField] ?? '')) : '',
                 avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? '') : '',
                 accent: ''
             }));
         }
     }
     const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
-    const cue = live.override?.headline ? { ...(items[idx] || {}), ...live.override } : (items[idx] || { headline: 'Broadcast Headline', kicker: 'LIVE', tag: '' });
+    const cue = live.override?.headline ? { ...(items[idx] || {}), ...live.override } : (items[idx] || (cfg.sourceMode === 'cues' ? { headline: 'Broadcast Headline', kicker: 'LIVE', tag: '' } : null));
+    if (!cue) return false;
 
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-bc-root';
@@ -333,16 +341,21 @@ export function renderDisplayQuoteCard(host, element, status, definition) {
     const visible = live.visible !== false;
 
     let items = cfg.cues;
-    if (cfg.sourceMode === 'set' && cfg.setId) {
+    if (cfg.sourceMode === 'schedule') {
+        items = scheduleRows(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(event => {
+            const value = field => scheduleFieldValue(event, field, status.scheduleRundown, status.variableSets || []);
+            return { id: event.id, quote: value(cfg.scheduleQuoteField), author: value(cfg.scheduleAuthorField), role: value(cfg.scheduleRoleField), category: value(cfg.scheduleCategoryField), avatar: value(cfg.scheduleAvatarField) };
+        });
+    } else if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
             const binding = element?.display || {};
             items = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
-                quote: cfg.quoteField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.quoteField] ?? e.label ?? ''),
-                author: cfg.authorField ? String(e.values?.[cfg.authorField] ?? '') : '',
-                role: cfg.roleField ? String(e.values?.[cfg.roleField] ?? '') : '',
-                category: cfg.categoryField ? String(e.values?.[cfg.categoryField] ?? '') : '',
+                quote: formatDisplaySetText(definition, 'quote', status.variableSets, set, e, cfg.quoteField === 'label' ? '$label' : cfg.quoteField, cfg.quoteField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.quoteField] ?? e.label ?? '')),
+                author: cfg.authorField ? formatDisplaySetText(definition, 'author', status.variableSets, set, e, cfg.authorField, String(e.values?.[cfg.authorField] ?? '')) : '',
+                role: cfg.roleField ? formatDisplaySetText(definition, 'role', status.variableSets, set, e, cfg.roleField, String(e.values?.[cfg.roleField] ?? '')) : '',
+                category: cfg.categoryField ? formatDisplaySetText(definition, 'category', status.variableSets, set, e, cfg.categoryField, String(e.values?.[cfg.categoryField] ?? '')) : '',
                 avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? '') : ''
             }));
         }
@@ -509,7 +522,7 @@ export function renderDisplayStatusBug(host, element, status, definition) {
             const opt = (foundVar.options || []).find(o => String(o.value) === String(foundVar.value) || String(o.label) === String(foundVar.value));
             active = {
                 id: foundVar.name,
-                label: String(opt?.label || foundVar.value || 'STATUS'),
+                label: formatBoundSetText(definition, 'label', status, cfg.variableName, opt?.label || foundVar.value || 'STATUS'),
                 sublabel: '',
                 color: opt?.color || cfg.style.accent,
                 pulse: true

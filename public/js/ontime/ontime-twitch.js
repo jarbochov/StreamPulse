@@ -127,7 +127,8 @@ export function renderTwitchTab({
                             const isFixing = fixingTitle && fixingTitle.toLowerCase() === item.title.toLowerCase();
                             const inlineHits = fixSearchHits.length ? fixSearchHits : (item.suggestions || []);
                             const gi = item.gameInfo || null;
-                            const artUrl = item.boxArtUrl || gi?.cover || '';
+                            const exactMetadata = tw.mappings?.find(m => m.matchType === 'exact' && m.match.toLowerCase() === item.title.toLowerCase())?.metadata || {};
+                            const artUrl = item.mapping?.metadata?.coverArt || gi?.cover || (!item.matchedByMapping ? item.boxArtUrl : '') || '';
                             const metaBits = [
                                 gi?.releaseYear,
                                 gi?.platforms?.length ? gi.platforms.join(', ') : '',
@@ -194,6 +195,13 @@ export function renderTwitchTab({
                                                         }).join('')}
                                                     </div>
                                                 ` : '<div style="font-size:0.75rem;color:var(--text-muted);">Click Search Twitch to pick a Twitch category, use a quick category above, or type a name and click Save Exact Name.</div>'}
+                                                <div class="ot-form-grid" style="width:100%;">
+                                                    <label class="ot-field"><span>Game system</span><input id="ot-game-system" type="text" maxlength="80" value="${esc(exactMetadata.system || '')}" placeholder="e.g. TI-92"></label>
+                                                    <label class="ot-field"><span>System / hardware used</span><input id="ot-game-system-tech" type="text" maxlength="80" value="${esc(exactMetadata.systemTech || '')}" placeholder="Optional"></label>
+                                                    <label class="ot-field"><span>Release year</span><input id="ot-game-year" type="text" maxlength="20" value="${esc(exactMetadata.year || '')}" placeholder="e.g. 1995"></label>
+                                                    <label class="ot-field"><span>Cover art URL or asset path</span><input id="ot-game-art" type="text" maxlength="500" value="${esc(exactMetadata.coverArt || '')}" placeholder="/assets/... or https://..."></label>
+                                                </div>
+                                                <div class="ot-toolbar"><button type="button" class="btn btn-sm" data-ot-game-metadata="${esc(item.title)}">Save game metadata</button><span class="ot-subtext">Independent of Twitch category. Blank fields inherit broader rules or schedule values.</span></div>
                                             </div>
                                         </td>
                                     </tr>

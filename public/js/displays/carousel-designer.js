@@ -254,7 +254,7 @@ const BP_STYLES = [
     ['color', 'Color Swatch']
 ];
 
-export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, onChange, onPreviewSlide, pickColor, pickFont, pickAsset }) {
+export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, getSets, getDisplays, getRundown, getOntimeEnabled = () => true, onScheduleSource, onChange, onPreviewSlide, pickColor, pickFont, pickAsset }) {
     let dragSlideIndex = null;
     let selectedBpIdx = 0;
     const TAB_KEY = 'streampulse:carousel-designer:tab';
@@ -347,6 +347,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                         <select id="cgrad-type" class="select input" data-cgrad-field="type">
                             <option value="linear"${g.type === 'linear' ? ' selected' : ''}>Linear</option>
                             <option value="radial"${g.type === 'radial' ? ' selected' : ''}>Radial</option>
+                            <option value="conic"${g.type === 'conic' ? ' selected' : ''}>Conic</option>
                         </select>
                     </div>
                     ${g.type === 'radial'
@@ -717,7 +718,21 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     </div>
                 `;
 
-        const sourceHtml = cfg.sourceMode === 'set'
+        const scheduleChoices = window.OverlayShared?.scheduleFieldOptions?.(getRundown?.(), sets) || [];
+        const scheduleSelect = (field, label, fallback, optional = false) => `<div class="control-field"><label>${esc(label)}</label><select class="select input" data-carousel-field="${field}">${optional ? '<option value="">None</option>' : ''}${scheduleChoices.map(([key, name]) => `<option value="${esc(key)}"${(cfg[field] || fallback) === key ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></div>`;
+        const sourceHtml = cfg.sourceMode === 'schedule'
+            ? `<div class="control-grid">
+                ${scheduleSelect('scheduleTitleField', 'Title field', 'schedule:standard:title')}
+                ${scheduleSelect('scheduleSubtitleField', 'Subtitle field', '', true)}
+                ${scheduleSelect('scheduleBadgeField', 'Badge field', '', true)}
+                ${scheduleSelect('scheduleImageField', 'Image field', '', true)}
+                <div class="control-field"><label>Schedule range</label><select class="select input" data-carousel-field="scheduleRange">
+                    ${[['current', 'Current only'], ['current-upcoming', 'Current and upcoming'], ['all', 'Entire rundown']].map(([key, label]) => `<option value="${key}"${(cfg.scheduleRange || 'current-upcoming') === key ? ' selected' : ''}>${label}</option>`).join('')}
+                </select></div>
+                <div class="control-field"><label>Maximum slides (1–30)</label><input class="input" type="number" min="1" max="30" value="${esc(cfg.scheduleMaxItems || 30)}" data-carousel-field="scheduleMaxItems"></div>
+                <div class="control-field toggle-field"><input id="carousel-schedule-breaks" type="checkbox" data-carousel-check="scheduleIncludeBreaks"${cfg.scheduleIncludeBreaks ? ' checked' : ''}><label for="carousel-schedule-breaks">Include breaks</label></div>
+            </div>`
+            : cfg.sourceMode === 'set'
             ? `
                 <div class="control-grid">
                     <div class="control-field">
@@ -778,15 +793,17 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
         const showDotsPos = cfg.showDots;
         const showProgControls = cfg.showProgress && cfg.autoPlay;
         const hasArrangementControls = isMulti || showElementOrder || showBadgePos || showDotsPos || showProgControls;
-        const slideCountLabel = cfg.sourceMode === 'set' ? 'Set' : String(cfg.slides.length);
+        const slideCountLabel = cfg.sourceMode === 'set' ? 'Set' : cfg.sourceMode === 'schedule' ? 'Schedule' : String(cfg.slides.length);
 
         const slidesSectionHtml = `
             <div class="builder-card-heading">
-                <div><h3>Carousel slides</h3><p class="display-muted">Create custom broadcast slides or auto-cycle through any Variable Set roster.</p></div>
+                <div><h3>Carousel slides</h3><p class="display-muted">Create slides or auto-cycle through a Variable Set${getOntimeEnabled() ? ' or Ontime schedule' : ''}.</p></div>
                 <div class="tabs-nav" role="tablist" aria-label="Carousel source mode">
-                    <button type="button" class="tab-btn${cfg.sourceMode !== 'set' ? ' active' : ''}" data-carousel-source="custom" role="tab" aria-selected="${cfg.sourceMode !== 'set'}">Custom Slides</button>
+                    <button type="button" class="tab-btn${cfg.sourceMode === 'custom' ? ' active' : ''}" data-carousel-source="custom" role="tab" aria-selected="${cfg.sourceMode === 'custom'}">Custom Slides</button>
                     <button type="button" class="tab-btn${cfg.sourceMode === 'set' ? ' active' : ''}" data-carousel-source="set" role="tab" aria-selected="${cfg.sourceMode === 'set'}">Variable Set</button>
+                    ${getOntimeEnabled() ? `<button type="button" class="tab-btn${cfg.sourceMode === 'schedule' ? ' active' : ''}" data-carousel-source="schedule" role="tab" aria-selected="${cfg.sourceMode === 'schedule'}">Ontime schedule</button>` : cfg.sourceMode === 'schedule' ? '<button type="button" class="tab-btn active" role="tab" aria-selected="true" disabled>Ontime schedule (disabled)</button>' : ''}
                 </div>
+                ${!getOntimeEnabled() && cfg.sourceMode === 'schedule' ? '<p class="display-muted">This saved source is preserved until Ontime is enabled again.</p>' : ''}
             </div>
             ${sourceHtml}
         `;
@@ -943,6 +960,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
                     <select id="carousel-shadow" class="select input" data-carousel-field="cardShadow">
                         <option value="none"${cfg.cardShadow === 'none' ? ' selected' : ''}>None</option>
                         <option value="soft"${cfg.cardShadow === 'soft' ? ' selected' : ''}>Soft</option>
+                        <option value="crisp"${cfg.cardShadow === 'crisp' ? ' selected' : ''}>Crisp</option>
                         <option value="elevated"${cfg.cardShadow === 'elevated' ? ' selected' : ''}>Elevated</option>
                         <option value="glow"${cfg.cardShadow === 'glow' ? ' selected' : ''}>Accent Glow</option>
                     </select>
@@ -1238,6 +1256,7 @@ export function createCarouselDesigner(designRoot, appearanceRoot, { getDraft, g
             if (cfg.sourceMode === 'set' && !draft.catalogId) draft.catalogId = (getSets() || [])[0]?.id || '';
             renderDesign();
             onChange();
+            if (cfg.sourceMode === 'schedule') onScheduleSource?.();
             return;
         }
         const layoutBtn = event.target.closest('[data-carousel-layout]');

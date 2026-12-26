@@ -4,7 +4,7 @@ import {
     normalizeSplits,
     normalizeTimeline
 } from '../../../shared/display-timing.cjs';
-import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
+import { filterSetEntriesByScope, formatDisplaySetText } from '../../../shared/display-source.cjs';
 import { pickAutoContrastTextColor } from '../../../shared/color-contrast.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
 import { expandVariables } from './variables.js';
@@ -769,35 +769,49 @@ export function renderDisplayTimeline(host, element, status, definition) {
     let countdownActive = false;
     let countdownReference = Date.now();
 
-    if (cfg.sourceMode === 'schedule') {
-        const feed = status?.scheduleFeed && (status.scheduleFeed.current || (status.scheduleFeed.upcoming || []).length)
-            ? status.scheduleFeed
-            : sampleScheduleData();
+    const isOntime = cfg.sourceMode === 'ontime';
+    const isSchedule = cfg.sourceMode === 'schedule' || isOntime;
+    if (isSchedule) {
+        const feed = status?.scheduleFeed || (status?.preview ? sampleScheduleData() : {});
         countdownActive = Boolean(feed.countdownActive);
         countdownReference = Number(feed.countdownReference) || Date.now();
-        scheduleCurrent = feed.current ? {
-            ...feed.current,
-            durationMin: feed.current.durationMin || Math.round((Number(feed.current.durationMs) || 0) / 60000)
+        const all = isOntime ? (status?.scheduleRundown?.events || []).filter(event => cfg.includeBreaks || !event.isBreak) : [];
+        const currentId = isOntime ? (feed.provider === 'ontime' ? feed.current?.id : status?.scheduleRundown?.currentId) : feed.current?.id;
+        const currentIndex = all.findIndex(event => event.id === currentId);
+        const current = isOntime ? (currentIndex >= 0 ? { ...all[currentIndex], isUpNext: feed.provider === 'ontime' && feed.current?.id === currentId && feed.current?.isUpNext === true } : null) : feed.current;
+        scheduleCurrent = current ? {
+            ...current,
+            durationMin: current.durationMin || Math.round((Number(current.durationMs) || 0) / 60000)
         } : null;
-        scheduleUpcoming = (feed.upcoming || []).map(u => ({
+        const otherEvents = isOntime
+            ? all.flatMap((event, index) => {
+                if (index === currentIndex) return [];
+                const past = currentIndex >= 0 && index < currentIndex;
+                if (past && (cfg.eventWindow !== 'all' || cfg.hideCompleted)) return [];
+                return [{ ...event, _timelinePast: past }];
+            })
+            : (feed.upcoming || []);
+        scheduleUpcoming = otherEvents.map(u => ({
             ...u,
             durationMin: u.durationMin || Math.round((Number(u.durationMs) || 0) / 60000)
         }));
-        segs = [scheduleCurrent, ...scheduleUpcoming].filter(Boolean);
+        segs = isOntime
+            ? all.map((event, index) => ({ ...event, _timelinePast: currentIndex >= 0 && index < currentIndex }))
+            : [scheduleCurrent, ...scheduleUpcoming].filter(Boolean);
     } else if (cfg.sourceMode === 'set' && cfg.setId) {
         const set = (status.variableSets || []).find(s => s.id === cfg.setId);
         if (set?.roster?.length) {
             const binding = element?.display || {};
             segs = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
                 id: e.id,
-                title: cfg.titleField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.titleField] ?? e.label ?? ''),
-                subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? '') : '',
+                title: formatDisplaySetText(definition, 'title', status.variableSets, set, e, cfg.titleField === 'label' ? '$label' : cfg.titleField, cfg.titleField === 'label' ? (e.label || e.id) : String(e.values?.[cfg.titleField] ?? e.label ?? '')),
+                subtitle: cfg.subtitleField ? formatDisplaySetText(definition, 'subtitle', status.variableSets, set, e, cfg.subtitleField, String(e.values?.[cfg.subtitleField] ?? '')) : '',
                 durationMin: 0
             }));
         }
     }
 
-    if (cfg.sourceMode !== 'schedule') {
+    if (!isSchedule) {
         const clampedActive = Math.min(activeIdx, Math.max(0, segs.length - 1));
         scheduleCurrent = segs[clampedActive] || null;
         let cumMin = Number(scheduleCurrent?.durationMin) || 0;
@@ -963,8 +977,9 @@ export function renderDisplayTimeline(host, element, status, definition) {
             card.append(head);
         }
 
+        let hero = null;
         if (showCurrentCard && scheduleCurrent) {
-            const hero = document.createElement('div');
+            hero = document.createElement('div');
             const showHeroArt = shouldShowArt(cfg, true) && Boolean(scheduleCurrent.coverArt);
             const isSideArt = showHeroArt && cfg.artPosition !== 'background';
             Object.assign(hero.style, {
@@ -1090,7 +1105,7 @@ export function renderDisplayTimeline(host, element, status, definition) {
             card.append(hero);
         }
 
-        const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
+        const upcomingSlice = cfg.maxItems === 0 ? scheduleUpcoming : scheduleUpcoming.slice(0, cfg.maxItems);
         if (upcomingSlice.length) {
             if (cfg.upcomingHeader) {
                 const upHead = document.createElement('div');
@@ -1106,11 +1121,14 @@ export function renderDisplayTimeline(host, element, status, definition) {
             }
 
             const list = document.createElement('div');
+            const pastList = document.createElement('div');
             Object.assign(list.style, {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: cfg.upcomingStyle === 'dividers' ? '0px' : `${cfg.itemGap}px`
             });
+            Object.assign(pastList.style, { display: 'flex', flexDirection: 'column', gap: `${cfg.itemGap}px` });
+            const firstUpcomingIndex = upcomingSlice.findIndex(item => !item._timelinePast);
             upcomingSlice.forEach((item, idx) => {
                 const row = document.createElement('div');
                 const showRowArt = shouldShowArt(cfg, false) && Boolean(item.coverArt);
@@ -1156,13 +1174,13 @@ export function renderDisplayTimeline(host, element, status, definition) {
                 const thumb = isSideArt ? createArtThumb(item.coverArt, cfg, { isCurrent: false, palette }) : null;
                 if (thumb && cfg.artPosition === 'left') coreRow.append(thumb);
 
-                const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
+                const timeEl = makeTimeChip(item, item._timelinePast ? 'clock' : cfg.relativeTimeStyle);
                 if (timePos === 'left' && timeEl) coreRow.append(timeEl);
 
                 const left = document.createElement('div');
                 Object.assign(left.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', minWidth: '0', flex: '1' });
 
-                const showUpNextTag = idx === 0 && cfg.currentBadgeMode === 'now-and-up-next' && cfg.showNowBadge;
+                const showUpNextTag = idx === firstUpcomingIndex && cfg.currentBadgeMode === 'now-and-up-next' && cfg.showNowBadge;
                 const titleRow = buildTitleRow(item.title, zones.titleRowNodes, {
                     fontSize: cfg.upcomingTitleSize,
                     fontWeight: cfg.upcomingWeight,
@@ -1192,19 +1210,22 @@ export function renderDisplayTimeline(host, element, status, definition) {
                     zones.footerEl.style.zIndex = '1';
                     row.append(zones.footerEl);
                 }
-                list.append(row);
+                (item._timelinePast ? pastList : list).append(row);
             });
-            card.append(list);
+            if (pastList.childElementCount) card.insertBefore(pastList, hero || card.querySelector(':scope > div:nth-child(2)') || null);
+            if (list.childElementCount) card.append(list);
         }
 
         if (countdownActive && relTimeNodes.length) {
             registerInterval(() => relTimeNodes.forEach(fn => fn()), 15000);
         }
     } else if (cfg.layout === 'rotating-strip') {
-        const poolBase = cfg.eventWindow === 'upcoming-only'
+        const poolBase = isOntime && cfg.eventWindow === 'all'
+            ? segs.filter(item => (!cfg.hideCompleted || !item._timelinePast) && (cfg.showCurrent || item.id !== scheduleCurrent?.id))
+            : cfg.eventWindow === 'upcoming-only'
             ? scheduleUpcoming
-            : (cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : (scheduleUpcoming.length ? scheduleUpcoming : (scheduleCurrent ? [scheduleCurrent] : [])));
-        const pool = poolBase.slice(0, cfg.maxItems);
+            : (cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : scheduleUpcoming);
+        const pool = cfg.maxItems === 0 ? poolBase : poolBase.slice(0, cfg.maxItems);
         const isChoreo = cfg.rotateTransition === 'choreographed-zoom';
         const isStackedStrip = cfg.stripStyle === 'stacked-center';
         if (isChoreo) ensureTimelineAnimCss();
@@ -1480,8 +1501,8 @@ export function renderDisplayTimeline(host, element, status, definition) {
         const indexedSegs = segs.map((seg, idx) => ({
             seg,
             idx,
-            isActive: cfg.sourceMode === 'schedule' ? idx === 0 && Boolean(scheduleCurrent && !scheduleCurrent.isUpNext) : idx === activeIdx,
-            isDone: cfg.sourceMode === 'schedule' ? false : (completed.has(idx) && idx !== activeIdx)
+            isActive: isOntime ? Boolean(scheduleCurrent && seg.id === scheduleCurrent.id) : isSchedule ? idx === 0 && Boolean(scheduleCurrent && !scheduleCurrent.isUpNext) : idx === activeIdx,
+            isDone: isOntime ? Boolean(seg._timelinePast) : isSchedule ? false : (completed.has(idx) && idx !== activeIdx)
         }));
 
         let filtered = indexedSegs;
@@ -1489,12 +1510,12 @@ export function renderDisplayTimeline(host, element, status, definition) {
             filtered = filtered.filter(x => !x.isDone);
         }
         if (cfg.eventWindow === 'upcoming-only') {
-            filtered = filtered.filter(x => !x.isActive && !x.isDone && (cfg.sourceMode === 'schedule' || x.idx > activeIdx));
-            filtered = filtered.slice(0, cfg.maxItems);
+            filtered = filtered.filter(x => !x.isActive && !x.isDone && (isSchedule || x.idx > activeIdx));
+            if (cfg.maxItems !== 0) filtered = filtered.slice(0, cfg.maxItems);
         } else if (cfg.eventWindow === 'current-upcoming') {
-            filtered = filtered.filter(x => x.isActive || (!x.isDone && (cfg.sourceMode === 'schedule' || x.idx >= activeIdx)));
-            filtered = filtered.slice(0, cfg.maxItems + (showCurrentCard ? 1 : 0));
-        } else if (filtered.length > cfg.maxItems) {
+            filtered = filtered.filter(x => x.isActive || (!x.isDone && (isSchedule || x.idx >= activeIdx)));
+            if (cfg.maxItems !== 0) filtered = filtered.slice(0, cfg.maxItems + (showCurrentCard ? 1 : 0));
+        } else if (cfg.maxItems !== 0 && filtered.length > cfg.maxItems) {
             const curPos = Math.max(0, filtered.findIndex(x => x.isActive));
             const start = Math.max(0, Math.min(filtered.length - cfg.maxItems, curPos - Math.floor(cfg.maxItems / 3)));
             filtered = filtered.slice(start, start + cfg.maxItems);

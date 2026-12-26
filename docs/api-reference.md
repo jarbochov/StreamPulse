@@ -323,7 +323,7 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 
 ### Change Active Poll Voting Rules
 - **Endpoint**: `GET` or `POST /api/polls/settings`
-- **Body or query**: Boolean `numberVoting`, `keywordVoting`, and/or `allowVoteChange`; for example `GET /api/polls/settings?numberVoting=false&keywordVoting=false&allowVoteChange=true`.
+- **Body or query**: JSON booleans `numberVoting`, `keywordVoting`, and/or `allowVoteChange`; GET accepts query strings, for example `GET /api/polls/settings?numberVoting=false&keywordVoting=false&allowVoteChange=true`.
 - **Response**: `{ "status": "ok", "poll": { ... } }`. Changes apply immediately; for a linked tournament match they also apply to future matches. Invalid values or no active poll return an error.
 
 ### Conclude Poll / Crown Winner
@@ -453,7 +453,7 @@ To create a fresh tournament from a template through the API, fetch its settings
 Persisted in `data/twitch-category-mappings.json` (included in backups) and works independently of Ontime:
 - `GET /api/twitch/category-mappings` — Returns auto-sync flags (`autoUpdateCategory`, `autoUpdateTitle`, `titleTemplate`, `createMarkers`, `skipBreaks`, `fallbackCategory`), saved `mappings[]`, and `lastResult`.
 - `POST /api/twitch/category-mappings` — Updates auto-sync configuration.
-- `POST /api/twitch/category-mappings/entry` — Upserts `{ match, matchType: "exact"|"contains"|"regex", categoryName, categoryId, titleOverride }`.
+- `GET / POST /api/twitch/category-mappings/entry` — Upserts `{ match, matchType: "exact"|"contains"|"regex", categoryName, categoryId, titleOverride, metadata }`. `metadata` may contain `system`, `systemTech`, `year`, and `coverArt` (URL or asset path). Example: `{"match":"Calculator Game","matchType":"exact","categoryName":"Retro","metadata":{"system":"TI-92","year":"1995","coverArt":"/assets/cover.png"}}`. Omitted properties preserve the existing rule; supplying `metadata` replaces that rule's complete metadata object. Use `{}` to clear metadata. For GET, URL-encode the JSON `metadata` query parameter. Response: `{status:"ok", mappings, ...settings}`; invalid inputs return HTTP 400 `{error}`. Metadata-only rules do not prevent a broader category mapping from applying.
 - `DELETE /api/twitch/category-mappings/entry/:id` — Deletes a category mapping.
 - `GET /api/twitch/category-mappings/search?q=...` — Searches Twitch Helix categories for live autocomplete.
 - `GET / POST /api/twitch/category-mappings/validate?lookup=1` — Audits every unique non-filtered scheduled game against saved overrides and (when `lookup=1`) live Twitch Helix categories, reporting Mapped / Verified / Needs Mapping status.
@@ -463,14 +463,19 @@ Persisted in `data/twitch-category-mappings.json` (included in backups) and work
 Completely idle (zero sockets/timers) when disabled; write/sync endpoints return HTTP `403` when `ontime_enabled` is false:
 - `GET /api/ontime/status` — Always readable connection health, playback, current/next cue summary, `autoAssignEnabled`, and warning count.
 - `GET /api/ontime` — Full config (including `fieldMap`), detected `availableFields`, unified `catalogLinks`, `catalogAliases`, `catalogAudits`, `peopleAudit`, `personAliases`, mappings, StreamPulse-owned `cueOverrides`, enriched schedule (with `systemMeta`, `systemTechMeta`, and `gameMeta`), and raw current cue.
+- `GET /api/ontime/rundown` — Returns `{ status: "ok", rundown: { revision, available, currentId, events, catalogs } }` with past and upcoming non-skipped events, including breaks and linked catalog data. Requires Ontime enabled (HTTP 403 otherwise). An empty `currentId` means no current Ontime event. The WebSocket event `schedule-rundown-update` carries `{ revision }`; fetch this endpoint again when its revision changes.
 - `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, configurable `fieldMap` (`title`, `category`, `system`, `systemTech`, `year`, `tags`, `players`, `hosts`, `commentators`, `extraFields`), `soonLabel`, `soonThresholdMin`, `peopleSetId`, `timeZone`, multi-rule cue `filters` (`[{ field, contains }]`), `overlayDelaySeconds`, and `autoAssignEnabled`.
 - `POST / DELETE /api/ontime/catalog-links` (`/:linkId`) — Saves, upserts, or removes generic Variable Set catalog linkers (`people`, `systems`, `games`, `tags`, `custom`) with optional `multiValue` splitting (for `#speedrun #any%` or comma-separated lists) and auto-detected logo/cover-art and brand-color fields.
 - `POST / DELETE /api/ontime/catalog-aliases` (`/:linkId/:rawValue`) — Associates any raw Ontime value (person, system, game, tag, or custom field) with an entry in its linked Variable Set across all cues, Schedule Overlays, and Variable Set syncs.
 - `POST /api/ontime/catalog-entries` — 1-click helper to create a new entry inside a linked Variable Set directly from an unmatched Ontime value (`{ setId, linkId, rawValue, label }`) and immediately re-publish Schedule Feed & Variable Sets.
 - `POST / DELETE /api/ontime/people-aliases` (`/:rawName`) — Shorthand alias endpoint for the People catalog linker.
-- `POST /api/ontime/mappings` — Saves ordered Variable Set mapping rules (`linked` Now/Next set supporting `text`/`ref`/`ref_list`/`tags`, `group` multi-entry `inGroup` membership sync for tags/badges, or direct `slots` including multi-value `spread` across slots 1–N).
+- `POST /api/ontime/mappings` — Saves ordered Variable Set mapping rules (`linked` set supporting `text`/`ref`/`ref_list`/`tags`, `group` multi-entry `inGroup` membership sync, or direct `slots`). Linked rules can opt into `windowSync: true` and `syncCount: 1..24` for a current-and-upcoming lineup; existing rules retain Now/Next behavior until enabled. Additional occupied slots are left untouched with a warning.
 - `POST /api/ontime/create-starter-set` — 1-click helper creating a 2-slot `Lineup` Variable Set (`Now`/`Next`) linked to a `People` set (and optional `systemsSetId`) and wiring default Ontime role mappings.
-- `POST / DELETE /api/ontime/overrides/:cueId` — Saves or clears StreamPulse-owned role dropdown overrides per cue (read-only to Ontime).
+- `POST / PUT / DELETE /api/ontime/overrides/:cueId` — Saves or clears StreamPulse-owned role, catalog, and metadata overrides per cue (read-only to Ontime). Example: `{"metadata":{"system":"TI-92","year":"1995","coverArt":"/assets/cover.png"}}`. `metadata` replaces the cue's complete metadata override; `{}` clears just metadata, while DELETE clears all cue overrides. `GET /api/ontime/overrides/:cueId?metadata=%7B%22year%22%3A%221995%22%7D` is a Companion-friendly trigger. Success returns `{status:"ok", ...ontimeState}`; disabled integration returns 403 and invalid inputs return 400.
+
+For each Ontime event, explicit cue metadata wins over linked cue catalog selections, reusable game metadata, and the original Ontime value. Blank metadata fields inherit instead of clearing the underlying value. Changes republish the rundown and schedule feed; enabled lineup mappings sync the corresponding fields. Twitch category selection remains independent, so a calculator game can use Retro while retaining its own cover, system, and year.
+
+Disabling `ontime_enabled` closes the Ontime connection, aborts in-flight rundown requests, and clears only an Ontime-owned feed. Ontime configuration, mappings, and saved displays remain intact; external providers can still use `/api/schedule/feed`. Ontime-specific endpoints other than status return 403 while disabled.
 - `GET / POST /api/ontime/resync` — Companion trigger to immediately re-apply the active cue to Variable Sets.
 - `GET / POST /api/ontime/auto-assign?enabled=1|0|toggle` — Companion trigger to pause/resume automatic cue syncing.
 - `GET /api/ontime/validate?lookupTwitch=1` — Pre-show validation report of matched/unmatched people and Twitch categories across all rundown cues.
@@ -1199,6 +1204,8 @@ Group management is **POST only**, body `{"name":"Theme","variables":["accent"],
 
 ### Variable Sets, Slots, Group Roster & Rotation
 
+Text-based field definitions, including Linked entry (`ref`) and Linked entries (`ref_list`), accept optional `shortLabel` (trimmed to 40 characters), e.g. `{ "key":"player_1", "label":"Player 1", "shortLabel":"P1", "type":"ref", "targetSet":"people" }`. GET `/api/variables/sets/lineup` returns the complete set; PUT or POST a `fields` array to that endpoint to update its schema and receive the complete normalized set. Include all existing fields you want to retain; omit `shortLabel` to preserve an existing value or send `""` to clear it. These labels do not change linked IDs, full labels, or placeholders.
+
 Ordering modes are `manual`, `recent`, `name`, and `locked`. Plain GET `/api/variables/set-directory-order` returns `{setDirectoryOrder:{mode,manual,locked},sets:[...]}`. POST `{"mode":"name"}` changes directory mode; POST `{"from":"sponsors","to":"players"}` moves a set to the other set's position in Manual mode. GET triggers accept the same URL query parameters, e.g. `/api/variables/set-directory-order?mode=recent`. Directory ordering never changes placeholder values.
 
 Plain GET `/api/variables/sets/team/order` returns `{ordering}`; GET with query parameters or POST JSON applies a change and returns the complete updated set. Examples: `POST {"mode":"recent"}` or `GET /api/variables/sets/team/order?mode=recent`; `POST {"kind":"roster","from":"alex","to":"sam"}` moves an entry; `POST {"kind":"slots","from":"slot_2","to":"slot_1"}` moves a slot. Use entry IDs from `roster[].id` and stable slot IDs from `ordering.slotIds` in the full set response. Moves require Manual mode. Unknown modes, IDs, kinds, or attempts to move in another mode return HTTP 400 `{error}`. Sorting slots moves the assignment, name, and queue together. Entry order affects numbered direct placeholders and group output; slot order affects numbered and first-slot aliases. Manual restores its saved order; Locked freezes sorting but does not stop live assignment or rotation. Edits in Recently Edited reorder immediately and persist; no Apply step is required.
@@ -1303,6 +1310,10 @@ Saved custom layer styles for Custom Overlay Studio, persisted in `data/style-pr
 
 Reusable **Display Library** designs (**Inventory**, **Table**, **Badge**, **Counter & Pips**, **Meter & Gauge**, **News Ticker**, and **Bingo Card**), persisted in `data/variable-displays.json`.
 
+For each Badge `badge.imageGroup.fields[]`, `contentSource:"field-label"` displays the selected field's schema label instead of its entry value; `valueFormat:"short"` selects its optional `shortLabel`. The default `contentSource:"value"` displays the value; in short format it uses an optional `shortField` path first, then the entry's `shortValues[fieldKey]`, Select/Tags option `shortLabel`, or linked role field `shortLabel`, falling back to the full value. Omit `valueFormat` or use `"full"` for the default. Example: `{ "key":"$role", "valueFormat":"short", "slot":"leading" }` renders `P1` for the linking field `{ "label":"Player 1", "shortLabel":"P1" }`; `{ "key":"name", "valueFormat":"short", "shortField":"nickname" }` prefers `nickname`. Set entry `shortValues` with the existing entry update endpoint, e.g. `{ "entry":"console", "patch":{"shortValues":{"name":"SNES"}} }`, and set Select/Tags option `shortLabel` on the set schema. Table `table.memberSource.roleLabels:"short"` applies to `$role` columns. Filters and sorting continue to use full values. GET the design, update its fields, then PUT the complete definition to `/api/variable-displays/:id`.
+
+Table text columns also accept `contentSource`, `valueFormat` (`"inherit"`, `"full"`, or `"short"`), and `shortField`. Other directly set-backed designs accept a top-level `textFormats` object keyed by text element (for example `{"label":"short","subtitle":"short-field-label"}`); supported values are `full`, `short`, `field-label`, and `short-field-label`, with omitted keys using full values. In expanded text placeholders, `{{var.people.1.name|format:short}}` requests the short entry value and `{{var.people.1.name|format:short-label}}` requests the short field label.
+
 | Endpoint | Methods | Description |
 | --- | --- | --- |
 | `/api/variable-displays` | `GET` | Return full display state (`{ displays, usageCounts, ... }`) including placement usage counts |
@@ -1311,6 +1322,7 @@ Reusable **Display Library** designs (**Inventory**, **Table**, **Badge**, **Cou
 | `/api/variable-displays` | `POST`, `PUT` | Create a new Saved Display design |
 | `/api/variable-displays/:id` | `POST`, `PUT` | Update an existing Saved Display design by ID |
 | `/api/variable-displays/:id` | `DELETE` | Delete a Saved Display (returns `409` with `{ error, dependencies }` if still placed in overlays/presets) |
+| `/api/variable-displays/:id/table/row` | `GET`, `POST` | Update a manual Table cell or row visibility; see below |
 | `/api/variable-displays/:id/bingo` | `GET` | Read persisted Bingo Card board state (`{ id, state }`) |
 | `/api/variable-displays/:id/bingo/toggle` | `GET`, `POST` | Stamp or unstamp a square (`?cell=0`, optional `?stamped=0\|1` or JSON `{ cell, stamped }`) |
 | `/api/variable-displays/:id/bingo/shuffle` | `GET`, `POST` | Shuffle prompt order (`?count=25` or `{ count }`) and clear stamps |
@@ -1321,6 +1333,8 @@ Reusable **Display Library** designs (**Inventory**, **Table**, **Badge**, **Cou
 | `/api/variable-displays/themes/default` | `POST` | Set or clear the default Shared Theme (`{ themeId }`) inherited by newly created displays |
 
 See [Display Library](variable-displays.md) for layout behavior and Operator Mode integration.
+
+For manual Tables, `table.sourceMode` is `"manual"` and `table.manualRows` contains `{id, enabled, values:{columnId:value}}`. Row and column IDs are shown in the Table designer. Update a single cell with `POST /api/variable-displays/my-table/table/row` and `{"row":"row_1","field":"column_1","value":"Opening"}`, or show/hide it with `{"row":"row_1","enabled":false}`. A Companion-friendly equivalent is `GET /api/variable-displays/my-table/table/row?row=row_1&field=column_1&value=Opening` or `?row=row_1&enabled=0`. `enabled` accepts `true`, `false`, `1`, or `0`; an empty string is a valid cell value. Query parameters take precedence over JSON fields. Success returns `{ok:true,display:<complete updated display>}` and broadcasts the saved design; invalid IDs, missing updates, and invalid values return HTTP 400 `{error}`. This endpoint updates one row without replacing other rows or columns.
 
 ---
 

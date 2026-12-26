@@ -1,4 +1,5 @@
 import { resolveDisplayOwner } from '../../../shared/variable-displays.cjs';
+import { formatDisplaySetText } from '../../../shared/display-source.cjs';
 import { applyDisplayTheme } from '../../../shared/display-themes.cjs';
 import { trackerMax } from '../../../shared/variable-links.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
@@ -16,13 +17,61 @@ import { renderDisplayLowerThird, renderDisplayQuoteCard, renderDisplayStatusBug
 import { renderDisplayKpiStrip, renderDisplayLeaderboard, renderDisplayScoreBug } from './display-competition.js';
 import { renderDisplayClock, renderDisplayComparison, renderDisplaySplits, renderDisplayTimeline } from './display-timing.js';
 import { renderSpeakerBadge } from './speakers.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
 import { expandVariables, resolveColorToken } from './variables.js';
 
 const { variableKey } = variablePaths;
 
 let library = null, themesCache = [], bingoStateCache = {}, checklistStateCache = {}, carouselStateCache = {}, broadcastStateCache = {}, revision = null, pending = null;
+let rundownCache = null, rundownPending = null, rundownRequested = 0, rundownLoaded = -1, rundownGeneration = 0;
+export async function loadScheduleRundown(status, elements, force = false) {
+    if (force) rundownRequested += 1;
+    const needed = elements?.some(element => {
+        const definition = status.variableDisplays?.find(item => item.id === element.display?.displayId);
+        return element.type === 'data-display' && (
+            (definition?.kind === 'table' && definition.table?.sourceMode === 'schedule')
+            || (definition?.kind === 'ticker' && definition.ticker?.sourceMode === 'schedule')
+            || (definition?.kind === 'carousel' && definition.carousel?.sourceMode === 'schedule')
+            || (definition?.kind === 'timeline' && definition.timeline?.sourceMode === 'ontime')
+            || (definition?.kind === 'lower-third' && definition.lowerThird?.sourceMode === 'schedule')
+            || (definition?.kind === 'quote-card' && definition.quoteCard?.sourceMode === 'schedule')
+        );
+    });
+    if (!needed) return;
+    if (status.modules?.ontime === undefined) {
+        try {
+            const response = await fetch('/api/ontime/status', { cache: 'no-store' });
+            const data = response.ok ? await response.json() : null;
+            if (status.modules?.ontime === undefined) status.modules = { ...status.modules, ontime: data?.enabled === true };
+        } catch {
+            if (status.modules?.ontime === undefined) status.modules = { ...status.modules, ontime: false };
+        }
+    }
+    if (status.modules?.ontime === false) {
+        rundownGeneration += 1;
+        rundownCache = null;
+        rundownLoaded = rundownRequested;
+        status.scheduleRundown = null;
+        return;
+    }
+    while (status.modules?.ontime !== false && rundownLoaded < rundownRequested) {
+        if (!rundownPending) {
+            const requested = rundownRequested;
+            const generation = rundownGeneration;
+            rundownPending = fetch('/api/ontime/rundown', { cache: 'no-store' }).then(async response => {
+                if (!response.ok) throw new Error('Ontime rundown unavailable');
+                const data = await response.json();
+                if (generation === rundownGeneration) {
+                    rundownCache = data.rundown || null;
+                    rundownLoaded = requested;
+                }
+            }).finally(() => { rundownPending = null; });
+        }
+        try { await rundownPending; } catch { rundownCache = null; break; }
+    }
+    status.scheduleRundown = status.modules?.ontime === false ? null : rundownCache;
+}
 export function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
     if (Array.isArray(data.themes)) themesCache = data.themes;
@@ -44,6 +93,7 @@ export async function loadDisplayLibrary(status, elements) {
         try { await pending; } catch { /* Retry after the next status refresh. */ }
     }
     status.variableDisplays = library || [];
+    await loadScheduleRundown(status, elements);
     if (!status.displayThemes) status.displayThemes = themesCache;
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
@@ -195,12 +245,14 @@ export function renderVariableDisplay(host, element, status = {}) {
     }
     if (definition?.kind === 'speaker-badge') {
         const sb = definition.speakerBadge || {};
-        const prof = sb.profile || {};
+        const rawProfile = sb.profile || {};
+        const expandText = value => String(value || '').includes('{{') ? expandVariables(value, status) : value;
+        const prof = { ...rawProfile, name: expandText(rawProfile.name), handle: expandText(rawProfile.handle), pronouns: expandText(rawProfile.pronouns), statusTag: expandText(rawProfile.statusTag), location: expandText(rawProfile.location) };
         const vis = sb.visibility || {};
         const fx = sb.effects || {};
         const st = sb.style || {};
         const speaking = Boolean(status.speakerSpeaking?.[definition.id] ?? status.simulateSpeaking);
-        const sig = JSON.stringify([definition, speaking, element.style, element.width, element.height]);
+        const sig = JSON.stringify([definition, prof, speaking, element.style, element.width, element.height]);
         if (host._displaySignature === sig && host.querySelector('.sp-variable-display')) return true;
         host._displaySignature = sig;
         for (const child of host.querySelectorAll(':scope > .sp-variable-display')) cleanupNode(child);
@@ -267,7 +319,9 @@ export function renderVariableDisplay(host, element, status = {}) {
     const { set: ownerSet, entry: owner } = resolveDisplayOwner(status.variableSets, binding);
     const tracker = ownerSet?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === definition?.catalogId);
     const tracks = Boolean(binding.setId);
-    const relevantSets = definition?.kind === 'inventory'
+    const relevantSets = definition?.table?.sourceMode === 'schedule' || definition?.ticker?.sourceMode === 'schedule' || definition?.carousel?.sourceMode === 'schedule' || definition?.timeline?.sourceMode === 'ontime' || definition?.lowerThird?.sourceMode === 'schedule' || definition?.quoteCard?.sourceMode === 'schedule'
+        ? (status.variableSets || []).filter(set => status.scheduleRundown?.catalogs?.some(link => link.setId === set.id))
+        : definition?.kind === 'inventory'
         ? catalog?.roster
         : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
@@ -291,8 +345,8 @@ export function renderVariableDisplay(host, element, status = {}) {
             return null;
         })
         : null;
-    const scheduleSig = definition?.kind === 'timeline' && status.scheduleFeed
-        ? [status.scheduleFeed.updatedAt, status.scheduleFeed.current?.id, status.scheduleFeed.current?.resolvedRoles, status.scheduleFeed.current?.tagsMeta, status.scheduleFeed.current?.resolvedCatalogs, status.scheduleFeed.next?.id, status.scheduleFeed.next?.resolvedRoles]
+    const scheduleSig = definition?.kind === 'timeline' || definition?.table?.sourceMode === 'schedule' || definition?.ticker?.sourceMode === 'schedule' || definition?.carousel?.sourceMode === 'schedule' || definition?.lowerThird?.sourceMode === 'schedule' || definition?.quoteCard?.sourceMode === 'schedule'
+        ? [status.scheduleRundown?.revision, status.scheduleFeed?.updatedAt, status.scheduleFeed?.current?.id, status.scheduleFeed?.current?.resolvedRoles, status.scheduleFeed?.current?.tagsMeta, status.scheduleFeed?.current?.resolvedCatalogs, status.scheduleFeed?.next?.id, status.scheduleFeed?.next?.resolvedRoles]
         : null;
     const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
     if (host._displaySignature === signature && host.querySelector('.sp-variable-display')) return true;
@@ -347,6 +401,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (definition.kind === 'timeline') return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'comparison') return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === 'clock') return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === 'table' && ['schedule', 'manual'].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === 'table') return renderDisplayTable(host, element, status, definition);
     if (definition.kind === 'badge') return renderSavedBadge(host, element, status, definition, { skipSignature: true });
@@ -385,6 +440,9 @@ export function renderVariableDisplay(host, element, status = {}) {
     const boardCellBg = resolveColorToken(style.cellBackground, status, {}) || 'transparent';
     const boardFont = resolveColorToken(style.fontFamily, status, {}) || 'sans-serif';
     Object.assign(board.style, { boxSizing: 'border-box', width: px(width), minHeight: px(height), padding: px(style.padding), background: boardBg, color: boardColor, fontFamily: boardFont, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    const textOnly = applyLegacyDisplaySurface(board, style, (value, fallback) => resolveColorToken(value, status, {}) || fallback);
+    if (style.bgMode && style.borderWidth > 0) board.style.border = `${px(style.borderWidth)} solid ${boardBorderColor}`;
+    if (board.style.boxShadow && board.style.boxShadow !== 'none') root.style.overflow = 'visible';
     applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: boardBorderColor, borderRadius: style.radius });
     if (style.showOwner) {
         const heading = document.createElement('div');
@@ -410,9 +468,9 @@ export function renderVariableDisplay(host, element, status = {}) {
             cell.dataset.displayItem = item.id;
             cell.dataset.level = level;
             const slot = layout.mode === 'fixed' ? placement.cell : position;
-            Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: 'relative', overflow: 'hidden', boxSizing: 'border-box', border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : '1', visibility: inactive && binding.showMode === 'active' ? 'hidden' : '', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: px(4) });
+            Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: 'relative', overflow: 'hidden', boxSizing: 'border-box', border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: textOnly ? 'transparent' : boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : '1', visibility: inactive && binding.showMode === 'active' ? 'hidden' : '', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: px(4) });
             const image = tier?.image || item.values?.[definition.imageField];
-            if (image) {
+            if (image && style.showImages !== false) {
                 const img = document.createElement('img');
                 img.src = image;
                 img.alt = '';
@@ -422,7 +480,7 @@ export function renderVariableDisplay(host, element, status = {}) {
             }
             if (style.showLabels || style.showLevels) {
                 const label = document.createElement('div');
-                label.textContent = [style.showLabels ? tier?.label || item.values?.[definition.labelField] || item.label : '', style.showLevels && tracks ? `Lv.${level}` : ''].filter(Boolean).join(' ');
+                label.textContent = [style.showLabels ? tier?.label || formatDisplaySetText(definition, 'label', status.variableSets, catalog, item, definition.labelField, item.values?.[definition.labelField] || item.label) : '', style.showLevels && tracks ? `Lv.${level}` : ''].filter(Boolean).join(' ');
                 Object.assign(label.style, { width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 'none' });
                 cell.append(label);
             }

@@ -1,5 +1,5 @@
 export const IMAGE_GROUP_FIELD_ROLES = ['title', 'subtitle', 'badge', 'accent', 'caption'];
-export const IMAGE_GROUP_SLOTS = ['main', 'header', 'footer', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br'];
+export const IMAGE_GROUP_SLOTS = ['main', 'header', 'footer', 'leading', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br'];
 export const IMAGE_GROUP_FIELD_ALIGNS = ['auto', 'left', 'center', 'right'];
 
 export function normalizeGroupFieldItem(f, idx = 0) {
@@ -9,6 +9,9 @@ export function normalizeGroupFieldItem(f, idx = 0) {
     const optNum = (raw, min, max) => (raw === null || raw === undefined || raw === '') ? null : Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
     return {
         key,
+        contentSource: f.contentSource === 'field-label' ? 'field-label' : 'value',
+        valueFormat: f.valueFormat === 'short' ? 'short' : 'full',
+        shortField: String(f.shortField || '').trim().slice(0, 120),
         kind: ['auto', 'text', 'image'].includes(f.kind) ? f.kind : 'auto',
         customSrc: String(f.customSrc || '').trim().slice(0, 1000),
         role: IMAGE_GROUP_FIELD_ROLES.includes(f.role) ? f.role : (idx === 0 ? 'title' : 'subtitle'),

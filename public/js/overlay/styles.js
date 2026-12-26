@@ -88,10 +88,11 @@ function formatGradientStopList(list, g = {}) {
     return parts.join(', ');
 }
 
-// Linear or radial fill with 2-8 stops, smooth or hard-stepped bands, adjustable width/spread, and repeat.
+// Gradient fill with 2-8 stops, smooth or hard-stepped bands, adjustable width/spread, and repeat.
 function gradientCss(g) {
     const stops = formatGradientStopList(gradientStops(g), g);
     const rep = g.repeat === true ? 'repeating-' : '';
+    if (g.type === 'conic') return `${rep}conic-gradient(from ${g.angle ?? 135}deg at ${g.position || 'center'}, ${stops})`;
     return g.type === 'radial'
         ? `${rep}radial-gradient(circle at ${g.position || 'center'}, ${stops})`
         : `${rep}linear-gradient(${g.angle ?? 135}deg, ${stops})`;
@@ -109,6 +110,43 @@ function gradientStyle(g) {
     return g.animate
         ? { background: gradientCss(g), backgroundSize: '200% 200%', animation: `${slidesVertically(g) ? 'sp-gradient-shift-y' : 'sp-gradient-shift'} ${Math.max(1, g.speed || 8)}s ease-in-out infinite alternate` }
         : { background: gradientCss(g), backgroundSize: '', animation: '' };
+}
+
+function applyLegacyDisplaySurface(node, style, resolveColor) {
+    const bg = resolveColor(style.background, 'transparent');
+    const transparent = style.bgMode === 'transparent' || (bg === 'transparent' && style.bgMode !== 'gradient');
+    if (transparent) {
+        node.style.background = 'transparent';
+    } else if (style.bgMode === 'gradient') {
+        Object.assign(node.style, gradientStyle({
+            type: style.bgGradientType,
+            angle: style.bgGradientAngle,
+            from: bg,
+            to: resolveColor(style.bgGradientTo, '#1e1b4be6'),
+            animate: style.bgGradientAnimate
+        }));
+    } else {
+        node.style.background = bg;
+    }
+    if (style.fontWeight) node.style.fontWeight = style.fontWeight;
+    const textShadows = { soft: '0 2px 10px rgba(0,0,0,0.65)', crisp: '0 2px 0 rgba(0,0,0,0.85)', strong: '0 2px 4px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85)' };
+    if (style.textShadow) {
+        node.style.textShadow = textShadows[style.textShadow] || 'none';
+        node.dataset.legacyTextShadow = 'true';
+        if (!document.getElementById('sp-legacy-text-shadow')) {
+            const tag = document.createElement('style');
+            tag.id = 'sp-legacy-text-shadow';
+            tag.textContent = '[data-legacy-text-shadow] * { text-shadow: inherit !important; }';
+            document.head.appendChild(tag);
+        }
+    }
+    const surface = !transparent || Number(style.borderWidth) > 0;
+    node.style.backdropFilter = surface && style.blur > 0 ? `blur(${style.blur}px)` : '';
+    node.style.webkitBackdropFilter = node.style.backdropFilter;
+    const accent = resolveColor(style.accent, '#38bdf8');
+    const shadows = { soft: '0 10px 28px rgba(0,0,0,0.38)', crisp: '0 6px 0 rgba(0,0,0,0.45)', glow: `0 0 24px color-mix(in srgb, ${accent} 40%, transparent)` };
+    if (style.shadow || (style.bgMode && !surface)) node.style.boxShadow = surface ? shadows[style.shadow] || 'none' : 'none';
+    return style.bgMode === 'transparent' && Number(style.borderWidth) === 0;
 }
 
 function ensureGradientKeyframes() {
@@ -1274,6 +1312,7 @@ function applyBorderGradient(node, style = {}, element = {}) {
 function applyDisplayBorderEffects(node, cfg = {}, { borderWidth, borderColor, borderRadius, width, height, preserveShadow = true } = {}) {
     if (!node) return;
     const w = Math.max(0, Number(borderWidth ?? cfg.borderWidth) || 0);
+    if (!w) return;
     const bStyle = cfg.borderStyle || 'solid';
     const glow = cfg.borderGlow;
     const anim = cfg.borderAnimation;
@@ -1773,4 +1812,4 @@ function shadowClipStyle(element) {
     return { overflow: 'visible', overflowClipMargin: '' };
 }
 
-export { BORDER_ANIM_TYPES, BORDER_STYLES, TEXT_ANIM_TYPES, applyBorderEffects, applyBorderGradient, applyDisplayBorderEffects, applyTextAnimation, borderPlacement, decorationStyle, gradientCss, gradientStops, gradientStyle, hasBoxFill, resolveBorderRadius, shadowClipStyle, textEffectStyle };
+export { BORDER_ANIM_TYPES, BORDER_STYLES, TEXT_ANIM_TYPES, applyBorderEffects, applyBorderGradient, applyDisplayBorderEffects, applyLegacyDisplaySurface, applyTextAnimation, borderPlacement, decorationStyle, gradientCss, gradientStops, gradientStyle, hasBoxFill, resolveBorderRadius, shadowClipStyle, textEffectStyle };

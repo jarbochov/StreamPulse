@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const { EventEmitter } = require('node:events');
 
 const { mapOntimeSchedule, discoverOntimeFields, splitMultiValues, DAY_MS } = require('../server/services/ontime-schedule');
 const { createScheduleFeedService, formatRelativeTime } = require('../server/services/schedule-feed');
@@ -105,6 +106,119 @@ function sampleRundown() {
         }
     };
 }
+
+test('game metadata is independent of Twitch category and cue overrides take precedence', () => {
+    const dir = makeTmpDir();
+    const feed = createScheduleFeedService();
+    let ontime;
+    const twitch = createTwitchChannelService({ dataDir: dir, onMappingsChanged: mapping => ontime?.onGameMetadataChanged(mapping) });
+    ontime = createOntimeService({ dataDir: dir, isEnabled: () => true, scheduleFeed: feed, twitchChannelService: twitch });
+    try {
+        ontime.ingestSnapshot({ rundown: sampleRundown(), runtime: { eventNow: { id: 'cue_1' } }, forceSync: true });
+        twitch.upsertMapping({ match: 'Super Mario World', categoryName: 'Retro', categoryId: '123', metadata: { system: 'Custom system', year: '1995', coverArt: '/assets/cover.png' } });
+        assert.equal(twitch.resolveForTitle('Super Mario World').categoryName, 'Retro');
+        assert.equal(feed.getSnapshot().current.system, 'Custom system');
+        assert.equal(feed.getSnapshot().current.year, '1995');
+        assert.equal(ontime.getRundown().events[0].coverArt, '/assets/cover.png');
+        ontime.setCueOverride('cue_1', { metadata: { system: 'Cue system', year: '1996' } });
+        assert.equal(feed.getSnapshot().current.system, 'Cue system');
+        assert.equal(feed.getSnapshot().current.year, '1996');
+        twitch.upsertMapping({ match: 'Super Mario World', categoryName: 'Just Chatting', categoryId: '456' });
+        assert.equal(twitch.resolveForTitle('Super Mario World').mapping.metadata.system, 'Custom system');
+        ontime.setCueOverride('cue_1', { metadata: {} });
+        assert.equal(feed.getSnapshot().current.system, 'Custom system');
+        assert.equal(createTwitchChannelService({ dataDir: dir }).resolveForTitle('Super Mario World').mapping.metadata.year, '1995');
+        twitch.upsertMapping({ match: 'Mario', matchType: 'contains', categoryName: 'Retro' });
+        twitch.upsertMapping({ match: 'Mario', matchType: 'contains', metadata: { system: 'Broader system' } });
+        twitch.upsertMapping({ match: 'Mario Sample', metadata: { year: '2000' } });
+        const independent = twitch.resolveForTitle('Mario Sample');
+        assert.equal(independent.categoryName, 'Retro');
+        assert.equal(independent.mapping.metadata.year, '2000');
+        assert.equal(independent.mapping.metadata.system, 'Broader system');
+        twitch.upsertMapping({ match: 'Mario Sample', metadata: {} });
+        assert.equal(twitch.resolveForTitle('Mario Sample').mapping.metadata.system, 'Broader system');
+    } finally {
+        ontime.destroy();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('disabling Ontime aborts in-flight work and preserves an external schedule', async () => {
+    let enabled = true;
+    let socket;
+    let finishFetch;
+    let fetchSignal;
+    const broadcasts = [];
+    const feed = createScheduleFeedService();
+    const ontime = createOntimeService({
+        isEnabled: () => enabled,
+        scheduleFeed: feed,
+        broadcastToOverlays: (type, data) => broadcasts.push({ type, data }),
+        createWebSocket: () => {
+            socket = new EventEmitter();
+            socket.send = () => {};
+            socket.close = () => {};
+            return socket;
+        },
+        fetchFn: (_url, options) => {
+            fetchSignal = options.signal;
+            return new Promise(resolve => { finishFetch = resolve; });
+        }
+    });
+    try {
+        ontime.start();
+        socket.emit('open');
+        ontime.ingestSnapshot({ rundown: sampleRundown(), runtime: { eventNow: { id: 'cue_1' } } });
+        feed.setSnapshot('external', { current: { id: 'external-1', title: 'External event' } });
+        enabled = false;
+        ontime.syncEnabledState();
+        assert.equal(fetchSignal.aborted, true);
+        assert.equal(ontime.getRundown().available, false);
+        assert.equal(feed.getSnapshot().provider, 'external');
+        assert.ok(broadcasts.some(message => message.type === 'schedule-rundown-update' && message.data.enabled === false));
+        finishFetch({ ok: true, json: async () => sampleRundown() });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(feed.getSnapshot().provider, 'external');
+        assert.equal(ontime.getRundown().events.length, 0);
+    } finally {
+        ontime.destroy();
+    }
+});
+
+test('expanded Ontime lineup preserves occupied slots and clears only managed assignments', () => {
+    const dir = makeTmpDir();
+    const store = createVariablesStore({ dataDir: dir });
+    store.setModuleEnabled(true);
+    store.upsertSet('people', { name: 'People', fields: [], roster: [] });
+    const ontime = createOntimeService({
+        dataDir: dir, isEnabled: () => true, variablesStore: store,
+        scheduleFeed: createScheduleFeedService()
+    });
+    try {
+        ontime.createStarterLineupSet({ peopleSetId: 'people', setId: 'lineup' });
+        const rule = ontime.getState().mappings.find(item => item.targetSetId === 'lineup');
+        ontime.setMappings([{ ...rule, syncCount: 3, windowSync: true }]);
+        const getSet = () => store.listSets().find(set => set.id === 'lineup');
+        assert.equal(getSet().slotsCount, 3);
+        const runtime = { eventNow: { id: 'cue_1' } };
+        ontime.ingestSnapshot({ rundown: sampleRundown(), runtime, forceSync: true });
+        const managedId = ontime.getState().mappings[0].managedEntryIds[0];
+        assert.equal(getSet().slots[2], managedId);
+        assert.equal(ontime.getRundown().events.length, 4);
+        store.mutateEntry('lineup', 'add', { entry: { id: 'manual', label: 'Manual', values: {} } });
+        store.assignSetSlot('lineup', 3, 'manual');
+        ontime.ingestSnapshot({ rundown: sampleRundown(), runtime, forceSync: true });
+        assert.equal(getSet().slots[2], 'manual');
+        assert.match(ontime.getStatus().warnings.join(' '), /occupied/i);
+        store.assignSetSlot('lineup', 3, managedId);
+        ontime.ingestSnapshot({ rundown: sampleRundown(), runtime: { eventNow: { id: 'cue_3' } }, forceSync: true });
+        assert.equal(getSet().slots[2] || '', '');
+        assert.ok(getSet().roster.some(entry => entry.id === managedId));
+    } finally {
+        ontime.destroy();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnight rollover, and frozen vs live countdown', () => {
     const H = 3600000;
@@ -782,6 +896,18 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.goto(`${origin}/overlays/display.html?id=${stripDisp.id}&soonLabel=SHORTLY&soonMin=60`);
         await page.waitForFunction(() => document.body.textContent.includes('SHORTLY'));
 
+        let disabledRundownRequests = 0;
+        const countDisabledRundown = req => {
+            if (new URL(req.url()).pathname === '/api/ontime/rundown') disabledRundownRequests += 1;
+        };
+        page.on('request', countDisabledRundown);
+        await page.goto(`${origin}/variable-displays.html?id=${stackedDisp.id}`);
+        await page.waitForSelector('.tl-blueprint');
+        assert.ok(await page.$('[data-bc-set-k="sourceMode"][data-bc-set-v="schedule"]'), 'generic Live Schedule stays available');
+        assert.equal(await page.$('[data-bc-set-k="sourceMode"][data-bc-set-v="ontime"]'), null);
+        assert.equal(disabledRundownRequests, 0);
+        page.off('request', countDisabledRundown);
+
         // 2. Enable Ontime, ingest rundown, test Ontime Studio end-to-end
         ontimeEnabled = true;
         ontime.ingestSnapshot({
@@ -912,6 +1038,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         // 7. Display Library Timeline Designer visual Blueprint & geometry controls render with zero errors
         await page.goto(`${origin}/variable-displays.html?id=${stackedDisp.id}`);
         await page.waitForSelector('.tl-blueprint .tl-bp-zone[data-bc-tl-zone="footer"]');
+        assert.ok(await page.$('[data-bc-set-k="sourceMode"][data-bc-set-v="ontime"]'), 'Ontime source appears when enabled');
         await page.click('.tl-bp-zone[data-bc-tl-zone="footer"]');
         await page.waitForSelector('.tl-geom-btn[data-bc-tl-geom="bottom-bar"]');
         await page.click('.tl-geom-btn[data-bc-tl-geom="bottom-bar"]');

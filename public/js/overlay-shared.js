@@ -2646,6 +2646,7 @@ html.sp-fx-paused .sp-num-prev {
   function gradientCss(g) {
     const stops = formatGradientStopList(gradientStops(g), g);
     const rep = g.repeat === true ? "repeating-" : "";
+    if (g.type === "conic") return `${rep}conic-gradient(from ${g.angle ?? 135}deg at ${g.position || "center"}, ${stops})`;
     return g.type === "radial" ? `${rep}radial-gradient(circle at ${g.position || "center"}, ${stops})` : `${rep}linear-gradient(${g.angle ?? 135}deg, ${stops})`;
   }
   function slidesVertically(g) {
@@ -2656,6 +2657,42 @@ html.sp-fx-paused .sp-num-prev {
   function gradientStyle(g) {
     ensureGradientKeyframes();
     return g.animate ? { background: gradientCss(g), backgroundSize: "200% 200%", animation: `${slidesVertically(g) ? "sp-gradient-shift-y" : "sp-gradient-shift"} ${Math.max(1, g.speed || 8)}s ease-in-out infinite alternate` } : { background: gradientCss(g), backgroundSize: "", animation: "" };
+  }
+  function applyLegacyDisplaySurface(node, style, resolveColor5) {
+    const bg = resolveColor5(style.background, "transparent");
+    const transparent = style.bgMode === "transparent" || bg === "transparent" && style.bgMode !== "gradient";
+    if (transparent) {
+      node.style.background = "transparent";
+    } else if (style.bgMode === "gradient") {
+      Object.assign(node.style, gradientStyle({
+        type: style.bgGradientType,
+        angle: style.bgGradientAngle,
+        from: bg,
+        to: resolveColor5(style.bgGradientTo, "#1e1b4be6"),
+        animate: style.bgGradientAnimate
+      }));
+    } else {
+      node.style.background = bg;
+    }
+    if (style.fontWeight) node.style.fontWeight = style.fontWeight;
+    const textShadows = { soft: "0 2px 10px rgba(0,0,0,0.65)", crisp: "0 2px 0 rgba(0,0,0,0.85)", strong: "0 2px 4px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85)" };
+    if (style.textShadow) {
+      node.style.textShadow = textShadows[style.textShadow] || "none";
+      node.dataset.legacyTextShadow = "true";
+      if (!document.getElementById("sp-legacy-text-shadow")) {
+        const tag = document.createElement("style");
+        tag.id = "sp-legacy-text-shadow";
+        tag.textContent = "[data-legacy-text-shadow] * { text-shadow: inherit !important; }";
+        document.head.appendChild(tag);
+      }
+    }
+    const surface = !transparent || Number(style.borderWidth) > 0;
+    node.style.backdropFilter = surface && style.blur > 0 ? `blur(${style.blur}px)` : "";
+    node.style.webkitBackdropFilter = node.style.backdropFilter;
+    const accent = resolveColor5(style.accent, "#38bdf8");
+    const shadows = { soft: "0 10px 28px rgba(0,0,0,0.38)", crisp: "0 6px 0 rgba(0,0,0,0.45)", glow: `0 0 24px color-mix(in srgb, ${accent} 40%, transparent)` };
+    if (style.shadow || style.bgMode && !surface) node.style.boxShadow = surface ? shadows[style.shadow] || "none" : "none";
+    return style.bgMode === "transparent" && Number(style.borderWidth) === 0;
   }
   function ensureGradientKeyframes() {
     if (document.getElementById("sp-gradient-keyframes")) return;
@@ -3758,6 +3795,7 @@ html.sp-fx-paused .sp-num-prev {
   function applyDisplayBorderEffects(node, cfg = {}, { borderWidth, borderColor, borderRadius, width, height, preserveShadow = true } = {}) {
     if (!node) return;
     const w = Math.max(0, Number(borderWidth ?? cfg.borderWidth) || 0);
+    if (!w) return;
     const bStyle = cfg.borderStyle || "solid";
     const glow = cfg.borderGlow;
     const anim = cfg.borderAnimation;
@@ -5044,9 +5082,11 @@ html.sp-fx-paused .sp-num-prev {
           seen.add(key);
           const color = sanitizeOptionColor(obj.color);
           const icon = sanitizeOptionIcon(obj.icon);
+          const shortLabel = String(obj.shortLabel || "").trim().slice(0, 60);
           out.push({
             value,
             label: label || value,
+            ...shortLabel ? { shortLabel } : {},
             ...color ? { color } : {},
             ...icon ? { icon } : {}
           });
@@ -5163,12 +5203,357 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
+  // shared/display-source.cjs
+  var require_display_source = __commonJS({
+    "shared/display-source.cjs"(exports, module) {
+      var DISPLAY_ROW_SCOPES = [
+        "all",
+        "group",
+        "out-group",
+        "active",
+        "slots",
+        "out-slots",
+        "group-slots",
+        "out-group-slots",
+        "disabled",
+        "all-including-disabled"
+      ];
+      var DISPLAY_ROW_SCOPE_OPTIONS = [
+        ["all", "All enabled entries"],
+        ["group", "In Group only"],
+        ["out-group", "Out of Group only"],
+        ["active", "Active entry only"],
+        ["slots", "Live slots only"],
+        ["out-slots", "Not in live slots"],
+        ["group-slots", "In Group live slots"],
+        ["out-group-slots", "Out of Group live slots"],
+        ["disabled", "Disabled entries only"],
+        ["all-including-disabled", "All entries (including disabled)"]
+      ];
+      var ROW_SCOPE_ALIASES = {
+        "in-group": "group",
+        ingroup: "group",
+        "not-group": "out-group",
+        outgroup: "out-group",
+        notingroup: "out-group",
+        "not-in-group": "out-group",
+        "not-slots": "out-slots",
+        outslots: "out-slots",
+        "not-in-slots": "out-slots",
+        "not-group-slots": "out-group-slots",
+        outgroupslots: "out-group-slots",
+        "all-disabled": "all-including-disabled",
+        any: "all-including-disabled"
+      };
+      var MEMBER_FILTER_OPS = [
+        "equals",
+        "not_equals",
+        "contains",
+        "not_contains",
+        "not_empty",
+        "empty",
+        "gt",
+        "lt"
+      ];
+      var MEMBER_FILTER_OP_OPTIONS = [
+        ["equals", "equals"],
+        ["not_equals", "does not equal"],
+        ["contains", "contains"],
+        ["not_contains", "does not contain"],
+        ["not_empty", "is not empty"],
+        ["empty", "is empty"],
+        ["gt", "greater than (>)"],
+        ["lt", "less than (<)"]
+      ];
+      var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
+      var SPECIAL_PATH_SEGMENTS = /* @__PURE__ */ new Set(["$label", "$role", "$parent", "$id"]);
+      var cleanFieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_PATH_SEGMENTS.has(part) ? part : cleanKey(part)).filter(Boolean).join(".");
+      function normalizeRowScope(raw, fallback = "all", extraAllowed = []) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (!clean) return fallback;
+        const mapped = ROW_SCOPE_ALIASES[clean] || clean;
+        if (DISPLAY_ROW_SCOPES.includes(mapped) || extraAllowed.includes(mapped)) return mapped;
+        return fallback;
+      }
+      function normalizeMemberSource(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const mode = src.mode === "linked" ? "linked" : "catalog";
+        const setId = cleanKey(src.setId);
+        const selector = /^(active|slot:\d{1,2}|entry:[a-z0-9_-]{1,60})$/.test(src.selector || "") ? src.selector : "active";
+        const path = (Array.isArray(src.path) ? src.path : []).slice(0, 4).map(cleanKey).filter(Boolean);
+        const fields = [...new Set((Array.isArray(src.fields) ? src.fields : []).slice(0, 20).map(cleanKey).filter(Boolean))];
+        const dedupe = src.dedupe !== false;
+        return { mode, setId, selector, path, fields, dedupe, ...src.roleLabels === "short" ? { roleLabels: "short" } : {} };
+      }
+      function normalizeMemberFilters(input = []) {
+        if (!Array.isArray(input)) return [];
+        return input.slice(0, 12).map((rule) => {
+          if (!rule || typeof rule !== "object") return null;
+          const field = cleanFieldPath(rule.field);
+          if (!field) return null;
+          const op = MEMBER_FILTER_OPS.includes(rule.op) ? rule.op : "equals";
+          const value = String(rule.value ?? "").slice(0, 160);
+          return { field, op, value };
+        }).filter(Boolean);
+      }
+      function resolveDisplayOwner3(sets = [], binding = {}) {
+        let set = sets.find((candidate) => candidate.id === binding.setId);
+        const selector = binding.selector || "active";
+        const id = selector.startsWith("entry:") ? selector.slice(6) : selector.startsWith("slot:") ? set?.slots?.[Number(selector.slice(5)) - 1] : set?.slotsCount > 0 ? set.slots?.[0] : set?.activeEntry;
+        let entry = set?.roster?.find((candidate) => candidate.id === id && candidate.enabled !== false);
+        for (const fieldKey of binding.path || []) {
+          const field = set?.fields?.find((candidate) => candidate.key === fieldKey && candidate.type === "ref");
+          const nextId = entry?.values?.[fieldKey];
+          set = sets.find((candidate) => candidate.id === field?.targetSet);
+          entry = set?.roster?.find((candidate) => candidate.id === nextId && candidate.enabled !== false);
+        }
+        return { set, entry };
+      }
+      function liveSlotIds(set) {
+        if (!set) return [];
+        const raw = set.slotsCount > 0 ? Array.isArray(set.slots) ? set.slots : [] : [set.activeEntry];
+        return [...new Set(raw.filter(Boolean))];
+      }
+      function filterSetEntriesByScope4(set, rawScope = "all", binding = {}, sets = null) {
+        if (!set) return [];
+        const roster = Array.isArray(set.roster) ? set.roster : [];
+        const scope = normalizeRowScope(rawScope, "all");
+        if (scope === "disabled") {
+          return roster.filter((entry) => entry && entry.enabled === false);
+        }
+        if (scope === "all-including-disabled") {
+          return roster.filter(Boolean);
+        }
+        if (scope === "active") {
+          const list = Array.isArray(sets) && sets.length ? sets : [set];
+          const owner = resolveDisplayOwner3(list, { ...binding, setId: set.id }).entry;
+          return owner ? [owner] : [];
+        }
+        if (scope === "slots" || scope === "group-slots" || scope === "out-group-slots") {
+          const byId = new Map(roster.map((entry) => [entry.id, entry]));
+          return liveSlotIds(set).map((id) => byId.get(id)).filter((entry) => {
+            if (!entry || entry.enabled === false) return false;
+            if (scope === "group-slots") return entry.inGroup !== false;
+            if (scope === "out-group-slots") return entry.inGroup === false;
+            return true;
+          });
+        }
+        if (scope === "out-slots") {
+          const slotSet = new Set(liveSlotIds(set));
+          return roster.filter((entry) => entry && entry.enabled !== false && !slotSet.has(entry.id));
+        }
+        if (scope === "group") {
+          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup !== false);
+        }
+        if (scope === "out-group") {
+          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup === false);
+        }
+        return roster.filter((entry) => entry && entry.enabled !== false);
+      }
+      function resolveRelatedFieldValue2(sets = [], set, entry, keyPath, context = {}) {
+        if (!entry || !keyPath) return "";
+        const pathStr = String(keyPath).trim();
+        if (!pathStr) return "";
+        if (pathStr === "$id") return entry.id || "";
+        if (pathStr === "$label") return entry.label || "";
+        if (pathStr === "$role") {
+          const role = context.roleLabel ?? entry._roleLabel ?? entry.values?.$role ?? "";
+          return String(role ?? "");
+        }
+        if (pathStr.startsWith("$parent.")) {
+          const rest = pathStr.slice(8);
+          const setList2 = Array.isArray(sets) ? sets : [];
+          const parentSet = context.parentSet || (entry._parentSetId ? setList2.find((s) => s && s.id === entry._parentSetId) : null);
+          const parentEntry = context.parentEntry || (parentSet && entry._parentEntryId ? parentSet.roster?.find((e) => e && e.id === entry._parentEntryId) : null);
+          if (parentEntry) return resolveRelatedFieldValue2(setList2, parentSet, parentEntry, rest, {});
+          if (entry.values && Object.hasOwn(entry.values, pathStr)) return entry.values[pathStr] ?? "";
+          return "";
+        }
+        const setList = Array.isArray(sets) ? sets : [];
+        const parts = pathStr.split(".").slice(0, 5);
+        let curSet = set || null;
+        let curEntry = entry;
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (!curEntry) return "";
+          if (part === "$label") return curEntry.label || "";
+          if (part === "$id") return curEntry.id || "";
+          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
+          const rawVal = curEntry.values?.[part];
+          if (i < parts.length - 1) {
+            if (!field || field.type !== "ref" || !rawVal) return "";
+            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
+            curEntry = curSet?.roster?.find((e) => e && e.id === rawVal) || null;
+            continue;
+          }
+          if (field && ["ref", "ref_list", "checklist"].includes(field.type)) {
+            const target = setList.find((s) => s && s.id === field.targetSet);
+            const ids = field.type === "ref" ? rawVal ? [rawVal] : [] : field.type === "ref_list" ? Array.isArray(rawVal) ? rawVal : [] : Object.keys(rawVal || {}).filter((k) => Number(rawVal[k]) > 0);
+            const resolved = ids.map((eid) => target?.roster?.find((e) => e && e.id === eid)?.label || "").filter(Boolean).join(", ");
+            if (resolved) return resolved;
+          }
+          if (rawVal !== void 0 && rawVal !== null) return rawVal;
+          if (curEntry[part] !== void 0 && curEntry[part] !== null) return curEntry[part];
+          if (part === "name") return curEntry.label || "";
+          return "";
+        }
+        return "";
+      }
+      function resolveShortRelatedFieldValue3(sets = [], set, entry, keyPath, shortField = "") {
+        if (!entry || !keyPath) return "";
+        const full = resolveRelatedFieldValue2(sets, set, entry, keyPath);
+        if (shortField) {
+          const alternate = resolveRelatedFieldValue2(sets, set, entry, shortField);
+          if (alternate !== "" && alternate != null) return alternate;
+        }
+        if (keyPath === "$role") return entry._shortRoleLabel || full;
+        if (String(keyPath).startsWith("$parent.")) {
+          const parentSet = sets.find((candidate) => candidate.id === entry._parentSetId);
+          const parent = parentSet?.roster?.find((candidate) => candidate.id === entry._parentEntryId);
+          return parent ? resolveShortRelatedFieldValue3(sets, parentSet, parent, String(keyPath).slice(8)) : full;
+        }
+        if (keyPath === "$label") {
+          const first = set?.fields?.[0]?.key;
+          return first && String(entry.values?.[first] ?? "") === String(entry.label || "") && entry.shortValues?.[first] || full;
+        }
+        const parts = String(keyPath).split(".").slice(0, 5);
+        let currentSet = set, currentEntry = entry;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const field2 = currentSet?.fields?.find((candidate) => candidate.key === parts[i] && candidate.type === "ref");
+          const id = currentEntry?.values?.[parts[i]];
+          currentSet = sets.find((candidate) => candidate.id === field2?.targetSet);
+          currentEntry = currentSet?.roster?.find((candidate) => candidate.id === id);
+          if (!currentEntry) return full;
+        }
+        const key = parts[parts.length - 1];
+        if (key === "$label") return resolveShortRelatedFieldValue3(sets, currentSet, currentEntry, "$label");
+        const saved = currentEntry?.shortValues?.[key];
+        if (saved !== "" && saved != null) return saved;
+        const field = currentSet?.fields?.find((candidate) => candidate.key === key);
+        if (field && ["ref", "ref_list"].includes(field.type)) {
+          const target = sets.find((candidate) => candidate && candidate.id === field.targetSet);
+          const raw = currentEntry?.values?.[key];
+          const ids = field.type === "ref_list" ? Array.isArray(raw) ? raw : [] : [raw];
+          const labels = ids.map((id) => target?.roster?.find((candidate) => candidate.id === id)).filter(Boolean).map((linked) => resolveShortRelatedFieldValue3(sets, target, linked, "$label"));
+          return labels.join(", ") || full;
+        }
+        if (field && ["select", "tags"].includes(field.type)) {
+          const raw = currentEntry?.values?.[key];
+          const values = Array.isArray(raw) ? raw : [raw];
+          return values.filter((value) => value != null && value !== "").map((value) => {
+            const option = (field.options || []).find((item) => String(item.value).toLowerCase() === String(value).toLowerCase());
+            return option?.shortLabel || option?.label || value;
+          }).join(", ") || full;
+        }
+        return full;
+      }
+      function resolveRelatedFieldLabel3(sets = [], set, entry, keyPath, short = false) {
+        const parts = String(keyPath || "").split(".").slice(0, 5);
+        if (parts[0] === "$role") return short ? entry?._shortRoleLabel || entry?._roleLabel || "" : entry?._roleLabel || "";
+        if (parts[0] === "$parent") {
+          set = sets.find((candidate) => candidate && candidate.id === entry?._parentSetId);
+          parts.shift();
+        }
+        if (parts.length === 1 && parts[0] === "$label") parts[0] = set?.fields?.[0]?.key || "";
+        let field;
+        for (let i = 0; i < parts.length; i++) {
+          field = set?.fields?.find((candidate) => candidate && candidate.key === parts[i]);
+          if (!field) return "";
+          if (i < parts.length - 1) set = sets.find((candidate) => candidate && candidate.id === field.targetSet);
+        }
+        return short ? field?.shortLabel || field?.label || "" : field?.label || "";
+      }
+      function formatDisplaySetText5(definition, role, sets, set, entry, key, full) {
+        const format = definition?.textFormats?.[role];
+        if (format === "short") return String(resolveShortRelatedFieldValue3(sets, set, entry, key) || full || "");
+        if (format === "field-label" || format === "short-field-label") {
+          return resolveRelatedFieldLabel3(sets, set, entry, key, format === "short-field-label");
+        }
+        return String(full ?? "");
+      }
+      function resolveRelatedFieldType2(sets = [], set, keyPath, parentSet = null) {
+        const pathStr = String(keyPath || "").trim();
+        if (!pathStr) return "text";
+        if (pathStr === "$role" || pathStr === "$label" || pathStr === "$id") return "text";
+        if (pathStr.startsWith("$parent.")) {
+          return resolveRelatedFieldType2(sets, parentSet, pathStr.slice(8), null);
+        }
+        const setList = Array.isArray(sets) ? sets : [];
+        const parts = pathStr.split(".").slice(0, 5);
+        let curSet = set || null;
+        for (let i = 0; i < parts.length; i++) {
+          const part = parts[i];
+          if (part === "$label" || part === "$id") return "text";
+          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
+          if (!field) return "text";
+          if (i < parts.length - 1) {
+            if (field.type !== "ref") return "text";
+            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
+            continue;
+          }
+          return field.type || "text";
+        }
+        return "text";
+      }
+      function matchesMemberFilters(sets = [], catalog, entry, filters = [], context = {}) {
+        if (!Array.isArray(filters) || !filters.length) return true;
+        for (const rule of filters) {
+          if (!rule || !rule.field) continue;
+          const raw = resolveRelatedFieldValue2(sets, catalog, entry, rule.field, context);
+          const actualStr = String(raw ?? "").trim();
+          const actualLower = actualStr.toLowerCase();
+          const targetStr = String(rule.value ?? "").trim();
+          const targetLower = targetStr.toLowerCase();
+          const op = rule.op || "equals";
+          if (op === "not_empty") {
+            if (!actualStr) return false;
+          } else if (op === "empty") {
+            if (actualStr) return false;
+          } else if (op === "equals") {
+            if (actualLower !== targetLower) return false;
+          } else if (op === "not_equals") {
+            if (actualLower === targetLower) return false;
+          } else if (op === "contains") {
+            if (!actualLower.includes(targetLower)) return false;
+          } else if (op === "not_contains") {
+            if (actualLower.includes(targetLower)) return false;
+          } else if (op === "gt") {
+            const a = Number(actualStr), b = Number(targetStr);
+            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
+          } else if (op === "lt") {
+            const a = Number(actualStr), b = Number(targetStr);
+            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
+          }
+        }
+        return true;
+      }
+      module.exports = {
+        DISPLAY_ROW_SCOPES,
+        DISPLAY_ROW_SCOPE_OPTIONS,
+        MEMBER_FILTER_OPS,
+        MEMBER_FILTER_OP_OPTIONS,
+        normalizeRowScope,
+        normalizeMemberSource,
+        normalizeMemberFilters,
+        resolveDisplayOwner: resolveDisplayOwner3,
+        filterSetEntriesByScope: filterSetEntriesByScope4,
+        resolveRelatedFieldValue: resolveRelatedFieldValue2,
+        resolveShortRelatedFieldValue: resolveShortRelatedFieldValue3,
+        resolveRelatedFieldLabel: resolveRelatedFieldLabel3,
+        formatDisplaySetText: formatDisplaySetText5,
+        resolveRelatedFieldType: resolveRelatedFieldType2,
+        matchesMemberFilters
+      };
+    }
+  });
+
   // shared/variable-set-items.cjs
   var require_variable_set_items = __commonJS({
     "shared/variable-set-items.cjs"(exports, module) {
       "use strict";
       var { resolveSelectMeta, normalizeTagsValue, formatTagsValue } = require_variable_options();
       var { trackerMax: trackerMax4 } = require_variable_links();
+      var { resolveShortRelatedFieldValue: resolveShortRelatedFieldValue3, resolveRelatedFieldLabel: resolveRelatedFieldLabel3 } = require_display_source();
       var LINK_TYPES2 = /* @__PURE__ */ new Set(["ref", "ref_list", "checklist"]);
       var RESERVED_SELECTORS = /* @__PURE__ */ new Set(["count", "total", "all"]);
       function isEntryEnabled(entry) {
@@ -5446,6 +5831,63 @@ html.sp-fx-paused .sp-num-prev {
         const res = resolveSimpleField(field, entry, set, setsById, subMeta);
         return res.matched ? { ...res, setId, entryId: entry?.id || "" } : res;
       }
+      function resolveFormattedSetToken2(tokenName, status = {}, fieldLabel = false, shortLabel = true) {
+        if (status?.modules?.variableSets === false) return { matched: false };
+        const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+        const path = String(tokenName || "").replace(/^var\./, "");
+        const validPath = (set, parts) => {
+          if (parts.length === 1 && parts[0] === "$label") return true;
+          for (let i = 0; i < parts.length; i++) {
+            const field = set?.fields?.find((candidate) => candidate.key === parts[i]);
+            if (!field) return false;
+            if (i === parts.length - 1) return !["image", "icon", "color", "toggle", "font", "checklist"].includes(field.type);
+            if (field.type !== "ref") return false;
+            set = sets.find((candidate) => candidate.id === field.targetSet);
+          }
+          return false;
+        };
+        const direct = resolveSetItemToken2(tokenName, status);
+        if (direct.matched && direct.setId && direct.entryId !== void 0) {
+          const set = sets.find((candidate) => candidate.id === direct.setId);
+          const entry = set?.roster?.find((candidate) => candidate.id === direct.entryId);
+          const segments = path.slice(direct.setId.length + 1).split(".");
+          const selectorLength = segments[0] === "all" ? 2 : 1;
+          const tail = segments.slice(selectorLength).filter((part) => part !== "field");
+          const key = !tail.length || tail.length === 1 && tail[0] === "label" ? "$label" : tail.join(".");
+          if (validPath(set, key.split("."))) {
+            return { matched: true, value: fieldLabel ? resolveRelatedFieldLabel3(sets, set, entry, key, shortLabel) : resolveShortRelatedFieldValue3(sets, set, entry, key) };
+          }
+        }
+        const [alias, ...suffix] = path.split(".");
+        const remainder = suffix.filter((part) => part !== "field");
+        const materialized = Array.isArray(status.customVars) ? status.customVars.find((variable) => variable.name === alias) : null;
+        for (const set of sets) {
+          if (materialized && materialized.setId !== set.id) continue;
+          const roster = set.roster || [];
+          const slotIds = set.slotsCount > 0 ? Array.from({ length: set.slotsCount }, (_, index) => set.slots?.[index]) : [set.activeEntry];
+          for (const [index, entryId] of slotIds.entries()) {
+            const entry = roster.find((candidate) => candidate.id === entryId);
+            const slug = String(set.slotNames?.[index] || "").toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^_+|_+$/g, "").slice(0, 24);
+            for (const field of set.fields || []) {
+              if (["image", "icon", "color", "toggle", "font", "checklist"].includes(field.type)) continue;
+              const names = set.slotsCount > 0 ? [`${set.id}_${index + 1}_${field.key}`] : [];
+              if (index === 0) names.push(`${set.id}_${field.key}`);
+              if (slug && !/^\d+$/.test(slug) && slug !== "active") names.push(`${set.id}_${slug}_${field.key}`);
+              if (!names.includes(alias) || remainder.length && field.type !== "ref") continue;
+              const key = [field.key, ...remainder].join(".");
+              if (!validPath(set, key.split("."))) continue;
+              return { matched: true, value: fieldLabel ? resolveRelatedFieldLabel3(sets, set, entry, key, shortLabel) : resolveShortRelatedFieldValue3(sets, set, entry, key) };
+            }
+          }
+        }
+        return { matched: false };
+      }
+      function formatBoundSetText3(definition, role, status, token, full) {
+        const format = definition?.textFormats?.[role];
+        if (!format || format === "full") return String(full ?? "");
+        const formatted = resolveFormattedSetToken2(token, status, format !== "short", format === "short-field-label");
+        return formatted.matched ? String(formatted.value ?? "") : String(full ?? "");
+      }
       function listSetItemChoices2(set) {
         const roster = Array.isArray(set?.roster) ? set.roster : [];
         const enabled = roster.filter(isEntryEnabled);
@@ -5479,6 +5921,8 @@ html.sp-fx-paused .sp-num-prev {
         slugifyEntryLabel: slugifyEntryLabel2,
         entryDisplayLabel,
         resolveSetItemToken: resolveSetItemToken2,
+        resolveFormattedSetToken: resolveFormattedSetToken2,
+        formatBoundSetText: formatBoundSetText3,
         listSetItemChoices: listSetItemChoices2
       };
     }
@@ -5982,275 +6426,6 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
-  // shared/display-source.cjs
-  var require_display_source = __commonJS({
-    "shared/display-source.cjs"(exports, module) {
-      var DISPLAY_ROW_SCOPES = [
-        "all",
-        "group",
-        "out-group",
-        "active",
-        "slots",
-        "out-slots",
-        "group-slots",
-        "out-group-slots",
-        "disabled",
-        "all-including-disabled"
-      ];
-      var DISPLAY_ROW_SCOPE_OPTIONS = [
-        ["all", "All enabled entries"],
-        ["group", "In Group only"],
-        ["out-group", "Out of Group only"],
-        ["active", "Active entry only"],
-        ["slots", "Live slots only"],
-        ["out-slots", "Not in live slots"],
-        ["group-slots", "In Group live slots"],
-        ["out-group-slots", "Out of Group live slots"],
-        ["disabled", "Disabled entries only"],
-        ["all-including-disabled", "All entries (including disabled)"]
-      ];
-      var ROW_SCOPE_ALIASES = {
-        "in-group": "group",
-        ingroup: "group",
-        "not-group": "out-group",
-        outgroup: "out-group",
-        notingroup: "out-group",
-        "not-in-group": "out-group",
-        "not-slots": "out-slots",
-        outslots: "out-slots",
-        "not-in-slots": "out-slots",
-        "not-group-slots": "out-group-slots",
-        outgroupslots: "out-group-slots",
-        "all-disabled": "all-including-disabled",
-        any: "all-including-disabled"
-      };
-      var MEMBER_FILTER_OPS = [
-        "equals",
-        "not_equals",
-        "contains",
-        "not_contains",
-        "not_empty",
-        "empty",
-        "gt",
-        "lt"
-      ];
-      var MEMBER_FILTER_OP_OPTIONS = [
-        ["equals", "equals"],
-        ["not_equals", "does not equal"],
-        ["contains", "contains"],
-        ["not_contains", "does not contain"],
-        ["not_empty", "is not empty"],
-        ["empty", "is empty"],
-        ["gt", "greater than (>)"],
-        ["lt", "less than (<)"]
-      ];
-      var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
-      var SPECIAL_PATH_SEGMENTS = /* @__PURE__ */ new Set(["$label", "$role", "$parent", "$id"]);
-      var cleanFieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_PATH_SEGMENTS.has(part) ? part : cleanKey(part)).filter(Boolean).join(".");
-      function normalizeRowScope(raw, fallback = "all", extraAllowed = []) {
-        const clean = String(raw || "").trim().toLowerCase();
-        if (!clean) return fallback;
-        const mapped = ROW_SCOPE_ALIASES[clean] || clean;
-        if (DISPLAY_ROW_SCOPES.includes(mapped) || extraAllowed.includes(mapped)) return mapped;
-        return fallback;
-      }
-      function normalizeMemberSource(input = {}) {
-        const src = input && typeof input === "object" ? input : {};
-        const mode = src.mode === "linked" ? "linked" : "catalog";
-        const setId = cleanKey(src.setId);
-        const selector = /^(active|slot:\d{1,2}|entry:[a-z0-9_-]{1,60})$/.test(src.selector || "") ? src.selector : "active";
-        const path = (Array.isArray(src.path) ? src.path : []).slice(0, 4).map(cleanKey).filter(Boolean);
-        const fields = [...new Set((Array.isArray(src.fields) ? src.fields : []).slice(0, 20).map(cleanKey).filter(Boolean))];
-        const dedupe = src.dedupe !== false;
-        return { mode, setId, selector, path, fields, dedupe };
-      }
-      function normalizeMemberFilters(input = []) {
-        if (!Array.isArray(input)) return [];
-        return input.slice(0, 12).map((rule) => {
-          if (!rule || typeof rule !== "object") return null;
-          const field = cleanFieldPath(rule.field);
-          if (!field) return null;
-          const op = MEMBER_FILTER_OPS.includes(rule.op) ? rule.op : "equals";
-          const value = String(rule.value ?? "").slice(0, 160);
-          return { field, op, value };
-        }).filter(Boolean);
-      }
-      function resolveDisplayOwner3(sets = [], binding = {}) {
-        let set = sets.find((candidate) => candidate.id === binding.setId);
-        const selector = binding.selector || "active";
-        const id = selector.startsWith("entry:") ? selector.slice(6) : selector.startsWith("slot:") ? set?.slots?.[Number(selector.slice(5)) - 1] : set?.slotsCount > 0 ? set.slots?.[0] : set?.activeEntry;
-        let entry = set?.roster?.find((candidate) => candidate.id === id && candidate.enabled !== false);
-        for (const fieldKey of binding.path || []) {
-          const field = set?.fields?.find((candidate) => candidate.key === fieldKey && candidate.type === "ref");
-          const nextId = entry?.values?.[fieldKey];
-          set = sets.find((candidate) => candidate.id === field?.targetSet);
-          entry = set?.roster?.find((candidate) => candidate.id === nextId && candidate.enabled !== false);
-        }
-        return { set, entry };
-      }
-      function liveSlotIds(set) {
-        if (!set) return [];
-        const raw = set.slotsCount > 0 ? Array.isArray(set.slots) ? set.slots : [] : [set.activeEntry];
-        return [...new Set(raw.filter(Boolean))];
-      }
-      function filterSetEntriesByScope4(set, rawScope = "all", binding = {}, sets = null) {
-        if (!set) return [];
-        const roster = Array.isArray(set.roster) ? set.roster : [];
-        const scope = normalizeRowScope(rawScope, "all");
-        if (scope === "disabled") {
-          return roster.filter((entry) => entry && entry.enabled === false);
-        }
-        if (scope === "all-including-disabled") {
-          return roster.filter(Boolean);
-        }
-        if (scope === "active") {
-          const list = Array.isArray(sets) && sets.length ? sets : [set];
-          const owner = resolveDisplayOwner3(list, { ...binding, setId: set.id }).entry;
-          return owner ? [owner] : [];
-        }
-        if (scope === "slots" || scope === "group-slots" || scope === "out-group-slots") {
-          const byId = new Map(roster.map((entry) => [entry.id, entry]));
-          return liveSlotIds(set).map((id) => byId.get(id)).filter((entry) => {
-            if (!entry || entry.enabled === false) return false;
-            if (scope === "group-slots") return entry.inGroup !== false;
-            if (scope === "out-group-slots") return entry.inGroup === false;
-            return true;
-          });
-        }
-        if (scope === "out-slots") {
-          const slotSet = new Set(liveSlotIds(set));
-          return roster.filter((entry) => entry && entry.enabled !== false && !slotSet.has(entry.id));
-        }
-        if (scope === "group") {
-          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup !== false);
-        }
-        if (scope === "out-group") {
-          return roster.filter((entry) => entry && entry.enabled !== false && entry.inGroup === false);
-        }
-        return roster.filter((entry) => entry && entry.enabled !== false);
-      }
-      function resolveRelatedFieldValue2(sets = [], set, entry, keyPath, context = {}) {
-        if (!entry || !keyPath) return "";
-        const pathStr = String(keyPath).trim();
-        if (!pathStr) return "";
-        if (pathStr === "$id") return entry.id || "";
-        if (pathStr === "$label") return entry.label || "";
-        if (pathStr === "$role") {
-          const role = context.roleLabel ?? entry._roleLabel ?? entry.values?.$role ?? "";
-          return String(role ?? "");
-        }
-        if (pathStr.startsWith("$parent.")) {
-          const rest = pathStr.slice(8);
-          const setList2 = Array.isArray(sets) ? sets : [];
-          const parentSet = context.parentSet || (entry._parentSetId ? setList2.find((s) => s && s.id === entry._parentSetId) : null);
-          const parentEntry = context.parentEntry || (parentSet && entry._parentEntryId ? parentSet.roster?.find((e) => e && e.id === entry._parentEntryId) : null);
-          if (parentEntry) return resolveRelatedFieldValue2(setList2, parentSet, parentEntry, rest, {});
-          if (entry.values && Object.hasOwn(entry.values, pathStr)) return entry.values[pathStr] ?? "";
-          return "";
-        }
-        const setList = Array.isArray(sets) ? sets : [];
-        const parts = pathStr.split(".").slice(0, 5);
-        let curSet = set || null;
-        let curEntry = entry;
-        for (let i = 0; i < parts.length; i++) {
-          const part = parts[i];
-          if (!curEntry) return "";
-          if (part === "$label") return curEntry.label || "";
-          if (part === "$id") return curEntry.id || "";
-          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
-          const rawVal = curEntry.values?.[part];
-          if (i < parts.length - 1) {
-            if (!field || field.type !== "ref" || !rawVal) return "";
-            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
-            curEntry = curSet?.roster?.find((e) => e && e.id === rawVal) || null;
-            continue;
-          }
-          if (field && ["ref", "ref_list", "checklist"].includes(field.type)) {
-            const target = setList.find((s) => s && s.id === field.targetSet);
-            const ids = field.type === "ref" ? rawVal ? [rawVal] : [] : field.type === "ref_list" ? Array.isArray(rawVal) ? rawVal : [] : Object.keys(rawVal || {}).filter((k) => Number(rawVal[k]) > 0);
-            const resolved = ids.map((eid) => target?.roster?.find((e) => e && e.id === eid)?.label || "").filter(Boolean).join(", ");
-            if (resolved) return resolved;
-          }
-          if (rawVal !== void 0 && rawVal !== null) return rawVal;
-          if (curEntry[part] !== void 0 && curEntry[part] !== null) return curEntry[part];
-          if (part === "name") return curEntry.label || "";
-          return "";
-        }
-        return "";
-      }
-      function resolveRelatedFieldType2(sets = [], set, keyPath, parentSet = null) {
-        const pathStr = String(keyPath || "").trim();
-        if (!pathStr) return "text";
-        if (pathStr === "$role" || pathStr === "$label" || pathStr === "$id") return "text";
-        if (pathStr.startsWith("$parent.")) {
-          return resolveRelatedFieldType2(sets, parentSet, pathStr.slice(8), null);
-        }
-        const setList = Array.isArray(sets) ? sets : [];
-        const parts = pathStr.split(".").slice(0, 5);
-        let curSet = set || null;
-        for (let i = 0; i < parts.length; i++) {
-          const part = parts[i];
-          if (part === "$label" || part === "$id") return "text";
-          const field = curSet?.fields?.find((f) => f && f.key === part) || null;
-          if (!field) return "text";
-          if (i < parts.length - 1) {
-            if (field.type !== "ref") return "text";
-            curSet = setList.find((s) => s && s.id === field.targetSet) || null;
-            continue;
-          }
-          return field.type || "text";
-        }
-        return "text";
-      }
-      function matchesMemberFilters(sets = [], catalog, entry, filters = [], context = {}) {
-        if (!Array.isArray(filters) || !filters.length) return true;
-        for (const rule of filters) {
-          if (!rule || !rule.field) continue;
-          const raw = resolveRelatedFieldValue2(sets, catalog, entry, rule.field, context);
-          const actualStr = String(raw ?? "").trim();
-          const actualLower = actualStr.toLowerCase();
-          const targetStr = String(rule.value ?? "").trim();
-          const targetLower = targetStr.toLowerCase();
-          const op = rule.op || "equals";
-          if (op === "not_empty") {
-            if (!actualStr) return false;
-          } else if (op === "empty") {
-            if (actualStr) return false;
-          } else if (op === "equals") {
-            if (actualLower !== targetLower) return false;
-          } else if (op === "not_equals") {
-            if (actualLower === targetLower) return false;
-          } else if (op === "contains") {
-            if (!actualLower.includes(targetLower)) return false;
-          } else if (op === "not_contains") {
-            if (actualLower.includes(targetLower)) return false;
-          } else if (op === "gt") {
-            const a = Number(actualStr), b = Number(targetStr);
-            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
-          } else if (op === "lt") {
-            const a = Number(actualStr), b = Number(targetStr);
-            if (!Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
-          }
-        }
-        return true;
-      }
-      module.exports = {
-        DISPLAY_ROW_SCOPES,
-        DISPLAY_ROW_SCOPE_OPTIONS,
-        MEMBER_FILTER_OPS,
-        MEMBER_FILTER_OP_OPTIONS,
-        normalizeRowScope,
-        normalizeMemberSource,
-        normalizeMemberFilters,
-        resolveDisplayOwner: resolveDisplayOwner3,
-        filterSetEntriesByScope: filterSetEntriesByScope4,
-        resolveRelatedFieldValue: resolveRelatedFieldValue2,
-        resolveRelatedFieldType: resolveRelatedFieldType2,
-        matchesMemberFilters
-      };
-    }
-  });
-
   // shared/display-table.cjs
   var require_display_table = __commonJS({
     "shared/display-table.cjs"(exports, module) {
@@ -6270,9 +6445,11 @@ html.sp-fx-paused .sp-num-prev {
       var fieldPath = (value) => String(value || "").split(".").slice(0, 5).map((part) => SPECIAL_SEGMENTS.has(part) ? part : id(part)).filter(Boolean).join(".");
       var bound = (value, fallback, min, max) => Number.isFinite(Number(value)) && value != null && value !== "" ? Math.min(max, Math.max(min, Number(value))) : fallback;
       function normalizeDisplayTable(input = {}) {
+        const sourceMode = ["schedule", "manual"].includes(input.sourceMode) ? input.sourceMode : "set";
+        const columnKey = (value) => sourceMode === "schedule" && /^schedule:(?:standard|custom|role|catalog|builtin):/.test(String(value || "")) ? String(value).slice(0, 1e3) : fieldPath(value);
         const seen = /* @__PURE__ */ new Set();
         const columns = (Array.isArray(input.columns) ? input.columns : []).slice(0, 12).map((column) => {
-          const key = fieldPath(column.key);
+          const key = columnKey(column.key);
           if (!key || seen.has(key)) throw new Error("Choose a unique field for each table column");
           seen.add(key);
           return {
@@ -6280,20 +6457,44 @@ html.sp-fx-paused .sp-num-prev {
             label: String(column.label || key).slice(0, 80),
             width: bound(column.width, 1, 0.25, 10),
             type: ["text", "image", "color", "toggle"].includes(column.type) ? column.type : "text",
-            align: ["left", "center", "right"].includes(column.align) ? column.align : "left"
+            align: ["left", "center", "right"].includes(column.align) ? column.align : "left",
+            ...column.contentSource === "field-label" ? { contentSource: "field-label" } : {},
+            ...["full", "short"].includes(column.valueFormat) ? { valueFormat: column.valueFormat } : {},
+            ...fieldPath(column.shortField) ? { shortField: fieldPath(column.shortField) } : {}
           };
         });
+        if (!columns.length) columns.push({ key: sourceMode === "schedule" ? "schedule:standard:title" : sourceMode === "manual" ? "column_1" : "$label", label: "Name", width: 1, type: "text", align: "left" });
+        const rowIds = /* @__PURE__ */ new Set();
+        const manualRows = sourceMode === "manual" ? (Array.isArray(input.manualRows) ? input.manualRows : []).slice(0, 200).map((row, index) => {
+          const rowId = id(row?.id) || `row_${index + 1}`;
+          if (rowIds.has(rowId)) throw new Error("Manual table row IDs must be unique");
+          rowIds.add(rowId);
+          return {
+            id: rowId,
+            enabled: row?.enabled !== false,
+            values: Object.fromEntries(columns.map((column) => [column.key, String(row?.values?.[column.key] ?? "").slice(0, 2e3)]))
+          };
+        }) : [];
         return {
-          columns: columns.length ? columns : [{ key: "$label", label: "Name", width: 1, type: "text", align: "left" }],
+          sourceMode,
+          scheduleRange: ["current", "current-upcoming", "all"].includes(input.scheduleRange) ? input.scheduleRange : "current-upcoming",
+          scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
+          scheduleFilters: (Array.isArray(input.scheduleFilters) ? input.scheduleFilters : []).filter((filter) => filter && typeof filter === "object").slice(0, 12).map((filter) => ({
+            field: columnKey(filter.field),
+            op: ["contains", "not_contains", "equals", "not_equals", "empty", "not_empty", "gt", "lt"].includes(filter.op) ? filter.op : "contains",
+            value: String(filter.value ?? "").slice(0, 160)
+          })).filter((filter) => filter.field),
+          columns,
+          manualRows,
           showHeader: input.showHeader !== false,
           rowHeight: bound(input.rowHeight, 44, 20, 200),
           headerHeight: bound(input.headerHeight, 40, 20, 200),
           alternateColor: /^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(input.alternateColor || "") || input.alternateColor === "transparent" || isColorVarExpression(input.alternateColor) ? String(input.alternateColor).trim() : "#ffffff0a",
-          sortKey: fieldPath(input.sortKey),
+          sortKey: columnKey(input.sortKey),
           sortDirection: input.sortDirection === "desc" ? "desc" : "asc",
           rowOrder: [...new Set((Array.isArray(input.rowOrder) ? input.rowOrder : []).slice(0, 200).map(id).filter(Boolean))],
           rowScope: normalizeRowScope(input.rowScope, "all", ["ordered"]),
-          maxRows: Math.round(bound(input.maxRows, 60, 1, 200)),
+          maxRows: Math.round(bound(input.maxRows, 60, sourceMode === "schedule" ? 0 : 1, 200)),
           memberSource: normalizeMemberSource(input.memberSource),
           memberFilters: normalizeMemberFilters(input.memberFilters)
         };
@@ -6328,6 +6529,7 @@ html.sp-fx-paused .sp-num-prev {
             const field = matchingFields.find((f) => f.key === key);
             if (!field) continue;
             const roleLabel = field.label || field.key;
+            const shortLabel = field.shortLabel || roleLabel;
             const raw = sourceEntry.values?.[key];
             const ids = field.type === "ref" ? raw ? [raw] : [] : Array.isArray(raw) ? raw : [];
             for (const entryId of ids) {
@@ -6335,17 +6537,19 @@ html.sp-fx-paused .sp-num-prev {
               if (!entry) continue;
               let rec = collected.get(entry.id);
               if (!rec) {
-                rec = { entry, roleLabels: [] };
+                rec = { entry, roleLabels: [], shortLabels: [] };
                 collected.set(entry.id, rec);
               }
               if (roleLabel && !rec.roleLabels.includes(roleLabel)) rec.roleLabels.push(roleLabel);
+              if (shortLabel && !rec.shortLabels.includes(shortLabel)) rec.shortLabels.push(shortLabel);
             }
           }
-          return [...collected.values()].map(({ entry, roleLabels }) => {
+          return [...collected.values()].map(({ entry, roleLabels, shortLabels }) => {
             const roleStr = roleLabels.join(" \xB7 ");
             return {
               ...entry,
               _roleLabel: roleStr,
+              _shortRoleLabel: shortLabels.join(" \xB7 "),
               _parentSetId: sourceSet.id,
               _parentEntryId: sourceEntry.id,
               values: {
@@ -6372,6 +6576,7 @@ html.sp-fx-paused .sp-num-prev {
               ...entry,
               _instanceKey: `${entry.id}__${key}__${instanceIdx}`,
               _roleLabel: roleLabel,
+              _shortRoleLabel: field.shortLabel || roleLabel,
               _parentSetId: sourceSet.id,
               _parentEntryId: sourceEntry.id,
               values: {
@@ -6385,6 +6590,16 @@ html.sp-fx-paused .sp-num-prev {
         return list;
       }
       function getDisplayRows3(sets = [], definition, binding = {}) {
+        if (definition.table?.sourceMode === "manual") {
+          const table = definition.table;
+          const set = { id: "", fields: table.columns.map((column) => ({ key: column.key, label: column.label, type: column.type })), roster: table.manualRows || [] };
+          let entries2 = set.roster.filter((entry) => entry.enabled !== false && matchesMemberFilters([], set, entry, table.memberFilters));
+          if (table.sortKey) {
+            const collator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
+            entries2 = [...entries2].sort((a, b) => collator.compare(String(a.values?.[table.sortKey] ?? ""), String(b.values?.[table.sortKey] ?? "")) * (table.sortDirection === "desc" ? -1 : 1));
+          }
+          return { set, entries: entries2.slice(0, table.maxRows || 200) };
+        }
         const catalog = sets.find((set) => set.id === definition.catalogId);
         if (!catalog) return { set: null, entries: [] };
         const savedSource = definition.kind === "badge" ? definition.badge?.imageGroup?.memberSource : definition.kind === "table" ? definition.table?.memberSource : null;
@@ -6452,9 +6667,369 @@ html.sp-fx-paused .sp-num-prev {
             return compare.compare(String(av), String(bv)) * (definition.table.sortDirection === "desc" ? -1 : 1);
           });
         }
+        if (definition.kind === "table" && savedSource?.roleLabels === "short") {
+          entries = entries.map((entry) => entry._shortRoleLabel ? { ...entry, _fullRoleLabel: entry._roleLabel, _roleLabel: entry._shortRoleLabel, values: { ...entry.values, $role: entry._shortRoleLabel } } : entry);
+        }
         return { set: catalog, entries: entries.slice(0, definition.table?.maxRows || 200) };
       }
       module.exports = { normalizeDisplayTable, displayFieldValue: displayFieldValue2, getDisplayRows: getDisplayRows3 };
+    }
+  });
+
+  // shared/display-broadcast.cjs
+  var require_display_broadcast = __commonJS({
+    "shared/display-broadcast.cjs"(exports, module) {
+      "use strict";
+      var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
+      var { normalizeRowScope } = require_display_source();
+      var { isColorVarExpression } = require_color_contrast();
+      var VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES2) ? BORDER_STYLES2 : ["solid"]);
+      var VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES2) ? BORDER_ANIM_TYPES2 : ["none"]);
+      var clamp = (v, fb, min, max) => {
+        const n = Number(v);
+        return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
+      };
+      var txt = (v, fb = "", max = 240) => {
+        const s = String(v ?? "").trim();
+        return s ? s.slice(0, max) : fb;
+      };
+      var col = (v, fb) => {
+        const s = String(v || "").trim();
+        if (!s) return fb;
+        if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
+        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
+        if (isColorVarExpression(s)) return s;
+        if (/^rgba?\(/i.test(s)) return s;
+        return fb;
+      };
+      var pick = (v, list, fb) => list.includes(v) ? v : fb;
+      function normalizeCommonStyle(src = {}, defaults = {}) {
+        const d = {
+          fontFamily: "'Inter', sans-serif",
+          fontWeight: "400",
+          bgMode: "solid",
+          background: "#0f172ae6",
+          bgGradientTo: "#1e1b4be6",
+          bgGradientType: "linear",
+          bgGradientAngle: 135,
+          bgGradientAnimate: false,
+          surface: "#182338cc",
+          color: "#f8fafc",
+          mutedColor: "#94a3b8",
+          accent: "#38bdf8",
+          accentSecondary: "#818cf8",
+          borderColor: "#38bdf855",
+          borderWidth: 2,
+          borderStyle: "solid",
+          borderGlow: { enabled: false, color: "#38bdf8", blur: 16, neon: false, inner: false },
+          borderAnimation: { type: "none", speed: 4, size: 35, color2: "#38bdf8", color3: "#818cf8", mode: "spotlight", direction: "cw" },
+          radius: 12,
+          blur: 10,
+          shadow: "soft",
+          textShadow: "none",
+          padding: 16,
+          ...defaults
+        };
+        const rawStyle = String(src.borderStyle || d.borderStyle).trim();
+        const rawAnimType = String(typeof src.borderAnimation === "string" ? src.borderAnimation : src.borderAnimation?.type || d.borderAnimation.type).trim();
+        const glowIn = typeof src.borderGlow === "boolean" ? { enabled: src.borderGlow } : src.borderGlow || {};
+        const animIn = typeof src.borderAnimation === "object" && src.borderAnimation ? src.borderAnimation : {};
+        return {
+          fontFamily: txt(src.fontFamily, d.fontFamily, 120),
+          fontWeight: pick(String(src.fontWeight ?? d.fontWeight), ["400", "500", "600", "700", "800", "900"], d.fontWeight),
+          bgMode: pick(src.bgMode, ["transparent", "solid", "gradient"], d.bgMode),
+          background: col(src.background, d.background),
+          bgGradientTo: col(src.bgGradientTo, d.bgGradientTo),
+          bgGradientType: pick(src.bgGradientType, ["linear", "radial", "conic"], d.bgGradientType),
+          bgGradientAngle: Math.round(clamp(src.bgGradientAngle, d.bgGradientAngle, 0, 360)),
+          bgGradientAnimate: src.bgGradientAnimate === true,
+          surface: col(src.surface, d.surface),
+          color: col(src.color, d.color),
+          mutedColor: col(src.mutedColor, d.mutedColor),
+          accent: col(src.accent, d.accent),
+          accentSecondary: col(src.accentSecondary, d.accentSecondary),
+          borderColor: col(src.borderColor, d.borderColor),
+          borderWidth: Math.round(clamp(src.borderWidth, d.borderWidth, 0, 12)),
+          borderStyle: VALID_BORDER_STYLES.has(rawStyle) ? rawStyle : d.borderStyle,
+          borderGlow: {
+            enabled: glowIn.enabled === true,
+            color: col(glowIn.color, col(src.accent, d.accent)),
+            blur: Math.round(clamp(glowIn.blur, 16, 0, 64)),
+            neon: glowIn.neon === true,
+            inner: glowIn.inner === true
+          },
+          borderAnimation: {
+            type: VALID_BORDER_ANIMS.has(rawAnimType) ? rawAnimType : "none",
+            speed: clamp(animIn.speed, 4, 0.5, 20),
+            size: Math.round(clamp(animIn.size, 35, 5, 100)),
+            color2: col(animIn.color2, col(src.accent, d.accent)),
+            color3: col(animIn.color3, col(src.accentSecondary, d.accentSecondary)),
+            mode: pick(animIn.mode, ["spotlight", "fill"], "spotlight"),
+            direction: pick(animIn.direction, ["cw", "ccw"], "cw")
+          },
+          radius: Math.round(clamp(src.radius, d.radius, 0, 48)),
+          blur: Math.round(clamp(src.blur, d.blur, 0, 32)),
+          shadow: pick(src.shadow, ["none", "soft", "crisp", "glow"], d.shadow),
+          textShadow: pick(src.textShadow, ["none", "soft", "crisp", "strong"], d.textShadow),
+          padding: Math.round(clamp(src.padding, d.padding, 0, 48))
+        };
+      }
+      var LOWER_THIRD_PRESETS = {
+        "sports-desk": {
+          label: "Sports Desk",
+          layout: "classic",
+          accentBar: "left",
+          transition: "slide-left",
+          style: { background: "#0b1222f0", bgMode: "gradient", bgGradientTo: "#162447f0", bgGradientAngle: 105, accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ef444488", borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
+        },
+        "esports-hud": {
+          label: "Esports HUD",
+          layout: "split",
+          accentBar: "left",
+          transition: "wipe",
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "stacked",
+          accentBar: "bottom",
+          transition: "slide-up",
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "neon-cyber": {
+          label: "Neon Cyber",
+          layout: "ribbon",
+          accentBar: "left",
+          transition: "wipe",
+          style: { background: "#0c0820ee", bgMode: "gradient", bgGradientTo: "#240b36ee", bgGradientAngle: 120, accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
+        },
+        newsroom: {
+          label: "Newsroom",
+          layout: "classic",
+          accentBar: "top",
+          transition: "slide-up",
+          style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "minimal-bar",
+          accentBar: "none",
+          transition: "fade",
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        }
+      };
+      function normalizeLowerThird2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const cuesRaw = Array.isArray(src.cues) && src.cues.length ? src.cues : [
+          { id: "cue_1", headline: "Breaking Topic Headline", kicker: "LIVE DISCUSSION", tag: "NOW", avatar: "", accent: "" },
+          { id: "cue_2", headline: "Special Guest Spotlight", kicker: "INTERVIEW \xB7 STUDIO A", tag: "GUEST", avatar: "", accent: "" }
+        ];
+        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
+          id: txt(c?.id, `cue_${idx + 1}`, 40),
+          headline: txt(c?.headline, `Headline ${idx + 1}`, 160),
+          kicker: txt(c?.kicker, "", 140),
+          tag: txt(c?.tag, "", 32),
+          avatar: txt(c?.avatar, "", 400),
+          accent: c?.accent ? col(c.accent, "") : ""
+        }));
+        return {
+          layout: pick(src.layout, ["classic", "split", "stacked", "minimal-bar", "ribbon"], "classic"),
+          align: pick(src.align, ["left", "center", "right"], "left"),
+          transition: pick(src.transition, ["slide-left", "slide-up", "wipe", "fade", "scale"], "slide-left"),
+          accentBar: pick(src.accentBar, ["left", "bottom", "top", "none"], "left"),
+          autoHideSec: Math.round(clamp(src.autoHideSec, 0, 0, 300)),
+          showAvatar: src.showAvatar !== false,
+          showKicker: src.showKicker !== false,
+          showTag: src.showTag !== false,
+          uppercaseKicker: src.uppercaseKicker !== false,
+          headlineSize: Math.round(clamp(src.headlineSize, 28, 14, 72)),
+          kickerSize: Math.round(clamp(src.kickerSize, 14, 10, 36)),
+          sourceMode: pick(src.sourceMode, ["cues", "set", "schedule"], "cues"),
+          scheduleRange: pick(src.scheduleRange, ["current", "current-upcoming", "all"], "current-upcoming"),
+          scheduleIncludeBreaks: src.scheduleIncludeBreaks === true,
+          scheduleHeadlineField: txt(src.scheduleHeadlineField, "schedule:standard:title", 1e3),
+          scheduleKickerField: src.scheduleKickerField === void 0 ? "schedule:standard:players" : txt(src.scheduleKickerField, "", 1e3),
+          scheduleTagField: txt(src.scheduleTagField, "", 1e3),
+          scheduleAvatarField: txt(src.scheduleAvatarField, "", 1e3),
+          setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
+          headlineField: txt(src.headlineField, "label", 60),
+          kickerField: txt(src.kickerField, "", 60),
+          tagField: txt(src.tagField, "", 60),
+          avatarField: txt(src.avatarField, "", 60),
+          cues,
+          style: normalizeCommonStyle(src.style, { padding: 18, radius: 10 })
+        };
+      }
+      var QUOTE_CARD_PRESETS = {
+        "editorial-dark": {
+          label: "Editorial Dark",
+          layout: "editorial",
+          transition: "fade",
+          style: { background: "#0f172af2", bgMode: "gradient", bgGradientTo: "#1e293bf2", bgGradientAngle: 145, accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: "400" }
+        },
+        "broadcast-callout": {
+          label: "Broadcast Callout",
+          layout: "callout",
+          transition: "slide-up",
+          style: { background: "#111827f2", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#d1d5db", borderColor: "#f59e0b88", borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "minimal",
+          transition: "fade",
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#a855f7", accentSecondary: "#ec4899", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "neon-spotlight": {
+          label: "Neon Spotlight",
+          layout: "spotlight",
+          transition: "scale",
+          style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "400" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "minimal",
+          transition: "fade",
+          showQuoteMark: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        }
+      };
+      function normalizeQuoteCard2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const cuesRaw = Array.isArray(src.cues) ? src.cues : [
+          { id: "q_1", quote: "Great broadcasts feel effortless because every cue is ready before the moment happens.", author: "Studio Desk", role: "Producer Note", category: "FEATURED TAKE", avatar: "" },
+          { id: "q_2", quote: "What is the one boss fight that completely changed how you play action games?", author: "@viewer_question", role: "Community Q&A", category: "MAILBAG", avatar: "" }
+        ];
+        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
+          id: txt(c?.id, `q_${idx + 1}`, 40),
+          quote: txt(c?.quote, "", 500),
+          author: txt(c?.author, "", 120),
+          role: txt(c?.role, "", 120),
+          category: txt(c?.category, "", 48),
+          avatar: txt(c?.avatar, "", 400)
+        }));
+        return {
+          layout: pick(src.layout, ["editorial", "callout", "spotlight", "minimal"], "editorial"),
+          transition: pick(src.transition, ["fade", "slide-up", "wipe", "scale"], "fade"),
+          showQuoteMark: src.showQuoteMark !== false,
+          showAvatar: src.showAvatar !== false,
+          showCategory: src.showCategory !== false,
+          showRole: src.showRole !== false,
+          quoteSize: Math.round(clamp(src.quoteSize, 24, 14, 56)),
+          authorSize: Math.round(clamp(src.authorSize, 15, 10, 32)),
+          sourceMode: pick(src.sourceMode, ["cues", "set", "schedule"], "cues"),
+          scheduleRange: pick(src.scheduleRange, ["current", "current-upcoming", "all"], "current-upcoming"),
+          scheduleIncludeBreaks: src.scheduleIncludeBreaks === true,
+          scheduleQuoteField: txt(src.scheduleQuoteField, "schedule:standard:title", 1e3),
+          scheduleAuthorField: src.scheduleAuthorField === void 0 ? "schedule:standard:players" : txt(src.scheduleAuthorField, "", 1e3),
+          scheduleRoleField: txt(src.scheduleRoleField, "", 1e3),
+          scheduleCategoryField: txt(src.scheduleCategoryField, "", 1e3),
+          scheduleAvatarField: txt(src.scheduleAvatarField, "", 1e3),
+          setId: txt(src.setId, "", 80),
+          rowScope: normalizeRowScope(src.rowScope, "all"),
+          quoteField: txt(src.quoteField, "label", 60),
+          authorField: txt(src.authorField, "", 60),
+          roleField: txt(src.roleField, "", 60),
+          categoryField: txt(src.categoryField, "", 60),
+          avatarField: txt(src.avatarField, "", 60),
+          cues,
+          style: normalizeCommonStyle(src.style, { padding: 22, radius: 16 })
+        };
+      }
+      var STATUS_BUG_PRESETS = {
+        "network-live": {
+          label: "Network Live",
+          layout: "pill",
+          showDot: true,
+          showClock: true,
+          style: { background: "#0b1120eb", bgMode: "solid", accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "esports-bug": {
+          label: "Esports Bug",
+          layout: "tag",
+          showDot: true,
+          showClock: false,
+          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
+        },
+        "minimal-glass": {
+          label: "Minimal Glass",
+          layout: "split-clock",
+          showDot: true,
+          showClock: true,
+          style: { background: "#0f172acc", bgMode: "solid", accent: "#22c55e", accentSecondary: "#38bdf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "neon-status": {
+          label: "Neon Status",
+          layout: "pill",
+          showDot: true,
+          showClock: false,
+          style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
+        },
+        "text-only": {
+          label: "Pure White Text (Transparent)",
+          layout: "compact",
+          showDot: false,
+          showClock: false,
+          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        }
+      };
+      function normalizeStatusBug2(input = {}) {
+        const src = input && typeof input === "object" ? input : {};
+        const statesRaw = Array.isArray(src.states) && src.states.length ? src.states : [
+          { id: "live", label: "LIVE", sublabel: "BROADCAST", color: "#ef4444", pulse: true },
+          { id: "no-spoilers", label: "NO SPOILERS", sublabel: "BLIND RUN", color: "#f59e0b", pulse: false },
+          { id: "recording", label: "REC", sublabel: "LOCAL TAPE", color: "#22c55e", pulse: true },
+          { id: "brb", label: "INTERMISSION", sublabel: "BACK SOON", color: "#818cf8", pulse: false }
+        ];
+        const states = statesRaw.slice(0, 24).map((st, idx) => ({
+          id: txt(st?.id, `state_${idx + 1}`, 40),
+          label: txt(st?.label, `STATE ${idx + 1}`, 48),
+          sublabel: txt(st?.sublabel, "", 64),
+          color: col(st?.color, "#ef4444"),
+          pulse: st?.pulse !== false
+        }));
+        return {
+          layout: pick(src.layout, ["pill", "tag", "split-clock", "compact"], "pill"),
+          showDot: src.showDot !== false,
+          showSublabel: src.showSublabel !== false,
+          showClock: src.showClock === true,
+          clockFormat: pick(src.clockFormat, ["12h", "24h", "seconds"], "12h"),
+          fontSize: Math.round(clamp(src.fontSize, 15, 10, 36)),
+          sourceMode: pick(src.sourceMode, ["states", "variable"], "states"),
+          variableName: txt(src.variableName, "", 80),
+          states,
+          style: normalizeCommonStyle(src.style, { padding: 10, radius: 999 })
+        };
+      }
+      module.exports = {
+        normalizeCommonStyle,
+        LOWER_THIRD_PRESETS,
+        normalizeLowerThird: normalizeLowerThird2,
+        QUOTE_CARD_PRESETS,
+        normalizeQuoteCard: normalizeQuoteCard2,
+        STATUS_BUG_PRESETS,
+        normalizeStatusBug: normalizeStatusBug2
+      };
+    }
+  });
+
+  // shared/display-theme-style.cjs
+  var require_display_theme_style = __commonJS({
+    "shared/display-theme-style.cjs"(exports, module) {
+      "use strict";
+      var { normalizeCommonStyle } = require_display_broadcast();
+      function preserveThemeBorder(input = {}) {
+        const keys = ["borderStyle", "borderGlow", "borderAnimation"];
+        if (!keys.some((key) => Object.prototype.hasOwnProperty.call(input, key))) return {};
+        const normalized = normalizeCommonStyle(input);
+        return Object.fromEntries(keys.filter((key) => Object.prototype.hasOwnProperty.call(input, key)).map((key) => [key, normalized[key]]));
+      }
+      function normalizeLegacySurface(input = {}) {
+        const style = normalizeCommonStyle(input, { bgMode: "solid", blur: 0, shadow: "none" });
+        const keys = ["fontWeight", "bgMode", "bgGradientTo", "bgGradientType", "bgGradientAngle", "bgGradientAnimate", "accent", "blur", "shadow", "textShadow"];
+        return Object.fromEntries(keys.filter((key) => Object.prototype.hasOwnProperty.call(input, key)).map((key) => [key, style[key]]));
+      }
+      module.exports = { preserveThemeBorder, normalizeLegacySurface };
     }
   });
 
@@ -6462,7 +7037,8 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_counter = __commonJS({
     "shared/display-counter.cjs"(exports, module) {
       "use strict";
-      var { DISPLAY_ROW_SCOPES, filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
+      var { DISPLAY_ROW_SCOPES, filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope, formatDisplaySetText: formatDisplaySetText5 } = require_display_source();
       var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
       var { isColorVarExpression } = require_color_contrast();
       var COUNTER_STYLES = ["pips", "hearts", "stars", "diamonds", "squares", "bars", "icon", "tally", "tally-chalk", "number"];
@@ -6654,6 +7230,8 @@ html.sp-fx-paused .sp-num-prev {
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
+          ...preserveThemeBorder(input),
+          ...normalizeLegacySurface(input),
           sourceMode: SOURCE_MODES.includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           variables,
           valueField: cleanKey(input.valueField),
@@ -6761,7 +7339,7 @@ html.sp-fx-paused .sp-num-prev {
               entryId: entry.id,
               entry,
               valueField: valueFieldKey,
-              label,
+              label: formatDisplaySetText5(definition, "label", sets, setObj, entry, cfg.labelField, label),
               value,
               cap,
               min: fieldDef?.min ?? null,
@@ -6817,6 +7395,7 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_meter = __commonJS({
     "shared/display-meter.cjs"(exports, module) {
       "use strict";
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
       var { COUNTER_THEME_PRESETS, resolveCounterRows: resolveCounterRows2 } = require_display_counter();
       var { normalizeRowScope } = require_display_source();
       var { normalizeNumberAnim: normalizeNumberAnim2 } = require_number_anim();
@@ -6888,6 +7467,8 @@ html.sp-fx-paused .sp-num-prev {
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
+          ...preserveThemeBorder(input),
+          ...normalizeLegacySurface(input),
           sourceMode: input.sourceMode === "set" ? "set" : "variables",
           variables,
           valueField: cleanKey(input.valueField),
@@ -6971,12 +7552,152 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
+  // shared/display-schedule.cjs
+  var require_display_schedule = __commonJS({
+    "shared/display-schedule.cjs"(exports, module) {
+      "use strict";
+      var STANDARD_FIELDS = [
+        ["title", "Title"],
+        ["cue", "Cue"],
+        ["subtitle", "Subtitle"],
+        ["category", "Category"],
+        ["system", "System"],
+        ["systemTech", "System tech"],
+        ["year", "Year"],
+        ["estimate", "Estimate"],
+        ["players", "Players"],
+        ["hosts", "Hosts"],
+        ["commentators", "Commentators"],
+        ["tags", "Tags"],
+        ["coverArt", "Cover art"],
+        ["expectedStartMs", "Expected start"],
+        ["expectedEndMs", "Expected end"]
+      ];
+      var scheduleCollator = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
+      var encode = (value) => encodeURIComponent(String(value || ""));
+      function decode(value) {
+        try {
+          return decodeURIComponent(value || "");
+        } catch {
+          return "";
+        }
+      }
+      function scheduleFieldOptions(rundown = {}, sets = []) {
+        rundown || (rundown = {});
+        const options = STANDARD_FIELDS.map(([key, label]) => [`schedule:standard:${key}`, label]);
+        const events = Array.isArray(rundown.events) ? rundown.events : [];
+        const custom = /* @__PURE__ */ new Set(), roles = /* @__PURE__ */ new Set(), catalogs = /* @__PURE__ */ new Set(), catalogFields = /* @__PURE__ */ new Map();
+        for (const event of events) {
+          Object.keys(event.custom || {}).forEach((key) => custom.add(key));
+          Object.keys(event.resolvedRoles || {}).forEach((key) => roles.add(key));
+          Object.entries(event.resolvedCatalogs || {}).forEach(([key, value]) => {
+            if (value && !Array.isArray(value) && !("entryId" in value) && !("label" in value)) {
+              if (!catalogFields.has(key)) catalogFields.set(key, /* @__PURE__ */ new Set());
+              Object.keys(value).forEach((field) => catalogFields.get(key).add(field));
+            } else catalogs.add(key);
+          });
+        }
+        for (const key of [...custom].sort()) options.push([`schedule:custom:${encode(key)}`, `Custom: ${key}`]);
+        const links = Array.isArray(rundown.catalogs) ? rundown.catalogs : [];
+        const people = links.find((link) => link.kind === "people");
+        const addLinked = (type, key, label, setId) => {
+          options.push([`schedule:${type}:${encode(key)}:label`, `${label}: Name`]);
+          const set = sets.find((item) => item.id === setId);
+          for (const field of set?.fields || []) {
+            if (["ref", "ref_list", "checklist"].includes(field.type)) continue;
+            options.push([`schedule:${type}:${encode(key)}:${encode(field.key)}`, `${label}: ${field.label || field.key}`]);
+          }
+        };
+        for (const key of [...roles].sort()) addLinked("role", key, key, people?.setId);
+        for (const key of [...catalogs].sort()) {
+          const link = links.find((item) => item.id === key);
+          addLinked("catalog", key, link?.name || key, link?.setId);
+        }
+        for (const [key, fields] of catalogFields) {
+          const link = links.find((item) => item.id === key);
+          for (const field of [...fields].sort()) addLinked("catalog", `${key}:${field}`, `${link?.name || key} / ${field}`, link?.setId);
+        }
+        for (const kind of ["games", "systems"]) {
+          const link = links.find((item) => item.kind === kind);
+          if (link) addLinked("builtin", kind, link.name || kind, link.setId);
+        }
+        return options;
+      }
+      function scheduleRows3(rundown = {}, feed = {}, range = "current-upcoming", includeBreaks = false) {
+        rundown || (rundown = {});
+        feed || (feed = {});
+        const events = Array.isArray(rundown.events) ? rundown.events : [];
+        const currentId = feed.provider === "ontime" ? feed.current?.id : rundown.currentId;
+        const index = events.findIndex((event) => event.id === currentId);
+        let rows = range === "all" ? events : range === "current" ? index < 0 ? [] : [events[index]] : events.slice(Math.max(index, 0));
+        if (!includeBreaks) rows = rows.filter((event) => !event.isBreak);
+        return rows;
+      }
+      function scheduleFieldValue3(event, path, rundown = {}, sets = []) {
+        rundown || (rundown = {});
+        const [, kind, encodedKey, encodedField] = String(path || "").split(":");
+        const key = decode(encodedKey);
+        if (kind === "standard") {
+          const value = event?.[key];
+          if (key === "expectedStartMs" || key === "expectedEndMs") {
+            return value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+          }
+          return Array.isArray(value) ? value.join(", ") : value ?? "";
+        }
+        if (kind === "custom") return event?.custom?.[key] ?? "";
+        const links = Array.isArray(rundown.catalogs) ? rundown.catalogs : [];
+        const catalogKey = kind === "catalog" ? links.find((item) => item.id === key)?.id : null;
+        const catalogLink = kind === "catalog" && !catalogKey ? links.find((item) => key.startsWith(`${item.id}:`)) : null;
+        const link = kind === "role" ? links.find((item) => item.kind === "people") : kind === "builtin" ? links.find((item) => item.kind === key) : links.find((item) => item.id === key) || catalogLink;
+        const meta = kind === "role" ? event?.resolvedRoles?.[key] : kind === "builtin" ? key === "games" ? event?.gameMeta : event?.systemMeta : catalogLink ? event?.resolvedCatalogs?.[catalogLink.id]?.[key.slice(catalogLink.id.length + 1)] : event?.resolvedCatalogs?.[key];
+        const field = decode(encodedField);
+        const set = sets.find((item) => item.id === link?.setId);
+        return (Array.isArray(meta) ? meta : [meta]).filter(Boolean).map((item) => {
+          if (field === "label") return item.label || item.raw || "";
+          const entry = set?.roster?.find((candidate) => candidate.id === item.entryId);
+          return entry?.values?.[field] ?? "";
+        }).filter((value) => value !== "").join(", ");
+      }
+      function matchesScheduleFilters2(event, filters, rundown, sets) {
+        return (filters || []).every((filter) => {
+          const value = String(scheduleFieldValue3(event, filter.field, rundown, sets)).trim().toLowerCase();
+          const expected = String(filter.value ?? "").trim().toLowerCase();
+          if (filter.op === "empty") return !value.trim();
+          if (filter.op === "not_empty") return Boolean(value.trim());
+          if (filter.op === "equals") return value === expected;
+          if (filter.op === "not_equals") return value !== expected;
+          if (filter.op === "not_contains") return !value.includes(expected);
+          if (filter.op === "gt") return Number.isFinite(Number(value)) && Number.isFinite(Number(expected)) && Number(value) > Number(expected);
+          if (filter.op === "lt") return Number.isFinite(Number(value)) && Number.isFinite(Number(expected)) && Number(value) < Number(expected);
+          return value.includes(expected);
+        });
+      }
+      function sortScheduleRows2(rows, field, direction, rundown, sets) {
+        const timeField = ["schedule:standard:expectedStartMs", "schedule:standard:expectedEndMs"].includes(field);
+        const key = timeField ? field.slice("schedule:standard:".length) : "";
+        const value = (event) => {
+          if (timeField) return event?.[key] != null && event[key] !== "" && Number.isFinite(Number(event[key])) ? Number(event[key]) : null;
+          return String(scheduleFieldValue3(event, field, rundown, sets));
+        };
+        const sign = direction === "desc" ? -1 : 1;
+        return [...rows].sort((a, b) => {
+          const left = value(a), right = value(b);
+          if (timeField && (left === null || right === null)) return left === right ? 0 : left === null ? 1 : -1;
+          return sign * (typeof left === "number" && typeof right === "number" ? left - right : scheduleCollator.compare(String(left), String(right)));
+        });
+      }
+      module.exports = { scheduleFieldOptions, scheduleRows: scheduleRows3, scheduleFieldValue: scheduleFieldValue3, matchesScheduleFilters: matchesScheduleFilters2, sortScheduleRows: sortScheduleRows2 };
+    }
+  });
+
   // shared/display-ticker.cjs
   var require_display_ticker = __commonJS({
     "shared/display-ticker.cjs"(exports, module) {
       "use strict";
-      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope, formatDisplaySetText: formatDisplaySetText5 } = require_display_source();
       var { isColorVarExpression } = require_color_contrast();
+      var { scheduleRows: scheduleRows3, scheduleFieldValue: scheduleFieldValue3 } = require_display_schedule();
       var TICKER_THEMES = ["esports", "sports", "modern", "arcade", "minimal"];
       var TICKER_SEPARATORS = ["dot", "diamond", "slash", "bar", "none"];
       var cleanKey = (value) => String(value || "").replace(/[^a-z0-9_-]/gi, "_").slice(0, 60);
@@ -7079,7 +7800,14 @@ html.sp-fx-paused .sp-num-prev {
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
-          sourceMode: input.sourceMode === "set" ? "set" : "list",
+          ...preserveThemeBorder(input),
+          ...normalizeLegacySurface(input),
+          sourceMode: ["set", "schedule"].includes(input.sourceMode) ? input.sourceMode : "list",
+          scheduleRange: ["current", "current-upcoming", "all"].includes(input.scheduleRange) ? input.scheduleRange : "current-upcoming",
+          scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
+          scheduleLabelField: cleanText(input.scheduleLabelField || "schedule:standard:title", 1e3),
+          scheduleSubField: cleanText(input.scheduleSubField, 1e3),
+          scheduleImageField: cleanText(input.scheduleImageField, 1e3),
           listVariable: cleanVarName(input.listVariable),
           labelField,
           subField: cleanKey(input.subField),
@@ -7110,6 +7838,15 @@ html.sp-fx-paused .sp-num-prev {
         const cfg = normalizeDisplayTicker2(definition?.ticker);
         const customVars = Array.isArray(status.customVars) ? status.customVars : Array.isArray(status.variables) ? status.variables : [];
         const sets = Array.isArray(status.variableSets) ? status.variableSets : Array.isArray(status.sets) ? status.sets : [];
+        if (!binding?.variableName && cfg.sourceMode === "schedule") {
+          return scheduleRows3(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).slice(0, cfg.maxItems).map((event) => ({
+            key: `schedule:${event.id}`,
+            text: String(scheduleFieldValue3(event, cfg.scheduleLabelField, status.scheduleRundown, sets)),
+            sub: String(scheduleFieldValue3(event, cfg.scheduleSubField, status.scheduleRundown, sets)),
+            image: cfg.showImages ? String(scheduleFieldValue3(event, cfg.scheduleImageField, status.scheduleRundown, sets)) : "",
+            entry: null
+          })).filter((item) => item.text);
+        }
         if (binding?.variableName || cfg.sourceMode === "list") {
           const varName = binding?.variableName || cfg.listVariable;
           if (!varName) return [];
@@ -7132,8 +7869,8 @@ html.sp-fx-paused .sp-num-prev {
         const imgKey = cfg.imageField || (setObj.fields || []).find((f) => f.type === "image")?.key || "";
         return entries.slice(0, cfg.maxItems).map((entry) => ({
           key: `set:${setObj.id}:${entry.id}`,
-          text: cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),
-          sub: cfg.subField ? String(entry.values?.[cfg.subField] ?? "").trim() : "",
+          text: formatDisplaySetText5(definition, "label", sets, setObj, entry, cfg.labelField, cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id)),
+          sub: cfg.subField ? formatDisplaySetText5(definition, "subtitle", sets, setObj, entry, cfg.subField, String(entry.values?.[cfg.subField] ?? "").trim()) : "",
           image: cfg.showImages && imgKey ? String(entry.values?.[imgKey] ?? "").trim() : "",
           entry
         })).filter((item) => item.text);
@@ -7153,8 +7890,9 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_bingo = __commonJS({
     "shared/display-bingo.cjs"(exports, module) {
       "use strict";
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
       var { COUNTER_THEME_PRESETS } = require_display_counter();
-      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope, formatDisplaySetText: formatDisplaySetText5 } = require_display_source();
       var { isColorVarExpression } = require_color_contrast();
       var BINGO_SIZES = [3, 4, 5];
       var BINGO_STAMP_STYLES = ["check", "x", "dauber", "fill", "star"];
@@ -7239,6 +7977,8 @@ html.sp-fx-paused .sp-num-prev {
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
+          ...preserveThemeBorder(input),
+          ...normalizeLegacySurface(input),
           sourceMode: ["custom", "list", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           items: items.length ? items : [...DEFAULT_BINGO_ITEMS],
@@ -7328,7 +8068,7 @@ html.sp-fx-paused .sp-num-prev {
             const scope = binding?.rows || cfg.rowScope || "all";
             pool = filterSetEntriesByScope4(setObj, scope, binding, sets).map((entry) => ({
               id: entry.id,
-              label: cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),
+              label: formatDisplaySetText5(definition, "label", sets, setObj, entry, cfg.labelField, cfg.labelField === "$label" ? entry.label || entry.id : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id)),
               image: cfg.showImages && imgKey ? String(entry.values?.[imgKey] ?? "").trim() : "",
               entry
             }));
@@ -7395,7 +8135,8 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_checklist = __commonJS({
     "shared/display-checklist.cjs"(exports, module) {
       "use strict";
-      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope, formatDisplaySetText: formatDisplaySetText5 } = require_display_source();
       var { isColorVarExpression } = require_color_contrast();
       var CHECKLIST_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CHECKLIST_CHECK_STYLES = ["check", "box", "circle", "dot"];
@@ -7570,6 +8311,8 @@ html.sp-fx-paused .sp-num-prev {
         const rawLabelField = String(input.labelField || "$label").trim();
         const labelField = rawLabelField === "$label" ? "$label" : cleanKey(rawLabelField) || "$label";
         return {
+          ...preserveThemeBorder(input),
+          ...normalizeLegacySurface(input),
           sourceMode: CHECKLIST_SOURCE_MODES.includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
           items: items.length ? items : [...DEFAULT_CHECKLIST_ITEMS],
           variables,
@@ -7634,7 +8377,7 @@ html.sp-fx-paused .sp-num-prev {
               const done = cfg.doneField ? isTruthyValue(entry.values?.[cfg.doneField]) : checkedSet.has(index);
               rawList.push({
                 index,
-                label,
+                label: formatDisplaySetText5(definition, "label", sets, setObj, entry, cfg.labelField, label),
                 done,
                 entry
               });
@@ -7690,8 +8433,10 @@ html.sp-fx-paused .sp-num-prev {
   var require_display_carousel = __commonJS({
     "shared/display-carousel.cjs"(exports, module) {
       "use strict";
-      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope } = require_display_source();
+      var { preserveThemeBorder } = require_display_theme_style();
+      var { filterSetEntriesByScope: filterSetEntriesByScope4, normalizeRowScope, formatDisplaySetText: formatDisplaySetText5 } = require_display_source();
       var { isColorVarExpression } = require_color_contrast();
+      var { scheduleRows: scheduleRows3, scheduleFieldValue: scheduleFieldValue3 } = require_display_schedule();
       var CAROUSEL_THEMES = ["modern", "esports", "sports", "arcade", "minimal", "cozy"];
       var CAROUSEL_LAYOUTS = [
         "auto",
@@ -7737,11 +8482,11 @@ html.sp-fx-paused .sp-num-prev {
       var CAROUSEL_DOTS_POSITIONS = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-right"];
       var CAROUSEL_PROGRESS_POSITIONS = ["bottom", "top"];
       var CAROUSEL_ACCENT_BARS = ["none", "left", "top", "bottom", "right"];
-      var CAROUSEL_SHADOWS = ["none", "soft", "elevated", "glow"];
+      var CAROUSEL_SHADOWS = ["none", "soft", "crisp", "elevated", "glow"];
       var CAROUSEL_TEXT_SHADOWS = ["none", "soft", "crisp", "glow"];
       var CAROUSEL_TEXT_TRANSFORMS = ["none", "uppercase", "capitalize"];
       var CAROUSEL_TEXT_FITS = ["shrink", "fit", "none"];
-      var CAROUSEL_GRADIENT_TYPES = ["linear", "radial"];
+      var CAROUSEL_GRADIENT_TYPES = ["linear", "radial", "conic"];
       var CAROUSEL_GRADIENT_POSITIONS = ["center", "top", "bottom", "left", "right"];
       var CAROUSEL_GRADIENT_BLENDS = ["smooth", "stepped"];
       var CAROUSEL_CARD_MODES = ["standard", "blueprint", "badge"];
@@ -8112,7 +8857,15 @@ html.sp-fx-paused .sp-num-prev {
         const defaultSubSize = Math.max(10, Math.round(fontSize * 0.72));
         const defaultBadgeSize = Math.max(9, Math.round(fontSize * 0.56));
         return {
-          sourceMode: ["custom", "set"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+          ...preserveThemeBorder(input),
+          sourceMode: ["custom", "set", "schedule"].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+          scheduleRange: ["current", "current-upcoming", "all"].includes(input.scheduleRange) ? input.scheduleRange : "current-upcoming",
+          scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
+          scheduleTitleField: cleanText(input.scheduleTitleField || "schedule:standard:title", 1e3),
+          scheduleSubtitleField: cleanText(input.scheduleSubtitleField, 1e3),
+          scheduleBadgeField: cleanText(input.scheduleBadgeField, 1e3),
+          scheduleImageField: cleanText(input.scheduleImageField, 1e3),
+          scheduleMaxItems: Math.round(bound(input.scheduleMaxItems, MAX_SLIDES, 1, MAX_SLIDES)),
           slides: rawSlides ? rawSlides : def.slides,
           rowScope: normalizeRowScope(input.rowScope, def.rowScope),
           cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
@@ -8226,16 +8979,33 @@ html.sp-fx-paused .sp-num-prev {
       function resolveCarouselSlides2(definition, binding = {}, status = {}) {
         const cfg = normalizeDisplayCarousel2(definition?.carousel || {});
         const slides = [];
-        if (cfg.sourceMode === "set") {
+        if (cfg.sourceMode === "schedule") {
+          const sets = Array.isArray(status.variableSets) ? status.variableSets : [];
+          const value = (event, field) => scheduleFieldValue3(event, field, status.scheduleRundown, sets);
+          scheduleRows3(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).slice(0, cfg.scheduleMaxItems).forEach((event, index) => {
+            slides.push({
+              index,
+              title: cleanText(value(event, cfg.scheduleTitleField), 120),
+              subtitle: cleanText(value(event, cfg.scheduleSubtitleField), 220),
+              badge: cleanText(value(event, cfg.scheduleBadgeField), 40),
+              image: cleanUrl(value(event, cfg.scheduleImageField)),
+              weight: 1,
+              duration: 0,
+              accentColor: "",
+              background: "",
+              entry: null
+            });
+          });
+        } else if (cfg.sourceMode === "set") {
           const sets = Array.isArray(status.variableSets) ? status.variableSets : [];
           const targetSetId = binding.setId || definition?.catalogId || "";
           const set = sets.find((s) => s.id === targetSetId) || sets[0];
           if (set) {
             const entries = resolveSetEntries(set, cfg.rowScope, binding, sets);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
-              const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
-              const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);
-              const badge = cleanText(fieldValue(entry, cfg.badgeField, sets, set), 40);
+              const title = cleanText(formatDisplaySetText5(definition, "title", sets, set, entry, cfg.titleField, fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id), 120);
+              const subtitle = cleanText(formatDisplaySetText5(definition, "subtitle", sets, set, entry, cfg.subtitleField, fieldValue(entry, cfg.subtitleField, sets, set)), 220);
+              const badge = cleanText(formatDisplaySetText5(definition, "badge", sets, set, entry, cfg.badgeField, fieldValue(entry, cfg.badgeField, sets, set)), 40);
               const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
               const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
               const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
@@ -8243,7 +9013,7 @@ html.sp-fx-paused .sp-num-prev {
               const duration = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(Math.min(120, Math.max(2, rawDur))) : 0;
               const resolvedFields = cfg.cardMode === "blueprint" && cfg.fieldLayout.length ? cfg.fieldLayout.map((f) => ({
                 ...f,
-                value: f.style === "image" ? cleanUrl(fieldValue(entry, f.key, sets, set)) : cleanText(fieldValue(entry, f.key, sets, set), 220)
+                value: f.style === "image" ? cleanUrl(fieldValue(entry, f.key, sets, set)) : cleanText(formatDisplaySetText5(definition, `field_${f.key}`, sets, set, entry, f.key, fieldValue(entry, f.key, sets, set)), 220)
               })) : [];
               slides.push({ index, title, subtitle, badge, image, weight, duration, accentColor: "", background: "", entry, set, resolvedFields });
             });
@@ -8444,6 +9214,7 @@ html.sp-fx-paused .sp-num-prev {
             bgContrast: 100,
             bgSaturation: 100,
             backdropBlur: 12,
+            blurOnSurface: false,
             borderWidth: 2,
             borderRadius: 24,
             borderStyle: "solid",
@@ -8525,7 +9296,7 @@ html.sp-fx-paused .sp-num-prev {
             bgImageUrl: str(rawStyle.bgImageUrl, "", 500),
             bgImageFit: rawStyle.bgImageFit === "contain" ? "contain" : "cover",
             bgImageOpacity: Math.round(num(rawStyle.bgImageOpacity, 100, 0, 100)),
-            bgGradientType: rawStyle.bgGradientType === "radial" ? "radial" : "linear",
+            bgGradientType: oneOf(rawStyle.bgGradientType, ["linear", "radial", "conic"], "linear"),
             bgGradientAngle: Math.round(num(rawStyle.bgGradientAngle, def.style.bgGradientAngle, 0, 360)),
             bgGradientPosition: oneOf(rawStyle.bgGradientPosition, ["center", "top", "bottom", "left", "right", "top left", "top right", "bottom left", "bottom right"], "center"),
             bgGradientColors: rawGradColors.length >= 2 ? rawGradColors : [...def.style.bgGradientColors],
@@ -8536,6 +9307,7 @@ html.sp-fx-paused .sp-num-prev {
             bgContrast: Math.round(num(rawStyle.bgContrast, 100, 20, 200)),
             bgSaturation: Math.round(num(rawStyle.bgSaturation, 100, 0, 250)),
             backdropBlur: Math.round(num(rawStyle.backdropBlur, def.style.backdropBlur, 0, 40)),
+            blurOnSurface: rawStyle.blurOnSurface === true,
             borderWidth: Math.round(num(rawStyle.borderWidth, def.style.borderWidth, 0, 24)),
             borderRadius: Math.round(num(rawStyle.borderRadius, def.style.borderRadius, 0, 120)),
             borderStyle: BORDER_STYLES2.includes(rawStyle.borderStyle) ? rawStyle.borderStyle : "solid",
@@ -8556,7 +9328,7 @@ html.sp-fx-paused .sp-num-prev {
               mode: oneOf(rawStyle.borderAnimation?.mode, ["spotlight", "two-tone", "fade-white", "fade-black", "rainbow"], "spotlight"),
               direction: oneOf(rawStyle.borderAnimation?.direction, ["cw", "ccw", "alternate"], "cw")
             },
-            shadow: ["none", "subtle", "medium", "dramatic", "neon"].includes(rawStyle.shadow) ? rawStyle.shadow : def.style.shadow,
+            shadow: ["none", "subtle", "medium", "crisp", "dramatic", "neon"].includes(rawStyle.shadow) ? rawStyle.shadow : def.style.shadow,
             padding: Math.round(num(rawStyle.padding, def.style.padding, 0, 96)),
             fontFamily: str(rawStyle.fontFamily, def.style.fontFamily, 120) || def.style.fontFamily,
             fontWeight: ["400", "500", "600", "700", "800", "900"].includes(String(rawStyle.fontWeight)) ? String(rawStyle.fontWeight) : def.style.fontWeight,
@@ -8734,6 +9506,7 @@ html.sp-fx-paused .sp-num-prev {
     "shared/display-speaker-badge.cjs"(exports, module) {
       "use strict";
       var { isColorVarExpression } = require_color_contrast();
+      var { preserveThemeBorder } = require_display_theme_style();
       var SPEAKER_LAYOUTS = ["horizontal", "cspan-banner", "compact-pill", "vertical-card", "avatar-only"];
       var AVATAR_SHAPES = ["circle", "squircle", "square"];
       var text = (value, limit = 120) => String(value ?? "").trim().slice(0, limit);
@@ -8812,7 +9585,7 @@ html.sp-fx-paused .sp-num-prev {
         const vis = src.visibility || {};
         const fx = src.effects || {};
         const st = src.style || {};
-        const cleanFont = (value) => text(value, 120).replace(/[;{}<>]/g, "");
+        const cleanFont = (value) => text(value, 120).replace(/[;<>]/g, "");
         return {
           layout: SPEAKER_LAYOUTS.includes(src.layout) ? src.layout : def.layout,
           profile: {
@@ -8851,6 +9624,17 @@ html.sp-fx-paused .sp-num-prev {
             statusColor: hexColor(fx.statusColor, def.effects.statusColor)
           },
           style: {
+            ...preserveThemeBorder(st),
+            ...st.gradient && typeof st.gradient === "object" ? {
+              gradient: {
+                enabled: st.gradient.enabled === true,
+                from: hexColor(st.gradient.from, def.style.background),
+                to: hexColor(st.gradient.to, def.style.background),
+                type: ["linear", "radial", "conic"].includes(st.gradient.type) ? st.gradient.type : "linear",
+                angle: num(st.gradient.angle, 135, 0, 360),
+                animate: st.gradient.animate === true
+              }
+            } : {},
             background: hexColor(st.background, def.style.background),
             color: hexColor(st.color, def.style.color),
             borderColor: hexColor(st.borderColor, def.style.borderColor),
@@ -8878,330 +9662,6 @@ html.sp-fx-paused .sp-num-prev {
         AVATAR_SHAPES,
         defaultSpeakerBadge,
         normalizeDisplaySpeakerBadge
-      };
-    }
-  });
-
-  // shared/display-broadcast.cjs
-  var require_display_broadcast = __commonJS({
-    "shared/display-broadcast.cjs"(exports, module) {
-      "use strict";
-      var { BORDER_STYLES: BORDER_STYLES2, BORDER_ANIM_TYPES: BORDER_ANIM_TYPES2 } = require_border_catalog();
-      var { normalizeRowScope } = require_display_source();
-      var { isColorVarExpression } = require_color_contrast();
-      var VALID_BORDER_STYLES = new Set(Array.isArray(BORDER_STYLES2) ? BORDER_STYLES2 : ["solid"]);
-      var VALID_BORDER_ANIMS = new Set(Array.isArray(BORDER_ANIM_TYPES2) ? BORDER_ANIM_TYPES2 : ["none"]);
-      var clamp = (v, fb, min, max) => {
-        const n = Number(v);
-        return Number.isFinite(n) && v !== "" && v != null ? Math.max(min, Math.min(max, n)) : fb;
-      };
-      var txt = (v, fb = "", max = 240) => {
-        const s = String(v ?? "").trim();
-        return s ? s.slice(0, max) : fb;
-      };
-      var col = (v, fb) => {
-        const s = String(v || "").trim();
-        if (!s) return fb;
-        if (s.toLowerCase() === "transparent" || s.toLowerCase() === "none") return "transparent";
-        if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(s)) return s;
-        if (isColorVarExpression(s)) return s;
-        if (/^rgba?\(/i.test(s)) return s;
-        return fb;
-      };
-      var pick = (v, list, fb) => list.includes(v) ? v : fb;
-      function normalizeCommonStyle(src = {}, defaults = {}) {
-        const d = {
-          fontFamily: "'Inter', sans-serif",
-          fontWeight: "400",
-          bgMode: "solid",
-          background: "#0f172ae6",
-          bgGradientTo: "#1e1b4be6",
-          bgGradientType: "linear",
-          bgGradientAngle: 135,
-          bgGradientAnimate: false,
-          surface: "#182338cc",
-          color: "#f8fafc",
-          mutedColor: "#94a3b8",
-          accent: "#38bdf8",
-          accentSecondary: "#818cf8",
-          borderColor: "#38bdf855",
-          borderWidth: 2,
-          borderStyle: "solid",
-          borderGlow: { enabled: false, color: "#38bdf8", blur: 16, neon: false, inner: false },
-          borderAnimation: { type: "none", speed: 4, size: 35, color2: "#38bdf8", color3: "#818cf8", mode: "spotlight", direction: "cw" },
-          radius: 12,
-          blur: 10,
-          shadow: "soft",
-          textShadow: "none",
-          padding: 16,
-          ...defaults
-        };
-        const rawStyle = String(src.borderStyle || d.borderStyle).trim();
-        const rawAnimType = String(typeof src.borderAnimation === "string" ? src.borderAnimation : src.borderAnimation?.type || d.borderAnimation.type).trim();
-        const glowIn = typeof src.borderGlow === "boolean" ? { enabled: src.borderGlow } : src.borderGlow || {};
-        const animIn = typeof src.borderAnimation === "object" && src.borderAnimation ? src.borderAnimation : {};
-        return {
-          fontFamily: txt(src.fontFamily, d.fontFamily, 120),
-          fontWeight: pick(String(src.fontWeight ?? d.fontWeight), ["400", "500", "600", "700", "800", "900"], d.fontWeight),
-          bgMode: pick(src.bgMode, ["transparent", "solid", "gradient"], d.bgMode),
-          background: col(src.background, d.background),
-          bgGradientTo: col(src.bgGradientTo, d.bgGradientTo),
-          bgGradientType: pick(src.bgGradientType, ["linear", "radial", "conic"], d.bgGradientType),
-          bgGradientAngle: Math.round(clamp(src.bgGradientAngle, d.bgGradientAngle, 0, 360)),
-          bgGradientAnimate: src.bgGradientAnimate === true,
-          surface: col(src.surface, d.surface),
-          color: col(src.color, d.color),
-          mutedColor: col(src.mutedColor, d.mutedColor),
-          accent: col(src.accent, d.accent),
-          accentSecondary: col(src.accentSecondary, d.accentSecondary),
-          borderColor: col(src.borderColor, d.borderColor),
-          borderWidth: Math.round(clamp(src.borderWidth, d.borderWidth, 0, 12)),
-          borderStyle: VALID_BORDER_STYLES.has(rawStyle) ? rawStyle : d.borderStyle,
-          borderGlow: {
-            enabled: glowIn.enabled === true,
-            color: col(glowIn.color, col(src.accent, d.accent)),
-            blur: Math.round(clamp(glowIn.blur, 16, 0, 64)),
-            neon: glowIn.neon === true,
-            inner: glowIn.inner === true
-          },
-          borderAnimation: {
-            type: VALID_BORDER_ANIMS.has(rawAnimType) ? rawAnimType : "none",
-            speed: clamp(animIn.speed, 4, 0.5, 20),
-            size: Math.round(clamp(animIn.size, 35, 5, 100)),
-            color2: col(animIn.color2, col(src.accent, d.accent)),
-            color3: col(animIn.color3, col(src.accentSecondary, d.accentSecondary)),
-            mode: pick(animIn.mode, ["spotlight", "fill"], "spotlight"),
-            direction: pick(animIn.direction, ["cw", "ccw"], "cw")
-          },
-          radius: Math.round(clamp(src.radius, d.radius, 0, 48)),
-          blur: Math.round(clamp(src.blur, d.blur, 0, 32)),
-          shadow: pick(src.shadow, ["none", "soft", "crisp", "glow"], d.shadow),
-          textShadow: pick(src.textShadow, ["none", "soft", "crisp", "strong"], d.textShadow),
-          padding: Math.round(clamp(src.padding, d.padding, 0, 48))
-        };
-      }
-      var LOWER_THIRD_PRESETS = {
-        "sports-desk": {
-          label: "Sports Desk",
-          layout: "classic",
-          accentBar: "left",
-          transition: "slide-left",
-          style: { background: "#0b1222f0", bgMode: "gradient", bgGradientTo: "#162447f0", bgGradientAngle: 105, accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ef444488", borderWidth: 2, radius: 6, fontFamily: "'Oswald', sans-serif", fontWeight: "400" }
-        },
-        "esports-hud": {
-          label: "Esports HUD",
-          layout: "split",
-          accentBar: "left",
-          transition: "wipe",
-          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 4, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
-        },
-        "minimal-glass": {
-          label: "Minimal Glass",
-          layout: "stacked",
-          accentBar: "bottom",
-          transition: "slide-up",
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 14, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        },
-        "neon-cyber": {
-          label: "Neon Cyber",
-          layout: "ribbon",
-          accentBar: "left",
-          transition: "wipe",
-          style: { background: "#0c0820ee", bgMode: "gradient", bgGradientTo: "#240b36ee", bgGradientAngle: 120, accent: "#f43f5e", accentSecondary: "#22d3ee", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 18, neon: true }, radius: 10, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
-        },
-        newsroom: {
-          label: "Newsroom",
-          layout: "classic",
-          accentBar: "top",
-          transition: "slide-up",
-          style: { background: "#111827f5", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#fbbf24", color: "#f9fafb", mutedColor: "#d1d5db", borderColor: "#f59e0b66", borderWidth: 1, radius: 4, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
-        },
-        "text-only": {
-          label: "Pure White Text (Transparent)",
-          layout: "minimal-bar",
-          accentBar: "none",
-          transition: "fade",
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        }
-      };
-      function normalizeLowerThird2(input = {}) {
-        const src = input && typeof input === "object" ? input : {};
-        const cuesRaw = Array.isArray(src.cues) && src.cues.length ? src.cues : [
-          { id: "cue_1", headline: "Breaking Topic Headline", kicker: "LIVE DISCUSSION", tag: "NOW", avatar: "", accent: "" },
-          { id: "cue_2", headline: "Special Guest Spotlight", kicker: "INTERVIEW \xB7 STUDIO A", tag: "GUEST", avatar: "", accent: "" }
-        ];
-        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
-          id: txt(c?.id, `cue_${idx + 1}`, 40),
-          headline: txt(c?.headline, `Headline ${idx + 1}`, 160),
-          kicker: txt(c?.kicker, "", 140),
-          tag: txt(c?.tag, "", 32),
-          avatar: txt(c?.avatar, "", 400),
-          accent: c?.accent ? col(c.accent, "") : ""
-        }));
-        return {
-          layout: pick(src.layout, ["classic", "split", "stacked", "minimal-bar", "ribbon"], "classic"),
-          align: pick(src.align, ["left", "center", "right"], "left"),
-          transition: pick(src.transition, ["slide-left", "slide-up", "wipe", "fade", "scale"], "slide-left"),
-          accentBar: pick(src.accentBar, ["left", "bottom", "top", "none"], "left"),
-          autoHideSec: Math.round(clamp(src.autoHideSec, 0, 0, 300)),
-          showAvatar: src.showAvatar !== false,
-          showKicker: src.showKicker !== false,
-          showTag: src.showTag !== false,
-          uppercaseKicker: src.uppercaseKicker !== false,
-          headlineSize: Math.round(clamp(src.headlineSize, 28, 14, 72)),
-          kickerSize: Math.round(clamp(src.kickerSize, 14, 10, 36)),
-          sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
-          setId: txt(src.setId, "", 80),
-          rowScope: normalizeRowScope(src.rowScope, "all"),
-          headlineField: txt(src.headlineField, "label", 60),
-          kickerField: txt(src.kickerField, "", 60),
-          tagField: txt(src.tagField, "", 60),
-          avatarField: txt(src.avatarField, "", 60),
-          cues,
-          style: normalizeCommonStyle(src.style, { padding: 18, radius: 10 })
-        };
-      }
-      var QUOTE_CARD_PRESETS = {
-        "editorial-dark": {
-          label: "Editorial Dark",
-          layout: "editorial",
-          transition: "fade",
-          style: { background: "#0f172af2", bgMode: "gradient", bgGradientTo: "#1e293bf2", bgGradientAngle: 145, accent: "#38bdf8", accentSecondary: "#818cf8", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#38bdf844", borderWidth: 1, radius: 16, fontFamily: "'Georgia', serif", fontWeight: "400" }
-        },
-        "broadcast-callout": {
-          label: "Broadcast Callout",
-          layout: "callout",
-          transition: "slide-up",
-          style: { background: "#111827f2", bgMode: "solid", accent: "#f59e0b", accentSecondary: "#ef4444", color: "#ffffff", mutedColor: "#d1d5db", borderColor: "#f59e0b88", borderWidth: 2, radius: 8, fontFamily: "'Montserrat', sans-serif", fontWeight: "400" }
-        },
-        "minimal-glass": {
-          label: "Minimal Glass",
-          layout: "minimal",
-          transition: "fade",
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#a855f7", accentSecondary: "#ec4899", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 20, blur: 18, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        },
-        "neon-spotlight": {
-          label: "Neon Spotlight",
-          layout: "spotlight",
-          transition: "scale",
-          style: { background: "#09091bf0", bgMode: "gradient", bgGradientTo: "#1e1038f0", bgGradientAngle: 135, accent: "#22d3ee", accentSecondary: "#f43f5e", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "#22d3eeaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#22d3ee", blur: 18, neon: true }, radius: 14, fontFamily: "'Poppins', sans-serif", fontWeight: "400" }
-        },
-        "text-only": {
-          label: "Pure White Text (Transparent)",
-          layout: "minimal",
-          transition: "fade",
-          showQuoteMark: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 8, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        }
-      };
-      function normalizeQuoteCard2(input = {}) {
-        const src = input && typeof input === "object" ? input : {};
-        const cuesRaw = Array.isArray(src.cues) ? src.cues : [
-          { id: "q_1", quote: "Great broadcasts feel effortless because every cue is ready before the moment happens.", author: "Studio Desk", role: "Producer Note", category: "FEATURED TAKE", avatar: "" },
-          { id: "q_2", quote: "What is the one boss fight that completely changed how you play action games?", author: "@viewer_question", role: "Community Q&A", category: "MAILBAG", avatar: "" }
-        ];
-        const cues = cuesRaw.slice(0, 40).map((c, idx) => ({
-          id: txt(c?.id, `q_${idx + 1}`, 40),
-          quote: txt(c?.quote, "", 500),
-          author: txt(c?.author, "", 120),
-          role: txt(c?.role, "", 120),
-          category: txt(c?.category, "", 48),
-          avatar: txt(c?.avatar, "", 400)
-        }));
-        return {
-          layout: pick(src.layout, ["editorial", "callout", "spotlight", "minimal"], "editorial"),
-          transition: pick(src.transition, ["fade", "slide-up", "wipe", "scale"], "fade"),
-          showQuoteMark: src.showQuoteMark !== false,
-          showAvatar: src.showAvatar !== false,
-          showCategory: src.showCategory !== false,
-          showRole: src.showRole !== false,
-          quoteSize: Math.round(clamp(src.quoteSize, 24, 14, 56)),
-          authorSize: Math.round(clamp(src.authorSize, 15, 10, 32)),
-          sourceMode: pick(src.sourceMode, ["cues", "set"], "cues"),
-          setId: txt(src.setId, "", 80),
-          rowScope: normalizeRowScope(src.rowScope, "all"),
-          quoteField: txt(src.quoteField, "label", 60),
-          authorField: txt(src.authorField, "", 60),
-          roleField: txt(src.roleField, "", 60),
-          categoryField: txt(src.categoryField, "", 60),
-          avatarField: txt(src.avatarField, "", 60),
-          cues,
-          style: normalizeCommonStyle(src.style, { padding: 22, radius: 16 })
-        };
-      }
-      var STATUS_BUG_PRESETS = {
-        "network-live": {
-          label: "Network Live",
-          layout: "pill",
-          showDot: true,
-          showClock: true,
-          style: { background: "#0b1120eb", bgMode: "solid", accent: "#ef4444", accentSecondary: "#f97316", color: "#f8fafc", mutedColor: "#94a3b8", borderColor: "#ffffff24", borderWidth: 1, radius: 999, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        },
-        "esports-bug": {
-          label: "Esports Bug",
-          layout: "tag",
-          showDot: true,
-          showClock: false,
-          style: { background: "#090d1af2", bgMode: "solid", accent: "#22d3ee", accentSecondary: "#a855f7", color: "#ffffff", mutedColor: "#94a3b8", borderColor: "#22d3ee99", borderWidth: 2, borderStyle: "chamfer", radius: 6, fontFamily: "'Rajdhani', sans-serif", fontWeight: "400" }
-        },
-        "minimal-glass": {
-          label: "Minimal Glass",
-          layout: "split-clock",
-          showDot: true,
-          showClock: true,
-          style: { background: "#0f172acc", bgMode: "solid", accent: "#22c55e", accentSecondary: "#38bdf8", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff2e", borderWidth: 1, radius: 12, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        },
-        "neon-status": {
-          label: "Neon Status",
-          layout: "pill",
-          showDot: true,
-          showClock: false,
-          style: { background: "#0e0a24f0", bgMode: "gradient", bgGradientTo: "#240b36f0", accent: "#f43f5e", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#e2e8f0", borderColor: "#f43f5eaa", borderWidth: 2, borderStyle: "neon-tube", borderGlow: { enabled: true, color: "#f43f5e", blur: 14, neon: true }, radius: 999, fontFamily: "'Orbitron', sans-serif", fontWeight: "400" }
-        },
-        "text-only": {
-          label: "Pure White Text (Transparent)",
-          layout: "compact",
-          showDot: false,
-          showClock: false,
-          style: { bgMode: "transparent", background: "transparent", surface: "transparent", color: "#ffffff", mutedColor: "#e2e8f0", accent: "#ffffff", accentSecondary: "#cbd5e1", borderColor: "transparent", borderWidth: 0, borderStyle: "solid", borderGlow: { enabled: false }, borderAnimation: { type: "none" }, radius: 0, blur: 0, shadow: "none", textShadow: "crisp", padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
-        }
-      };
-      function normalizeStatusBug2(input = {}) {
-        const src = input && typeof input === "object" ? input : {};
-        const statesRaw = Array.isArray(src.states) && src.states.length ? src.states : [
-          { id: "live", label: "LIVE", sublabel: "BROADCAST", color: "#ef4444", pulse: true },
-          { id: "no-spoilers", label: "NO SPOILERS", sublabel: "BLIND RUN", color: "#f59e0b", pulse: false },
-          { id: "recording", label: "REC", sublabel: "LOCAL TAPE", color: "#22c55e", pulse: true },
-          { id: "brb", label: "INTERMISSION", sublabel: "BACK SOON", color: "#818cf8", pulse: false }
-        ];
-        const states = statesRaw.slice(0, 24).map((st, idx) => ({
-          id: txt(st?.id, `state_${idx + 1}`, 40),
-          label: txt(st?.label, `STATE ${idx + 1}`, 48),
-          sublabel: txt(st?.sublabel, "", 64),
-          color: col(st?.color, "#ef4444"),
-          pulse: st?.pulse !== false
-        }));
-        return {
-          layout: pick(src.layout, ["pill", "tag", "split-clock", "compact"], "pill"),
-          showDot: src.showDot !== false,
-          showSublabel: src.showSublabel !== false,
-          showClock: src.showClock === true,
-          clockFormat: pick(src.clockFormat, ["12h", "24h", "seconds"], "12h"),
-          fontSize: Math.round(clamp(src.fontSize, 15, 10, 36)),
-          sourceMode: pick(src.sourceMode, ["states", "variable"], "states"),
-          variableName: txt(src.variableName, "", 80),
-          states,
-          style: normalizeCommonStyle(src.style, { padding: 10, radius: 999 })
-        };
-      }
-      module.exports = {
-        normalizeCommonStyle,
-        LOWER_THIRD_PRESETS,
-        normalizeLowerThird: normalizeLowerThird2,
-        QUOTE_CARD_PRESETS,
-        normalizeQuoteCard: normalizeQuoteCard2,
-        STATUS_BUG_PRESETS,
-        normalizeStatusBug: normalizeStatusBug2
       };
     }
   });
@@ -9814,14 +10274,15 @@ html.sp-fx-paused .sp-num-prev {
         return {
           title: txt(src.title, "RUN OF SHOW", 80),
           layout: pick(src.layout, ["horizontal", "vertical", "compact", "stacked-schedule", "rotating-strip"], "horizontal"),
-          sourceMode: pick(src.sourceMode, ["segments", "set", "schedule"], "segments"),
+          sourceMode: pick(src.sourceMode, ["segments", "set", "schedule", "ontime"], "segments"),
           setId: txt(src.setId, "", 80),
           rowScope: normalizeRowScope(src.rowScope, "all"),
           titleField: txt(src.titleField, "label", 60),
           subtitleField: txt(src.subtitleField, "", 60),
           // Filtering & windowing
           eventWindow: pick(src.eventWindow, ["all", "current-upcoming", "upcoming-only"], defaultWindow),
-          maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
+          maxItems: Math.round(clamp(src.maxItems, 4, src.sourceMode === "ontime" ? 0 : 1, src.sourceMode === "ontime" ? 200 : 20)),
+          includeBreaks: src.includeBreaks === true,
           hideCompleted: src.hideCompleted === true,
           rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
           rotateTransition: pick(src.rotateTransition, ["choreographed-zoom", "slide-up", "fade", "slide-left", "none"], "slide-up"),
@@ -10174,7 +10635,7 @@ html.sp-fx-paused .sp-num-prev {
       function shadowCssForMode(mode, accent) {
         if (mode === "none") return "none";
         if (mode === "crisp") return "0 6px 0 rgba(0, 0, 0, 0.42)";
-        if (mode === "glow") return `0 0 22px ${String(accent || "#38bdf8").slice(0, 7)}66, 0 8px 22px rgba(0, 0, 0, 0.45)`;
+        if (mode === "glow") return `0 0 22px color-mix(in srgb, ${accent || "#38bdf8"} 40%, transparent), 0 8px 22px rgba(0, 0, 0, 0.45)`;
         return "0 8px 24px rgba(0, 0, 0, 0.35)";
       }
       function applyDisplayTheme2(display, theme) {
@@ -10185,6 +10646,7 @@ html.sp-fx-paused .sp-num-prev {
         const t = normalizeDisplayTheme(theme, theme.id);
         const kind = out.kind || "inventory";
         const isGrad = t.bgMode === "gradient";
+        const themeBackground = allow("bgMode") && t.bgMode === "transparent" ? "transparent" : t.background;
         const borderGlowObj = { enabled: t.borderGlow, color: t.accent, blur: 16, neon: t.borderStyle === "neon-tube", inner: false };
         const borderAnimObj = { type: t.borderAnimation, speed: 4, size: 35, color2: t.accent, color3: t.accentSecondary, mode: "spotlight", direction: "cw" };
         const applyBorderFx = (target) => {
@@ -10192,16 +10654,45 @@ html.sp-fx-paused .sp-num-prev {
           if (allow("borderGlow")) target.borderGlow = { ...borderGlowObj };
           if (allow("borderAnimation")) target.borderAnimation = { ...borderAnimObj };
         };
+        const applyLegacySurface = (target) => {
+          for (const key2 of ["bgMode", "bgGradientTo", "bgGradientType", "bgGradientAngle", "bgGradientAnimate", "fontWeight", "blur", "shadow", "accent"]) {
+            if (allow(key2)) target[key2] = t[key2];
+          }
+        };
+        const applyGradient = (target) => {
+          const gradient = { ...target.gradient || {} };
+          if (allow("bgMode")) gradient.enabled = isGrad;
+          if (allow("background")) gradient.from = t.background;
+          if (allow("bgGradientTo")) gradient.to = t.bgGradientTo;
+          if (allow("bgGradientType")) gradient.type = t.bgGradientType;
+          if (allow("bgGradientAngle")) gradient.angle = t.bgGradientAngle;
+          if (allow("bgGradientAnimate")) gradient.animate = t.bgGradientAnimate;
+          if (Array.isArray(gradient.colors) && gradient.colors.length >= 2) {
+            gradient.colors = [...gradient.colors];
+            if (allow("background")) gradient.colors[0] = t.background;
+            if (allow("bgGradientTo")) gradient.colors[gradient.colors.length - 1] = t.bgGradientTo;
+          }
+          target.gradient = gradient;
+        };
         if (kind === "inventory" || kind === "table") {
           const s = out.style || (out.style = {});
+          if (allow("bgMode")) s.bgMode = t.bgMode;
           if (allow("background")) s.background = t.background;
+          if (allow("bgGradientTo")) s.bgGradientTo = t.bgGradientTo;
+          if (allow("bgGradientType")) s.bgGradientType = t.bgGradientType;
+          if (allow("bgGradientAngle")) s.bgGradientAngle = t.bgGradientAngle;
+          if (allow("bgGradientAnimate")) s.bgGradientAnimate = t.bgGradientAnimate;
           if (allow("surface")) s.cellBackground = t.surface;
           if (allow("color")) s.color = t.color;
+          if (allow("accent")) s.accent = t.accent;
           if (allow("borderColor")) s.borderColor = t.borderColor;
           if (allow("borderWidth")) s.borderWidth = t.borderWidth;
           applyBorderFx(s);
           if (allow("radius")) s.radius = t.radius;
           if (allow("fontFamily")) s.fontFamily = t.fontFamily;
+          if (allow("fontWeight")) s.fontWeight = t.fontWeight;
+          if (allow("blur")) s.blur = t.blur;
+          if (allow("shadow")) s.shadow = t.shadow;
           if (kind === "table" && out.table && allow("surface")) {
             out.table.alternateColor = t.surface;
           }
@@ -10209,10 +10700,8 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "badge" && out.badge) {
           const st = out.badge.style || (out.badge.style = {});
-          if (allow("background")) st.background = t.background;
-          if (allow("bgMode") || allow("bgGradientTo") || allow("bgGradientAngle") || allow("bgGradientType") || allow("bgGradientAnimate")) {
-            st.gradient = isGrad ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate } : { enabled: false };
-          }
+          if (allow("background")) st.background = themeBackground;
+          applyGradient(st);
           if (allow("color")) st.color = t.color;
           if (allow("fontFamily")) st.fontFamily = t.fontFamily;
           if (allow("fontWeight")) st.fontWeight = t.fontWeight;
@@ -10228,6 +10717,7 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "counter" && out.counter) {
           const c = out.counter;
+          applyLegacySurface(c);
           if (allow("fontFamily")) c.fontFamily = t.fontFamily;
           if (allow("background")) c.rowBackground = t.background;
           if (allow("surface")) c.emptyColor = t.surface;
@@ -10246,6 +10736,7 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "meter" && out.meter) {
           const m = out.meter;
+          applyLegacySurface(m);
           if (allow("fontFamily")) m.fontFamily = t.fontFamily;
           if (allow("background")) m.rowBackground = t.background;
           if (allow("surface")) m.trackColor = t.surface;
@@ -10261,6 +10752,7 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "ticker" && out.ticker) {
           const tk = out.ticker;
+          applyLegacySurface(tk);
           if (allow("fontFamily")) tk.fontFamily = t.fontFamily;
           if (allow("background")) tk.background = t.background;
           if (allow("color")) tk.textColor = t.color;
@@ -10276,10 +10768,11 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "bingo" && out.bingo) {
           const bg = out.bingo;
+          applyLegacySurface(bg);
           if (allow("fontFamily")) bg.fontFamily = t.fontFamily;
           if (allow("background")) {
             bg.boardBackground = t.background;
-            bg.headerBackground = t.background;
+            bg.headerBackground = themeBackground;
           }
           if (allow("surface")) bg.cellBackground = t.surface;
           if (allow("color")) {
@@ -10296,6 +10789,7 @@ html.sp-fx-paused .sp-num-prev {
         }
         if (kind === "checklist" && out.checklist) {
           const cl = out.checklist;
+          applyLegacySurface(cl);
           if (allow("fontFamily")) cl.fontFamily = t.fontFamily;
           if (allow("background")) cl.background = t.background;
           if (allow("surface")) cl.itemBackground = t.surface;
@@ -10313,12 +10807,13 @@ html.sp-fx-paused .sp-num-prev {
           const cr = out.carousel;
           if (allow("fontFamily")) cr.fontFamily = t.fontFamily;
           if (allow("fontWeight")) cr.titleWeight = Number(t.fontWeight) || 400;
-          if (allow("background")) cr.background = t.background;
-          if (allow("bgMode") || allow("bgGradientTo") || allow("bgGradientAngle") || allow("bgGradientType") || allow("bgGradientAnimate")) {
-            cr.backgroundEnd = isGrad ? t.bgGradientTo : "";
-            cr.gradientAngle = t.bgGradientAngle;
-            cr.gradient = isGrad ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate, speed: 6, colors: [t.background, t.bgGradientTo] } : { ...cr.gradient || {}, enabled: false };
+          if (allow("background")) cr.background = themeBackground;
+          if (allow("bgMode")) {
+            if (!isGrad) cr.backgroundEnd = "";
+            else if (allow("bgGradientTo")) cr.backgroundEnd = t.bgGradientTo;
           }
+          if (allow("bgGradientAngle")) cr.gradientAngle = t.bgGradientAngle;
+          applyGradient(cr);
           if (allow("color")) cr.titleColor = t.color;
           if (allow("mutedColor")) cr.subtitleColor = t.mutedColor;
           if (allow("accent")) {
@@ -10338,21 +10833,25 @@ html.sp-fx-paused .sp-num-prev {
           const st = out.countdown.style || (out.countdown.style = {});
           if (allow("fontFamily")) st.fontFamily = t.fontFamily;
           if (allow("fontWeight")) st.fontWeight = t.fontWeight;
-          if (allow("bgMode")) st.bgMode = isGrad ? "gradient" : "solid";
-          if (allow("background")) st.bgColor = t.background;
-          if (allow("bgMode") || allow("bgGradientTo") || allow("bgGradientAngle") || allow("bgGradientType") || allow("bgGradientAnimate")) {
-            st.bgGradientType = t.bgGradientType;
-            st.bgGradientAngle = t.bgGradientAngle;
-            st.bgGradientColors = [t.background, t.bgGradientTo];
-            st.bgGradientAnimate = t.bgGradientAnimate;
+          if (allow("bgMode")) st.bgMode = t.bgMode;
+          if (allow("background")) st.bgColor = themeBackground;
+          if (allow("bgGradientType")) st.bgGradientType = t.bgGradientType;
+          if (allow("bgGradientAngle")) st.bgGradientAngle = t.bgGradientAngle;
+          const gradientColors = Array.isArray(st.bgGradientColors) ? [...st.bgGradientColors] : [t.background, t.bgGradientTo];
+          if (allow("background")) gradientColors[0] = t.background;
+          if (allow("bgGradientTo")) gradientColors[gradientColors.length - 1] = t.bgGradientTo;
+          st.bgGradientColors = gradientColors;
+          if (allow("bgGradientAnimate")) st.bgGradientAnimate = t.bgGradientAnimate;
+          if (allow("blur")) {
+            st.backdropBlur = t.blur;
+            st.blurOnSurface = true;
           }
-          if (allow("blur")) st.backdropBlur = t.blur;
           if (allow("color")) st.textColor = t.color;
           if (allow("borderColor")) st.borderColor = t.borderColor;
           if (allow("borderWidth")) st.borderWidth = t.borderWidth;
           applyBorderFx(st);
           if (allow("radius")) st.borderRadius = t.radius;
-          if (allow("shadow")) st.shadow = t.shadow !== "none";
+          if (allow("shadow")) st.shadow = { none: "none", soft: "subtle", crisp: "crisp", glow: "neon" }[t.shadow];
           return out;
         }
         if (kind === "speaker-badge" && out.speakerBadge) {
@@ -10361,10 +10860,8 @@ html.sp-fx-paused .sp-num-prev {
           const fx = sb.effects || (sb.effects = {});
           if (allow("fontFamily")) st.fontFamily = t.fontFamily;
           if (allow("fontWeight")) st.fontWeight = t.fontWeight;
-          if (allow("background")) st.background = t.background;
-          if (allow("bgMode") || allow("bgGradientTo") || allow("bgGradientAngle") || allow("bgGradientType") || allow("bgGradientAnimate")) {
-            st.gradient = isGrad ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate } : { enabled: false };
-          }
+          if (allow("background")) st.background = themeBackground;
+          applyGradient(st);
           if (allow("color")) st.color = t.color;
           if (allow("borderColor")) st.borderColor = t.borderColor;
           if (allow("borderWidth")) st.borderWidth = t.borderWidth;
@@ -10437,6 +10934,7 @@ html.sp-fx-paused .sp-num-prev {
     "shared/variable-displays.cjs"(exports, module) {
       var { resolveDisplayOwner: resolveDisplayOwner3, normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require_display_source();
       var { normalizeDisplayTable } = require_display_table();
+      var { preserveThemeBorder, normalizeLegacySurface } = require_display_theme_style();
       var { normalizeDisplayCounter: normalizeDisplayCounter2 } = require_display_counter();
       var { normalizeDisplayMeter: normalizeDisplayMeter2 } = require_display_meter();
       var { normalizeDisplayTicker: normalizeDisplayTicker2 } = require_display_ticker();
@@ -10459,6 +10957,7 @@ html.sp-fx-paused .sp-num-prev {
         if (/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(clean) || clean === "transparent" || isColorVarExpression(clean)) return clean;
         return fallback;
       };
+      var normalizeTextFormats = (value) => Object.fromEntries(Object.entries(value && typeof value === "object" && !Array.isArray(value) ? value : {}).slice(0, 40).filter(([name, format]) => /^[a-z0-9_-]{1,60}$/i.test(name) && ["full", "short", "field-label", "short-field-label"].includes(format)));
       var DISPLAY_KINDS = [
         "inventory",
         "table",
@@ -10503,6 +11002,7 @@ html.sp-fx-paused .sp-num-prev {
         });
         if (seen.size > 60) throw new Error("A display supports up to 60 items");
         const style = input.style || {};
+        const textFormats = normalizeTextFormats(input.textFormats);
         return {
           id: key(id),
           name: text(input.name) || `${input.kind || "inventory"} display`,
@@ -10546,6 +11046,7 @@ html.sp-fx-paused .sp-num-prev {
           ...input.kind === "timeline" ? { timeline: normalizeTimeline2(input.timeline) } : {},
           ...input.kind === "comparison" ? { comparison: normalizeComparison2(input.comparison) } : {},
           ...input.kind === "clock" ? { clock: normalizeClock2(input.clock) } : {},
+          ...Object.keys(textFormats).length ? { textFormats } : {},
           catalogId: key(input.catalogId),
           imageField: key(input.imageField) || "image",
           labelField: key(input.labelField) || "name",
@@ -10558,6 +11059,9 @@ html.sp-fx-paused .sp-num-prev {
             sectionGap: number(input.layout?.sectionGap, 16, 0, 100)
           },
           style: {
+            ...preserveThemeBorder(style),
+            ...normalizeLegacySurface(style),
+            ...Object.prototype.hasOwnProperty.call(style, "showImages") ? { showImages: style.showImages !== false } : {},
             background: color(style.background, "#10182700"),
             cellBackground: color(style.cellBackground, "#182338cc"),
             color: color(style.color, "#eef4ff"),
@@ -10566,7 +11070,7 @@ html.sp-fx-paused .sp-num-prev {
             radius: number(style.radius, 8, 0, 100),
             padding: number(style.padding, 12, 0, 100),
             fontSize: number(style.fontSize, 12, 8, 60),
-            fontFamily: text(style.fontFamily, 120).replace(/[;{}<>]/g, "") || "sans-serif",
+            fontFamily: text(style.fontFamily, 120).replace(/[;<>]/g, "") || "sans-serif",
             inactiveOpacity: number(style.inactiveOpacity, 0.3, 0, 1),
             showLabels: style.showLabels !== false,
             showLevels: style.showLevels === true,
@@ -10609,9 +11113,18 @@ html.sp-fx-paused .sp-num-prev {
 
   // public/js/overlay/display-table.js
   function renderDisplayTable(host, element, status, definition) {
-    const { set, entries } = (0, import_display_table.getDisplayRows)(status.variableSets, definition, element.display);
+    const schedule = definition.table?.sourceMode === "schedule";
+    let { set, entries } = schedule ? { set: null, entries: (0, import_display_schedule.scheduleRows)(status.scheduleRundown, status.scheduleFeed, definition.table.scheduleRange, definition.table.scheduleIncludeBreaks) } : (0, import_display_table.getDisplayRows)(status.variableSets, definition, element.display);
+    if (schedule && definition.table.scheduleFilters?.length) {
+      entries = entries.filter((entry) => (0, import_display_schedule.matchesScheduleFilters)(entry, definition.table.scheduleFilters, status.scheduleRundown, status.variableSets || []));
+    }
+    if (schedule && definition.table.sortKey) {
+      entries = (0, import_display_schedule.sortScheduleRows)(entries, definition.table.sortKey, definition.table.sortDirection, status.scheduleRundown, status.variableSets || []);
+    }
+    if (schedule && definition.table.maxRows > 0) entries = entries.slice(0, definition.table.maxRows);
+    const manual = definition.table?.sourceMode === "manual";
     const hasLinkedSource = Boolean(element.display?.setId || definition.table?.memberSource?.mode === "linked" && definition.table?.memberSource?.setId);
-    if (!set || !entries.length && (hasLinkedSource || ["active", "slots", "group", "ordered"].includes(element.display?.rows))) return false;
+    if (!schedule && !manual && (!set || !entries.length && (hasLinkedSource || ["active", "slots", "group", "ordered"].includes(element.display?.rows)))) return false;
     const config = definition.table;
     const style = definition.style;
     const rc = (val, fb) => resolveColorToken(val, status, {}) || fb;
@@ -10645,6 +11158,8 @@ html.sp-fx-paused .sp-num-prev {
       border: style.borderWidth > 0 ? `${style.borderWidth}px solid ${borderColor}` : "none",
       overflow: "hidden"
     });
+    const textOnly = applyLegacyDisplaySurface(frame, style, rc);
+    if (frame.style.boxShadow && frame.style.boxShadow !== "none") root2.style.overflow = "visible";
     applyDisplayBorderEffects(frame, style, { borderWidth: style.borderWidth, borderColor, borderRadius: style.radius });
     const table = document.createElement("table");
     Object.assign(table.style, { width: "100%", tableLayout: "fixed", borderCollapse: "collapse", borderSpacing: "0", background: "transparent", color: "inherit", fontSize: "inherit", lineHeight: "inherit", fontFamily: "inherit" });
@@ -10671,12 +11186,13 @@ html.sp-fx-paused .sp-num-prev {
     if (config.showHeader) {
       const thead = document.createElement("thead");
       const tr = document.createElement("tr");
-      tr.style.background = headerBg;
+      tr.style.background = textOnly ? "transparent" : headerBg;
       for (const column of config.columns) {
         const th = document.createElement("th");
         th.scope = "col";
         th.textContent = column.label;
         cellStyle(th, column, headerHeight);
+        if (style.fontWeight) th.style.fontWeight = "inherit";
         tr.append(th);
       }
       thead.append(tr);
@@ -10686,21 +11202,25 @@ html.sp-fx-paused .sp-num-prev {
     for (const [index, entry] of entries.entries()) {
       const tr = document.createElement("tr");
       tr.dataset.displayRow = entry.id;
-      tr.style.background = index % 2 ? altBg : "transparent";
+      tr.style.background = !textOnly && index % 2 ? altBg : "transparent";
       const isLast = index === entries.length - 1;
       for (const column of config.columns) {
         const td = document.createElement("td");
         td.dataset.displayColumn = column.key;
         cellStyle(td, column, rowHeight, isLast);
-        const result = (0, import_display_table.displayFieldValue)(status.variableSets, set, entry, column.key);
-        const value = String(result.value);
-        if (column.type === "image" && value) {
-          const image = document.createElement("img");
-          image.src = value;
-          image.alt = "";
-          image.referrerPolicy = "no-referrer";
-          Object.assign(image.style, { height: px(rowHeight - 8), maxWidth: "100%", objectFit: "contain", display: "block" });
-          td.append(image);
+        const result = schedule ? { value: (0, import_display_schedule.scheduleFieldValue)(entry, column.key, status.scheduleRundown, status.variableSets || []), type: "text" } : (0, import_display_table.displayFieldValue)(status.variableSets, set, entry, column.key);
+        const fullEntry = entry._fullRoleLabel ? { ...entry, _roleLabel: entry._fullRoleLabel, values: { ...entry.values, $role: entry._fullRoleLabel } } : entry;
+        const short = column.valueFormat === "short";
+        const value = String(schedule ? result.value : column.type === "text" && column.contentSource === "field-label" ? (0, import_display_source.resolveRelatedFieldLabel)(status.variableSets, set, fullEntry, column.key, short) : column.type === "text" && short ? (0, import_display_source.resolveShortRelatedFieldValue)(status.variableSets, set, fullEntry, column.key, column.shortField) : column.type === "text" && column.valueFormat === "full" ? (0, import_display_table.displayFieldValue)(status.variableSets, set, fullEntry, column.key).value : result.value);
+        if (column.type === "image") {
+          if (value && style.showImages !== false) {
+            const image = document.createElement("img");
+            image.src = value;
+            image.alt = "";
+            image.referrerPolicy = "no-referrer";
+            Object.assign(image.style, { height: px(rowHeight - 8), maxWidth: "100%", objectFit: "contain", display: "block" });
+            td.append(image);
+          }
         } else if (column.type === "color" && /^#[a-f0-9]{3,8}$/i.test(value)) {
           const swatch = document.createElement("span");
           swatch.title = value;
@@ -10720,12 +11240,14 @@ html.sp-fx-paused .sp-num-prev {
     host.append(root2);
     return true;
   }
-  var import_display_table;
+  var import_display_table, import_display_source, import_display_schedule;
   var init_display_table = __esm({
     "public/js/overlay/display-table.js"() {
       import_display_table = __toESM(require_display_table());
+      import_display_source = __toESM(require_display_source());
       init_variables();
       init_styles();
+      import_display_schedule = __toESM(require_display_schedule());
     }
   });
 
@@ -10760,7 +11282,7 @@ html.sp-fx-paused .sp-num-prev {
     let imageGroup = { ...badge.imageGroup, enabled: true, setId: definition.catalogId, filterMode: "all" };
     let resolvedStatus = status;
     if (binding.tracker) {
-      const { set, entry } = (0, import_display_source.resolveDisplayOwner)(status.variableSets, binding);
+      const { set, entry } = (0, import_display_source2.resolveDisplayOwner)(status.variableSets, binding);
       const field = set?.fields?.find((field2) => field2.key === binding.tracker && field2.type === "checklist" && field2.targetSet === definition.catalogId);
       if (!entry || !field) {
         const { hasExiting: hasExiting2 } = applyBadgeTransitions(host, null, badge.imageGroup?.transition);
@@ -10811,11 +11333,11 @@ html.sp-fx-paused .sp-num-prev {
     const { hasExiting } = applyBadgeTransitions(host, rendered ? node : null, badge.imageGroup?.transition);
     return rendered || hasExiting;
   }
-  var import_display_table2, import_display_source, import_numeric_bindings;
+  var import_display_table2, import_display_source2, import_numeric_bindings;
   var init_display_badges = __esm({
     "public/js/overlay/display-badges.js"() {
       import_display_table2 = __toESM(require_display_table());
-      import_display_source = __toESM(require_display_source());
+      import_display_source2 = __toESM(require_display_source());
       import_numeric_bindings = __toESM(require_numeric_bindings());
       init_media();
       init_styles();
@@ -10918,7 +11440,7 @@ html.sp-fx-paused .sp-num-prev {
     text-shadow: 0 0 6px currentColor;
 }
 /* Theme: Minimal Transparent HUD */
-.sp-counter-display[data-counter-theme="minimal"] .sp-counter-row {
+.sp-counter-display[data-counter-theme="minimal"]:not([data-shared-surface="true"]) .sp-counter-row {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -11332,6 +11854,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
     root2.className = "sp-variable-display sp-counter-display";
     root2.dataset.counterStyle = baseCfg.style;
     root2.dataset.counterTheme = baseCfg.theme || "modern";
+    root2.dataset.sharedSurface = String(Boolean(baseCfg.bgMode));
     root2.style.setProperty("--ctr-accent", rootCfg.filledColor);
     const isHorizontal = baseCfg.direction === "horizontal";
     Object.assign(root2.style, {
@@ -11377,6 +11900,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
         minWidth: "0",
         maxWidth: "100%"
       });
+      applyLegacyDisplaySurface(rowEl, { ...cfg, background: cfg.rowBackground, borderWidth: cfg.rowBorderWidth }, (value, fallback) => resolveColorToken(value, status, {}, row.entry) || fallback);
       applyDisplayBorderEffects(rowEl, definition.counter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
       const labelEl = labelPos !== "none" ? document.createElement("span") : null;
       if (labelEl) {
@@ -11519,7 +12043,7 @@ html.sp-fx-paused .sp-tally-slash.is-pop {
     letter-spacing: 0.1em;
     font-weight: inherit;
 }
-.sp-meter-display[data-meter-theme="minimal"] .sp-meter-row {
+.sp-meter-display[data-meter-theme="minimal"]:not([data-shared-surface="true"]) .sp-meter-row {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -11670,6 +12194,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
     root2.className = "sp-variable-display sp-meter-display";
     root2.dataset.meterStyle = baseCfg.style;
     root2.dataset.meterTheme = baseCfg.theme || "modern";
+    root2.dataset.sharedSurface = String(Boolean(baseCfg.bgMode));
     const isHorizontalGrid = baseCfg.direction === "horizontal" || baseCfg.style === "ring" || baseCfg.style === "vertical";
     const minCardWidth = baseCfg.style === "ring" ? Math.max(110, baseCfg.ringSize + baseCfg.rowPadding * 2) : baseCfg.style === "vertical" ? 100 : 220;
     Object.assign(root2.style, {
@@ -11710,6 +12235,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
         boxSizing: "border-box",
         fontFamily: cfg.fontFamily
       });
+      applyLegacyDisplaySurface(rowEl, { ...cfg, background: cfg.rowBackground, borderWidth: cfg.rowBorderWidth }, (value, fallback) => resolveColorToken(value, status, {}, row.entry) || fallback);
       applyDisplayBorderEffects(rowEl, definition.meter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
       const readoutText = (0, import_display_meter.formatMeterReadout)(row.value, row.cap, row.pct, cfg.readout);
       if (isRing) {
@@ -11917,7 +12443,7 @@ html.sp-fx-paused .sp-meter-ring-fg {
 .sp-ticker-display[data-ticker-theme="arcade"] .sp-ticker-shell {
     box-shadow: 0 0 12px color-mix(in srgb, var(--tkr-accent, #e879f9) 35%, transparent);
 }
-.sp-ticker-display[data-ticker-theme="minimal"] .sp-ticker-shell {
+.sp-ticker-display[data-ticker-theme="minimal"]:not([data-shared-surface="true"]) .sp-ticker-shell {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -12008,6 +12534,7 @@ html.sp-fx-paused .sp-ticker-track {
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-ticker-display";
     root2.dataset.tickerTheme = cfg.theme;
+    root2.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root2.dataset.tickerDir = cfg.direction;
     root2.style.setProperty("--tkr-accent", accentColor);
     Object.assign(root2.style, {
@@ -12033,6 +12560,8 @@ html.sp-fx-paused .sp-ticker-track {
       overflow: "hidden",
       boxSizing: "border-box"
     });
+    const textOnly = applyLegacyDisplaySurface(shell, cfg, (value, fallback) => resolveColor(value, fallback, status));
+    if (shell.style.boxShadow && shell.style.boxShadow !== "none") root2.style.overflow = "visible";
     applyDisplayBorderEffects(shell, definition.ticker || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     if (cfg.badgeText) {
       const badge = document.createElement("div");
@@ -12043,7 +12572,7 @@ html.sp-fx-paused .sp-ticker-track {
         alignItems: "center",
         height: "100%",
         padding: "0 14px",
-        background: badgeBg,
+        background: textOnly ? "transparent" : badgeBg,
         color: badgeText,
         fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.82))}px`,
         fontWeight: "inherit",
@@ -12169,7 +12698,7 @@ html.sp-fx-paused .sp-ticker-track {
 .sp-bingo-display[data-bingo-theme="arcade"] .sp-bingo-board {
     box-shadow: 0 0 16px color-mix(in srgb, var(--bng-stamp, #e879f9) 35%, transparent);
 }
-.sp-bingo-display[data-bingo-theme="minimal"] .sp-bingo-board {
+.sp-bingo-display[data-bingo-theme="minimal"]:not([data-shared-surface="true"]) .sp-bingo-board {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -12284,6 +12813,7 @@ html.sp-fx-paused .sp-bingo-banner {
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-bingo-display";
     root2.dataset.bingoTheme = cfg.theme;
+    root2.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root2.dataset.bingoSize = String(board.size);
     root2.dataset.bingoCount = String(board.bingoCount);
     root2.style.setProperty("--bng-stamp", stampColor);
@@ -12314,6 +12844,7 @@ html.sp-fx-paused .sp-bingo-banner {
       boxSizing: "border-box",
       overflow: "hidden"
     });
+    const textOnly = applyLegacyDisplaySurface(boardEl, { ...cfg, background: cfg.boardBackground }, (value, fallback) => resolveColor2(value, fallback, status));
     applyDisplayBorderEffects(boardEl, definition.bingo || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     if (cfg.showHeader && cfg.headerText) {
       const letters = cfg.headerText.replace(/\s+/g, "");
@@ -12332,7 +12863,7 @@ html.sp-fx-paused .sp-bingo-banner {
             textAlign: "center",
             padding: "4px 0",
             borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
-            background: headerBg,
+            background: textOnly ? "transparent" : headerBg,
             color: headerText,
             fontWeight: "inherit",
             fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.25))}px`,
@@ -12348,7 +12879,7 @@ html.sp-fx-paused .sp-bingo-banner {
           textAlign: "center",
           padding: "5px 10px",
           borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
-          background: headerBg,
+          background: textOnly ? "transparent" : headerBg,
           color: headerText,
           fontWeight: "inherit",
           fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.15))}px`,
@@ -12384,7 +12915,8 @@ html.sp-fx-paused .sp-bingo-banner {
         gap: "3px",
         padding: "6px",
         textAlign: "center",
-        background: cell.stamped ? cfg.stampStyle === "fill" ? cellStampColor : stampedBg : cellBg,
+        background: textOnly ? "transparent" : cell.stamped ? cfg.stampStyle === "fill" ? cellStampColor : stampedBg : cellBg,
+        boxShadow: textOnly ? "none" : "",
         color: textColor,
         border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${cell.winning ? bingoColor : borderColor}` : "none",
         borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.65))}px`,
@@ -12540,7 +13072,7 @@ html.sp-fx-paused .sp-bingo-banner {
 .sp-display-checklist[data-checklist-theme="arcade"] .sp-checklist-title {
     text-shadow: 0 0 8px color-mix(in srgb, var(--chk-accent, #e879f9) 55%, transparent);
 }
-.sp-display-checklist[data-checklist-theme="minimal"] .sp-checklist-card {
+.sp-display-checklist[data-checklist-theme="minimal"]:not([data-shared-surface="true"]) .sp-checklist-card {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -12710,6 +13242,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-display-checklist";
     root2.dataset.checklistTheme = cfg.theme;
+    root2.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root2.dataset.checklistAnimate = String(cfg.animate !== false);
     root2.dataset.doneCount = String(resolved.doneCount);
     root2.dataset.totalCount = String(resolved.totalCount);
@@ -12739,6 +13272,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
       boxSizing: "border-box",
       overflow: "hidden"
     });
+    const textOnly = applyLegacyDisplaySurface(card, cfg, (value, fallback) => resolveColor3(value, fallback, status));
     applyDisplayBorderEffects(card, definition.checklist || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
     const showTitle = cfg.showHeader && Boolean(resolved.title);
     const showTopRow = showTitle || cfg.showCounter;
@@ -12785,8 +13319,8 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           fontVariantNumeric: "tabular-nums",
           lineHeight: "1.35",
           color: pillAccent,
-          background: `color-mix(in srgb, ${pillAccent} 16%, transparent)`,
-          border: `1px solid color-mix(in srgb, ${pillAccent} 42%, transparent)`
+          background: textOnly ? "transparent" : `color-mix(in srgb, ${pillAccent} 16%, transparent)`,
+          border: textOnly ? "none" : `1px solid color-mix(in srgb, ${pillAccent} 42%, transparent)`
         });
         header.appendChild(counter);
       }
@@ -12837,7 +13371,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         gap: "8px",
         padding: `${Math.max(6, Math.round(cfg.padding * 0.6))}px ${Math.max(8, Math.round(cfg.padding * 0.75))}px`,
         borderRadius: `${itemRadius}px`,
-        background: resolved.totalCount > 0 ? doneBg : itemBg,
+        background: textOnly ? "transparent" : resolved.totalCount > 0 ? doneBg : itemBg,
         color: resolved.totalCount > 0 ? doneColor : doneTextColor,
         fontSize: `${cfg.fontSize}px`,
         fontWeight: "inherit"
@@ -12869,7 +13403,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           gap: `${Math.max(8, Math.round(cfg.fontSize * 0.65))}px`,
           padding: `${Math.max(5, Math.round(cfg.fontSize * 0.48))}px ${Math.max(8, Math.round(cfg.fontSize * 0.72))}px`,
           borderRadius: `${itemRadius}px`,
-          background: rowBg,
+          background: textOnly ? "transparent" : rowBg,
           border: cfg.borderWidth > 0 ? `${Math.min(2, cfg.borderWidth)}px solid ${rowBorder}` : "none",
           boxSizing: "border-box",
           minWidth: "0",
@@ -13639,6 +14173,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function cardShadowCss(mode, accentColor) {
     if (mode === "soft") return "0 8px 24px rgba(0, 0, 0, 0.28)";
+    if (mode === "crisp") return "0 6px 0 rgba(0, 0, 0, 0.42)";
     if (mode === "elevated") return "0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.24)";
     if (mode === "glow") return `0 0 24px ${hexToRgba(accentColor, 0.42)}, 0 8px 24px rgba(0, 0, 0, 0.36)`;
     return "none";
@@ -13800,10 +14335,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : "none";
       card.style.borderRadius = `${cfg.radius}px`;
-      card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+      const textOnly = cfg.borderWidth === 0 && !grad && !bgEndColor && (effBg === "transparent" || /^#[a-f0-9]{6}00$/i.test(effBg));
+      card.style.boxShadow = textOnly ? "" : cardShadowCss(cfg.cardShadow, effAccent);
       applyDisplayBorderEffects(card, definition.carousel || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
-      card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
-      card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
+      card.style.backdropFilter = !textOnly && cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
+      card.style.webkitBackdropFilter = !textOnly && cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : "";
       if (accentBarEl) accentBarEl.style.background = effAccent;
       if (progressBar) progressBar.style.background = effAccent;
       return effAccent;
@@ -14915,7 +15451,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (style.bgGradientType === "radial") {
         return `radial-gradient(circle at ${style.bgGradientPosition || "center"}, ${cols.join(", ")})`;
       }
-      return `linear-gradient(${Number(style.bgGradientAngle) || 135}deg, ${cols.join(", ")})`;
+      if (style.bgGradientType === "conic") {
+        return `conic-gradient(from ${Number(style.bgGradientAngle ?? 135)}deg at ${style.bgGradientPosition || "center"}, ${cols.join(", ")})`;
+      }
+      return `linear-gradient(${Number(style.bgGradientAngle ?? 135)}deg, ${cols.join(", ")})`;
     }
     return style.bgColor || "#0f172acc";
   }
@@ -14924,6 +15463,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const glowPart = glowPx > 0 ? `, 0 0 ${glowPx}px ${accentColor || "#38bdf8"}` : "";
     if (shadowKind === "none") return glowPx > 0 ? `0 0 ${glowPx}px ${accentColor || "#38bdf8"}` : "none";
     if (shadowKind === "subtle") return `0 4px 16px rgba(0,0,0,0.28)${glowPart}`;
+    if (shadowKind === "crisp") return `0 6px 0 rgba(0,0,0,0.42)${glowPart}`;
     if (shadowKind === "dramatic") return `0 18px 46px rgba(0,0,0,0.58)${glowPart}`;
     if (shadowKind === "neon") return `0 0 ${Math.max(18, glowPx + 10)}px ${accentColor || "#38bdf8"}, 0 0 ${Math.max(36, glowPx * 2)}px ${accentColor || "#38bdf8"}66`;
     return `0 10px 30px rgba(0,0,0,0.42)${glowPart}`;
@@ -15010,7 +15550,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (host._spCountdownCtx === ctx) delete host._spCountdownCtx;
       };
     }
-    ctx.cfg = cfg;
+    const expandText = (value) => String(value || "").includes("{{") ? expandVariables(value, status) : value;
+    ctx.cfg = { ...cfg, title: expandText(cfg.title), zeroText: expandText(cfg.zeroText), zeroSubtext: expandText(cfg.zeroSubtext) };
     ctx.liveTimer = liveTimer;
     ctx.preview = preview;
     ctx.isPreview = isPreview;
@@ -15122,8 +15663,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const effBorderColor = escState.borderColor || st.borderColor;
       const standardBorder = ["solid", "dashed", "dotted", "double"].includes(st.borderStyle || "solid");
       const nextMotion = completed ? "none" : escState.motion || "none";
-      const cardStyleSig = `${st.fontFamily}|${st.fontWeight}|${st.fontStyle}|${basePx}|${st.letterSpacing}|${escState.textColor}|${hasSurface ? st.padding : 0}|${st.borderRadius}|${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.bgMode}|${st.backdropBlur}|${st.shadow}|${escState.accentColor}|${Math.round(escState.glowIntensity || 0)}`;
-      if (ctx.lastCardStyleSig !== cardStyleSig) {
+      const cardStyleSig = `${st.fontFamily}|${st.fontWeight}|${st.fontStyle}|${basePx}|${st.letterSpacing}|${escState.textColor}|${hasSurface ? st.padding : 0}|${st.borderRadius}|${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.bgMode}|${st.backdropBlur}|${st.blurOnSurface}|${st.shadow}|${escState.accentColor}|${Math.round(escState.glowIntensity || 0)}`;
+      const cardStyleChanged = ctx.lastCardStyleSig !== cardStyleSig;
+      if (cardStyleChanged) {
         ctx.lastCardStyleSig = cardStyleSig;
         const cleanFont = String(st.fontFamily || "Inter").trim();
         card.style.fontFamily = cleanFont.includes(",") || cleanFont.startsWith("'") || cleanFont.startsWith('"') ? cleanFont : `"${cleanFont}", ui-sans-serif, system-ui, sans-serif`;
@@ -15135,17 +15677,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         card.style.padding = !hasSurface ? "0" : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
         card.style.borderRadius = `${st.borderRadius ?? 24}px`;
         card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || "solid"} ${effBorderColor}` : "none";
-        card.style.backdropFilter = st.bgMode === "glass" && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : "none";
+        card.style.backdropFilter = hasSurface && (st.bgMode === "glass" || st.blurOnSurface) && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : "none";
         card.style.webkitBackdropFilter = card.style.backdropFilter;
-        if (!(hasBorder && st.borderGlow?.enabled)) {
-          card.style.boxShadow = !hasSurface ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
-        }
       }
       if (card.dataset.motion !== nextMotion) card.dataset.motion = nextMotion;
       const glow = hasBorder ? st.borderGlow : null;
       const banim = hasBorder ? st.borderAnimation : null;
       const borderSig = `${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.borderRadius}|${glow?.enabled ? `${glow.color}:${glow.blur}:${glow.neon}:${glow.inner}` : "0"}|${banim?.type || "none"}:${banim?.speed || 0}:${banim?.size || 0}:${banim?.color2 || ""}:${banim?.color3 || ""}:${banim?.mode || ""}:${banim?.direction || ""}`;
-      if (ctx.lastBorderSig !== borderSig) {
+      if (ctx.lastBorderSig !== borderSig || cardStyleChanged) {
         ctx.lastBorderSig = borderSig;
         applyBorderEffects(card, {
           borderWidth: hasBorder ? st.borderWidth : 0,
@@ -15155,6 +15694,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           borderGlow: hasBorder ? st.borderGlow : { enabled: false },
           borderAnimation: hasBorder ? st.borderAnimation : { type: "none" }
         }, { type: "box" });
+        const borderShadow = card.style.boxShadow;
+        const baseShadow = !hasSurface ? "none" : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+        card.style.boxShadow = [borderShadow, baseShadow].filter((value) => value && value !== "none").join(", ") || "none";
       }
       const bgSig = `${st.bgMode}|${escState.bgColor || ""}|${st.bgColor}|${st.bgImageUrl}|${st.bgImageFit}|${st.bgImageOpacity}|${st.bgGradientType}|${st.bgGradientAngle}|${st.bgGradientPosition}|${(st.bgGradientColors || []).join(",")}|${st.bgGradientAnimate}|${st.bgGradientSpeed}|${st.bgBrightness}|${st.bgContrast}|${st.bgSaturation}`;
       if (ctx.lastBgSig !== bgSig) {
@@ -15273,6 +15815,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_fonts();
       init_styles();
       init_lifecycle();
+      init_variables();
       stylesInjected2 = false;
       sharedAudioCtx = null;
       audioUnlockInstalled = false;
@@ -15406,22 +15949,28 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const live = getLive(status, definition.id);
     const visible = live.visible !== false;
     let items = cfg.cues;
-    if (cfg.sourceMode === "set" && cfg.setId) {
+    if (cfg.sourceMode === "schedule") {
+      items = (0, import_display_schedule2.scheduleRows)(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map((event) => {
+        const value = (field) => (0, import_display_schedule2.scheduleFieldValue)(event, field, status.scheduleRundown, status.variableSets || []);
+        return { id: event.id, headline: value(cfg.scheduleHeadlineField), kicker: value(cfg.scheduleKickerField), tag: value(cfg.scheduleTagField), avatar: value(cfg.scheduleAvatarField), accent: "" };
+      });
+    } else if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
         const binding = element?.display || {};
-        items = (0, import_display_source2.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
+        items = (0, import_display_source3.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
-          headline: cfg.headlineField === "label" ? e.label || e.id : String(e.values?.[cfg.headlineField] ?? e.label ?? ""),
-          kicker: cfg.kickerField ? String(e.values?.[cfg.kickerField] ?? "") : "",
-          tag: cfg.tagField ? String(e.values?.[cfg.tagField] ?? "") : "",
+          headline: (0, import_display_source3.formatDisplaySetText)(definition, "headline", status.variableSets, set, e, cfg.headlineField === "label" ? "$label" : cfg.headlineField, cfg.headlineField === "label" ? e.label || e.id : String(e.values?.[cfg.headlineField] ?? e.label ?? "")),
+          kicker: cfg.kickerField ? (0, import_display_source3.formatDisplaySetText)(definition, "kicker", status.variableSets, set, e, cfg.kickerField, String(e.values?.[cfg.kickerField] ?? "")) : "",
+          tag: cfg.tagField ? (0, import_display_source3.formatDisplaySetText)(definition, "tag", status.variableSets, set, e, cfg.tagField, String(e.values?.[cfg.tagField] ?? "")) : "",
           avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : "",
           accent: ""
         }));
       }
     }
     const idx = Math.max(0, Math.min(Math.max(0, items.length - 1), Number(live.index) || 0));
-    const cue = live.override?.headline ? { ...items[idx] || {}, ...live.override } : items[idx] || { headline: "Broadcast Headline", kicker: "LIVE", tag: "" };
+    const cue = live.override?.headline ? { ...items[idx] || {}, ...live.override } : items[idx] || (cfg.sourceMode === "cues" ? { headline: "Broadcast Headline", kicker: "LIVE", tag: "" } : null);
+    if (!cue) return false;
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-bc-root";
     root2.style.justifyContent = cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "flex-start";
@@ -15585,16 +16134,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const live = getLive(status, definition.id);
     const visible = live.visible !== false;
     let items = cfg.cues;
-    if (cfg.sourceMode === "set" && cfg.setId) {
+    if (cfg.sourceMode === "schedule") {
+      items = (0, import_display_schedule2.scheduleRows)(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map((event) => {
+        const value = (field) => (0, import_display_schedule2.scheduleFieldValue)(event, field, status.scheduleRundown, status.variableSets || []);
+        return { id: event.id, quote: value(cfg.scheduleQuoteField), author: value(cfg.scheduleAuthorField), role: value(cfg.scheduleRoleField), category: value(cfg.scheduleCategoryField), avatar: value(cfg.scheduleAvatarField) };
+      });
+    } else if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
         const binding = element?.display || {};
-        items = (0, import_display_source2.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
+        items = (0, import_display_source3.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
-          quote: cfg.quoteField === "label" ? e.label || e.id : String(e.values?.[cfg.quoteField] ?? e.label ?? ""),
-          author: cfg.authorField ? String(e.values?.[cfg.authorField] ?? "") : "",
-          role: cfg.roleField ? String(e.values?.[cfg.roleField] ?? "") : "",
-          category: cfg.categoryField ? String(e.values?.[cfg.categoryField] ?? "") : "",
+          quote: (0, import_display_source3.formatDisplaySetText)(definition, "quote", status.variableSets, set, e, cfg.quoteField === "label" ? "$label" : cfg.quoteField, cfg.quoteField === "label" ? e.label || e.id : String(e.values?.[cfg.quoteField] ?? e.label ?? "")),
+          author: cfg.authorField ? (0, import_display_source3.formatDisplaySetText)(definition, "author", status.variableSets, set, e, cfg.authorField, String(e.values?.[cfg.authorField] ?? "")) : "",
+          role: cfg.roleField ? (0, import_display_source3.formatDisplaySetText)(definition, "role", status.variableSets, set, e, cfg.roleField, String(e.values?.[cfg.roleField] ?? "")) : "",
+          category: cfg.categoryField ? (0, import_display_source3.formatDisplaySetText)(definition, "category", status.variableSets, set, e, cfg.categoryField, String(e.values?.[cfg.categoryField] ?? "")) : "",
           avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : ""
         }));
       }
@@ -15744,7 +16298,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         const opt = (foundVar.options || []).find((o) => String(o.value) === String(foundVar.value) || String(o.label) === String(foundVar.value));
         active = {
           id: foundVar.name,
-          label: String(opt?.label || foundVar.value || "STATUS"),
+          label: (0, import_variable_set_items.formatBoundSetText)(definition, "label", status, cfg.variableName, opt?.label || foundVar.value || "STATUS"),
           sublabel: "",
           color: opt?.color || cfg.style.accent,
           pulse: true
@@ -15843,11 +16397,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_display_broadcast, import_display_source2;
+  var import_display_broadcast, import_display_source3, import_variable_set_items, import_display_schedule2;
   var init_display_broadcast = __esm({
     "public/js/overlay/display-broadcast.js"() {
       import_display_broadcast = __toESM(require_display_broadcast());
-      import_display_source2 = __toESM(require_display_source());
+      import_display_source3 = __toESM(require_display_source());
+      import_variable_set_items = __toESM(require_variable_set_items());
+      import_display_schedule2 = __toESM(require_display_schedule());
       init_fonts();
       init_styles();
       init_variables();
@@ -15862,11 +16418,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     let rows = [];
     if (set?.roster?.length) {
       const binding = element?.display || {};
-      rows = (0, import_display_source3.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
+      rows = (0, import_display_source4.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
         id: e.id,
-        label: e.label || e.id,
+        label: (0, import_display_source4.formatDisplaySetText)(definition, "label", status.variableSets, set, e, "$label", e.label || e.id),
         score: Number(e.values?.[numField]) || 0,
-        subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? "") : "",
+        subtitle: cfg.subtitleField ? (0, import_display_source4.formatDisplaySetText)(definition, "subtitle", status.variableSets, set, e, cfg.subtitleField, String(e.values?.[cfg.subtitleField] ?? "")) : "",
         avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? "") : ""
       }));
     } else {
@@ -16028,19 +16584,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const swapped = Boolean(live.swapped);
     const rawA = {
       ...cfg.sideA,
-      name: cfg.sourceMode === "variables" ? String(readVar(status, cfg.nameAVar, cfg.sideA.name)) : cfg.sideA.name,
+      name: cfg.sourceMode === "variables" ? (0, import_variable_set_items2.formatBoundSetText)(definition, "nameA", status, cfg.nameAVar, readVar(status, cfg.nameAVar, cfg.sideA.name)) : cfg.sideA.name,
+      useVariableName: cfg.sourceMode === "variables" && Boolean(definition.textFormats?.nameA),
       score: cfg.sourceMode === "variables" ? Number(readVar(status, cfg.scoreAVar, cfg.sideA.score)) : live.scoreA != null ? Number(live.scoreA) : cfg.sideA.score,
       series: live.seriesA != null ? Number(live.seriesA) : cfg.sideA.series
     };
     const rawB = {
       ...cfg.sideB,
-      name: cfg.sourceMode === "variables" ? String(readVar(status, cfg.nameBVar, cfg.sideB.name)) : cfg.sideB.name,
+      name: cfg.sourceMode === "variables" ? (0, import_variable_set_items2.formatBoundSetText)(definition, "nameB", status, cfg.nameBVar, readVar(status, cfg.nameBVar, cfg.sideB.name)) : cfg.sideB.name,
+      useVariableName: cfg.sourceMode === "variables" && Boolean(definition.textFormats?.nameB),
       score: cfg.sourceMode === "variables" ? Number(readVar(status, cfg.scoreBVar, cfg.sideB.score)) : live.scoreB != null ? Number(live.scoreB) : cfg.sideB.score,
       series: live.seriesB != null ? Number(live.seriesB) : cfg.sideB.series
     };
     const left = swapped ? rawB : rawA;
     const right = swapped ? rawA : rawB;
-    const roundText = cfg.sourceMode === "variables" ? String(readVar(status, cfg.roundVar, cfg.roundLabel)) : String(live.roundLabel != null ? live.roundLabel : cfg.roundLabel);
+    const roundText = cfg.sourceMode === "variables" ? (0, import_variable_set_items2.formatBoundSetText)(definition, "round", status, cfg.roundVar, readVar(status, cfg.roundVar, cfg.roundLabel)) : String(live.roundLabel != null ? live.roundLabel : cfg.roundLabel);
     const winPips = cfg.bestOf > 0 ? Math.ceil(cfg.bestOf / 2) : 0;
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display sp-bc-root";
@@ -16087,7 +16645,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const meta = document.createElement("div");
       Object.assign(meta.style, { display: "flex", flexDirection: "column", gap: "3px", alignItems: alignRight ? "flex-end" : "flex-start" });
       const nm = document.createElement("span");
-      nm.textContent = cfg.layout === "compact" && side.shortName ? side.shortName : side.name;
+      nm.textContent = cfg.layout === "compact" && side.shortName && !side.useVariableName ? side.shortName : side.name;
       Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || "400"), letterSpacing: "0.03em" });
       meta.append(nm);
       if (cfg.showSeries && winPips > 0) {
@@ -16155,7 +16713,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       let rawVal = item.valueTemplate || "0";
       if (item.sourceType === "variable" && item.variableName) {
         const v = (status.customVars || []).find((x) => x.name === item.variableName);
-        rawVal = v ? String(v.value ?? "0") : "0";
+        rawVal = v ? (0, import_variable_set_items2.formatBoundSetText)(definition, `item_${item.id}`, status, item.variableName, v.value ?? "0") : "0";
       } else if (item.sourceType === "timer" && item.timerId) {
         const t = status.timers?.[item.timerId];
         if (t) {
@@ -16230,11 +16788,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_display_competition, import_display_source3, import_number_anim5;
+  var import_display_competition, import_display_source4, import_variable_set_items2, import_number_anim5;
   var init_display_competition = __esm({
     "public/js/overlay/display-competition.js"() {
       import_display_competition = __toESM(require_display_competition());
-      import_display_source3 = __toESM(require_display_source());
+      import_display_source4 = __toESM(require_display_source());
+      import_variable_set_items2 = __toESM(require_variable_set_items());
       import_number_anim5 = __toESM(require_number_anim());
       init_display_broadcast();
       init_number_anim();
@@ -16933,32 +17492,44 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     let scheduleUpcoming = [];
     let countdownActive = false;
     let countdownReference = Date.now();
-    if (cfg.sourceMode === "schedule") {
-      const feed = status?.scheduleFeed && (status.scheduleFeed.current || (status.scheduleFeed.upcoming || []).length) ? status.scheduleFeed : sampleScheduleData();
+    const isOntime = cfg.sourceMode === "ontime";
+    const isSchedule = cfg.sourceMode === "schedule" || isOntime;
+    if (isSchedule) {
+      const feed = status?.scheduleFeed || (status?.preview ? sampleScheduleData() : {});
       countdownActive = Boolean(feed.countdownActive);
       countdownReference = Number(feed.countdownReference) || Date.now();
-      scheduleCurrent = feed.current ? {
-        ...feed.current,
-        durationMin: feed.current.durationMin || Math.round((Number(feed.current.durationMs) || 0) / 6e4)
+      const all = isOntime ? (status?.scheduleRundown?.events || []).filter((event) => cfg.includeBreaks || !event.isBreak) : [];
+      const currentId = isOntime ? feed.provider === "ontime" ? feed.current?.id : status?.scheduleRundown?.currentId : feed.current?.id;
+      const currentIndex = all.findIndex((event) => event.id === currentId);
+      const current = isOntime ? currentIndex >= 0 ? { ...all[currentIndex], isUpNext: feed.provider === "ontime" && feed.current?.id === currentId && feed.current?.isUpNext === true } : null : feed.current;
+      scheduleCurrent = current ? {
+        ...current,
+        durationMin: current.durationMin || Math.round((Number(current.durationMs) || 0) / 6e4)
       } : null;
-      scheduleUpcoming = (feed.upcoming || []).map((u) => ({
+      const otherEvents = isOntime ? all.flatMap((event, index) => {
+        if (index === currentIndex) return [];
+        const past = currentIndex >= 0 && index < currentIndex;
+        if (past && (cfg.eventWindow !== "all" || cfg.hideCompleted)) return [];
+        return [{ ...event, _timelinePast: past }];
+      }) : feed.upcoming || [];
+      scheduleUpcoming = otherEvents.map((u) => ({
         ...u,
         durationMin: u.durationMin || Math.round((Number(u.durationMs) || 0) / 6e4)
       }));
-      segs = [scheduleCurrent, ...scheduleUpcoming].filter(Boolean);
+      segs = isOntime ? all.map((event, index) => ({ ...event, _timelinePast: currentIndex >= 0 && index < currentIndex })) : [scheduleCurrent, ...scheduleUpcoming].filter(Boolean);
     } else if (cfg.sourceMode === "set" && cfg.setId) {
       const set = (status.variableSets || []).find((s) => s.id === cfg.setId);
       if (set?.roster?.length) {
         const binding = element?.display || {};
-        segs = (0, import_display_source4.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
+        segs = (0, import_display_source5.filterSetEntriesByScope)(set, binding.rows || cfg.rowScope || "all", binding, status.variableSets).map((e) => ({
           id: e.id,
-          title: cfg.titleField === "label" ? e.label || e.id : String(e.values?.[cfg.titleField] ?? e.label ?? ""),
-          subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? "") : "",
+          title: (0, import_display_source5.formatDisplaySetText)(definition, "title", status.variableSets, set, e, cfg.titleField === "label" ? "$label" : cfg.titleField, cfg.titleField === "label" ? e.label || e.id : String(e.values?.[cfg.titleField] ?? e.label ?? "")),
+          subtitle: cfg.subtitleField ? (0, import_display_source5.formatDisplaySetText)(definition, "subtitle", status.variableSets, set, e, cfg.subtitleField, String(e.values?.[cfg.subtitleField] ?? "")) : "",
           durationMin: 0
         }));
       }
     }
-    if (cfg.sourceMode !== "schedule") {
+    if (!isSchedule) {
       const clampedActive = Math.min(activeIdx, Math.max(0, segs.length - 1));
       scheduleCurrent = segs[clampedActive] || null;
       let cumMin = Number(scheduleCurrent?.durationMin) || 0;
@@ -17119,8 +17690,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         head.append(lbl);
         card.append(head);
       }
+      let hero = null;
       if (showCurrentCard && scheduleCurrent) {
-        const hero = document.createElement("div");
+        hero = document.createElement("div");
         const showHeroArt = shouldShowArt(cfg, true) && Boolean(scheduleCurrent.coverArt);
         const isSideArt = showHeroArt && cfg.artPosition !== "background";
         Object.assign(hero.style, {
@@ -17237,7 +17809,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         card.append(hero);
       }
-      const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
+      const upcomingSlice = cfg.maxItems === 0 ? scheduleUpcoming : scheduleUpcoming.slice(0, cfg.maxItems);
       if (upcomingSlice.length) {
         if (cfg.upcomingHeader) {
           const upHead = document.createElement("div");
@@ -17252,11 +17824,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           card.append(upHead);
         }
         const list = document.createElement("div");
+        const pastList = document.createElement("div");
         Object.assign(list.style, {
           display: "flex",
           flexDirection: "column",
           gap: cfg.upcomingStyle === "dividers" ? "0px" : `${cfg.itemGap}px`
         });
+        Object.assign(pastList.style, { display: "flex", flexDirection: "column", gap: `${cfg.itemGap}px` });
+        const firstUpcomingIndex = upcomingSlice.findIndex((item) => !item._timelinePast);
         upcomingSlice.forEach((item, idx) => {
           const row = document.createElement("div");
           const showRowArt = shouldShowArt(cfg, false) && Boolean(item.coverArt);
@@ -17297,11 +17872,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           });
           const thumb = isSideArt ? createArtThumb(item.coverArt, cfg, { isCurrent: false, palette }) : null;
           if (thumb && cfg.artPosition === "left") coreRow.append(thumb);
-          const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
+          const timeEl = makeTimeChip(item, item._timelinePast ? "clock" : cfg.relativeTimeStyle);
           if (timePos === "left" && timeEl) coreRow.append(timeEl);
           const left = document.createElement("div");
           Object.assign(left.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", minWidth: "0", flex: "1" });
-          const showUpNextTag = idx === 0 && cfg.currentBadgeMode === "now-and-up-next" && cfg.showNowBadge;
+          const showUpNextTag = idx === firstUpcomingIndex && cfg.currentBadgeMode === "now-and-up-next" && cfg.showNowBadge;
           const titleRow = buildTitleRow(item.title, zones.titleRowNodes, {
             fontSize: cfg.upcomingTitleSize,
             fontWeight: cfg.upcomingWeight,
@@ -17328,16 +17903,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             zones.footerEl.style.zIndex = "1";
             row.append(zones.footerEl);
           }
-          list.append(row);
+          (item._timelinePast ? pastList : list).append(row);
         });
-        card.append(list);
+        if (pastList.childElementCount) card.insertBefore(pastList, hero || card.querySelector(":scope > div:nth-child(2)") || null);
+        if (list.childElementCount) card.append(list);
       }
       if (countdownActive && relTimeNodes.length) {
         registerInterval(() => relTimeNodes.forEach((fn) => fn()), 15e3);
       }
     } else if (cfg.layout === "rotating-strip") {
-      const poolBase = cfg.eventWindow === "upcoming-only" ? scheduleUpcoming : cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : scheduleUpcoming.length ? scheduleUpcoming : scheduleCurrent ? [scheduleCurrent] : [];
-      const pool = poolBase.slice(0, cfg.maxItems);
+      const poolBase = isOntime && cfg.eventWindow === "all" ? segs.filter((item) => (!cfg.hideCompleted || !item._timelinePast) && (cfg.showCurrent || item.id !== scheduleCurrent?.id)) : cfg.eventWindow === "upcoming-only" ? scheduleUpcoming : cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : scheduleUpcoming;
+      const pool = cfg.maxItems === 0 ? poolBase : poolBase.slice(0, cfg.maxItems);
       const isChoreo = cfg.rotateTransition === "choreographed-zoom";
       const isStackedStrip = cfg.stripStyle === "stacked-center";
       if (isChoreo) ensureTimelineAnimCss();
@@ -17604,20 +18180,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const indexedSegs = segs.map((seg, idx) => ({
         seg,
         idx,
-        isActive: cfg.sourceMode === "schedule" ? idx === 0 && Boolean(scheduleCurrent && !scheduleCurrent.isUpNext) : idx === activeIdx,
-        isDone: cfg.sourceMode === "schedule" ? false : completed.has(idx) && idx !== activeIdx
+        isActive: isOntime ? Boolean(scheduleCurrent && seg.id === scheduleCurrent.id) : isSchedule ? idx === 0 && Boolean(scheduleCurrent && !scheduleCurrent.isUpNext) : idx === activeIdx,
+        isDone: isOntime ? Boolean(seg._timelinePast) : isSchedule ? false : completed.has(idx) && idx !== activeIdx
       }));
       let filtered = indexedSegs;
       if (cfg.hideCompleted) {
         filtered = filtered.filter((x) => !x.isDone);
       }
       if (cfg.eventWindow === "upcoming-only") {
-        filtered = filtered.filter((x) => !x.isActive && !x.isDone && (cfg.sourceMode === "schedule" || x.idx > activeIdx));
-        filtered = filtered.slice(0, cfg.maxItems);
+        filtered = filtered.filter((x) => !x.isActive && !x.isDone && (isSchedule || x.idx > activeIdx));
+        if (cfg.maxItems !== 0) filtered = filtered.slice(0, cfg.maxItems);
       } else if (cfg.eventWindow === "current-upcoming") {
-        filtered = filtered.filter((x) => x.isActive || !x.isDone && (cfg.sourceMode === "schedule" || x.idx >= activeIdx));
-        filtered = filtered.slice(0, cfg.maxItems + (showCurrentCard ? 1 : 0));
-      } else if (filtered.length > cfg.maxItems) {
+        filtered = filtered.filter((x) => x.isActive || !x.isDone && (isSchedule || x.idx >= activeIdx));
+        if (cfg.maxItems !== 0) filtered = filtered.slice(0, cfg.maxItems + (showCurrentCard ? 1 : 0));
+      } else if (cfg.maxItems !== 0 && filtered.length > cfg.maxItems) {
         const curPos = Math.max(0, filtered.findIndex((x) => x.isActive));
         const start = Math.max(0, Math.min(filtered.length - cfg.maxItems, curPos - Math.floor(cfg.maxItems / 3)));
         filtered = filtered.slice(start, start + cfg.maxItems);
@@ -18185,11 +18761,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_display_timing, import_display_source4, import_color_contrast, timelineCleanups, ROMAN_HOURS;
+  var import_display_timing, import_display_source5, import_color_contrast, timelineCleanups, ROMAN_HOURS;
   var init_display_timing = __esm({
     "public/js/overlay/display-timing.js"() {
       import_display_timing = __toESM(require_display_timing());
-      import_display_source4 = __toESM(require_display_source());
+      import_display_source5 = __toESM(require_display_source());
       import_color_contrast = __toESM(require_color_contrast());
       init_display_broadcast();
       init_variables();
@@ -18489,7 +19065,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         card.style.backdropFilter = "";
         card.style.webkitBackdropFilter = "";
       }
-      if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
+      if (typeof s.shadow === "string") {
+        const shadow = resolveColorToken(s.shadow, options.status || {}, {});
+        card.style.setProperty("--sb-base-shadow", shadow && shadow !== "none" ? shadow : "0 0 0 transparent");
+      } else if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
         const sh = s.shadow;
         card.style.setProperty("--sb-base-shadow", `${sh.x || 0}px ${sh.y != null ? sh.y : 4}px ${sh.blur || 0}px ${sh.spread || 0}px ${sh.color || "rgba(0,0,0,0.5)"}`);
       } else {
@@ -18500,6 +19079,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (s && typeof s === "object") {
       const bw = s.borderWidth != null && s.borderWidth !== "" ? Number(s.borderWidth) : 2;
       const br = layout === "compact-pill" ? 999 : s.borderRadius != null && s.borderRadius !== "" ? Number(s.borderRadius) : 14;
+      card.style.boxShadow = "var(--sb-base-shadow)";
       applyDisplayBorderEffects(card, s, {
         borderWidth: bw,
         borderColor: s.borderColor || "rgba(255, 255, 255, 0.12)",
@@ -18756,6 +19336,53 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   });
 
   // public/js/overlay/displays.js
+  async function loadScheduleRundown(status, elements, force = false) {
+    if (force) rundownRequested += 1;
+    const needed = elements?.some((element) => {
+      const definition = status.variableDisplays?.find((item) => item.id === element.display?.displayId);
+      return element.type === "data-display" && (definition?.kind === "table" && definition.table?.sourceMode === "schedule" || definition?.kind === "ticker" && definition.ticker?.sourceMode === "schedule" || definition?.kind === "carousel" && definition.carousel?.sourceMode === "schedule" || definition?.kind === "timeline" && definition.timeline?.sourceMode === "ontime" || definition?.kind === "lower-third" && definition.lowerThird?.sourceMode === "schedule" || definition?.kind === "quote-card" && definition.quoteCard?.sourceMode === "schedule");
+    });
+    if (!needed) return;
+    if (status.modules?.ontime === void 0) {
+      try {
+        const response = await fetch("/api/ontime/status", { cache: "no-store" });
+        const data = response.ok ? await response.json() : null;
+        if (status.modules?.ontime === void 0) status.modules = { ...status.modules, ontime: data?.enabled === true };
+      } catch {
+        if (status.modules?.ontime === void 0) status.modules = { ...status.modules, ontime: false };
+      }
+    }
+    if (status.modules?.ontime === false) {
+      rundownGeneration += 1;
+      rundownCache = null;
+      rundownLoaded = rundownRequested;
+      status.scheduleRundown = null;
+      return;
+    }
+    while (status.modules?.ontime !== false && rundownLoaded < rundownRequested) {
+      if (!rundownPending) {
+        const requested = rundownRequested;
+        const generation = rundownGeneration;
+        rundownPending = fetch("/api/ontime/rundown", { cache: "no-store" }).then(async (response) => {
+          if (!response.ok) throw new Error("Ontime rundown unavailable");
+          const data = await response.json();
+          if (generation === rundownGeneration) {
+            rundownCache = data.rundown || null;
+            rundownLoaded = requested;
+          }
+        }).finally(() => {
+          rundownPending = null;
+        });
+      }
+      try {
+        await rundownPending;
+      } catch {
+        rundownCache = null;
+        break;
+      }
+    }
+    status.scheduleRundown = status.modules?.ontime === false ? null : rundownCache;
+  }
   function setDisplayLibrary(data) {
     library = Array.isArray(data.displays) ? data.displays : [];
     if (Array.isArray(data.themes)) themesCache = data.themes;
@@ -18781,6 +19408,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     status.variableDisplays = library || [];
+    await loadScheduleRundown(status, elements);
     if (!status.displayThemes) status.displayThemes = themesCache;
     if (!status.bingoState) status.bingoState = bingoStateCache;
     if (!status.checklistState) status.checklistState = checklistStateCache;
@@ -18925,12 +19553,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     if (definition?.kind === "speaker-badge") {
       const sb = definition.speakerBadge || {};
-      const prof = sb.profile || {};
+      const rawProfile = sb.profile || {};
+      const expandText = (value) => String(value || "").includes("{{") ? expandVariables(value, status) : value;
+      const prof = { ...rawProfile, name: expandText(rawProfile.name), handle: expandText(rawProfile.handle), pronouns: expandText(rawProfile.pronouns), statusTag: expandText(rawProfile.statusTag), location: expandText(rawProfile.location) };
       const vis = sb.visibility || {};
       const fx = sb.effects || {};
       const st = sb.style || {};
       const speaking = Boolean(status.speakerSpeaking?.[definition.id] ?? status.simulateSpeaking);
-      const sig = JSON.stringify([definition, speaking, element.style, element.width, element.height]);
+      const sig = JSON.stringify([definition, prof, speaking, element.style, element.width, element.height]);
       if (host._displaySignature === sig && host.querySelector(".sp-variable-display")) return true;
       host._displaySignature = sig;
       for (const child of host.querySelectorAll(":scope > .sp-variable-display")) cleanupNode(child);
@@ -18997,7 +19627,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const { set: ownerSet, entry: owner } = (0, import_variable_displays.resolveDisplayOwner)(status.variableSets, binding);
     const tracker = ownerSet?.fields?.find((field) => field.key === binding.tracker && field.type === "checklist" && field.targetSet === definition?.catalogId);
     const tracks = Boolean(binding.setId);
-    const relevantSets = definition?.kind === "inventory" ? catalog?.roster : scopedVariableSets(definition, binding, status.variableSets);
+    const relevantSets = definition?.table?.sourceMode === "schedule" || definition?.ticker?.sourceMode === "schedule" || definition?.carousel?.sourceMode === "schedule" || definition?.timeline?.sourceMode === "ontime" || definition?.lowerThird?.sourceMode === "schedule" || definition?.quoteCard?.sourceMode === "schedule" ? (status.variableSets || []).filter((set) => status.scheduleRundown?.catalogs?.some((link) => link.setId === set.id)) : definition?.kind === "inventory" ? catalog?.roster : scopedVariableSets(definition, binding, status.variableSets);
     const relevantVars = scopedCustomVars(definition, binding, status.customVars);
     const kindLiveState = definition?.kind === "bingo" ? status.bingoState?.[definition.id] || bingoStateCache[definition.id] || null : definition?.kind === "checklist" ? status.checklistState?.[definition.id] || checklistStateCache[definition.id] || null : definition?.kind === "carousel" ? status.carouselState?.[definition.id] || carouselStateCache[definition.id] || null : definition?.id ? status.broadcastState?.[definition.id] || broadcastStateCache[definition.id] || null : null;
     const referencedBadge = definition?.kind === "carousel" && definition.carousel?.cardMode === "badge" && definition.carousel?.badgeDisplayId ? status.variableDisplays?.find((d) => d.id === definition.carousel.badgeDisplayId && d.kind === "badge") || null : null;
@@ -19009,7 +19639,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       return null;
     }) : null;
-    const scheduleSig = definition?.kind === "timeline" && status.scheduleFeed ? [status.scheduleFeed.updatedAt, status.scheduleFeed.current?.id, status.scheduleFeed.current?.resolvedRoles, status.scheduleFeed.current?.tagsMeta, status.scheduleFeed.current?.resolvedCatalogs, status.scheduleFeed.next?.id, status.scheduleFeed.next?.resolvedRoles] : null;
+    const scheduleSig = definition?.kind === "timeline" || definition?.table?.sourceMode === "schedule" || definition?.ticker?.sourceMode === "schedule" || definition?.carousel?.sourceMode === "schedule" || definition?.lowerThird?.sourceMode === "schedule" || definition?.quoteCard?.sourceMode === "schedule" ? [status.scheduleRundown?.revision, status.scheduleFeed?.updatedAt, status.scheduleFeed?.current?.id, status.scheduleFeed?.current?.resolvedRoles, status.scheduleFeed?.current?.tagsMeta, status.scheduleFeed?.current?.resolvedCatalogs, status.scheduleFeed?.next?.id, status.scheduleFeed?.next?.resolvedRoles] : null;
     const signature = JSON.stringify([definition, referencedBadge, relevantSets, tracks ? owner : null, tracker, binding, element.style, element.width, element.height, relevantVars, resolvedKpiValues, status.modules?.variableSets, kindLiveState, scheduleSig]);
     if (host._displaySignature === signature && host.querySelector(".sp-variable-display")) return true;
     host._displaySignature = signature;
@@ -19063,6 +19693,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (definition.kind === "timeline") return renderDisplayTimeline(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === "comparison") return renderDisplayComparison(host, element, mergedBroadcastStatus, definition);
     if (definition.kind === "clock") return renderDisplayClock(host, element, mergedBroadcastStatus, definition);
+    if (definition.kind === "table" && ["schedule", "manual"].includes(definition.table?.sourceMode)) return renderDisplayTable(host, element, status, definition);
     if (!catalog || status.modules?.variableSets === false) return false;
     if (definition.kind === "table") return renderDisplayTable(host, element, status, definition);
     if (definition.kind === "badge") return renderSavedBadge(host, element, status, definition, { skipSignature: true });
@@ -19101,6 +19732,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const boardCellBg = resolveColorToken(style.cellBackground, status, {}) || "transparent";
     const boardFont = resolveColorToken(style.fontFamily, status, {}) || "sans-serif";
     Object.assign(board.style, { boxSizing: "border-box", width: px(width), minHeight: px(height), padding: px(style.padding), background: boardBg, color: boardColor, fontFamily: boardFont, fontSize: px(style.fontSize), borderRadius: px(style.radius) });
+    const textOnly = applyLegacyDisplaySurface(board, style, (value, fallback) => resolveColorToken(value, status, {}) || fallback);
+    if (style.bgMode && style.borderWidth > 0) board.style.border = `${px(style.borderWidth)} solid ${boardBorderColor}`;
+    if (board.style.boxShadow && board.style.boxShadow !== "none") root2.style.overflow = "visible";
     applyDisplayBorderEffects(board, style, { borderWidth: style.borderWidth, borderColor: boardBorderColor, borderRadius: style.radius });
     if (style.showOwner) {
       const heading = document.createElement("div");
@@ -19126,9 +19760,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         cell.dataset.displayItem = item.id;
         cell.dataset.level = level;
         const slot = layout.mode === "fixed" ? placement.cell : position;
-        Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: "relative", overflow: "hidden", boxSizing: "border-box", border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : "1", visibility: inactive && binding.showMode === "active" ? "hidden" : "", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: px(4) });
+        Object.assign(cell.style, { gridColumn: String(slot % layout.columns + 1), gridRow: String(Math.floor(slot / layout.columns) + 1), position: "relative", overflow: "hidden", boxSizing: "border-box", border: `${px(style.borderWidth)} solid ${boardBorderColor}`, borderRadius: px(style.radius), background: textOnly ? "transparent" : boardCellBg, opacity: inactive ? String(style.inactiveOpacity) : "1", visibility: inactive && binding.showMode === "active" ? "hidden" : "", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: px(4) });
         const image = tier?.image || item.values?.[definition.imageField];
-        if (image) {
+        if (image && style.showImages !== false) {
           const img = document.createElement("img");
           img.src = image;
           img.alt = "";
@@ -19138,7 +19772,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
         if (style.showLabels || style.showLevels) {
           const label = document.createElement("div");
-          label.textContent = [style.showLabels ? tier?.label || item.values?.[definition.labelField] || item.label : "", style.showLevels && tracks ? `Lv.${level}` : ""].filter(Boolean).join(" ");
+          label.textContent = [style.showLabels ? tier?.label || (0, import_display_source6.formatDisplaySetText)(definition, "label", status.variableSets, catalog, item, definition.labelField, item.values?.[definition.labelField] || item.label) : "", style.showLevels && tracks ? `Lv.${level}` : ""].filter(Boolean).join(" ");
           Object.assign(label.style, { width: "100%", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "none" });
           cell.append(label);
         }
@@ -19151,10 +19785,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
-  var import_variable_displays, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending;
+  var import_variable_displays, import_display_source6, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending, rundownCache, rundownPending, rundownRequested, rundownLoaded, rundownGeneration;
   var init_displays = __esm({
     "public/js/overlay/displays.js"() {
       import_variable_displays = __toESM(require_variable_displays());
+      import_display_source6 = __toESM(require_display_source());
       import_display_themes = __toESM(require_display_themes());
       import_variable_links = __toESM(require_variable_links());
       import_variable_paths = __toESM(require_variable_paths());
@@ -19184,6 +19819,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       broadcastStateCache = {};
       revision = null;
       pending = null;
+      rundownCache = null;
+      rundownPending = null;
+      rundownRequested = 0;
+      rundownLoaded = -1;
+      rundownGeneration = 0;
     }
   });
 
@@ -20121,6 +20761,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     for (const [key, type] of Object.entries(table.__types)) if (type === "template" && !tplMap.has(key)) tplMap.set(key, table[key]);
     const numberNames = new Set(enabledVars.filter((v) => v.type === "number" || v.type === "counter").map((v) => `var.${variableKey2(v)}`));
     return String(value ?? "").replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}]*?))?\s*\}\}/g, (match, name, format) => {
+      if (name.startsWith("var.") && ["format:short", "format:short-label"].includes(format?.trim())) {
+        const formatted = resolveFormattedSetToken(name, status, format.trim() === "format:short-label");
+        if (formatted.matched) return String(formatted.value ?? "");
+      }
       if (name.startsWith("var.") && name.endsWith(".icon") && !table.__types[name]) {
         let iconCls = String(table[name] || "").trim();
         if (!iconCls && !Object.prototype.hasOwnProperty.call(table, name)) {
@@ -20390,17 +21034,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items, import_color_contrast2, variableKey2, resolveSetItemToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
+  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items3, import_color_contrast2, variableKey2, resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
   var init_variables = __esm({
     "public/js/overlay/variables.js"() {
       import_numeric_bindings2 = __toESM(require_numeric_bindings());
       import_variable_paths2 = __toESM(require_variable_paths());
-      import_variable_set_items = __toESM(require_variable_set_items());
+      import_variable_set_items3 = __toESM(require_variable_set_items());
       import_color_contrast2 = __toESM(require_color_contrast());
       init_displays();
       init_linked_placeholders();
       ({ variableKey: variableKey2 } = import_variable_paths2.default);
-      ({ resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = import_variable_set_items.default);
+      ({ resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices } = import_variable_set_items3.default);
       ({ splitColorModifierChain, applyColorModifiers } = import_color_contrast2.default);
       VARIABLE_GROUPS = [
         { label: "Viewers", items: [["viewers.current", "Current viewers"], ["viewers.peak", "Peak viewers"], ["viewers.average", "Average viewers"]] },
@@ -20865,6 +21509,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const optNum = (raw, min, max) => raw === null || raw === void 0 || raw === "" ? null : Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
     return list.map((f, idx) => ({
       key: String(f.key),
+      contentSource: f.contentSource === "field-label" ? "field-label" : "value",
+      valueFormat: f.valueFormat === "short" ? "short" : "full",
+      shortField: String(f.shortField || ""),
       kind: ["auto", "text", "image"].includes(f.kind) ? f.kind : "auto",
       customSrc: String(f.customSrc || "").trim(),
       role: f.role || (idx === 0 ? "title" : "subtitle"),
@@ -20891,13 +21538,13 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       bgColor: String(f.bgColor || "").trim()
     }));
   }
-  function readMemberFieldValue(member, key, fallbackLabel = "", status = null, setObj = null) {
+  function readMemberFieldValue(member, key, fallbackLabel = "", status = null, setObj = null, spec = null) {
     if (!key) return fallbackLabel;
     const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
-    const raw = (0, import_display_source5.resolveRelatedFieldValue)(sets, setObj, member, key);
+    const raw = spec?.contentSource === "field-label" ? (0, import_display_source7.resolveRelatedFieldLabel)(sets, setObj, member, key, spec.valueFormat === "short") : spec?.valueFormat === "short" ? (0, import_display_source7.resolveShortRelatedFieldValue)(sets, setObj, member, key, spec.shortField) : (0, import_display_source7.resolveRelatedFieldValue)(sets, setObj, member, key);
     const str = String(raw ?? "").trim();
     if (str) return str;
-    return fallbackLabel;
+    return spec?.contentSource === "field-label" ? "" : fallbackLabel;
   }
   function createStyledFieldNode(spec, text, ctx) {
     const { st, baseSize, isSpotlightLead, cfg, labelIdx, subIdx, status } = ctx;
@@ -21333,7 +21980,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (tier?.[key] && Object.hasOwn(vals, key)) vals[key] = tier[key];
       }
       m = { ...m, values: vals, label: tier?.label || m.label };
-      const rawImgField = String((0, import_display_source5.resolveRelatedFieldValue)(status?.variableSets || [], setObj, m, imgField) || m[imgField] || m.image || "").trim();
+      const rawImgField = String((0, import_display_source7.resolveRelatedFieldValue)(status?.variableSets || [], setObj, m, imgField) || m[imgField] || m.image || "").trim();
       const hasTierImages = (m.tiers || []).some((tier2) => tier2.image);
       const imgUrl = (filterMode === "checklist" ? resolveTieredValue(m, imgField, level, true) : "") || rawImgField;
       const autoFallbackLabel = String(m.text || m.label || Object.values(vals).find((v) => typeof v === "string" && v.trim() && v.trim() !== imgUrl && v.trim() !== rawImgField) || "").trim();
@@ -21570,6 +22217,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const slotBuckets = {
         header: [],
         main: [],
+        leading: [],
         trailing: [],
         footer: [],
         "avatar-top": [],
@@ -21588,8 +22236,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const activeSpecs = fieldSpecs.length ? fieldSpecs : item.labelText ? [{ key: "", kind: "text", role: "title", slot: "main", align: "auto", inline: false, prefix: "", suffix: "", sizeScale: 100, color: "", bgColor: "" }] : [];
       const itemParentSet = item.raw?._parentSetId ? (status?.variableSets || []).find((s) => s && s.id === item.raw._parentSetId) || null : null;
       activeSpecs.forEach((spec, fIdx) => {
-        const sfType = setFieldTypes.get(spec.key) || (0, import_display_source5.resolveRelatedFieldType)(status?.variableSets || [], setObj, spec.key, itemParentSet);
-        let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== "image" ? item.labelText : "", status, setObj) : spec.kind === "image" ? "" : item.labelText;
+        const sfType = setFieldTypes.get(spec.key) || (0, import_display_source7.resolveRelatedFieldType)(status?.variableSets || [], setObj, spec.key, itemParentSet);
+        let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== "image" ? item.labelText : "", status, setObj, spec) : spec.kind === "image" ? "" : item.labelText;
         if (sfType === "template" && memberRaw) {
           const vals = item.raw?.values || {};
           memberRaw = memberRaw.replace(/@([a-z0-9_]{1,20})\b/gi, (_, k) => vals[k] !== void 0 && vals[k] !== null ? String(vals[k]) : "");
@@ -21642,10 +22290,12 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       };
       const appendCoreParts = (rowHost, stackColumnFirst = false) => {
         const mainList = slotBuckets.main;
+        const leadingList = slotBuckets.leading;
         const trailingList = slotBuckets.trailing;
+        const leadingNode = leadingList.length ? buildGroupMetaContainer(leadingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== "auto" ? alignMode : "left", slotClass: "sp-image-group-meta sp-image-group-leading" }) : null;
         const buildTrailing = () => trailingList.length ? buildGroupMetaContainer(trailingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== "auto" ? alignMode : "right", slotClass: "sp-image-group-meta sp-image-group-trailing" }) : null;
         const trailingNode = buildTrailing();
-        if (!horizontalItem && trailingNode) {
+        if (!horizontalItem && (leadingNode || trailingNode)) {
           rowHost.style.display = "flex";
           rowHost.style.flexDirection = "row";
           rowHost.style.alignItems = cardAlign;
@@ -21657,6 +22307,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             leftCol.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false, stretchMain: false }));
             if (avBox) leftCol.appendChild(avBox);
             if (mainList.length > 1) leftCol.appendChild(buildGroupMetaContainer(mainList.slice(1), { ...metaCtx, inside: false, stretchMain: false }));
+          } else if (leadingNode && inside && mainList.length && avMedia) {
+            avMedia.appendChild(buildGroupMetaContainer(mainList, metaCtx));
+            if (avBox) leftCol.appendChild(avBox);
           } else if (labelPosition === "above" && mainList.length) {
             leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
             if (avBox) leftCol.appendChild(avBox);
@@ -21664,10 +22317,16 @@ html.sp-fx-paused .sp-carousel-progress-bar,
             if (avBox) leftCol.appendChild(avBox);
             if (mainList.length) leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
           }
+          if (leadingNode) {
+            leadingNode.style.flex = "0 0 auto";
+            rowHost.appendChild(leadingNode);
+          }
           rowHost.appendChild(leftCol);
-          trailingNode.style.marginLeft = "auto";
-          trailingNode.style.flex = "0 0 auto";
-          rowHost.appendChild(trailingNode);
+          if (trailingNode) {
+            trailingNode.style.marginLeft = "auto";
+            trailingNode.style.flex = "0 0 auto";
+            rowHost.appendChild(trailingNode);
+          }
           return;
         }
         rowHost.style.display = "flex";
@@ -21675,6 +22334,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         rowHost.style.alignItems = horizontalItem ? cardAlign : "center";
         if (stackColumnFirst) rowHost.style.justifyContent = stretchMain ? "space-between" : "center";
         rowHost.style.gap = `${innerGap}px`;
+        if (leadingNode) {
+          leadingNode.style.flex = "0 0 auto";
+          rowHost.appendChild(leadingNode);
+        }
         if (splitMode && mainList.length) {
           rowHost.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false }));
           if (avBox) rowHost.appendChild(avBox);
@@ -22269,7 +22932,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return true;
   }
-  var import_numeric_bindings3, import_variable_links3, import_color_contrast3, import_display_source5, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
+  var import_numeric_bindings3, import_variable_links3, import_color_contrast3, import_display_source7, LOOPBACK_HOSTS, STREAMPULSE_EMBED_PATHS, GROUP_POLY_CLIPS, GROUP_POLY_POINTS, IMAGE_GROUP_LAYOUTS, IMAGE_GROUP_SHAPES, IMAGE_GROUP_PLACEMENTS, IMAGE_GROUP_SLOTS, FIELD_ROLE_SCALE;
   var init_media = __esm({
     "public/js/overlay/media.js"() {
       init_fonts();
@@ -22279,7 +22942,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       import_numeric_bindings3 = __toESM(require_numeric_bindings());
       import_variable_links3 = __toESM(require_variable_links());
       import_color_contrast3 = __toESM(require_color_contrast());
-      import_display_source5 = __toESM(require_display_source());
+      import_display_source7 = __toESM(require_display_source());
       LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
       STREAMPULSE_EMBED_PATHS = /* @__PURE__ */ new Set([
         "/music.html",
@@ -22319,7 +22982,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       IMAGE_GROUP_LAYOUTS = /* @__PURE__ */ new Set(["row", "column", "grid", "overlap", "cards", "chips", "spotlight", "banners", "stagger"]);
       IMAGE_GROUP_SHAPES = /* @__PURE__ */ new Set(["rounded", "circle", "square", "squircle", "hexagon", "diamond", "octagon"]);
       IMAGE_GROUP_PLACEMENTS = /* @__PURE__ */ new Set(["below", "above", "left", "right", "inside-bottom", "inside-top", "split"]);
-      IMAGE_GROUP_SLOTS = /* @__PURE__ */ new Set(["main", "header", "footer", "trailing", "avatar-top", "avatar-bottom", "corner-tl", "corner-tr", "corner-bl", "corner-br", "avatar-tl", "avatar-tr", "avatar-bl", "avatar-br"]);
+      IMAGE_GROUP_SLOTS = /* @__PURE__ */ new Set(["main", "header", "footer", "leading", "trailing", "avatar-top", "avatar-bottom", "corner-tl", "corner-tr", "corner-bl", "corner-br", "avatar-tl", "avatar-tr", "avatar-bl", "avatar-br"]);
       FIELD_ROLE_SCALE = { title: 1, accent: 0.88, subtitle: 0.82, caption: 0.75, badge: 0.72 };
     }
   });
@@ -25520,8 +26183,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_widgets();
       var import_numeric_bindings4 = __toESM(require_numeric_bindings());
       var import_variable_links4 = __toESM(require_variable_links());
+      var import_display_schedule3 = __toESM(require_display_schedule());
       var import_variable_displays2 = __toESM(require_variable_displays());
-      var import_display_source6 = __toESM(require_display_source());
+      var import_display_source8 = __toESM(require_display_source());
       var import_display_table4 = __toESM(require_display_table());
       var import_display_counter3 = __toESM(require_display_counter());
       var import_display_meter3 = __toESM(require_display_meter());
@@ -25546,8 +26210,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       root.OverlayShared.borderPlacement = borderPlacement;
       Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
       Object.assign(root.OverlayShared, import_numeric_bindings4.default);
+      Object.assign(root.OverlayShared, import_display_schedule3.default);
       Object.assign(root.OverlayShared, import_variable_links4.default);
-      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source6.default, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
+      Object.assign(root.OverlayShared, import_variable_displays2.default, import_display_source8.default, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, playCountdownTone });
       Object.assign(root.OverlayShared, import_display_table4.default);
       Object.assign(root.OverlayShared, import_display_counter3.default, { renderMiniCounterHtml });
       Object.assign(root.OverlayShared, import_display_meter3.default);

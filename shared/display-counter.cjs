@@ -1,6 +1,7 @@
 'use strict';
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 
-const { DISPLAY_ROW_SCOPES, filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { DISPLAY_ROW_SCOPES, filterSetEntriesByScope, normalizeRowScope, formatDisplaySetText } = require('./display-source.cjs');
 const { normalizeNumberAnim } = require('./number-anim.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
 
@@ -208,6 +209,8 @@ function normalizeDisplayCounter(input = {}) {
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
 
     return {
+        ...preserveThemeBorder(input),
+        ...normalizeLegacySurface(input),
         sourceMode: SOURCE_MODES.includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
         variables,
         valueField: cleanKey(input.valueField),
@@ -331,7 +334,7 @@ function resolveCounterRows(definition, binding = {}, status = {}) {
                 entryId: entry.id,
                 entry,
                 valueField: valueFieldKey,
-                label,
+                label: formatDisplaySetText(definition, 'label', sets, setObj, entry, cfg.labelField, label),
                 value,
                 cap,
                 min: fieldDef?.min ?? null,

@@ -677,13 +677,15 @@
                             <input type="checkbox" id="cfg-ontime-enabled">
                             <label for="cfg-ontime-enabled">Enable Ontime Schedule Sync</label>
                         </div>
-                        <div class="cfg-row" style="margin-top:0.25rem;">
-                            <label style="min-width:96px;" for="cfg-ontime-url">Ontime URL</label>
-                            <input type="text" id="cfg-ontime-url" placeholder="http://192.168.1.4:4001" maxlength="200">
-                        </div>
-                        <div class="hint" id="cfg-ontime-status" style="font-weight:500;"></div>
-                        <div class="module-links">
-                            <a class="module-link" href="/tools/ontime.html">Open Ontime Studio <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
+                        <div id="cfg-ontime-options" hidden>
+                            <div class="cfg-row" style="margin-top:0.25rem;">
+                                <label style="min-width:96px;" for="cfg-ontime-url">Ontime URL</label>
+                                <input type="text" id="cfg-ontime-url" placeholder="http://192.168.1.4:4001" maxlength="200">
+                            </div>
+                            <div class="hint" id="cfg-ontime-status" style="font-weight:500;"></div>
+                            <div class="module-links">
+                                <a class="module-link" href="/tools/ontime.html">Open Ontime Studio <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1477,6 +1479,7 @@
         updateBadge('badge-obs-layout', document.getElementById('cfg-obs-layout-enabled')?.checked);
         updateBadge('badge-credit-suite', document.getElementById('cfg-credit-suite-enabled')?.checked);
         updateBadge('badge-ontime', document.getElementById('cfg-ontime-enabled')?.checked);
+        document.getElementById('cfg-ontime-options').hidden = !document.getElementById('cfg-ontime-enabled').checked;
         updateBadge('badge-multiplayer-bingo', document.getElementById('cfg-multiplayer-bingo-enabled')?.checked);
         updateBadge('badge-promo-creator', document.getElementById('cfg-promo-creator-enabled')?.checked);
         updateBadge('badge-variable-sets', document.getElementById('cfg-variable-sets-enabled')?.checked);
@@ -1737,12 +1740,19 @@
             const data = await res.json();
             if (data.status === 'saved') {
                 const ontimeUrl = (document.getElementById('cfg-ontime-url')?.value || '').trim();
+                let ontimeError = '';
                 if (cfg.ontime_enabled && ontimeUrl) {
-                    fetch('/api/ontime/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url: ontimeUrl })
-                    }).catch(() => {});
+                    try {
+                        const response = await fetch('/api/ontime/config', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ url: ontimeUrl })
+                        });
+                        const result = await response.json();
+                        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+                    } catch (error) {
+                        ontimeError = error.message || 'Unknown error';
+                    }
                 }
                 cfg.obs.hasPassword = cfg.obs.password !== undefined ? Boolean(cfg.obs.password) : Boolean(loadedConfig?.obs?.hasPassword);
                 delete cfg.obs.password;
@@ -1760,7 +1770,9 @@
                 loadedConfig = { ...loadedConfig, ...cfg };
                 updateModuleBadges();
                 if (typeof refreshAdminAuthCard === 'function') refreshAdminAuthCard();
-                if (data.restartRequired) {
+                if (ontimeError) {
+                    showToast(`Configuration saved, but Ontime URL was not saved: ${ontimeError}`);
+                } else if (data.restartRequired) {
                     showRestartNotice();
                 } else {
                     showToast('Configuration saved and applied!');

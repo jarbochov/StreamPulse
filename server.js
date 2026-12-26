@@ -275,7 +275,7 @@ const variablesStore = require('./server/services/variables')({
         obsBordersService?.syncResolvedManifest();
         obsPatternsService?.syncResolvedManifest();
         matchupService?.syncFromVariableSets({ reason: 'variables-change' });
-        ontimeService?.onVariablesChanged();
+        ontimeService?.onVariablesChanged(data.sets);
     }
 });
 const isVariableSetsEnabled = (cfg = config) => (typeof cfg?.variable_sets_enabled === 'boolean'
@@ -286,6 +286,7 @@ variablesStore.setModuleEnabled(isVariableSetsEnabled(config));
 variablesStore.setVariableSettingsEnabled(isVariableSettingsEnabled(config));
 const variableDisplays = require('./server/services/variable-displays')({
     dataDir: DATA_DIR,
+    getScheduleRundown: () => ontimeService?.getRundown() || null,
     getDependencies: id => variableDependencies.forDisplay(id),
     onChange: data => broadcastToOverlays('variable-displays-update', data)
 });
@@ -1481,9 +1482,7 @@ const scheduleFeed = createScheduleFeedService({
     },
     resolveItemArt: (item, onArtReady) => {
         if (!item?.title || !gameInfoService) return '';
-        const lookupName = twitchChannelService
-            ? (twitchChannelService.resolveForTitle(item.title, item)?.categoryName || item.title)
-            : item.title;
+        const lookupName = item.title;
         const cached = gameInfoService.publicGameInfo(lookupName);
         if (cached?.cover || cached?.boxArt) return cached.cover || cached.boxArt;
         const key = lookupName.toLowerCase();
@@ -1501,6 +1500,7 @@ twitchChannelService = createTwitchChannelService({
     dataDir: DATA_DIR,
     twitchService,
     gameInfoService,
+    onMappingsChanged: mapping => ontimeService?.onGameMetadataChanged(mapping),
     resolvePlaceholders: text => {
         if (!text || !text.includes('{{')) return text;
         const customVars = typeof variablesStore.list === 'function' ? variablesStore.list() : [];

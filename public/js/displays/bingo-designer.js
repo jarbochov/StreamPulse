@@ -51,7 +51,10 @@ export function createBingoDesigner(designRoot, appearanceRoot, { getDraft, getS
     function ensureBingo() {
         const draft = getDraft();
         if (!draft) return null;
-        draft.bingo = { ...defaultBingo(), ...(draft.bingo || {}) };
+        draft.bingo ||= {};
+        for (const [key, value] of Object.entries(defaultBingo())) {
+            if (!(key in draft.bingo)) draft.bingo[key] = value;
+        }
         if (!Array.isArray(draft.bingo.items)) draft.bingo.items = defaultBingo().items;
         return draft.bingo;
     }
@@ -164,12 +167,6 @@ export function createBingoDesigner(designRoot, appearanceRoot, { getDraft, getS
                 <div class="control-field"><label for="bingo-pad">Board padding (px)</label><input id="bingo-pad" class="input" type="number" min="0" max="40" step="1" value="${esc(cfg.padding)}" data-bingo-field="padding"></div>
                 <div class="control-field"><label for="bingo-bw">Border width (px)</label><input id="bingo-bw" class="input" type="number" min="0" max="6" step="0.5" value="${esc(cfg.borderWidth)}" data-bingo-field="borderWidth"></div>
                 <div class="control-field"><label for="bingo-rad">Corner radius (px)</label><input id="bingo-rad" class="input" type="number" min="0" max="32" step="1" value="${esc(cfg.radius)}" data-bingo-field="radius"></div>
-                <div class="control-field"><label for="bingo-font">Font family</label>
-                    <span class="display-color-pair">
-                        <input id="bingo-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-bingo-field="fontFamily">
-                        <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-bingo-pick-font="1" title="Bind font variable">{}</button>
-                    </span>
-                </div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="bingo-animate" type="checkbox" data-bingo-check="animate"${cfg.animate !== false ? ' checked' : ''}><label for="bingo-animate">Animate stamps</label></div>
             </div>
         `;

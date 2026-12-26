@@ -8,6 +8,7 @@ const puppeteer = require('puppeteer');
 const { WebSocketServer } = require('ws');
 const { normalizeDisplay, normalizeDisplayBinding, resolveDisplayOwner } = require('../shared/variable-displays.cjs');
 const { getDisplayRows, displayFieldValue } = require('../shared/display-table.cjs');
+const { resolveShortRelatedFieldValue, resolveRelatedFieldLabel } = require('../shared/display-source.cjs');
 const { normalizeDisplayCounter, resolveCounterCap, formatCounterReadout, resolveCounterRows } = require('../shared/display-counter.cjs');
 const createDisplays = require('../server/services/variable-displays');
 const createRoutes = require('../server/routes/variable-displays');
@@ -17,6 +18,144 @@ const { createStaticRouter } = require('../server/static-router');
 const { createTimerService } = require('../server/services/timers');
 const { createTimersRoutes } = require('../server/routes/timers');
 const fixture = require('./fixtures/variable-display.cjs');
+
+test('shared theme surfaces and shadows survive normalization and detachment', () => {
+    const { applyDisplayTheme } = require('../shared/display-themes.cjs');
+    const theme = { bgMode: 'gradient', bgGradientType: 'conic', bgGradientAngle: 0, blur: 15, shadow: 'crisp', borderStyle: 'dashed' };
+    for (const kind of ['countdown', 'carousel', 'speaker-badge']) {
+        const key = kind === 'speaker-badge' ? 'speakerBadge' : kind;
+        const linked = applyDisplayTheme(normalizeDisplay({ id: kind, kind }), theme);
+        const detached = normalizeDisplay({ ...linked, themeId: '' });
+        if (kind === 'countdown') {
+            assert.equal(detached.countdown.style.shadow, 'crisp');
+            assert.equal(detached.countdown.style.blurOnSurface, true);
+            assert.equal(detached.countdown.style.backdropBlur, 15);
+            assert.equal(detached.countdown.style.bgGradientType, 'conic');
+            assert.equal(detached.countdown.style.bgGradientAngle, 0);
+        } else if (kind === 'carousel') {
+            assert.equal(detached.carousel.cardShadow, 'crisp');
+            assert.equal(detached.carousel.gradient.type, 'conic');
+            assert.equal(detached.carousel.gradient.angle, 0);
+        } else {
+            assert.equal(detached[key].style.gradient.type, 'conic');
+            assert.equal(detached[key].style.gradient.angle, 0);
+            assert.equal(detached[key].style.borderStyle, 'dashed');
+            assert.match(detached[key].style.shadow, /0 6px 0/);
+        }
+    }
+    for (const [mode, expected] of [['none', 'none'], ['soft', 'subtle'], ['crisp', 'crisp'], ['glow', 'neon']]) {
+        const linked = applyDisplayTheme(normalizeDisplay({ kind: 'countdown' }), { shadow: mode });
+        assert.equal(normalizeDisplay(linked).countdown.style.shadow, expected);
+    }
+    const overridden = normalizeDisplay({ kind: 'countdown', themeOverrides: ['blur', 'shadow'], countdown: { style: { backdropBlur: 7, shadow: 'dramatic' } } });
+    const result = normalizeDisplay(applyDisplayTheme(overridden, theme)).countdown.style;
+    assert.equal(result.backdropBlur, 7);
+    assert.equal(result.blurOnSurface, false);
+    assert.equal(result.shadow, 'dramatic');
+    for (const kind of ['inventory', 'table', 'speaker-badge']) {
+        const linked = applyDisplayTheme(normalizeDisplay({ kind }), { fontFamily: '{{var.show_font}}' });
+        const detached = normalizeDisplay({ ...linked, themeId: '' });
+        const style = kind === 'speaker-badge' ? detached.speakerBadge.style : detached.style;
+        assert.equal(style.fontFamily, '{{var.show_font}}', `${kind} must retain detached font bindings`);
+    }
+    for (const kind of ['inventory', 'table']) {
+        const legacy = normalizeDisplay({ kind });
+        assert.equal(legacy.style.fontWeight, undefined, 'legacy displays retain their original text styling');
+        const linked = applyDisplayTheme(legacy, { ...theme, fontWeight: '700' });
+        const detached = normalizeDisplay({ ...linked, themeId: '' });
+        assert.equal(detached.style.bgMode, 'gradient');
+        assert.equal(detached.style.bgGradientType, 'conic');
+        assert.equal(detached.style.bgGradientAngle, 0);
+        assert.equal(detached.style.fontWeight, '700');
+        assert.equal(detached.style.blur, 15);
+        assert.equal(detached.style.shadow, 'crisp');
+        const overridden = normalizeDisplay({ kind, themeOverrides: ['bgMode', 'shadow'], style: { bgMode: 'solid', shadow: 'glow' } });
+        const style = normalizeDisplay(applyDisplayTheme(overridden, theme)).style;
+        assert.equal(style.bgMode, 'solid');
+        assert.equal(style.shadow, 'glow');
+    }
+    for (const kind of ['counter', 'meter', 'ticker', 'bingo', 'checklist']) {
+        const original = normalizeDisplay({ kind, [kind]: { theme: 'minimal' } });
+        assert.equal(original[kind].bgMode, undefined);
+        const detached = normalizeDisplay({ ...applyDisplayTheme(original, { ...theme, fontWeight: '700' }), themeId: '' });
+        assert.equal(detached[kind].bgMode, 'gradient', kind);
+        assert.equal(detached[kind].bgGradientType, 'conic', kind);
+        assert.equal(detached[kind].bgGradientAngle, 0, kind);
+        assert.equal(detached[kind].fontWeight, '700', kind);
+        assert.equal(detached[kind].blur, 15, kind);
+        assert.equal(detached[kind].shadow, 'crisp', kind);
+        const local = normalizeDisplay({ kind, themeOverrides: ['bgMode', 'shadow'], [kind]: { bgMode: 'solid', shadow: 'glow' } });
+        const resolved = normalizeDisplay(applyDisplayTheme(local, theme))[kind];
+        assert.equal(resolved.bgMode, 'solid', kind);
+        assert.equal(resolved.shadow, 'glow', kind);
+    }
+});
+
+test('Ontime schedule displays select full, current and upcoming rows with custom and linked fields', () => {
+    const { scheduleRows, scheduleFieldOptions, scheduleFieldValue, matchesScheduleFilters, sortScheduleRows } = require('../shared/display-schedule.cjs');
+    const { normalizeDisplayTicker, resolveTickerItems } = require('../shared/display-ticker.cjs');
+    const { normalizeDisplayCarousel, resolveCarouselSlides } = require('../shared/display-carousel.cjs');
+    const rundown = {
+        currentId: 'b',
+        catalogs: [{ id: 'people', kind: 'people', setId: 'people' }],
+        events: [
+            { id: 'a', title: 'Past', custom: { 'Run type & notes': 'Any%' } },
+            { id: 'b', title: 'Current', custom: { 'Run type & notes': 'Glitchless' }, resolvedRoles: { Player_1: { entryId: 'runner', label: 'Runner' } } },
+            { id: 'break', title: 'Break', isBreak: true },
+            { id: 'c', title: 'Upcoming', custom: { 'Run type & notes': 'Any%' } }
+        ]
+    };
+    const feed = { provider: 'ontime', current: { id: 'b' } };
+    const sets = [{ id: 'people', fields: [{ key: 'handle', label: 'Handle', type: 'text' }], roster: [{ id: 'runner', label: 'Runner', values: { handle: '@runner' } }] }];
+    const custom = 'schedule:custom:Run%20type%20%26%20notes';
+    const linked = 'schedule:role:Player_1:handle';
+    assert.deepEqual(scheduleRows(rundown, feed, 'all').map(row => row.id), ['a', 'b', 'c']);
+    assert.deepEqual(scheduleRows(rundown, feed, 'current-upcoming', true).map(row => row.id), ['b', 'break', 'c']);
+    assert.deepEqual(scheduleRows(rundown, feed, 'current').map(row => row.id), ['b']);
+    assert.ok(scheduleFieldOptions(rundown, sets).some(([key]) => key === custom));
+    assert.equal(scheduleFieldValue(rundown.events[1], linked, rundown, sets), '@runner');
+    assert.equal(scheduleFieldValue(rundown.events[1], custom, rundown, sets), 'Glitchless');
+    assert.equal(matchesScheduleFilters(rundown.events[1], [{ field: custom, op: 'contains', value: 'glitch' }], rundown, sets), true);
+    const timed = [{ id: 'later', expectedStartMs: Date.UTC(2025, 0, 1, 15) }, { id: 'missing' }, { id: 'earlier', expectedStartMs: Date.UTC(2025, 0, 1, 10) }];
+    assert.deepEqual(sortScheduleRows(timed, 'schedule:standard:expectedStartMs', 'asc', rundown, sets).map(row => row.id), ['earlier', 'later', 'missing']);
+    assert.deepEqual(sortScheduleRows(timed, 'schedule:standard:expectedStartMs', 'desc', rundown, sets).map(row => row.id), ['later', 'earlier', 'missing']);
+    const table = normalizeDisplay({ id: 'schedule', kind: 'table', table: { sourceMode: 'schedule', maxRows: 0, columns: [{ key: custom, label: 'Category' }] } });
+    assert.equal(table.table.columns[0].key, custom);
+    assert.equal(table.table.maxRows, 0);
+    const status = { scheduleRundown: rundown, scheduleFeed: feed, variableSets: sets };
+    const ticker = normalizeDisplayTicker({ sourceMode: 'schedule', scheduleLabelField: custom });
+    assert.deepEqual(resolveTickerItems({ ticker }, {}, status).map(item => item.text), ['Glitchless', 'Any%']);
+    const carousel = normalizeDisplayCarousel({ sourceMode: 'schedule', scheduleRange: 'all', scheduleTitleField: linked });
+    assert.equal(resolveCarouselSlides({ carousel }, {}, status).slides[1].title, '@runner');
+});
+
+test('manual tables filter and persist individual live edits without affecting other rows', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-manual-table-'));
+    const service = createDisplays({ dataDir: dir });
+    const route = createRoutes(service);
+    const server = http.createServer(async (req, res) => {
+        if (!await route(req, res, new URL(req.url, 'http://fixture.local'))) { res.writeHead(404); res.end(); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); });
+    const table = service.save({ id: 'manual', name: 'Manual', kind: 'table', table: {
+        sourceMode: 'manual', columns: [{ key: 'name', label: 'Name' }],
+        manualRows: [{ id: 'a', values: { name: 'Alpha' } }, { id: 'b', values: { name: 'Beta' } }],
+        memberFilters: [{ field: 'name', op: 'contains', value: 'alpha' }]
+    } });
+    assert.deepEqual(getDisplayRows([], table).entries.map(row => row.id), ['a']);
+    assert.throws(() => normalizeDisplay({ kind: 'table', table: { sourceMode: 'manual', manualRows: [{ id: 'same' }, { id: 'same' }] } }), /unique/);
+    const url = `http://127.0.0.1:${server.address().port}/api/variable-displays/manual/table/row`;
+    assert.equal((await fetch(`${url}?row=a&field=name&value=`)).status, 200);
+    assert.equal((await fetch(url, { method: 'POST', body: JSON.stringify({ row: 'b', enabled: false }) })).status, 200);
+    assert.equal((await fetch(`${url}?row=a&enabled=invalid`)).status, 400);
+    assert.equal((await fetch(`${url}?row=a`)).status, 400);
+    const saved = createDisplays({ dataDir: dir }).get('manual');
+    assert.equal(saved.table.manualRows[0].values.name, '');
+    assert.equal(saved.table.manualRows[1].values.name, 'Beta');
+    assert.equal(saved.table.manualRows[1].enabled, false);
+    assert.deepEqual(getDisplayRows([], saved).entries, []);
+});
 
 test('standalone countdown autostarts only its selected timer and never restarts a running timer', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-countdown-autostart-'));
@@ -54,6 +193,101 @@ test('standalone countdown autostarts only its selected timer and never restarts
     page.on('pageerror', error => errors.push(error.message));
     const base = `http://127.0.0.1:${server.address().port}/overlays/display.html?id=countdown`;
     await page.goto(`${base}&autostart=true&preview=1`, { waitUntil: 'networkidle2' });
+    const themed = await page.evaluate(async (fixtures) => {
+        const shared = window.OverlayShared;
+        const theme = { id: 'theme', bgMode: 'gradient', bgGradientType: 'conic', bgGradientAngle: 0, blur: 15, shadow: 'crisp', borderStyle: 'dashed', fontWeight: '700' };
+        const results = {};
+        for (const kind of ['countdown', 'carousel', 'speaker-badge', 'inventory', 'table', 'counter', 'meter', 'ticker', 'bingo', 'checklist']) {
+            const fixtureDisplay = kind === 'inventory' ? fixtures.display : kind === 'table' ? fixtures.table : {};
+            const legacy = ['counter', 'meter', 'ticker', 'bingo', 'checklist'].includes(kind) ? { [kind]: { sourceMode: 'set', theme: 'minimal' } } : {};
+            const display = shared.normalizeDisplay({ ...fixtureDisplay, ...legacy, id: kind, kind, themeId: 'theme', catalogId: fixtureDisplay.catalogId || 'equipment', countdown: { useStageColors: false } });
+            const host = document.createElement('div');
+            host.style.cssText = 'width:800px;height:300px';
+            document.body.appendChild(host);
+            shared.renderVariableDisplay(host, { display: { displayId: kind }, width: 800, height: 300 }, { variableDisplays: [display], variableSets: fixtures.sets, displayThemes: [theme] });
+            await new Promise(resolve => window.requestAnimationFrame(resolve));
+            const selectors = { counter: '.sp-counter-row', meter: '.sp-meter-row', ticker: '.sp-ticker-shell', bingo: '.sp-bingo-board', checklist: '.sp-checklist-card' };
+            const card = host.querySelector(kind === 'countdown' ? '.sp-cd-card' : kind === 'speaker-badge' ? '.sp-sb-card' : kind === 'table' ? '.sp-table-frame' : kind === 'inventory' ? '.sp-variable-display > div' : selectors[kind] || '.sp-carousel-card');
+            const bg = kind === 'countdown' ? host.querySelector('.sp-cd-bg-layer') : kind === 'carousel' ? host.querySelector('.sp-carousel-bg-layer') : card;
+            results[kind] = { card: Boolean(card), shadow: card && getComputedStyle(card).boxShadow, blur: card && getComputedStyle(card).backdropFilter, background: bg && getComputedStyle(bg).backgroundImage, weight: card && getComputedStyle(card).fontWeight, headerWeight: host.querySelector('th') && getComputedStyle(host.querySelector('th')).fontWeight };
+            if (kind === 'inventory' || kind === 'table') {
+                display.themeId = '';
+                Object.assign(display.style, { bgMode: 'transparent', borderWidth: 0, shadow: 'crisp', blur: 15, showImages: false });
+                shared.renderVariableDisplay(host, { display: { displayId: kind }, width: 800, height: 300 }, { variableDisplays: [display], variableSets: fixtures.sets });
+                const transparentCard = host.querySelector(kind === 'table' ? '.sp-table-frame' : '.sp-variable-display > div');
+                const inner = host.querySelector(kind === 'table' ? 'thead tr' : '[data-display-item]');
+                results[kind].transparent = {
+                    background: getComputedStyle(transparentCard).backgroundColor,
+                    shadow: getComputedStyle(transparentCard).boxShadow,
+                    blur: getComputedStyle(transparentCard).backdropFilter,
+                    innerBackground: getComputedStyle(inner).backgroundColor,
+                    images: host.querySelectorAll('img').length
+                };
+            }
+            if (selectors[kind]) {
+                const detached = shared.normalizeDisplay({ ...shared.applyDisplayTheme(display, theme), themeId: '' });
+                Object.assign(detached[kind], {
+                    bgMode: 'transparent', shadow: 'crisp', blur: 15, textShadow: 'strong',
+                    [kind === 'counter' || kind === 'meter' ? 'rowBorderWidth' : 'borderWidth']: 0
+                });
+                shared.renderVariableDisplay(host, { display: { displayId: kind }, width: 800, height: 300 }, { variableDisplays: [detached], variableSets: fixtures.sets });
+                const surface = host.querySelector(selectors[kind]);
+                results[kind].transparent = {
+                    background: getComputedStyle(surface).backgroundColor,
+                    shadow: getComputedStyle(surface).boxShadow,
+                    blur: getComputedStyle(surface).backdropFilter,
+                    textShadow: getComputedStyle(surface).textShadow
+                };
+            }
+            shared.cleanupNode(host);
+            host.remove();
+        }
+        const table = shared.normalizeDisplay({ id: 'sorted-schedule', kind: 'table', table: {
+            sourceMode: 'schedule', scheduleRange: 'all', sortKey: 'schedule:standard:expectedStartMs',
+            columns: [{ key: 'schedule:standard:title', label: 'Title' }]
+        } });
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        shared.renderVariableDisplay(host, { display: { displayId: table.id }, width: 800, height: 300 }, {
+            variableDisplays: [table],
+            scheduleRundown: { events: [{ id: 'later', title: 'Later', expectedStartMs: Date.UTC(2025, 0, 1, 15) }, { id: 'earlier', title: 'Earlier', expectedStartMs: Date.UTC(2025, 0, 1, 10) }] }
+        });
+        results.scheduleOrder = [...host.querySelectorAll('[data-display-row]')].map(row => row.dataset.displayRow);
+        shared.cleanupNode(host);
+        host.remove();
+        return results;
+    }, fixture);
+    assert.ok(themed.countdown.card);
+    assert.match(themed.countdown.background, /conic-gradient/);
+    assert.match(themed.countdown.shadow, /0px 6px 0px/);
+    assert.equal(themed.countdown.blur, 'blur(15px)');
+    assert.ok(themed.carousel.card);
+    assert.match(themed.carousel.background, /conic-gradient/);
+    assert.match(themed.carousel.shadow, /0px 6px 0px/);
+    assert.ok(themed['speaker-badge'].card);
+    assert.match(themed['speaker-badge'].background, /conic-gradient/);
+    assert.match(themed['speaker-badge'].shadow, /0px 6px 0px/);
+    for (const kind of ['inventory', 'table']) {
+        assert.ok(themed[kind].card, `${kind} renders`);
+        assert.match(themed[kind].background, /conic-gradient/);
+        assert.match(themed[kind].shadow, /0px 6px 0px/);
+        assert.equal(themed[kind].blur, 'blur(15px)');
+        assert.equal(themed[kind].weight, '700');
+        assert.deepEqual(themed[kind].transparent, { background: 'rgba(0, 0, 0, 0)', shadow: 'none', blur: 'none', innerBackground: 'rgba(0, 0, 0, 0)', images: 0 });
+    }
+    for (const kind of ['counter', 'meter', 'ticker', 'bingo', 'checklist']) {
+        assert.ok(themed[kind].card, `${kind} renders`);
+        assert.match(themed[kind].background, /conic-gradient/, kind);
+        assert.match(themed[kind].shadow, /0px 6px 0px/, kind);
+        assert.equal(themed[kind].blur, 'blur(15px)', kind);
+        assert.equal(themed[kind].weight, '700', kind);
+        assert.equal(themed[kind].transparent.background, 'rgba(0, 0, 0, 0)', kind);
+        assert.equal(themed[kind].transparent.shadow, 'none', kind);
+        assert.equal(themed[kind].transparent.blur, 'none', kind);
+        assert.notEqual(themed[kind].transparent.textShadow, 'none', kind);
+    }
+    assert.equal(themed.table.headerWeight, '700');
+    assert.deepEqual(themed.scheduleOrder, ['earlier', 'later']);
     assert.equal(timers.getTimerOrThrow('bound').state, 'idle');
     await page.goto(`${base}&autostart=true&sample=1`, { waitUntil: 'networkidle2' });
     assert.equal(timers.getTimerOrThrow('bound').state, 'idle');
@@ -207,7 +441,7 @@ test('saved inventories render independently in production/editor and update liv
         }
         if (url.pathname.startsWith('/api/')) {
             res.setHeader('Content-Type', 'application/json');
-            const data = url.pathname === '/api/variable-displays' ? { displays: [display], revision }
+            const data = url.pathname === '/api/variable-displays' ? { displays: [display], revision, themes: [{ id: 'fixture-theme', name: 'Fixture theme', bgMode: 'gradient' }] }
                 : url.pathname === '/api/variables' ? { sets, variables: [], variableSetsEnabled: true }
                     : url.pathname === '/api/status' ? { modules: { variableSets: true }, variableDisplaysRevision: revision }
                         : url.pathname === '/api/custom-overlays/fixture' ? overlay
@@ -277,10 +511,15 @@ test('saved inventories render independently in production/editor and update liv
     assert.equal(await runtime.$('iframe'), null);
     const builder = await open('/variable-displays.html?id=fictional-inventory');
     await builder.waitForSelector('#display-preview .sp-variable-display');
+    assert.equal(await builder.$eval('#dirty-state', node => node.textContent), 'Saved', 'opening an inventory does not create unsaved formatting');
+    await builder.select('[data-bind="textFormats.label"]', 'short');
+    assert.equal(await builder.$eval('#dirty-state', node => node.textContent), 'Unsaved changes');
     await builder.$eval('#display-name', input => { input.value = 'Updated expedition'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await builder.click('#save-display');
     await builder.waitForFunction(() => !document.querySelector('#save-display').disabled);
     assert.equal(display.name, 'Updated expedition', 'focused Builder persists the complete shared design');
+    assert.equal(display.textFormats.label, 'short');
+    assert.equal(await builder.$eval('#dirty-state', node => node.textContent), 'Saved', 'saving does not immediately dirty the builder');
     const controls = await builder.evaluate(() => [...document.querySelectorAll('input[type="color"]')].map(input => input.id));
     if (controls.length) {
         assert.equal(await builder.evaluate(() => {
@@ -290,6 +529,18 @@ test('saved inventories render independently in production/editor and update liv
             return input.isConnected;
         }), true, 'color controls remain mounted during native picker input');
     }
+    await builder.select('#builder-theme-select', 'fixture-theme');
+    await builder.evaluate(() => document.querySelector('[data-action="pure-text-style"]').click());
+    await builder.waitForFunction(() => {
+        const card = document.querySelector('#display-preview .sp-variable-display > div');
+        return card && getComputedStyle(card).backgroundColor === 'rgba(0, 0, 0, 0)' && !card.querySelector('img');
+    });
+    await builder.click('#save-display');
+    await builder.waitForFunction(() => !document.querySelector('#save-display').disabled);
+    assert.equal(display.style.bgMode, 'transparent');
+    assert.equal(display.style.showImages, false);
+    assert.equal(display.style.textShadow, 'crisp');
+    assert.ok(display.themeOverrides.includes('bgMode') && display.themeOverrides.includes('borderWidth'), 'text-only preset overrides the linked theme');
     for (const width of [1366, 390]) {
         await builder.setViewport({ width, height: 768 });
         assert.equal(await builder.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, `Builder fits ${width}px viewport`);
@@ -760,6 +1011,14 @@ test('counter display builder renders hearts, 5-count slashed tallies, caps, and
     await page.waitForSelector('.sp-counter-display[data-counter-theme="esports"]');
     await page.click('[data-counter-theme="cozy"]');
     await page.waitForSelector('.sp-counter-display[data-counter-theme="cozy"]');
+    await page.select('[data-surface-field="bgMode"]', 'gradient');
+    await page.select('[data-surface-field="bgGradientType"]', 'conic');
+    await page.$eval('[data-surface-field="bgGradientAngle"]', input => {
+        input.value = '0';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.select('[data-surface-field="fontWeight"]', '700');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.sp-counter-row')).backgroundImage.includes('conic-gradient'));
     await page.click('button[data-builder-view="design"]');
     const heartStats = await page.evaluate(() => ({
         filled: document.querySelectorAll('.sp-counter-marker[data-marker-style="hearts"][data-marker-state="filled"]').length,
@@ -795,6 +1054,9 @@ test('counter display builder renders hearts, 5-count slashed tallies, caps, and
     await page.waitForFunction(() => document.querySelector('#dirty-state')?.textContent === 'Saved');
     assert.equal(displays.length, 1);
     assert.equal(displays[0].kind, 'counter');
+    assert.equal(displays[0].counter.bgGradientType, 'conic');
+    assert.equal(displays[0].counter.bgGradientAngle, 0);
+    assert.equal(displays[0].counter.fontWeight, '700');
 
     // Verify Operator Mode mini counter HTML helper
     const miniHtml = await page.evaluate(() => window.OverlayShared.renderMiniCounterHtml(2, 3, { style: 'hearts' }));
@@ -1268,6 +1530,17 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
         assert.equal(countdownDisp.countdown.style.bgMode, 'gradient');
         assert.equal(countdownDisp.countdown.style.borderStyle, 'neon-tube');
         assert.equal(countdownDisp.countdown.style.borderAnimation.type, 'rotating');
+        const transparentCountdown = applyDisplayTheme({
+            kind: 'countdown',
+            countdown: { style: { bgMode: 'solid' } }
+        }, { bgMode: 'transparent' });
+        assert.equal(transparentCountdown.countdown.style.bgMode, 'transparent');
+        const overriddenCountdown = applyDisplayTheme({
+            kind: 'countdown',
+            themeOverrides: ['bgMode'],
+            countdown: { style: { bgMode: 'solid' } }
+        }, { bgMode: 'transparent' });
+        assert.equal(overriddenCountdown.countdown.style.bgMode, 'solid');
 
         // Guard: every registered Display Library kind must be wired into applyDisplayTheme
         const { DISPLAY_KINDS, normalizeDisplay } = require('../shared/variable-displays.cjs');
@@ -1303,6 +1576,13 @@ test('Shared Display Library Themes live-link, override, default, and Display Li
             assert.equal(target.borderStyle, 'neon-tube', `Display kind "${kind}" must inherit theme borderStyle`);
             assert.equal(target.borderGlow?.enabled, true, `Display kind "${kind}" must inherit theme borderGlow`);
             assert.equal(target.borderAnimation?.type, 'rotating', `Display kind "${kind}" must inherit theme borderAnimation`);
+            if (['inventory', 'table', 'counter', 'meter', 'ticker', 'bingo', 'checklist', 'carousel'].includes(kind)) {
+                const detached = normalizeDisplay({ ...themed, themeId: '', themeOverrides: [] });
+                const savedStyle = kind === 'inventory' || kind === 'table' ? detached.style : detached[kind];
+                assert.equal(savedStyle.borderStyle, 'neon-tube', `${kind} must retain detached border style`);
+                assert.equal(savedStyle.borderGlow?.enabled, true, `${kind} must retain detached glow`);
+                assert.equal(savedStyle.borderAnimation?.type, 'rotating', `${kind} must retain detached animation`);
+            }
         }
 
         // Verify live broadcastState actions for new broadcast display kinds
@@ -1578,6 +1858,37 @@ test('badge display renders variable-driven backgrounds (grouped, single-brace, 
     }
 });
 
+test('set-backed display text formats preserve full data and apply per element', () => {
+    const { resolveMeterRows } = require('../shared/display-meter.cjs');
+    const { resolveTickerItems } = require('../shared/display-ticker.cjs');
+    const { resolveBingoBoard } = require('../shared/display-bingo.cjs');
+    const { resolveChecklistItems } = require('../shared/display-checklist.cjs');
+    const { resolveCarouselSlides } = require('../shared/display-carousel.cjs');
+    const { resolveFormattedSetToken } = require('../shared/variable-set-items.cjs');
+    const set = {
+        id: 'people', slotsCount: 1, slots: ['alex'], slotNames: ['Host'],
+        fields: [{ key: 'name', label: 'Name', shortLabel: 'Nm', type: 'text' }, { key: 'score', label: 'Score', type: 'number' }],
+        roster: [{ id: 'alex', label: 'Alexandra', values: { name: 'Alexandra', score: '5' }, shortValues: { name: 'Alex' } }]
+    };
+    const status = { variableSets: [set], customVars: [] };
+    const definition = (kind, config, textFormats) => normalizeDisplay({ id: kind, name: kind, kind, catalogId: 'people', [kind]: config, textFormats });
+    const counter = definition('counter', { sourceMode: 'set', labelField: 'name', valueField: 'score' }, { label: 'short' });
+    assert.equal(resolveCounterRows(counter, {}, status)[0].label, 'Alex');
+    const meter = definition('meter', { sourceMode: 'set', labelField: 'name', valueField: 'score' }, { label: 'short-field-label' });
+    assert.equal(resolveMeterRows(meter, {}, status)[0].label, 'Nm');
+    const ticker = definition('ticker', { sourceMode: 'set', labelField: 'name', subField: 'name' }, { label: 'short', subtitle: 'field-label' });
+    assert.deepEqual([resolveTickerItems(ticker, {}, status)[0].text, resolveTickerItems(ticker, {}, status)[0].sub], ['Alex', 'Name']);
+    const checklist = definition('checklist', { sourceMode: 'set', labelField: 'name' }, { label: 'short' });
+    assert.equal(resolveChecklistItems(checklist, {}, status).items[0].label, 'Alex');
+    const bingo = definition('bingo', { sourceMode: 'set', labelField: 'name', size: 3, freeSpace: false }, { label: 'short' });
+    assert.equal(resolveBingoBoard(bingo, {}, status).cells[0].label, 'Alex');
+    const carousel = definition('carousel', { sourceMode: 'set', titleField: 'name', subtitleField: 'name' }, { title: 'short', subtitle: 'short-field-label' });
+    assert.deepEqual([resolveCarouselSlides(carousel, {}, status).slides[0].title, resolveCarouselSlides(carousel, {}, status).slides[0].subtitle], ['Alex', 'Nm']);
+    assert.equal(resolveFormattedSetToken('var.people.1.name', status).value, 'Alex');
+    assert.equal(resolveFormattedSetToken('var.people_host_name', status, true).value, 'Nm');
+    assert.equal(set.roster[0].values.name, 'Alexandra');
+});
+
 test('unified Variable Set rowScope filtering supports group, out-group, slots, out-slots, disabled, and saved defaults across displays', () => {
     const { filterSetEntriesByScope, normalizeRowScope } = require('../shared/display-source.cjs');
     const { resolveBingoBoard } = require('../shared/display-bingo.cjs');
@@ -1688,13 +1999,15 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
             name: 'People',
             slotsCount: 0,
             fields: [
-                { key: 'name', label: 'Name', type: 'text' },
+                { key: 'name', label: 'Name', shortLabel: 'Nm', type: 'text' },
+                { key: 'nickname', label: 'Nickname', type: 'text' },
+                { key: 'status', label: 'Status', type: 'select', options: [{ value: 'commentator', label: 'Commentator', shortLabel: 'C' }] },
                 { key: 'pronouns', label: 'Pronouns', type: 'text' },
                 { key: 'wins', label: 'Wins', type: 'number' },
                 { key: 'team', label: 'Team', type: 'ref', targetSet: 'teams' }
             ],
             roster: [
-                { id: 'erica', label: 'Erica', enabled: true, values: { name: 'Erica', pronouns: 'she/her', wins: 5, team: 't_blue' } },
+                { id: 'erica', label: 'Erica', enabled: true, shortValues: { name: 'E' }, values: { name: 'Erica', nickname: 'Rica', status: 'commentator', pronouns: 'she/her', wins: 5, team: 't_blue' } },
                 { id: 'jimmy', label: 'Jimmy', enabled: true, values: { name: 'Jimmy', pronouns: 'he/him', wins: 2, team: 't_red' } },
                 { id: 'john', label: 'John', enabled: true, values: { name: 'John', pronouns: 'they/them', wins: 8, team: 't_blue' } },
                 { id: 'bench', label: 'Bench', enabled: true, values: { name: 'Bench', pronouns: '', wins: 0, team: '' } }
@@ -1708,9 +2021,9 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
             slots: ['run_1', 'run_2'],
             fields: [
                 { key: 'game', label: 'Game', type: 'text' },
-                { key: 'player_1', label: 'Player 1', type: 'ref', targetSet: 'people' },
+                { key: 'player_1', label: 'Player 1', shortLabel: 'P1', type: 'ref', targetSet: 'people' },
                 { key: 'player_2', label: 'Player 2', type: 'ref', targetSet: 'people' },
-                { key: 'host_1', label: 'Host 1', type: 'ref', targetSet: 'people' }
+                { key: 'host_1', label: 'Host 1', shortLabel: 'H', type: 'ref', targetSet: 'people' }
             ],
             roster: [
                 { id: 'run_1', label: 'Run 1', enabled: true, values: { game: 'Magic Knight Rayearth', player_1: 'erica', player_2: 'jimmy', host_1: 'erica' } },
@@ -1771,6 +2084,51 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
     const nonDedupEntries = getDisplayRows(sets, noDedupe, {}).entries;
     assert.equal(nonDedupEntries.length, 3);
     assert.deepEqual(nonDedupEntries.map(e => `${e.id}:${e.values.$role}`), ['erica:Player 1', 'jimmy:Player 2', 'erica:Host 1']);
+
+    const shortBadge = normalizeDisplay({
+        ...p1Only,
+        id: 'short_badge',
+        badge: { imageGroup: {
+            ...p1Only.badge.imageGroup,
+            fields: p1Only.badge.imageGroup.fields.map(field => field.key === '$role' ? { ...field, valueFormat: 'short' } : field),
+            memberSource: { ...p1Only.badge.imageGroup.memberSource, fields: [], roleLabels: 'short' },
+            memberFilters: [{ field: '$role', op: 'contains', value: 'Player' }]
+        } }
+    });
+    const shortEntries = getDisplayRows(sets, shortBadge, {}).entries;
+    assert.deepEqual(shortEntries.map(entry => resolveShortRelatedFieldValue(sets, sets[1], entry, '$role')), ['P1 · H', 'Player 2']);
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[1], shortEntries[0], 'name'), 'E');
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[1], shortEntries[0], 'name', 'nickname'), 'Rica');
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[1], shortEntries[0], 'status'), 'C');
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[1], shortEntries[1], 'name'), 'Jimmy');
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[1], shortEntries[0], '$label'), 'E');
+    assert.equal(resolveShortRelatedFieldValue(sets, sets[2], sets[2].roster[0], 'player_1'), 'E');
+    assert.equal(resolveRelatedFieldLabel(sets, sets[1], shortEntries[0], 'name', true), 'Nm');
+    assert.equal(resolveRelatedFieldLabel(sets, sets[1], shortEntries[0], '$parent.player_1', true), 'P1');
+    assert.equal(resolveRelatedFieldLabel(sets, sets[1], shortEntries[0], 'team.name', true), 'Team Name');
+    const labelBadge = normalizeDisplay({
+        ...p1Only,
+        id: 'label_badge',
+        badge: { imageGroup: {
+            ...p1Only.badge.imageGroup,
+            fields: [{ key: 'name', role: 'title', contentSource: 'field-label', valueFormat: 'short' }]
+        } }
+    });
+    assert.equal(getDisplayRows(sets, allRolesDedup, {}).entries[0].values.$role, 'Player 1 · Host 1');
+    const shortNonDedup = globalThis.structuredClone(shortBadge);
+    shortNonDedup.badge.imageGroup.memberSource.dedupe = false;
+    shortNonDedup.badge.imageGroup.memberFilters = [];
+    assert.deepEqual(getDisplayRows(sets, shortNonDedup, {}).entries.map(entry => resolveShortRelatedFieldValue(sets, sets[1], entry, '$role')), ['P1', 'Player 2', 'H']);
+    assert.deepEqual(getDisplayRows(sets, shortBadge, { setId: 'lineup', selector: 'slot:1', fields: ['player_1'] }).entries.map(entry => resolveShortRelatedFieldValue(sets, sets[1], entry, '$role')), ['P1']);
+
+    const leadingBadge = normalizeDisplay({
+        ...p1Only,
+        id: 'leading_badge',
+        badge: { imageGroup: {
+            ...p1Only.badge.imageGroup, showAvatar: true, fallbackMode: 'initials', labelPosition: 'right',
+            fields: [{ key: '$role', role: 'badge', slot: 'leading' }, { key: 'name', role: 'title', slot: 'main' }, { key: 'pronouns', slot: 'trailing' }]
+        } }
+    });
 
     // 3. General-purpose memberFilters (catalog field, $role, numeric gt, chained ref team.name)
     const filteredTable = normalizeDisplay({
@@ -1836,6 +2194,15 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
     });
     assert.deepEqual(savedBadgeRoundTrip.badge.imageGroup.memberFilters, [{ field: '$role', op: 'contains', value: 'Player' }]);
     assert.deepEqual(savedBadgeRoundTrip.badge.imageGroup.fields.map(f => f.key), ['name', '$role', '$parent.game', 'team.name', 'team.logo']);
+    assert.equal(persistSvc.save(shortBadge).badge.imageGroup.memberSource.roleLabels, 'short');
+    assert.equal(persistSvc.get('short_badge').badge.imageGroup.fields.find(field => field.key === '$role').valueFormat, 'short');
+    assert.equal(persistSvc.save(labelBadge).badge.imageGroup.fields[0].contentSource, 'field-label');
+    assert.equal(persistSvc.save(leadingBadge).badge.imageGroup.fields[0].slot, 'leading');
+    const shortTable = globalThis.structuredClone(filteredTable);
+    shortTable.id = 'short_table';
+    shortTable.table.memberSource.roleLabels = 'short';
+    assert.equal(persistSvc.save(shortTable).table.memberSource.roleLabels, 'short');
+    assert.equal(displayFieldValue(sets, sets[1], getDisplayRows(sets, shortTable, {}).entries[0], '$role').value, 'P1 · H');
 
     // 4. Live browser render of Badge with saved memberSource + $role + $parent.game + chained ref team.name & team.logo
     const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
@@ -1843,7 +2210,7 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
         const url = new URL(req.url, 'http://localhost');
         if (url.pathname === '/api/variable-displays') {
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ displays: [p1Only, filteredTable], themes: [], defaultThemeId: '' }));
+            res.end(JSON.stringify({ displays: [p1Only, filteredTable, shortBadge, shortTable, leadingBadge, labelBadge], themes: [], defaultThemeId: '' }));
         } else if (url.pathname === '/api/variables') {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ sets, variables: [] }));
@@ -1875,10 +2242,45 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
     const logoImgCount = await page.$$eval('img', imgs => imgs.filter(img => img.src.startsWith('data:image/svg+xml')).length);
     assert.ok(logoImgCount >= 1, 'chained ref image field (team.logo) must render as an <img>');
 
+    await page.goto(`${origin}/overlays/display.html?id=label_badge`, { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.textContent.includes('Nm'));
+    assert.ok(!(await page.evaluate(() => document.body.textContent)).includes('Erica'));
+
     await page.goto(`${origin}/overlays/display.html?id=filtered_tbl`, { waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.body.textContent.includes('Blue Falcons') && document.body.textContent.includes('Player 1 · Host 1'));
     const tblText = await page.evaluate(() => document.body.textContent);
     assert.ok(!tblText.includes('Jimmy'), 'memberFilters on table must filter out Red Comets / wins <= 3');
+
+    await page.goto(`${origin}/overlays/display.html?id=short_badge`, { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.textContent.includes('P1 · H') && document.body.textContent.includes('Player 2'));
+    const liveUpdate = await page.evaluate(({ sourceSets, badge }) => {
+        const host = document.createElement('div');
+        document.body.appendChild(host);
+        const element = { display: { displayId: badge.id }, style: {}, width: 800, height: 240 };
+        const status = { variableSets: sourceSets, variableDisplays: [badge], modules: { variableSets: true } };
+        window.OverlayShared.renderVariableDisplay(host, element, status);
+        const initial = host.textContent;
+        const firstNode = host.firstChild;
+        window.OverlayShared.renderVariableDisplay(host, element, status);
+        const reused = firstNode === host.firstChild;
+        status.variableSets.find(set => set.id === 'lineup').fields.find(field => field.key === 'player_1').shortLabel = 'PX';
+        window.OverlayShared.renderVariableDisplay(host, element, status);
+        const updated = host.textContent;
+        host.remove();
+        return { initial, updated, reused };
+    }, { sourceSets: sets, badge: shortBadge });
+    assert.match(liveUpdate.initial, /P1 · H/);
+    assert.match(liveUpdate.updated, /PX · H/);
+    assert.equal(liveUpdate.reused, true);
+    await page.goto(`${origin}/overlays/display.html?id=short_table`, { waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.body.textContent.includes('P1 · H'));
+    await page.goto(`${origin}/overlays/display.html?id=leading_badge`, { waitUntil: 'networkidle2' });
+    await page.waitForSelector('.sp-image-group-leading');
+    const positions = await page.evaluate(() => {
+        const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+        return [left('.sp-image-group-leading'), left('.sp-image-group-avatar'), left('.sp-image-group-trailing')];
+    });
+    assert.ok(positions[0] < positions[1] && positions[1] < positions[2], 'Leading and trailing flank the avatar');
 
     // 5. Display Library builder UI renders Linked Member Source & Filter controls cleanly
     await page.goto(`${origin}/variable-displays.html?id=p1_badge`, { waitUntil: 'domcontentloaded' });
@@ -1887,5 +2289,8 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
     assert.equal(await page.$eval('#ms-parent-set', el => el.value), 'lineup');
     assert.equal(await page.$eval('[data-ms-field="player_1"]', el => el.checked), true);
     assert.equal(await page.$eval('[data-ms-field="player_2"]', el => el.checked), false);
+    assert.equal(await page.$eval('[data-ig-field-key="$role"] [data-ig-fprop="valueFormat"]', el => el.value), 'full');
+    await page.select('[data-ig-field-key="$role"] [data-ig-fprop="valueFormat"]', 'short');
+    assert.equal(await page.$eval('[data-ig-field-key="$role"] [data-ig-fprop="valueFormat"]', el => el.value), 'short');
     assert.deepEqual(errors, []);
 });

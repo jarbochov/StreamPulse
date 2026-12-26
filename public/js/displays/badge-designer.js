@@ -212,6 +212,7 @@ const IG_SLOT_LABELS = {
     main: 'Main flow',
     header: 'Card header (Top)',
     footer: 'Card footer (Bottom)',
+    leading: 'Leading · left of content',
     trailing: 'Trailing · right of content',
     'avatar-top': 'Avatar overlay · top',
     'avatar-bottom': 'Avatar overlay · bottom',
@@ -542,7 +543,7 @@ function renderImageGroupZoneBlueprint(ig, list) {
         <label class="ig-field-selector">Editing field<select id="badge-selected-field" aria-label="Editing field">${list.map((field, index) => `<option value="${index}"${index === igSelectedFieldIdx ? ' selected' : ''}>${index + 1}. ${esc(title(field, index))} · ${esc(IG_ROLE_LABELS[field.role] || 'Image')}</option>`).join('')}</select></label>
         <div class="ig-blueprint-card" data-blueprint-layout="${esc(position)}">
             <div class="ig-blueprint-edge">${zoneHtml('corner-tl', 'TL')}${zoneHtml('header', 'Card header')}${zoneHtml('corner-tr', 'TR')}</div>
-            <div class="ig-blueprint-core"><div class="ig-blueprint-flow${['left', 'right'].includes(position) ? ' is-horizontal' : ''}">${core}</div>${zoneHtml('trailing', 'Trailing')}</div>
+            <div class="ig-blueprint-core">${zoneHtml('leading', 'Leading')}<div class="ig-blueprint-flow${['left', 'right'].includes(position) ? ' is-horizontal' : ''}">${core}</div>${zoneHtml('trailing', 'Trailing')}</div>
             <div class="ig-blueprint-edge">${zoneHtml('corner-bl', 'BL')}${zoneHtml('footer', 'Card footer')}${zoneHtml('corner-br', 'BR')}</div>
         </div><p class="ig-placement-context">${activeField ? `<strong>${esc(fieldSlotLabel(activeSlot, ig))}.</strong> ` : ''}${esc(flow)}</p>`;
     if (focusSelector) bpHost.querySelector(focusSelector)?.focus({ preventScroll: true });
@@ -747,6 +748,9 @@ function renderImageGroupFieldsModal() {
                 : `<div class="ig-field-row-mid">
                     <label>Style role<select data-ig-fprop="role">${IMAGE_GROUP_FIELD_ROLES.map(r => `<option value="${esc(r)}"${r === f.role ? ' selected' : ''}>${esc(IG_ROLE_LABELS[r] || r)}</option>`).join('')}</select></label>
                     <label>Display as<select data-ig-fprop="kind">${kindOpts.map(([v, l]) => `<option value="${esc(v)}"${(f.kind || 'auto') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+                    ${!['$id', '$label'].includes(f.key.split('.').pop()) ? `<label>Content<select data-ig-fprop="contentSource"><option value="value"${f.contentSource !== 'field-label' ? ' selected' : ''}>Entry value</option><option value="field-label"${f.contentSource === 'field-label' ? ' selected' : ''}>Field label</option></select></label>` : ''}
+                    <label>Format<select data-ig-fprop="valueFormat"><option value="full"${f.valueFormat !== 'short' ? ' selected' : ''}>Full</option><option value="short"${f.valueFormat === 'short' ? ' selected' : ''}>Short</option></select></label>
+                    ${f.contentSource !== 'field-label' && f.valueFormat === 'short' ? `<label>Alternate short field<select data-ig-fprop="shortField"><option value="">Use saved short value</option>${otherFields.filter(sf => sf.key !== f.key).map(sf => `<option value="${esc(sf.key)}"${sf.key === f.shortField ? ' selected' : ''}>${esc(sf.label)} (${esc(sf.key)})</option>`).join('')}${f.shortField && !otherFields.some(sf => sf.key === f.shortField) ? `<option value="${esc(f.shortField)}" selected>${esc(f.shortField)} (unavailable)</option>` : ''}</select></label>` : ''}
                     <label>Font<select data-ig-fprop="fontFamily" data-font-picker>${inheritFontOptions(f.fontFamily || '', 'Inherit role/base')}</select></label>
                     <label>Font size (px)<input type="number" data-ig-fprop="fontSize" value="${esc(f.fontSize ?? '')}" placeholder="Auto (~${approxPx}px)" min="8" max="96" step="1"></label>
                     <label>Scale %<input type="number" data-ig-fprop="sizeScale" value="${esc(f.sizeScale ?? 100)}" min="50" max="200" step="5"></label>
@@ -1203,9 +1207,10 @@ function addNextImageGroupField(el, { preferImage = false } = {}) {
                 else if (prop === 'fontSize') val = t.value === '' ? null : Math.max(8, Math.min(96, Math.round(Number(t.value) || 14)));
                 else if (prop === 'padX' || prop === 'padY') val = t.value === '' ? null : Math.max(0, Math.min(32, Math.round(Number(t.value) || 0)));
                 list[idx][prop] = val;
+                if (prop === 'key' && ['$id', '$label'].includes(String(val).split('.').pop())) list[idx].contentSource = 'value';
                 return list;
             });
-            const needsModalRebuild = prop === 'kind' || (prop === 'key' && event.type === 'change');
+            const needsModalRebuild = prop === 'kind' || ((prop === 'key' || prop === 'valueFormat' || prop === 'contentSource') && event.type === 'change');
             if (prop === 'slot') renderImageGroupZoneBlueprint(el.imageGroup || {}, resolveImageGroupFields(el.imageGroup || {}));
             refreshIgAll(event.type === 'change', needsModalRebuild);
         };

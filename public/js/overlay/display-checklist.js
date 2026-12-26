@@ -4,7 +4,7 @@ import {
 } from '../../../shared/display-checklist.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -49,7 +49,7 @@ function ensureChecklistStyles() {
 .sp-display-checklist[data-checklist-theme="arcade"] .sp-checklist-title {
     text-shadow: 0 0 8px color-mix(in srgb, var(--chk-accent, #e879f9) 55%, transparent);
 }
-.sp-display-checklist[data-checklist-theme="minimal"] .sp-checklist-card {
+.sp-display-checklist[data-checklist-theme="minimal"]:not([data-shared-surface="true"]) .sp-checklist-card {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -235,6 +235,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-display-checklist';
     root.dataset.checklistTheme = cfg.theme;
+    root.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root.dataset.checklistAnimate = String(cfg.animate !== false);
     root.dataset.doneCount = String(resolved.doneCount);
     root.dataset.totalCount = String(resolved.totalCount);
@@ -265,6 +266,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
         boxSizing: 'border-box',
         overflow: 'hidden'
     });
+    const textOnly = applyLegacyDisplaySurface(card, cfg, (value, fallback) => resolveColor(value, fallback, status));
     applyDisplayBorderEffects(card, definition.checklist || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     const showTitle = cfg.showHeader && Boolean(resolved.title);
@@ -314,8 +316,8 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
                 fontVariantNumeric: 'tabular-nums',
                 lineHeight: '1.35',
                 color: pillAccent,
-                background: `color-mix(in srgb, ${pillAccent} 16%, transparent)`,
-                border: `1px solid color-mix(in srgb, ${pillAccent} 42%, transparent)`
+                background: textOnly ? 'transparent' : `color-mix(in srgb, ${pillAccent} 16%, transparent)`,
+                border: textOnly ? 'none' : `1px solid color-mix(in srgb, ${pillAccent} 42%, transparent)`
             });
             header.appendChild(counter);
         }
@@ -375,7 +377,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
             gap: '8px',
             padding: `${Math.max(6, Math.round(cfg.padding * 0.6))}px ${Math.max(8, Math.round(cfg.padding * 0.75))}px`,
             borderRadius: `${itemRadius}px`,
-            background: resolved.totalCount > 0 ? doneBg : itemBg,
+            background: textOnly ? 'transparent' : resolved.totalCount > 0 ? doneBg : itemBg,
             color: resolved.totalCount > 0 ? doneColor : doneTextColor,
             fontSize: `${cfg.fontSize}px`,
             fontWeight: 'inherit'
@@ -412,7 +414,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
                 gap: `${Math.max(8, Math.round(cfg.fontSize * 0.65))}px`,
                 padding: `${Math.max(5, Math.round(cfg.fontSize * 0.48))}px ${Math.max(8, Math.round(cfg.fontSize * 0.72))}px`,
                 borderRadius: `${itemRadius}px`,
-                background: rowBg,
+                background: textOnly ? 'transparent' : rowBg,
                 border: cfg.borderWidth > 0 ? `${Math.min(2, cfg.borderWidth)}px solid ${rowBorder}` : 'none',
                 boxSizing: 'border-box',
                 minWidth: '0',

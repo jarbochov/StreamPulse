@@ -50,7 +50,10 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
     function ensureMeter() {
         const draft = getDraft();
         if (!draft) return null;
-        draft.meter = { ...defaultMeter(), ...(draft.meter || {}) };
+        draft.meter ||= {};
+        for (const [key, value] of Object.entries(defaultMeter())) {
+            if (!(key in draft.meter)) draft.meter[key] = value;
+        }
         if (!Array.isArray(draft.meter.variables)) draft.meter.variables = [];
         return draft.meter;
     }
@@ -190,12 +193,6 @@ export function createMeterDesigner(designRoot, appearanceRoot, { getDraft, getS
                 <div class="control-field"><label for="meter-row-bw">Row border width (px)</label><input id="meter-row-bw" class="input" type="number" min="0" max="8" step="0.5" value="${esc(cfg.rowBorderWidth)}" data-meter-field="rowBorderWidth"></div>
                 <div class="control-field"><label for="meter-row-rad">Row radius (px)</label><input id="meter-row-rad" class="input" type="number" min="0" max="48" step="1" value="${esc(cfg.rowRadius)}" data-meter-field="rowRadius"></div>
                 <div class="control-field"><label for="meter-font-s">Font size (px)</label><input id="meter-font-s" class="input" type="number" min="10" max="64" step="1" value="${esc(cfg.fontSize)}" data-meter-field="fontSize"></div>
-                <div class="control-field"><label for="meter-font">Font family</label>
-                    <span class="display-color-pair">
-                        <input id="meter-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-meter-field="fontFamily">
-                        <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-meter-pick-font="1" title="Bind font variable">{}</button>
-                    </span>
-                </div>
             </div>
         `;
     }

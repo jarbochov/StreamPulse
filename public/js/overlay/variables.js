@@ -3,7 +3,7 @@ import variablePaths from '../../../shared/variable-paths.cjs';
 import variableSetItems from '../../../shared/variable-set-items.cjs';
 import colorContrast from '../../../shared/color-contrast.cjs';
 const { variableKey } = variablePaths;
-const { resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
+const { resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
 const { splitColorModifierChain, applyColorModifiers } = colorContrast;
 import { loadDisplayLibrary } from './displays.js';
 import { linkedPlaceholders } from './linked-placeholders.js';
@@ -944,6 +944,10 @@ function expandVariables(value, status, context = {}, keepEmpty = false, _depth 
     for (const [key, type] of Object.entries(table.__types)) if (type === 'template' && !tplMap.has(key)) tplMap.set(key, table[key]);
     const numberNames = new Set(enabledVars.filter(v => v.type === 'number' || v.type === 'counter').map(v => `var.${variableKey(v)}`));
     return String(value ?? '').replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}]*?))?\s*\}\}/g, (match, name, format) => {
+        if (name.startsWith('var.') && ['format:short', 'format:short-label'].includes(format?.trim())) {
+            const formatted = resolveFormattedSetToken(name, status, format.trim() === 'format:short-label');
+            if (formatted.matched) return String(formatted.value ?? '');
+        }
         if (name.startsWith('var.') && name.endsWith('.icon') && !table.__types[name]) {
             let iconCls = String(table[name] || '').trim();
             if (!iconCls && !Object.prototype.hasOwnProperty.call(table, name)) {

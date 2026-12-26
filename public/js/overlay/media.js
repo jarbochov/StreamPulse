@@ -6,7 +6,7 @@ import { expandVariables, resolveColorToken, resolveStyleVariables } from './var
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import { trackerMax, linkedSourceFields } from '../../../shared/variable-links.cjs';
 import { pickAutoContrastTextColor } from '../../../shared/color-contrast.cjs';
-import { resolveRelatedFieldValue, resolveRelatedFieldType } from '../../../shared/display-source.cjs';
+import { resolveRelatedFieldValue, resolveShortRelatedFieldValue, resolveRelatedFieldLabel, resolveRelatedFieldType } from '../../../shared/display-source.cjs';
 
 function parseYouTubeUrl(urlStr) {
     if (!urlStr || typeof urlStr !== 'string') return null;
@@ -310,7 +310,7 @@ function mountPolygonBorder(avBox, shape, width, color, borderStyle) {
 const IMAGE_GROUP_LAYOUTS = new Set(['row', 'column', 'grid', 'overlap', 'cards', 'chips', 'spotlight', 'banners', 'stagger']);
 const IMAGE_GROUP_SHAPES = new Set(['rounded', 'circle', 'square', 'squircle', 'hexagon', 'diamond', 'octagon']);
 const IMAGE_GROUP_PLACEMENTS = new Set(['below', 'above', 'left', 'right', 'inside-bottom', 'inside-top', 'split']);
-const IMAGE_GROUP_SLOTS = new Set(['main', 'header', 'footer', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br']);
+const IMAGE_GROUP_SLOTS = new Set(['main', 'header', 'footer', 'leading', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br']);
 const FIELD_ROLE_SCALE = { title: 1, accent: 0.88, subtitle: 0.82, caption: 0.75, badge: 0.72 };
 
 function looksLikeImageSource(val) {
@@ -334,6 +334,9 @@ function resolveGroupFieldSpecs(cfg = {}) {
     const optNum = (raw, min, max) => (raw === null || raw === undefined || raw === '') ? null : Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
     return list.map((f, idx) => ({
         key: String(f.key),
+        contentSource: f.contentSource === 'field-label' ? 'field-label' : 'value',
+        valueFormat: f.valueFormat === 'short' ? 'short' : 'full',
+        shortField: String(f.shortField || ''),
         kind: ['auto', 'text', 'image'].includes(f.kind) ? f.kind : 'auto',
         customSrc: String(f.customSrc || '').trim(),
         role: f.role || (idx === 0 ? 'title' : 'subtitle'),
@@ -361,13 +364,17 @@ function resolveGroupFieldSpecs(cfg = {}) {
     }));
 }
 
-function readMemberFieldValue(member, key, fallbackLabel = '', status = null, setObj = null) {
+function readMemberFieldValue(member, key, fallbackLabel = '', status = null, setObj = null, spec = null) {
     if (!key) return fallbackLabel;
     const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
-    const raw = resolveRelatedFieldValue(sets, setObj, member, key);
+    const raw = spec?.contentSource === 'field-label'
+        ? resolveRelatedFieldLabel(sets, setObj, member, key, spec.valueFormat === 'short')
+        : spec?.valueFormat === 'short'
+        ? resolveShortRelatedFieldValue(sets, setObj, member, key, spec.shortField)
+        : resolveRelatedFieldValue(sets, setObj, member, key);
     const str = String(raw ?? '').trim();
     if (str) return str;
-    return fallbackLabel;
+    return spec?.contentSource === 'field-label' ? '' : fallbackLabel;
 }
 
 function createStyledFieldNode(spec, text, ctx) {
@@ -1099,7 +1106,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         }
 
         const slotBuckets = {
-            header: [], main: [], trailing: [], footer: [],
+            header: [], main: [], leading: [], trailing: [], footer: [],
             'avatar-top': [], 'avatar-bottom': [],
             'corner-tl': [], 'corner-tr': [], 'corner-bl': [], 'corner-br': [],
             'avatar-tl': [], 'avatar-tr': [], 'avatar-bl': [], 'avatar-br': []
@@ -1112,7 +1119,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             : null;
         activeSpecs.forEach((spec, fIdx) => {
             const sfType = setFieldTypes.get(spec.key) || resolveRelatedFieldType(status?.variableSets || [], setObj, spec.key, itemParentSet);
-            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '', status, setObj) : (spec.kind === 'image' ? '' : item.labelText);
+            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '', status, setObj, spec) : (spec.kind === 'image' ? '' : item.labelText);
             if (sfType === 'template' && memberRaw) {
                 const vals = item.raw?.values || {};
                 memberRaw = memberRaw.replace(/@([a-z0-9_]{1,20})\b/gi, (_, k) => (vals[k] !== undefined && vals[k] !== null ? String(vals[k]) : ''));
@@ -1155,13 +1162,17 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
         const appendCoreParts = (rowHost, stackColumnFirst = false) => {
             const mainList = slotBuckets.main;
+            const leadingList = slotBuckets.leading;
             const trailingList = slotBuckets.trailing;
+            const leadingNode = leadingList.length
+                ? buildGroupMetaContainer(leadingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== 'auto' ? alignMode : 'left', slotClass: 'sp-image-group-meta sp-image-group-leading' })
+                : null;
             const buildTrailing = () => trailingList.length
                 ? buildGroupMetaContainer(trailingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== 'auto' ? alignMode : 'right', slotClass: 'sp-image-group-meta sp-image-group-trailing' })
                 : null;
             const trailingNode = buildTrailing();
 
-            if (!horizontalItem && trailingNode) {
+            if (!horizontalItem && (leadingNode || trailingNode)) {
                 rowHost.style.display = 'flex';
                 rowHost.style.flexDirection = 'row';
                 rowHost.style.alignItems = cardAlign;
@@ -1173,6 +1184,9 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     leftCol.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false, stretchMain: false }));
                     if (avBox) leftCol.appendChild(avBox);
                     if (mainList.length > 1) leftCol.appendChild(buildGroupMetaContainer(mainList.slice(1), { ...metaCtx, inside: false, stretchMain: false }));
+                } else if (leadingNode && inside && mainList.length && avMedia) {
+                    avMedia.appendChild(buildGroupMetaContainer(mainList, metaCtx));
+                    if (avBox) leftCol.appendChild(avBox);
                 } else if (labelPosition === 'above' && mainList.length) {
                     leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
                     if (avBox) leftCol.appendChild(avBox);
@@ -1180,10 +1194,16 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     if (avBox) leftCol.appendChild(avBox);
                     if (mainList.length) leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
                 }
+                if (leadingNode) {
+                    leadingNode.style.flex = '0 0 auto';
+                    rowHost.appendChild(leadingNode);
+                }
                 rowHost.appendChild(leftCol);
-                trailingNode.style.marginLeft = 'auto';
-                trailingNode.style.flex = '0 0 auto';
-                rowHost.appendChild(trailingNode);
+                if (trailingNode) {
+                    trailingNode.style.marginLeft = 'auto';
+                    trailingNode.style.flex = '0 0 auto';
+                    rowHost.appendChild(trailingNode);
+                }
                 return;
             }
 
@@ -1193,6 +1213,10 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             if (stackColumnFirst) rowHost.style.justifyContent = stretchMain ? 'space-between' : 'center';
             rowHost.style.gap = `${innerGap}px`;
 
+            if (leadingNode) {
+                leadingNode.style.flex = '0 0 auto';
+                rowHost.appendChild(leadingNode);
+            }
             if (splitMode && mainList.length) {
                 rowHost.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false }));
                 if (avBox) rowHost.appendChild(avBox);

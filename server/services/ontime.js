@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
+const { normalizeScheduleMetadata, applyScheduleMetadata } = require('./schedule-metadata');
 const {
     DEFAULT_FIELD_MAP,
     normalizeFieldMap,
@@ -95,7 +96,15 @@ function normalizeMappingRule(raw = {}, idx = 0) {
         targetSetId,
         nowEntryId: cleanStr(raw.nowEntryId, 80) || 'now',
         nextEntryId: cleanStr(raw.nextEntryId, 80) || 'next',
-        syncNext: raw.syncNext !== false,
+        syncNext: Number.isInteger(Number(raw.syncCount)) && Number(raw.syncCount) >= 1
+            ? Number(raw.syncCount) > 1
+            : raw.syncNext !== false,
+        syncCount: Number.isInteger(Number(raw.syncCount)) && Number(raw.syncCount) >= 1
+            ? Math.min(24, Number(raw.syncCount))
+            : (raw.syncNext === false ? 1 : 2),
+        windowSync: raw.windowSync === true || Number(raw.syncCount) > 2,
+        managedEntryIds: (Array.isArray(raw.managedEntryIds) ? raw.managedEntryIds : [])
+            .slice(0, 22).map(id => slugifyId(id, 24)),
         fields
     };
 }
@@ -133,6 +142,7 @@ function normalizePersistedState(input = {}) {
             cueOverrides[id] = {
                 roles,
                 catalogs,
+                metadata: normalizeScheduleMetadata(ov.metadata),
                 notes: cleanStr(ov.notes, 200),
                 updatedAt: Number(ov.updatedAt) || Date.now()
             };
@@ -224,11 +234,19 @@ function createOntimeService({
     let rundownCache = null;
     let runtimeCache = {};
     let scheduleState = mapOntimeSchedule(null, {}, {});
+    let rundownRevision = 0;
+    let rundownSignature = '';
+    let catalogRevision = 0;
+    let variableSetsSignature = '';
     let lastAppliedCueKey = '';
+    let expandedSignatures = new Map();
     let pendingCueKey = '';
     let lastWarnings = [];
     let syncingVariables = false;
     let disposed = false;
+    let enabledState = null;
+    let connectionGeneration = 0;
+    const pendingFetches = new Set();
 
     const doFetch = (...args) => (fetchFn || globalThis.fetch)(...args);
     const makeWs = (url, opts) => (createWebSocket ? createWebSocket(url, opts) : new WebSocket(url, opts));
@@ -270,6 +288,9 @@ function createOntimeService({
     }
 
     function disconnect({ clearFeed = false } = {}) {
+        connectionGeneration += 1;
+        for (const controller of pendingFetches) controller.abort();
+        pendingFetches.clear();
         clearTimers();
         if (ws) {
             try { ws.removeAllListeners?.(); ws.close(); } catch { /* ignore */ }
@@ -278,7 +299,17 @@ function createOntimeService({
         connected = false;
         pendingCueKey = '';
         if (clearFeed) {
+            rundownCache = null;
+            runtimeCache = {};
+            lastRundownAt = 0;
+            scheduleState = mapOntimeSchedule(null, {}, {});
+            lastAppliedCueKey = '';
+            expandedSignatures.clear();
+            rundownSignature = '';
+            lastWarnings = [];
             scheduleFeed?.clear('ontime');
+            rundownRevision += 1;
+            broadcastToOverlays('schedule-rundown-update', { revision: rundownRevision, enabled: false });
         }
     }
 
@@ -311,15 +342,26 @@ function createOntimeService({
         if (!event) return { value: '', raw: '', matched: true, overridden: false };
         const override = persisted.cueOverrides[event.id];
         const hasRoleOverride = Boolean(override?.roles && Object.prototype.hasOwnProperty.call(override.roles, fieldDef.roleKey));
-        const catOv = !hasRoleOverride
+        let catOv = !hasRoleOverride
             ? getCatalogOverrideForOntimeField(event, fieldDef.ontimeField, effectiveLinks, persisted.cueOverrides, persisted.config.fieldMap)
             : { hasOverride: false, value: '' };
+        const fm = persisted.config.fieldMap;
+        const field = fieldDef.ontimeField;
+        const lower = String(field || '').toLowerCase();
+        const prop = [fm.system.toLowerCase(), 'system', 'system_original'].includes(lower) ? 'system'
+            : [fm.systemTech.toLowerCase(), 'systemtech', 'system_tech'].includes(lower) ? 'systemTech'
+                : [fm.year.toLowerCase(), 'year'].includes(lower) ? 'year' : '';
+        const cueMetadataValue = prop && normalizeScheduleMetadata(override?.metadata)[prop];
+        if (!hasRoleOverride && cueMetadataValue) catOv = { hasOverride: true, value: cueMetadataValue };
         const hasOverride = hasRoleOverride || catOv.hasOverride;
-        const rawText = hasRoleOverride
+        let rawText = hasRoleOverride
             ? override.roles[fieldDef.roleKey]
             : (catOv.hasOverride
                 ? (Array.isArray(catOv.value) ? catOv.value.join(', ') : catOv.value)
                 : getCustomValue(event, fieldDef.ontimeField));
+        if (!hasOverride && event._metadataOverrides) {
+            if (prop && event._metadataOverrides[prop]) rawText = event[prop] || '';
+        }
         if (fieldDef.kind === 'text') {
             if (fieldDef.ontimeField === 'title') return { value: hasOverride ? (event.title || rawText) : (event.title || ''), raw: event.title || '', matched: true, overridden: hasOverride };
             if (fieldDef.ontimeField === 'estimate') return { value: hasOverride ? rawText : (event.estimate || ''), raw: event.estimate || '', matched: true, overridden: hasOverride };
@@ -356,7 +398,8 @@ function createOntimeService({
     }
 
     function enrichEventWithOverrides(event, setsById, effectiveLinks = []) {
-        return enrichEventWithCatalogs(event, {
+        if (!event) return event;
+        const enriched = enrichEventWithCatalogs(event, {
             setsById,
             effectiveLinks,
             cueOverrides: persisted.cueOverrides,
@@ -364,6 +407,15 @@ function createOntimeService({
             legacyPersonAliases: persisted.personAliases,
             fieldMap: persisted.config.fieldMap
         });
+        const gameMetadata = twitchChannelService?.resolveForTitle?.(event.title, event)?.mapping?.metadata || {};
+        const cue = persisted.cueOverrides[event.id] || {};
+        const cueMetadata = normalizeScheduleMetadata(cue.metadata);
+        const effectiveGame = { ...gameMetadata };
+        if (Object.hasOwn(cue.catalogs || {}, 'system')) delete effectiveGame.system;
+        if (Object.hasOwn(cue.catalogs || {}, 'system_tech')) delete effectiveGame.systemTech;
+        if (enriched.gameMeta?.status === 'overridden' && enriched.gameMeta.coverArt) delete effectiveGame.coverArt;
+        const metadata = { ...normalizeScheduleMetadata(effectiveGame), ...cueMetadata };
+        return { ...applyScheduleMetadata(enriched, metadata), _metadataOverrides: metadata };
     }
 
     function buildAllCatalogAudits(events, effectiveLinks, setsById) {
@@ -390,7 +442,22 @@ function createOntimeService({
         });
     }
 
-    function applyVariableSetMappings(currentEvent, nextEvent, { force = false } = {}) {
+    function expandedWindowSignatures(rule, set, currentEvent, upcoming) {
+        return Array.from({ length: rule.syncCount }, (_, index) => {
+            const event = index === 0 ? currentEvent : upcoming[index - 1];
+            return JSON.stringify([
+                event?.id || '', event?.title || '', event?.estimate || '',
+                event ? rule.fields.map(field => getCustomValue(event, field.ontimeField)) : [],
+                event?.custom || null, event ? persisted.cueOverrides[event.id] || null : null,
+                event?._metadataOverrides || null,
+                event?.resolvedRoles || null, event?.resolvedCatalogs || null,
+                set?.ordering?.mode || 'manual',
+                set?.slots?.[index] || ''
+            ]);
+        });
+    }
+
+    function applyVariableSetMappings(currentEvent, nextEvent, { force = false, upcoming = [], expandedOnly = false } = {}) {
         if (!variablesStore || !isEnabled()) return { applied: false, warnings: [] };
         if (!force && !persisted.config.autoAssignEnabled) return { applied: false, skipped: 'auto-assign-off', warnings: [] };
         const sets = typeof variablesStore.listSets === 'function' ? variablesStore.listSets() : [];
@@ -402,6 +469,8 @@ function createOntimeService({
         try {
             for (const rule of persisted.mappings) {
                 if (!rule.enabled) continue;
+                const expanded = rule.targetMode === 'linked' && rule.windowSync;
+                if (expandedOnly && !expanded) continue;
                 const targetSet = setsById.get(rule.targetSetId);
                 if (!targetSet) {
                     warnings.push(`Mapping "${rule.name}": Variable Set "${rule.targetSetId}" not found.`);
@@ -409,6 +478,14 @@ function createOntimeService({
                 }
 
                 if (rule.targetMode === 'linked') {
+                    if (expanded && !rundownCache) {
+                        warnings.push(`Mapping "${rule.name}": waiting for the Ontime rundown before syncing lineup slots.`);
+                        continue;
+                    }
+                    if (expanded && !['manual', 'locked'].includes(targetSet.ordering?.mode || 'manual')) {
+                        warnings.push(`Mapping "${rule.name}": choose Manual or Locked ordering to keep lineup slots in schedule order.`);
+                        continue;
+                    }
                     const applyEntry = (entryId, eventObj, slotNum) => {
                         if (!eventObj) return;
                         const patch = {};
@@ -422,29 +499,53 @@ function createOntimeService({
                             if (!resolved.matched && resolved.warning) warnings.push(`${eventObj.title || eventObj.id}: ${resolved.warning}`);
                             patch[f.targetField] = resolved.value;
                         }
-                        const existing = (targetSet.roster || []).find(e => e.id === entryId);
+                        const existing = variablesStore.listSets().find(s => s.id === targetSet.id)?.roster?.find(e => e.id === entryId);
                         if (existing) {
                             variablesStore.mutateEntry(targetSet.id, 'update', {
                                 entry: entryId,
                                 patch: { label: eventObj.title || existing.label, values: patch }
                             });
                         } else {
-                            const nextRoster = [...(targetSet.roster || []), {
-                                id: entryId,
-                                label: eventObj.title || entryId,
-                                enabled: true,
-                                values: patch
-                            }];
-                            variablesStore.upsertSet(targetSet.id, { roster: nextRoster });
+                            variablesStore.mutateEntry(targetSet.id, 'add', {
+                                entry: { id: entryId, label: eventObj.title || entryId, enabled: true, values: patch }
+                            });
                         }
                         if ((targetSet.slotsCount || 0) >= slotNum) {
-                            try { variablesStore.assignSetSlot(targetSet.id, slotNum, entryId); } catch { /* ignore */ }
+                            try { variablesStore.assignSetSlot(targetSet.id, slotNum, entryId); }
+                            catch (error) { warnings.push(`Mapping "${rule.name}", slot ${slotNum}: ${error.message}`); }
                         }
                         appliedCount += 1;
                     };
 
-                    if (currentEvent) applyEntry(rule.nowEntryId || 'now', currentEvent, 1);
-                    if (rule.syncNext && nextEvent) applyEntry(rule.nextEntryId || 'next', nextEvent, 2);
+                    if (expanded) {
+                        const signatures = expandedWindowSignatures(rule, targetSet, currentEvent, upcoming);
+                        const previous = expandedSignatures.get(rule.id) || [];
+                        for (let index = 0; index < rule.syncCount; index++) {
+                            if (expandedOnly && signatures[index] === previous[index]) continue;
+                            const event = index === 0 ? currentEvent : upcoming[index - 1];
+                            const entryId = index === 0 ? rule.nowEntryId : index === 1 ? rule.nextEntryId : rule.managedEntryIds[index - 2];
+                            const occupied = variablesStore.listSets().find(s => s.id === targetSet.id)?.slots?.[index] || '';
+                            if (!entryId) {
+                                warnings.push(`Mapping "${rule.name}": slot ${index + 1} has no managed entry ID.`);
+                                continue;
+                            }
+                            if (index >= 2 && occupied && occupied !== entryId) {
+                                warnings.push(`Mapping "${rule.name}": slot ${index + 1} is occupied by another entry and was left unchanged.`);
+                                continue;
+                            }
+                            try {
+                                if (event) applyEntry(entryId, event, index + 1);
+                                else if (occupied === entryId) variablesStore.clearSetSlot(targetSet.id, index + 1);
+                            } catch (error) {
+                                warnings.push(`Mapping "${rule.name}", slot ${index + 1}: ${error.message}`);
+                            }
+                        }
+                        const updated = variablesStore.listSets().find(s => s.id === targetSet.id);
+                        expandedSignatures.set(rule.id, expandedWindowSignatures(rule, updated, currentEvent, upcoming));
+                    } else {
+                        if (currentEvent) applyEntry(rule.nowEntryId || 'now', currentEvent, 1);
+                        if (rule.syncNext && nextEvent) applyEntry(rule.nextEntryId || 'next', nextEvent, 2);
+                    }
                 } else if (rule.targetMode === 'slots' && currentEvent) {
                     const maxSlots = Number(targetSet.slotsCount) || 0;
                     for (const f of rule.fields) {
@@ -512,7 +613,7 @@ function createOntimeService({
             }
 
             // Direct 1-click auto-sync on Attached Variable Sets (syncInGroup / syncSlots — works even with zero Ontime fields!)
-            if (currentEvent) {
+            if (!expandedOnly && currentEvent) {
                 for (const link of effectiveLinks) {
                     if (!link || link.enabled === false || !link.setId) continue;
                     if (!link.syncInGroup && !link.syncSlots) continue;
@@ -559,6 +660,20 @@ function createOntimeService({
         const enrichedCurrent = enrichEventWithOverrides(scheduleState.current, setsById, effectiveLinks);
         const enrichedNext = enrichEventWithOverrides(scheduleState.next, setsById, effectiveLinks);
         const enrichedUpcoming = (scheduleState.upcoming || []).map(ev => enrichEventWithOverrides(ev, setsById, effectiveLinks));
+        const nextRundownSignature = JSON.stringify([
+            (scheduleState.allEvents || []).map(({ expectedStartMs, expectedEndMs, timeIso, ...event }) => [
+                event,
+                expectedStartMs ? Math.floor(expectedStartMs / 60000) : null,
+                expectedEndMs ? Math.floor(expectedEndMs / 60000) : null
+            ]),
+            persisted.cueOverrides, persisted.catalogAliases, persisted.personAliases,
+            persisted.catalogLinks, persisted.config.fieldMap, catalogRevision
+        ]);
+        const rundownChanged = nextRundownSignature !== rundownSignature;
+        if (rundownChanged) {
+            rundownSignature = nextRundownSignature;
+            rundownRevision += 1;
+        }
 
         const cueKey = enrichedCurrent ? `${enrichedCurrent.id}:${enrichedCurrent.isUpNext ? 'upnext' : 'live'}` : '';
         const delayMs = skipDelay ? 0 : Math.max(0, (Number(persisted.config.overlayDelaySeconds) || 0) * 1000);
@@ -579,6 +694,7 @@ function createOntimeService({
                 next: enrichedNext,
                 upcoming: enrichedUpcoming
             });
+            if (rundownChanged) broadcastToOverlays('schedule-rundown-update', { revision: rundownRevision });
             if (pendingCueKey !== cueKey) {
                 pendingCueKey = cueKey;
                 if (overlayDelayTimer) clearTimeout(overlayDelayTimer);
@@ -610,10 +726,21 @@ function createOntimeService({
             next: enrichedNext,
             upcoming: enrichedUpcoming
         });
+        if (rundownChanged) broadcastToOverlays('schedule-rundown-update', { revision: rundownRevision });
 
-        if (forceSync || cueChanged) {
+        const expandedChanged = persisted.config.autoAssignEnabled && persisted.mappings.some(rule => {
+            if (!rule.enabled || rule.targetMode !== 'linked' || !rule.windowSync || !rundownCache) return false;
+            const set = setsById.get(rule.targetSetId);
+            if (!set || !['manual', 'locked'].includes(set.ordering?.mode || 'manual')) return false;
+            const previous = expandedSignatures.get(rule.id) || [];
+            return expandedWindowSignatures(rule, set, enrichedCurrent, enrichedUpcoming)
+                .some((signature, index) => signature !== previous[index]);
+        });
+        if (forceSync || cueChanged || expandedChanged) {
             lastAppliedCueKey = cueKey;
-            applyVariableSetMappings(enrichedCurrent, enrichedNext, { force: forceSync });
+            applyVariableSetMappings(enrichedCurrent, enrichedNext, {
+                force: forceSync, upcoming: enrichedUpcoming, expandedOnly: !forceSync && !cueChanged
+            });
             broadcastToOverlays('ontime-update', getStatus());
         }
         return feedSnap;
@@ -632,35 +759,44 @@ function createOntimeService({
     }
 
     async function fetchRundown({ force = false } = {}) {
-        if (!isEnabled()) return null;
+        if (disposed || !isEnabled()) return null;
         const now = Date.now();
         if (!force && rundownCache && (now - lastRundownAt) < 30000) return rundownCache;
+        const generation = connectionGeneration;
+        const controller = new AbortController();
+        pendingFetches.add(controller);
         try {
             const url = `${normalizeBaseUrl(persisted.config.url)}/data/rundowns/current`;
             const res = await doFetch(url, {
                 headers: buildHeaders(),
-                signal: AbortSignal.timeout(8000)
+                signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
+            if (disposed || !isEnabled() || generation !== connectionGeneration) return null;
             rundownCache = data;
             lastRundownAt = Date.now();
             lastError = '';
             return data;
         } catch (err) {
+            if (controller.signal.aborted || disposed || !isEnabled() || generation !== connectionGeneration) return null;
             lastError = `Rundown fetch failed: ${err.message}`;
             warn('[Ontime]', lastError);
             return rundownCache;
+        } finally {
+            pendingFetches.delete(controller);
         }
     }
 
     async function handleRuntimePayload(payload) {
-        if (!payload || typeof payload !== 'object') return;
+        if (disposed || !isEnabled() || !payload || typeof payload !== 'object') return;
+        const generation = connectionGeneration;
         const prevEventId = runtimeCache?.eventNow?.id || '';
         runtimeCache = { ...runtimeCache, ...payload };
         const nextEventId = runtimeCache?.eventNow?.id || '';
         const needRundown = !rundownCache || (nextEventId && nextEventId !== prevEventId) || (Date.now() - lastRundownAt) > 30000;
         if (needRundown) await fetchRundown({ force: nextEventId !== prevEventId });
+        if (disposed || !isEnabled() || generation !== connectionGeneration) return;
         recomputeFromCache();
     }
 
@@ -676,6 +812,7 @@ function createOntimeService({
     function connect() {
         if (disposed || !isEnabled()) return;
         disconnect();
+        const generation = connectionGeneration;
         const wsUrl = toWsUrl(persisted.config.url);
         try {
             ws = makeWs(wsUrl, { headers: buildHeaders() });
@@ -691,7 +828,9 @@ function createOntimeService({
             reconnectDelayMs = 2000;
             log(`[Ontime] Connected to ${wsUrl}`);
             try { ws.send(JSON.stringify({ tag: 'poll' })); } catch { /* ignore */ }
-            void fetchRundown({ force: true }).then(() => recomputeFromCache());
+            void fetchRundown({ force: true }).then(() => {
+                if (!disposed && isEnabled() && generation === connectionGeneration) recomputeFromCache();
+            });
             pollTimer = setInterval(() => {
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     try { ws.send(JSON.stringify({ tag: 'poll' })); } catch { /* ignore */ }
@@ -707,7 +846,9 @@ function createOntimeService({
                 if (tag === 'runtime-data' || tag === 'poll') {
                     void handleRuntimePayload(msg.payload || msg.data || msg);
                 } else if (tag === 'rundown-change' || tag === 'refetch') {
-                    void fetchRundown({ force: true }).then(() => recomputeFromCache());
+                    void fetchRundown({ force: true }).then(() => {
+                        if (!disposed && isEnabled() && generation === connectionGeneration) recomputeFromCache();
+                    });
                 }
             } catch { /* ignore non-JSON frames */ }
         });
@@ -728,8 +869,13 @@ function createOntimeService({
     function syncEnabledState() {
         if (disposed) return;
         if (isEnabled()) {
-            if (!ws) connect();
-        } else {
+            enabledState = true;
+            if (!ws) {
+                connect();
+                broadcastToOverlays('ontime-update', getStatus());
+            }
+        } else if (enabledState !== false) {
+            enabledState = false;
             disconnect({ clearFeed: true });
         }
     }
@@ -751,6 +897,22 @@ function createOntimeService({
             totalEvents: (scheduleState.allEvents || []).length,
             warningCount: lastWarnings.length,
             warnings: lastWarnings
+        };
+    }
+
+    function getRundown() {
+        const sets = typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [];
+        const setsById = new Map(sets.map(set => [set.id, set]));
+        const links = getEffectiveLinks(sets, setsById);
+        const feed = scheduleFeed?.getSnapshot();
+        return {
+            revision: rundownRevision,
+            available: Boolean(rundownCache),
+            currentId: feed?.provider === 'ontime' ? (feed.current?.id || '') : '',
+            events: (scheduleState.allEvents || []).map(event => enrichEventWithOverrides(event, setsById, links)),
+            catalogs: links.filter(link => link.enabled !== false).map(link => ({
+                id: link.id, name: link.name, kind: link.kind, setId: link.setId || ''
+            }))
         };
     }
 
@@ -850,7 +1012,54 @@ function createOntimeService({
     }
 
     function setMappings(mappings) {
-        persisted = normalizePersistedState({ ...persisted, mappings: Array.isArray(mappings) ? mappings : [] });
+        const next = normalizePersistedState({ ...persisted, mappings: Array.isArray(mappings) ? mappings : [] });
+        const previous = new Map(persisted.mappings.map(rule => [rule.id, rule]));
+        const sets = new Map((variablesStore?.listSets() || []).map(set => [set.id, set]));
+        const reserved = new Map([...sets].map(([id, set]) => [id, new Set((set.roster || []).map(entry => entry.id))]));
+        for (const rule of persisted.mappings) {
+            for (const id of rule.managedEntryIds || []) reserved.get(rule.targetSetId)?.add(id);
+        }
+        for (const rule of next.mappings) {
+            const old = previous.get(rule.id);
+            rule.managedEntryIds = old?.targetSetId === rule.targetSetId ? [...old.managedEntryIds] : [];
+            if (!rule.enabled || rule.targetMode !== 'linked' || !rule.windowSync) continue;
+            const set = sets.get(rule.targetSetId);
+            if (!set) throw new Error(`Variable Set "${rule.targetSetId}" not found`);
+            if (!['manual', 'locked'].includes(set.ordering?.mode || 'manual')) {
+                throw new Error('Choose Manual or Locked ordering on the target set before expanding lineup sync');
+            }
+            const used = reserved.get(rule.targetSetId);
+            while (rule.managedEntryIds.length < rule.syncCount - 2) {
+                const position = rule.managedEntryIds.length + 3;
+                const base = `ot_${slugifyId(rule.id, 12) || 'lineup'}_${position}`.slice(0, 20);
+                let id = base;
+                for (let n = 2; used.has(id); n++) id = `${base.slice(0, 21)}_${n}`;
+                used.add(id);
+                rule.managedEntryIds.push(id);
+            }
+        }
+        syncingVariables = true;
+        try {
+            for (const rule of next.mappings) {
+                const set = sets.get(rule.targetSetId);
+                if (set && rule.enabled && rule.targetMode === 'linked' && rule.windowSync && set.slotsCount < rule.syncCount) {
+                    sets.set(set.id, variablesStore.upsertSet(set.id, { slotsCount: rule.syncCount }));
+                }
+                const old = previous.get(rule.id);
+                if (!set || !rule.enabled || !old || old.targetSetId !== rule.targetSetId || old.syncCount <= rule.syncCount) continue;
+                for (let index = rule.syncCount; index < old.syncCount; index++) {
+                    const current = variablesStore.listSets().find(item => item.id === set.id);
+                    const ownedId = index === 0 ? old.nowEntryId : index === 1 ? old.nextEntryId : old.managedEntryIds[index - 2];
+                    if (current?.slots?.[index] === ownedId) {
+                        variablesStore.clearSetSlot(set.id, index + 1);
+                    }
+                }
+            }
+        } finally {
+            syncingVariables = false;
+        }
+        persisted = next;
+        expandedSignatures = new Map();
         save();
         if (isEnabled()) {
             publishFeedAndSync({ forceSync: false, skipDelay: true });
@@ -862,9 +1071,11 @@ function createOntimeService({
     function setCueOverride(cueId, override = {}) {
         const id = cleanStr(cueId, 80);
         if (!id) throw new Error('Cue ID is required');
+        if (override.metadata !== undefined && (!override.metadata || typeof override.metadata !== 'object' || Array.isArray(override.metadata))) throw new Error('Metadata must be an object');
         const prev = persisted.cueOverrides[id] || { roles: {}, catalogs: {}, notes: '' };
         const roles = { ...(prev.roles || {}) };
         const catalogs = { ...(prev.catalogs || {}) };
+        const metadata = override.metadata === undefined ? normalizeScheduleMetadata(prev.metadata) : normalizeScheduleMetadata(override.metadata);
         if (override.roles && typeof override.roles === 'object') {
             for (const [k, v] of Object.entries(override.roles)) {
                 const ck = cleanStr(k, 60);
@@ -887,12 +1098,13 @@ function createOntimeService({
                 }
             }
         }
-        if (Object.keys(roles).length === 0 && Object.keys(catalogs).length === 0 && !cleanStr(override.notes ?? prev.notes, 200)) {
+        if (Object.keys(roles).length === 0 && Object.keys(catalogs).length === 0 && Object.keys(metadata).length === 0 && !cleanStr(override.notes ?? prev.notes, 200)) {
             delete persisted.cueOverrides[id];
         } else {
             persisted.cueOverrides[id] = {
                 roles,
                 catalogs,
+                metadata,
                 notes: override.notes !== undefined ? cleanStr(override.notes, 200) : (prev.notes || ''),
                 updatedAt: Date.now()
             };
@@ -901,7 +1113,7 @@ function createOntimeService({
         // If this cue is active right now, sync immediately!
         const isActive = scheduleState.current?.id === id || scheduleState.next?.id === id;
         if (isEnabled()) {
-            publishFeedAndSync({ forceSync: isActive, skipDelay: true });
+            publishFeedAndSync({ forceSync: isActive && (override.metadata === undefined || persisted.config.autoAssignEnabled), skipDelay: true });
         }
         broadcastToOverlays('ontime-update', getStatus());
         return getState();
@@ -1049,10 +1261,30 @@ function createOntimeService({
         return setPersonAlias(rawName, '');
     }
 
-    function onVariablesChanged() {
+    function onVariablesChanged(sets = variablesStore?.listSets?.() || []) {
         if (syncingVariables || disposed || !isEnabled()) return;
         if (!scheduleState.allEvents?.length) return;
+        const setsSignature = JSON.stringify(sets);
+        if (setsSignature === variableSetsSignature) return;
+        variableSetsSignature = setsSignature;
+        catalogRevision += 1;
         publishFeedAndSync({ forceSync: false, skipDelay: true });
+        broadcastToOverlays('ontime-update', getStatus());
+    }
+
+    function onGameMetadataChanged(mapping = {}) {
+        if (disposed || !isEnabled() || !scheduleState.allEvents?.length) return;
+        const matches = event => {
+            const title = String(event?.title || '').toLowerCase();
+            const pattern = String(mapping.match || '').toLowerCase();
+            if (!title || !pattern) return false;
+            if (mapping.matchType === 'exact') return title === pattern;
+            if (mapping.matchType === 'contains') return title.includes(pattern);
+            try { return new RegExp(mapping.match, 'i').test(event.title); } catch { return false; }
+        };
+        catalogRevision += 1;
+        const activeChanged = !mapping.match || matches(scheduleState.current) || matches(scheduleState.next);
+        publishFeedAndSync({ forceSync: activeChanged && persisted.config.autoAssignEnabled, skipDelay: true });
         broadcastToOverlays('ontime-update', getStatus());
     }
 
@@ -1201,8 +1433,9 @@ function createOntimeService({
 
     async function refreshNow() {
         if (!isEnabled()) return getState();
+        const generation = connectionGeneration;
         await fetchRundown({ force: true });
-        recomputeFromCache({ forceSync: false, skipDelay: true });
+        if (!disposed && isEnabled() && generation === connectionGeneration) recomputeFromCache({ forceSync: false, skipDelay: true });
         return getState();
     }
 
@@ -1229,6 +1462,7 @@ function createOntimeService({
     return {
         start: () => syncEnabledState(),
         syncEnabledState,
+        getRundown,
         disconnect,
         getStatus,
         getState,
@@ -1244,6 +1478,7 @@ function createOntimeService({
         setPersonAlias,
         deletePersonAlias,
         onVariablesChanged,
+        onGameMetadataChanged,
         createStarterLineupSet,
         validateRundown,
         refreshNow,

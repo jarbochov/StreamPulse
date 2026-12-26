@@ -100,7 +100,10 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
     function ensureCounter() {
         const draft = getDraft();
         if (!draft) return null;
-        draft.counter = { ...defaultCounter(), ...(draft.counter || {}) };
+        draft.counter ||= {};
+        for (const [key, value] of Object.entries(defaultCounter())) {
+            if (!(key in draft.counter)) draft.counter[key] = value;
+        }
         if (!Array.isArray(draft.counter.variables)) draft.counter.variables = [];
         return draft.counter;
     }
@@ -366,13 +369,6 @@ export function createCounterDesigner(designRoot, appearanceRoot, { getDraft, ge
                         <input id="counter-num-${key}" class="input" type="number" min="${min}" max="${max}" step="${step}" value="${esc(cfg[key])}" data-counter-field="${key}">
                     </div>
                 `).join('')}
-                <div class="control-field">
-                    <label for="counter-font">Font family</label>
-                    <span class="display-color-pair">
-                        <input id="counter-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-counter-field="fontFamily">
-                        <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-counter-pick-font="1" title="Bind font variable" aria-label="Bind font variable">{}</button>
-                    </span>
-                </div>
                 <div class="control-field">
                     <label for="counter-animate">Increment animation</label>
                     <select id="counter-animate" class="select input" data-counter-field="animate">

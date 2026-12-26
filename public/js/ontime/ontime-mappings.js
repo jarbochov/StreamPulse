@@ -143,6 +143,7 @@ export function createMappingsDraft(ontimeState, variableSets, existingRule = nu
             nowEntryId: existingRule.nowEntryId || 'now',
             nextEntryId: existingRule.nextEntryId || 'next',
             syncNext: existingRule.syncNext !== false,
+            syncCount: existingRule.syncCount || (existingRule.syncNext === false ? 1 : 2),
             fields: (existingRule.fields || []).map(f => ({ ...f }))
         };
     }
@@ -157,6 +158,7 @@ export function createMappingsDraft(ontimeState, variableSets, existingRule = nu
         nowEntryId: 'now',
         nextEntryId: 'next',
         syncNext: true,
+        syncCount: 2,
         fields: firstSet ? autoSuggestFieldRows(firstSet, mode, ontimeFields) : []
     };
 }
@@ -183,10 +185,11 @@ function statusPillHtml(item) {
     return '<span class="ot-pill">Pick Variable Set</span>';
 }
 
-function ruleModeBadge(mode) {
-    if (mode === 'group') return 'In-Group Multi-Sync';
-    if (mode === 'slots') return 'Direct Slots';
-    return 'Linked Set (Now & Next)';
+function ruleModeBadge(rule) {
+    if (rule.targetMode === 'group') return 'In-Group Multi-Sync';
+    if (rule.targetMode === 'slots') return 'Direct Slots';
+    const count = rule.syncCount || (rule.syncNext === false ? 1 : 2);
+    return `Lineup (${count} ${count === 1 ? 'slot' : 'slots'})`;
 }
 
 export function renderMappingsTab({
@@ -594,7 +597,7 @@ export function renderMappingsTab({
                                     <div class="ot-card-head">
                                         <div>
                                             <strong>${esc(rule.name || rule.targetSetId)}</strong>
-                                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${esc(ruleModeBadge(rule.targetMode))}</span>
+                                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${esc(ruleModeBadge(rule))}</span>
                                             <span class="ot-pill" style="margin-left:0.25rem;">Set: ${esc(rule.targetSetId)}</span>
                                         </div>
                                         <div class="ot-toolbar">
@@ -639,7 +642,7 @@ export function renderMappingsTab({
                             <label class="ot-field">
                                 <span>How Ontime Updates This Set</span>
                                 <select id="ot-rule-mode">
-                                    <option value="linked"${ruleDraft?.targetMode === 'linked' ? ' selected' : ''}>Fill Fields on Now / Next Entries (single, ref_list, tags)</option>
+                                    <option value="linked"${ruleDraft?.targetMode === 'linked' ? ' selected' : ''}>Fill Lineup Entries (single, ref_list, tags)</option>
                                     <option value="group"${ruleDraft?.targetMode === 'group' ? ' selected' : ''}>Sync Active &ldquo;In Group&rdquo; Members (ideal for #tags / badges)</option>
                                     <option value="slots"${ruleDraft?.targetMode === 'slots' ? ' selected' : ''}${slotCount === 0 ? ' disabled' : ''}>Assign Directly to Set Slots${slotCount > 0 ? ` (1–${slotCount} or spread)` : ' (set has 0 slots)'}</option>
                                 </select>
@@ -651,9 +654,10 @@ export function renderMappingsTab({
                         </div>
 
                         ${ruleDraft?.targetMode === 'linked' ? `
-                            <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center;font-size:0.78rem;color:var(--text-muted);">
-                                <label class="ot-check"><input type="checkbox" id="ot-rule-sync-next"${ruleDraft.syncNext !== false ? ' checked' : ''}><span>Also populate Slot 2 (<code>next</code>) with Up Next cue</span></label>
-                            </div>
+                            <label class="ot-field"><span>Schedule positions to sync (1–24)</span>
+                                <input type="number" id="ot-rule-sync-count" min="1" max="24" step="1" value="${Number(ruleDraft.syncCount) || 2}">
+                            </label>
+                            <p class="ot-subtext">Slot 1 is current; later slots are upcoming runs. Saving adds missing slots. Occupied additional slots are left untouched and reported as warnings. Empty upcoming positions clear only their synced assignments. Use Manual or Locked set ordering.</p>
                         ` : ''}
 
                         ${ruleDraft?.targetMode === 'group' ? `

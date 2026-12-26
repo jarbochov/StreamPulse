@@ -106,8 +106,10 @@ const SELF_CONTAINED_KINDS = new Set([
 
 export function displaySourceFields(binding = {}, sets = [], catalogId = '', kind = 'inventory', variables = [], definition = null) {
     if (SELF_CONTAINED_KINDS.has(kind)) return [];
+    if (kind === 'table' && ['manual', 'schedule'].includes(definition?.table?.sourceMode)) return [];
     if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo' || kind === 'checklist' || kind === 'carousel') {
         const cfg = definition?.[kind] || {};
+        if (cfg.sourceMode === 'schedule') return [];
         if ((kind === 'checklist' || kind === 'carousel') && cfg.sourceMode === 'custom') return [];
         if (cfg.sourceMode === 'set') {
             return [
@@ -232,6 +234,19 @@ export function updateDisplaySource(binding, path, value) {
 
 export function displaySourceSummary(binding = {}, sets = [], definition, enabled = true, variables = []) {
     if (!definition) return { ok: false, chain: 'Saved design', message: 'Choose an available saved design.' };
+    if (definition.kind === 'table' && definition.table?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Rows follow the selected Ontime rundown range.' };
+    }
+    if (definition.kind === 'table' && definition.table?.sourceMode === 'manual') {
+        const count = window.OverlayShared?.getDisplayRows?.(sets, definition, binding)?.entries.length || 0;
+        return { ok: true, chain: `${definition.name} → Manual rows`, message: `${count} matching ${count === 1 ? 'row' : 'rows'}. Edit rows in Display Library or Operator.` };
+    }
+    if (definition.kind === 'ticker' && definition.ticker?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Ticker items follow the selected Ontime rundown range.' };
+    }
+    if (definition.kind === 'carousel' && definition.carousel?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Carousel slides follow the selected Ontime rundown range.' };
+    }
     if (definition.kind === 'countdown') {
         const cd = definition.countdown || {};
         const stagesCount = Array.isArray(cd.stages) ? cd.stages.length : 0;

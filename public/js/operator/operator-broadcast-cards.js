@@ -61,9 +61,22 @@ function registerSimpleBroadcastCard({ type, kind, label, description, renderBod
                         el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Saved ${esc(label)} display not found.</div>`;
                         return;
                     }
-                    const extra = (kind === 'timeline' && display.timeline?.sourceMode === 'schedule')
+                    const scheduleSource = (kind === 'timeline' && ['schedule', 'ontime'].includes(display.timeline?.sourceMode))
+                        || (kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule')
+                        || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule');
+                    const extra = scheduleSource
                         ? await fetchScheduleBundle()
                         : {};
+                    const needsOntime = (kind === 'timeline' && display.timeline?.sourceMode === 'ontime')
+                        || (kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule')
+                        || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule');
+                    if (needsOntime && !extra.ontime?.enabled) {
+                        el.innerHTML = '<p style="color:var(--text-muted);font-size:.8rem;">Ontime is disabled. This saved display will resume when Ontime is enabled.</p>';
+                        return;
+                    }
+                    if ((kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule') || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule')) {
+                        extra.rundown = (await api('/api/ontime/rundown')).rundown;
+                    }
                     const live = dispRes.broadcastState?.[displayId] || {};
                     renderBody(el, { display, live, sets: varsRes.sets || [], vars: varsRes.variables || [], ...extra, readOnly: isEditLocked() });
                 } catch (err) {
@@ -109,7 +122,7 @@ function registerSimpleBroadcastCard({ type, kind, label, description, renderBod
             refresh();
         },
         onSocket(el, card, msgType) {
-            if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update', 'schedule-feed-update', 'ontime-update'].includes(msgType)) {
+            if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update', 'schedule-feed-update', 'schedule-rundown-update', 'ontime-update'].includes(msgType)) {
                 varsCache = null;
                 scheduleCache = null;
                 el._opRefresh?.();
@@ -125,9 +138,14 @@ registerSimpleBroadcastCard({
     kind: 'lower-third',
     label: 'Lower-Third / Chyron',
     description: 'Show, hide, cycle cues, or fire an ad-hoc lower-third headline live.',
-    renderBody(el, { display, live, readOnly }) {
+    renderBody(el, { display, live, readOnly, rundown, schedule, sets }) {
         const cfg = display.lowerThird || {};
-        const cues = cfg.cues || [];
+        const shared = window.OverlayShared;
+        const cues = cfg.sourceMode === 'schedule'
+            ? shared.scheduleRows(rundown, schedule, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(row => ({
+                headline: shared.scheduleFieldValue(row, cfg.scheduleHeadlineField, rundown, sets),
+                kicker: shared.scheduleFieldValue(row, cfg.scheduleKickerField, rundown, sets)
+            })) : (cfg.cues || []);
         const visible = live.visible !== false;
         const idx = Number(live.index) || 0;
         const dis = readOnly ? 'disabled' : '';
@@ -177,8 +195,14 @@ registerSimpleBroadcastCard({
     kind: 'quote-card',
     label: 'Featured Quote Card',
     description: 'Show, hide, cue, or fire a custom quote live.',
-    renderBody(el, { display, live, readOnly }) {
-        const cues = display.quoteCard?.cues || [];
+    renderBody(el, { display, live, readOnly, rundown, schedule, sets }) {
+        const cfg = display.quoteCard || {};
+        const shared = window.OverlayShared;
+        const cues = cfg.sourceMode === 'schedule'
+            ? shared.scheduleRows(rundown, schedule, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(row => ({
+                quote: shared.scheduleFieldValue(row, cfg.scheduleQuoteField, rundown, sets),
+                author: shared.scheduleFieldValue(row, cfg.scheduleAuthorField, rundown, sets)
+            })) : (cfg.cues || []);
         const visible = live.visible !== false;
         const idx = Number(live.index) || 0;
         const dis = readOnly ? 'disabled' : '';
@@ -456,7 +480,7 @@ registerSimpleBroadcastCard({
         const cfg = display.timeline || {};
         const dis = readOnly ? 'disabled' : '';
 
-        if (cfg.sourceMode === 'schedule') {
+        if (['schedule', 'ontime'].includes(cfg.sourceMode)) {
             const cur = schedule?.current || null;
             const upcoming = (schedule?.upcoming || []).slice(0, Math.max(4, Number(cfg.maxItems) || 4));
             const provider = schedule?.provider || (ontime?.enabled ? 'ontime' : 'schedule');
@@ -474,8 +498,8 @@ registerSimpleBroadcastCard({
                                 <button type="button" class="op-btn sm" data-tl-ot="auto-assign" ${dis}>Auto-Sync: ${ontime.autoAssignEnabled ? 'ON' : 'OFF'}</button>
                                 <button type="button" class="op-btn sm" data-tl-ot="refresh" ${dis}>Refresh</button>
                                 <button type="button" class="op-btn sm primary" data-tl-ot="resync" ${dis}>Re-Sync</button>
-                                <a class="op-btn sm" href="/ontime.html" target="_blank" rel="noopener">Ontime Studio</a>
-                            ` : `<a class="op-btn sm" href="/ontime.html" target="_blank" rel="noopener">Schedule Studio</a>`}
+                                <a class="op-btn sm" href="/tools/ontime.html" target="_blank" rel="noopener">Ontime Studio</a>
+                            ` : `<a class="op-btn sm" href="/tools/ontime.html" target="_blank" rel="noopener">Schedule Studio</a>`}
                         </div>
                     </div>
 

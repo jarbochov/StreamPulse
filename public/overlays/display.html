@@ -94,6 +94,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
     let pendingRender = false;
     let ws = null;
     let reconnectTimer = null;
+    let rundownStale = false;
 
     function buildElement() {
         const rect = host.getBoundingClientRect();
@@ -173,6 +174,7 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
             if (data.carouselState && typeof data.carouselState === 'object') state.carouselState = data.carouselState;
             if (data.broadcastState && typeof data.broadcastState === 'object') state.broadcastState = data.broadcastState;
             window.OverlayShared?.setDisplayLibrary?.(data);
+            await window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true);
             scheduleRender();
         } catch { /* retry on ws */ }
     }
@@ -239,6 +241,18 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
                     } else if (msg.type === 'schedule-feed-update' && msg.data) {
                         state.scheduleFeed = msg.data;
                         scheduleRender();
+                    } else if (msg.type === 'schedule-rundown-update') {
+                        if (msg.data?.enabled === false) {
+                            state.modules.ontime = false;
+                            state.scheduleRundown = null;
+                            void window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true);
+                        }
+                        if (document.hidden) rundownStale = true;
+                        else window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true).then(scheduleRender);
+                    } else if (msg.type === 'ontime-update' && msg.data?.enabled === true && state.modules.ontime === false) {
+                        state.modules.ontime = true;
+                        if (document.hidden) rundownStale = true;
+                        else window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true).then(scheduleRender);
                     } else if (msg.type === 'timer-delete' && msg.data?.id) {
                         delete state.timers[msg.data.id];
                         scheduleRender();
@@ -255,6 +269,10 @@ html.sp-fx-paused *, html.sp-fx-paused *::before, html.sp-fx-paused *::after {
 
     document.addEventListener('visibilitychange', () => {
         document.documentElement.classList.toggle('sp-fx-paused', document.hidden);
+        if (!document.hidden && rundownStale) {
+            rundownStale = false;
+            window.OverlayShared?.loadScheduleRundown?.(state, [buildElement()], true).then(scheduleRender);
+        }
         if (!document.hidden && pendingRender) scheduleRender();
     });
     if (document.hidden) document.documentElement.classList.add('sp-fx-paused');

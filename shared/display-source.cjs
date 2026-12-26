@@ -87,7 +87,7 @@ function normalizeMemberSource(input = {}) {
     const path = (Array.isArray(src.path) ? src.path : []).slice(0, 4).map(cleanKey).filter(Boolean);
     const fields = [...new Set((Array.isArray(src.fields) ? src.fields : []).slice(0, 20).map(cleanKey).filter(Boolean))];
     const dedupe = src.dedupe !== false;
-    return { mode, setId, selector, path, fields, dedupe };
+    return { mode, setId, selector, path, fields, dedupe, ...(src.roleLabels === 'short' ? { roleLabels: 'short' } : {}) };
 }
 
 function normalizeMemberFilters(input = []) {
@@ -219,6 +219,83 @@ function resolveRelatedFieldValue(sets = [], set, entry, keyPath, context = {}) 
     return '';
 }
 
+function resolveShortRelatedFieldValue(sets = [], set, entry, keyPath, shortField = '') {
+    if (!entry || !keyPath) return '';
+    const full = resolveRelatedFieldValue(sets, set, entry, keyPath);
+    if (shortField) {
+        const alternate = resolveRelatedFieldValue(sets, set, entry, shortField);
+        if (alternate !== '' && alternate != null) return alternate;
+    }
+    if (keyPath === '$role') return entry._shortRoleLabel || full;
+    if (String(keyPath).startsWith('$parent.')) {
+        const parentSet = sets.find(candidate => candidate.id === entry._parentSetId);
+        const parent = parentSet?.roster?.find(candidate => candidate.id === entry._parentEntryId);
+        return parent ? resolveShortRelatedFieldValue(sets, parentSet, parent, String(keyPath).slice(8)) : full;
+    }
+    if (keyPath === '$label') {
+        const first = set?.fields?.[0]?.key;
+        return (first && String(entry.values?.[first] ?? '') === String(entry.label || '') && entry.shortValues?.[first]) || full;
+    }
+    const parts = String(keyPath).split('.').slice(0, 5);
+    let currentSet = set, currentEntry = entry;
+    for (let i = 0; i < parts.length - 1; i++) {
+        const field = currentSet?.fields?.find(candidate => candidate.key === parts[i] && candidate.type === 'ref');
+        const id = currentEntry?.values?.[parts[i]];
+        currentSet = sets.find(candidate => candidate.id === field?.targetSet);
+        currentEntry = currentSet?.roster?.find(candidate => candidate.id === id);
+        if (!currentEntry) return full;
+    }
+    const key = parts[parts.length - 1];
+    if (key === '$label') return resolveShortRelatedFieldValue(sets, currentSet, currentEntry, '$label');
+    const saved = currentEntry?.shortValues?.[key];
+    if (saved !== '' && saved != null) return saved;
+    const field = currentSet?.fields?.find(candidate => candidate.key === key);
+    if (field && ['ref', 'ref_list'].includes(field.type)) {
+        const target = sets.find(candidate => candidate && candidate.id === field.targetSet);
+        const raw = currentEntry?.values?.[key];
+        const ids = field.type === 'ref_list' ? (Array.isArray(raw) ? raw : []) : [raw];
+        const labels = ids.map(id => target?.roster?.find(candidate => candidate.id === id))
+            .filter(Boolean)
+            .map(linked => resolveShortRelatedFieldValue(sets, target, linked, '$label'));
+        return labels.join(', ') || full;
+    }
+    if (field && ['select', 'tags'].includes(field.type)) {
+        const raw = currentEntry?.values?.[key];
+        const values = Array.isArray(raw) ? raw : [raw];
+        return values.filter(value => value != null && value !== '').map(value => {
+            const option = (field.options || []).find(item => String(item.value).toLowerCase() === String(value).toLowerCase());
+            return option?.shortLabel || option?.label || value;
+        }).join(', ') || full;
+    }
+    return full;
+}
+
+function resolveRelatedFieldLabel(sets = [], set, entry, keyPath, short = false) {
+    const parts = String(keyPath || '').split('.').slice(0, 5);
+    if (parts[0] === '$role') return short ? (entry?._shortRoleLabel || entry?._roleLabel || '') : (entry?._roleLabel || '');
+    if (parts[0] === '$parent') {
+        set = sets.find(candidate => candidate && candidate.id === entry?._parentSetId);
+        parts.shift();
+    }
+    if (parts.length === 1 && parts[0] === '$label') parts[0] = set?.fields?.[0]?.key || '';
+    let field;
+    for (let i = 0; i < parts.length; i++) {
+        field = set?.fields?.find(candidate => candidate && candidate.key === parts[i]);
+        if (!field) return '';
+        if (i < parts.length - 1) set = sets.find(candidate => candidate && candidate.id === field.targetSet);
+    }
+    return short ? (field?.shortLabel || field?.label || '') : (field?.label || '');
+}
+
+function formatDisplaySetText(definition, role, sets, set, entry, key, full) {
+    const format = definition?.textFormats?.[role];
+    if (format === 'short') return String(resolveShortRelatedFieldValue(sets, set, entry, key) || full || '');
+    if (format === 'field-label' || format === 'short-field-label') {
+        return resolveRelatedFieldLabel(sets, set, entry, key, format === 'short-field-label');
+    }
+    return String(full ?? '');
+}
+
 function resolveRelatedFieldType(sets = [], set, keyPath, parentSet = null) {
     const pathStr = String(keyPath || '').trim();
     if (!pathStr) return 'text';
@@ -288,6 +365,9 @@ module.exports = {
     resolveDisplayOwner,
     filterSetEntriesByScope,
     resolveRelatedFieldValue,
+    resolveShortRelatedFieldValue,
+    resolveRelatedFieldLabel,
+    formatDisplaySetText,
     resolveRelatedFieldType,
     matchesMemberFilters
 };

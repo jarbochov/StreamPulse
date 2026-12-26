@@ -181,9 +181,11 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
 #badge-designer .ig-bp-zone { gap: 5px; padding: 6px; min-width: 0; }
 #badge-designer .ig-field-row:not(.is-selected) { display: none; }
 #badge-designer .ig-field-row { padding: 16px; gap: 12px; }
-#badge-designer .ig-field-head { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#badge-designer .ig-field-head { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+#badge-designer .ig-field-grip { height: 34px; }
 #badge-designer .ig-kind-badge { display: none; }
-#badge-designer .ig-field-head-actions { grid-column: 1 / -1; justify-content: flex-end; }
+#badge-designer .ig-field-head-actions { align-self: end; }
+#badge-designer .ig-field-head-actions button { width: 34px; height: 34px; }
 #badge-designer .ig-field-row label { font-size: 12px; gap: 6px; }
 #badge-designer .ig-field-row select, #badge-designer .ig-field-row input[type=text], #badge-designer .ig-field-row input[type=number] { height: 34px; font-size: 12px; }
 #badge-designer .ig-field-row-mid, #badge-designer .ig-field-row-bot { gap: 12px; }
@@ -243,7 +245,10 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
     #badge-designer .ig-blueprint-core > .ig-bp-zone { flex-basis: 48px; }
     #badge-designer .ig-blueprint-flow { gap: 10px; }
     #badge-designer .is-horizontal > .ig-blueprint-avatar { width: 42%; flex-basis: 42%; }
-    #badge-designer .ig-field-head { grid-template-columns: minmax(0, 1fr); }
+    #badge-designer .ig-field-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+    #badge-designer .ig-field-head-grow { grid-column: 2; grid-row: 1; }
+    #badge-designer .ig-field-head-zone { grid-column: 2; grid-row: 2; }
+    #badge-designer .ig-field-head-actions { grid-column: 3; grid-row: 1; }
     #badge-designer .ig-field-row { padding: 12px; }
     #badge-designer .ig-builder-left { grid-template-columns: minmax(0, 1fr); }
     #badge-designer .ig-field-head { flex-wrap: wrap; }
@@ -553,8 +558,8 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
     .display-builder[data-kind=badge] #badge-designer .is-horizontal > .ig-blueprint-avatar { width: 43%; flex-basis: 43%; }
     .display-builder[data-kind=badge] #badge-designer .ig-placement-context { margin-bottom: 0; }
     #badge-designer .ig-field-row { padding: 12px; gap: 8px; }
-    #badge-designer .ig-field-head { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
-    #badge-designer .ig-field-head-actions { grid-column: auto; align-self: end; }
+    #badge-designer .ig-field-grip, #badge-designer .ig-field-head-actions button { height: 30px; }
+    #badge-designer .ig-field-head-actions button { width: 30px; }
     #badge-designer .ig-field-row label { gap: 4px; }
     #badge-designer .ig-field-row :is(select, input[type=text], input[type=number]) { height: 30px; padding: 4px 6px; }
     #badge-designer .ig-field-row-mid, #badge-designer .ig-field-row-bot { gap: 8px; }
@@ -878,6 +883,11 @@ body { min-width: 320px; background: var(--bg-page); color: var(--text); font-fa
     gap: 6px;
     flex-wrap: wrap;
 }
+.dl-theme-overrides { flex-basis: 100%; }
+.dl-theme-overrides summary { cursor: pointer; color: var(--text-muted); font-size: 12px; }
+.dl-theme-overrides p { margin: 8px 0; }
+.dl-theme-override-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 12px; }
+.dl-theme-override-grid label { display: flex; align-items: center; gap: 5px; font-size: 12px; }
 .dl-theme-backdrop {
     position: fixed;
     inset: 0;

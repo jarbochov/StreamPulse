@@ -151,11 +151,12 @@ export function renderTimelineDesignerHtml({
     setFieldOptions,
     renderListCard,
     selectedFieldIdx = 0,
+    ontimeEnabled = true,
     allowVarColor = true
 }) {
     const isRotating = cfg.layout === 'rotating-strip';
     const isStacked = cfg.layout === 'stacked-schedule';
-    const isScheduleSource = cfg.sourceMode === 'schedule';
+    const isScheduleSource = cfg.sourceMode === 'schedule' || cfg.sourceMode === 'ontime';
     const fields = Array.isArray(cfg.itemFields) ? cfg.itemFields : [];
     const safeSel = fields.length ? Math.max(0, Math.min(fields.length - 1, selectedFieldIdx)) : -1;
     const activeField = safeSel >= 0 ? fields[safeSel] : null;
@@ -206,6 +207,7 @@ export function renderTimelineDesignerHtml({
             <div class="tl-controls-grid">
                 ${segControl('Data Source', 'sourceMode', cfg.sourceMode, [
                     ['schedule', 'Live Schedule'],
+                    ...(ontimeEnabled || cfg.sourceMode === 'ontime' ? [['ontime', ontimeEnabled ? 'Ontime Rundown' : 'Ontime Rundown (disabled)']] : []),
                     ['segments', 'Custom Segments'],
                     ['set', 'Variable Set']
                 ], { rerender: true })}
@@ -220,10 +222,12 @@ export function renderTimelineDesignerHtml({
                     ['right', 'Right']
                 ])}
                 <label class="field-label" style="width:105px;">
-                    <span>Max Events</span>
-                    <input type="number" class="input" data-bc-num="maxItems" min="1" max="20" value="${Number(cfg.maxItems) || 4}">
+                    <span>${cfg.sourceMode === 'ontime' ? 'Max Events (0 = all)' : 'Max Events'}</span>
+                    <input type="number" class="input" data-bc-num="maxItems" min="${cfg.sourceMode === 'ontime' ? '0' : '1'}" max="${cfg.sourceMode === 'ontime' ? '200' : '20'}" value="${Number.isFinite(Number(cfg.maxItems)) ? Number(cfg.maxItems) : 4}">
                 </label>
             </div>
+            ${!ontimeEnabled && cfg.sourceMode === 'ontime' ? '<p class="display-muted">Ontime is disabled. This saved source is preserved until Ontime is enabled again.</p>' : ''}
+            ${cfg.sourceMode === 'ontime' ? `<label class="check-row"><input type="checkbox" data-bc-bool="includeBreaks"${cfg.includeBreaks ? ' checked' : ''}><span>Include breaks</span></label><p class="display-muted">All includes past and upcoming events; skipped events are excluded.</p>` : ''}
 
             ${cfg.sourceMode === 'set' ? `
                 <div class="dl-theme-form-grid" style="margin-top:10px;">

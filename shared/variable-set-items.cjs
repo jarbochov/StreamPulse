@@ -2,6 +2,7 @@
 
 const { resolveSelectMeta, normalizeTagsValue, formatTagsValue } = require('./variable-options.cjs');
 const { trackerMax } = require('./variable-links.cjs');
+const { resolveShortRelatedFieldValue, resolveRelatedFieldLabel } = require('./display-source.cjs');
 
 const LINK_TYPES = new Set(['ref', 'ref_list', 'checklist']);
 const RESERVED_SELECTORS = new Set(['count', 'total', 'all']);
@@ -364,6 +365,66 @@ function resolveSetItemToken(tokenName, status = {}) {
     return res.matched ? { ...res, setId, entryId: entry?.id || '' } : res;
 }
 
+function resolveFormattedSetToken(tokenName, status = {}, fieldLabel = false, shortLabel = true) {
+    if (status?.modules?.variableSets === false) return { matched: false };
+    const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+    const path = String(tokenName || '').replace(/^var\./, '');
+    const validPath = (set, parts) => {
+        if (parts.length === 1 && parts[0] === '$label') return true;
+        for (let i = 0; i < parts.length; i++) {
+            const field = set?.fields?.find(candidate => candidate.key === parts[i]);
+            if (!field) return false;
+            if (i === parts.length - 1) return !['image', 'icon', 'color', 'toggle', 'font', 'checklist'].includes(field.type);
+            if (field.type !== 'ref') return false;
+            set = sets.find(candidate => candidate.id === field.targetSet);
+        }
+        return false;
+    };
+    const direct = resolveSetItemToken(tokenName, status);
+    if (direct.matched && direct.setId && direct.entryId !== undefined) {
+        const set = sets.find(candidate => candidate.id === direct.setId);
+        const entry = set?.roster?.find(candidate => candidate.id === direct.entryId);
+        const segments = path.slice(direct.setId.length + 1).split('.');
+        const selectorLength = segments[0] === 'all' ? 2 : 1;
+        const tail = segments.slice(selectorLength).filter(part => part !== 'field');
+        const key = !tail.length || (tail.length === 1 && tail[0] === 'label') ? '$label' : tail.join('.');
+        if (validPath(set, key.split('.'))) {
+            return { matched: true, value: fieldLabel ? resolveRelatedFieldLabel(sets, set, entry, key, shortLabel) : resolveShortRelatedFieldValue(sets, set, entry, key) };
+        }
+    }
+
+    const [alias, ...suffix] = path.split('.');
+    const remainder = suffix.filter(part => part !== 'field');
+    const materialized = Array.isArray(status.customVars) ? status.customVars.find(variable => variable.name === alias) : null;
+    for (const set of sets) {
+        if (materialized && materialized.setId !== set.id) continue;
+        const roster = set.roster || [];
+        const slotIds = set.slotsCount > 0 ? Array.from({ length: set.slotsCount }, (_, index) => set.slots?.[index]) : [set.activeEntry];
+        for (const [index, entryId] of slotIds.entries()) {
+            const entry = roster.find(candidate => candidate.id === entryId);
+            const slug = String(set.slotNames?.[index] || '').toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '').slice(0, 24);
+            for (const field of set.fields || []) {
+                if (['image', 'icon', 'color', 'toggle', 'font', 'checklist'].includes(field.type)) continue;
+                const names = set.slotsCount > 0 ? [`${set.id}_${index + 1}_${field.key}`] : [];
+                if (index === 0) names.push(`${set.id}_${field.key}`);
+                if (slug && !/^\d+$/.test(slug) && slug !== 'active') names.push(`${set.id}_${slug}_${field.key}`);
+                if (!names.includes(alias) || (remainder.length && field.type !== 'ref')) continue;
+                const key = [field.key, ...remainder].join('.');
+                if (!validPath(set, key.split('.'))) continue;
+                return { matched: true, value: fieldLabel ? resolveRelatedFieldLabel(sets, set, entry, key, shortLabel) : resolveShortRelatedFieldValue(sets, set, entry, key) };
+            }
+        }
+    }
+    return { matched: false };
+}
+
+function formatBoundSetText(definition, role, status, token, full) {
+    const format = definition?.textFormats?.[role];
+    if (!format || format === 'full') return String(full ?? '');
+    const formatted = resolveFormattedSetToken(token, status, format !== 'short', format === 'short-field-label');
+    return formatted.matched ? String(formatted.value ?? '') : String(full ?? '');
+}
+
 /**
  * Produces a concise list of direct item selector choices for UI pickers & token builders.
  */
@@ -403,5 +464,7 @@ module.exports = {
     slugifyEntryLabel,
     entryDisplayLabel,
     resolveSetItemToken,
+    resolveFormattedSetToken,
+    formatBoundSetText,
     listSetItemChoices
 };

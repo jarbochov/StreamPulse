@@ -490,7 +490,7 @@ function renderRundownPanel() {
                         ${allEvents.length ? allEvents.map(ev => {
                             const isCurrent = cur?.id === ev.id;
                             const ov = overrides[ev.id];
-                            const hasOv = Boolean(ov && (Object.keys(ov.roles || {}).length || Object.keys(ov.catalogs || {}).length));
+                            const hasOv = Boolean(ov && (Object.keys(ov.roles || {}).length || Object.keys(ov.catalogs || {}).length || Object.keys(ov.metadata || {}).length));
                             const relText = ev.expectedStartMs && !isCurrent ? formatRel(ev.expectedStartMs - nowRef) : (isCurrent ? 'NOW' : '—');
                             const slots = peopleSet && !ev.isBreak ? getCueRoleSlots(ev, peopleSet) : [];
                             return `
@@ -504,6 +504,16 @@ function renderRundownPanel() {
                                             ${renderSystemBadge(ev)}
                                             <span>${esc([ev.systemTech, ev.year, ev.estimate].filter(Boolean).join(' · '))}</span>
                                         </div>
+                                        <details class="ot-cue-metadata">
+                                            <summary>Override metadata for this cue</summary>
+                                            <div class="ot-form-grid">
+                                                <label class="ot-field"><span>System</span><input data-cue-meta="system" maxlength="80" value="${esc(ov?.metadata?.system || '')}" placeholder="Use game or Ontime"></label>
+                                                <label class="ot-field"><span>System / hardware used</span><input data-cue-meta="systemTech" maxlength="80" value="${esc(ov?.metadata?.systemTech || '')}" placeholder="Use game or Ontime"></label>
+                                                <label class="ot-field"><span>Release year</span><input data-cue-meta="year" maxlength="20" value="${esc(ov?.metadata?.year || '')}" placeholder="Use game or Ontime"></label>
+                                                <label class="ot-field"><span>Cover art URL or asset path</span><input data-cue-meta="coverArt" maxlength="500" value="${esc(ov?.metadata?.coverArt || '')}" placeholder="Use game or Ontime"></label>
+                                            </div>
+                                            <button type="button" class="btn btn-sm" data-ot-cue-metadata="${esc(ev.id)}">Save cue metadata</button>
+                                        </details>
                                     </td>
                                     <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(relText)}</td>
                                     <td>
@@ -761,8 +771,11 @@ function captureRuleDraftFromDom() {
     if (!ruleDraft) return;
     const nameEl = $('ot-rule-name');
     if (nameEl) ruleDraft.name = nameEl.value;
-    const syncNextEl = $('ot-rule-sync-next');
-    if (syncNextEl) ruleDraft.syncNext = syncNextEl.checked;
+    const syncCountEl = $('ot-rule-sync-count');
+    if (syncCountEl) {
+        ruleDraft.syncCount = Number(syncCountEl.value);
+        ruleDraft.syncNext = ruleDraft.syncCount > 1;
+    }
     const srcInputs = document.querySelectorAll('[data-ot-mf-src]');
     srcInputs.forEach(inp => {
         const idx = Number(inp.dataset.otMfSrc);
@@ -993,6 +1006,37 @@ document.addEventListener('click', async e => {
             }
         }
         renderTwitchPanel();
+        return;
+    }
+
+    const cueMetadata = e.target.closest('[data-ot-cue-metadata]');
+    if (cueMetadata) {
+        try {
+            const fields = cueMetadata.closest('.ot-cue-metadata');
+            const metadata = Object.fromEntries([...fields.querySelectorAll('[data-cue-meta]')].map(input => [input.dataset.cueMeta, input.value]));
+            ontimeState = await api(`/api/ontime/overrides/${encodeURIComponent(cueMetadata.dataset.otCueMetadata)}`, 'POST', { metadata });
+            renderAll();
+            toast('Cue metadata saved');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
+    const gameMetadata = e.target.closest('[data-ot-game-metadata]');
+    if (gameMetadata) {
+        try {
+            const title = gameMetadata.dataset.otGameMetadata;
+            twitchState = await api('/api/twitch/category-mappings/entry', 'POST', {
+                match: title, matchType: 'exact',
+                metadata: {
+                    system: $('ot-game-system')?.value || '',
+                    systemTech: $('ot-game-system-tech')?.value || '',
+                    year: $('ot-game-year')?.value || '',
+                    coverArt: $('ot-game-art')?.value || ''
+                }
+            });
+            await loadTwitchAudit({ lookupTwitch: false });
+            toast('Game metadata saved');
+        } catch (err) { showError(err.message); }
         return;
     }
 
@@ -1231,6 +1275,9 @@ document.addEventListener('click', async e => {
                     };
                 });
             if (!normalizedFields.length) throw new Error('Add at least one valid field mapping row');
+            if (ruleDraft.targetMode === 'linked' && (!Number.isInteger(ruleDraft.syncCount) || ruleDraft.syncCount < 1 || ruleDraft.syncCount > 24)) {
+                throw new Error('Schedule positions must be a whole number from 1 to 24');
+            }
             const newRule = {
                 id: ruleDraft.id || `otm_${Date.now().toString(36)}`,
                 name: (ruleDraft.name || '').trim() || `${setObj.name || setObj.id} Sync`,
@@ -1240,6 +1287,8 @@ document.addEventListener('click', async e => {
                 nowEntryId: ruleDraft.nowEntryId || 'now',
                 nextEntryId: ruleDraft.nextEntryId || 'next',
                 syncNext: ruleDraft.syncNext !== false,
+                syncCount: ruleDraft.syncCount,
+                windowSync: ruleDraft.targetMode === 'linked',
                 fields: normalizedFields
             };
             const existing = ontimeState?.mappings || [];
