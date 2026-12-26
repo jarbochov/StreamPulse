@@ -204,6 +204,7 @@ function createTwitchChannelService({
     let state = { ...DEFAULT_STATE, mappings: [] };
     let lastAppliedKey = '';
     let lastResult = null;
+    const verifiedLookupCache = new Map();
 
     function load() {
         if (!filePath) return;
@@ -505,20 +506,45 @@ function createTwitchChannelService({
             let bestGuess = null;
             let suggestions = [];
             let usedFallback = false;
+            let checkedAgainstTwitch = Boolean(lookupTwitch);
+
+            const memKey = resolved.categoryName.toLowerCase();
+            if (!twitchFound && !lookupTwitch && verifiedLookupCache.has(memKey)) {
+                const cached = verifiedLookupCache.get(memKey);
+                checkedAgainstTwitch = true;
+                suggestions = cached.suggestions || [];
+                if (cached.exact?.id) {
+                    twitchFound = true;
+                    twitchCategoryId = cached.exact.id;
+                    twitchCategoryName = cached.exact.name || resolved.categoryName;
+                    boxArtUrl = cached.exact.boxArtUrl || '';
+                } else if (cached.bestGuess?.id) {
+                    bestGuess = cached.bestGuess;
+                    twitchCategoryId = cached.bestGuess.id;
+                    twitchCategoryName = cached.bestGuess.name;
+                    boxArtUrl = cached.bestGuess.boxArtUrl || '';
+                } else if (state.fallbackCategory) {
+                    usedFallback = true;
+                    twitchCategoryName = state.fallbackCategory;
+                }
+            }
 
             if (lookupTwitch && !twitchFound && (twitchService?.getGameCategoryByName || twitchService?.searchCategories)) {
                 const lookup = await resolveBestTwitchCategory(resolved.categoryName, lookupCache);
                 suggestions = (lookup.suggestions || []).map(s => ({ ...s, boxArtUrl: normalizeBoxArt(s.boxArtUrl) }));
-                if (lookup.exact?.id) {
+                const normalizedExact = lookup.exact?.id ? { ...lookup.exact, boxArtUrl: normalizeBoxArt(lookup.exact.boxArtUrl) } : null;
+                const normalizedGuess = lookup.bestGuess?.id ? { ...lookup.bestGuess, boxArtUrl: normalizeBoxArt(lookup.bestGuess.boxArtUrl) } : null;
+                verifiedLookupCache.set(memKey, { exact: normalizedExact, bestGuess: normalizedGuess, suggestions });
+                if (normalizedExact) {
                     twitchFound = true;
-                    twitchCategoryId = lookup.exact.id;
-                    twitchCategoryName = lookup.exact.name || resolved.categoryName;
-                    boxArtUrl = normalizeBoxArt(lookup.exact.boxArtUrl);
-                } else if (lookup.bestGuess?.id) {
-                    bestGuess = { ...lookup.bestGuess, boxArtUrl: normalizeBoxArt(lookup.bestGuess.boxArtUrl) };
-                    twitchCategoryId = lookup.bestGuess.id;
-                    twitchCategoryName = lookup.bestGuess.name;
-                    boxArtUrl = normalizeBoxArt(lookup.bestGuess.boxArtUrl);
+                    twitchCategoryId = normalizedExact.id;
+                    twitchCategoryName = normalizedExact.name || resolved.categoryName;
+                    boxArtUrl = normalizedExact.boxArtUrl;
+                } else if (normalizedGuess) {
+                    bestGuess = normalizedGuess;
+                    twitchCategoryId = normalizedGuess.id;
+                    twitchCategoryName = normalizedGuess.name;
+                    boxArtUrl = normalizedGuess.boxArtUrl;
                 } else if (state.fallbackCategory) {
                     usedFallback = true;
                     twitchCategoryName = state.fallbackCategory;
@@ -533,6 +559,11 @@ function createTwitchChannelService({
                 }
                 if (typeof gameInfoService.publicGameInfo === 'function') {
                     const pub = gameInfoService.publicGameInfo(twitchCategoryName);
+                    if (pub?.twitchId && !twitchFound && !bestGuess) {
+                        twitchFound = true;
+                        checkedAgainstTwitch = true;
+                        twitchCategoryId = String(pub.twitchId);
+                    }
                     if (pub && (pub.cover || pub.boxArt || pub.releaseYear || pub.platforms?.length || pub.developers?.length || pub.igdbUrl)) {
                         gameInfo = {
                             cover: pub.cover || pub.boxArt || '',
@@ -558,7 +589,7 @@ function createTwitchChannelService({
                     : 'Auto-matched after stripping run tags';
             } else if (bestGuess) {
                 matchReason = `Closest Twitch match (${bestGuess.score || 0}% similarity)`;
-            } else if (lookupTwitch) {
+            } else if (checkedAgainstTwitch) {
                 matchReason = 'No confident Twitch category found';
             } else {
                 matchReason = 'Not yet checked against Twitch';
@@ -576,7 +607,7 @@ function createTwitchChannelService({
                 categoryId: twitchCategoryId,
                 boxArtUrl,
                 gameInfo,
-                twitchVerified: lookupTwitch ? twitchFound : null,
+                twitchVerified: checkedAgainstTwitch ? twitchFound : null,
                 bestGuess,
                 suggestions,
                 usedFallback,
@@ -586,9 +617,9 @@ function createTwitchChannelService({
         return {
             total: results.length,
             mappedCount: results.filter(r => r.matchedByMapping).length,
-            verifiedCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && r.twitchVerified).length : 0,
-            guessCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && !r.twitchVerified && Boolean(r.bestGuess)).length : 0,
-            unverifiedCount: lookupTwitch ? results.filter(r => !r.matchedByMapping && !r.twitchVerified).length : 0,
+            verifiedCount: results.filter(r => !r.matchedByMapping && r.twitchVerified === true).length,
+            guessCount: results.filter(r => !r.matchedByMapping && r.twitchVerified !== true && Boolean(r.bestGuess)).length,
+            unverifiedCount: results.filter(r => !r.matchedByMapping && r.twitchVerified === false).length,
             items: results
         };
     }

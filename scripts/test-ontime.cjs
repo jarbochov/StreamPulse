@@ -193,7 +193,7 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
             gameInfoService: {
                 refreshGameInfo: async () => null,
                 publicGameInfo: name => (/super metroid/i.test(name)
-                    ? { name, cover: 'https://images.igdb.com/cover.jpg', releaseYear: 1994, platforms: ['SNES'], developers: ['Nintendo R&D1'], igdbUrl: 'https://igdb.com/games/super-metroid' }
+                    ? { name, twitchId: '7605', cover: 'https://images.igdb.com/cover.jpg', releaseYear: 1994, platforms: ['SNES'], developers: ['Nintendo R&D1'], igdbUrl: 'https://igdb.com/games/super-metroid' }
                     : { name })
             },
             resolvePlaceholders: text => text.replace(/\{\{\s*var\.event\s*\}\}/gi, 'MMM 2026')
@@ -256,6 +256,14 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
         assert.equal(metroidRow.gameInfo.releaseYear, 1994, 'Should reuse existing gameInfoService IGDB metadata');
         assert.deepEqual(metroidRow.gameInfo.platforms, ['SNES']);
         assert.match(metroidRow.matchReason, /Auto-matched/i);
+
+        // Cached twitchId / previous lookup must stay Verified even when lookupTwitch is false!
+        const cachedReport = await svc.validateItems([
+            { id: 'c3', title: 'Super Metroid' },
+            { id: 'c4', title: 'A Link to the Past' }
+        ], { lookupTwitch: false });
+        assert.equal(cachedReport.items.find(i => i.id === 'c3').twitchVerified, true, 'Cached gameInfo twitchId must mark Verified on Twitch without re-checking');
+        assert.equal(cachedReport.items.find(i => i.id === 'c4').bestGuess.name, 'The Legend of Zelda: A Link to the Past', 'Previous best-guess lookup must persist across non-lookup refreshes');
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
