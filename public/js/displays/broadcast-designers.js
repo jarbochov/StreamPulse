@@ -513,12 +513,13 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
                 if (!preset) return;
                 for (const prop of [
-                    'layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar',
+                    'layout', 'stripStyle', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar',
                     'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion',
-                    'sourceMode', 'eventWindow', 'showHeader', 'showCurrent', 'maxItems', 'rotateSeconds', 'rotateTransition',
-                    'currentEmphasis', 'upcomingStyle', 'upcomingOpacity', 'pastOpacity', 'currentTitleSize', 'upcomingTitleSize',
+                    'sourceMode', 'eventWindow', 'showHeader', 'showCurrent', 'showNowBadge', 'maxItems', 'rotateSeconds', 'rotateTransition',
+                    'align', 'currentEmphasis', 'upcomingStyle', 'upcomingOpacity', 'pastOpacity', 'currentTitleSize', 'upcomingTitleSize',
                     'metaSize', 'timeSize', 'badgeSize', 'currentWeight', 'upcomingWeight', 'nowLabel', 'upNextLabel',
-                    'upcomingHeader', 'relativeTimeStyle', 'showRelativeTime', 'showMeta'
+                    'upcomingHeader', 'currentBadgeMode', 'currentBadgePosition', 'currentTimeMode', 'upcomingTimePosition',
+                    'relativeTimeStyle', 'showRelativeTime', 'showMeta'
                 ]) {
                     if (preset[prop] !== undefined) cfg[prop] = preset[prop];
                 }

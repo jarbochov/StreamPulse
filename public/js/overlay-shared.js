@@ -9279,6 +9279,7 @@ html.sp-fx-paused .sp-num-prev {
         "bottom-schedule-strip": {
           label: "Rotating Bottom Strip",
           layout: "rotating-strip",
+          stripStyle: "horizontal",
           sourceMode: "schedule",
           eventWindow: "upcoming-only",
           showHeader: false,
@@ -9298,6 +9299,29 @@ html.sp-fx-paused .sp-num-prev {
           showRelativeTime: true,
           showMeta: true,
           style: { background: "#0b1222ee", bgMode: "solid", surface: "#1e293bcc", accent: "#38bdf8", accentSecondary: "#22c55e", color: "#f8fafc", mutedColor: "#cbd5e1", borderColor: "#ffffff24", borderWidth: 1, radius: 10, padding: 10, fontFamily: "'Inter', sans-serif", fontWeight: "400" }
+        },
+        "bottom-bar-choreo": {
+          label: "Bottom Bar (Time-Zoom Choreo)",
+          layout: "rotating-strip",
+          stripStyle: "stacked-center",
+          sourceMode: "schedule",
+          eventWindow: "upcoming-only",
+          showHeader: false,
+          showCurrent: false,
+          showNowBadge: false,
+          maxItems: 6,
+          rotateSeconds: 15,
+          rotateTransition: "choreographed-zoom",
+          align: "center",
+          currentTitleSize: 22,
+          upcomingTitleSize: 16,
+          metaSize: 13,
+          timeSize: 16,
+          currentWeight: "700",
+          relativeTimeStyle: "prefix",
+          showRelativeTime: true,
+          showMeta: true,
+          style: { background: "#14141499", bgMode: "solid", surface: "transparent", accent: "#7adb5c", accentSecondary: "#38bdf8", color: "#ffffff", mutedColor: "#cbd5e1", borderColor: "transparent", borderWidth: 0, radius: 8, padding: 12, textShadow: "crisp", fontFamily: "'Inter', sans-serif", fontWeight: "400" }
         },
         "esports-stack": {
           label: "Esports Broadcast Stack",
@@ -9407,6 +9431,25 @@ html.sp-fx-paused .sp-num-prev {
         const baseFont = Math.round(clamp(src.fontSize, 14, 10, 36));
         const defaultWindow = src.layout === "stacked-schedule" || src.layout === "rotating-strip" ? "current-upcoming" : "all";
         const WEIGHTS = ["inherit", "400", "500", "600", "700", "800", "900"];
+        const PLACE_4 = ["hidden", "inline", "stacked", "with-title"];
+        const PLACE_3 = ["hidden", "inline", "stacked"];
+        const placeFrom = (explicit, legacyBool, defaultWhenTrue, list) => {
+          if (explicit && list.includes(explicit)) return explicit;
+          return legacyBool ? defaultWhenTrue : "hidden";
+        };
+        const showSystem = src.showSystem !== false;
+        const showYear = src.showYear !== false;
+        const showSubtitle = src.showSubtitle !== false;
+        const showPlayers = src.showPlayers !== false;
+        const showHosts = src.showHosts === true;
+        const showCommentators = src.showCommentators === true;
+        const systemPlacement = placeFrom(src.systemPlacement, showSystem, "inline", PLACE_4);
+        const yearPlacement = placeFrom(src.yearPlacement, showYear, "inline", PLACE_4);
+        const subtitlePlacement = placeFrom(src.subtitlePlacement, showSubtitle, "inline", PLACE_4);
+        const playersPlacement = placeFrom(src.playersPlacement, showPlayers, "inline", PLACE_3);
+        const hostsPlacement = placeFrom(src.hostsPlacement, showHosts, "stacked", PLACE_3);
+        const commentatorsPlacement = placeFrom(src.commentatorsPlacement, showCommentators, "stacked", PLACE_3);
+        const defaultCurrentTimeMode = src.showDuration === false ? "hidden" : "duration";
         return {
           title: txt(src.title, "RUN OF SHOW", 80),
           layout: pick(src.layout, ["horizontal", "vertical", "compact", "stacked-schedule", "rotating-strip"], "horizontal"),
@@ -9420,17 +9463,22 @@ html.sp-fx-paused .sp-num-prev {
           maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
           hideCompleted: src.hideCompleted === true,
           rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
-          rotateTransition: pick(src.rotateTransition, ["slide-up", "fade", "slide-left", "none"], "slide-up"),
+          rotateTransition: pick(src.rotateTransition, ["choreographed-zoom", "slide-up", "fade", "slide-left", "none"], "slide-up"),
+          stripStyle: pick(src.stripStyle, ["horizontal", "stacked-center"], "horizontal"),
           // Current vs Upcoming emphasis & visual hierarchy
           currentEmphasis: pick(src.currentEmphasis, ["hero-card", "accent-bar", "glow-frame", "solid-accent", "minimal"], "hero-card"),
           upcomingStyle: pick(src.upcomingStyle, ["cards", "rows", "dividers", "minimal"], "cards"),
           upcomingOpacity: Math.round(clamp(src.upcomingOpacity, 88, 30, 100)),
           pastOpacity: Math.round(clamp(src.pastOpacity, 48, 15, 100)),
           align: pick(src.align, ["left", "center", "right"], "left"),
-          // Labels
+          // Labels & badge/time placement
           nowLabel: txt(src.nowLabel, "NOW", 32),
           upNextLabel: txt(src.upNextLabel, "UP NEXT", 32),
           upcomingHeader: txt(src.upcomingHeader, "", 48),
+          currentBadgeMode: pick(src.currentBadgeMode, ["auto", "up-next", "now-and-up-next"], "auto"),
+          currentBadgePosition: pick(src.currentBadgePosition, ["above", "inline", "right"], "above"),
+          currentTimeMode: pick(src.currentTimeMode, ["hidden", "duration", "remaining"], defaultCurrentTimeMode),
+          upcomingTimePosition: pick(src.upcomingTimePosition, ["right", "left", "below", "inline-title"], "right"),
           // Granular sizing & spacing
           fontSize: baseFont,
           headerSize: Math.round(clamp(src.headerSize, Math.max(11, baseFont - 1), 9, 36)),
@@ -9470,13 +9518,23 @@ html.sp-fx-paused .sp-num-prev {
           relativeTimeStyle: pick(src.relativeTimeStyle, ["pill", "plain", "prefix", "clock"], "pill"),
           showPager: src.showPager !== false,
           showMeta: src.showMeta !== false,
-          showSystem: src.showSystem !== false,
+          showSystem: systemPlacement !== "hidden",
           showSystemTech: src.showSystemTech !== false,
-          showYear: src.showYear !== false,
-          showPlayers: src.showPlayers !== false,
-          showHosts: src.showHosts === true,
-          showCommentators: src.showCommentators === true,
-          showSubtitle: src.showSubtitle !== false,
+          showYear: yearPlacement !== "hidden",
+          showPlayers: playersPlacement !== "hidden",
+          showHosts: hostsPlacement !== "hidden",
+          showCommentators: commentatorsPlacement !== "hidden",
+          showSubtitle: subtitlePlacement !== "hidden",
+          systemPlacement,
+          yearPlacement,
+          subtitlePlacement,
+          playersPlacement,
+          hostsPlacement,
+          commentatorsPlacement,
+          metaSeparator: pick(String(src.metaSeparator ?? " \xB7 "), [" \xB7 ", " | ", " \u2014 ", " / ", "  "], " \xB7 "),
+          playersLabel: src.playersLabel !== void 0 ? String(src.playersLabel).trim().slice(0, 24) : "",
+          hostsLabel: src.hostsLabel !== void 0 ? String(src.hostsLabel).trim().slice(0, 24) : "Host",
+          commentatorsLabel: src.commentatorsLabel !== void 0 ? String(src.commentatorsLabel).trim().slice(0, 24) : "Comms",
           segments,
           style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
         };
@@ -15884,6 +15942,33 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     host.append(root2);
     return true;
   }
+  function ensureTimelineAnimCss() {
+    if (typeof document === "undefined" || document.getElementById("sp-timeline-anim-css")) return;
+    const style = document.createElement("style");
+    style.id = "sp-timeline-anim-css";
+    style.textContent = `
+@keyframes sp-tl-time-zoom {
+    0% { opacity: 0; transform: translateY(16px) scale(2.35); }
+    18% { opacity: 1; transform: translateY(16px) scale(2.35); }
+    55% { opacity: 1; transform: translateY(16px) scale(2.35); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes sp-tl-title-pop {
+    0% { opacity: 0; transform: scale(1.2); }
+    22% { opacity: 1; transform: scale(1.2); }
+    68% { opacity: 1; transform: scale(1.2); }
+    100% { opacity: 1; transform: scale(1); }
+}
+@keyframes sp-tl-meta-in {
+    0% { opacity: 0; transform: translateY(6px); }
+    100% { opacity: 1; transform: translateY(0); }
+}
+.sp-tl-anim-time { animation: sp-tl-time-zoom 2s cubic-bezier(0.22, 1, 0.36, 1) forwards; transform-origin: center center; will-change: transform, opacity; }
+.sp-tl-anim-title { opacity: 0; animation: sp-tl-title-pop 1.9s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards; transform-origin: center center; will-change: transform, opacity; }
+.sp-tl-anim-meta { opacity: 0; animation: sp-tl-meta-in 0.8s ease 1.85s forwards; will-change: transform, opacity; }
+`;
+    document.head.append(style);
+  }
   function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
     const ms = Number(diffMs);
     if (!Number.isFinite(ms) || ms <= 0) return "SOON";
@@ -15924,6 +16009,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (p.has("layout")) out.layout = p.get("layout");
       if (p.has("eventWindow")) out.eventWindow = p.get("eventWindow");
       if (p.has("emphasis")) out.currentEmphasis = p.get("emphasis");
+      if (p.has("currentBadge")) out.currentBadgeMode = p.get("currentBadge");
+      if (p.has("currentTime")) out.currentTimeMode = p.get("currentTime");
+      if (p.has("upcomingTimePos")) out.upcomingTimePosition = p.get("upcomingTimePos");
       if (p.has("showCurrent")) out.showCurrent = p.get("showCurrent") !== "0" && p.get("showCurrent") !== "false";
       if (p.has("maxItems") || p.has("maxGames")) {
         const n = parseInt(p.get("maxItems") ?? p.get("maxGames"), 10);
@@ -15938,32 +16026,79 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       return {};
     }
   }
-  function buildMetaLine(item, cfg = {}) {
-    if (cfg.showMeta === false) return "";
-    const parts = [];
-    if (cfg.showSystem !== false) {
+  function buildMetaParts(item, cfg = {}) {
+    if (cfg.showMeta === false) return { withTitle: "", inline: "", stacked: [] };
+    const sep = cfg.metaSeparator || " \xB7 ";
+    const withTitleBits = [];
+    const inlineBits = [];
+    const stackedLines = [];
+    const pushTo = (placement, text) => {
+      if (!text || placement === "hidden") return;
+      if (placement === "with-title") withTitleBits.push(text);
+      else if (placement === "stacked") stackedLines.push(text);
+      else inlineBits.push(text);
+    };
+    const sysText = (() => {
       if (item.system) {
-        parts.push(cfg.showSystemTech !== false && item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase() ? `${item.system} (${item.systemTech})` : item.system);
-      } else if (cfg.showSystemTech !== false && item.systemTech) {
-        parts.push(item.systemTech);
+        return cfg.showSystemTech !== false && item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase() ? `${item.system} (${item.systemTech})` : item.system;
       }
-    } else if (cfg.showSystemTech !== false && item.systemTech) {
-      parts.push(item.systemTech);
+      return cfg.showSystemTech !== false && item.systemTech ? item.systemTech : "";
+    })();
+    pushTo(cfg.systemPlacement || (cfg.showSystem !== false ? "inline" : "hidden"), sysText);
+    pushTo(cfg.yearPlacement || (cfg.showYear !== false ? "inline" : "hidden"), item.year || "");
+    const subText = item.subtitle && (!item.players?.length || item.subtitle !== item.players.join(", ")) ? item.subtitle : "";
+    pushTo(cfg.subtitlePlacement || (cfg.showSubtitle !== false ? "inline" : "hidden"), subText);
+    const fmtGroup = (arr, label) => {
+      if (!Array.isArray(arr) || !arr.length) return "";
+      const joined = arr.join(", ");
+      return label ? `${label}: ${joined}` : joined;
+    };
+    pushTo(cfg.playersPlacement || (cfg.showPlayers !== false ? "inline" : "hidden"), fmtGroup(item.players, cfg.playersLabel || ""));
+    pushTo(cfg.hostsPlacement || (cfg.showHosts === true ? "stacked" : "hidden"), fmtGroup(item.hosts, cfg.hostsLabel !== void 0 ? cfg.hostsLabel : "Host"));
+    pushTo(cfg.commentatorsPlacement || (cfg.showCommentators === true ? "stacked" : "hidden"), fmtGroup(item.commentators, cfg.commentatorsLabel !== void 0 ? cfg.commentatorsLabel : "Comms"));
+    return {
+      withTitle: withTitleBits.join(sep),
+      inline: inlineBits.join(sep),
+      stacked: stackedLines
+    };
+  }
+  function appendMetaBlock(parent, item, cfg, metaColor) {
+    const parts = buildMetaParts(item, cfg);
+    if (parts.inline) {
+      const line = document.createElement("div");
+      line.textContent = parts.inline;
+      Object.assign(line.style, { fontSize: `${cfg.metaSize}px`, color: metaColor, wordBreak: "break-word", lineHeight: "1.3" });
+      parent.append(line);
     }
-    if (cfg.showYear !== false && item.year) parts.push(item.year);
-    if (cfg.showSubtitle !== false && item.subtitle && (!item.players?.length || item.subtitle !== item.players.join(", "))) {
-      parts.push(item.subtitle);
+    for (const text of parts.stacked) {
+      const line = document.createElement("div");
+      line.textContent = text;
+      Object.assign(line.style, { fontSize: `${cfg.metaSize}px`, color: metaColor, wordBreak: "break-word", lineHeight: "1.3" });
+      parent.append(line);
     }
-    if (cfg.showPlayers !== false && Array.isArray(item.players) && item.players.length) {
-      parts.push(item.players.join(", "));
+    return parts;
+  }
+  function buildTitleRow(titleText, withTitleText, { fontSize, fontWeight, color, metaSize, metaColor, align = "left" }) {
+    const row = document.createElement("div");
+    Object.assign(row.style, {
+      display: "flex",
+      flexWrap: "wrap",
+      alignItems: "baseline",
+      justifyContent: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start",
+      gap: "6px",
+      lineHeight: "1.22"
+    });
+    const ttl = document.createElement("span");
+    ttl.textContent = titleText;
+    Object.assign(ttl.style, { fontSize: `${fontSize}px`, fontWeight, color, wordBreak: "break-word" });
+    row.append(ttl);
+    if (withTitleText) {
+      const sub = document.createElement("span");
+      sub.textContent = withTitleText;
+      Object.assign(sub.style, { fontSize: `${metaSize}px`, fontWeight: "400", color: metaColor, wordBreak: "break-word" });
+      row.append(sub);
     }
-    if (cfg.showHosts === true && Array.isArray(item.hosts) && item.hosts.length) {
-      parts.push(`Host: ${item.hosts.join(", ")}`);
-    }
-    if (cfg.showCommentators === true && Array.isArray(item.commentators) && item.commentators.length) {
-      parts.push(`Comms: ${item.commentators.join(", ")}`);
-    }
-    return parts.filter(Boolean).join(" \xB7 ");
+    return row;
   }
   function sampleScheduleData() {
     const base = Date.now();
@@ -16074,6 +16209,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ...overrides.layout && ["horizontal", "vertical", "compact", "stacked-schedule", "rotating-strip"].includes(overrides.layout) ? { layout: overrides.layout } : {},
       ...overrides.eventWindow && ["all", "current-upcoming", "upcoming-only"].includes(overrides.eventWindow) ? { eventWindow: overrides.eventWindow } : {},
       ...overrides.currentEmphasis && ["hero-card", "accent-bar", "glow-frame", "solid-accent", "minimal"].includes(overrides.currentEmphasis) ? { currentEmphasis: overrides.currentEmphasis } : {},
+      ...overrides.currentBadgeMode && ["auto", "up-next", "now-and-up-next"].includes(overrides.currentBadgeMode) ? { currentBadgeMode: overrides.currentBadgeMode } : {},
+      ...overrides.currentTimeMode && ["hidden", "duration", "remaining"].includes(overrides.currentTimeMode) ? { currentTimeMode: overrides.currentTimeMode } : {},
+      ...overrides.upcomingTimePosition && ["right", "left", "below", "inline-title"].includes(overrides.upcomingTimePosition) ? { upcomingTimePosition: overrides.upcomingTimePosition } : {},
       ...overrides.showCurrent !== void 0 ? { showCurrent: overrides.showCurrent } : {},
       ...overrides.maxItems !== void 0 ? { maxItems: overrides.maxItems } : {},
       ...overrides.rotateSeconds !== void 0 ? { rotateSeconds: overrides.rotateSeconds } : {}
@@ -16205,6 +16343,47 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
       return null;
     };
+    const makeBadgeEl = (labelText, { subtle = false } = {}) => {
+      const badge = document.createElement("span");
+      badge.textContent = labelText;
+      Object.assign(badge.style, {
+        fontSize: `${cfg.badgeSize}px`,
+        fontWeight: "inherit",
+        letterSpacing: "0.08em",
+        textTransform: "uppercase",
+        padding: "2px 8px",
+        borderRadius: "4px",
+        background: subtle ? colors.timePillBg : colors.nowBadgeBg,
+        color: subtle ? colors.timePillColor : colors.nowBadgeColor,
+        whiteSpace: "nowrap",
+        flex: "none"
+      });
+      return badge;
+    };
+    const resolveCurrentBadgeText = (item) => {
+      if (cfg.currentBadgeMode === "up-next") return cfg.upNextLabel || "UP NEXT";
+      return item?.isUpNext ? cfg.upNextLabel || "UP NEXT" : cfg.nowLabel || "NOW";
+    };
+    const makeCurrentTimeEl = (item) => {
+      if (cfg.currentTimeMode === "hidden") return null;
+      if (cfg.currentTimeMode === "remaining") {
+        const remMs = Number(status?.scheduleFeed?.timeRemainingMs) || 0;
+        if (remMs > 0) {
+          const mins = Math.max(1, Math.ceil(remMs / 6e4));
+          const el = document.createElement("span");
+          el.textContent = `${mins}m left`;
+          Object.assign(el.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flex: "none" });
+          return el;
+        }
+      }
+      if (item?.durationMin > 0) {
+        const dur = document.createElement("span");
+        dur.textContent = `${item.durationMin}m`;
+        Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", flex: "none" });
+        return dur;
+      }
+      return null;
+    };
     const showCurrentCard = cfg.showCurrent && cfg.eventWindow !== "upcoming-only";
     if (cfg.layout === "stacked-schedule") {
       if (cfg.showHeader && cfg.title) {
@@ -16233,59 +16412,66 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           gap: "4px"
         });
         applyCurrentItemStyle(hero, cfg, colors, palette);
-        if (cfg.showNowBadge || cfg.showDuration && scheduleCurrent.durationMin > 0) {
-          const topRow = document.createElement("div");
-          Object.assign(topRow.style, {
+        const parts = buildMetaParts(scheduleCurrent, cfg);
+        const curTimeEl = makeCurrentTimeEl(scheduleCurrent);
+        const curBadgeEl = cfg.showNowBadge ? makeBadgeEl(resolveCurrentBadgeText(scheduleCurrent)) : null;
+        if (cfg.currentBadgePosition === "above") {
+          if (curBadgeEl || curTimeEl) {
+            const topRow = document.createElement("div");
+            Object.assign(topRow.style, {
+              display: "flex",
+              alignItems: "center",
+              justifyContent: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "space-between",
+              gap: "8px",
+              width: "100%"
+            });
+            if (curBadgeEl) topRow.append(curBadgeEl);
+            if (curTimeEl) topRow.append(curTimeEl);
+            hero.append(topRow);
+          }
+          hero.append(buildTitleRow(scheduleCurrent.title, parts.withTitle, {
+            fontSize: cfg.currentTitleSize,
+            fontWeight: cfg.currentWeight,
+            color: colors.currentTitleColor,
+            metaSize: cfg.metaSize,
+            metaColor: colors.currentMetaColor,
+            align: cfg.align
+          }));
+        } else {
+          const headerLine = document.createElement("div");
+          Object.assign(headerLine.style, {
             display: "flex",
             alignItems: "center",
             justifyContent: cfg.align === "center" ? "center" : cfg.align === "right" ? "flex-end" : "space-between",
+            flexWrap: "wrap",
             gap: "8px",
             width: "100%"
           });
-          if (cfg.showNowBadge) {
-            const badge = document.createElement("span");
-            badge.textContent = scheduleCurrent.isUpNext ? cfg.upNextLabel || "UP NEXT" : cfg.nowLabel || "NOW";
-            Object.assign(badge.style, {
-              fontSize: `${cfg.badgeSize}px`,
-              fontWeight: "inherit",
-              letterSpacing: "0.08em",
-              textTransform: "uppercase",
-              padding: "2px 8px",
-              borderRadius: "4px",
-              background: colors.nowBadgeBg,
-              color: colors.nowBadgeColor
-            });
-            topRow.append(badge);
-          }
-          if (cfg.showDuration && scheduleCurrent.durationMin > 0) {
-            const dur = document.createElement("span");
-            dur.textContent = `${scheduleCurrent.durationMin}m`;
-            Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: "tabular-nums" });
-            topRow.append(dur);
-          }
-          hero.append(topRow);
-        }
-        const titleEl = document.createElement("div");
-        titleEl.textContent = scheduleCurrent.title;
-        Object.assign(titleEl.style, {
-          fontSize: `${cfg.currentTitleSize}px`,
-          fontWeight: cfg.currentWeight,
-          color: colors.currentTitleColor,
-          lineHeight: "1.2",
-          wordBreak: "break-word"
-        });
-        hero.append(titleEl);
-        const metaText = buildMetaLine(scheduleCurrent, cfg);
-        if (metaText) {
-          const metaEl = document.createElement("div");
-          metaEl.textContent = metaText;
-          Object.assign(metaEl.style, {
-            fontSize: `${cfg.metaSize}px`,
-            color: colors.currentMetaColor,
-            wordBreak: "break-word"
+          const titleBlock = buildTitleRow(scheduleCurrent.title, parts.withTitle, {
+            fontSize: cfg.currentTitleSize,
+            fontWeight: cfg.currentWeight,
+            color: colors.currentTitleColor,
+            metaSize: cfg.metaSize,
+            metaColor: colors.currentMetaColor,
+            align: cfg.align
           });
-          hero.append(metaEl);
+          titleBlock.style.flex = "1";
+          titleBlock.style.minWidth = "0";
+          if (cfg.currentBadgePosition === "inline") {
+            if (curBadgeEl) headerLine.append(curBadgeEl);
+            headerLine.append(titleBlock);
+            if (curTimeEl) headerLine.append(curTimeEl);
+          } else {
+            headerLine.append(titleBlock);
+            const rightGrp = document.createElement("div");
+            Object.assign(rightGrp.style, { display: "flex", alignItems: "center", gap: "6px", flex: "none" });
+            if (curBadgeEl) rightGrp.append(curBadgeEl);
+            if (curTimeEl) rightGrp.append(curTimeEl);
+            if (rightGrp.childNodes.length) headerLine.append(rightGrp);
+          }
+          hero.append(headerLine);
         }
+        appendMetaBlock(hero, scheduleCurrent, cfg, colors.currentMetaColor);
         card.append(hero);
       }
       const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
@@ -16310,36 +16496,38 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         });
         upcomingSlice.forEach((item, idx) => {
           const row = document.createElement("div");
+          const timePos = cfg.upcomingTimePosition || "right";
+          const isRowStackedTime = timePos === "below";
+          const rowDir = isRowStackedTime ? "column" : timePos === "left" ? "row-reverse" : cfg.align === "right" ? "row-reverse" : "row";
           Object.assign(row.style, {
             display: "flex",
-            flexDirection: cfg.align === "right" ? "row-reverse" : "row",
-            alignItems: "center",
+            flexDirection: rowDir,
+            alignItems: isRowStackedTime ? flexAlign : "center",
             justifyContent: "space-between",
-            gap: "10px"
+            gap: isRowStackedTime ? "4px" : "10px"
           });
           applyUpcomingItemStyle(row, cfg, colors, palette, { idx, total: upcomingSlice.length });
           const left = document.createElement("div");
-          Object.assign(left.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", minWidth: "0", flex: "1" });
-          const ttl = document.createElement("div");
-          ttl.textContent = item.title;
-          Object.assign(ttl.style, {
-            fontSize: `${cfg.upcomingTitleSize}px`,
+          Object.assign(left.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", minWidth: "0", flex: "1", width: isRowStackedTime ? "100%" : "auto" });
+          const parts = buildMetaParts(item, cfg);
+          const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
+          const showUpNextTag = idx === 0 && cfg.currentBadgeMode === "now-and-up-next" && cfg.showNowBadge;
+          const titleRow = buildTitleRow(item.title, parts.withTitle, {
+            fontSize: cfg.upcomingTitleSize,
             fontWeight: cfg.upcomingWeight,
             color: colors.upcomingTitleColor,
-            lineHeight: "1.25",
-            wordBreak: "break-word"
+            metaSize: cfg.metaSize,
+            metaColor: colors.upcomingMetaColor,
+            align: cfg.align
           });
-          left.append(ttl);
-          const metaText = buildMetaLine(item, cfg);
-          if (metaText) {
-            const sub = document.createElement("div");
-            sub.textContent = metaText;
-            Object.assign(sub.style, { fontSize: `${cfg.metaSize}px`, color: colors.upcomingMetaColor, wordBreak: "break-word" });
-            left.append(sub);
-          }
+          if (showUpNextTag) titleRow.prepend(makeBadgeEl(cfg.upNextLabel || "UP NEXT", { subtle: true }));
+          if (timePos === "inline-title" && timeEl) titleRow.append(timeEl);
+          left.append(titleRow);
+          appendMetaBlock(left, item, cfg, colors.upcomingMetaColor);
           row.append(left);
-          const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
-          if (timeEl) row.append(timeEl);
+          if (timeEl && timePos !== "inline-title") {
+            row.append(timeEl);
+          }
           list.append(row);
         });
         card.append(list);
@@ -16350,27 +16538,29 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     } else if (cfg.layout === "rotating-strip") {
       const poolBase = cfg.eventWindow === "upcoming-only" ? scheduleUpcoming : cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : scheduleUpcoming.length ? scheduleUpcoming : scheduleCurrent ? [scheduleCurrent] : [];
       const pool = poolBase.slice(0, cfg.maxItems);
+      const isChoreo = cfg.rotateTransition === "choreographed-zoom";
+      const isStackedStrip = cfg.stripStyle === "stacked-center";
+      if (isChoreo) ensureTimelineAnimCss();
       const strip = document.createElement("div");
-      Object.assign(strip.style, {
+      Object.assign(strip.style, isStackedStrip ? {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: flexAlign,
+        justifyContent: "center",
+        gap: "4px",
+        minWidth: "0",
+        width: "100%",
+        overflow: "hidden",
+        padding: "4px 0"
+      } : {
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
         gap: "12px",
-        minWidth: "0"
+        minWidth: "0",
+        overflow: isChoreo ? "visible" : "hidden"
       });
-      const tag = document.createElement("span");
-      Object.assign(tag.style, {
-        fontSize: `${cfg.badgeSize}px`,
-        fontWeight: "inherit",
-        letterSpacing: "0.08em",
-        textTransform: "uppercase",
-        padding: "3px 9px",
-        borderRadius: "4px",
-        background: colors.nowBadgeBg,
-        color: colors.nowBadgeColor,
-        whiteSpace: "nowrap",
-        flex: "none"
-      });
+      const tag = makeBadgeEl(cfg.upNextLabel || "UP NEXT");
       if (!cfg.showNowBadge) tag.style.display = "none";
       const content = document.createElement("div");
       Object.assign(content.style, {
@@ -16378,26 +16568,24 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         flexDirection: "column",
         alignItems: flexAlign,
         gap: "2px",
-        flex: "1",
+        flex: isStackedStrip ? "0 1 auto" : "1",
         minWidth: "0",
-        transition: cfg.rotateTransition === "none" ? "none" : "opacity 0.28s ease, transform 0.28s ease"
+        width: isStackedStrip ? "100%" : "auto",
+        transition: cfg.rotateTransition === "none" || isChoreo ? "none" : "opacity 0.28s ease, transform 0.28s ease"
       });
       const titleEl = document.createElement("div");
       Object.assign(titleEl.style, {
         fontSize: `${cfg.currentTitleSize}px`,
         fontWeight: cfg.currentWeight,
         color: colors.currentTitleColor,
+        lineHeight: "1.2",
         wordBreak: "break-word"
       });
-      const metaEl = document.createElement("div");
-      Object.assign(metaEl.style, {
-        fontSize: `${cfg.metaSize}px`,
-        color: colors.upcomingMetaColor,
-        wordBreak: "break-word"
-      });
-      content.append(titleEl, metaEl);
+      const metaWrap = document.createElement("div");
+      Object.assign(metaWrap.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "1px" });
+      content.append(titleEl, metaWrap);
       const rightCol = document.createElement("div");
-      Object.assign(rightCol.style, { display: "flex", alignItems: "center", gap: "8px", flex: "none" });
+      Object.assign(rightCol.style, { display: "flex", alignItems: "center", justifyContent: flexAlign, gap: "8px", flex: "none" });
       const relEl = document.createElement("span");
       const isPill = cfg.relativeTimeStyle === "pill";
       Object.assign(relEl.style, {
@@ -16418,7 +16606,15 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         whiteSpace: "nowrap"
       });
       rightCol.append(relEl, pagerEl);
-      strip.append(tag, content, rightCol);
+      if (isStackedStrip) {
+        const topBar = document.createElement("div");
+        Object.assign(topBar.style, { display: "flex", alignItems: "center", justifyContent: flexAlign, gap: "8px", width: "100%" });
+        if (cfg.showNowBadge) topBar.append(tag);
+        topBar.append(rightCol);
+        strip.append(topBar, content);
+      } else {
+        strip.append(tag, content, rightCol);
+      }
       card.append(strip);
       let rotIdx = 0;
       const paintTimeOnly = () => {
@@ -16429,8 +16625,14 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           return;
         }
         const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
-        if (isNowItem && !cur.expectedStartMs) {
-          relEl.textContent = cfg.showDuration && cur.durationMin > 0 ? `${cur.durationMin}m` : "";
+        if (isNowItem) {
+          if (cfg.currentTimeMode === "hidden") {
+            relEl.textContent = "";
+            relEl.style.display = "none";
+            return;
+          }
+          const cEl = makeCurrentTimeEl(cur);
+          relEl.textContent = cEl ? cEl.textContent : "";
           relEl.style.display = relEl.textContent ? "inline-block" : "none";
           return;
         }
@@ -16446,29 +16648,40 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           relEl.style.display = "none";
         }
       };
+      const restartChoreoClasses = () => {
+        if (!isChoreo) return;
+        relEl.classList.remove("sp-tl-anim-time");
+        titleEl.classList.remove("sp-tl-anim-title");
+        metaWrap.classList.remove("sp-tl-anim-meta");
+        void strip.offsetWidth;
+        relEl.classList.add("sp-tl-anim-time");
+        titleEl.classList.add("sp-tl-anim-title");
+        metaWrap.classList.add("sp-tl-anim-meta");
+      };
       const paintSlide = (animate = false) => {
         const cur = pool[rotIdx];
         if (!cur) {
           tag.textContent = cfg.upNextLabel || "UP NEXT";
           titleEl.textContent = "Schedule Clear";
-          metaEl.textContent = "";
+          metaWrap.innerHTML = "";
           relEl.textContent = "";
           pagerEl.textContent = "";
           return;
         }
         const apply = () => {
           const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
-          tag.textContent = isNowItem ? cfg.nowLabel || "NOW" : cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : cfg.upNextLabel || "UP NEXT";
-          titleEl.textContent = cur.title;
-          const mText = buildMetaLine(cur, cfg);
-          metaEl.textContent = mText;
-          metaEl.style.display = mText ? "block" : "none";
+          tag.textContent = isNowItem ? resolveCurrentBadgeText(cur) : cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : cfg.upNextLabel || "UP NEXT";
+          const parts = buildMetaParts(cur, cfg);
+          titleEl.textContent = parts.withTitle ? `${cur.title} \xB7 ${parts.withTitle}` : cur.title;
+          metaWrap.innerHTML = "";
+          appendMetaBlock(metaWrap, cur, cfg, colors.upcomingMetaColor);
           pagerEl.textContent = cfg.showPager && pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : "";
           paintTimeOnly();
           content.style.opacity = "1";
           content.style.transform = "translate(0, 0)";
+          if (isChoreo) restartChoreoClasses();
         };
-        if (!animate || cfg.rotateTransition === "none") {
+        if (!animate || cfg.rotateTransition === "none" || isChoreo) {
           apply();
           return;
         }
@@ -16546,7 +16759,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, filtered.length)}, minmax(0, 1fr))` : "1fr",
         gap: !isHoriz && cfg.upcomingStyle === "dividers" ? "0px" : `${cfg.itemGap}px`
       });
+      let seenActive = false;
       filtered.forEach(({ seg, idx, isActive, isDone }, visIdx) => {
+        const isFirstUpcoming = !isActive && !isDone && seenActive && cfg.currentBadgeMode === "now-and-up-next";
+        if (isActive) seenActive = true;
         const item = document.createElement("div");
         Object.assign(item.style, {
           display: "flex",
@@ -16560,55 +16776,33 @@ html.sp-fx-paused .sp-carousel-progress-bar,
           applyUpcomingItemStyle(item, cfg, colors, palette, { idx: visIdx, total: filtered.length });
           if (isDone) item.style.opacity = String((Number(cfg.pastOpacity) || 48) / 100);
         }
-        if (isActive && cfg.showNowBadge || !isActive && cfg.showNumbers) {
-          const num = document.createElement("span");
-          num.textContent = isDone ? "DONE" : isActive ? seg.isUpNext ? cfg.upNextLabel || "UP NEXT" : cfg.nowLabel || "NOW" : String(idx + 1).padStart(2, "0");
-          Object.assign(num.style, {
-            fontSize: `${cfg.badgeSize}px`,
-            fontWeight: "inherit",
-            letterSpacing: "0.07em",
-            textTransform: "uppercase",
-            padding: "2px 7px",
-            borderRadius: "4px",
-            background: isActive ? colors.nowBadgeBg : isDone ? `${palette.accentSecondary}33` : `${colors.upcomingMetaColor}22`,
-            color: isActive ? colors.nowBadgeColor : isDone ? palette.accentSecondary : colors.upcomingMetaColor,
-            flex: "none"
-          });
+        if (isActive && cfg.showNowBadge || isFirstUpcoming && cfg.showNowBadge || !isActive && cfg.showNumbers) {
+          const badgeText = isDone ? "DONE" : isActive ? resolveCurrentBadgeText(seg) : isFirstUpcoming ? cfg.upNextLabel || "UP NEXT" : String(idx + 1).padStart(2, "0");
+          const num = makeBadgeEl(badgeText, { subtle: !isActive });
+          if (!isActive && !isFirstUpcoming) {
+            num.style.background = isDone ? `${palette.accentSecondary}33` : `${colors.upcomingMetaColor}22`;
+            num.style.color = isDone ? palette.accentSecondary : colors.upcomingMetaColor;
+          }
           item.append(num);
         }
         const meta = document.createElement("div");
         Object.assign(meta.style, { display: "flex", flexDirection: "column", alignItems: flexAlign, gap: "2px", flex: "1", minWidth: "0" });
-        const ttl = document.createElement("span");
-        ttl.textContent = seg.title;
-        Object.assign(ttl.style, {
-          fontSize: `${isActive ? cfg.currentTitleSize : cfg.upcomingTitleSize}px`,
+        const parts = buildMetaParts(seg, cfg);
+        const titleRow = buildTitleRow(seg.title, cfg.layout !== "compact" ? parts.withTitle : "", {
+          fontSize: isActive ? cfg.currentTitleSize : cfg.upcomingTitleSize,
           fontWeight: isActive ? cfg.currentWeight : cfg.upcomingWeight,
           color: isActive ? colors.currentTitleColor : colors.upcomingTitleColor,
-          textDecoration: isDone ? "line-through" : "none",
-          lineHeight: "1.22",
-          wordBreak: "break-word"
+          metaSize: cfg.metaSize,
+          metaColor: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
+          align: cfg.align
         });
-        meta.append(ttl);
+        if (isDone && titleRow.firstChild) titleRow.firstChild.style.textDecoration = "line-through";
+        meta.append(titleRow);
         if (cfg.layout !== "compact") {
-          const mText = buildMetaLine(seg, cfg);
-          if (mText) {
-            const sub = document.createElement("span");
-            sub.textContent = mText;
-            Object.assign(sub.style, {
-              fontSize: `${cfg.metaSize}px`,
-              color: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
-              wordBreak: "break-word"
-            });
-            meta.append(sub);
-          }
+          appendMetaBlock(meta, seg, cfg, isActive ? colors.currentMetaColor : colors.upcomingMetaColor);
         }
         item.append(meta);
-        const timeEl = !isActive ? makeTimeChip(seg, cfg.relativeTimeStyle) : cfg.showDuration && seg.durationMin > 0 ? (() => {
-          const dur = document.createElement("span");
-          dur.textContent = `${seg.durationMin}m`;
-          Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: "tabular-nums", flex: "none" });
-          return dur;
-        })() : null;
+        const timeEl = isActive ? makeCurrentTimeEl(seg) : makeTimeChip(seg, cfg.relativeTimeStyle);
         if (timeEl) item.append(timeEl);
         list.append(item);
       });

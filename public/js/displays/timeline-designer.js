@@ -103,12 +103,20 @@ export function renderTimelineDesignerHtml({
                 </label>
                 ${isRotating ? `
                     <label class="field-label">
+                        <span>Strip Arrangement</span>
+                        <select class="input" data-bc-f="stripStyle">
+                            <option value="horizontal"${cfg.stripStyle === 'horizontal' ? ' selected' : ''}>Horizontal Strip (Tag | Title | Time)</option>
+                            <option value="stacked-center"${cfg.stripStyle === 'stacked-center' ? ' selected' : ''}>Stacked Broadcast Bar (Time → Title → Meta)</option>
+                        </select>
+                    </label>
+                    <label class="field-label">
                         <span>Rotate Interval (sec)</span>
                         <input type="number" class="input" data-bc-num="rotateSeconds" min="3" max="120" value="${Number(cfg.rotateSeconds) || 12}">
                     </label>
                     <label class="field-label">
-                        <span>Slide Transition</span>
+                        <span>Slide Animation</span>
                         <select class="input" data-bc-f="rotateTransition">
+                            <option value="choreographed-zoom"${cfg.rotateTransition === 'choreographed-zoom' ? ' selected' : ''}>Broadcast Time-Zoom Choreo (Time → Title → Meta)</option>
                             <option value="slide-up"${cfg.rotateTransition === 'slide-up' ? ' selected' : ''}>Slide Up + Fade</option>
                             <option value="slide-left"${cfg.rotateTransition === 'slide-left' ? ' selected' : ''}>Slide Left + Fade</option>
                             <option value="fade"${cfg.rotateTransition === 'fade' ? ' selected' : ''}>Smooth Crossfade</option>
@@ -143,7 +151,7 @@ export function renderTimelineDesignerHtml({
         </div>
 
         <div class="inspector-section">
-            <div class="micro-head">Current vs. Upcoming Emphasis &amp; Labels</div>
+            <div class="micro-head">Current vs. Upcoming Emphasis, Badges &amp; Time</div>
             <div class="dl-theme-form-grid">
                 <label class="field-label">
                     <span>Current Event Emphasis</span>
@@ -162,6 +170,39 @@ export function renderTimelineDesignerHtml({
                         <option value="rows"${cfg.upcomingStyle === 'rows' ? ' selected' : ''}>Clean Flat Rows</option>
                         <option value="dividers"${cfg.upcomingStyle === 'dividers' ? ' selected' : ''}>Hairline Dividers</option>
                         <option value="minimal"${cfg.upcomingStyle === 'minimal' ? ' selected' : ''}>Minimal Text List</option>
+                    </select>
+                </label>
+                <label class="field-label">
+                    <span>Current Item Badge Mode</span>
+                    <select class="input" data-bc-f="currentBadgeMode">
+                        <option value="auto"${cfg.currentBadgeMode === 'auto' ? ' selected' : ''}>Auto (NOW live → UP NEXT on breaks)</option>
+                        <option value="up-next"${cfg.currentBadgeMode === 'up-next' ? ' selected' : ''}>Always Show UP NEXT on Current Item</option>
+                        <option value="now-and-up-next"${cfg.currentBadgeMode === 'now-and-up-next' ? ' selected' : ''}>NOW on Current + UP NEXT on First Upcoming</option>
+                    </select>
+                </label>
+                <label class="field-label">
+                    <span>Current Badge Placement</span>
+                    <select class="input" data-bc-f="currentBadgePosition">
+                        <option value="above"${cfg.currentBadgePosition === 'above' ? ' selected' : ''}>Stacked Above Title</option>
+                        <option value="inline"${cfg.currentBadgePosition === 'inline' ? ' selected' : ''}>Inline Before Title</option>
+                        <option value="right"${cfg.currentBadgePosition === 'right' ? ' selected' : ''}>Inline Right of Title</option>
+                    </select>
+                </label>
+                <label class="field-label">
+                    <span>Current Item Time Display</span>
+                    <select class="input" data-bc-f="currentTimeMode">
+                        <option value="hidden"${cfg.currentTimeMode === 'hidden' ? ' selected' : ''}>Hidden (No Time on Current Item)</option>
+                        <option value="duration"${cfg.currentTimeMode === 'duration' ? ' selected' : ''}>Show Duration / Estimate</option>
+                        <option value="remaining"${cfg.currentTimeMode === 'remaining' ? ' selected' : ''}>Show Live Time Remaining</option>
+                    </select>
+                </label>
+                <label class="field-label">
+                    <span>Upcoming Time Placement</span>
+                    <select class="input" data-bc-f="upcomingTimePosition">
+                        <option value="right"${cfg.upcomingTimePosition === 'right' ? ' selected' : ''}>Inline Right</option>
+                        <option value="left"${cfg.upcomingTimePosition === 'left' ? ' selected' : ''}>Inline Left (Timetable)</option>
+                        <option value="inline-title"${cfg.upcomingTimePosition === 'inline-title' ? ' selected' : ''}>Inline Next to Title</option>
+                        <option value="below"${cfg.upcomingTimePosition === 'below' ? ' selected' : ''}>Stacked Below Details</option>
                     </select>
                 </label>
                 <label class="field-label">
@@ -184,7 +225,7 @@ export function renderTimelineDesignerHtml({
                 </label>
                 <label class="field-label">
                     <span>Up-Next Badge Text</span>
-                    <input type="text" class="input" data-bc-f="upNextLabel" value="${esc(cfg.upNextLabel || 'UP NEXT')}" placeholder="UP NEXT">
+                    <input type="text" class="input" data-bc-f="upNextLabel" value="${esc(cfg.upNextLabel || 'UP NEXT')}" placeholder="UP NEXT or (Up Next)">
                 </label>
                 ${isStacked ? `
                     <label class="field-label">
@@ -254,7 +295,7 @@ export function renderTimelineDesignerHtml({
         </div>
 
         <div class="inspector-section">
-            <div class="micro-head">Elements, Countdown &amp; Metadata Visibility</div>
+            <div class="micro-head">Elements, Countdown &amp; Schedule Details (Inline vs. Stacked)</div>
             <div class="dl-theme-form-grid" style="margin-bottom:8px;">
                 <label class="field-label">
                     <span>Time / Countdown Format</span>
@@ -265,29 +306,67 @@ export function renderTimelineDesignerHtml({
                         <option value="clock"${cfg.relativeTimeStyle === 'clock' ? ' selected' : ''}>Scheduled Clock Time (11:30 PM)</option>
                     </select>
                 </label>
+                <label class="field-label">
+                    <span>Inline Detail Separator</span>
+                    <select class="input" data-bc-f="metaSeparator">
+                        <option value=" · "${(cfg.metaSeparator || ' · ') === ' · ' ? ' selected' : ''}>Dot ( · )</option>
+                        <option value=" | "${cfg.metaSeparator === ' | ' ? ' selected' : ''}>Pipe ( | )</option>
+                        <option value=" — "${cfg.metaSeparator === ' — ' ? ' selected' : ''}>Dash ( — )</option>
+                        <option value=" / "${cfg.metaSeparator === ' / ' ? ' selected' : ''}>Slash ( / )</option>
+                        <option value="  "${cfg.metaSeparator === '  ' ? ' selected' : ''}>Spaces Only</option>
+                    </select>
+                </label>
             </div>
             <div style="display:flex;gap:10px 14px;flex-wrap:wrap;">
                 <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header Bar</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showCurrent" ${cfg.showCurrent !== false ? 'checked' : ''}><span>Current Event</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showNowBadge" ${cfg.showNowBadge !== false ? 'checked' : ''}><span>NOW / UP NEXT Badge</span></label>
-                <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Countdown / Start Time</span></label>
-                <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Durations / Estimates</span></label>
+                <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Upcoming Countdown / Start Time</span></label>
+                <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Upcoming Fallback Durations</span></label>
                 ${!isStacked && !isRotating ? `
                     <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress Counter</span></label>
                     <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Step Numbers</span></label>
                 ` : ''}
                 ${isRotating ? `<label class="check-row"><input type="checkbox" data-bc-bool="showPager" ${cfg.showPager !== false ? 'checked' : ''}><span>Slide Counter (1/4)</span></label>` : ''}
             </div>
-            <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);display:flex;gap:10px 14px;flex-wrap:wrap;">
-                <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" data-bc-rerender="1" ${cfg.showMeta !== false ? 'checked' : ''}><span><strong>Show Metadata Line</strong></span></label>
+            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                    <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" data-bc-rerender="1" ${cfg.showMeta !== false ? 'checked' : ''}><span><strong>Show Schedule Details</strong></span></label>
+                    ${cfg.showMeta !== false ? `<label class="check-row"><input type="checkbox" data-bc-bool="showSystemTech" ${cfg.showSystemTech !== false ? 'checked' : ''}><span>Include Hardware / Tech in System</span></label>` : ''}
+                </div>
                 ${cfg.showMeta !== false ? `
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showSystem" ${cfg.showSystem !== false ? 'checked' : ''}><span>System</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showSystemTech" ${cfg.showSystemTech !== false ? 'checked' : ''}><span>Tech / Hardware</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showYear" ${cfg.showYear !== false ? 'checked' : ''}><span>Release Year</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showSubtitle" ${cfg.showSubtitle !== false ? 'checked' : ''}><span>Category / Subtitle</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showPlayers" ${cfg.showPlayers !== false ? 'checked' : ''}><span>Players</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showHosts" ${cfg.showHosts === true ? 'checked' : ''}><span>Hosts</span></label>
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showCommentators" ${cfg.showCommentators === true ? 'checked' : ''}><span>Commentators</span></label>
+                    <div class="dl-theme-form-grid">
+                        ${[
+                            ['systemPlacement', 'System', true],
+                            ['yearPlacement', 'Release Year', true],
+                            ['subtitlePlacement', 'Category / Subtitle', true],
+                            ['playersPlacement', 'Players', false],
+                            ['hostsPlacement', 'Hosts', false],
+                            ['commentatorsPlacement', 'Commentators', false]
+                        ].map(([key, label, allowWithTitle]) => `
+                            <label class="field-label">
+                                <span>${label}</span>
+                                <select class="input" data-bc-f="${key}">
+                                    <option value="hidden"${cfg[key] === 'hidden' ? ' selected' : ''}>Hidden</option>
+                                    <option value="inline"${cfg[key] === 'inline' ? ' selected' : ''}>Inline (Shared Row)</option>
+                                    <option value="stacked"${cfg[key] === 'stacked' ? ' selected' : ''}>Stacked (Own Line)</option>
+                                    ${allowWithTitle ? `<option value="with-title"${cfg[key] === 'with-title' ? ' selected' : ''}>Inline Next to Title</option>` : ''}
+                                </select>
+                            </label>
+                        `).join('')}
+                        <label class="field-label">
+                            <span>Players Prefix Label (optional)</span>
+                            <input type="text" class="input" data-bc-f="playersLabel" value="${esc(cfg.playersLabel || '')}" placeholder="Blank = names only">
+                        </label>
+                        <label class="field-label">
+                            <span>Hosts Prefix Label</span>
+                            <input type="text" class="input" data-bc-f="hostsLabel" value="${esc(cfg.hostsLabel !== undefined ? cfg.hostsLabel : 'Host')}" placeholder="Host">
+                        </label>
+                        <label class="field-label">
+                            <span>Commentators Prefix Label</span>
+                            <input type="text" class="input" data-bc-f="commentatorsLabel" value="${esc(cfg.commentatorsLabel !== undefined ? cfg.commentatorsLabel : 'Comms')}" placeholder="Comms">
+                        </label>
+                    </div>
                 ` : ''}
             </div>
         </div>

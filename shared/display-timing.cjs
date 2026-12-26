@@ -120,6 +120,7 @@ const TIMELINE_PRESETS = {
     'bottom-schedule-strip': {
         label: 'Rotating Bottom Strip',
         layout: 'rotating-strip',
+        stripStyle: 'horizontal',
         sourceMode: 'schedule',
         eventWindow: 'upcoming-only',
         showHeader: false,
@@ -139,6 +140,29 @@ const TIMELINE_PRESETS = {
         showRelativeTime: true,
         showMeta: true,
         style: { background: '#0b1222ee', bgMode: 'solid', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 10, padding: 10, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
+    'bottom-bar-choreo': {
+        label: 'Bottom Bar (Time-Zoom Choreo)',
+        layout: 'rotating-strip',
+        stripStyle: 'stacked-center',
+        sourceMode: 'schedule',
+        eventWindow: 'upcoming-only',
+        showHeader: false,
+        showCurrent: false,
+        showNowBadge: false,
+        maxItems: 6,
+        rotateSeconds: 15,
+        rotateTransition: 'choreographed-zoom',
+        align: 'center',
+        currentTitleSize: 22,
+        upcomingTitleSize: 16,
+        metaSize: 13,
+        timeSize: 16,
+        currentWeight: '700',
+        relativeTimeStyle: 'prefix',
+        showRelativeTime: true,
+        showMeta: true,
+        style: { background: '#14141499', bgMode: 'solid', surface: 'transparent', accent: '#7adb5c', accentSecondary: '#38bdf8', color: '#ffffff', mutedColor: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, radius: 8, padding: 12, textShadow: 'crisp', fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
     'esports-stack': {
         label: 'Esports Broadcast Stack',
@@ -251,6 +275,25 @@ function normalizeTimeline(input = {}) {
     const baseFont = Math.round(clamp(src.fontSize, 14, 10, 36));
     const defaultWindow = src.layout === 'stacked-schedule' || src.layout === 'rotating-strip' ? 'current-upcoming' : 'all';
     const WEIGHTS = ['inherit', '400', '500', '600', '700', '800', '900'];
+    const PLACE_4 = ['hidden', 'inline', 'stacked', 'with-title'];
+    const PLACE_3 = ['hidden', 'inline', 'stacked'];
+    const placeFrom = (explicit, legacyBool, defaultWhenTrue, list) => {
+        if (explicit && list.includes(explicit)) return explicit;
+        return legacyBool ? defaultWhenTrue : 'hidden';
+    };
+    const showSystem = src.showSystem !== false;
+    const showYear = src.showYear !== false;
+    const showSubtitle = src.showSubtitle !== false;
+    const showPlayers = src.showPlayers !== false;
+    const showHosts = src.showHosts === true;
+    const showCommentators = src.showCommentators === true;
+    const systemPlacement = placeFrom(src.systemPlacement, showSystem, 'inline', PLACE_4);
+    const yearPlacement = placeFrom(src.yearPlacement, showYear, 'inline', PLACE_4);
+    const subtitlePlacement = placeFrom(src.subtitlePlacement, showSubtitle, 'inline', PLACE_4);
+    const playersPlacement = placeFrom(src.playersPlacement, showPlayers, 'inline', PLACE_3);
+    const hostsPlacement = placeFrom(src.hostsPlacement, showHosts, 'stacked', PLACE_3);
+    const commentatorsPlacement = placeFrom(src.commentatorsPlacement, showCommentators, 'stacked', PLACE_3);
+    const defaultCurrentTimeMode = src.showDuration === false ? 'hidden' : 'duration';
     return {
         title: txt(src.title, 'RUN OF SHOW', 80),
         layout: pick(src.layout, ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'], 'horizontal'),
@@ -265,7 +308,8 @@ function normalizeTimeline(input = {}) {
         maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
         hideCompleted: src.hideCompleted === true,
         rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
-        rotateTransition: pick(src.rotateTransition, ['slide-up', 'fade', 'slide-left', 'none'], 'slide-up'),
+        rotateTransition: pick(src.rotateTransition, ['choreographed-zoom', 'slide-up', 'fade', 'slide-left', 'none'], 'slide-up'),
+        stripStyle: pick(src.stripStyle, ['horizontal', 'stacked-center'], 'horizontal'),
 
         // Current vs Upcoming emphasis & visual hierarchy
         currentEmphasis: pick(src.currentEmphasis, ['hero-card', 'accent-bar', 'glow-frame', 'solid-accent', 'minimal'], 'hero-card'),
@@ -274,10 +318,14 @@ function normalizeTimeline(input = {}) {
         pastOpacity: Math.round(clamp(src.pastOpacity, 48, 15, 100)),
         align: pick(src.align, ['left', 'center', 'right'], 'left'),
 
-        // Labels
+        // Labels & badge/time placement
         nowLabel: txt(src.nowLabel, 'NOW', 32),
         upNextLabel: txt(src.upNextLabel, 'UP NEXT', 32),
         upcomingHeader: txt(src.upcomingHeader, '', 48),
+        currentBadgeMode: pick(src.currentBadgeMode, ['auto', 'up-next', 'now-and-up-next'], 'auto'),
+        currentBadgePosition: pick(src.currentBadgePosition, ['above', 'inline', 'right'], 'above'),
+        currentTimeMode: pick(src.currentTimeMode, ['hidden', 'duration', 'remaining'], defaultCurrentTimeMode),
+        upcomingTimePosition: pick(src.upcomingTimePosition, ['right', 'left', 'below', 'inline-title'], 'right'),
 
         // Granular sizing & spacing
         fontSize: baseFont,
@@ -320,13 +368,23 @@ function normalizeTimeline(input = {}) {
         relativeTimeStyle: pick(src.relativeTimeStyle, ['pill', 'plain', 'prefix', 'clock'], 'pill'),
         showPager: src.showPager !== false,
         showMeta: src.showMeta !== false,
-        showSystem: src.showSystem !== false,
+        showSystem: systemPlacement !== 'hidden',
         showSystemTech: src.showSystemTech !== false,
-        showYear: src.showYear !== false,
-        showPlayers: src.showPlayers !== false,
-        showHosts: src.showHosts === true,
-        showCommentators: src.showCommentators === true,
-        showSubtitle: src.showSubtitle !== false,
+        showYear: yearPlacement !== 'hidden',
+        showPlayers: playersPlacement !== 'hidden',
+        showHosts: hostsPlacement !== 'hidden',
+        showCommentators: commentatorsPlacement !== 'hidden',
+        showSubtitle: subtitlePlacement !== 'hidden',
+        systemPlacement,
+        yearPlacement,
+        subtitlePlacement,
+        playersPlacement,
+        hostsPlacement,
+        commentatorsPlacement,
+        metaSeparator: pick(String(src.metaSeparator ?? ' · '), [' · ', ' | ', ' — ', ' / ', '  '], ' · '),
+        playersLabel: src.playersLabel !== undefined ? String(src.playersLabel).trim().slice(0, 24) : '',
+        hostsLabel: src.hostsLabel !== undefined ? String(src.hostsLabel).trim().slice(0, 24) : 'Host',
+        commentatorsLabel: src.commentatorsLabel !== undefined ? String(src.commentatorsLabel).trim().slice(0, 24) : 'Comms',
 
         segments,
         style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })

@@ -422,7 +422,15 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             maxItems: 1,
             currentEmphasis: 'accent-bar',
             upcomingStyle: 'dividers',
+            currentBadgeMode: 'up-next',
+            currentBadgePosition: 'inline',
+            currentTimeMode: 'hidden',
+            upcomingTimePosition: 'left',
+            systemPlacement: 'with-title',
+            playersPlacement: 'inline',
+            hostsPlacement: 'stacked',
             nowLabel: 'ON STAGE',
+            upNextLabel: '(UP NEXT)',
             upcomingHeader: 'NEXT UP',
             currentTitleSize: 24,
             upcomingTitleSize: 15,
@@ -434,7 +442,15 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         id: 'disp_strip_sched',
         name: 'Bottom Strip Schedule',
         kind: 'timeline',
-        timeline: { title: 'UP NEXT', layout: 'rotating-strip', sourceMode: 'schedule', maxItems: 3, rotateSeconds: 5 }
+        timeline: {
+            title: 'UP NEXT',
+            layout: 'rotating-strip',
+            stripStyle: 'stacked-center',
+            rotateTransition: 'choreographed-zoom',
+            sourceMode: 'schedule',
+            maxItems: 3,
+            rotateSeconds: 5
+        }
     });
 
     const publicRoot = path.resolve(__dirname, '../public');
@@ -477,7 +493,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             body: JSON.stringify({
                 provider: 'external',
                 countdownActive: true,
-                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'] },
+                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'], hosts: ['Riley'], durationMs: 90 * 60000 },
                 upcoming: [
                     { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 },
                     { id: 'ext_3', title: 'Hidden Second Run', system: 'SNES', year: '1995', players: ['Alex'], expectedStartMs: now + 120 * 60000 }
@@ -497,19 +513,23 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.setRequestInterception(true);
         page.on('request', req => (req.url().startsWith(origin) || req.url().startsWith('data:') ? req.continue() : req.abort()));
 
-        // Verify stacked-schedule Display Library overlay renders generic external feed (Ontime OFF!) + respects maxItems: 1 & custom labels
+        // Verify stacked-schedule Display Library overlay renders generic external feed (Ontime OFF!) + respects maxItems: 1, up-next badge on current, stacked hosts & hidden current time
         await page.goto(`${origin}/overlays/display.html?id=${stackedDisp.id}`);
         await page.waitForFunction(() => document.body.textContent.includes('Chrono Trigger') && document.body.textContent.includes('EarthBound'));
         const stackedText = await page.evaluate(() => document.body.textContent);
         assert.match(stackedText, /40 min/);
-        assert.match(stackedText, /ON STAGE/);
+        assert.match(stackedText, /\(UP NEXT\)/, 'currentBadgeMode=up-next must show UP NEXT label on current item');
+        assert.match(stackedText, /Host: Riley/, 'hostsPlacement=stacked must display stacked Host line');
         assert.match(stackedText, /NEXT UP/);
+        assert.ok(!stackedText.includes('90m'), 'currentTimeMode=hidden must hide duration on current item');
         assert.ok(!stackedText.includes('Hidden Second Run'), 'maxItems: 1 must cap upcoming events to 1');
 
-        // Verify rotating-strip Display Library overlay renders generic external feed
+        // Verify rotating-strip Display Library overlay renders generic external feed with NodeCG-style Time-Zoom choreo classes
         await page.goto(`${origin}/overlays/display.html?id=${stripDisp.id}`);
         await page.waitForFunction(() => document.body.textContent.includes('EarthBound'));
         assert.match(await page.evaluate(() => document.body.textContent), /in 40 min/);
+        assert.ok(await page.$('.sp-tl-anim-time'), 'choreographed-zoom must attach .sp-tl-anim-time');
+        assert.ok(await page.$('.sp-tl-anim-title'), 'choreographed-zoom must attach .sp-tl-anim-title');
 
         // 2. Enable Ontime, ingest rundown, test Ontime Studio end-to-end
         ontimeEnabled = true;
