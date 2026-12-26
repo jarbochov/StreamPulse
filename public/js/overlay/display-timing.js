@@ -213,71 +213,133 @@ function getTimelineUrlOverrides() {
     }
 }
 
-function buildMetaParts(item, cfg = {}) {
-    if (cfg.showMeta === false) return { withTitle: '', inline: '', stacked: [] };
-    const sep = cfg.metaSeparator || ' · ';
-    const withTitleBits = [];
-    const inlineBits = [];
-    const stackedLines = [];
-    const pushTo = (placement, text) => {
-        if (!text || placement === 'hidden') return;
-        if (placement === 'with-title') withTitleBits.push(text);
-        else if (placement === 'stacked') stackedLines.push(text);
-        else inlineBits.push(text);
-    };
+function makeSampleCoverSvg(title, c1, c2) {
+    const label = String(title || 'GAME').slice(0, 18).replace(/[&<>"]/g, '');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="120" height="160" rx="8" fill="url(#g)"/><rect x="10" y="10" width="100" height="140" rx="5" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2"/><text x="60" y="84" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="13" font-weight="700">${label}</text><text x="60" y="104" text-anchor="middle" fill="rgba(255,255,255,0.72)" font-family="sans-serif" font-size="9">IGDB BOX ART</text></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
-    const sysText = (() => {
+function resolveTimelineFieldValue(item, field, status) {
+    const k = field.key;
+    let raw = '';
+    if (k === 'system_full') {
         if (item.system) {
-            return cfg.showSystemTech !== false && item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase()
+            raw = item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase()
                 ? `${item.system} (${item.systemTech})`
                 : item.system;
+        } else {
+            raw = item.systemTech || '';
         }
-        return cfg.showSystemTech !== false && item.systemTech ? item.systemTech : '';
-    })();
-    pushTo(cfg.systemPlacement || (cfg.showSystem !== false ? 'inline' : 'hidden'), sysText);
-    pushTo(cfg.yearPlacement || (cfg.showYear !== false ? 'inline' : 'hidden'), item.year || '');
-    const subText = item.subtitle && (!item.players?.length || item.subtitle !== item.players.join(', ')) ? item.subtitle : '';
-    pushTo(cfg.subtitlePlacement || (cfg.showSubtitle !== false ? 'inline' : 'hidden'), subText);
-
-    const fmtGroup = (arr, label) => {
-        if (!Array.isArray(arr) || !arr.length) return '';
-        const joined = arr.join(', ');
-        return label ? `${label}: ${joined}` : joined;
-    };
-    pushTo(cfg.playersPlacement || (cfg.showPlayers !== false ? 'inline' : 'hidden'), fmtGroup(item.players, cfg.playersLabel || ''));
-    pushTo(cfg.hostsPlacement || (cfg.showHosts === true ? 'stacked' : 'hidden'), fmtGroup(item.hosts, cfg.hostsLabel !== undefined ? cfg.hostsLabel : 'Host'));
-    pushTo(cfg.commentatorsPlacement || (cfg.showCommentators === true ? 'stacked' : 'hidden'), fmtGroup(item.commentators, cfg.commentatorsLabel !== undefined ? cfg.commentatorsLabel : 'Comms'));
-
-    return {
-        withTitle: withTitleBits.join(sep),
-        inline: inlineBits.join(sep),
-        stacked: stackedLines
-    };
+    } else if (k === 'system') {
+        raw = item.system || '';
+    } else if (k === 'system_tech') {
+        raw = item.systemTech || '';
+    } else if (k === 'year') {
+        raw = item.year || '';
+    } else if (k === 'subtitle') {
+        raw = item.subtitle && (!item.players?.length || item.subtitle !== item.players.join(', ')) ? item.subtitle : '';
+    } else if (k === 'players') {
+        raw = Array.isArray(item.players) ? item.players.join(', ') : '';
+    } else if (k === 'hosts') {
+        raw = Array.isArray(item.hosts) ? item.hosts.join(', ') : '';
+    } else if (k === 'commentators') {
+        raw = Array.isArray(item.commentators) ? item.commentators.join(', ') : '';
+    } else if (k === 'duration') {
+        raw = item.durationMin > 0 ? `${item.durationMin}m` : (item.estimate || '');
+    } else if (k === 'custom') {
+        raw = field.customText ? expandVariables(field.customText, status) : '';
+    }
+    if (!raw) return '';
+    return `${field.prefix || ''}${raw}${field.suffix || ''}`;
 }
 
-function appendMetaBlock(parent, item, cfg, metaColor) {
-    const parts = buildMetaParts(item, cfg);
-    if (parts.inline) {
-        const line = document.createElement('div');
-        line.textContent = parts.inline;
-        Object.assign(line.style, { fontSize: `${cfg.metaSize}px`, color: metaColor, wordBreak: 'break-word', lineHeight: '1.3' });
-        parent.append(line);
-    }
-    for (const text of parts.stacked) {
-        const line = document.createElement('div');
-        line.textContent = text;
-        Object.assign(line.style, { fontSize: `${cfg.metaSize}px`, color: metaColor, wordBreak: 'break-word', lineHeight: '1.3' });
-        parent.append(line);
-    }
-    return parts;
+function buildFieldChipNode(field, text, { cfg, metaColor, palette, status }) {
+    const el = document.createElement('span');
+    el.textContent = text;
+    const isBadge = field.role === 'badge' || Boolean(field.bgColor);
+    const defaultSize = field.role === 'title'
+        ? cfg.upcomingTitleSize
+        : (field.role === 'badge' ? Math.max(9, cfg.metaSize - 1) : cfg.metaSize);
+    const size = field.fontSize || defaultSize;
+    const resolvedBg = field.bgColor
+        ? resolveOptionalColor(field.bgColor, `${palette.accent}26`, status)
+        : (isBadge ? (palette.isTransparent ? 'transparent' : `${palette.accent}24`) : 'transparent');
+    const resolvedColor = field.color
+        ? resolveOptionalColor(field.color, metaColor, status)
+        : (field.role === 'badge' ? palette.accent : (field.role === 'title' ? palette.color : metaColor));
+
+    Object.assign(el.style, {
+        fontSize: `${size}px`,
+        fontWeight: field.fontWeight || (field.role === 'title' ? '600' : 'inherit'),
+        textTransform: field.textTransform || (field.role === 'badge' ? 'uppercase' : 'none'),
+        letterSpacing: field.role === 'badge' ? '0.05em' : 'normal',
+        color: resolvedColor,
+        background: resolvedBg,
+        padding: isBadge ? '1px 7px' : '0',
+        borderRadius: isBadge ? '4px' : '0',
+        border: isBadge && resolvedBg !== 'transparent' ? `1px solid ${resolvedColor}44` : 'none',
+        lineHeight: '1.3',
+        wordBreak: 'break-word'
+    });
+    return { el, isBadge };
 }
 
-function buildTitleRow(titleText, withTitleText, { fontSize, fontWeight, color, metaSize, metaColor, align = 'left' }) {
+function renderComposableMeta(parent, item, cfg, { isCurrent = false, metaColor, palette, status, align = 'left' }) {
+    if (cfg.showMeta === false) return { titleRowNodes: [] };
+    const fields = Array.isArray(cfg.itemFields) ? cfg.itemFields : [];
+    const activeRole = isCurrent ? 'current' : 'upcoming';
+    const visible = fields
+        .filter(f => f && (f.showOn === 'both' || f.showOn === activeRole))
+        .map(f => ({ field: f, text: resolveTimelineFieldValue(item, f, status) }))
+        .filter(x => Boolean(x.text));
+
+    const titleRowNodes = [];
+    const mainRows = [];
+    const sep = cfg.metaSeparator || ' · ';
+    const justify = align === 'center' ? 'center' : (align === 'right' ? 'flex-end' : 'flex-start');
+
+    for (const entry of visible) {
+        const chip = buildFieldChipNode(entry.field, entry.text, { cfg, metaColor, palette, status });
+        if (entry.field.slot === 'title-row') {
+            titleRowNodes.push(chip);
+        } else if (entry.field.inline && mainRows.length > 0) {
+            mainRows[mainRows.length - 1].push(chip);
+        } else {
+            mainRows.push([chip]);
+        }
+    }
+
+    for (const rowChips of mainRows) {
+        const rowEl = document.createElement('div');
+        Object.assign(rowEl.style, {
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: justify,
+            gap: '4px 6px',
+            width: '100%'
+        });
+        rowChips.forEach((chip, idx) => {
+            if (idx > 0 && !chip.isBadge && !rowChips[idx - 1].isBadge && sep.trim()) {
+                const sepEl = document.createElement('span');
+                sepEl.textContent = sep.trim();
+                Object.assign(sepEl.style, { fontSize: `${cfg.metaSize}px`, color: metaColor, opacity: '0.65', userSelect: 'none' });
+                rowEl.append(sepEl);
+            }
+            rowEl.append(chip.el);
+        });
+        parent.append(rowEl);
+    }
+
+    return { titleRowNodes };
+}
+
+function buildTitleRow(titleText, titleRowNodes, { fontSize, fontWeight, color, align = 'left' }) {
     const row = document.createElement('div');
     Object.assign(row.style, {
         display: 'flex',
         flexWrap: 'wrap',
-        alignItems: 'baseline',
+        alignItems: 'center',
         justifyContent: align === 'center' ? 'center' : (align === 'right' ? 'flex-end' : 'flex-start'),
         gap: '6px',
         lineHeight: '1.22'
@@ -286,13 +348,66 @@ function buildTitleRow(titleText, withTitleText, { fontSize, fontWeight, color, 
     ttl.textContent = titleText;
     Object.assign(ttl.style, { fontSize: `${fontSize}px`, fontWeight, color, wordBreak: 'break-word' });
     row.append(ttl);
-    if (withTitleText) {
-        const sub = document.createElement('span');
-        sub.textContent = withTitleText;
-        Object.assign(sub.style, { fontSize: `${metaSize}px`, fontWeight: '400', color: metaColor, wordBreak: 'break-word' });
-        row.append(sub);
+    for (const node of (titleRowNodes || [])) {
+        row.append(node.el);
     }
     return row;
+}
+
+function shouldShowArt(cfg, isCurrent) {
+    if (!cfg.showArt || cfg.showArt === 'off') return false;
+    if (cfg.showArt === 'both') return true;
+    if (cfg.showArt === 'current-only') return isCurrent;
+    if (cfg.showArt === 'upcoming-only') return !isCurrent;
+    return false;
+}
+
+function createArtThumb(artUrl, cfg, { isCurrent, palette }) {
+    if (!artUrl) return null;
+    const baseW = isCurrent ? (Number(cfg.artCurrentSize) || 72) : (Number(cfg.artUpcomingSize) || 44);
+    const ratio = cfg.artAspect === '16:9' ? (9 / 16) : (cfg.artAspect === '1:1' ? 1 : (4 / 3));
+    const h = Math.round(baseW * ratio);
+    const img = document.createElement('img');
+    img.src = artUrl;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.className = 'sp-tl-boxart';
+    Object.assign(img.style, {
+        width: `${baseW}px`,
+        height: `${h}px`,
+        objectFit: cfg.artFit || 'cover',
+        borderRadius: `${Number(cfg.artRadius) || 0}px`,
+        border: (Number(cfg.artBorderWidth) || 0) > 0 ? `${cfg.artBorderWidth}px solid ${palette.borderColor}` : 'none',
+        flex: 'none',
+        display: 'block',
+        background: palette.surface
+    });
+    return img;
+}
+
+function attachBackgroundArt(cardEl, artUrl, cfg) {
+    if (!artUrl) return;
+    cardEl.style.position = 'relative';
+    cardEl.style.overflow = 'hidden';
+    const bg = document.createElement('img');
+    bg.src = artUrl;
+    bg.alt = '';
+    bg.loading = 'lazy';
+    bg.referrerPolicy = 'no-referrer';
+    bg.className = 'sp-tl-bgart';
+    Object.assign(bg.style, {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        objectFit: 'cover',
+        opacity: String((Number(cfg.artBgOpacity) || 22) / 100),
+        pointerEvents: 'none',
+        zIndex: '0',
+        filter: 'blur(1px)'
+    });
+    cardEl.prepend(bg);
 }
 
 function sampleScheduleData() {
@@ -310,14 +425,15 @@ function sampleScheduleData() {
             players: ['Alex', 'Sam'],
             hosts: ['Riley'],
             commentators: ['Jordan'],
+            coverArt: makeSampleCoverSvg('SUPER MARIO', '#1d4ed8', '#7c3aed'),
             durationMin: 85,
             isUpNext: false
         },
         upcoming: [
-            { id: 'sample_1', title: 'A Link to the Past', subtitle: 'Any% NMG', system: 'SNES', year: '1991', players: ['Jordan'], hosts: ['Alex'], expectedStartMs: base + 45 * 60000, durationMin: 95 },
-            { id: 'sample_2', title: 'Chrono Trigger', subtitle: 'Any% Glitchless', system: 'SNES', year: '1995', players: ['Riley'], hosts: ['Sam'], expectedStartMs: base + 140 * 60000, durationMin: 180 },
-            { id: 'sample_3', title: 'Super Metroid', subtitle: '100% Race', system: 'SNES', year: '1994', players: ['Alex', 'Jordan'], hosts: ['Riley'], expectedStartMs: base + 320 * 60000, durationMin: 75 },
-            { id: 'sample_4', title: 'Mega Man X', subtitle: '100%', system: 'SNES', year: '1993', players: ['Sam'], hosts: ['Alex'], expectedStartMs: base + 410 * 60000, durationMin: 50 }
+            { id: 'sample_1', title: 'A Link to the Past', subtitle: 'Any% NMG', system: 'SNES', year: '1991', players: ['Jordan'], hosts: ['Alex'], coverArt: makeSampleCoverSvg('ZELDA ALTTP', '#047857', '#ca8a04'), expectedStartMs: base + 45 * 60000, durationMin: 95 },
+            { id: 'sample_2', title: 'Chrono Trigger', subtitle: 'Any% Glitchless', system: 'SNES', year: '1995', players: ['Riley'], hosts: ['Sam'], coverArt: makeSampleCoverSvg('CHRONO', '#b45309', '#be123c'), expectedStartMs: base + 140 * 60000, durationMin: 180 },
+            { id: 'sample_3', title: 'Super Metroid', subtitle: '100% Race', system: 'SNES', year: '1994', players: ['Alex', 'Jordan'], hosts: ['Riley'], coverArt: makeSampleCoverSvg('METROID', '#991b1b', '#1e3a8a'), expectedStartMs: base + 320 * 60000, durationMin: 75 },
+            { id: 'sample_4', title: 'Mega Man X', subtitle: '100%', system: 'SNES', year: '1993', players: ['Sam'], hosts: ['Alex'], coverArt: makeSampleCoverSvg('MEGA MAN X', '#0369a1', '#1d4ed8'), expectedStartMs: base + 410 * 60000, durationMin: 50 }
         ]
     };
 }
@@ -620,15 +736,42 @@ export function renderDisplayTimeline(host, element, status, definition) {
 
         if (showCurrentCard && scheduleCurrent) {
             const hero = document.createElement('div');
+            const showHeroArt = shouldShowArt(cfg, true) && Boolean(scheduleCurrent.coverArt);
+            const isSideArt = showHeroArt && cfg.artPosition !== 'background';
             Object.assign(hero.style, {
+                display: 'flex',
+                flexDirection: isSideArt ? (cfg.artPosition === 'right' ? 'row-reverse' : 'row') : 'column',
+                alignItems: isSideArt ? 'center' : flexAlign,
+                gap: isSideArt ? '12px' : '4px'
+            });
+            applyCurrentItemStyle(hero, cfg, colors, palette);
+            if (showHeroArt && cfg.artPosition === 'background') {
+                attachBackgroundArt(hero, scheduleCurrent.coverArt, cfg);
+            }
+
+            const heroBody = document.createElement('div');
+            Object.assign(heroBody.style, {
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: flexAlign,
-                gap: '4px'
+                gap: '4px',
+                flex: '1',
+                minWidth: '0',
+                width: isSideArt ? 'auto' : '100%',
+                position: 'relative',
+                zIndex: '1'
             });
-            applyCurrentItemStyle(hero, cfg, colors, palette);
 
-            const parts = buildMetaParts(scheduleCurrent, cfg);
+            const metaHost = document.createElement('div');
+            Object.assign(metaHost.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', width: '100%' });
+            const { titleRowNodes } = renderComposableMeta(metaHost, scheduleCurrent, cfg, {
+                isCurrent: true,
+                metaColor: colors.currentMetaColor,
+                palette,
+                status,
+                align: cfg.align
+            });
+
             const curTimeEl = makeCurrentTimeEl(scheduleCurrent);
             const curBadgeEl = cfg.showNowBadge ? makeBadgeEl(resolveCurrentBadgeText(scheduleCurrent)) : null;
 
@@ -644,14 +787,12 @@ export function renderDisplayTimeline(host, element, status, definition) {
                     });
                     if (curBadgeEl) topRow.append(curBadgeEl);
                     if (curTimeEl) topRow.append(curTimeEl);
-                    hero.append(topRow);
+                    heroBody.append(topRow);
                 }
-                hero.append(buildTitleRow(scheduleCurrent.title, parts.withTitle, {
+                heroBody.append(buildTitleRow(scheduleCurrent.title, titleRowNodes, {
                     fontSize: cfg.currentTitleSize,
                     fontWeight: cfg.currentWeight,
                     color: colors.currentTitleColor,
-                    metaSize: cfg.metaSize,
-                    metaColor: colors.currentMetaColor,
                     align: cfg.align
                 }));
             } else {
@@ -664,12 +805,10 @@ export function renderDisplayTimeline(host, element, status, definition) {
                     gap: '8px',
                     width: '100%'
                 });
-                const titleBlock = buildTitleRow(scheduleCurrent.title, parts.withTitle, {
+                const titleBlock = buildTitleRow(scheduleCurrent.title, titleRowNodes, {
                     fontSize: cfg.currentTitleSize,
                     fontWeight: cfg.currentWeight,
                     color: colors.currentTitleColor,
-                    metaSize: cfg.metaSize,
-                    metaColor: colors.currentMetaColor,
                     align: cfg.align
                 });
                 titleBlock.style.flex = '1';
@@ -686,10 +825,15 @@ export function renderDisplayTimeline(host, element, status, definition) {
                     if (curTimeEl) rightGrp.append(curTimeEl);
                     if (rightGrp.childNodes.length) headerLine.append(rightGrp);
                 }
-                hero.append(headerLine);
+                heroBody.append(headerLine);
             }
 
-            appendMetaBlock(hero, scheduleCurrent, cfg, colors.currentMetaColor);
+            if (metaHost.childNodes.length) heroBody.append(metaHost);
+            if (isSideArt) {
+                const thumb = createArtThumb(scheduleCurrent.coverArt, cfg, { isCurrent: true, palette });
+                if (thumb) hero.append(thumb);
+            }
+            hero.append(heroBody);
             card.append(hero);
         }
 
@@ -716,42 +860,74 @@ export function renderDisplayTimeline(host, element, status, definition) {
             });
             upcomingSlice.forEach((item, idx) => {
                 const row = document.createElement('div');
+                const showRowArt = shouldShowArt(cfg, false) && Boolean(item.coverArt);
+                const isSideArt = showRowArt && cfg.artPosition !== 'background';
                 const timePos = cfg.upcomingTimePosition || 'right';
                 const isRowStackedTime = timePos === 'below';
-                const rowDir = isRowStackedTime ? 'column' : (timePos === 'left' ? 'row-reverse' : (cfg.align === 'right' ? 'row-reverse' : 'row'));
+                const rowDir = isRowStackedTime && !isSideArt ? 'column' : (timePos === 'left' && !isSideArt ? 'row-reverse' : (cfg.align === 'right' && !isSideArt ? 'row-reverse' : 'row'));
                 Object.assign(row.style, {
                     display: 'flex',
                     flexDirection: rowDir,
-                    alignItems: isRowStackedTime ? flexAlign : 'center',
+                    alignItems: isRowStackedTime && !isSideArt ? flexAlign : 'center',
                     justifyContent: 'space-between',
-                    gap: isRowStackedTime ? '4px' : '10px'
+                    gap: isRowStackedTime && !isSideArt ? '4px' : '10px'
                 });
                 applyUpcomingItemStyle(row, cfg, colors, palette, { idx, total: upcomingSlice.length });
+                if (showRowArt && cfg.artPosition === 'background') {
+                    attachBackgroundArt(row, item.coverArt, cfg);
+                }
+
+                const thumb = isSideArt ? createArtThumb(item.coverArt, cfg, { isCurrent: false, palette }) : null;
+                if (thumb && cfg.artPosition === 'left') {
+                    thumb.style.position = 'relative';
+                    thumb.style.zIndex = '1';
+                    row.append(thumb);
+                }
 
                 const left = document.createElement('div');
-                Object.assign(left.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', minWidth: '0', flex: '1', width: isRowStackedTime ? '100%' : 'auto' });
+                Object.assign(left.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', minWidth: '0', flex: '1', position: 'relative', zIndex: '1' });
 
-                const parts = buildMetaParts(item, cfg);
+                const metaHost = document.createElement('div');
+                Object.assign(metaHost.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', width: '100%' });
+                const { titleRowNodes } = renderComposableMeta(metaHost, item, cfg, {
+                    isCurrent: false,
+                    metaColor: colors.upcomingMetaColor,
+                    palette,
+                    status,
+                    align: cfg.align
+                });
+
                 const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
                 const showUpNextTag = idx === 0 && cfg.currentBadgeMode === 'now-and-up-next' && cfg.showNowBadge;
 
-                const titleRow = buildTitleRow(item.title, parts.withTitle, {
+                const titleRow = buildTitleRow(item.title, titleRowNodes, {
                     fontSize: cfg.upcomingTitleSize,
                     fontWeight: cfg.upcomingWeight,
                     color: colors.upcomingTitleColor,
-                    metaSize: cfg.metaSize,
-                    metaColor: colors.upcomingMetaColor,
                     align: cfg.align
                 });
                 if (showUpNextTag) titleRow.prepend(makeBadgeEl(cfg.upNextLabel || 'UP NEXT', { subtle: true }));
                 if (timePos === 'inline-title' && timeEl) titleRow.append(timeEl);
                 left.append(titleRow);
 
-                appendMetaBlock(left, item, cfg, colors.upcomingMetaColor);
-                row.append(left);
+                if (metaHost.childNodes.length) left.append(metaHost);
+                if (isRowStackedTime && timeEl) left.append(timeEl);
 
-                if (timeEl && timePos !== 'inline-title') {
+                if (timePos === 'left' && timeEl && isSideArt) {
+                    timeEl.style.position = 'relative';
+                    timeEl.style.zIndex = '1';
                     row.append(timeEl);
+                }
+                row.append(left);
+                if (timeEl && timePos !== 'inline-title' && !isRowStackedTime && !(timePos === 'left' && isSideArt)) {
+                    timeEl.style.position = 'relative';
+                    timeEl.style.zIndex = '1';
+                    row.append(timeEl);
+                }
+                if (thumb && cfg.artPosition === 'right') {
+                    thumb.style.position = 'relative';
+                    thumb.style.zIndex = '1';
+                    row.append(thumb);
                 }
                 list.append(row);
             });
@@ -839,14 +1015,19 @@ export function renderDisplayTimeline(host, element, status, definition) {
         });
         rightCol.append(relEl, pagerEl);
 
+        const artSlot = document.createElement('div');
+        Object.assign(artSlot.style, { flex: 'none', display: 'none' });
+
         if (isStackedStrip) {
             const topBar = document.createElement('div');
             Object.assign(topBar.style, { display: 'flex', alignItems: 'center', justifyContent: flexAlign, gap: '8px', width: '100%' });
             if (cfg.showNowBadge) topBar.append(tag);
             topBar.append(rightCol);
             strip.append(topBar, content);
+        } else if (cfg.artPosition === 'right') {
+            strip.append(tag, content, rightCol, artSlot);
         } else {
-            strip.append(tag, content, rightCol);
+            strip.append(artSlot, tag, content, rightCol);
         }
         card.append(strip);
 
@@ -905,10 +1086,33 @@ export function renderDisplayTimeline(host, element, status, definition) {
                 tag.textContent = isNowItem
                     ? resolveCurrentBadgeText(cur)
                     : (cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : (cfg.upNextLabel || 'UP NEXT'));
-                const parts = buildMetaParts(cur, cfg);
-                titleEl.textContent = parts.withTitle ? `${cur.title} · ${parts.withTitle}` : cur.title;
                 metaWrap.innerHTML = '';
-                appendMetaBlock(metaWrap, cur, cfg, colors.upcomingMetaColor);
+                const { titleRowNodes } = renderComposableMeta(metaWrap, cur, cfg, {
+                    isCurrent: isNowItem,
+                    metaColor: colors.upcomingMetaColor,
+                    palette,
+                    status,
+                    align: cfg.align
+                });
+                titleEl.innerHTML = '';
+                titleEl.append(buildTitleRow(cur.title, titleRowNodes, {
+                    fontSize: cfg.currentTitleSize,
+                    fontWeight: cfg.currentWeight,
+                    color: colors.currentTitleColor,
+                    align: cfg.align
+                }));
+                artSlot.innerHTML = '';
+                if (!isStackedStrip && shouldShowArt(cfg, isNowItem) && cur.coverArt) {
+                    const thumb = createArtThumb(cur.coverArt, cfg, { isCurrent: false, palette });
+                    if (thumb) {
+                        artSlot.append(thumb);
+                        artSlot.style.display = 'block';
+                    } else {
+                        artSlot.style.display = 'none';
+                    }
+                } else {
+                    artSlot.style.display = 'none';
+                }
                 pagerEl.textContent = cfg.showPager && pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : '';
                 paintTimeOnly();
                 content.style.opacity = '1';
@@ -1031,26 +1235,52 @@ export function renderDisplayTimeline(host, element, status, definition) {
             }
 
             const meta = document.createElement('div');
-            Object.assign(meta.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', flex: '1', minWidth: '0' });
-            const parts = buildMetaParts(seg, cfg);
-            const titleRow = buildTitleRow(seg.title, cfg.layout !== 'compact' ? parts.withTitle : '', {
+            Object.assign(meta.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', flex: '1', minWidth: '0', position: 'relative', zIndex: '1' });
+            const metaHost = document.createElement('div');
+            Object.assign(metaHost.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', width: '100%' });
+            const { titleRowNodes } = cfg.layout !== 'compact'
+                ? renderComposableMeta(metaHost, seg, cfg, {
+                    isCurrent: isActive,
+                    metaColor: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
+                    palette,
+                    status,
+                    align: cfg.align
+                })
+                : { titleRowNodes: [] };
+            const titleRow = buildTitleRow(seg.title, titleRowNodes, {
                 fontSize: isActive ? cfg.currentTitleSize : cfg.upcomingTitleSize,
                 fontWeight: isActive ? cfg.currentWeight : cfg.upcomingWeight,
                 color: isActive ? colors.currentTitleColor : colors.upcomingTitleColor,
-                metaSize: cfg.metaSize,
-                metaColor: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
                 align: cfg.align
             });
             if (isDone && titleRow.firstChild) titleRow.firstChild.style.textDecoration = 'line-through';
             meta.append(titleRow);
 
-            if (cfg.layout !== 'compact') {
-                appendMetaBlock(meta, seg, cfg, isActive ? colors.currentMetaColor : colors.upcomingMetaColor);
+            if (cfg.layout !== 'compact' && metaHost.childNodes.length) {
+                meta.append(metaHost);
+            }
+            if (shouldShowArt(cfg, isActive) && seg.coverArt) {
+                if (cfg.artPosition === 'background') {
+                    attachBackgroundArt(item, seg.coverArt, cfg);
+                } else {
+                    const thumb = createArtThumb(seg.coverArt, cfg, { isCurrent: isActive, palette });
+                    if (thumb) {
+                        thumb.style.position = 'relative';
+                        thumb.style.zIndex = '1';
+                        if (cfg.artPosition === 'left') item.append(thumb);
+                        else item._trailingThumb = thumb;
+                    }
+                }
             }
             item.append(meta);
 
             const timeEl = isActive ? makeCurrentTimeEl(seg) : makeTimeChip(seg, cfg.relativeTimeStyle);
-            if (timeEl) item.append(timeEl);
+            if (timeEl) {
+                timeEl.style.position = 'relative';
+                timeEl.style.zIndex = '1';
+                item.append(timeEl);
+            }
+            if (item._trailingThumb) item.append(item._trailingThumb);
 
             list.append(item);
         });

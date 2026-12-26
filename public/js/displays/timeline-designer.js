@@ -14,6 +14,30 @@
 import { esc } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
 
+const FIELD_KEY_LABELS = [
+    ['system_full', 'System + Tech (SNES · Analogue)'],
+    ['system', 'System (Original Only)'],
+    ['system_tech', 'Tech / Hardware Only'],
+    ['year', 'Release Year'],
+    ['subtitle', 'Category / Subtitle'],
+    ['players', 'Players'],
+    ['hosts', 'Hosts'],
+    ['commentators', 'Commentators'],
+    ['duration', 'Duration / Estimate'],
+    ['custom', 'Custom Text / {{Placeholder}}']
+];
+
+const QUICK_ADD_FIELDS = [
+    ['system_full', 'System'],
+    ['year', 'Year'],
+    ['subtitle', 'Category'],
+    ['players', 'Players'],
+    ['hosts', 'Hosts'],
+    ['commentators', 'Comms'],
+    ['duration', 'Duration'],
+    ['custom', 'Custom']
+];
+
 const WEIGHT_OPTIONS = [
     ['inherit', 'Inherit Base Weight'],
     ['400', '400 (Normal)'],
@@ -295,7 +319,70 @@ export function renderTimelineDesignerHtml({
         </div>
 
         <div class="inspector-section">
-            <div class="micro-head">Elements, Countdown &amp; Schedule Details (Inline vs. Stacked)</div>
+            <div class="micro-head">Game Box Art (IGDB &amp; Twitch Category Mapping)</div>
+            <div class="dl-theme-form-grid">
+                <label class="field-label">
+                    <span>Show Game Art</span>
+                    <select class="input" data-bc-f="showArt" data-bc-rerender="1">
+                        <option value="off"${(cfg.showArt || 'off') === 'off' ? ' selected' : ''}>Off (Text Only)</option>
+                        <option value="both"${cfg.showArt === 'both' ? ' selected' : ''}>Current &amp; Upcoming Events</option>
+                        <option value="current-only"${cfg.showArt === 'current-only' ? ' selected' : ''}>Current Event Only (Hero)</option>
+                        <option value="upcoming-only"${cfg.showArt === 'upcoming-only' ? ' selected' : ''}>Upcoming Events Only</option>
+                    </select>
+                </label>
+                ${cfg.showArt && cfg.showArt !== 'off' ? `
+                    <label class="field-label">
+                        <span>Art Placement</span>
+                        <select class="input" data-bc-f="artPosition" data-bc-rerender="1">
+                            <option value="left"${(cfg.artPosition || 'left') === 'left' ? ' selected' : ''}>Left Thumbnail</option>
+                            <option value="right"${cfg.artPosition === 'right' ? ' selected' : ''}>Right Thumbnail</option>
+                            <option value="background"${cfg.artPosition === 'background' ? ' selected' : ''}>Atmospheric Card Backdrop</option>
+                        </select>
+                    </label>
+                    ${cfg.artPosition === 'background' ? `
+                        <label class="field-label">
+                            <span>Backdrop Art Opacity (${Number(cfg.artBgOpacity) || 22}%)</span>
+                            <input type="range" data-bc-num="artBgOpacity" min="6" max="65" step="2" value="${Number(cfg.artBgOpacity) || 22}">
+                        </label>
+                    ` : `
+                        <label class="field-label">
+                            <span>Art Aspect Ratio</span>
+                            <select class="input" data-bc-f="artAspect">
+                                <option value="3:4"${(cfg.artAspect || '3:4') === '3:4' ? ' selected' : ''}>3:4 Box Cover</option>
+                                <option value="1:1"${cfg.artAspect === '1:1' ? ' selected' : ''}>1:1 Square</option>
+                                <option value="16:9"${cfg.artAspect === '16:9' ? ' selected' : ''}>16:9 Banner</option>
+                            </select>
+                        </label>
+                        <label class="field-label">
+                            <span>Current Art Width (px)</span>
+                            <input type="number" class="input" data-bc-num="artCurrentSize" min="28" max="180" value="${Number(cfg.artCurrentSize) || 72}">
+                        </label>
+                        <label class="field-label">
+                            <span>Upcoming Art Width (px)</span>
+                            <input type="number" class="input" data-bc-num="artUpcomingSize" min="22" max="120" value="${Number(cfg.artUpcomingSize) || 44}">
+                        </label>
+                        <label class="field-label">
+                            <span>Art Corner Radius (px)</span>
+                            <input type="number" class="input" data-bc-num="artRadius" min="0" max="24" value="${Number(cfg.artRadius) || 6}">
+                        </label>
+                        <label class="field-label">
+                            <span>Art Image Fit</span>
+                            <select class="input" data-bc-f="artFit">
+                                <option value="cover"${(cfg.artFit || 'cover') === 'cover' ? ' selected' : ''}>Fill (Cover)</option>
+                                <option value="contain"${cfg.artFit === 'contain' ? ' selected' : ''}>Fit (Contain)</option>
+                            </select>
+                        </label>
+                        <label class="field-label">
+                            <span>Art Border Width (px)</span>
+                            <input type="number" class="input" data-bc-num="artBorderWidth" min="0" max="4" value="${Number(cfg.artBorderWidth) || 1}">
+                        </label>
+                    `}
+                ` : ''}
+            </div>
+        </div>
+
+        <div class="inspector-section">
+            <div class="micro-head">Elements, Countdown &amp; Composable Schedule Fields</div>
             <div class="dl-theme-form-grid" style="margin-bottom:8px;">
                 <label class="field-label">
                     <span>Time / Countdown Format</span>
@@ -323,52 +410,105 @@ export function renderTimelineDesignerHtml({
                 <label class="check-row"><input type="checkbox" data-bc-bool="showNowBadge" ${cfg.showNowBadge !== false ? 'checked' : ''}><span>NOW / UP NEXT Badge</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Upcoming Countdown / Start Time</span></label>
                 <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Upcoming Fallback Durations</span></label>
+                <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" data-bc-rerender="1" ${cfg.showMeta !== false ? 'checked' : ''}><span>Show Card Fields</span></label>
                 ${!isStacked && !isRotating ? `
                     <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress Counter</span></label>
                     <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Step Numbers</span></label>
                 ` : ''}
                 ${isRotating ? `<label class="check-row"><input type="checkbox" data-bc-bool="showPager" ${cfg.showPager !== false ? 'checked' : ''}><span>Slide Counter (1/4)</span></label>` : ''}
             </div>
-            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" data-bc-rerender="1" ${cfg.showMeta !== false ? 'checked' : ''}><span><strong>Show Schedule Details</strong></span></label>
-                    ${cfg.showMeta !== false ? `<label class="check-row"><input type="checkbox" data-bc-bool="showSystemTech" ${cfg.showSystemTech !== false ? 'checked' : ''}><span>Include Hardware / Tech in System</span></label>` : ''}
-                </div>
-                ${cfg.showMeta !== false ? `
-                    <div class="dl-theme-form-grid">
-                        ${[
-                            ['systemPlacement', 'System', true],
-                            ['yearPlacement', 'Release Year', true],
-                            ['subtitlePlacement', 'Category / Subtitle', true],
-                            ['playersPlacement', 'Players', false],
-                            ['hostsPlacement', 'Hosts', false],
-                            ['commentatorsPlacement', 'Commentators', false]
-                        ].map(([key, label, allowWithTitle]) => `
-                            <label class="field-label">
-                                <span>${label}</span>
-                                <select class="input" data-bc-f="${key}">
-                                    <option value="hidden"${cfg[key] === 'hidden' ? ' selected' : ''}>Hidden</option>
-                                    <option value="inline"${cfg[key] === 'inline' ? ' selected' : ''}>Inline (Shared Row)</option>
-                                    <option value="stacked"${cfg[key] === 'stacked' ? ' selected' : ''}>Stacked (Own Line)</option>
-                                    ${allowWithTitle ? `<option value="with-title"${cfg[key] === 'with-title' ? ' selected' : ''}>Inline Next to Title</option>` : ''}
-                                </select>
-                            </label>
-                        `).join('')}
-                        <label class="field-label">
-                            <span>Players Prefix Label (optional)</span>
-                            <input type="text" class="input" data-bc-f="playersLabel" value="${esc(cfg.playersLabel || '')}" placeholder="Blank = names only">
-                        </label>
-                        <label class="field-label">
-                            <span>Hosts Prefix Label</span>
-                            <input type="text" class="input" data-bc-f="hostsLabel" value="${esc(cfg.hostsLabel !== undefined ? cfg.hostsLabel : 'Host')}" placeholder="Host">
-                        </label>
-                        <label class="field-label">
-                            <span>Commentators Prefix Label</span>
-                            <input type="text" class="input" data-bc-f="commentatorsLabel" value="${esc(cfg.commentatorsLabel !== undefined ? cfg.commentatorsLabel : 'Comms')}" placeholder="Comms">
-                        </label>
+
+            ${cfg.showMeta !== false ? `
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                        <span class="micro-head" style="margin:0;">Card Fields (Drag to Reorder · Check "Same Row" to Place Side-by-Side)</span>
                     </div>
-                ` : ''}
-            </div>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                        ${QUICK_ADD_FIELDS.map(([fk, fl]) => `<button type="button" class="btn btn-secondary btn-sm" data-bc-tl-add-field="${fk}">+ ${fl}</button>`).join('')}
+                    </div>
+                    <div style="display:grid;gap:7px;">
+                        ${(cfg.itemFields || []).length ? (cfg.itemFields || []).map((f, idx) => renderListCard('itemFields', idx, `
+                            <div style="display:grid;grid-template-columns:minmax(130px,1.2fr) minmax(95px,0.85fr) minmax(85px,0.75fr) auto;gap:6px;align-items:center;">
+                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="key" data-bc-rerender="1" aria-label="Field">
+                                    ${FIELD_KEY_LABELS.map(([v, l]) => `<option value="${v}"${f.key === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}
+                                </select>
+                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="role" aria-label="Style role">
+                                    <option value="subtitle"${f.role === 'subtitle' ? ' selected' : ''}>Text</option>
+                                    <option value="badge"${f.role === 'badge' ? ' selected' : ''}>Badge Pill</option>
+                                    <option value="caption"${f.role === 'caption' ? ' selected' : ''}>Caption</option>
+                                    <option value="title"${f.role === 'title' ? ' selected' : ''}>Bold Text</option>
+                                </select>
+                                <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="showOn" aria-label="Show on">
+                                    <option value="both"${f.showOn === 'both' ? ' selected' : ''}>All Items</option>
+                                    <option value="current"${f.showOn === 'current' ? ' selected' : ''}>Current Only</option>
+                                    <option value="upcoming"${f.showOn === 'upcoming' ? ' selected' : ''}>Upcoming Only</option>
+                                </select>
+                                <label class="check-row" style="white-space:nowrap;" title="Place next to the previous field on the same row">
+                                    <input type="checkbox" data-bc-item-bool="itemFields" data-bc-idx="${idx}" data-bc-k="inline" ${f.inline ? 'checked' : ''}>
+                                    <span>Same Row</span>
+                                </label>
+                            </div>
+                            ${f.key === 'custom' ? `
+                                <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="customText" value="${esc(f.customText || '')}" placeholder="Custom text or {{placeholder}}...">
+                            ` : ''}
+                            <details style="font-size:12px;">
+                                <summary style="cursor:pointer;color:var(--text-muted);user-select:none;">Slot, prefix/suffix, size &amp; colors…</summary>
+                                <div class="dl-theme-form-grid" style="margin-top:6px;">
+                                    <label class="field-label">
+                                        <span>Position Slot</span>
+                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="slot">
+                                            <option value="main"${(f.slot || 'main') === 'main' ? ' selected' : ''}>Details Area</option>
+                                            <option value="title-row"${f.slot === 'title-row' ? ' selected' : ''}>Inline Next to Title</option>
+                                        </select>
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Prefix (e.g. "Host: " or "(")</span>
+                                        <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="prefix" value="${esc(f.prefix || '')}" placeholder="None">
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Suffix (e.g. ")")</span>
+                                        <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="suffix" value="${esc(f.suffix || '')}" placeholder="None">
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Font Size (px, blank = auto)</span>
+                                        <input type="number" class="input" data-bc-item-optnum="itemFields" data-bc-idx="${idx}" data-bc-k="fontSize" min="8" max="48" value="${f.fontSize ?? ''}" placeholder="Auto">
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Weight</span>
+                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="fontWeight">
+                                            <option value=""${!f.fontWeight ? ' selected' : ''}>Inherit</option>
+                                            ${['400', '500', '600', '700', '800'].map(w => `<option value="${w}"${String(f.fontWeight) === w ? ' selected' : ''}>${w}</option>`).join('')}
+                                        </select>
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Text Transform</span>
+                                        <select class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="textTransform">
+                                            <option value=""${!f.textTransform ? ' selected' : ''}>Auto</option>
+                                            <option value="none"${f.textTransform === 'none' ? ' selected' : ''}>Normal</option>
+                                            <option value="uppercase"${f.textTransform === 'uppercase' ? ' selected' : ''}>UPPERCASE</option>
+                                            <option value="capitalize"${f.textTransform === 'capitalize' ? ' selected' : ''}>Capitalize</option>
+                                        </select>
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Text Color</span>
+                                        <div class="color-row">
+                                            <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="color" value="${esc(f.color || '')}" placeholder="Theme default">
+                                            ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${idx}" data-bc-k="color">Var</button>` : ''}
+                                        </div>
+                                    </label>
+                                    <label class="field-label">
+                                        <span>Pill Background</span>
+                                        <div class="color-row">
+                                            <input type="text" class="input" data-bc-item="itemFields" data-bc-idx="${idx}" data-bc-k="bgColor" value="${esc(f.bgColor || '')}" placeholder="None / Auto">
+                                            ${allowVarColor ? `<button type="button" class="btn btn-secondary btn-sm" data-bc-item-var-color="itemFields" data-bc-idx="${idx}" data-bc-k="bgColor">Var</button>` : ''}
+                                        </div>
+                                    </label>
+                                </div>
+                            </details>
+                        `)).join('') : '<div style="font-size:12px;color:var(--text-muted);">No card fields added. Click any + button above to add System, Year, Players, Hosts, or Custom details.</div>'}
+                    </div>
+                </div>
+            ` : ''}
         </div>
 
         <div class="inspector-section">

@@ -426,6 +426,10 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             currentBadgePosition: 'inline',
             currentTimeMode: 'hidden',
             upcomingTimePosition: 'left',
+            showArt: 'both',
+            artPosition: 'left',
+            artCurrentSize: 64,
+            artUpcomingSize: 40,
             systemPlacement: 'with-title',
             playersPlacement: 'inline',
             hostsPlacement: 'stacked',
@@ -493,7 +497,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             body: JSON.stringify({
                 provider: 'external',
                 countdownActive: true,
-                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'], hosts: ['Riley'], durationMs: 90 * 60000 },
+                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'], hosts: ['Riley'], coverArt: 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2260%22%20height%3D%2280%22%3E%3Crect%20width%3D%2260%22%20height%3D%2280%22%20fill%3D%22%2338bdf8%22%2F%3E%3C%2Fsvg%3E', durationMs: 90 * 60000 },
                 upcoming: [
                     { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 },
                     { id: 'ext_3', title: 'Hidden Second Run', system: 'SNES', year: '1995', players: ['Alex'], expectedStartMs: now + 120 * 60000 }
@@ -521,6 +525,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         assert.match(stackedText, /\(UP NEXT\)/, 'currentBadgeMode=up-next must show UP NEXT label on current item');
         assert.match(stackedText, /Host: Riley/, 'hostsPlacement=stacked must display stacked Host line');
         assert.match(stackedText, /NEXT UP/);
+        assert.ok(await page.$('img.sp-tl-boxart'), 'showArt=both must render IGDB/Twitch cover art thumbnail');
         assert.ok(!stackedText.includes('90m'), 'currentTimeMode=hidden must hide duration on current item');
         assert.ok(!stackedText.includes('Hidden Second Run'), 'maxItems: 1 must cap upcoming events to 1');
 

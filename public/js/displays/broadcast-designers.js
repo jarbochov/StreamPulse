@@ -519,9 +519,13 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     'align', 'currentEmphasis', 'upcomingStyle', 'upcomingOpacity', 'pastOpacity', 'currentTitleSize', 'upcomingTitleSize',
                     'metaSize', 'timeSize', 'badgeSize', 'currentWeight', 'upcomingWeight', 'nowLabel', 'upNextLabel',
                     'upcomingHeader', 'currentBadgeMode', 'currentBadgePosition', 'currentTimeMode', 'upcomingTimePosition',
+                    'showArt', 'artPosition', 'artCurrentSize', 'artUpcomingSize', 'artAspect', 'artRadius', 'artFit', 'artBorderWidth', 'artBgOpacity',
                     'relativeTimeStyle', 'showRelativeTime', 'showMeta'
                 ]) {
                     if (preset[prop] !== undefined) cfg[prop] = preset[prop];
+                }
+                if (Array.isArray(preset.itemFields)) {
+                    cfg.itemFields = JSON.parse(JSON.stringify(preset.itemFields));
                 }
                 if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };
             },
@@ -569,6 +573,54 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 });
                 return;
             }
+            const tlAddField = e.target.closest('[data-bc-tl-add-field]');
+            if (tlAddField) {
+                const key = tlAddField.dataset.bcTlAddField;
+                cfg.itemFields ||= [];
+                const defaults = {
+                    hosts: { prefix: 'Host: ', role: 'caption' },
+                    commentators: { prefix: 'Comms: ', role: 'caption' },
+                    system_full: { role: 'badge' },
+                    year: { inline: true, role: 'caption' },
+                    duration: { inline: true, role: 'caption' }
+                };
+                const preset = defaults[key] || {};
+                cfg.itemFields.push({
+                    id: `tf_${Date.now().toString(36)}`,
+                    key,
+                    slot: 'main',
+                    role: preset.role || 'subtitle',
+                    inline: Boolean(preset.inline && cfg.itemFields.length > 0),
+                    showOn: 'both',
+                    prefix: preset.prefix || '',
+                    suffix: '',
+                    customText: '',
+                    fontSize: null,
+                    fontWeight: '',
+                    textTransform: '',
+                    color: '',
+                    bgColor: ''
+                });
+                renderDesign();
+                onChange();
+                return;
+            }
+            const itemVarColBtn = e.target.closest('[data-bc-item-var-color]');
+            if (itemVarColBtn && pickColor) {
+                const listKey = itemVarColBtn.dataset.bcItemVarColor;
+                const idx = Number(itemVarColBtn.dataset.bcIdx);
+                const fieldKey = itemVarColBtn.dataset.bcK;
+                pickColor({
+                    onSelect: token => {
+                        const list = getCfg()?.[listKey];
+                        if (!list?.[idx]) return;
+                        list[idx][fieldKey] = token;
+                        renderDesign();
+                        onChange();
+                    }
+                });
+                return;
+            }
             const addBtn = e.target.closest('[data-bc-list-add]');
             if (addBtn) {
                 const key = addBtn.dataset.bcListAdd;
@@ -587,7 +639,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             if (delBtn) {
                 const key = delBtn.dataset.bcListDel;
                 const idx = Number(delBtn.dataset.bcIdx);
-                const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third';
+                const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third' || key === 'itemFields';
                 if (Array.isArray(cfg[key]) && (allowEmpty || cfg[key].length > 1)) {
                     cfg[key].splice(idx, 1);
                     renderDesign();
@@ -636,6 +688,20 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 const idx = Number(t.dataset.bcIdx);
                 if (list?.[idx]) list[idx][t.dataset.bcK] = t.value;
                 if (t.dataset.bcRerender) renderDesign();
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemBool) {
+                const list = cfg[t.dataset.bcItemBool];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = Boolean(t.checked);
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemOptnum) {
+                const list = cfg[t.dataset.bcItemOptnum];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = t.value === '' ? null : (Number(t.value) || null);
                 onChange();
                 return;
             }

@@ -1471,12 +1471,30 @@ const handleCreditSuiteRoutes = createCreditSuiteRoutes({
 });
 
 let twitchChannelService = null;
+const scheduleArtWarming = new Set();
 const scheduleFeed = createScheduleFeedService({
     onChange: snap => broadcastToOverlays('schedule-feed-update', snap),
     onCurrentChange: item => {
         if (item && twitchChannelService) {
             void twitchChannelService.applyForItem(item, { force: false }).catch(() => {});
         }
+    },
+    resolveItemArt: (item, onArtReady) => {
+        if (!item?.title || !gameInfoService) return '';
+        const lookupName = twitchChannelService
+            ? (twitchChannelService.resolveForTitle(item.title, item)?.categoryName || item.title)
+            : item.title;
+        const cached = gameInfoService.publicGameInfo(lookupName);
+        if (cached?.cover || cached?.boxArt) return cached.cover || cached.boxArt;
+        const key = lookupName.toLowerCase();
+        if (!scheduleArtWarming.has(key) && typeof gameInfoService.refreshGameInfo === 'function') {
+            scheduleArtWarming.add(key);
+            void gameInfoService.refreshGameInfo(lookupName)
+                .then(info => { if (info?.cover || info?.boxArt) onArtReady?.(); })
+                .catch(() => {})
+                .finally(() => { setTimeout(() => scheduleArtWarming.delete(key), 60000); });
+        }
+        return '';
     }
 });
 twitchChannelService = createTwitchChannelService({

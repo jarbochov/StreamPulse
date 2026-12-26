@@ -61,6 +61,7 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
         players,
         commentators,
         hosts,
+        coverArt: cleanStr(raw.coverArt || raw.boxArt || raw.image, 500),
         durationMs,
         expectedStartMs,
         expectedEndMs,
@@ -103,6 +104,9 @@ function computeBroadcastSig(snap) {
             systemTech: snap.current.systemTech,
             year: snap.current.year,
             players: snap.current.players,
+            hosts: snap.current.hosts,
+            commentators: snap.current.commentators,
+            coverArt: snap.current.coverArt || '',
             isBreak: snap.current.isBreak,
             isUpNext: snap.current.isUpNext,
             expectedEndMs: snap.current.expectedEndMs ? Math.floor(snap.current.expectedEndMs / 60000) : null
@@ -115,6 +119,9 @@ function computeBroadcastSig(snap) {
             systemTech: u.systemTech,
             year: u.year,
             players: u.players,
+            hosts: u.hosts,
+            commentators: u.commentators,
+            coverArt: u.coverArt || '',
             expectedStartMs: u.expectedStartMs ? Math.floor(u.expectedStartMs / 60000) : null
         }))
     });
@@ -122,19 +129,38 @@ function computeBroadcastSig(snap) {
 
 function createScheduleFeedService({
     onChange = () => {},
-    onCurrentChange = () => {}
+    onCurrentChange = () => {},
+    resolveItemArt = null
 } = {}) {
     let snapshot = emptySnapshot();
     let lastBroadcastSig = '';
     let lastCurrentKey = '';
 
+    function attachArt(item) {
+        if (!item || item.coverArt || typeof resolveItemArt !== 'function') return item;
+        try {
+            const art = resolveItemArt(item, () => {
+                // Background art lookup completed — re-broadcast if this item is still in snapshot
+                const refreshed = getSnapshot();
+                const sig = computeBroadcastSig(refreshed);
+                if (sig !== lastBroadcastSig) {
+                    lastBroadcastSig = sig;
+                    try { onChange(refreshed); } catch { /* ignore */ }
+                }
+            });
+            if (art) return { ...item, coverArt: cleanStr(art, 500) };
+        } catch { /* best-effort */ }
+        return item;
+    }
+
     function getSnapshot() {
         const nowRef = snapshot.countdownActive ? Date.now() : (snapshot.countdownReference || Date.now());
         const enrichItem = item => {
             if (!item) return null;
-            const inMs = item.expectedStartMs ? Math.max(0, item.expectedStartMs - nowRef) : null;
+            const withArt = attachArt(item);
+            const inMs = withArt.expectedStartMs ? Math.max(0, withArt.expectedStartMs - nowRef) : null;
             return {
-                ...item,
+                ...withArt,
                 inMs,
                 inText: inMs !== null ? formatRelativeTime(inMs) : '',
                 inPrefixText: inMs !== null ? formatRelativeTime(inMs, { prefix: true }) : ''
@@ -175,8 +201,8 @@ function createScheduleFeedService({
         };
 
         snapshot = nextSnap;
-        const sig = computeBroadcastSig(nextSnap);
         const enriched = getSnapshot();
+        const sig = computeBroadcastSig(enriched);
         if (sig !== lastBroadcastSig) {
             lastBroadcastSig = sig;
             try { onChange(enriched); } catch { /* ignore listener errors */ }

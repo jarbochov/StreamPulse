@@ -90,7 +90,76 @@ const optCol = v => {
     return col(s, '');
 };
 
+const TIMELINE_FIELD_KEYS = [
+    'system_full', 'system', 'system_tech', 'year', 'subtitle',
+    'players', 'hosts', 'commentators', 'duration', 'custom'
+];
+const TIMELINE_FIELD_ROLES = ['subtitle', 'badge', 'caption', 'title'];
+const TIMELINE_FIELD_SLOTS = ['main', 'title-row'];
+const TIMELINE_FIELD_SHOW_ON = ['both', 'current', 'upcoming'];
+
+function normalizeTimelineField(raw, idx = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const key = TIMELINE_FIELD_KEYS.includes(raw.key) ? raw.key : '';
+    if (!key) return null;
+    const optSize = (raw.fontSize !== null && raw.fontSize !== undefined && raw.fontSize !== '')
+        ? Math.round(clamp(raw.fontSize, 12, 8, 48))
+        : null;
+    return {
+        id: txt(raw.id, `tf_${idx + 1}`, 40),
+        key,
+        slot: pick(raw.slot, TIMELINE_FIELD_SLOTS, 'main'),
+        role: pick(raw.role, TIMELINE_FIELD_ROLES, 'subtitle'),
+        inline: raw.inline === true,
+        showOn: pick(raw.showOn, TIMELINE_FIELD_SHOW_ON, 'both'),
+        prefix: raw.prefix !== undefined ? String(raw.prefix).slice(0, 28) : '',
+        suffix: raw.suffix !== undefined ? String(raw.suffix).slice(0, 28) : '',
+        customText: raw.customText !== undefined ? String(raw.customText).slice(0, 120) : '',
+        fontSize: optSize,
+        fontWeight: ['400', '500', '600', '700', '800'].includes(String(raw.fontWeight || '')) ? String(raw.fontWeight) : '',
+        textTransform: ['none', 'uppercase', 'lowercase', 'capitalize'].includes(raw.textTransform) ? raw.textTransform : '',
+        color: optCol(raw.color),
+        bgColor: optCol(raw.bgColor)
+    };
+}
+
 const TIMELINE_PRESETS = {
+    'game-art-schedule': {
+        label: 'Game Art Schedule',
+        layout: 'stacked-schedule',
+        sourceMode: 'schedule',
+        eventWindow: 'current-upcoming',
+        showHeader: true,
+        showCurrent: true,
+        maxItems: 4,
+        currentEmphasis: 'hero-card',
+        upcomingStyle: 'cards',
+        upcomingOpacity: 90,
+        showArt: 'both',
+        artPosition: 'left',
+        artCurrentSize: 72,
+        artUpcomingSize: 44,
+        artAspect: '3:4',
+        artRadius: 6,
+        currentTitleSize: 20,
+        upcomingTitleSize: 15,
+        metaSize: 12,
+        timeSize: 12,
+        currentWeight: '700',
+        upcomingWeight: '500',
+        nowLabel: 'NOW PLAYING',
+        upNextLabel: 'UP NEXT',
+        upcomingHeader: 'COMING UP',
+        relativeTimeStyle: 'pill',
+        itemFields: [
+            { id: 'tf_1', key: 'system_full', slot: 'main', role: 'badge', inline: false, showOn: 'both', prefix: '', suffix: '' },
+            { id: 'tf_2', key: 'year', slot: 'main', role: 'caption', inline: true, showOn: 'both', prefix: '', suffix: '' },
+            { id: 'tf_3', key: 'subtitle', slot: 'main', role: 'caption', inline: true, showOn: 'both', prefix: '', suffix: '' },
+            { id: 'tf_4', key: 'players', slot: 'main', role: 'subtitle', inline: false, showOn: 'both', prefix: '', suffix: '' },
+            { id: 'tf_5', key: 'hosts', slot: 'main', role: 'caption', inline: true, showOn: 'current', prefix: 'Host: ', suffix: '' }
+        ],
+        style: { background: '#0b1222ee', bgMode: 'gradient', bgGradientTo: '#14203cee', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#38bdf844', borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
     'marathon-schedule': {
         label: 'Marathon Full Schedule',
         layout: 'stacked-schedule',
@@ -294,6 +363,37 @@ function normalizeTimeline(input = {}) {
     const hostsPlacement = placeFrom(src.hostsPlacement, showHosts, 'stacked', PLACE_3);
     const commentatorsPlacement = placeFrom(src.commentatorsPlacement, showCommentators, 'stacked', PLACE_3);
     const defaultCurrentTimeMode = src.showDuration === false ? 'hidden' : 'duration';
+
+    // Build Badge-style composable itemFields[] (preserving full backward compatibility with legacy placement props!)
+    let itemFields;
+    if (Array.isArray(src.itemFields)) {
+        itemFields = src.itemFields.map((f, i) => normalizeTimelineField(f, i)).filter(Boolean).slice(0, 14);
+    } else {
+        itemFields = [];
+        const addLegacy = (key, placement, { prefix = '', role = 'subtitle', firstInlineRef } = {}) => {
+            if (!placement || placement === 'hidden') return;
+            const slot = placement === 'with-title' ? 'title-row' : 'main';
+            const inline = placement === 'inline' ? Boolean(firstInlineRef.seenInline) : false;
+            if (placement === 'inline') firstInlineRef.seenInline = true;
+            itemFields.push(normalizeTimelineField({
+                id: `tf_${itemFields.length + 1}`,
+                key,
+                slot,
+                role,
+                inline,
+                showOn: 'both',
+                prefix
+            }, itemFields.length));
+        };
+        const tracker = { seenInline: false };
+        addLegacy(src.showSystemTech !== false ? 'system_full' : 'system', systemPlacement, { firstInlineRef: tracker });
+        addLegacy('year', yearPlacement, { firstInlineRef: tracker });
+        addLegacy('subtitle', subtitlePlacement, { firstInlineRef: tracker });
+        addLegacy('players', playersPlacement, { prefix: src.playersLabel ? `${String(src.playersLabel).trim()}: ` : '', firstInlineRef: tracker });
+        addLegacy('hosts', hostsPlacement, { prefix: `${(src.hostsLabel !== undefined ? String(src.hostsLabel).trim() : 'Host') ? `${src.hostsLabel !== undefined ? String(src.hostsLabel).trim() : 'Host'}: ` : ''}`, firstInlineRef: tracker });
+        addLegacy('commentators', commentatorsPlacement, { prefix: `${(src.commentatorsLabel !== undefined ? String(src.commentatorsLabel).trim() : 'Comms') ? `${src.commentatorsLabel !== undefined ? String(src.commentatorsLabel).trim() : 'Comms'}: ` : ''}`, firstInlineRef: tracker });
+        itemFields = itemFields.filter(Boolean);
+    }
     return {
         title: txt(src.title, 'RUN OF SHOW', 80),
         layout: pick(src.layout, ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'], 'horizontal'),
@@ -385,6 +485,20 @@ function normalizeTimeline(input = {}) {
         playersLabel: src.playersLabel !== undefined ? String(src.playersLabel).trim().slice(0, 24) : '',
         hostsLabel: src.hostsLabel !== undefined ? String(src.hostsLabel).trim().slice(0, 24) : 'Host',
         commentatorsLabel: src.commentatorsLabel !== undefined ? String(src.commentatorsLabel).trim().slice(0, 24) : 'Comms',
+
+        // Game Box Art (IGDB / Twitch Category Mapping)
+        showArt: pick(src.showArt, ['off', 'both', 'current-only', 'upcoming-only'], 'off'),
+        artPosition: pick(src.artPosition, ['left', 'right', 'background'], 'left'),
+        artCurrentSize: Math.round(clamp(src.artCurrentSize, 72, 28, 180)),
+        artUpcomingSize: Math.round(clamp(src.artUpcomingSize, 44, 22, 120)),
+        artAspect: pick(src.artAspect, ['3:4', '1:1', '16:9'], '3:4'),
+        artRadius: Math.round(clamp(src.artRadius, 6, 0, 24)),
+        artFit: pick(src.artFit, ['cover', 'contain'], 'cover'),
+        artBorderWidth: Math.round(clamp(src.artBorderWidth, 1, 0, 4)),
+        artBgOpacity: Math.round(clamp(src.artBgOpacity, 22, 6, 65)),
+
+        // Badge-style composable fields
+        itemFields,
 
         segments,
         style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
@@ -530,6 +644,8 @@ module.exports = {
     SPLITS_PRESETS,
     normalizeSplits,
     TIMELINE_PRESETS,
+    TIMELINE_FIELD_KEYS,
+    normalizeTimelineField,
     normalizeTimeline,
     COMPARISON_PRESETS,
     normalizeComparison,
