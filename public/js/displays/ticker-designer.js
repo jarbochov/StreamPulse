@@ -32,11 +32,14 @@ const COLOR_FIELDS = [
     ['borderColor', 'Border color']
 ];
 
-export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, getSets, getVariables, onChange, pickColor, pickFont }) {
+export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, getSets, getVariables, getRundown, getOntimeEnabled = () => true, onScheduleSource, onChange, pickColor, pickFont }) {
     function ensureTicker() {
         const draft = getDraft();
         if (!draft) return null;
-        draft.ticker = { ...defaultTicker(), ...(draft.ticker || {}) };
+        draft.ticker ||= {};
+        for (const [key, value] of Object.entries(defaultTicker())) {
+            if (!(key in draft.ticker)) draft.ticker[key] = value;
+        }
         return draft.ticker;
     }
 
@@ -51,7 +54,21 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
         const selectedSet = sets.find(s => s.id === draft.catalogId);
         const setFields = selectedSet?.fields || [];
 
-        const sourceHtml = cfg.sourceMode === 'set'
+        const scheduleChoices = window.OverlayShared?.scheduleFieldOptions?.(getRundown?.(), sets) || [];
+        const scheduleSelect = (field, label, fallback, optional = false) => `<div class="control-field"><label>${esc(label)}</label><select class="select input" data-ticker-field="${field}">${optional ? '<option value="">None</option>' : ''}${scheduleChoices.map(([key, name]) => `<option value="${esc(key)}"${(cfg[field] || fallback) === key ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></div>`;
+        const sourceHtml = cfg.sourceMode === 'schedule'
+            ? `<div class="control-grid">
+                ${scheduleSelect('scheduleLabelField', 'Main text field', 'schedule:standard:title')}
+                ${scheduleSelect('scheduleSubField', 'Subtitle field', '', true)}
+                ${scheduleSelect('scheduleImageField', 'Image field', '', true)}
+                <div class="control-field"><label>Schedule range</label><select class="select input" data-ticker-field="scheduleRange">
+                    ${[['current', 'Current only'], ['current-upcoming', 'Current and upcoming'], ['all', 'Entire rundown']].map(([key, label]) => `<option value="${key}"${(cfg.scheduleRange || 'current-upcoming') === key ? ' selected' : ''}>${label}</option>`).join('')}
+                </select></div>
+                <div class="control-field"><label>Maximum items (1–100)</label><input class="input" type="number" min="1" max="100" value="${esc(cfg.maxItems)}" data-ticker-field="maxItems"></div>
+                <div class="control-field toggle-field"><input id="ticker-schedule-breaks" type="checkbox" data-ticker-check="scheduleIncludeBreaks"${cfg.scheduleIncludeBreaks ? ' checked' : ''}><label for="ticker-schedule-breaks">Include breaks</label></div>
+                <div class="control-field toggle-field"><input id="ticker-schedule-images" type="checkbox" data-ticker-check="showImages"${cfg.showImages ? ' checked' : ''}><label for="ticker-schedule-images">Show thumbnails</label></div>
+            </div>`
+            : cfg.sourceMode === 'set'
             ? `<div class="control-grid">
                 <div class="control-field"><label for="ticker-set-select">Variable Set</label>
                     <select id="ticker-set-select" class="select input" data-ticker-set="catalogId">
@@ -90,11 +107,13 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
 
         designRoot.innerHTML = `
             <div class="builder-card-heading">
-                <div><h3>1. Ticker feed source</h3><p class="display-muted">Stream headlines from a List variable or a Variable Set (Sponsors, Schedule, Shoutouts).</p></div>
+                <div><h3>1. Ticker feed source</h3><p class="display-muted">Stream headlines from a List variable or Variable Set${getOntimeEnabled() ? ', or Ontime schedule' : ''}.</p></div>
                 <div class="tabs-nav" role="group" aria-label="Ticker source">
                     <button type="button" class="tab-btn${cfg.sourceMode === 'list' ? ' active' : ''}" data-ticker-source="list">List Variable</button>
                     <button type="button" class="tab-btn${cfg.sourceMode === 'set' ? ' active' : ''}" data-ticker-source="set">Variable Set</button>
+                    ${getOntimeEnabled() ? `<button type="button" class="tab-btn${cfg.sourceMode === 'schedule' ? ' active' : ''}" data-ticker-source="schedule">Ontime schedule</button>` : cfg.sourceMode === 'schedule' ? '<button type="button" class="tab-btn active" disabled>Ontime schedule (disabled)</button>' : ''}
                 </div>
+                ${!getOntimeEnabled() && cfg.sourceMode === 'schedule' ? '<p class="display-muted">This saved source is preserved until Ontime is enabled again.</p>' : ''}
             </div>
             ${sourceHtml}
             <div class="builder-card-heading" style="margin-top:20px;">
@@ -150,12 +169,6 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
                 <div class="control-field"><label for="ticker-fs">Font size (px)</label><input id="ticker-fs" class="input" type="number" min="10" max="48" value="${esc(cfg.fontSize)}" data-ticker-field="fontSize"></div>
                 <div class="control-field"><label for="ticker-bw">Border width (px)</label><input id="ticker-bw" class="input" type="number" min="0" max="8" step="0.5" value="${esc(cfg.borderWidth)}" data-ticker-field="borderWidth"></div>
                 <div class="control-field"><label for="ticker-rad">Corner radius (px)</label><input id="ticker-rad" class="input" type="number" min="0" max="48" value="${esc(cfg.radius)}" data-ticker-field="radius"></div>
-                <div class="control-field"><label for="ticker-font">Font family</label>
-                    <span class="display-color-pair">
-                        <input id="ticker-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-ticker-field="fontFamily">
-                        <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-ticker-pick-font="1" title="Bind font variable">{}</button>
-                    </span>
-                </div>
             </div>
         `;
     }
@@ -168,7 +181,7 @@ export function createTickerDesigner(designRoot, appearanceRoot, { getDraft, get
             const cfg = ensureTicker();
             if (!cfg) return;
             const src = event.target.closest('[data-ticker-source]');
-            if (src) { cfg.sourceMode = src.dataset.tickerSource === 'set' ? 'set' : 'list'; renderDesign(); onChange(); return; }
+            if (src) { cfg.sourceMode = ['set', 'schedule'].includes(src.dataset.tickerSource) ? src.dataset.tickerSource : 'list'; renderDesign(); onChange(); if (cfg.sourceMode === 'schedule') onScheduleSource?.(); return; }
             const thm = event.target.closest('[data-ticker-theme]');
             if (thm) {
                 const id = thm.dataset.tickerTheme;

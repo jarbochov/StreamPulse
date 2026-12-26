@@ -300,6 +300,9 @@
         let forceSample = params.get('sample') === '1';
         let isPreview = params.get('preview') === '1' || params.get('sample') === '1';
         let layoutMode = (params.get('layout') || params.get('mode') || 'tree').toLowerCase(); // 'tree' | 'active' | 'hud' | 'compact' | 'focus' | 'dynamic'
+        let liveControl = false;
+        let dynamicView = { display: 'tree', section: 'all', followActive: false, targetMatchId: null };
+        let dynamicTournamentId = null;
         let isFocusMode = false;
         let isGlideEnabled = true;
         let bracketView = 'all';
@@ -352,6 +355,12 @@
             forceSample = params.get('sample') === '1';
             isPreview = params.get('preview') === '1' || params.get('sample') === '1';
             layoutMode = (params.get('layout') || params.get('mode') || 'tree').toLowerCase();
+            liveControl = isPollMode && params.get('control') === 'live';
+            if (liveControl && currentTournament?.viewSettings?.dynamic) dynamicView = { ...dynamicView, ...currentTournament.viewSettings.dynamic };
+            if (!liveControl) {
+                manualTargetMatchId = null;
+                manualTargetRound = null;
+            }
             const cameraExplicitlyOff = params.get('focus') === '0' || params.get('camera') === '0' || params.get('dynamic') === '0';
             const cameraExplicitlyOn = params.get('focus') === '1' || params.get('camera') === '1' || params.get('dynamic') === '1';
             isFocusMode = !cameraExplicitlyOff && (layoutMode === 'focus' || layoutMode === 'dynamic' || layoutMode === 'zoom' || cameraExplicitlyOn);
@@ -528,6 +537,8 @@
                     tournament = getFallbackSample();
                 } else {
                     currentTournament = null;
+                    dynamicTournamentId = null;
+                    dynamicView = { display: 'tree', section: 'all', followActive: false, targetMatchId: null };
                     if (lastRenderSignature === 'empty') return;
                     lastRenderSignature = 'empty';
                     const emptyTitle = isPollMode ? 'No active audience bracket' : 'No active tournament bracket';
@@ -544,14 +555,39 @@
             }
 
             currentTournament = tournament;
-            const signature = JSON.stringify(tournament);
+            if (liveControl) {
+                if (dynamicTournamentId !== tournament.id) {
+                    dynamicTournamentId = tournament.id;
+                    dynamicView = { display: 'tree', section: 'all', followActive: false, targetMatchId: null, ...tournament.viewSettings?.dynamic };
+                }
+                const matches = tournament.matches || [];
+                const selected = dynamicView.followActive
+                    ? (matches.find(match => match.id === tournament.activeMatchId) ||
+                        matches.find(match => match.status === 'ACTIVE') ||
+                        matches.find(match => !match.isBye && match.status === 'PENDING' &&
+                            match.entrant1?.name && match.entrant1.name !== 'TBD' &&
+                            match.entrant2?.name && match.entrant2.name !== 'TBD'))
+                    : matches.find(match => match.id === dynamicView.targetMatchId);
+                bracketView = selected && (dynamicView.followActive || (dynamicView.display === 'focus' && dynamicView.targetMatchId))
+                    ? (selected.bracket === 'grand_finals' ? 'finals' : selected.bracket || 'winners')
+                    : dynamicView.section;
+                manualTargetRound = null;
+                manualTargetMatchId = dynamicView.followActive ? null : dynamicView.targetMatchId;
+                layoutMode = dynamicView.display === 'match' ? 'active' : 'tree';
+                isFocusMode = dynamicView.display === 'focus';
+            }
+            const signature = JSON.stringify(liveControl ? [tournament, dynamicView] : tournament);
             if (signature === lastRenderSignature) return;
             lastRenderSignature = signature;
 
             // Trigger Champion celebration once
             if (tournament.status === 'COMPLETED' && tournament.champion && lastCelebratedChampion !== tournament.champion) {
                 lastCelebratedChampion = tournament.champion;
-                if (enableConfetti) burstConfetti();
+                const confettiOverride = params.get('confetti');
+                const shouldConfetti = confettiOverride != null
+                    ? (confettiOverride === '1' || confettiOverride === 'true')
+                    : (tournament.celebration ? tournament.celebration.confetti !== false : enableConfetti);
+                if (shouldConfetti) burstConfetti();
             }
 
             // Check layout mode: HUD / Active match vs Bracket Tree
@@ -807,6 +843,16 @@
 
         function applyLiveViewCommand(viewData) {
             if (!viewData) return;
+            if (liveControl) {
+                const next = viewData.dynamic ? { ...dynamicView, ...viewData.dynamic } : dynamicView;
+                const changed = JSON.stringify(next) !== JSON.stringify(dynamicView);
+                dynamicView = next;
+                if (changed && currentTournament) {
+                    lastRenderSignature = null;
+                    renderTournament(currentTournament);
+                }
+                return;
+            }
             let bracketChanged = false;
             let focusChanged = false;
 
@@ -883,7 +929,7 @@
         // Render Active Match HUD
         function renderActiveMatchHud(tournament) {
             const matches = tournament.matches || [];
-            let activeMatch = matches.find(m => m.id === tournament.activeMatchId) ||
+            let activeMatch = (liveControl ? findFocusTargetMatch(tournament) : null) || matches.find(m => m.id === tournament.activeMatchId) ||
                               matches.find(m => m.status === 'ACTIVE') ||
                               matches.find(m => m.status === 'PENDING' && m.entrant1?.name !== 'TBD' && m.entrant2?.name !== 'TBD') ||
                               matches[matches.length - 1];
@@ -1526,13 +1572,20 @@
                     if (msg.type === 'tournament-view' || msg.type === 'poll-tournament-view') {
                         const viewData = msg.data || {};
                         const matchType = (isPollMode && (msg.type === 'poll-tournament-view' || viewData.isPoll)) ||
-                                          (!isPollMode && (msg.type === 'tournament-view' || !viewData.isPoll));
+                                          (!isPollMode && msg.type === 'tournament-view' && !viewData.isPoll);
                         if (matchType) {
                             applyLiveViewCommand(viewData);
                         }
                     } else if (msg.type === tourneyWsEvent) {
                         stateVersion++;
                         currentTournament = msg.data;
+                        if (liveControl && currentTournament) {
+                            dynamicTournamentId = currentTournament.id;
+                            dynamicView = {
+                                display: 'tree', section: 'all', followActive: false, targetMatchId: null,
+                                ...currentTournament.viewSettings?.dynamic
+                            };
+                        }
                         if (currentTournament?.viewSettings) {
                             applyLiveViewCommand(currentTournament.viewSettings);
                         }
@@ -1600,6 +1653,7 @@
                     if (event.origin && event.origin !== 'null' && window.location.origin !== 'null' && event.origin !== window.location.origin) return;
                     const prevForceSample = forceSample;
                     applyTourneyPreviewParams(msg.params || '');
+                    if (liveControl && currentTournament?.viewSettings?.dynamic) dynamicView = { ...dynamicView, ...currentTournament.viewSettings.dynamic };
                     lastRenderSignature = null;
                     if (prevForceSample !== forceSample) {
                         loadInitial();

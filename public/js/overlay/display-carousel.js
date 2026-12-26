@@ -734,6 +734,7 @@ function justifyFor(verticalAlign) {
 
 function cardShadowCss(mode, accentColor) {
     if (mode === 'soft') return '0 8px 24px rgba(0, 0, 0, 0.28)';
+    if (mode === 'crisp') return '0 6px 0 rgba(0, 0, 0, 0.42)';
     if (mode === 'elevated') return '0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.24)';
     if (mode === 'glow') return `0 0 24px ${hexToRgba(accentColor, 0.42)}, 0 8px 24px rgba(0, 0, 0, 0.36)`;
     return 'none';
@@ -918,10 +919,11 @@ export function renderDisplayCarousel(host, element, status = {}, definition = {
         }
         card.style.border = cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${borderColor}` : 'none';
         card.style.borderRadius = `${cfg.radius}px`;
-        card.style.boxShadow = cardShadowCss(cfg.cardShadow, effAccent);
+        const textOnly = cfg.borderWidth === 0 && !grad && !bgEndColor && (effBg === 'transparent' || /^#[a-f0-9]{6}00$/i.test(effBg));
+        card.style.boxShadow = textOnly ? '' : cardShadowCss(cfg.cardShadow, effAccent);
         applyDisplayBorderEffects(card, definition.carousel || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
-        card.style.backdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
-        card.style.webkitBackdropFilter = cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
+        card.style.backdropFilter = !textOnly && cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
+        card.style.webkitBackdropFilter = !textOnly && cfg.backdropBlur > 0 ? `blur(${cfg.backdropBlur}px)` : '';
         if (accentBarEl) accentBarEl.style.background = effAccent;
         if (progressBar) progressBar.style.background = effAccent;
         return effAccent;

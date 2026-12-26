@@ -206,7 +206,7 @@
             konamiIdx = key === KONAMI_SEQ[0] ? 1 : 0;
         }
     });
-    let moduleState = { chatbot: true, clips: true, weather: true, music: true, hashtags: true, polls: true, versus: true, trivia: false, subathon: false, obsBorders: true, obsPatterns: true, obsLayout: false, multiplayerBingo: false, promoCreator: false, creditSuite: false };
+    let moduleState = { chatbot: true, clips: true, weather: true, music: true, hashtags: true, polls: true, versus: true, trivia: false, subathon: false, obsBorders: true, obsPatterns: true, obsLayout: false, multiplayerBingo: false, promoCreator: false, creditSuite: false, ontime: false };
     try {
         const cached = localStorage.getItem(MODULE_STORAGE_KEY);
         if (cached) {
@@ -264,6 +264,7 @@
             { heading: 'Data & Social' },
             { label: 'Placeholders & Variables', href: '/placeholders.html' },
             { label: 'Operator Mode', href: '/operator.html' },
+            { label: 'Ontime & Schedule Sync', href: '/tools/ontime.html', module: 'ontime' },
             { label: 'Hashtag Tools', href: '/manage-hashtags.html', module: 'hashtags' },
             { heading: 'Production & Exports' },
             { label: 'Promo Creator', href: '/promo-creator.html', module: 'promoCreator' },
@@ -386,6 +387,7 @@
         // 4. Production & Exports
         list.push({ label: 'Promo Creator', href: '/promo-creator.html', group: 'Production & Exports', module: 'promoCreator', keywords: 'promo creator announcement graphic export png mp4 social' });
         list.push({ label: 'Credit Suite', href: '/tools/credit-suite.html', group: 'Production & Exports', module: 'creditSuite', keywords: 'credit suite cinema film credits crawl timeline scroll mp4 webm prores alpha overlay' });
+        list.push({ label: 'Ontime & Schedule Sync', href: '/tools/ontime.html', group: 'Data & Social', module: 'ontime', keywords: 'ontime schedule marathon rundown relative twitch category sync lineup' });
 
         // 5. OBS Studios
         list.push({ label: 'OBS Border Studio (Beta)', href: '/tools/obs-borders.html', group: 'OBS Studios', module: 'obsBorders', keywords: 'obs border studio shader filter metal lua outset bevel rounded corners' });
@@ -1251,6 +1253,10 @@
             }
             if (event.detail.credit_suite_enabled !== undefined && moduleState.creditSuite !== (event.detail.credit_suite_enabled === true)) {
                 moduleState.creditSuite = event.detail.credit_suite_enabled === true;
+                changed = true;
+            }
+            if (event.detail.ontime_enabled !== undefined && moduleState.ontime !== (event.detail.ontime_enabled === true)) {
+                moduleState.ontime = event.detail.ontime_enabled === true;
                 changed = true;
             }
             if (changed) {

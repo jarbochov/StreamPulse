@@ -3,7 +3,7 @@ import variablePaths from '../../../shared/variable-paths.cjs';
 import variableSetItems from '../../../shared/variable-set-items.cjs';
 import colorContrast from '../../../shared/color-contrast.cjs';
 const { variableKey } = variablePaths;
-const { resolveSetItemToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
+const { resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
 const { splitColorModifierChain, applyColorModifiers } = colorContrast;
 import { loadDisplayLibrary } from './displays.js';
 import { linkedPlaceholders } from './linked-placeholders.js';
@@ -248,6 +248,79 @@ function flattenExternal(value, prefix, out, depth = 0) {
     for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
     return out;
 }
+function scheduleValues(status) {
+    const feed = status.scheduleFeed;
+    if (!feed || typeof feed !== 'object') return {};
+    const out = {};
+    const writePrefixes = feed.provider === 'ontime' ? ['schedule', 'ontime'] : ['schedule'];
+    const emit = (suffix, val) => {
+        if (val === undefined || val === null) return;
+        for (const p of writePrefixes) out[`${p}.${suffix}`] = val;
+    };
+    emit('provider', feed.provider || '');
+    emit('playback', feed.playback || '');
+    emit('countdown_active', feed.countdownActive ? 'true' : 'false');
+    emit('delay', Math.round((Number(feed.delayMs) || 0) / 60000));
+    if (feed.current) {
+        const c = feed.current;
+        emit('now.id', c.id || '');
+        emit('now.title', c.title || '');
+        emit('now.subtitle', c.subtitle || '');
+        emit('now.category', c.category || '');
+        emit('now.system', c.system || '');
+        emit('now.system_icon', c.systemMeta?.icon || '');
+        emit('now.system_color', c.systemMeta?.color || '');
+        emit('now.system_tech', c.systemTech || '');
+        emit('now.system_tech_icon', c.systemTechMeta?.icon || '');
+        emit('now.system_tech_color', c.systemTechMeta?.color || '');
+        emit('now.year', c.year || '');
+        emit('now.cover_art', c.coverArt || '');
+        emit('now.players', Array.isArray(c.players) ? c.players.join(', ') : '');
+        emit('now.hosts', Array.isArray(c.hosts) ? c.hosts.join(', ') : '');
+        emit('now.commentators', Array.isArray(c.commentators) ? c.commentators.join(', ') : '');
+        emit('now.tags', Array.isArray(c.tags) ? c.tags.join(' ') : '');
+        if (c.custom && typeof c.custom === 'object') {
+            for (const [k, v] of Object.entries(c.custom).slice(0, 24)) {
+                const slug = String(k).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+                if (slug && v !== undefined && v !== null) emit(`now.custom.${slug}`, String(v));
+            }
+        }
+    }
+    if (feed.next) {
+        const n = feed.next;
+        emit('next.id', n.id || '');
+        emit('next.title', n.title || '');
+        emit('next.system', n.system || '');
+        emit('next.system_icon', n.systemMeta?.icon || '');
+        emit('next.system_color', n.systemMeta?.color || '');
+        emit('next.system_tech', n.systemTech || '');
+        emit('next.year', n.year || '');
+        emit('next.cover_art', n.coverArt || '');
+        emit('next.players', Array.isArray(n.players) ? n.players.join(', ') : '');
+        emit('next.tags', Array.isArray(n.tags) ? n.tags.join(' ') : '');
+        emit('next.in', n.inText || '');
+        emit('next.in_prefix', n.inPrefixText || '');
+        emit('next.time_iso', n.timeIso || '');
+    }
+    const upcoming = Array.isArray(feed.upcoming) ? feed.upcoming.slice(0, 10) : [];
+    upcoming.forEach((u, idx) => {
+        const n = idx + 1;
+        emit(`upcoming.${n}.id`, u.id || '');
+        emit(`upcoming.${n}.title`, u.title || '');
+        emit(`upcoming.${n}.system`, u.system || '');
+        emit(`upcoming.${n}.system_icon`, u.systemMeta?.icon || '');
+        emit(`upcoming.${n}.system_color`, u.systemMeta?.color || '');
+        emit(`upcoming.${n}.system_tech`, u.systemTech || '');
+        emit(`upcoming.${n}.year`, u.year || '');
+        emit(`upcoming.${n}.cover_art`, u.coverArt || '');
+        emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(', ') : '');
+        emit(`upcoming.${n}.tags`, Array.isArray(u.tags) ? u.tags.join(' ') : '');
+        emit(`upcoming.${n}.in`, u.inText || '');
+        emit(`upcoming.${n}.in_prefix`, u.inPrefixText || '');
+    });
+    return out;
+}
+
 function externalValues(status) {
     const out = {};
     for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
@@ -621,6 +694,7 @@ function variableTable(status = {}, context = {}, now = Date.now()) {
         ...triviaValues(status, now),
         ...tierListValues(status, now),
         ...subathonValues(status),
+        ...scheduleValues(status),
         ...customVarValues(status, linked, now),
         'stream.category': status.stream?.category?.name,
         'stream.live': status.viewers?.live ? 'yes' : 'no',
@@ -870,6 +944,10 @@ function expandVariables(value, status, context = {}, keepEmpty = false, _depth 
     for (const [key, type] of Object.entries(table.__types)) if (type === 'template' && !tplMap.has(key)) tplMap.set(key, table[key]);
     const numberNames = new Set(enabledVars.filter(v => v.type === 'number' || v.type === 'counter').map(v => `var.${variableKey(v)}`));
     return String(value ?? '').replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*(?:\|([^{}]*?))?\s*\}\}/g, (match, name, format) => {
+        if (name.startsWith('var.') && ['format:short', 'format:short-label'].includes(format?.trim())) {
+            const formatted = resolveFormattedSetToken(name, status, format.trim() === 'format:short-label');
+            if (formatted.matched) return String(formatted.value ?? '');
+        }
         if (name.startsWith('var.') && name.endsWith('.icon') && !table.__types[name]) {
             let iconCls = String(table[name] || '').trim();
             if (!iconCls && !Object.prototype.hasOwnProperty.call(table, name)) {

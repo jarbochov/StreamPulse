@@ -510,42 +510,100 @@ function createTwitchService(options = {}) {
         return null;
     }
 
-    async function updateChannelCategory(categoryName, gameId = null) {
+    async function searchCategories(query, first = 10) {
+        const cleanQuery = String(query || '').trim();
+        if (!cleanQuery) return [];
+        try {
+            const res = await twitchHelixRequest('/search/categories', {
+                method: 'GET',
+                params: { query: cleanQuery, first: Math.max(1, Math.min(20, Number(first) || 10)) }
+            });
+            if (res.status >= 200 && res.status < 300 && Array.isArray(res.body?.data)) {
+                return res.body.data.map(c => ({
+                    id: String(c.id || ''),
+                    name: String(c.name || ''),
+                    boxArtUrl: String(c.box_art_url || '')
+                }));
+            }
+        } catch (err) {
+            warn('[Twitch] searchCategories error:', err.message);
+        }
+        return [];
+    }
+
+    async function updateChannelInfo({ title = undefined, categoryName = undefined, gameId = undefined } = {}) {
         const broadcasterId = getBroadcasterId();
         if (!twitchAccessToken || !broadcasterId) {
             return { ok: false, error: 'Twitch is not connected or broadcaster ID is missing' };
         }
 
-        let resolvedGameId = gameId;
-        let resolvedName = categoryName;
+        const body = {};
+        let resolvedGameId = gameId || '';
+        let resolvedName = categoryName || '';
 
-        if (!resolvedGameId && categoryName) {
-            const category = await getGameCategoryByName(categoryName);
-            if (category) {
-                resolvedGameId = category.id;
-                resolvedName = category.name;
+        if (categoryName !== undefined || gameId !== undefined) {
+            if (!resolvedGameId && resolvedName) {
+                const category = await getGameCategoryByName(resolvedName);
+                if (category) {
+                    resolvedGameId = category.id;
+                    resolvedName = category.name;
+                }
             }
+            if (!resolvedGameId && resolvedName) {
+                return { ok: false, error: `Could not find Twitch category for "${resolvedName}"` };
+            }
+            body.game_id = resolvedGameId || '';
         }
 
-        if (!resolvedGameId && categoryName) {
-            return { ok: false, error: `Could not find Twitch category for "${categoryName}"` };
+        if (title !== undefined && String(title).trim()) {
+            body.title = String(title).trim().slice(0, 140);
+        }
+
+        if (!Object.keys(body).length) {
+            return { ok: false, error: 'No channel fields provided to update' };
         }
 
         try {
             const res = await twitchHelixRequest('/channels', {
                 method: 'PATCH',
                 params: { broadcaster_id: broadcasterId },
-                body: { game_id: resolvedGameId || '' }
+                body
             });
             if (res.status >= 200 && res.status < 300) {
-                log(`[Twitch] Updated channel category to "${resolvedName || 'None'}" (ID: ${resolvedGameId || 'none'})`);
-                return { ok: true, gameId: resolvedGameId || '', categoryName: resolvedName || '' };
+                log(`[Twitch] Updated channel info (${body.game_id !== undefined ? `category="${resolvedName || 'None'}"` : ''}${body.title ? `${body.game_id !== undefined ? ', ' : ''}title="${body.title}"` : ''})`);
+                return { ok: true, gameId: resolvedGameId || '', categoryName: resolvedName || '', title: body.title || '' };
             }
-            const errMsg = res.body?.message || `Failed to update Twitch category (HTTP ${res.status})`;
+            const errMsg = res.body?.message || `Failed to update Twitch channel (HTTP ${res.status})`;
             warn('[Twitch] Update channel error:', errMsg);
             return { ok: false, error: errMsg, status: res.status };
         } catch (err) {
             error('[Twitch] Update channel exception:', err.message);
+            return { ok: false, error: err.message };
+        }
+    }
+
+    async function updateChannelCategory(categoryName, gameId = null) {
+        return updateChannelInfo({ categoryName, gameId: gameId || undefined });
+    }
+
+    async function createStreamMarker(description = '') {
+        const broadcasterId = getBroadcasterId();
+        if (!twitchAccessToken || !broadcasterId) {
+            return { ok: false, error: 'Twitch is not connected or broadcaster ID is missing' };
+        }
+        try {
+            const body = { user_id: broadcasterId };
+            const desc = String(description || '').trim().slice(0, 140);
+            if (desc) body.description = desc;
+            const res = await twitchHelixRequest('/streams/markers', {
+                method: 'POST',
+                body
+            });
+            if (res.status >= 200 && res.status < 300) {
+                return { ok: true, marker: res.body?.data?.[0] || null };
+            }
+            return { ok: false, error: res.body?.message || `HTTP ${res.status}`, status: res.status };
+        } catch (err) {
             return { ok: false, error: err.message };
         }
     }
@@ -978,7 +1036,10 @@ function createTwitchService(options = {}) {
         deleteScheduleSegment,
         getSchedule,
         getGameCategoryByName,
+        searchCategories,
         updateChannelCategory,
+        updateChannelInfo,
+        createStreamMarker,
         twitchCreateClip,
         twitchCreateClipFromVod,
         getTwitchAuthenticatedUserId,

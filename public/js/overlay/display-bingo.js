@@ -4,7 +4,7 @@ import {
 } from '../../../shared/display-bingo.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -40,7 +40,7 @@ function ensureBingoStyles() {
 .sp-bingo-display[data-bingo-theme="arcade"] .sp-bingo-board {
     box-shadow: 0 0 16px color-mix(in srgb, var(--bng-stamp, #e879f9) 35%, transparent);
 }
-.sp-bingo-display[data-bingo-theme="minimal"] .sp-bingo-board {
+.sp-bingo-display[data-bingo-theme="minimal"]:not([data-shared-surface="true"]) .sp-bingo-board {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -146,6 +146,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-bingo-display';
     root.dataset.bingoTheme = cfg.theme;
+    root.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root.dataset.bingoSize = String(board.size);
     root.dataset.bingoCount = String(board.bingoCount);
     root.style.setProperty('--bng-stamp', stampColor);
@@ -177,6 +178,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
         boxSizing: 'border-box',
         overflow: 'hidden'
     });
+    const textOnly = applyLegacyDisplaySurface(boardEl, { ...cfg, background: cfg.boardBackground }, (value, fallback) => resolveColor(value, fallback, status));
     applyDisplayBorderEffects(boardEl, definition.bingo || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     if (cfg.showHeader && cfg.headerText) {
@@ -196,7 +198,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
                     textAlign: 'center',
                     padding: '4px 0',
                     borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
-                    background: headerBg,
+                    background: textOnly ? 'transparent' : headerBg,
                     color: headerText,
                     fontWeight: 'inherit',
                     fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.25))}px`,
@@ -212,7 +214,7 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
                 textAlign: 'center',
                 padding: '5px 10px',
                 borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.5))}px`,
-                background: headerBg,
+                background: textOnly ? 'transparent' : headerBg,
                 color: headerText,
                 fontWeight: 'inherit',
                 fontSize: `${Math.max(12, Math.round(cfg.fontSize * 1.15))}px`,
@@ -250,7 +252,8 @@ export function renderDisplayBingo(host, element, status = {}, definition) {
             gap: '3px',
             padding: '6px',
             textAlign: 'center',
-            background: cell.stamped ? (cfg.stampStyle === 'fill' ? cellStampColor : stampedBg) : cellBg,
+            background: textOnly ? 'transparent' : cell.stamped ? (cfg.stampStyle === 'fill' ? cellStampColor : stampedBg) : cellBg,
+            boxShadow: textOnly ? 'none' : '',
             color: textColor,
             border: cfg.borderWidth > 0 ? `${cfg.borderWidth}px solid ${cell.winning ? bingoColor : borderColor}` : 'none',
             borderRadius: `${Math.max(3, Math.round(cfg.radius * 0.65))}px`,

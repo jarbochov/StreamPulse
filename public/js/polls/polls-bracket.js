@@ -72,7 +72,7 @@ export async function loadPollTournamentLibrary(force = false) {
                         pollTournamentTemplates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
                     $('tournament-templates-list').innerHTML = pollTournamentTemplates.length
                         ? pollTournamentTemplates.map(t => `<div class="history-item tournament-library-item" data-template-id="${esc(t.id)}">
-                            <div><div class="history-title">${esc(t.name)}</div><div class="history-meta">${esc(tournamentSummary(t))} · ${t.matchDuration}s per match${t.blind ? ' · Blind' : ''} · <button class="btn-secondary btn-sm" data-library-action="copy-id" data-id="${esc(t.id)}" title="Copy tournament template ID for Companion">Copy ID</button></div></div>
+                            <div><div class="history-title">${esc(t.name)}</div><div class="history-meta">${esc(tournamentSummary(t))} · ${t.matchDuration ? `${t.matchDuration}s per match` : 'Manual'}${t.blind ? ' · Blind' : ''} · <button class="btn-secondary btn-sm" data-library-action="copy-id" data-id="${esc(t.id)}" title="Copy tournament template ID for Companion">Copy ID</button></div></div>
                             <div style="display: flex; gap: 0.4rem;"><button class="btn-secondary btn-sm" data-library-action="load-template" data-id="${esc(t.id)}">Load Template</button><button class="btn-danger btn-sm" data-library-action="delete-template" data-id="${esc(t.id)}">Delete</button></div>
                         </div>`).join('') : '<p class="history-meta">No tournament templates yet. Save one from the creation form or the current bracket.</p>';
                     $('tournament-history-list').innerHTML = pollTournamentSavedBrackets.length
@@ -101,6 +101,16 @@ export function tournamentFormSettings() {
                     loadedTournamentTemplate?.entrants.find(e => typeof e === 'object' && tournamentEntrantLabel(e) === name) || name),
                 matchDuration: Number($('tourney-duration').value),
                 blind: $('tourney-blind').checked,
+                numberVoting: $('tourney-vote-numbers').checked,
+                keywordVoting: $('tourney-vote-keywords').checked,
+                allowVoteChange: $('tourney-vote-change').checked,
+                subMultiplier: $('tourney-sub-multiplier').checked ? 2 : 1,
+                celebration: {
+                    ...loadedTournamentTemplate?.celebration,
+                    sound: $('tourney-celebration-sound').value,
+                    volume: Number($('tourney-celebration-volume').value),
+                    confetti: $('tourney-celebration-confetti').checked
+                },
                 announceChat: $('tourney-announce-chat').checked,
                 progressionMode: 'vote', scoringType: 'points', bestOf: 0, isPoll: true
             };
@@ -148,6 +158,17 @@ export function loadPollTournamentTemplate(id) {
             }
             duration.value = String(template.matchDuration);
             $('tourney-blind').checked = template.blind;
+            $('tourney-vote-numbers').checked = template.numberVoting !== false;
+            $('tourney-vote-keywords').checked = template.keywordVoting !== false;
+            $('tourney-vote-change').checked = Boolean(template.allowVoteChange);
+            $('tourney-sub-multiplier').checked = template.subMultiplier > 1;
+            const sound = String(template.celebration?.sound || '');
+            const soundSelect = $('tourney-celebration-sound');
+            if (![...soundSelect.options].some(option => option.value === sound)) soundSelect.add(new Option(sound, sound));
+            soundSelect.value = sound;
+            $('tourney-celebration-volume').value = template.celebration?.volume ?? 75;
+            $('tourney-volume-val').textContent = `${$('tourney-celebration-volume').value}%`;
+            $('tourney-celebration-confetti').checked = template.celebration?.confetti !== false;
             $('tourney-announce-chat').checked = template.announceChat !== false;
             setCreatePollTourneyLogo(template.logo || '');
             switchTab('tourney');
@@ -294,7 +315,7 @@ export async function launchTournament() {
                 progressionMode: currentCreateTourneyMode,
                 scoringType: isManual ? 'bestOf' : 'points',
                 bestOf: 0,
-                matchDuration: !isManual ? (parseInt($('tourney-duration').value, 10) || 60) : 0,
+                matchDuration: !isManual ? Number($('tourney-duration').value) : 0,
                 blind: !isManual ? $('tourney-blind').checked : false,
                 announceChat: $('tourney-announce-chat')?.checked !== false,
                 isPoll: true
@@ -331,6 +352,45 @@ export function getCurrentMatch() {
                    matches[0];
         }
 
+export function selectPollDynamicMatch(id) {
+            const match = activeTourneyData?.matches?.find(item => item.id === id);
+            const section = match?.bracket === 'grand_finals' ? 'finals' : match?.bracket || 'winners';
+            return setPollDynamicView({ targetMatchId: id, followActive: false, ...(id ? { dynamicSection: section } : {}) });
+        }
+
+export async function setPollDynamicView(patch) {
+            const error = $('poll-dynamic-error');
+            try {
+                const response = await fetch('/api/polls/tournament/view', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not change the live view');
+                if (error) error.hidden = true;
+                setActiveTourneyData(data.tournament);
+                renderTournamentStudio(data.tournament);
+            } catch (err) {
+                if (error) { error.textContent = err.message; error.hidden = false; }
+                renderPollDynamicView(activeTourneyData);
+            }
+        }
+
+function renderPollDynamicView(t) {
+            const view = t?.viewSettings?.dynamic || {};
+            const display = $('poll-dynamic-display'), section = $('poll-dynamic-section');
+            const follow = $('poll-dynamic-follow'), match = $('poll-dynamic-match'), url = $('poll-dynamic-url');
+            if (!display || !section || !follow || !match || !url) return;
+            display.value = view.display || 'tree';
+            section.value = view.section || 'all';
+            follow.checked = Boolean(view.followActive);
+            const options = (t.matches || []).filter(item => !item.isBye).map(item =>
+                `<option value="${esc(item.id)}">${esc(item.roundName || 'Match')}: ${esc(item.entrant1?.name || 'TBD')} vs ${esc(item.entrant2?.name || 'TBD')}</option>`).join('');
+            const html = `<option value="">Active / next ready match</option>${options}`;
+            if (match.innerHTML !== html) match.innerHTML = html;
+            match.value = view.targetMatchId || '';
+            url.value = `${window.location.origin}/overlays/poll-tournament.html?control=live`;
+        }
+
 export function renderTournamentStudio(t) {
             const card = $('active-tournament-card');
             const createCard = $('create-tournament-card');
@@ -342,6 +402,10 @@ export function renderTournamentStudio(t) {
             }
 
             card.style.display = 'block';
+            renderPollDynamicView(t);
+            $('live-vote-numbers').checked = t.numberVoting !== false;
+            $('live-vote-keywords').checked = t.keywordVoting !== false;
+            $('live-vote-change').checked = Boolean(t.allowVoteChange);
             createCard.style.display = loadedTournamentTemplate ? 'block' : 'none';
             $('tourney-card-title').textContent = t.title;
             const liveLogoThumb = $('tourney-active-logo-thumb');
@@ -617,9 +681,26 @@ export async function repairPollBracket() {
             }
         }
 
+export async function setLiveTourneyVotingRule(key, value) {
+            try {
+                const res = await fetch('/api/polls/tournament/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ [key]: value })
+                });
+                const data = await res.json();
+                if (!res.ok || data.status !== 'ok') throw new Error(data.error || 'Could not update voting rules');
+                setActiveTourneyData(data.tournament);
+                renderTournamentStudio(data.tournament);
+            } catch (err) {
+                renderTournamentStudio(activeTourneyData);
+                toast(err.message || 'Could not update voting rules');
+            }
+        }
+
 export async function setLiveTourneyDuration(sec) {
             sec = parseInt(sec, 10);
-            if (!sec || sec < 10) return;
+            if (!Number.isFinite(sec) || (sec !== 0 && sec < 10)) return;
             try {
                 const res = await fetch('/api/polls/tournament/settings', {
                     method: 'POST',
@@ -627,13 +708,13 @@ export async function setLiveTourneyDuration(sec) {
                     body: JSON.stringify({ matchDuration: sec, updateActiveMatchTimer: true })
                 });
                 const data = await res.json();
-                if (data.ok) {
+                if (res.ok && data.status === 'ok') {
                     setActiveTourneyData(data.tournament);
                     renderTournamentStudio(activeTourneyData);
-                    toast(`Match duration set to ${sec}s for upcoming & active rounds`);
-                }
+                    toast(`Match duration set to ${sec === 0 ? 'manual' : `${sec}s`} for upcoming & active rounds`);
+                } else throw new Error(data.error || 'Error updating match duration');
             } catch (err) {
-                toast('Error updating match duration');
+                toast(err.message || 'Error updating match duration');
             }
         }
 
@@ -658,11 +739,17 @@ export async function extendLiveMatchTimer(sec) {
                     body: JSON.stringify({ extendDuration: sec })
                 });
                 const data = await res.json();
-                if (data.ok) {
+                if (res.ok && data.status === 'ok') {
+                    if (data.tournament) {
+                        setActiveTourneyData(data.tournament);
+                        renderTournamentStudio(activeTourneyData);
+                    }
                     toast(`Added +${sec}s to live voting match!`);
+                } else {
+                    throw new Error(data.error || 'Error extending match timer');
                 }
             } catch (err) {
-                toast('Error extending match timer');
+                toast(err.message || 'Error extending match timer');
             }
         }
 

@@ -1,4 +1,5 @@
 'use strict';
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 
 const { COUNTER_THEME_PRESETS, resolveCounterRows } = require('./display-counter.cjs');
 const { normalizeRowScope } = require('./display-source.cjs');
@@ -84,6 +85,8 @@ function normalizeDisplayMeter(input = {}) {
     const rawLabelField = String(input.labelField || '$label').trim();
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
     return {
+        ...preserveThemeBorder(input),
+        ...normalizeLegacySurface(input),
         sourceMode: input.sourceMode === 'set' ? 'set' : 'variables',
         variables,
         valueField: cleanKey(input.valueField),

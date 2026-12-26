@@ -188,8 +188,14 @@ module.exports = function createCropResetRoutes({
                 if (!slot) {
                     const nested = await obsService.callRequest('GetSceneItemList', { sceneName: reqSource }).catch(() => null);
                     if (nested?.sceneItems?.length === 1) {
-                        slot = layoutState.sourceSlots.find(s => s.slotScene === nested.sceneItems[0].sourceName);
-                        if (slot) frameTarget = reqSource;
+                        const candidateSlot = layoutState.sourceSlots.find(s => s.slotScene === nested.sceneItems[0].sourceName);
+                        if (candidateSlot) {
+                            const knownWrappers = resolveFrameWrappers ? await resolveFrameWrappers(candidateSlot.slotScene).catch(() => []) : [];
+                            if (reqSource.startsWith('Frame: ') || knownWrappers.includes(reqSource)) {
+                                slot = candidateSlot;
+                                frameTarget = reqSource;
+                            }
+                        }
                     }
                 }
                 if (slot) slotId = slot.id;
@@ -198,15 +204,9 @@ module.exports = function createCropResetRoutes({
             if (slotId) {
                 const slot = (layoutState.sourceSlots || []).find(entry => entry.id === slotId);
                 if (!slot) throw Object.assign(new Error('Source Slot not found'), { statusCode: 404 });
-                const wrappers = frameTarget ? [frameTarget]
-                    : resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene) : [];
-                const gpuCandidates = [...new Set([...wrappers, slot.slotScene])];
-                for (const target of gpuCandidates) {
-                    const r = await restoreGpuTarget(target, { restoreNative, requireExisting: false });
-                    if (r) resetTargets.push({ kind: 'gpu', sourceName: target, aspect: r.aspect });
-                }
-                // Also reset saved crop on the slot's active input (or specified sourceName) if any
+                // Pre-validate Slot input target before mutating GPU Aspect filters
                 const inputName = field('slotId') ? reqSource || slot.selectedSource : slot.selectedSource;
+                let slotResetPlan = null;
                 if (inputName && slot.sources.some(s => s.sourceName === inputName)) {
                     const srcCfg = slot.sources.find(s => s.sourceName === inputName);
                     const hasSlotCrop = Object.keys(ZERO_CROP).some(k => Number(srcCfg?.[k]) > 0)
@@ -222,30 +222,68 @@ module.exports = function createCropResetRoutes({
                             || Object.keys(patch).some(k => latestInput[k] !== srcCfg[k])) {
                             throw Object.assign(new Error('Source Slot changed during reset; refresh and try again'), { statusCode: 409 });
                         }
-                        const updatedSources = latest.sources.map(s => s.sourceName === inputName ? { ...s, ...patch } : s);
-                        try {
-                            const savedSlot = obsLayoutService.saveSourceSlot({ ...latest, sources: updatedSources }, slot.id);
-                            const updatedSrc = savedSlot.sourceSlot.sources.find(s => s.sourceName === inputName);
-                            await obsService.callRequest('SetSceneItemTransform', {
-                                sceneName: slot.slotScene,
-                                sceneItemId: item.sceneItemId,
-                                sceneItemTransform: slotTransform ? slotTransform(savedSlot.sourceSlot, updatedSrc) : ZERO_CROP
-                            });
-                        } catch (error) {
-                            try {
-                                const current = obsLayoutService.getState().sourceSlots.find(s => s.id === slot.id);
-                                const input = current?.sources.find(s => s.sourceName === inputName);
-                                if (input && Object.keys(patch).every(k => input[k] === patch[k])) {
-                                    const previous = Object.fromEntries(Object.keys(patch).map(k => [k, srcCfg[k]]));
-                                    obsLayoutService.saveSourceSlot({
-                                        ...current, sources: current.sources.map(s => s.sourceName === inputName ? { ...s, ...previous } : s)
-                                    }, current.id);
-                                }
-                            } catch { /* best-effort restore */ }
-                            throw error;
-                        }
-                        resetTargets.push({ kind: 'slot', slotId: slot.id, sourceName: inputName });
+                        slotResetPlan = { srcCfg, patch, item };
                     }
+                }
+                const wrappers = frameTarget ? [frameTarget]
+                    : resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene) : [];
+                const gpuCandidates = [...new Set([...wrappers, slot.slotScene])];
+                const gpuBackups = [];
+                for (const target of gpuCandidates) {
+                    const prevAspect = obsLayoutService.getState().sources?.[target]
+                        ? { ...obsLayoutService.getState().sources[target] }
+                        : null;
+                    const r = await restoreGpuTarget(target, { restoreNative, requireExisting: false });
+                    if (r) {
+                        gpuBackups.push({ target, prevAspect });
+                        resetTargets.push({ kind: 'gpu', sourceName: target, aspect: r.aspect });
+                    }
+                }
+                if (slotResetPlan) {
+                    const { srcCfg, patch, item } = slotResetPlan;
+                    const latest = obsLayoutService.getState().sourceSlots.find(s => s.id === slot.id);
+                    const latestInput = latest?.sources.find(s => s.sourceName === inputName);
+                    const rollbackGpu = async () => {
+                        for (const { target, prevAspect } of gpuBackups) {
+                            if (!prevAspect) continue;
+                            try {
+                                obsLayoutService.setSourceAspect(target, prevAspect);
+                            } catch { /* best-effort GPU restore */ }
+                        }
+                    };
+                    if (!latest || latest.slotScene !== slot.slotScene || !latestInput
+                        || Object.keys(patch).some(k => latestInput[k] !== srcCfg[k])) {
+                        await rollbackGpu();
+                        throw Object.assign(new Error('Source Slot changed during reset; refresh and try again'), { statusCode: 409 });
+                    }
+                    const updatedSources = latest.sources.map(s => s.sourceName === inputName ? { ...s, ...patch } : s);
+                    try {
+                        const savedSlot = obsLayoutService.saveSourceSlot({ ...latest, sources: updatedSources }, slot.id);
+                        const updatedSrc = savedSlot.sourceSlot.sources.find(s => s.sourceName === inputName);
+                        await obsService.callRequest('SetSceneItemTransform', {
+                            sceneName: slot.slotScene,
+                            sceneItemId: item.sceneItemId,
+                            sceneItemTransform: slotTransform ? slotTransform(savedSlot.sourceSlot, updatedSrc) : ZERO_CROP
+                        });
+                    } catch (error) {
+                        try {
+                            const current = obsLayoutService.getState().sourceSlots.find(s => s.id === slot.id);
+                            const input = current?.sources.find(s => s.sourceName === inputName);
+                            if (input && Object.keys(patch).every(k => input[k] === patch[k])) {
+                                const previous = Object.fromEntries(Object.keys(patch).map(k => [k, srcCfg[k]]));
+                                obsLayoutService.saveSourceSlot({
+                                    ...current, sources: current.sources.map(s => s.sourceName === inputName ? { ...s, ...previous } : s)
+                                }, current.id);
+                            }
+                        } catch { /* best-effort restore */ }
+                        await rollbackGpu();
+                        throw error;
+                    }
+                    resetTargets.push({ kind: 'slot', slotId: slot.id, sourceName: inputName });
+                }
+                if (!resetTargets.length && reqSource) {
+                    const placed = await resetPlacementNativeCrop(reqSource, { restoreDimensions: true });
+                    for (const p of placed) resetTargets.push({ kind: 'placement', ...p });
                 }
                 sendJson(res, {
                     ok: true,
@@ -298,12 +336,13 @@ module.exports = function createCropResetRoutes({
                     ? 'An enabled StreamPulse Aspect filter is required on the selected source or Frame wrapper'
                     : 'No StreamPulse Aspect settings exist for this source or Frame wrapper'), { statusCode: hasSettings ? 409 : 404 });
             }
+            const wasRedirected = results.some(r => r.sourceName !== reqSource);
             sendJson(res, {
                 ok: true,
                 mode,
                 sourceName: results[0].sourceName,
                 aspect: results[0].aspect,
-                ...(wrappers.length ? { redirectedFrom: reqSource, targets: results.map(({ sourceName, aspect }) => ({ sourceName, aspect })) } : {}),
+                ...(wasRedirected ? { redirectedFrom: reqSource, targets: results.map(({ sourceName, aspect }) => ({ sourceName, aspect })) } : {}),
                 state: obsLayoutService.getState()
             });
             return true;
@@ -369,7 +408,9 @@ module.exports = function createCropResetRoutes({
             }
             // If Auto-Crop was applied to this slot's Frame: wrapper (or Slot: scene GPU Aspect filter),
             // also clear that GPU crop so resetting a Source Slot actually undoes Auto-Crop!
-            if (body.resetWrapper !== false) {
+            const resetWrapperParam = url.searchParams.get('resetWrapper');
+            const shouldResetWrapper = body.resetWrapper !== false && resetWrapperParam !== '0' && resetWrapperParam !== 'false';
+            if (shouldResetWrapper) {
                 const wrappers = resolveFrameWrappers ? await resolveFrameWrappers(slot.slotScene).catch(() => []) : [];
                 for (const target of [...new Set([...wrappers, slot.slotScene])]) {
                     try {

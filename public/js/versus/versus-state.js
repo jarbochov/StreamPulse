@@ -187,6 +187,8 @@ export function connectWs() {
                 } else {
                     if (window.renderMatchupStudio) window.renderMatchupStudio(d);
                 }
+            } else if (msg.type === 'variables-update') {
+                if (window.handleVariablesSocketUpdate) window.handleVariablesSocketUpdate(msg.data);
             }
         }
     });

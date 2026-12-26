@@ -5,6 +5,7 @@
     if (!overlayId || !root) return;
     const isHidden = () => Boolean(window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden);
     let liveStatus = {};
+    let rundownStale = false;
     const randomTimers = new Map();
     const randomIndexes = new Map();
     let currentOverlay = null;
@@ -1175,6 +1176,9 @@
         }
 
         currentPage = nextId;
+        if (!isHidden()) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
+            if (changed && currentOverlay) render(currentOverlay);
+        });
         triggerPageVarRotations(nextId);
         const { masked, top } = ensureLayers();
         const activeCutouts = pageElements(currentOverlay).filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
@@ -1517,6 +1521,7 @@
                 if (liveStatus.modules?.variableSets !== false) setupVarRotations(overlay);
             }
             await shared.loadLiveExtras(liveStatus, overlay.elements);
+            await shared.refreshCsvTables(liveStatus, pageElements(overlay), overlay.elements);
             await shared.refreshTextSources(overlay.elements);
             if (pagesOn(overlay) && !pageParam) {
                 try {
@@ -1780,6 +1785,28 @@
                     liveStatus = { ...liveStatus, external };
                     if (currentOverlay && shared.variableSnapshot(liveStatus, variableContext()) !== before) render(currentOverlay);
                 }
+                else if (message.type === 'schedule-feed-update' && message.data) {
+                    liveStatus = { ...liveStatus, scheduleFeed: message.data };
+                    if (currentOverlay) render(currentOverlay);
+                }
+                else if (message.type === 'schedule-rundown-update' && currentOverlay) {
+                    if (message.data?.enabled === false) {
+                        liveStatus = { ...liveStatus, modules: { ...liveStatus.modules, ontime: false }, scheduleRundown: null };
+                        void shared.loadScheduleRundown?.(liveStatus, currentOverlay.elements, true);
+                    }
+                    if (isHidden()) { rundownStale = true; return; }
+                    const targetStatus = liveStatus;
+                    shared.loadScheduleRundown?.(targetStatus, currentOverlay.elements, true).then(() => {
+                        if (liveStatus.modules?.ontime === false) return;
+                        liveStatus = { ...liveStatus, scheduleRundown: targetStatus.scheduleRundown };
+                        if (currentOverlay) render(currentOverlay);
+                    });
+                }
+                else if (message.type === 'ontime-update' && message.data?.enabled === true && liveStatus.modules?.ontime === false) {
+                    liveStatus = { ...liveStatus, modules: { ...liveStatus.modules, ontime: true } };
+                    if (isHidden()) { rundownStale = true; return; }
+                    if (currentOverlay) shared.loadScheduleRundown?.(liveStatus, currentOverlay.elements, true).then(() => render(currentOverlay));
+                }
                 else if (message.type === 'variable-displays-update' && message.data) {
                     shared.setDisplayLibrary(message.data);
                     liveStatus.variableDisplays = message.data.displays;
@@ -1818,7 +1845,7 @@
                         } else {
                             setupVarRotations(message.data.overlay);
                         }
-                        Promise.all([shared.refreshTextSources(message.data.overlay.elements), shared.loadLiveExtras(liveStatus, message.data.overlay.elements)]).finally(() => render(message.data.overlay));
+                        Promise.all([shared.refreshTextSources(message.data.overlay.elements), shared.loadLiveExtras(liveStatus, message.data.overlay.elements)]).then(() => shared.refreshCsvTables(liveStatus, pageElements(message.data.overlay), message.data.overlay.elements)).finally(() => render(message.data.overlay));
                     }
                     else { clearVarRotTimers(); stopAlerts(); root.replaceChildren(); }
                 }
@@ -1840,6 +1867,7 @@
     const textSourceTimer = setInterval(async () => {
         if (isHidden()) return;
         if (currentOverlay && await shared.refreshTextSources(currentOverlay.elements)) render(currentOverlay);
+        if (currentOverlay && await shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements)) render(currentOverlay);
     }, 3000);
     const statusPollTimer = setInterval(refreshStatus, 5000);
     const placeholderTickTimer = setInterval(tickPlaceholders, 1000);
@@ -1855,6 +1883,14 @@
             });
         } else {
             refreshStatus();
+            if (rundownStale && currentOverlay) {
+                rundownStale = false;
+                const targetStatus = liveStatus;
+                shared.loadScheduleRundown?.(targetStatus, currentOverlay.elements, true).then(() => {
+                    liveStatus = { ...liveStatus, scheduleRundown: targetStatus.scheduleRundown };
+                    if (currentOverlay) render(currentOverlay);
+                });
+            }
             if (pendingTimerDisplayRefresh) refreshTimerDisplays();
             tickPlaceholders();
             root.querySelectorAll('video').forEach(v => {
@@ -1868,6 +1904,9 @@
                     if (changed && currentOverlay) render(currentOverlay);
                 });
             }
+            if (currentOverlay) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
+                if (changed && currentOverlay) render(currentOverlay);
+            });
         }
     };
     if (window.StreamPulseIdle) window.StreamPulseIdle.onChange(handleVisibilityChange);

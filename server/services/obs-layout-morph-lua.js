@@ -113,7 +113,8 @@ morph_cleanup = function(job, rollback)
     morph_set_filter(m.filter, cfg)
     job.result_aspect = morph_snapshot(m.filter, cfg)
     if morph_filters[job.source_name] == m.filter and (rollback or cfg.ratio ~= m.to.ratio or cfg.pan_x ~= m.to.pan_x or cfg.pan_y ~= m.to.pan_y or cfg.zoom ~= m.to.zoom
-        or cfg.cl ~= m.to.cl or cfg.cr ~= m.to.cr or cfg.ct ~= m.to.ct or cfg.cb ~= m.to.cb) then
+        or cfg.cl ~= m.to.cl or cfg.cr ~= m.to.cr or cfg.ct ~= m.to.ct or cfg.cb ~= m.to.cb
+        or cfg.rot ~= m.to.rot or cfg.fh ~= m.to.fh or cfg.fv ~= m.to.fv) then
         morph_frozen[job.source_name] = {cfg = cfg, target = m.to}
     else
         morph_frozen[job.source_name] = nil
@@ -148,14 +149,18 @@ local function morph_tick(job)
     local move = raw_move == 1 and 1 or morph_ease(raw_move, m.easing)
     local aspect = raw_aspect == 1 and 1 or math.max(0, math.min(1, morph_ease(raw_aspect, m.easing)))
     for _, key in ipairs(morph_fields) do m.cur[key] = morph_lerp(m.from[key], m.to[key], aspect) end
-    -- Quarter turns and flips are discrete GPU settings, as in ordinary Aspect changes.
-    m.cur.rot, m.cur.fh, m.cur.fv = m.to.rot, m.to.fh, m.to.fv
+    -- Quarter turns and flips are discrete GPU settings; hold source orientation until the Aspect phase begins.
+    if elapsed >= aspect_offset then
+        m.cur.rot, m.cur.fh, m.cur.fv = m.to.rot, m.to.fh, m.to.fv
+    else
+        m.cur.rot, m.cur.fh, m.cur.fv = m.from.rot, m.from.fh, m.from.fv
+    end
     morph_set_filter(m.filter, m.cur)
     local sw, sh = m.filter.cur_w + m.pad_w, m.filter.cur_h + m.pad_h
     local info, crop = m.info, m.crop
     local crop_changed = false
     for _, key in ipairs(morph_crop_fields) do
-        local value = math.floor(morph_lerp(job.original_crop[key], m.end_crop[key], move) + 0.5)
+        local value = math.max(0, math.floor(morph_lerp(job.original_crop[key], m.end_crop[key], move) + 0.5))
         if crop[key] ~= value then crop_changed = true end
         crop[key] = value
     end
@@ -259,6 +264,8 @@ local function morph_start(job, cmd, duration)
     if job.patch.rotation ~= nil then m.end_info.rot = job.patch.rotation end
     if job.patch.alignment ~= nil then m.end_info.alignment = job.patch.alignment end
     if job.patch.boundsType ~= nil then m.end_info.bounds_type = obs[job.patch.boundsType] end
+    if job.patch.boundsAlignment ~= nil then m.end_info.bounds_alignment = job.patch.boundsAlignment; m.info.bounds_alignment = job.patch.boundsAlignment end
+    if job.patch.cropToBounds ~= nil then m.end_info.crop_to_bounds = job.patch.cropToBounds; m.info.crop_to_bounds = job.patch.cropToBounds end
     for key, field in pairs({cropLeft="left",cropRight="right",cropTop="top",cropBottom="bottom"}) do
         if job.patch[key] ~= nil then m.end_crop[field] = job.patch[key] end
     end

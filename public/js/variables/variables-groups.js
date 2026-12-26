@@ -1,8 +1,15 @@
 import { api, esc, state, toast } from './variables-state.js';
 import { groupFilterLink } from './variables-filter.js';
 
-export function exportVariables(variables, sets = [], filename = 'streampulse-variables.json', groups = []) {
-    const payload = { version: 2, exportedAt: new Date().toISOString(), variables, sets, groups: [...new Set([...groups, ...variables.filter(v => !v.setId && v.group).map(v => v.group)])] };
+export function exportVariables(variables, sets = [], filename = 'streampulse-variables.json', groups = [], setDirectoryOrder = null) {
+    const payload = {
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        variables,
+        sets,
+        ...(setDirectoryOrder ? { setDirectoryOrder } : {}),
+        groups: [...new Set([...groups, ...variables.filter(v => !v.setId && v.group).map(v => v.group)])]
+    };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;

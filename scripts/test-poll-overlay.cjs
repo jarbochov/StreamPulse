@@ -9,6 +9,73 @@ const { installCompetitiveFixture } = require('./competitive-browser-fixture.cjs
 
 const OVERLAY_URL = 'file://' + path.resolve(__dirname, '../public/overlays/poll.html');
 
+test('poll voting instructions follow live rules, preserve legacy defaults and custom text', async () => {
+    const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+    try {
+        const page = await browser.newPage();
+        const errors = [];
+        page.on('pageerror', err => errors.push(err.message));
+        await installCompetitiveFixture(page);
+        const url = 'http://competitive-fixture.test/overlays/poll.html';
+        await page.goto(`${url}?howtovote=1`, { waitUntil: 'domcontentloaded' });
+        const poll = {
+            id: 'help-rules', title: 'Choose', status: 'ACTIVE', duration: 0,
+            choices: [{ id: '1', title: 'Star Harbor', votes: 0 }, { id: '2', title: 'Moon', votes: 0 }]
+        };
+        for (const [settings, numbers, keywords] of [
+            [{ numberVoting: true, keywordVoting: true }, true, true],
+            [{ numberVoting: false, keywordVoting: true }, false, true],
+            [{ numberVoting: true, keywordVoting: false }, true, false],
+            [{ numberVoting: false, keywordVoting: false }, false, false],
+            [{}, true, false]
+        ]) {
+            await page.evaluate(({ poll, settings }) => competitiveFixture.sockets[0].receive('poll-update', { ...poll, settings }), { poll, settings });
+            const text = await page.$eval('#poll-how-to-vote-text', el => el.textContent);
+            assert.equal(text.includes('1–2'), numbers);
+            assert.equal(text.includes('keyword'), keywords);
+            assert.match(text, /!vote <number>/);
+        }
+        await page.goto(`${url}?howtovote=Custom%20instructions`, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(poll => competitiveFixture.sockets[0].receive('poll-update', poll), poll);
+        assert.equal(await page.$eval('#poll-how-to-vote-text', el => el.textContent), 'Custom instructions');
+        assert.deepEqual(errors, []);
+    } finally {
+        await browser.close();
+    }
+});
+
+test('poll celebration respects saved confetti and zero volume unless URL overrides confetti', async () => {
+    const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+    try {
+        const page = await browser.newPage();
+        await installCompetitiveFixture(page);
+        const url = 'http://competitive-fixture.test/overlays/poll.html';
+        for (const [query, expectedConfetti] of [['', 0], ['?confetti=1', 1]]) {
+            await page.goto(`${url}${query}`, { waitUntil: 'domcontentloaded' });
+            await page.evaluate(() => {
+                window.fixtureConfetti = 0;
+                window.triggerConfetti = () => { window.fixtureConfetti++; };
+                window.Audio = class {
+                    constructor(url) { window.fixtureSoundUrl = url; }
+                    set volume(value) { window.fixtureVolume = value; }
+                    play() { return Promise.resolve(); }
+                };
+                competitiveFixture.sockets[0].receive('poll-update', {
+                    id: 'completed-fixture', title: 'Result', status: 'COMPLETED',
+                    endedAt: new Date(competitiveFixture.now).toISOString(),
+                    choices: [{ id: '1', title: 'A', votes: 1 }, { id: '2', title: 'B', votes: 0 }],
+                    settings: { celebration: { sound: '/audio/fanfare.mp3', volume: 0, confetti: false } }
+                });
+            });
+            assert.equal(await page.evaluate(() => window.fixtureConfetti), expectedConfetti);
+            assert.equal(await page.evaluate(() => window.fixtureVolume), 0);
+            assert.equal(await page.evaluate(() => window.fixtureSoundUrl), '/sounds/celebration/fanfare_steel.mp3');
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
         test('poll overlay rejects stale HTTP snapshots, recovers latest results, and suspends live work', async () => {
             const browser = await puppeteer.launch({ headless: 'new', pipe: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
             try {

@@ -778,6 +778,7 @@ export function createCreditSuiteState() {
                     if (cs.borderAnimSpeed !== undefined) nextStyle.borderAnimSpeed = cs.borderAnimSpeed;
                     if (cs.opacity !== undefined) nextStyle.opacity = Math.max(0.05, Number(cs.opacity) || 1);
                     if (cs.numberAnim) nextStyle.numberAnim = clone(cs.numberAnim);
+                    else delete nextStyle.numberAnim;
                     target.style = engine?.normalizeBlockStyle ? engine.normalizeBlockStyle(nextStyle) : nextStyle;
                 }
                 applyBindings(target, 'block');
@@ -798,6 +799,7 @@ export function createCreditSuiteState() {
                         count++;
                         if (cb.kind === 'clip' && cb.clipStyle) {
                             if (!cb.clipStyle.textEffects) delete c.textEffects;
+                            if (!cb.clipStyle.numberAnim) delete c.numberAnim;
                             for (const k of CLIP_STYLE_KEYS) {
                                 if (cb.clipStyle[k] !== undefined) c[k] = typeof cb.clipStyle[k] === 'object' ? clone(cb.clipStyle[k]) : cb.clipStyle[k];
                             }
@@ -825,6 +827,7 @@ export function createCreditSuiteState() {
                             c.borderAnimSpeed = Number(bs.borderAnimSpeed) || 3;
                             if (bs.opacity !== undefined) c.opacity = Number(bs.opacity);
                             if (bs.numberAnim) c.numberAnim = clone(bs.numberAnim);
+                            else delete c.numberAnim;
                         }
                         applyBindings(c, 'clip');
                     }

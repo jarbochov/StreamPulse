@@ -169,7 +169,7 @@ function fitText(node, el, probeText) {
         return used.right <= box.right + tol && used.bottom <= box.bottom + tol && used.left >= box.left - tol && used.top >= box.top - tol;
     };
     const fits = size => { node.style.fontSize = `${size}px`; return node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1 && (!columnar || inside()); };
-    let lo = 8, hi = mode === 'fit' ? 400 : base;
+    let lo = Math.min(8, base), hi = mode === 'fit' ? 400 : base;
     let chosen = base;
     if (!fits(hi)) {
         while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fits(mid)) lo = mid; else hi = mid; }

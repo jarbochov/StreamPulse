@@ -88,7 +88,10 @@ export function createChecklistDesigner(designRoot, appearanceRoot, { getDraft, 
     function ensureChecklist() {
         const draft = getDraft();
         if (!draft) return null;
-        draft.checklist = { ...defaultChecklist(), ...(draft.checklist || {}) };
+        draft.checklist ||= {};
+        for (const [key, value] of Object.entries(defaultChecklist())) {
+            if (!(key in draft.checklist)) draft.checklist[key] = value;
+        }
         if (!Array.isArray(draft.checklist.items)) draft.checklist.items = defaultChecklist().items;
         if (!Array.isArray(draft.checklist.variables)) draft.checklist.variables = [];
         return draft.checklist;
@@ -266,13 +269,6 @@ export function createChecklistDesigner(designRoot, appearanceRoot, { getDraft, 
                         <input id="checklist-num-${key}" class="input" type="number" min="${min}" max="${max}" step="${step}" value="${esc(cfg[key])}" data-checklist-field="${key}">
                     </div>
                 `).join('')}
-                <div class="control-field">
-                    <label for="checklist-font">Font family</label>
-                    <span class="display-color-pair">
-                        <input id="checklist-font" class="input" type="text" maxlength="120" value="${esc(cfg.fontFamily)}" data-checklist-field="fontFamily">
-                        <button type="button" class="btn btn-sm counter-var-btn${(cfg.fontFamily || '').includes('{{') ? ' active' : ''}" data-checklist-pick-font="1" title="Bind font variable">{}</button>
-                    </span>
-                </div>
                 <div class="control-field toggle-field" style="align-self:end;"><input id="checklist-animate" type="checkbox" data-checklist-check="animate"${cfg.animate !== false ? ' checked' : ''}><label for="checklist-animate">Animate check &amp; progress</label></div>
             </div>
         `;

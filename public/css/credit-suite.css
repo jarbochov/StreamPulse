@@ -983,6 +983,7 @@ details.cs-acc[open] > summary {
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
+    scroll-padding: 48px 0 32px;
     padding: 12px;
     display: flex;
     flex-direction: column;

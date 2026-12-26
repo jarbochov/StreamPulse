@@ -6,6 +6,7 @@ import {
 import { loadGoogleFont, loadAssetFonts } from './fonts.js';
 import { applyBorderEffects } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
+import { expandVariables } from './variables.js';
 
 let stylesInjected = false;
 function ensureCountdownStyles() {
@@ -434,7 +435,10 @@ function buildBackgroundCss(style, stageBgColor) {
         if (style.bgGradientType === 'radial') {
             return `radial-gradient(circle at ${style.bgGradientPosition || 'center'}, ${cols.join(', ')})`;
         }
-        return `linear-gradient(${Number(style.bgGradientAngle) || 135}deg, ${cols.join(', ')})`;
+        if (style.bgGradientType === 'conic') {
+            return `conic-gradient(from ${Number(style.bgGradientAngle ?? 135)}deg at ${style.bgGradientPosition || 'center'}, ${cols.join(', ')})`;
+        }
+        return `linear-gradient(${Number(style.bgGradientAngle ?? 135)}deg, ${cols.join(', ')})`;
     }
     return style.bgColor || '#0f172acc';
 }
@@ -444,6 +448,7 @@ function shadowCss(shadowKind, accentColor, glowIntensity) {
     const glowPart = glowPx > 0 ? `, 0 0 ${glowPx}px ${accentColor || '#38bdf8'}` : '';
     if (shadowKind === 'none') return glowPx > 0 ? `0 0 ${glowPx}px ${accentColor || '#38bdf8'}` : 'none';
     if (shadowKind === 'subtle') return `0 4px 16px rgba(0,0,0,0.28)${glowPart}`;
+    if (shadowKind === 'crisp') return `0 6px 0 rgba(0,0,0,0.42)${glowPart}`;
     if (shadowKind === 'dramatic') return `0 18px 46px rgba(0,0,0,0.58)${glowPart}`;
     if (shadowKind === 'neon') return `0 0 ${Math.max(18, glowPx + 10)}px ${accentColor || '#38bdf8'}, 0 0 ${Math.max(36, glowPx * 2)}px ${accentColor || '#38bdf8'}66`;
     return `0 10px 30px rgba(0,0,0,0.42)${glowPart}`;
@@ -528,7 +533,8 @@ export function renderDisplayCountdown(host, element, status, definition) {
         };
     }
 
-    ctx.cfg = cfg;
+    const expandText = value => String(value || '').includes('{{') ? expandVariables(value, status) : value;
+    ctx.cfg = { ...cfg, title: expandText(cfg.title), zeroText: expandText(cfg.zeroText), zeroSubtext: expandText(cfg.zeroSubtext) };
     ctx.liveTimer = liveTimer;
     ctx.preview = preview;
     ctx.isPreview = isPreview;
@@ -677,8 +683,9 @@ export function renderDisplayCountdown(host, element, status, definition) {
         const standardBorder = ['solid', 'dashed', 'dotted', 'double'].includes(st.borderStyle || 'solid');
         const nextMotion = completed ? 'none' : (escState.motion || 'none');
 
-        const cardStyleSig = `${st.fontFamily}|${st.fontWeight}|${st.fontStyle}|${basePx}|${st.letterSpacing}|${escState.textColor}|${hasSurface ? st.padding : 0}|${st.borderRadius}|${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.bgMode}|${st.backdropBlur}|${st.shadow}|${escState.accentColor}|${Math.round(escState.glowIntensity || 0)}`;
-        if (ctx.lastCardStyleSig !== cardStyleSig) {
+        const cardStyleSig = `${st.fontFamily}|${st.fontWeight}|${st.fontStyle}|${basePx}|${st.letterSpacing}|${escState.textColor}|${hasSurface ? st.padding : 0}|${st.borderRadius}|${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.bgMode}|${st.backdropBlur}|${st.blurOnSurface}|${st.shadow}|${escState.accentColor}|${Math.round(escState.glowIntensity || 0)}`;
+        const cardStyleChanged = ctx.lastCardStyleSig !== cardStyleSig;
+        if (cardStyleChanged) {
             ctx.lastCardStyleSig = cardStyleSig;
             const cleanFont = String(st.fontFamily || 'Inter').trim();
             card.style.fontFamily = cleanFont.includes(',') || cleanFont.startsWith("'") || cleanFont.startsWith('"')
@@ -692,11 +699,8 @@ export function renderDisplayCountdown(host, element, status, definition) {
             card.style.padding = !hasSurface ? '0' : `${Math.round((st.padding ?? 28) * 0.55)}px ${Math.round((st.padding ?? 28) * 0.85)}px`;
             card.style.borderRadius = `${st.borderRadius ?? 24}px`;
             card.style.border = hasBorder && standardBorder ? `${st.borderWidth}px ${st.borderStyle || 'solid'} ${effBorderColor}` : 'none';
-            card.style.backdropFilter = st.bgMode === 'glass' && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
+            card.style.backdropFilter = hasSurface && (st.bgMode === 'glass' || st.blurOnSurface) && st.backdropBlur > 0 ? `blur(${st.backdropBlur}px)` : 'none';
             card.style.webkitBackdropFilter = card.style.backdropFilter;
-            if (!(hasBorder && st.borderGlow?.enabled)) {
-                card.style.boxShadow = !hasSurface ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
-            }
         }
         if (card.dataset.motion !== nextMotion) card.dataset.motion = nextMotion;
 
@@ -704,7 +708,7 @@ export function renderDisplayCountdown(host, element, status, definition) {
         const glow = hasBorder ? st.borderGlow : null;
         const banim = hasBorder ? st.borderAnimation : null;
         const borderSig = `${hasBorder ? st.borderWidth : 0}|${st.borderStyle}|${effBorderColor}|${st.borderRadius}|${glow?.enabled ? `${glow.color}:${glow.blur}:${glow.neon}:${glow.inner}` : '0'}|${banim?.type || 'none'}:${banim?.speed || 0}:${banim?.size || 0}:${banim?.color2 || ''}:${banim?.color3 || ''}:${banim?.mode || ''}:${banim?.direction || ''}`;
-        if (ctx.lastBorderSig !== borderSig) {
+        if (ctx.lastBorderSig !== borderSig || cardStyleChanged) {
             ctx.lastBorderSig = borderSig;
             applyBorderEffects(card, {
                 borderWidth: hasBorder ? st.borderWidth : 0,
@@ -714,6 +718,9 @@ export function renderDisplayCountdown(host, element, status, definition) {
                 borderGlow: hasBorder ? st.borderGlow : { enabled: false },
                 borderAnimation: hasBorder ? st.borderAnimation : { type: 'none' }
             }, { type: 'box' });
+            const borderShadow = card.style.boxShadow;
+            const baseShadow = !hasSurface ? 'none' : shadowCss(st.shadow, escState.accentColor, escState.glowIntensity);
+            card.style.boxShadow = [borderShadow, baseShadow].filter(value => value && value !== 'none').join(', ') || 'none';
         }
 
         // Background layer (allows brightness/contrast/saturation, image opacity, and animated gradient flow without affecting digits)

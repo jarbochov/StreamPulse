@@ -6,6 +6,7 @@ import * as State from './versus-state.js';
 import * as Preview from './versus-preview.js';
 import * as Matchup from './versus-matchup.js';
 import * as Bracket from './versus-bracket.js';
+import * as Variables from './versus-variables.js';
 
 const {
     $,
@@ -94,6 +95,7 @@ const versusApp = {
     ...Preview,
     ...Matchup,
     ...Bracket,
+    ...Variables,
     switchTab,
     switchMatchupSubtab,
     switchTourneySubtab
@@ -256,6 +258,7 @@ function init() {
 
     loadMatchup();
     loadTournament();
+    Variables.loadVersusVariableSets();
     Bracket.loadTournamentDrafts();
     Bracket.loadTournamentPresets();
     updateMatchupOverlayUrl();
@@ -314,9 +317,15 @@ function init() {
         });
     }
     syncPromoCreatorButtons();
-    window.addEventListener('streampulse:config-saved', syncPromoCreatorButtons);
+    window.addEventListener('streampulse:config-saved', () => {
+        syncPromoCreatorButtons();
+        Variables.loadVersusVariableSets();
+    });
     window.addEventListener('storage', e => {
-        if (e.key === 'streampulse:modules') syncPromoCreatorButtons();
+        if (e.key === 'streampulse:modules') {
+            syncPromoCreatorButtons();
+            Variables.loadVersusVariableSets();
+        }
     });
 
     try {

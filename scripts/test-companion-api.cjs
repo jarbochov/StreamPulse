@@ -438,6 +438,20 @@ test('Companion & API Integration: HTTP GET/POST triggers and status snapshot', 
         assert.equal(createPoll.json.poll.choices.length, 3);
         assert.equal(createPoll.json.poll.blind, true);
 
+        const rules = await request('/api/polls/settings?numberVoting=false&keywordVoting=false&allowVoteChange=true');
+        assert.equal(rules.status, 200);
+        assert.equal(rules.json.poll.settings.numberVoting, false);
+        assert.equal(rules.json.poll.settings.keywordVoting, false);
+        assert.equal(rules.json.poll.settings.allowVoteChange, true);
+        const updateRules = await request('/api/polls/settings', { method: 'POST', body: { numberVoting: true } });
+        assert.equal(updateRules.status, 200);
+        assert.equal(updateRules.json.poll.settings.numberVoting, true);
+        const invalidRules = await request('/api/polls/settings', { method: 'POST', body: { numberVoting: 'false', keywordVoting: true } });
+        assert.equal(invalidRules.status, 400);
+        const unchangedRules = await request('/api/polls/active');
+        assert.equal(unchangedRules.json.poll.settings.numberVoting, true);
+        assert.equal(unchangedRules.json.poll.settings.keywordVoting, false);
+
         // Toggle blind via GET
         const toggleBlind = await request('/api/polls/toggle-blind');
         assert.equal(toggleBlind.status, 200);
@@ -461,6 +475,7 @@ test('Companion & API Integration: HTTP GET/POST triggers and status snapshot', 
         // Audience Bracket View via GET
         const pollTourney = pollService.createTournament({
             title: 'Community Bracket',
+            format: 'double',
             entrants: ['Game A', 'Game B', 'Game C', 'Game D']
         }, { isPoll: true });
         assert.ok(pollTourney);
@@ -469,6 +484,14 @@ test('Companion & API Integration: HTTP GET/POST triggers and status snapshot', 
         assert.equal(pollView.status, 200);
         assert.equal(pollView.json.view.focus, true);
         assert.equal(pollView.json.view.bracket, 'finals');
+        const dynamic = await request('/api/polls/tournament/view?display=focus&dynamicSection=losers&followActive=0&targetMatchId=lb_1_1');
+        assert.equal(dynamic.status, 200);
+        assert.deepEqual(dynamic.json.view.dynamic, { display: 'focus', section: 'losers', followActive: false, targetMatchId: 'lb_1_1' });
+        assert.equal(dynamic.json.view.bracket, 'finals', 'dynamic settings must not change existing static views');
+        const invalid = await request('/api/polls/tournament/view?display=tree&targetMatchId=missing');
+        assert.equal(invalid.status, 400);
+        const unchanged = await request('/api/polls/tournament');
+        assert.equal(unchanged.json.tournament.viewSettings.dynamic.display, 'focus', 'invalid commands must not partially apply');
     });
 
     await t.test('Alert actions via GET and POST', async () => {

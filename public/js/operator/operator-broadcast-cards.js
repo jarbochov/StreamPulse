@@ -7,11 +7,24 @@ import { isEditLocked } from './operator-state.js';
 import { fetchDisplaysCatalog } from './operator-live-cards.js';
 
 let varsCache = null;
+let scheduleCache = null;
+let scheduleCacheAt = 0;
 
 async function fetchVars(force = false) {
     if (varsCache && !force) return varsCache;
     varsCache = await api('/api/variables').catch(() => ({ variables: [], sets: [] }));
     return varsCache;
+}
+
+async function fetchScheduleBundle(force = false) {
+    if (scheduleCache && !force && (Date.now() - scheduleCacheAt) < 1500) return scheduleCache;
+    const [feedRes, ontimeRes] = await Promise.all([
+        api('/api/schedule/feed').catch(() => ({ schedule: null })),
+        api('/api/ontime/status').catch(() => ({ enabled: false }))
+    ]);
+    scheduleCache = { schedule: feedRes?.schedule || null, ontime: ontimeRes || { enabled: false } };
+    scheduleCacheAt = Date.now();
+    return scheduleCache;
 }
 
 async function fireLive(displayId, action, payload = {}) {
@@ -48,8 +61,24 @@ function registerSimpleBroadcastCard({ type, kind, label, description, renderBod
                         el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Saved ${esc(label)} display not found.</div>`;
                         return;
                     }
+                    const scheduleSource = (kind === 'timeline' && ['schedule', 'ontime'].includes(display.timeline?.sourceMode))
+                        || (kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule')
+                        || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule');
+                    const extra = scheduleSource
+                        ? await fetchScheduleBundle()
+                        : {};
+                    const needsOntime = (kind === 'timeline' && display.timeline?.sourceMode === 'ontime')
+                        || (kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule')
+                        || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule');
+                    if (needsOntime && !extra.ontime?.enabled) {
+                        el.innerHTML = '<p style="color:var(--text-muted);font-size:.8rem;">Ontime is disabled. This saved display will resume when Ontime is enabled.</p>';
+                        return;
+                    }
+                    if ((kind === 'lower-third' && display.lowerThird?.sourceMode === 'schedule') || (kind === 'quote-card' && display.quoteCard?.sourceMode === 'schedule')) {
+                        extra.rundown = (await api('/api/ontime/rundown')).rundown;
+                    }
                     const live = dispRes.broadcastState?.[displayId] || {};
-                    renderBody(el, { display, live, sets: varsRes.sets || [], vars: varsRes.variables || [], readOnly: isEditLocked() });
+                    renderBody(el, { display, live, sets: varsRes.sets || [], vars: varsRes.variables || [], ...extra, readOnly: isEditLocked() });
                 } catch (err) {
                     el.textContent = err?.message || 'Error loading display';
                 }
@@ -93,8 +122,9 @@ function registerSimpleBroadcastCard({ type, kind, label, description, renderBod
             refresh();
         },
         onSocket(el, card, msgType) {
-            if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update'].includes(msgType)) {
+            if (['variable-displays', 'variable-displays-update', 'variables', 'variables-update', 'schedule-feed-update', 'schedule-rundown-update', 'ontime-update'].includes(msgType)) {
                 varsCache = null;
+                scheduleCache = null;
                 el._opRefresh?.();
             }
         },
@@ -108,9 +138,14 @@ registerSimpleBroadcastCard({
     kind: 'lower-third',
     label: 'Lower-Third / Chyron',
     description: 'Show, hide, cycle cues, or fire an ad-hoc lower-third headline live.',
-    renderBody(el, { display, live, readOnly }) {
+    renderBody(el, { display, live, readOnly, rundown, schedule, sets }) {
         const cfg = display.lowerThird || {};
-        const cues = cfg.cues || [];
+        const shared = window.OverlayShared;
+        const cues = cfg.sourceMode === 'schedule'
+            ? shared.scheduleRows(rundown, schedule, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(row => ({
+                headline: shared.scheduleFieldValue(row, cfg.scheduleHeadlineField, rundown, sets),
+                kicker: shared.scheduleFieldValue(row, cfg.scheduleKickerField, rundown, sets)
+            })) : (cfg.cues || []);
         const visible = live.visible !== false;
         const idx = Number(live.index) || 0;
         const dis = readOnly ? 'disabled' : '';
@@ -160,8 +195,14 @@ registerSimpleBroadcastCard({
     kind: 'quote-card',
     label: 'Featured Quote Card',
     description: 'Show, hide, cue, or fire a custom quote live.',
-    renderBody(el, { display, live, readOnly }) {
-        const cues = display.quoteCard?.cues || [];
+    renderBody(el, { display, live, readOnly, rundown, schedule, sets }) {
+        const cfg = display.quoteCard || {};
+        const shared = window.OverlayShared;
+        const cues = cfg.sourceMode === 'schedule'
+            ? shared.scheduleRows(rundown, schedule, cfg.scheduleRange, cfg.scheduleIncludeBreaks).map(row => ({
+                quote: shared.scheduleFieldValue(row, cfg.scheduleQuoteField, rundown, sets),
+                author: shared.scheduleFieldValue(row, cfg.scheduleAuthorField, rundown, sets)
+            })) : (cfg.cues || []);
         const visible = live.visible !== false;
         const idx = Number(live.index) || 0;
         const dis = readOnly ? 'disabled' : '';
@@ -429,16 +470,78 @@ registerSimpleBroadcastCard({
     }
 });
 
-// 8. RUN-OF-SHOW TIMELINE
+// 8. RUN-OF-SHOW TIMELINE (Live Schedule Feed / Ontime, Variable Set, or Custom Segments)
 registerSimpleBroadcastCard({
     type: 'timeline-display',
     kind: 'timeline',
     label: 'Run-of-Show Timeline',
-    description: 'Advance, rewind, or jump to any segment in your show rundown.',
-    renderBody(el, { display, live, readOnly }) {
-        const segs = display.timeline?.segments || [];
-        const idx = Number(live.activeIndex) || 0;
+    description: 'Monitor live Ontime / Schedule feeds or control rundown segments.',
+    renderBody(el, { display, live, sets, schedule, ontime, readOnly }) {
+        const cfg = display.timeline || {};
         const dis = readOnly ? 'disabled' : '';
+
+        if (['schedule', 'ontime'].includes(cfg.sourceMode)) {
+            const cur = schedule?.current || null;
+            const upcoming = (schedule?.upcoming || []).slice(0, Math.max(4, Number(cfg.maxItems) || 4));
+            const provider = schedule?.provider || (ontime?.enabled ? 'ontime' : 'schedule');
+            const isOntime = Boolean(ontime?.enabled);
+            const statusText = isOntime
+                ? (ontime.connected ? `Ontime · ${ontime.countdownActive ? 'Live Clock' : (ontime.playback || 'Frozen')}` : 'Ontime · Disconnected')
+                : (cur ? `${provider} · Active` : 'Waiting for Schedule Feed');
+
+            el.innerHTML = `
+                <div style="display:grid;gap:.55rem;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap;">
+                        <span class="op-pill ${ontime?.connected || cur ? 'is-live' : ''}" style="font-size:.72rem;">${esc(statusText)}</span>
+                        <div style="display:flex;gap:.3rem;flex-wrap:wrap;">
+                            ${isOntime ? `
+                                <button type="button" class="op-btn sm" data-tl-ot="auto-assign" ${dis}>Auto-Sync: ${ontime.autoAssignEnabled ? 'ON' : 'OFF'}</button>
+                                <button type="button" class="op-btn sm" data-tl-ot="refresh" ${dis}>Refresh</button>
+                                <button type="button" class="op-btn sm primary" data-tl-ot="resync" ${dis}>Re-Sync</button>
+                                <a class="op-btn sm" href="/tools/ontime.html" target="_blank" rel="noopener">Ontime Studio</a>
+                            ` : `<a class="op-btn sm" href="/tools/ontime.html" target="_blank" rel="noopener">Schedule Studio</a>`}
+                        </div>
+                    </div>
+
+                    ${cur ? `
+                        <div style="padding:.55rem .7rem;border-radius:8px;border:1px solid var(--accent-border, rgba(56,189,248,.4));background:var(--accent-bg, rgba(56,189,248,.08));display:grid;gap:.2rem;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);">
+                                <strong>${esc(cur.isUpNext ? (cfg.upNextLabel || 'UP NEXT') : (cfg.nowLabel || 'NOW'))}</strong>
+                                ${cur.system ? `<span style="color:var(--text-muted);">${esc([cur.system, cur.year].filter(Boolean).join(' · '))}</span>` : ''}
+                            </div>
+                            <div style="font-weight:700;font-size:.92rem;">${esc(cur.title)}</div>
+                            ${(cur.players?.length || cur.hosts?.length) ? `<div style="font-size:.74rem;color:var(--text-muted);">${esc([...(cur.players || []), ...(cur.hosts || []).map(h => `Host: ${h}`)].join(' · '))}</div>` : ''}
+                        </div>
+                    ` : '<div style="font-size:.8rem;color:var(--text-muted);padding:.4rem 0;">No active schedule cue yet. Connect Ontime or push a schedule to <code>/api/schedule/feed</code>.</div>'}
+
+                    ${upcoming.length ? `
+                        <div style="display:grid;gap:.28rem;">
+                            ${upcoming.map(u => `
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.38rem .55rem;border-radius:6px;border:1px solid var(--border);background:var(--bg-inset);font-size:.78rem;">
+                                    <div style="min-width:0;flex:1;">
+                                        <div style="font-weight:600;overflow-wrap:anywhere;">${esc(u.title)}</div>
+                                        ${(u.system || u.players?.length) ? `<div style="font-size:.7rem;color:var(--text-muted);">${esc([u.system, (u.players || []).join(', ')].filter(Boolean).join(' · '))}</div>` : ''}
+                                    </div>
+                                    ${u.inText ? `<span style="font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap;">${esc(u.inText)}</span>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    ` : ''}
+                </div>`;
+            return;
+        }
+
+        const idx = Number(live.activeIndex) || 0;
+        let segs = cfg.segments || [];
+        if (cfg.sourceMode === 'set' && cfg.setId) {
+            const set = (sets || []).find(s => s.id === cfg.setId);
+            if (set?.roster?.length) {
+                segs = set.roster.filter(e => e.enabled !== false).map(e => ({
+                    title: cfg.titleField === 'label' || !cfg.titleField ? (e.label || e.id) : String(e.values?.[cfg.titleField] ?? e.label ?? ''),
+                    durationMin: 0
+                }));
+            }
+        }
         el.innerHTML = `
             <div style="display:grid;gap:.45rem;">
                 <div style="display:flex;gap:.35rem;flex-wrap:wrap;">
@@ -457,6 +560,15 @@ registerSimpleBroadcastCard({
             </div>`;
     },
     async handleClick(e, { displayId }) {
+        const ot = e.target.closest('[data-tl-ot]');
+        if (ot) {
+            const action = ot.dataset.tlOt;
+            if (action === 'auto-assign') await api('/api/ontime/auto-assign', 'POST', { enabled: 'toggle' });
+            else if (action === 'refresh') await api('/api/ontime/refresh', 'POST', {});
+            else if (action === 'resync') await api('/api/ontime/resync', 'POST', {});
+            scheduleCache = null;
+            return true;
+        }
         const act = e.target.closest('[data-tl-act]');
         if (act) { await fireLive(displayId, act.dataset.tlAct); return true; }
         const jump = e.target.closest('[data-tl-jump]');

@@ -5,7 +5,7 @@ import {
 } from '../../../shared/display-meter.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 import { applyNumberAnimation } from './number-anim.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -54,7 +54,7 @@ function ensureMeterStyles() {
     letter-spacing: 0.1em;
     font-weight: inherit;
 }
-.sp-meter-display[data-meter-theme="minimal"] .sp-meter-row {
+.sp-meter-display[data-meter-theme="minimal"]:not([data-shared-surface="true"]) .sp-meter-row {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -219,6 +219,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
     root.className = 'sp-variable-display sp-meter-display';
     root.dataset.meterStyle = baseCfg.style;
     root.dataset.meterTheme = baseCfg.theme || 'modern';
+    root.dataset.sharedSurface = String(Boolean(baseCfg.bgMode));
     const isHorizontalGrid = baseCfg.direction === 'horizontal' || baseCfg.style === 'ring' || baseCfg.style === 'vertical';
     const minCardWidth = baseCfg.style === 'ring'
         ? Math.max(110, baseCfg.ringSize + baseCfg.rowPadding * 2)
@@ -269,6 +270,7 @@ export function renderDisplayMeter(host, element, status = {}, definition) {
             boxSizing: 'border-box',
             fontFamily: cfg.fontFamily
         });
+        applyLegacyDisplaySurface(rowEl, { ...cfg, background: cfg.rowBackground, borderWidth: cfg.rowBorderWidth }, (value, fallback) => resolveColorToken(value, status, {}, row.entry) || fallback);
         applyDisplayBorderEffects(rowEl, definition.meter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
 
         const readoutText = formatMeterReadout(row.value, row.cap, row.pct, cfg.readout);

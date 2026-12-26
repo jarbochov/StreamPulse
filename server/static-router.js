@@ -115,6 +115,10 @@ function createStaticRouter(options) {
             const versusTool = path.join(publicDir, 'tools', 'versus.html');
             if (fs.existsSync(versusTool)) return versusTool;
         }
+        if (pathname === '/ontime.html') {
+            const ontimeTool = path.join(publicDir, 'tools', 'ontime.html');
+            if (fs.existsSync(ontimeTool)) return ontimeTool;
+        }
         if (pathname === '/overlays/versus.html') {
             const matchupOverlay = path.join(publicDir, 'overlays', 'matchup.html');
             if (fs.existsSync(matchupOverlay)) return matchupOverlay;

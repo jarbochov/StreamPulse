@@ -152,9 +152,9 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         disposePath?.(); disposePath = null;
         scalerEl.querySelectorAll('.cs-composite-element').forEach(element => {
             const ids = state.store.compositeElementIds || [state.store.compositeElementId];
-            element.classList.toggle('cs-composite-multi-selected', ids.length > 1);
-            element.classList.toggle('cs-composite-selected', ids.includes(element.dataset.compositeId) &&
-                element.closest('.cs-block')?.dataset.blockId === state.store.selection.id);
+            const isSelectedBlock = element.closest('.cs-block')?.dataset.blockId === state.store.selection.id;
+            element.classList.toggle('cs-composite-multi-selected', isSelectedBlock && ids.length > 1);
+            element.classList.toggle('cs-composite-selected', isSelectedBlock && ids.includes(element.dataset.compositeId));
         });
         if (!overlayEl || !state.store.project) return;
         let html = '';

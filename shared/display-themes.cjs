@@ -123,12 +123,12 @@ function cloneJson(value) {
 function shadowCssForMode(mode, accent) {
     if (mode === 'none') return 'none';
     if (mode === 'crisp') return '0 6px 0 rgba(0, 0, 0, 0.42)';
-    if (mode === 'glow') return `0 0 22px ${String(accent || '#38bdf8').slice(0, 7)}66, 0 8px 22px rgba(0, 0, 0, 0.45)`;
+    if (mode === 'glow') return `0 0 22px color-mix(in srgb, ${accent || '#38bdf8'} 40%, transparent), 0 8px 22px rgba(0, 0, 0, 0.45)`;
     return '0 8px 24px rgba(0, 0, 0, 0.35)';
 }
 
 /**
- * Applies a live-linked Shared Display Theme onto any of the 11 Display Library kinds,
+ * Applies a live-linked Shared Display Theme to Display Library kinds,
  * preserving any keys listed in `display.themeOverrides`.
  */
 function applyDisplayTheme(display, theme) {
@@ -139,6 +139,7 @@ function applyDisplayTheme(display, theme) {
     const t = normalizeDisplayTheme(theme, theme.id);
     const kind = out.kind || 'inventory';
     const isGrad = t.bgMode === 'gradient';
+    const themeBackground = allow('bgMode') && t.bgMode === 'transparent' ? 'transparent' : t.background;
     const borderGlowObj = { enabled: t.borderGlow, color: t.accent, blur: 16, neon: t.borderStyle === 'neon-tube', inner: false };
     const borderAnimObj = { type: t.borderAnimation, speed: 4, size: 35, color2: t.accent, color3: t.accentSecondary, mode: 'spotlight', direction: 'cw' };
     const applyBorderFx = target => {
@@ -146,17 +147,46 @@ function applyDisplayTheme(display, theme) {
         if (allow('borderGlow')) target.borderGlow = { ...borderGlowObj };
         if (allow('borderAnimation')) target.borderAnimation = { ...borderAnimObj };
     };
+    const applyLegacySurface = target => {
+        for (const key of ['bgMode', 'bgGradientTo', 'bgGradientType', 'bgGradientAngle', 'bgGradientAnimate', 'fontWeight', 'blur', 'shadow', 'accent']) {
+            if (allow(key)) target[key] = t[key];
+        }
+    };
+    const applyGradient = target => {
+        const gradient = { ...(target.gradient || {}) };
+        if (allow('bgMode')) gradient.enabled = isGrad;
+        if (allow('background')) gradient.from = t.background;
+        if (allow('bgGradientTo')) gradient.to = t.bgGradientTo;
+        if (allow('bgGradientType')) gradient.type = t.bgGradientType;
+        if (allow('bgGradientAngle')) gradient.angle = t.bgGradientAngle;
+        if (allow('bgGradientAnimate')) gradient.animate = t.bgGradientAnimate;
+        if (Array.isArray(gradient.colors) && gradient.colors.length >= 2) {
+            gradient.colors = [...gradient.colors];
+            if (allow('background')) gradient.colors[0] = t.background;
+            if (allow('bgGradientTo')) gradient.colors[gradient.colors.length - 1] = t.bgGradientTo;
+        }
+        target.gradient = gradient;
+    };
 
     if (kind === 'inventory' || kind === 'table') {
         const s = out.style || (out.style = {});
+        if (allow('bgMode')) s.bgMode = t.bgMode;
         if (allow('background')) s.background = t.background;
+        if (allow('bgGradientTo')) s.bgGradientTo = t.bgGradientTo;
+        if (allow('bgGradientType')) s.bgGradientType = t.bgGradientType;
+        if (allow('bgGradientAngle')) s.bgGradientAngle = t.bgGradientAngle;
+        if (allow('bgGradientAnimate')) s.bgGradientAnimate = t.bgGradientAnimate;
         if (allow('surface')) s.cellBackground = t.surface;
         if (allow('color')) s.color = t.color;
+        if (allow('accent')) s.accent = t.accent;
         if (allow('borderColor')) s.borderColor = t.borderColor;
         if (allow('borderWidth')) s.borderWidth = t.borderWidth;
         applyBorderFx(s);
         if (allow('radius')) s.radius = t.radius;
         if (allow('fontFamily')) s.fontFamily = t.fontFamily;
+        if (allow('fontWeight')) s.fontWeight = t.fontWeight;
+        if (allow('blur')) s.blur = t.blur;
+        if (allow('shadow')) s.shadow = t.shadow;
         if (kind === 'table' && out.table && allow('surface')) {
             out.table.alternateColor = t.surface;
         }
@@ -165,12 +195,8 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'badge' && out.badge) {
         const st = out.badge.style || (out.badge.style = {});
-        if (allow('background')) st.background = t.background;
-        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
-            st.gradient = isGrad
-                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate }
-                : { enabled: false };
-        }
+        if (allow('background')) st.background = themeBackground;
+        applyGradient(st);
         if (allow('color')) st.color = t.color;
         if (allow('fontFamily')) st.fontFamily = t.fontFamily;
         if (allow('fontWeight')) st.fontWeight = t.fontWeight;
@@ -193,6 +219,7 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'counter' && out.counter) {
         const c = out.counter;
+        applyLegacySurface(c);
         if (allow('fontFamily')) c.fontFamily = t.fontFamily;
         if (allow('background')) c.rowBackground = t.background;
         if (allow('surface')) c.emptyColor = t.surface;
@@ -212,6 +239,7 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'meter' && out.meter) {
         const m = out.meter;
+        applyLegacySurface(m);
         if (allow('fontFamily')) m.fontFamily = t.fontFamily;
         if (allow('background')) m.rowBackground = t.background;
         if (allow('surface')) m.trackColor = t.surface;
@@ -228,6 +256,7 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'ticker' && out.ticker) {
         const tk = out.ticker;
+        applyLegacySurface(tk);
         if (allow('fontFamily')) tk.fontFamily = t.fontFamily;
         if (allow('background')) tk.background = t.background;
         if (allow('color')) tk.textColor = t.color;
@@ -244,10 +273,11 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'bingo' && out.bingo) {
         const bg = out.bingo;
+        applyLegacySurface(bg);
         if (allow('fontFamily')) bg.fontFamily = t.fontFamily;
         if (allow('background')) {
             bg.boardBackground = t.background;
-            bg.headerBackground = t.background;
+            bg.headerBackground = themeBackground;
         }
         if (allow('surface')) bg.cellBackground = t.surface;
         if (allow('color')) {
@@ -265,6 +295,7 @@ function applyDisplayTheme(display, theme) {
 
     if (kind === 'checklist' && out.checklist) {
         const cl = out.checklist;
+        applyLegacySurface(cl);
         if (allow('fontFamily')) cl.fontFamily = t.fontFamily;
         if (allow('background')) cl.background = t.background;
         if (allow('surface')) cl.itemBackground = t.surface;
@@ -283,14 +314,13 @@ function applyDisplayTheme(display, theme) {
         const cr = out.carousel;
         if (allow('fontFamily')) cr.fontFamily = t.fontFamily;
         if (allow('fontWeight')) cr.titleWeight = Number(t.fontWeight) || 400;
-        if (allow('background')) cr.background = t.background;
-        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
-            cr.backgroundEnd = isGrad ? t.bgGradientTo : '';
-            cr.gradientAngle = t.bgGradientAngle;
-            cr.gradient = isGrad
-                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate, speed: 6, colors: [t.background, t.bgGradientTo] }
-                : { ...(cr.gradient || {}), enabled: false };
+        if (allow('background')) cr.background = themeBackground;
+        if (allow('bgMode')) {
+            if (!isGrad) cr.backgroundEnd = '';
+            else if (allow('bgGradientTo')) cr.backgroundEnd = t.bgGradientTo;
         }
+        if (allow('bgGradientAngle')) cr.gradientAngle = t.bgGradientAngle;
+        applyGradient(cr);
         if (allow('color')) cr.titleColor = t.color;
         if (allow('mutedColor')) cr.subtitleColor = t.mutedColor;
         if (allow('accent')) {
@@ -311,21 +341,25 @@ function applyDisplayTheme(display, theme) {
         const st = out.countdown.style || (out.countdown.style = {});
         if (allow('fontFamily')) st.fontFamily = t.fontFamily;
         if (allow('fontWeight')) st.fontWeight = t.fontWeight;
-        if (allow('bgMode')) st.bgMode = isGrad ? 'gradient' : 'solid';
-        if (allow('background')) st.bgColor = t.background;
-        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
-            st.bgGradientType = t.bgGradientType;
-            st.bgGradientAngle = t.bgGradientAngle;
-            st.bgGradientColors = [t.background, t.bgGradientTo];
-            st.bgGradientAnimate = t.bgGradientAnimate;
+        if (allow('bgMode')) st.bgMode = t.bgMode;
+        if (allow('background')) st.bgColor = themeBackground;
+        if (allow('bgGradientType')) st.bgGradientType = t.bgGradientType;
+        if (allow('bgGradientAngle')) st.bgGradientAngle = t.bgGradientAngle;
+        const gradientColors = Array.isArray(st.bgGradientColors) ? [...st.bgGradientColors] : [t.background, t.bgGradientTo];
+        if (allow('background')) gradientColors[0] = t.background;
+        if (allow('bgGradientTo')) gradientColors[gradientColors.length - 1] = t.bgGradientTo;
+        st.bgGradientColors = gradientColors;
+        if (allow('bgGradientAnimate')) st.bgGradientAnimate = t.bgGradientAnimate;
+        if (allow('blur')) {
+            st.backdropBlur = t.blur;
+            st.blurOnSurface = true;
         }
-        if (allow('blur')) st.backdropBlur = t.blur;
         if (allow('color')) st.textColor = t.color;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;
         applyBorderFx(st);
         if (allow('radius')) st.borderRadius = t.radius;
-        if (allow('shadow')) st.shadow = t.shadow !== 'none';
+        if (allow('shadow')) st.shadow = { none: 'none', soft: 'subtle', crisp: 'crisp', glow: 'neon' }[t.shadow];
         return out;
     }
 
@@ -335,12 +369,8 @@ function applyDisplayTheme(display, theme) {
         const fx = sb.effects || (sb.effects = {});
         if (allow('fontFamily')) st.fontFamily = t.fontFamily;
         if (allow('fontWeight')) st.fontWeight = t.fontWeight;
-        if (allow('background')) st.background = t.background;
-        if (allow('bgMode') || allow('bgGradientTo') || allow('bgGradientAngle') || allow('bgGradientType') || allow('bgGradientAnimate')) {
-            st.gradient = isGrad
-                ? { enabled: true, type: t.bgGradientType, angle: t.bgGradientAngle, from: t.background, to: t.bgGradientTo, animate: t.bgGradientAnimate }
-                : { enabled: false };
-        }
+        if (allow('background')) st.background = themeBackground;
+        applyGradient(st);
         if (allow('color')) st.color = t.color;
         if (allow('borderColor')) st.borderColor = t.borderColor;
         if (allow('borderWidth')) st.borderWidth = t.borderWidth;

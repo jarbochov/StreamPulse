@@ -6,7 +6,7 @@ import {
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
 import { ensureFontAwesome, sanitizeIconClass } from './icons.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 import { applyNumberAnimation } from './number-anim.js';
 
 let clipIdCounter = 0;
@@ -111,7 +111,7 @@ function ensureCounterStyles() {
     text-shadow: 0 0 6px currentColor;
 }
 /* Theme: Minimal Transparent HUD */
-.sp-counter-display[data-counter-theme="minimal"] .sp-counter-row {
+.sp-counter-display[data-counter-theme="minimal"]:not([data-shared-surface="true"]) .sp-counter-row {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -588,6 +588,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
     root.className = 'sp-variable-display sp-counter-display';
     root.dataset.counterStyle = baseCfg.style;
     root.dataset.counterTheme = baseCfg.theme || 'modern';
+    root.dataset.sharedSurface = String(Boolean(baseCfg.bgMode));
     root.style.setProperty('--ctr-accent', rootCfg.filledColor);
     const isHorizontal = baseCfg.direction === 'horizontal';
     Object.assign(root.style, {
@@ -645,6 +646,7 @@ export function renderDisplayCounter(host, element, status = {}, definition) {
             minWidth: '0',
             maxWidth: '100%'
         });
+        applyLegacyDisplaySurface(rowEl, { ...cfg, background: cfg.rowBackground, borderWidth: cfg.rowBorderWidth }, (value, fallback) => resolveColorToken(value, status, {}, row.entry) || fallback);
         applyDisplayBorderEffects(rowEl, definition.counter || cfg, { borderWidth: cfg.rowBorderWidth, borderColor: cfg.rowBorderColor, borderRadius: cfg.rowRadius });
 
         const labelEl = labelPos !== 'none' ? document.createElement('span') : null;

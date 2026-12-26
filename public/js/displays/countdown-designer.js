@@ -5,7 +5,7 @@ const SOUND_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" 
 
 function buildFontOptionsHtml(currentFont) {
     const shared = window.OverlayShared || {};
-    const uploaded = (typeof shared.assetFonts === 'function' ? shared.assetFonts() : [])
+    const uploaded = (typeof shared.assetFonts === 'function' ? shared.assetFonts() : (Array.isArray(shared.assetFonts) ? shared.assetFonts : []))
         .map(f => (typeof f === 'string' ? f : (f?.family || f?.name || '')))
         .filter(Boolean);
     const google = Array.isArray(shared.GOOGLE_FONTS) && shared.GOOGLE_FONTS.length
@@ -624,6 +624,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     <select class="input" data-cd-style="fontFamily">${buildFontOptionsHtml(st.fontFamily)}</select>
                 </label>
                 ${typeof pickFont === 'function' ? '<button type="button" class="btn btn-sm" data-cd-pick-font="1">Variable / Token…</button>' : ''}
+                <button type="button" class="btn btn-sm" data-cd-refresh-fonts>Refresh fonts</button>
+                <a class="btn btn-sm" href="/assets.html" target="_blank" rel="noopener">Manage fonts</a>
             </div>
             <div class="cd-grid" style="margin-bottom:8px;">
                 ${!useStageColors ? colorInput('data-cd-style="textColor"', 'Text color', st.textColor || '#ffffff', '#ffffff') : ''}
@@ -667,7 +669,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         </select>
                     </label>
                     ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color', st.bgColor, '#0f172acc') : ''}
-                    ${st.bgMode === 'glass' ? sliderField('Backdrop blur', 'backdropBlur', st.backdropBlur, 'px', 'min="0" max="40" data-cd-style="backdropBlur"') : ''}
+                    ${st.bgMode === 'glass' || st.blurOnSurface ? sliderField('Backdrop blur', 'backdropBlur', st.backdropBlur, 'px', 'min="0" max="40" data-cd-style="backdropBlur"') : ''}
                     ${hasSurface ? sliderField('Padding', 'padding', st.padding, 'px', 'min="0" max="96" data-cd-style="padding"') : ''}
                     ${hasSurface ? sliderField('Corner radius', 'borderRadius', st.borderRadius, 'px', 'min="0" max="120" data-cd-style="borderRadius"') : ''}
                     ${hasSurface ? `
@@ -676,12 +678,14 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                                 <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
                                 <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
                                 <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
+                                <option value="crisp"${st.shadow === 'crisp' ? ' selected' : ''}>Crisp</option>
                                 <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
                                 <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
                             </select>
                         </label>
                     ` : ''}
                 </div>
+                ${hasSurface && st.bgMode !== 'glass' ? `<label class="display-check"><input type="checkbox" data-cd-style-bool="blurOnSurface"${st.blurOnSurface ? ' checked' : ''}> Blur behind this surface</label>` : ''}
                 ${st.bgMode === 'image' ? `
                     <div class="cd-grad-panel">
                         <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
@@ -719,8 +723,9 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         <div class="cd-grid">
                             <label class="display-field"><span>Type</span>
                                 <select class="input" data-cd-style="bgGradientType">
-                                    <option value="linear"${st.bgGradientType !== 'radial' ? ' selected' : ''}>Linear</option>
+                                    <option value="linear"${st.bgGradientType === 'linear' ? ' selected' : ''}>Linear</option>
                                     <option value="radial"${st.bgGradientType === 'radial' ? ' selected' : ''}>Radial</option>
+                                    <option value="conic"${st.bgGradientType === 'conic' ? ' selected' : ''}>Conic</option>
                                 </select>
                             </label>
                             ${st.bgGradientType !== 'radial'
@@ -943,7 +948,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         if (t.dataset.cdStyleBool) {
             const k = t.dataset.cdStyleBool;
             cfg.style[k] = Boolean(t.checked);
-            if (k === 'textShadow' || k === 'bgGradientAnimate') renderAppearance();
+            if (k === 'textShadow' || k === 'bgGradientAnimate' || k === 'blurOnSurface') renderAppearance();
             onChange();
             return;
         }
@@ -1144,6 +1149,16 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     onChange();
                 }
             });
+            return;
+        }
+        if (e.target.closest('[data-cd-refresh-fonts]')) {
+            const button = e.target.closest('[data-cd-refresh-fonts]');
+            button.disabled = true;
+            Promise.resolve(window.OverlayShared?.loadAssetFonts?.(true)).then(() => {
+                if (!button.isConnected) return;
+                const select = appearanceHost.querySelector('[data-cd-style="fontFamily"]');
+                if (select) select.innerHTML = buildFontOptionsHtml(cfg.style.fontFamily);
+            }).finally(() => { button.disabled = false; });
             return;
         }
         if (e.target.closest('[data-cd-pick-font]') && typeof pickFont === 'function') {

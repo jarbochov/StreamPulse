@@ -260,8 +260,39 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
             window.StreamPulse.confirm = async () => window.fixtureConfirmLoad;
             window.StreamPulse.prompt = async () => 'Fictional saved item';
         });
+        assert.equal(await page.evaluate(() => {
+            const reference = getComputedStyle(document.getElementById('poll-numbers').parentElement);
+            return [
+                'tourney-vote-numbers', 'tourney-vote-keywords', 'tourney-vote-change', 'tourney-celebration-confetti',
+                'live-vote-numbers', 'live-vote-keywords', 'live-vote-change',
+                'active-vote-numbers', 'active-vote-keywords', 'active-vote-change'
+            ].every(id => {
+                const input = document.getElementById(id);
+                const style = getComputedStyle(input.parentElement);
+                return input.closest('.toggle-row') && input.parentElement.classList.contains('switch') &&
+                    input.nextElementSibling?.classList.contains('slider') && input.getAttribute('aria-label') &&
+                    style.width === reference.width && style.height === reference.height;
+            });
+        }), true, 'poll and tournament voting controls match the standard accessible switches');
         await page.click('#tab-btn-tourney');
         await page.waitForSelector('#save-tourney-template', { visible: true });
+        await page.select('#poll-dynamic-display', 'match');
+        await page.waitForFunction(() => window.activeTourneyData?.viewSettings?.dynamic?.display === 'match');
+        assert.equal(service.getPollTournament().viewSettings.dynamic.display, 'match');
+        assert.match(await page.$eval('#poll-dynamic-url', el => el.value), /control=live/);
+        await page.$eval('#live-vote-numbers', el => { el.closest('details').open = true; });
+        await page.click('#live-vote-numbers + .slider');
+        await page.waitForFunction(() => window.activeTourneyData?.numberVoting === false);
+        assert.equal(service.getActivePoll().settings.numberVoting, false);
+        assert.doesNotMatch(await page.$eval('#active-voting-help', el => el.textContent), /1–2/);
+        await page.$eval('#live-vote-change', el => el.click());
+        await page.waitForFunction(() => window.activeTourneyData?.allowVoteChange === true);
+        assert.equal(service.getActivePoll().settings.allowVoteChange, true);
+        await page.$eval('#active-vote-keywords', el => { el.closest('details').open = true; });
+        await page.click('#active-vote-keywords + .slider');
+        await page.waitForFunction(() => window.activePollData?.settings?.keywordVoting === false);
+        assert.equal(service.getPollTournament().keywordVoting, false);
+        assert.doesNotMatch(await page.$eval('#active-voting-help', el => el.textContent), /keyword/);
         await page.click('#save-tourney-template');
         await page.waitForFunction(() => document.querySelectorAll('[data-template-id]').length === 1);
         await page.click('#save-tourney-checkpoint');
@@ -343,13 +374,61 @@ test('Poll Manager tournament templates and saved brackets work through UI and s
         await page.$eval('#tourney-title', el => { el.value = 'Reusable form fixture'; });
         await page.$eval('#tourney-entrants', el => { el.value = 'Form A [Team A]\nForm B'; });
         await page.$eval('#tourney-format', el => { el.value = 'single'; });
-        await page.$eval('#tourney-duration', el => { el.value = '90'; });
+        await page.$eval('#tourney-duration', el => { el.value = '0'; });
+        await page.$eval('#tourney-sub-multiplier', el => { el.checked = true; });
+        await page.$eval('#tourney-celebration-volume', el => { el.value = '0'; });
+        await page.$eval('#tourney-celebration-confetti', el => { el.checked = false; });
         await page.click('#save-tourney-form-template');
         await page.waitForFunction(() => document.querySelectorAll('[data-template-id]').length === 2);
         const formTemplate = service.getTournamentPresets({ isPoll: true }).find(p => p.title === 'Reusable form fixture');
         assert.deepEqual(formTemplate.entrants, ['Form A [Team A]', 'Form B']);
-        assert.equal(formTemplate.matchDuration, 90);
+        assert.equal(formTemplate.matchDuration, 0);
+        assert.equal(formTemplate.subMultiplier, 2);
+        assert.equal(formTemplate.celebration.volume, 0);
+        assert.equal(formTemplate.celebration.confetti, false);
         assert.equal(service.getPollTournament().id, finals.id, 'saving creation settings leaves live history unchanged');
+        await page.evaluate(async () => {
+            window.switchTab('poll');
+            document.getElementById('poll-question').value = 'Fixture standard poll';
+            const choices = document.querySelectorAll('#choices-container .choice-input');
+            choices[0].value = 'First';
+            choices[1].value = 'Second';
+            document.querySelector('#duration-chips [data-dur="0"]').click();
+            document.getElementById('poll-numbers').checked = false;
+            document.getElementById('poll-keywords').checked = false;
+            document.getElementById('poll-vote-change').checked = true;
+            document.getElementById('poll-sub-multiplier').checked = true;
+            document.getElementById('celebration-volume').value = '0';
+            document.getElementById('celebration-confetti').checked = false;
+            await window.saveCurrentAsTemplate();
+        });
+        const standardTemplate = service.getPresets().find(p => p.title === 'Fixture standard poll');
+        assert.equal(standardTemplate.duration, 0);
+        assert.equal(standardTemplate.numberVoting, false);
+        assert.equal(standardTemplate.allowVoteChange, true);
+        assert.equal(standardTemplate.celebration.volume, 0);
+        await page.evaluate(() => {
+            document.getElementById('poll-numbers').checked = true;
+            document.getElementById('celebration-volume').value = '75';
+            window.restorePollDraft();
+        });
+        assert.equal(await page.$eval('#poll-numbers', el => el.checked), false);
+        assert.equal(await page.$eval('#celebration-volume', el => el.value), '0');
+        await page.evaluate(id => {
+            document.getElementById('poll-numbers').checked = true;
+            document.getElementById('celebration-volume').value = '75';
+            window.applyPresetById(id);
+        }, standardTemplate.id);
+        assert.equal(await page.$eval('#poll-numbers', el => el.checked), false);
+        assert.equal(await page.$eval('#celebration-volume', el => el.value), '0');
+        await page.evaluate(() => window.launchPoll());
+        assert.equal(service.getActivePoll().duration, 0);
+        assert.equal(service.getActivePoll().settings.allowVoteChange, true);
+        assert.equal(service.getActivePoll().settings.celebration.confetti, false);
+        service.finishPoll();
+        await page.evaluate(poll => window.rerunPoll(poll), service.getHistory()[0]);
+        assert.equal(await page.$eval('#poll-vote-change', el => el.checked), true);
+        assert.equal(await page.$eval('#celebration-volume', el => el.value), '0');
         await page.setViewport({ width: 390, height: 844 });
         await page.click('#tab-btn-templates');
         assert.equal(await page.$eval('[data-template-id]', el => el.scrollWidth <= el.clientWidth), true, 'library buttons fit narrow screens');

@@ -3,7 +3,8 @@ import {
     normalizeLeaderboard,
     normalizeScoreBug
 } from '../../../shared/display-competition.cjs';
-import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
+import { filterSetEntriesByScope, formatDisplaySetText } from '../../../shared/display-source.cjs';
+import { formatBoundSetText } from '../../../shared/variable-set-items.cjs';
 import { formatAnimatedNumber, parseFormattedNumber } from '../../../shared/number-anim.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
 import { applyNumberAnimation } from './number-anim.js';
@@ -22,9 +23,9 @@ export function renderDisplayLeaderboard(host, element, status, definition) {
         const binding = element?.display || {};
         rows = filterSetEntriesByScope(set, binding.rows || cfg.rowScope || 'all', binding, status.variableSets).map(e => ({
             id: e.id,
-            label: e.label || e.id,
+            label: formatDisplaySetText(definition, 'label', status.variableSets, set, e, '$label', e.label || e.id),
             score: Number(e.values?.[numField]) || 0,
-            subtitle: cfg.subtitleField ? String(e.values?.[cfg.subtitleField] ?? '') : '',
+            subtitle: cfg.subtitleField ? formatDisplaySetText(definition, 'subtitle', status.variableSets, set, e, cfg.subtitleField, String(e.values?.[cfg.subtitleField] ?? '')) : '',
             avatar: cfg.avatarField ? String(e.values?.[cfg.avatarField] ?? '') : ''
         }));
     } else {
@@ -202,20 +203,22 @@ export function renderDisplayScoreBug(host, element, status, definition) {
 
     const rawA = {
         ...cfg.sideA,
-        name: cfg.sourceMode === 'variables' ? String(readVar(status, cfg.nameAVar, cfg.sideA.name)) : cfg.sideA.name,
+        name: cfg.sourceMode === 'variables' ? formatBoundSetText(definition, 'nameA', status, cfg.nameAVar, readVar(status, cfg.nameAVar, cfg.sideA.name)) : cfg.sideA.name,
+        useVariableName: cfg.sourceMode === 'variables' && Boolean(definition.textFormats?.nameA),
         score: cfg.sourceMode === 'variables' ? Number(readVar(status, cfg.scoreAVar, cfg.sideA.score)) : (live.scoreA != null ? Number(live.scoreA) : cfg.sideA.score),
         series: live.seriesA != null ? Number(live.seriesA) : cfg.sideA.series
     };
     const rawB = {
         ...cfg.sideB,
-        name: cfg.sourceMode === 'variables' ? String(readVar(status, cfg.nameBVar, cfg.sideB.name)) : cfg.sideB.name,
+        name: cfg.sourceMode === 'variables' ? formatBoundSetText(definition, 'nameB', status, cfg.nameBVar, readVar(status, cfg.nameBVar, cfg.sideB.name)) : cfg.sideB.name,
+        useVariableName: cfg.sourceMode === 'variables' && Boolean(definition.textFormats?.nameB),
         score: cfg.sourceMode === 'variables' ? Number(readVar(status, cfg.scoreBVar, cfg.sideB.score)) : (live.scoreB != null ? Number(live.scoreB) : cfg.sideB.score),
         series: live.seriesB != null ? Number(live.seriesB) : cfg.sideB.series
     };
     const left = swapped ? rawB : rawA;
     const right = swapped ? rawA : rawB;
     const roundText = cfg.sourceMode === 'variables'
-        ? String(readVar(status, cfg.roundVar, cfg.roundLabel))
+        ? formatBoundSetText(definition, 'round', status, cfg.roundVar, readVar(status, cfg.roundVar, cfg.roundLabel))
         : String(live.roundLabel != null ? live.roundLabel : cfg.roundLabel);
     const winPips = cfg.bestOf > 0 ? Math.ceil(cfg.bestOf / 2) : 0;
 
@@ -267,7 +270,7 @@ export function renderDisplayScoreBug(host, element, status, definition) {
         const meta = document.createElement('div');
         Object.assign(meta.style, { display: 'flex', flexDirection: 'column', gap: '3px', alignItems: alignRight ? 'flex-end' : 'flex-start' });
         const nm = document.createElement('span');
-        nm.textContent = cfg.layout === 'compact' && side.shortName ? side.shortName : side.name;
+        nm.textContent = cfg.layout === 'compact' && side.shortName && !side.useVariableName ? side.shortName : side.name;
         Object.assign(nm.style, { fontSize: `${Math.max(13, Math.round(cfg.fontSize * 0.82))}px`, fontWeight: String(cfg.style.fontWeight || '400'), letterSpacing: '0.03em' });
         meta.append(nm);
         if (cfg.showSeries && winPips > 0) {
@@ -344,7 +347,7 @@ export function renderDisplayKpiStrip(host, element, status, definition) {
         let rawVal = item.valueTemplate || '0';
         if (item.sourceType === 'variable' && item.variableName) {
             const v = (status.customVars || []).find(x => x.name === item.variableName);
-            rawVal = v ? String(v.value ?? '0') : '0';
+            rawVal = v ? formatBoundSetText(definition, `item_${item.id}`, status, item.variableName, v.value ?? '0') : '0';
         } else if (item.sourceType === 'timer' && item.timerId) {
             const t = status.timers?.[item.timerId];
             if (t) {

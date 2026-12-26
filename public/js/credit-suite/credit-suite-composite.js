@@ -52,7 +52,11 @@ export function renderCompositeCard(block, { theme, fontStack, color, applyBorde
             borderStyle: element.borderStyle, borderWidth: element.borderWidth,
             borderRadius: element.radius,
             borderColor: color(element.borderColor), borderColor2: color(element.borderColor2),
-            borderAnim: element.borderAnim, borderAnimSpeed: element.borderAnimSpeed
+            borderAnim: element.borderAnim, borderAnimSpeed: element.borderAnimSpeed,
+            boxDims: {
+                w: Math.max(1, config.canvasWidth * element.width / 100),
+                h: Math.max(1, config.canvasHeight * element.height / 100)
+            }
         });
         node.style.borderRadius = `${element.radius / config.canvasWidth * 100}cqw`;
         if (interactive) {
@@ -72,8 +76,15 @@ export function fitCompositeText(root, force = false) {
         if (!text.clientWidth || !text.clientHeight) continue;
         const style = getComputedStyle(text.parentElement);
         const base = parseFloat(style.fontSize);
+        if (!Number.isFinite(base) || base <= 0) continue;
         const height = text.parentElement.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        if (height <= 0) continue;
+        if (!Number.isFinite(height) || height <= 0) continue;
+        const probeText = text._numAnimState?.lastTargetText || text._rawText || text.textContent;
+        const compositeKey = `${text.clientWidth}x${Math.round(height)}|${base}|${style.fontFamily}|${probeText}`;
+        if (!force && text._compositeFitKey === compositeKey && text._compositeFitEm) {
+            text.style.fontSize = `${text._compositeFitEm}em`;
+            continue;
+        }
         if (force) text._fitKey = '';
         const previousHeight = text.style.height;
         // Fit against the available element box, not the font's natural line box.
@@ -81,8 +92,14 @@ export function fitCompositeText(root, force = false) {
         window.OverlayShared.fitText(text, {
             textFit: 'shrink', width: text.clientWidth, height,
             style: { fontSize: base, fontFamily: style.fontFamily }
-        }, text._rawText || text.textContent);
-        text.style.fontSize = `${parseFloat(text.style.fontSize) / base}em`;
+        }, probeText);
+        const fitted = parseFloat(text.style.fontSize);
+        if (Number.isFinite(fitted) && fitted > 0) {
+            const em = fitted / base;
+            text.style.fontSize = `${em}em`;
+            text._compositeFitKey = compositeKey;
+            text._compositeFitEm = em;
+        }
         text.style.height = previousHeight;
     }
 }
@@ -123,11 +140,18 @@ export function selectCompositeElement(state, blockId, elementId, { toggle = fal
 
 export function mountCompositeStageControls(root, state, { onDragStart = () => {} } = {}) {
     let drag = null, raf = 0, pending = null;
+    const round1 = value => Math.round(value * 10) / 10;
     const paint = () => {
         raf = 0;
-        if (drag && pending) for (const item of drag.items) if (item.node) Object.assign(item.node.style, Object.fromEntries(Object.entries(pending[item.id]).map(([key, value]) => [
-            key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${value}%`
-        ])));
+        if (!drag || !pending) return;
+        for (const item of drag.items) {
+            if (item.node && !item.node.isConnected) {
+                item.node = root.querySelector(`.cs-block[data-block-id="${CSS.escape(drag.blockId)}"] .cs-composite-element[data-composite-id="${CSS.escape(item.id)}"]`);
+            }
+            if (item.node) Object.assign(item.node.style, Object.fromEntries(Object.entries(pending[item.id]).map(([key, value]) => [
+                key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${value}%`
+            ])));
+        }
     };
     const move = event => {
         if (!drag) return;
@@ -135,12 +159,14 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         const dy = (event.clientY - drag.startY) / drag.rect.height * 100;
         const { original: e, bounds } = drag;
         const clamp = window.StreamPulseCreditSuiteEngine.clamp;
+        const rdx = round1(clamp(dx, -bounds.x, 100 - bounds.right, 0));
+        const rdy = round1(clamp(dy, -bounds.y, 100 - bounds.bottom, 0));
         pending = drag.resize ? { [e.id]: {
-            width: clamp(e.width + dx, 1, 100 - e.x, e.width),
-            height: clamp(e.height + dy, 1, 100 - e.y, e.height)
+            width: round1(clamp(e.width + dx, 1, 100 - e.x, e.width)),
+            height: round1(clamp(e.height + dy, 1, 100 - e.y, e.height))
         } } : Object.fromEntries(drag.items.map(({ original }) => [original.id, {
-            x: original.x + clamp(dx, -bounds.x, 100 - bounds.right, 0),
-            y: original.y + clamp(dy, -bounds.y, 100 - bounds.bottom, 0)
+            x: round1(original.x + rdx),
+            y: round1(original.y + rdy)
         }]));
         if (!raf) raf = requestAnimationFrame(paint);
     };

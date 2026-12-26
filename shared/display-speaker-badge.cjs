@@ -1,6 +1,7 @@
 'use strict';
 
 const { isColorVarExpression } = require('./color-contrast.cjs');
+const { preserveThemeBorder } = require('./display-theme-style.cjs');
 
 const SPEAKER_LAYOUTS = ['horizontal', 'cspan-banner', 'compact-pill', 'vertical-card', 'avatar-only'];
 const AVATAR_SHAPES = ['circle', 'squircle', 'square'];
@@ -85,7 +86,7 @@ function normalizeDisplaySpeakerBadge(input = {}) {
     const vis = src.visibility || {};
     const fx = src.effects || {};
     const st = src.style || {};
-    const cleanFont = value => text(value, 120).replace(/[;{}<>]/g, '');
+    const cleanFont = value => text(value, 120).replace(/[;<>]/g, '');
 
     return {
         layout: SPEAKER_LAYOUTS.includes(src.layout) ? src.layout : def.layout,
@@ -125,6 +126,17 @@ function normalizeDisplaySpeakerBadge(input = {}) {
             statusColor: hexColor(fx.statusColor, def.effects.statusColor)
         },
         style: {
+            ...preserveThemeBorder(st),
+            ...(st.gradient && typeof st.gradient === 'object' ? {
+                gradient: {
+                    enabled: st.gradient.enabled === true,
+                    from: hexColor(st.gradient.from, def.style.background),
+                    to: hexColor(st.gradient.to, def.style.background),
+                    type: ['linear', 'radial', 'conic'].includes(st.gradient.type) ? st.gradient.type : 'linear',
+                    angle: num(st.gradient.angle, 135, 0, 360),
+                    animate: st.gradient.animate === true
+                }
+            } : {}),
             background: hexColor(st.background, def.style.background),
             color: hexColor(st.color, def.style.color),
             borderColor: hexColor(st.borderColor, def.style.borderColor),

@@ -1,7 +1,9 @@
 'use strict';
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 
-const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope, formatDisplaySetText } = require('./display-source.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
+const { scheduleRows, scheduleFieldValue } = require('./display-schedule.cjs');
 
 const TICKER_THEMES = ['esports', 'sports', 'modern', 'arcade', 'minimal'];
 const TICKER_SEPARATORS = ['dot', 'diamond', 'slash', 'bar', 'none'];
@@ -114,7 +116,14 @@ function normalizeDisplayTicker(input = {}) {
     const rawLabelField = String(input.labelField || '$label').trim();
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
     return {
-        sourceMode: input.sourceMode === 'set' ? 'set' : 'list',
+        ...preserveThemeBorder(input),
+        ...normalizeLegacySurface(input),
+        sourceMode: ['set', 'schedule'].includes(input.sourceMode) ? input.sourceMode : 'list',
+        scheduleRange: ['current', 'current-upcoming', 'all'].includes(input.scheduleRange) ? input.scheduleRange : 'current-upcoming',
+        scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
+        scheduleLabelField: cleanText(input.scheduleLabelField || 'schedule:standard:title', 1000),
+        scheduleSubField: cleanText(input.scheduleSubField, 1000),
+        scheduleImageField: cleanText(input.scheduleImageField, 1000),
         listVariable: cleanVarName(input.listVariable),
         labelField,
         subField: cleanKey(input.subField),
@@ -151,6 +160,17 @@ function resolveTickerItems(definition, binding = {}, status = {}) {
         ? status.variableSets
         : (Array.isArray(status.sets) ? status.sets : []);
 
+    if (!binding?.variableName && cfg.sourceMode === 'schedule') {
+        return scheduleRows(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks)
+            .slice(0, cfg.maxItems).map(event => ({
+                key: `schedule:${event.id}`,
+                text: String(scheduleFieldValue(event, cfg.scheduleLabelField, status.scheduleRundown, sets)),
+                sub: String(scheduleFieldValue(event, cfg.scheduleSubField, status.scheduleRundown, sets)),
+                image: cfg.showImages ? String(scheduleFieldValue(event, cfg.scheduleImageField, status.scheduleRundown, sets)) : '',
+                entry: null
+            })).filter(item => item.text);
+    }
+
     if (binding?.variableName || cfg.sourceMode === 'list') {
         const varName = binding?.variableName || cfg.listVariable;
         if (!varName) return [];
@@ -176,8 +196,8 @@ function resolveTickerItems(definition, binding = {}, status = {}) {
     const imgKey = cfg.imageField || (setObj.fields || []).find(f => f.type === 'image')?.key || '';
     return entries.slice(0, cfg.maxItems).map(entry => ({
         key: `set:${setObj.id}:${entry.id}`,
-        text: cfg.labelField === '$label' ? (entry.label || entry.id) : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id),
-        sub: cfg.subField ? String(entry.values?.[cfg.subField] ?? '').trim() : '',
+        text: formatDisplaySetText(definition, 'label', sets, setObj, entry, cfg.labelField, cfg.labelField === '$label' ? (entry.label || entry.id) : String(entry.values?.[cfg.labelField] ?? entry.label ?? entry.id)),
+        sub: cfg.subField ? formatDisplaySetText(definition, 'subtitle', sets, setObj, entry, cfg.subField, String(entry.values?.[cfg.subField] ?? '').trim()) : '',
         image: cfg.showImages && imgKey ? String(entry.values?.[imgKey] ?? '').trim() : '',
         entry
     })).filter(item => item.text);

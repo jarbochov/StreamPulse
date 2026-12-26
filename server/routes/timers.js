@@ -73,7 +73,7 @@ function createTimersRoutes({ timerService }) {
                     return true;
                 }
 
-                const TIMER_ACTIONS = ['control', 'start', 'pause', 'resume', 'toggle', 'play_pause', 'reset', 'add_time', 'subtract_time', 'visibility', 'set_time'];
+                const TIMER_ACTIONS = ['control', 'start', 'start_if_stopped', 'pause', 'resume', 'toggle', 'play_pause', 'reset', 'add_time', 'subtract_time', 'visibility', 'set_time'];
                 if (TIMER_ACTIONS.includes(segments[1]) && (req.method === 'POST' || req.method === 'GET')) {
                     const body = req.method === 'POST' ? await readRequestBody(req) : '';
                     let payload = {};

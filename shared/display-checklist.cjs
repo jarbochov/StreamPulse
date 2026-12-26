@@ -1,6 +1,7 @@
 'use strict';
+const { preserveThemeBorder, normalizeLegacySurface } = require('./display-theme-style.cjs');
 
-const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope, formatDisplaySetText } = require('./display-source.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
 
 const CHECKLIST_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
@@ -197,6 +198,8 @@ function normalizeDisplayChecklist(input = {}) {
     const labelField = rawLabelField === '$label' ? '$label' : (cleanKey(rawLabelField) || '$label');
 
     return {
+        ...preserveThemeBorder(input),
+        ...normalizeLegacySurface(input),
         sourceMode: CHECKLIST_SOURCE_MODES.includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
         items: items.length ? items : [...DEFAULT_CHECKLIST_ITEMS],
         variables,
@@ -275,7 +278,7 @@ function resolveChecklistItems(definition, binding = {}, status = {}, savedState
                     : checkedSet.has(index);
                 rawList.push({
                     index,
-                    label,
+                    label: formatDisplaySetText(definition, 'label', sets, setObj, entry, cfg.labelField, label),
                     done,
                     entry
                 });

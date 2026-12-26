@@ -7,6 +7,7 @@ export const state = {
     customVars: [],
     variableGroups: [],
     variableSets: [],
+    setDirectoryOrder: { mode: 'manual' },
     variableSetsEnabled: true,
     overlays: [],
     showSetVars: false,

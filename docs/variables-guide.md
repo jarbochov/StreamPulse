@@ -78,7 +78,20 @@ When tracking people, teams, or sponsors with multiple attributes (name, avatar,
 
 Enable the module in **System → Config → Modules & Services** (`variable_sets_enabled`), then open **Tools → Data & Social → Placeholders & Variables → Sets**.
 
-You can import and export Variable Set entries via **CSV** directly from the Variable Sets panel.
+You can export any Variable Set roster as **CSV** or **JSON** (`More → Export CSV` / `Export JSON`) and import or update entries in bulk using **More → Import CSV / JSON…**:
+
+- **Non-Destructive Merge (Default) or Replace**: Choose **Merge** to add new entries and update matching entries while keeping existing roster members and unmapped fields untouched (for example, keeping hand-curated avatars, handles, or accent colors while re-importing a fresh volunteer or roster CSV). Choose **Replace** to swap the entire roster (subject to dependency checks).
+- **Column Mapping & Auto-Map**: Map incoming CSV columns or JSON keys to Entry Label, Entry ID, Enabled, In Group, or any schema field—or ignore extra columns. Common roster export headers (such as `Display Name`, `Pronouns`, `Photo URL`, `Bio`, and `ID`) auto-map automatically, and your per-set mapping is remembered in your browser for repeat imports.
+- **Match Existing Entries By**: Match incoming rows against existing entries using **Auto (ID, then Label)**, **Entry ID**, **Entry Label**, or any custom schema field (such as an external volunteer/member ID).
+- **Blank Cell Preservation & Live Diff Preview**: Blank cells preserve existing values by default unless you check **Overwrite existing field values when imported cells are blank**. Every change runs a live dry-run preview showing exact `+N added`, `N updated`, `N unchanged`, and `-N removed` counts plus per-row changed fields before writing.
+
+### Ordering sets, entries and slots
+
+Open **Ordering** in Placeholder Studio or the Variable Set Operator. **Set directory** arranges only the list of sets and never changes placeholders. **Entries and slots** applies independently to the selected set: changing it can immediately change numbered roster placeholders such as `{{var.squad.1.name}}`, Group output, numbered slot tokens such as `{{var.squad_1_name}}`, and the first-slot shorthand.
+
+Choose **Manual** and drag the grip in the Sets, Entries or Output slots list to move an item. **Name** sorts by entry label; **Recently Edited** puts changed entries first and immediately reorders their occupied slots, including edits made by other clients. **Locked** freezes the current order and disables entry/slot dragging without disabling button-based assignment or rotation. Ordering grips move slot names and queues with slots, so named slot aliases remain associated; dragging existing live slot cards onto each other instead swaps their assigned entries. Returning to Manual restores the separately saved manual order. New entries append to that saved order; existing entries without an edit timestamp retain their relative order until edited. Settings and manual order are shared across clients, survive restart, and are included in backups.
+
+Operator column-header sorting and saved column layouts remain local, view-only controls; they do not change indexed placeholders. In OBS, verify any positional tokens before switching a set's live ordering mode.
 
 ### Variable Set Operator Console (`/operator.html`)
 
@@ -155,6 +168,16 @@ The source summary shows a readable path, resolved owner and enabled item/member
 
 An empty or deleted source entry shows no linked entries, rather than falling back to the full catalog. Editing a shared person's avatar or an item's level definition updates every consumer; assignments and per-owner progress remain separate.
 
+#### Short role labels
+
+In **Placeholder Studio → Variable Sets**, open the parent set's **Edit Set**. For each Linked entry or Linked entries field, set an optional **Short label**: for example, `Player 1` → `P1`, `Host 1` → `H`, and `Commentator` → `C`. Save the set; full labels, linked people, and slots do not change.
+
+Open a Badge in Display Library, select **From linked Variable Set**, add **Linked Role**, and set that field's **Format** to **Short**. A person assigned to Player 1 and Host 1 can now display `P1 · H`; **Full** shows `Player 1 · Host 1`. A Table can instead choose **Short labels** under **Linked role labels**. Unset short labels fall back to their full label. Each display chooses independently, and linked-role filters continue matching full labels.
+
+For text-based fields, **Edit Set** can store a short field label independently of its full label, such as `Platform` → `Plat`. Edit an entry and expand **Short values** to supply a different per-entry value, such as `Super Nintendo Entertainment System` → `SNES`. Select and Tags choices can also have an optional `short: ...` label in their preset options. A linked field's entry-level short value overrides its linked names even when the selection changes; otherwise linked entries use their first field's short value when it matches the entry label.
+
+In each Badge text field choose **Content → Entry value** or **Field label**, then **Format → Full / Short**. For a short entry value, optionally choose an **Alternate short field** (for example Name → Short Name); its nonempty value takes precedence, then the entry's short value or choice short label, then the full value. Other displays and placeholders retain their existing full values.
+
 #### Example: schedule roles or production assignments
 
 1. Create a **People** set (`people`) with Name and Avatar fields and add your reusable people.
@@ -164,6 +187,22 @@ An empty or deleted source entry shows no linked entries, rather than falling ba
 5. For a single Text element, open its placeholder picker and search Schedule, Player 1, Name or the currently assigned person's name. Select **Schedule → Slot 1 → Player 1 → Name** to insert `{{var.schedule_1_player_1.field.name}}`. For an Image source use `{{var.schedule_1_host.field.avatar}}`. Slot names appear in readable labels; the picker advertises one numeric-slot token instead of repeating every alias.
 
 The same model works for a production rundown's presenters, a team's roster, or a project's assigned equipment.
+
+#### Driving Versus Scoreboards & Tournaments from Variable Sets
+
+Ontime Studio's linked Marathon Lineup mapping can sync 1–24 current and upcoming runs. Set **Sync Count** in the mapping editor; missing output slots are created automatically. Choose Manual or Locked ordering. Extra slots already assigned to another entry are left alone with a warning; when runs end, only the mapping's own assignments are cleared and roster entries are retained.
+
+For a game without a suitable Twitch category, open Ontime Studio's **Twitch Category Sync**, choose **Fix / Map** for the game, and select a broader category such as Retro or Just Chatting. In the same editor save reusable system, hardware, year and cover-art overrides independently of that category. In **Live Rundown**, expand **Override metadata for this cue** to change those values for one occurrence. Blank fields inherit; cue metadata takes priority over game metadata and Ontime. Lineup mappings must include the corresponding fields to copy them into the Variable Set.
+
+Disabling Ontime Schedule Sync in Config Editor stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
+
+When **Variable Sets** (`variable_sets_enabled`) is enabled, **Versus Studio** (`/versus.html`) automatically reveals three Variable Set tools (completely hidden when the module is disabled):
+
+1. **Matchup Variable Set Sync**: Open the **Variable Set Sync** drawer on the Matchup tab to bind Versus either to **Linked Role Fields** (for example, `Lineup` Slot 1 → `player_1..player_4` → `People`) or directly to a set's **Live Slots**, **In Group**, or **All Enabled** entries. Map **Name**, **Tag**, **Color**, and optional **Match Title / Phase / Details / Race Estimate**, choose whether to auto-adjust competitors (2–4), and either click **Sync Now** or enable **Live Follow**. Manual edits and `Swap P1 ↔ P2` stay untouched until the Variable Set actually changes, and scores/race clocks stay intact unless you opt into **Reset scores & race clocks when lineup changes** (which only triggers when the player IDs change, never on typo/pronoun/color edits).
+2. **Per-Competitor Quick Picker**: Click the compact **Set** button on any exhibition competitor card to search and load a single entry's Name, Tag, and Color directly from any Variable Set.
+3. **Tournament Bracket Import**: Click **From Variable Set…** in the Tournament Entrants toolbar to populate up to 32 entrants (All Enabled, In Group, or Live Slots) with optional tags.
+
+Operator Mode's Versus card and Bitfocus Companion (`matchup_general` + `matchup_variable_follow` feedback + `$(streampulse:matchup_variable_set)` / `$(streampulse:matchup_variable_follow)`) also expose live Sync and Follow controls.
 
 #### Example: reusable equipment, achievements or badges
 

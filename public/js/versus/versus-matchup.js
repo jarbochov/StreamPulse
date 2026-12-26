@@ -26,6 +26,11 @@ import {
     loadMatchup
 } from './versus-state.js';
 import { updateMatchupOverlayUrl } from './versus-preview.js';
+import {
+    isVariableSetsAvailable,
+    getCachedVariableSets,
+    syncVariableSourceFromMatchup
+} from './versus-variables.js';
 
 let studioTickN = 0;
 
@@ -758,6 +763,7 @@ export function renderMatchupStudio(m) {
     if (!m) return;
     setActiveMatchupData(m);
     if (m.clock) syncClockStudioUi(m.clock);
+    syncVariableSourceFromMatchup(m);
 
     const tourneyActive = isTournamentMatchActive();
     const activeMatch = tourneyActive ? getTourneyActiveMatch() : null;
@@ -904,6 +910,12 @@ export function renderMatchupStudio(m) {
                         Player ${i + 1}${isWinner ? ' · WIN TARGET MET' : ''}${tourneyActive ? ' (Tournament)' : ''}
                     </span>
                     <div style="display: flex; align-items: center; gap: 0.35rem;">
+                        ${(!tourneyActive && isVariableSetsAvailable() && getCachedVariableSets().length > 0) ? `
+                            <button type="button" class="btn-secondary btn-sm vs-var-pick-btn" onclick="openCompetitorVariablePicker(${i}, this)" title="Pick Player ${i + 1} from a Variable Set" aria-label="Pick Player ${i + 1} from Variable Set">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                                Set
+                            </button>
+                        ` : ''}
                         <input type="color" id="matchup-comp-color-${i}" value="${c.color || '#fff'}" style="width: 22px; height: 22px; border: none; cursor: pointer; border-radius: 4px;" onchange="updateCompetitorColor(${i}, this.value)" title="Change player color">
                     </div>
                 </div>

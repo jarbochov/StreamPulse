@@ -6,8 +6,9 @@ const { pickNextCarouselIndex } = require('../../shared/display-carousel.cjs');
 const { normalizeDisplayTheme } = require('../../shared/display-themes.cjs');
 const { normalizeDisplaySpeakerBadge } = require('../../shared/display-speaker-badge.cjs');
 const { normalizeBadge } = require('./display-badges');
+const { scheduleRows } = require('../../shared/display-schedule.cjs');
 
-module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [] }) {
+module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [], getScheduleRundown = () => null }) {
     const file = path.join(dataDir, 'variable-displays.json');
     const themesFile = path.join(dataDir, 'display-themes.json');
     const bingoFile = path.join(dataDir, 'bingo-state.json');
@@ -22,6 +23,11 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     const carouselState = {};
     let revision = Date.now();
     const copy = value => globalThis.structuredClone(value);
+    const csvAssetName = source => {
+        if (source?.mode !== 'library') return '';
+        try { return decodeURIComponent(String(source.path || '').replace(/^\/custom-overlay-assets\//, '')); }
+        catch { return ''; }
+    };
     const emitState = () => ({
         displays: copy(displays),
         themes: copy(themes),
@@ -123,10 +129,47 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     }
     reload();
     return {
+        csvAssetUsers(name) {
+            return displays.filter(display => display.kind === 'table' && display.table?.sourceMode === 'csv'
+                && csvAssetName(display.table.csv) === name)
+                .map(display => ({ id: display.id, name: display.name }));
+        },
+        renameCsvAsset(oldName, newName) {
+            const newUrl = `/custom-overlay-assets/${encodeURIComponent(newName)}`;
+            let changed = false;
+            const next = displays.map(display => {
+                if (display.kind !== 'table' || display.table?.sourceMode !== 'csv'
+                    || csvAssetName(display.table.csv) !== oldName) return display;
+                changed = true;
+                return { ...display, table: { ...display.table, csv: { ...display.table.csv, path: newUrl } } };
+            });
+            if (changed) persist(next);
+            return changed;
+        },
         reload,
         getState: () => emitState(),
         getRevision: () => revision,
         get(id) { return copy(displays.find(display => display.id === id) || null); },
+        updateManualTableRow(id, rowId, patch = {}) {
+            const display = displays.find(item => item.id === id && item.kind === 'table' && item.table?.sourceMode === 'manual');
+            if (!display) throw new Error('Manual table not found');
+            const row = display.table.manualRows.find(item => item.id === rowId);
+            if (!row) throw new Error('Table row not found');
+            if (patch.enabled === undefined && patch.field === undefined) throw new Error('Specify a field and value or an enabled state');
+            const nextRow = { ...row, values: { ...row.values } };
+            if (patch.enabled !== undefined) {
+                if (![true, false, 1, 0, 'true', 'false', '1', '0'].includes(patch.enabled)) throw new Error('Invalid enabled state');
+                nextRow.enabled = [true, 1, 'true', '1'].includes(patch.enabled);
+            }
+            if (patch.field !== undefined) {
+                if (!display.table.columns.some(column => column.key === patch.field)) throw new Error('Table column not found');
+                if (patch.value === undefined || patch.value === null || typeof patch.value === 'object') throw new Error('Table cell value is required');
+                nextRow.values[patch.field] = String(patch.value ?? '').slice(0, 2000);
+            }
+            const updated = { ...display, table: { ...display.table, manualRows: display.table.manualRows.map(item => item.id === rowId ? nextRow : item) } };
+            persist(displays.map(item => item.id === id ? updated : item));
+            return copy(updated);
+        },
         listThemes() { return { themes: copy(themes), defaultThemeId }; },
         getTheme(id) { return copy(themes.find(t => t.id === id) || null); },
         saveTheme(input, id = '') {
@@ -293,9 +336,11 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         stepCarousel(id, delta = 1, slideCount = 0) {
             const display = displays.find(d => d.id === id && d.kind === 'carousel');
             if (!display) throw new Error('Carousel display not found');
+            const rundown = display.carousel?.sourceMode === 'schedule' && !slideCount ? getScheduleRundown() : null;
+            const scheduleCount = rundown ? Math.min(display.carousel.scheduleMaxItems || 30, scheduleRows(rundown, {}, display.carousel.scheduleRange, display.carousel.scheduleIncludeBreaks).length) : 0;
             const slides = display.carousel?.sourceMode === 'custom' && Array.isArray(display.carousel?.slides) && display.carousel.slides.length
                 ? display.carousel.slides
-                : Math.max(1, Number(slideCount) || 1);
+                : Math.max(1, Number(slideCount) || scheduleCount || 1);
             const cur = this.getCarouselState(id);
             const orderMode = display.carousel?.orderMode || 'sequential';
             const nextIndex = pickNextCarouselIndex(slides, cur.index, orderMode, delta);
@@ -386,8 +431,10 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             let next = { ...cur };
 
             if (display.kind === 'lower-third' || display.kind === 'quote-card') {
-                const list = display.kind === 'lower-third' ? (display.lowerThird?.cues || []) : (display.quoteCard?.cues || []);
-                const count = Math.max(1, Number(payload.count) || list.length || 1);
+                const cfg = display.kind === 'lower-third' ? display.lowerThird : display.quoteCard;
+                const list = cfg?.cues || [];
+                const rundown = cfg?.sourceMode === 'schedule' ? getScheduleRundown() : null;
+                const count = Math.max(1, Number(payload.count) || (rundown ? scheduleRows(rundown, {}, cfg.scheduleRange, cfg.scheduleIncludeBreaks).length : list.length) || 1);
                 if (act === 'show') { next.visible = true; next.shownAt = Date.now(); }
                 else if (act === 'hide') { next.visible = false; }
                 else if (act === 'toggle') { next.visible = !cur.visible; if (next.visible) next.shownAt = Date.now(); }
@@ -561,7 +608,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
                 || (display.kind === 'bingo' && display.bingo?.sourceMode === 'set')
                 || (display.kind === 'checklist' && display.checklist?.sourceMode === 'set')
                 || (display.kind === 'carousel' && display.carousel?.sourceMode === 'set')
-                || !NO_CATALOG_KINDS.has(display.kind);
+                || (!NO_CATALOG_KINDS.has(display.kind) && !(display.kind === 'table' && ['schedule', 'manual', 'csv'].includes(display.table?.sourceMode)));
             if (!display.id || (needsCatalog && !display.catalogId)) throw new Error('Choose an item catalog and a display ID');
             if (display.id !== id) throw new Error('Invalid display ID');
             if (!displays.some(item => item.id === display.id) && displays.length >= 100) throw new Error('Display library is full');

@@ -114,6 +114,7 @@ function createGameInfoService({
         if (!info || info.failed) return { name: name || '' };
         return {
             name: info.name,
+            twitchId: info.twitchId || '',
             igdbName: info.igdbName || '',
             igdbUrl: info.igdbUrl || '',
             cover: info.cover || info.boxArt || '',

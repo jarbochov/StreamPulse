@@ -2062,6 +2062,11 @@ export async function load() {
             if (state.overlay.elements.some(e => e.source && e.source.mode !== 'inline')) renderCanvas();
         }).catch(() => null);
     }
+    if (shared.refreshCsvTables) {
+        shared.refreshCsvTables(state.liveStatus, state.overlay.elements).then(changed => {
+            if (changed) renderCanvas();
+        }).catch(() => null);
+    }
 
     renderAll();
     state.hist.stack = [];

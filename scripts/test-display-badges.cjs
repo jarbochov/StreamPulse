@@ -136,6 +136,7 @@ test('standalone library badge builder preserves rich fields, previews and mount
     await page.waitForFunction(() => document.querySelector('#badge-designer .ig-geom-btn') || document.querySelector('#display-alert')?.textContent);
     assert.equal(await page.$eval('#display-alert', node => node.textContent), '', 'badge builder loaded');
     await page.waitForSelector('#badge-designer .ig-geom-btn');
+    await page.waitForSelector('[data-ig-bp-zone="leading"]');
     if (process.env.DISPLAY_SCREENSHOTS) await page.screenshot({ path: '.validation/badge-designer-desktop.png', fullPage: true });
     await page.click('[data-builder-view="appearance"]');
     await page.click('[data-badge-number-pick="style.fontSize"]');

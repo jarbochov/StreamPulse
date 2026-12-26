@@ -235,8 +235,9 @@ export function aspectSourceSize(item, cfg = {}) {
     const h = Math.max(2, item.nativeHeight - (cfg.cropTop || 0) - (cfg.cropBottom || 0));
     const quarter = cfg.rotation === 90 || cfg.rotation === 270;
     const parts = String(cfg.ratio || 'native').split(':').map(Number);
-    let ratio = cfg.ratio === 'custom' ? cfg.customW / cfg.customH
+    let ratio = cfg.ratio === 'custom' ? Number(cfg.customW) / Number(cfg.customH)
         : parts.length === 2 ? parts[0] / parts[1] : quarter ? h / w : w / h;
+    if (!Number.isFinite(ratio) || ratio <= 0) ratio = quarter ? h / w : w / h;
     if (quarter) ratio = 1 / ratio;
     const sw = ratio < w / h ? Math.max(2, h * ratio) : w;
     const sh = ratio > w / h ? Math.max(2, w / ratio) : h;

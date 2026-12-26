@@ -497,9 +497,12 @@ export function applyCustomThemeToActive(themeId, target) {
             toast(`Theme "${theme.name || themeId}" applied to ${target === 'poll' ? 'Poll' : 'Tournament Bracket'}!`);
         }
 
-export function deleteCustomThemeAndRefresh(themeId) {
+export async function deleteCustomThemeAndRefresh(themeId) {
             if (!window.OverlayThemes) return;
-            if (!confirm('Are you sure you want to delete this custom theme?')) return;
+            const ok = window.StreamPulse?.confirm
+                ? await window.StreamPulse.confirm({ title: 'Delete Custom Theme', message: 'Are you sure you want to delete this custom theme?', confirmText: 'Delete', danger: true })
+                : confirm('Are you sure you want to delete this custom theme?');
+            if (!ok) return;
             window.OverlayThemes.deleteCustomTheme(themeId);
             populateThemeDropdowns();
             renderManageThemesList();
@@ -546,6 +549,7 @@ export function savePollsOverlayPrefs() {
                     },
                     tourney: {
                         layout: $('tourney-opt-layout')?.value,
+                        liveView: $('tourney-opt-live-view')?.checked,
                         bracket: $('tourney-opt-bracket')?.value,
                         theme: $('tourney-opt-theme')?.value,
                         headingfont: $('tourney-opt-heading-font')?.value,
@@ -631,6 +635,7 @@ export function restorePollsOverlayPrefs() {
                 if (prefs.tourney) {
                     const t = prefs.tourney;
                     if (t.layout !== undefined && $('tourney-opt-layout')) $('tourney-opt-layout').value = t.layout;
+                    if (t.liveView !== undefined && $('tourney-opt-live-view')) $('tourney-opt-live-view').checked = Boolean(t.liveView);
                     if (['all', 'winners', 'losers', 'finals'].includes(t.bracket) && $('tourney-opt-bracket')) $('tourney-opt-bracket').value = t.bracket;
                     if (t.theme !== undefined && $('tourney-opt-theme')) $('tourney-opt-theme').value = t.theme;
                     if (t.headingfont !== undefined && $('tourney-opt-heading-font')) $('tourney-opt-heading-font').value = t.headingfont;
@@ -773,17 +778,24 @@ export function updateTourneyOverlayUrl() {
             const theme = themeSelect.value || 'card';
 
             const urlParams = new URLSearchParams();
+            const isLiveView = Boolean($('tourney-opt-live-view')?.checked);
+            if (isLiveView) urlParams.set('control', 'live');
             const bracketSelect = $('tourney-opt-bracket');
+            const cameraSelect = $('tourney-opt-camera');
+            const cameraToolbar = $('poll-tourney-camera-toolbar');
+            if (layoutSelect) layoutSelect.disabled = isLiveView;
+            if (cameraSelect) cameraSelect.disabled = isLiveView;
+            if (cameraToolbar) cameraToolbar.hidden = isLiveView;
             if (bracketSelect) {
-                const isTree = !layoutSelect || layoutSelect.value !== 'active';
+                const isTree = !isLiveView && (!layoutSelect || layoutSelect.value !== 'active');
                 bracketSelect.disabled = !isTree;
                 if (isTree && bracketSelect.value !== 'all') urlParams.set('bracket', bracketSelect.value);
             }
-            if (layoutSelect && layoutSelect.value !== 'tree') {
+            if (!isLiveView && layoutSelect && layoutSelect.value !== 'tree') {
                 urlParams.set('layout', layoutSelect.value);
             }
-            const tourneyCamera = $('tourney-opt-camera')?.value;
-            if (tourneyCamera === '1' || tourneyCamera === '0') urlParams.set('focus', tourneyCamera);
+            const tourneyCamera = cameraSelect?.value;
+            if (!isLiveView && (tourneyCamera === '1' || tourneyCamera === '0')) urlParams.set('focus', tourneyCamera);
             const tourneyGlide = $('tourney-opt-glide')?.value;
             if (tourneyGlide === '0') urlParams.set('glide', '0');
             const tourneyBadge = $('tourney-opt-badge')?.value;

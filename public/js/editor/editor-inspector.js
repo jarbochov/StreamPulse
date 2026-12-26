@@ -3355,10 +3355,13 @@ export function initInspectorEvents() {
 
     setInterval(async () => {
         if (document.hidden) return;
-        if (shared.refreshTextSources) {
-            if (!(await shared.refreshTextSources(state.overlay.elements))) return;
+        const [textChanged, csvChanged] = await Promise.all([
+            shared.refreshTextSources?.(state.overlay.elements),
+            shared.refreshCsvTables?.(state.liveStatus, state.overlay.elements)
+        ]);
+        if (textChanged || csvChanged) {
             renderCanvas();
-            updateSourceStatus();
+            if (textChanged) updateSourceStatus();
         }
     }, 3000);
 }
