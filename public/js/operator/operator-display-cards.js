@@ -21,14 +21,14 @@ function getFieldDef(set, key) {
 function renderTableCellControl(set, entry, col, readOnly) {
     const key = col.field || col.key || '';
     const field = getFieldDef(set, key);
-    const val = key === 'label' || key === '__label'
+    const val = key === '$label' || key === 'label' || key === '__label'
         ? (entry.label ?? '')
         : (entry.values?.[key] ?? '');
     const type = field?.type || 'text';
     const disabled = readOnly ? 'disabled' : '';
     const attrs = `data-tbl-entry="${esc(entry.id)}" data-tbl-field="${esc(key)}"`;
 
-    if (key === 'label' || key === '__label') {
+    if (key === '$label' || key === 'label' || key === '__label') {
         return `<span class="op-tbl-label">${esc(entry.label || entry.id)}</span>`;
     }
     if (type === 'boolean' || type === 'toggle') {
@@ -73,10 +73,52 @@ async function renderTableCard(el, card) {
         return; // Don't clobber active inline edit
     }
     const displayId = card.config?.displayId || '';
-    const [dispRes, varsRes] = await Promise.all([fetchDisplaysCatalog(), fetchVars()]);
+    const [dispRes, varsRes] = await Promise.all([fetchDisplaysCatalog(Boolean(el._opDisplayDirty)), fetchVars()]);
+    el._opDisplayDirty = false;
     const display = (dispRes.displays || []).find(d => d.id === displayId && d.kind === 'table');
     if (!display) {
         el.innerHTML = '<div style="color:var(--text-muted);font-size:.8rem;">Saved Table display not found.</div>';
+        return;
+    }
+    if (display.table?.sourceMode === 'schedule') {
+        const status = await api('/api/ontime/status');
+        if (!status.enabled) {
+            el._opTableMeta = null;
+            el.innerHTML = '<p style="color:var(--text-muted);font-size:.8rem;">Ontime is disabled. This saved table will resume when Ontime is enabled.</p>';
+            return;
+        }
+        const [rundownRes, feedRes] = await Promise.all([api('/api/ontime/rundown'), api('/api/schedule/feed')]);
+        const rundown = rundownRes.rundown;
+        const shared = window.OverlayShared;
+        const cfg = display.table;
+        let rows = shared.scheduleRows(rundown, feedRes.schedule, cfg.scheduleRange, cfg.scheduleIncludeBreaks);
+        const sets = varsRes.sets || [];
+        rows = rows.filter(row => shared.matchesScheduleFilters(row, cfg.scheduleFilters, rundown, sets));
+        if (cfg.sortKey) {
+            const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+            rows = [...rows].sort((a, b) => collator.compare(
+                String(shared.scheduleFieldValue(a, cfg.sortKey, rundown, sets)),
+                String(shared.scheduleFieldValue(b, cfg.sortKey, rundown, sets))
+            ) * (cfg.sortDirection === 'desc' ? -1 : 1));
+        }
+        if (cfg.maxRows > 0) rows = rows.slice(0, cfg.maxRows);
+        const columns = cfg.columns || [];
+        el._opTableMeta = null;
+        el.innerHTML = `<p style="color:var(--text-muted);font-size:.8rem;">Read-only Ontime schedule. Edit the rundown in Ontime or adjust mappings in <a href="/tools/ontime.html" target="_blank" rel="noopener">Ontime Studio</a>.</p>
+            <div class="op-tbl-scroll" style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;"><table class="op-live-table" style="width:100%;border-collapse:collapse;font-size:.78rem;">
+            <thead><tr>${columns.map(column => `<th style="padding:6px 8px;text-align:left;">${esc(column.label)}</th>`).join('')}</tr></thead>
+            <tbody>${rows.map(row => `<tr>${columns.map(column => `<td style="padding:5px 8px;">${esc(shared.scheduleFieldValue(row, column.key, rundown, sets))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${columns.length || 1}">No matching schedule events.</td></tr>`}</tbody></table></div>`;
+        return;
+    }
+    if (display.table?.sourceMode === 'manual') {
+        const readOnly = isEditLocked();
+        const cols = display.table.columns || [];
+        const rows = display.table.manualRows || [];
+        el._opTableMeta = { displayId, manual: true };
+        el.innerHTML = `<p style="color:var(--text-muted);font-size:.8rem;">Edit manual values live. Add, remove, reorder, and filter rows in Display Library.</p>
+            <div class="op-tbl-scroll" style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;"><table class="op-live-table" style="width:100%;border-collapse:collapse;font-size:.78rem;">
+            <thead><tr><th>On</th>${cols.map(col => `<th style="padding:6px 8px;text-align:left;">${esc(col.label)}</th>`).join('')}</tr></thead>
+            <tbody>${rows.map(row => `<tr><td><button type="button" class="op-btn sm ${row.enabled !== false ? 'primary' : ''}" data-manual-row-toggle="${esc(row.id)}" data-manual-enabled="${row.enabled !== false ? '0' : '1'}" ${readOnly ? 'disabled' : ''}>${row.enabled !== false ? 'On' : 'Off'}</button></td>${cols.map(col => `<td style="padding:5px 8px;"><input class="op-input op-tbl-text" type="text" maxlength="2000" data-manual-row="${esc(row.id)}" data-manual-field="${esc(col.key)}" value="${esc(row.values?.[col.key] ?? '')}" ${readOnly ? 'disabled' : ''}></td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}">No rows. Add rows in Display Library.</td></tr>`}</tbody></table></div>`;
         return;
     }
     const setId = display.catalogId || display.table?.setId || '';
@@ -159,6 +201,15 @@ registerCardType({
         const onClick = async e => {
             const meta = el._opTableMeta;
             const ui = el._opTableUi || (el._opTableUi = { query: '', showDisabled: true });
+            const manualToggle = e.target.closest('[data-manual-row-toggle]');
+            if (manualToggle && meta?.manual && !isEditLocked()) {
+                try {
+                    await api(`/api/variable-displays/${encodeURIComponent(meta.displayId)}/table/row`, 'POST', { row: manualToggle.dataset.manualRowToggle, enabled: manualToggle.dataset.manualEnabled === '1' });
+                    el._opDisplayDirty = true;
+                    refresh();
+                } catch (err) { toast(err?.message || 'Could not update table row', 'error'); }
+                return;
+            }
             if (e.target.closest('[data-tbl-toggle-disabled]')) {
                 ui.showDisabled = !ui.showDisabled;
                 refresh();
@@ -203,6 +254,14 @@ registerCardType({
         };
         const onChange = async e => {
             const meta = el._opTableMeta;
+            const manual = e.target.closest('[data-manual-row][data-manual-field]');
+            if (manual && meta?.manual && !isEditLocked()) {
+                try {
+                    await api(`/api/variable-displays/${encodeURIComponent(meta.displayId)}/table/row`, 'POST', { row: manual.dataset.manualRow, field: manual.dataset.manualField, value: manual.value });
+                    el._opDisplayDirty = true;
+                } catch (err) { toast(err?.message || 'Could not save cell value', 'error'); }
+                return;
+            }
             const input = e.target.closest('[data-tbl-input]');
             if (!input || isEditLocked() || !meta?.setId) return;
             try {
@@ -243,8 +302,9 @@ registerCardType({
         refresh();
     },
     onSocket(el, card, type) {
-        if (['variables', 'variables-update', 'variable-displays', 'variable-displays-update'].includes(type)) {
+        if (['variables', 'variables-update', 'variable-displays', 'variable-displays-update', 'schedule-feed-update', 'schedule-rundown-update', 'ontime-update'].includes(type)) {
             varsCache = null;
+            if (type === 'variable-displays' || type === 'variable-displays-update') el._opDisplayDirty = true;
             el._opRefresh?.();
         }
     },

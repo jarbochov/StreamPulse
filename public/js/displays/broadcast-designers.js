@@ -3,6 +3,7 @@
 import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
 import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
+import { applyTimelineGeometry, renderTimelineDesignerHtml } from './timeline-designer.js';
 
 const KIND_PROP = {
     'lower-third': 'lowerThird',
@@ -111,11 +112,25 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
     getSets,
     getVariables,
     getTimers,
+    getRundown = () => null,
+    getOntimeEnabled = () => true,
+    onScheduleSource = () => {},
     onChange,
     pickColor,
     pickFont
 }) {
     let dragSrc = null;
+    let tlSelectedFieldIdx = 0;
+    function scheduleControls(cfg, roles) {
+        const choices = window.OverlayShared?.scheduleFieldOptions?.(getRundown(), getSets()) || [];
+        return `<label class="field-label"><span>Schedule range</span><select class="input" data-bc-f="scheduleRange">${[['current', 'Current only'], ['current-upcoming', 'Current and upcoming'], ['all', 'Entire rundown']].map(([value, label]) => `<option value="${value}"${cfg.scheduleRange === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+            <label class="check-row"><input type="checkbox" data-bc-bool="scheduleIncludeBreaks"${cfg.scheduleIncludeBreaks ? ' checked' : ''}><span>Include breaks</span></label>
+            ${roles.map(([key, label]) => {
+                const current = cfg[key] || '';
+                const options = choices.some(([value]) => value === current) || !current ? choices : [...choices, [current, `${current} (unavailable)`]];
+                return `<label class="field-label"><span>${label}</span><select class="input" data-bc-f="${key}"><option value="">None</option>${options.map(([value, name]) => `<option value="${esc(value)}"${current === value ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></label>`;
+            }).join('')}`;
+    }
 
     function getCfg() {
         const d = getDraft();
@@ -156,7 +171,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 <div class="inspector-section">
                     <div class="micro-head">Cue Source</div>
                     <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Cue Queue</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option>${getOntimeEnabled() ? `<option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Ontime schedule</option>` : cfg.sourceMode === 'schedule' ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}</select></label>
+                        ${cfg.sourceMode === 'schedule' ? scheduleControls(cfg, [['scheduleHeadlineField', 'Headline'], ['scheduleKickerField', 'Kicker'], ['scheduleTagField', 'Tag'], ['scheduleAvatarField', 'Avatar']]) : ''}
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
                             <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
@@ -200,7 +216,8 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 <div class="inspector-section">
                     <div class="micro-head">Quote Queue</div>
                     <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
+                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="cues"${cfg.sourceMode === 'cues' ? ' selected' : ''}>Saved Quotes</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option>${getOntimeEnabled() ? `<option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Ontime schedule</option>` : cfg.sourceMode === 'schedule' ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}</select></label>
+                        ${cfg.sourceMode === 'schedule' ? scheduleControls(cfg, [['scheduleQuoteField', 'Quote'], ['scheduleAuthorField', 'Author'], ['scheduleRoleField', 'Role'], ['scheduleCategoryField', 'Category'], ['scheduleAvatarField', 'Avatar']]) : ''}
                         ${cfg.sourceMode === 'set' ? `
                             <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
                             <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
@@ -388,42 +405,16 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     </div>
                 </div>`;
         } else if (k === 'timeline') {
-            designHost.innerHTML = `
-                <div class="inspector-section">
-                    <div class="micro-head">Rundown Layout</div>
-                    <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
-                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout">${[['horizontal', 'Horizontal Bar'], ['vertical', 'Vertical Sidebar'], ['compact', 'Compact']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Segments</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option></select></label>
-                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
-                        ${cfg.sourceMode === 'set' ? `
-                            <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
-                            <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
-                            <label class="field-label"><span>Title Field</span><select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select></label>
-                        ` : ''}
-                    </div>
-                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress %</span></label>
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Durations</span></label>
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Status Badges</span></label>
-                    </div>
-                </div>
-                ${cfg.sourceMode === 'segments' ? `
-                    <div class="inspector-section">
-                        <div class="micro-head">Show Segments</div>
-                        <div style="display:grid;gap:8px;">
-                            ${(cfg.segments || []).map((seg, idx) => renderListCard('segments', idx, `
-                                <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:6px;">
-                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="title" value="${esc(seg.title)}" placeholder="Title">
-                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="subtitle" value="${esc(seg.subtitle)}" placeholder="Subtitle">
-                                    <input type="number" class="input" data-bc-item-num="segments" data-bc-idx="${idx}" data-bc-k="durationMin" min="0" max="600" value="${seg.durationMin}" title="Duration (min)">
-                                </div>
-                            `)).join('')}
-                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="segments">+ Add Segment</button>
-                        </div>
-                    </div>
-                ` : ''}`;
+            designHost.innerHTML = renderTimelineDesignerHtml({
+                cfg,
+                sets,
+                setOptions,
+                setFieldOptions,
+                renderListCard,
+                selectedFieldIdx: tlSelectedFieldIdx,
+                ontimeEnabled: getOntimeEnabled(),
+                allowVarColor: Boolean(pickColor)
+            });
         } else if (k === 'comparison') {
             const set = sets.find(s => s.id === cfg.setId);
             const roster = set?.roster || [];
@@ -539,8 +530,20 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 if (!d || !cfg) return;
                 const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
                 if (!preset) return;
-                for (const prop of ['layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar', 'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion']) {
+                for (const prop of [
+                    'layout', 'stripStyle', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar',
+                    'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion',
+                    'sourceMode', 'eventWindow', 'showHeader', 'showCurrent', 'showNowBadge', 'maxItems', 'rotateSeconds', 'rotateTransition',
+                    'align', 'currentEmphasis', 'upcomingStyle', 'upcomingOpacity', 'pastOpacity', 'currentTitleSize', 'upcomingTitleSize',
+                    'metaSize', 'timeSize', 'badgeSize', 'currentWeight', 'upcomingWeight', 'nowLabel', 'upNextLabel',
+                    'upcomingHeader', 'currentBadgeMode', 'currentBadgePosition', 'currentTimeMode', 'upcomingTimePosition',
+                    'showArt', 'artPosition', 'artCurrentSize', 'artUpcomingSize', 'artAspect', 'artRadius', 'artFit', 'artBorderWidth', 'artBgOpacity',
+                    'relativeTimeStyle', 'showRelativeTime', 'showMeta'
+                ]) {
                     if (preset[prop] !== undefined) cfg[prop] = preset[prop];
+                }
+                if (Array.isArray(preset.itemFields)) {
+                    cfg.itemFields = JSON.parse(JSON.stringify(preset.itemFields));
                 }
                 if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };
             },
@@ -557,6 +560,146 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             const cfg = getCfg();
             const d = getDraft();
             if (!cfg || !d) return;
+            const resetColorsBtn = e.target.closest('[data-bc-tl-reset-colors]');
+            if (resetColorsBtn) {
+                e.preventDefault();
+                for (const ck of ['headerColor', 'currentBg', 'currentBorder', 'currentTitleColor', 'currentMetaColor', 'nowBadgeBg', 'nowBadgeColor', 'upcomingBg', 'upcomingBorder', 'upcomingTitleColor', 'upcomingMetaColor', 'timePillBg', 'timePillColor']) {
+                    cfg[ck] = '';
+                }
+                renderDesign();
+                onChange();
+                return;
+            }
+            const setColBtn = e.target.closest('[data-bc-f-set-color]');
+            if (setColBtn) {
+                cfg[setColBtn.dataset.bcFSetColor] = setColBtn.dataset.bcFVal ?? '';
+                renderDesign();
+                onChange();
+                return;
+            }
+            const varColBtn = e.target.closest('[data-bc-f-var-color]');
+            if (varColBtn && pickColor) {
+                const key = varColBtn.dataset.bcFVarColor;
+                pickColor({
+                    onSelect: token => {
+                        const c = getCfg();
+                        if (!c) return;
+                        c[key] = token;
+                        renderDesign();
+                        onChange();
+                    }
+                });
+                return;
+            }
+            const geomBtn = e.target.closest('[data-bc-tl-geom]');
+            if (geomBtn) {
+                applyTimelineGeometry(cfg, geomBtn.dataset.bcTlGeom);
+                renderDesign();
+                onChange();
+                return;
+            }
+            const toggleInlineBtn = e.target.closest('[data-bc-tl-toggle-inline]');
+            if (toggleInlineBtn) {
+                e.stopPropagation();
+                const idx = Number(toggleInlineBtn.dataset.bcTlToggleInline);
+                if (cfg.itemFields?.[idx]) {
+                    cfg.itemFields[idx].inline = !cfg.itemFields[idx].inline;
+                    tlSelectedFieldIdx = idx;
+                    renderDesign();
+                    onChange();
+                }
+                return;
+            }
+            const pickFieldBtn = e.target.closest('[data-bc-tl-pick-field]');
+            if (pickFieldBtn && !e.target.closest('[data-bc-list-del]')) {
+                e.stopPropagation();
+                tlSelectedFieldIdx = Number(pickFieldBtn.dataset.bcTlPickField) || 0;
+                renderDesign();
+                return;
+            }
+            const zoneEl = e.target.closest('[data-bc-tl-zone]');
+            if (zoneEl && !e.target.closest('[data-bc-tl-pick-field]')) {
+                const list = cfg.itemFields || [];
+                const idx = Math.max(0, Math.min(list.length - 1, tlSelectedFieldIdx));
+                if (list[idx]) {
+                    list[idx].slot = zoneEl.dataset.bcTlZone;
+                    renderDesign();
+                    onChange();
+                }
+                return;
+            }
+            const segBtn = e.target.closest('[data-bc-set-k]');
+            if (segBtn) {
+                const k = segBtn.dataset.bcSetK;
+                const v = segBtn.dataset.bcSetV;
+                if (k === '__badge_mode') {
+                    if (v === 'hidden') cfg.showNowBadge = false;
+                    else { cfg.showNowBadge = true; cfg.currentBadgeMode = v; }
+                } else if (k === '__time_fmt') {
+                    if (v === 'off') cfg.showRelativeTime = false;
+                    else { cfg.showRelativeTime = true; cfg.relativeTimeStyle = v; }
+                } else if (k.startsWith('__item_')) {
+                    const subKey = k.slice('__item_'.length);
+                    const list = cfg.itemFields || [];
+                    const idx = Math.max(0, Math.min(list.length - 1, tlSelectedFieldIdx));
+                    if (list[idx]) list[idx][subKey] = subKey === 'inline' ? (v === 'true') : v;
+                } else {
+                    cfg[k] = v;
+                }
+                renderDesign();
+                onChange();
+                return;
+            }
+            const tlAddField = e.target.closest('[data-bc-tl-add-field]');
+            if (tlAddField) {
+                const key = tlAddField.dataset.bcTlAddField;
+                cfg.itemFields ||= [];
+                const defaults = {
+                    hosts: { prefix: 'Host: ', role: 'caption', slot: 'footer' },
+                    commentators: { prefix: 'Comms: ', role: 'caption', slot: 'footer' },
+                    system: { role: 'badge', slot: 'main' },
+                    system_full: { role: 'badge', slot: 'main' },
+                    year: { inline: true, role: 'caption', slot: 'main' },
+                    duration: { inline: true, role: 'caption', slot: 'trailing' }
+                };
+                const preset = defaults[key] || {};
+                cfg.itemFields.push({
+                    id: `tf_${Date.now().toString(36)}`,
+                    key,
+                    slot: preset.slot || 'main',
+                    role: preset.role || 'subtitle',
+                    inline: Boolean(preset.inline && cfg.itemFields.length > 0),
+                    showOn: 'both',
+                    prefix: preset.prefix || '',
+                    suffix: '',
+                    customText: '',
+                    fontSize: null,
+                    fontWeight: '',
+                    textTransform: '',
+                    color: '',
+                    bgColor: ''
+                });
+                tlSelectedFieldIdx = cfg.itemFields.length - 1;
+                renderDesign();
+                onChange();
+                return;
+            }
+            const itemVarColBtn = e.target.closest('[data-bc-item-var-color]');
+            if (itemVarColBtn && pickColor) {
+                const listKey = itemVarColBtn.dataset.bcItemVarColor;
+                const idx = Number(itemVarColBtn.dataset.bcIdx);
+                const fieldKey = itemVarColBtn.dataset.bcK;
+                pickColor({
+                    onSelect: token => {
+                        const list = getCfg()?.[listKey];
+                        if (!list?.[idx]) return;
+                        list[idx][fieldKey] = token;
+                        renderDesign();
+                        onChange();
+                    }
+                });
+                return;
+            }
             const addBtn = e.target.closest('[data-bc-list-add]');
             if (addBtn) {
                 const key = addBtn.dataset.bcListAdd;
@@ -575,9 +718,12 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             if (delBtn) {
                 const key = delBtn.dataset.bcListDel;
                 const idx = Number(delBtn.dataset.bcIdx);
-                const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third';
+                const allowEmpty = d.kind === 'quote-card' || d.kind === 'lower-third' || key === 'itemFields';
                 if (Array.isArray(cfg[key]) && (allowEmpty || cfg[key].length > 1)) {
                     cfg[key].splice(idx, 1);
+                    if (key === 'itemFields') {
+                        tlSelectedFieldIdx = Math.max(0, Math.min(tlSelectedFieldIdx, cfg[key].length - 1));
+                    }
                     renderDesign();
                     onChange();
                 }
@@ -589,6 +735,16 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             if (!cfg) return;
             if (handleNumberAnimInput(e, () => getCfg(), { rerender: renderDesign, onChange })) return;
             const t = e.target;
+            if (t.dataset.bcFColorPick) {
+                const key = t.dataset.bcFColorPick;
+                const prev = String(cfg[key] || '');
+                const alpha = /^#[a-f0-9]{8}$/i.test(prev) ? prev.slice(7) : '';
+                cfg[key] = `${t.value}${alpha}`;
+                const txtEl = designHost.querySelector(`[data-bc-f="${key}"]`);
+                if (txtEl) txtEl.value = cfg[key];
+                onChange();
+                return;
+            }
             if (t.dataset.bcStatField) {
                 const set = new Set(cfg.statFields || []);
                 if (t.checked) set.add(t.dataset.bcStatField);
@@ -617,6 +773,34 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 onChange();
                 return;
             }
+            if (t.dataset.bcItemColorPick) {
+                const list = cfg[t.dataset.bcItemColorPick];
+                const idx = Number(t.dataset.bcIdx);
+                const k = t.dataset.bcK;
+                if (list?.[idx]) {
+                    const prev = String(list[idx][k] || '');
+                    const alpha = /^#[a-f0-9]{8}$/i.test(prev) ? prev.slice(7) : '';
+                    list[idx][k] = `${t.value}${alpha}`;
+                    const txtEl = designHost.querySelector(`[data-bc-item="${t.dataset.bcItemColorPick}"][data-bc-idx="${idx}"][data-bc-k="${k}"]`);
+                    if (txtEl) txtEl.value = list[idx][k];
+                }
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemBool) {
+                const list = cfg[t.dataset.bcItemBool];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = Boolean(t.checked);
+                onChange();
+                return;
+            }
+            if (t.dataset.bcItemOptnum) {
+                const list = cfg[t.dataset.bcItemOptnum];
+                const idx = Number(t.dataset.bcIdx);
+                if (list?.[idx]) list[idx][t.dataset.bcK] = t.value === '' ? null : (Number(t.value) || null);
+                onChange();
+                return;
+            }
             if (t.dataset.bcItemNum) {
                 const list = cfg[t.dataset.bcItemNum];
                 const idx = Number(t.dataset.bcIdx);
@@ -626,16 +810,22 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             }
             if (t.dataset.bcBool) {
                 cfg[t.dataset.bcBool] = Boolean(t.checked);
+                if (t.dataset.bcRerender) renderDesign();
                 onChange();
                 return;
             }
             if (t.dataset.bcNum) {
                 cfg[t.dataset.bcNum] = Number(t.value) || 0;
+                if (t.type === 'range') {
+                    const span = t.closest('label')?.querySelector('span');
+                    if (span) span.textContent = span.textContent.replace(/\(\d+%\)/, `(${cfg[t.dataset.bcNum]}%)`);
+                }
                 onChange();
                 return;
             }
             if (t.dataset.bcF) {
                 cfg[t.dataset.bcF] = t.value;
+                if (t.dataset.bcF === 'sourceMode' && ['ontime', 'schedule'].includes(t.value)) onScheduleSource();
                 if (t.dataset.bcRerender) renderDesign();
                 onChange();
             }

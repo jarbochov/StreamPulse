@@ -662,6 +662,32 @@
                             <a class="module-link" href="/tools/credit-suite.html">Open Credit Suite <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
                         </div>
                     </div>
+
+                    <!-- Ontime & Schedule Sync Card -->
+                    <div class="module-card" data-module="ontime">
+                        <div class="module-card-head">
+                            <div class="module-card-title">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                <span>Ontime Schedule Sync</span>
+                            </div>
+                            <span class="module-badge" id="badge-ontime">Disabled</span>
+                        </div>
+                        <p class="hint">Read-only LAN Ontime rundown integration driving StreamPulse Schedule Displays, optional Variable Set role lineups, and Twitch category/title updates.</p>
+                        <div class="cfg-toggle">
+                            <input type="checkbox" id="cfg-ontime-enabled">
+                            <label for="cfg-ontime-enabled">Enable Ontime Schedule Sync</label>
+                        </div>
+                        <div id="cfg-ontime-options" hidden>
+                            <div class="cfg-row" style="margin-top:0.25rem;">
+                                <label style="min-width:96px;" for="cfg-ontime-url">Ontime URL</label>
+                                <input type="text" id="cfg-ontime-url" placeholder="http://192.168.1.4:4001" maxlength="200">
+                            </div>
+                            <div class="hint" id="cfg-ontime-status" style="font-weight:500;"></div>
+                            <div class="module-links">
+                                <a class="module-link" href="/tools/ontime.html">Open Ontime Studio <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1452,6 +1478,8 @@
         updateBadge('badge-obs-patterns', document.getElementById('cfg-obs-patterns-enabled')?.checked);
         updateBadge('badge-obs-layout', document.getElementById('cfg-obs-layout-enabled')?.checked);
         updateBadge('badge-credit-suite', document.getElementById('cfg-credit-suite-enabled')?.checked);
+        updateBadge('badge-ontime', document.getElementById('cfg-ontime-enabled')?.checked);
+        document.getElementById('cfg-ontime-options').hidden = !document.getElementById('cfg-ontime-enabled').checked;
         updateBadge('badge-multiplayer-bingo', document.getElementById('cfg-multiplayer-bingo-enabled')?.checked);
         updateBadge('badge-promo-creator', document.getElementById('cfg-promo-creator-enabled')?.checked);
         updateBadge('badge-variable-sets', document.getElementById('cfg-variable-sets-enabled')?.checked);
@@ -1548,6 +1576,16 @@
             document.getElementById('cfg-obs-patterns-enabled').checked = cfg.obs_patterns_enabled !== false;
             document.getElementById('cfg-obs-layout-enabled').checked = cfg.obs_layout_enabled === true;
             document.getElementById('cfg-credit-suite-enabled').checked = cfg.credit_suite_enabled === true;
+            document.getElementById('cfg-ontime-enabled').checked = cfg.ontime_enabled === true;
+            fetch('/api/ontime/status').then(r => (r.ok ? r.json() : null)).then(ot => {
+                const urlEl = document.getElementById('cfg-ontime-url');
+                const stEl = document.getElementById('cfg-ontime-status');
+                if (urlEl && ot?.url) urlEl.value = ot.url;
+                if (stEl) {
+                    if (!ot?.enabled) stEl.textContent = '';
+                    else stEl.textContent = ot.connected ? `Connected (${ot.totalEvents || 0} cues)` : (ot.lastError || 'Enabled — waiting to connect');
+                }
+            }).catch(() => {});
             document.getElementById('cfg-multiplayer-bingo-enabled').checked = cfg.multiplayer_bingo_enabled === true;
             document.getElementById('cfg-promo-creator-enabled').checked = cfg.promo_creator_enabled === true;
             document.getElementById('cfg-obs-host').value = obs.host || '127.0.0.1';
@@ -1638,6 +1676,7 @@
             obs_patterns_enabled: document.getElementById('cfg-obs-patterns-enabled').checked,
             obs_layout_enabled: document.getElementById('cfg-obs-layout-enabled').checked,
             credit_suite_enabled: document.getElementById('cfg-credit-suite-enabled').checked,
+            ontime_enabled: document.getElementById('cfg-ontime-enabled').checked,
             multiplayer_bingo_enabled: document.getElementById('cfg-multiplayer-bingo-enabled').checked,
             promo_creator_enabled: document.getElementById('cfg-promo-creator-enabled').checked,
             polls_enabled: document.getElementById('cfg-polls-enabled').checked,
@@ -1700,6 +1739,21 @@
                 : await fetch('/api/config', reqOpts);
             const data = await res.json();
             if (data.status === 'saved') {
+                const ontimeUrl = (document.getElementById('cfg-ontime-url')?.value || '').trim();
+                let ontimeError = '';
+                if (cfg.ontime_enabled && ontimeUrl) {
+                    try {
+                        const response = await fetch('/api/ontime/config', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ url: ontimeUrl })
+                        });
+                        const result = await response.json();
+                        if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+                    } catch (error) {
+                        ontimeError = error.message || 'Unknown error';
+                    }
+                }
                 cfg.obs.hasPassword = cfg.obs.password !== undefined ? Boolean(cfg.obs.password) : Boolean(loadedConfig?.obs?.hasPassword);
                 delete cfg.obs.password;
                 cfg.security.hasAdminToken = cfg.security.clearAdminToken ? false : (cfg.security.admin_token ? true : Boolean(loadedConfig?.security?.hasAdminToken));
@@ -1716,7 +1770,9 @@
                 loadedConfig = { ...loadedConfig, ...cfg };
                 updateModuleBadges();
                 if (typeof refreshAdminAuthCard === 'function') refreshAdminAuthCard();
-                if (data.restartRequired) {
+                if (ontimeError) {
+                    showToast(`Configuration saved, but Ontime URL was not saved: ${ontimeError}`);
+                } else if (data.restartRequired) {
                     showRestartNotice();
                 } else {
                     showToast('Configuration saved and applied!');
@@ -1822,7 +1878,7 @@
     document.getElementById('cfg-twitch-disconnect-btn')?.addEventListener('click', disconnectTwitch);
 
     // Module toggles update badges live
-    ['cfg-chatbot-enabled', 'cfg-music-enabled', 'cfg-wx-enabled', 'cfg-clips-enabled', 'cfg-polls-enabled', 'cfg-versus-enabled', 'cfg-trivia-enabled', 'cfg-subathon-enabled', 'cfg-variable-sets-enabled', 'cfg-variable-settings-enabled', 'cfg-obs-enabled', 'cfg-obs-scene-sync-enabled', 'cfg-obs-borders-enabled', 'cfg-obs-patterns-enabled', 'cfg-obs-layout-enabled', 'cfg-credit-suite-enabled', 'cfg-multiplayer-bingo-enabled', 'cfg-promo-creator-enabled', 'cfg-speaker-badges-enabled'].forEach(id => {
+    ['cfg-chatbot-enabled', 'cfg-music-enabled', 'cfg-wx-enabled', 'cfg-clips-enabled', 'cfg-polls-enabled', 'cfg-versus-enabled', 'cfg-trivia-enabled', 'cfg-subathon-enabled', 'cfg-variable-sets-enabled', 'cfg-variable-settings-enabled', 'cfg-obs-enabled', 'cfg-obs-scene-sync-enabled', 'cfg-obs-borders-enabled', 'cfg-obs-patterns-enabled', 'cfg-obs-layout-enabled', 'cfg-credit-suite-enabled', 'cfg-ontime-enabled', 'cfg-multiplayer-bingo-enabled', 'cfg-promo-creator-enabled', 'cfg-speaker-badges-enabled'].forEach(id => {
         document.getElementById(id)?.addEventListener('change', updateModuleBadges);
     });
 

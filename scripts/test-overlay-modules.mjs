@@ -64,7 +64,8 @@ try {
             'applyBadgeTransitions', 'captureBadgeSnapshot', 'cleanupBadgeTransitions',
             'COLOR_MODIFIER_PRESETS', 'parseCssColorRgba', 'rgbaToHex', 'splitColorModifierChain', 'applyColorModifiers', 'isColorVarExpression', 'resolveSurfaceRgba', 'pickAutoContrastTextColor',
             'variableKey', 'trackerMax', 'linkedSourceEntry', 'linkedSourceFields',
-            'DISPLAY_KINDS', 'DISPLAY_ROW_SCOPES', 'DISPLAY_ROW_SCOPE_OPTIONS', 'normalizeRowScope', 'filterSetEntriesByScope', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
+            'DISPLAY_KINDS', 'DISPLAY_ROW_SCOPES', 'DISPLAY_ROW_SCOPE_OPTIONS', 'MEMBER_FILTER_OPS', 'MEMBER_FILTER_OP_OPTIONS', 'normalizeRowScope', 'normalizeMemberSource', 'normalizeMemberFilters', 'filterSetEntriesByScope', 'resolveRelatedFieldValue', 'resolveRelatedFieldType', 'matchesMemberFilters', 'normalizeDisplay', 'normalizeDisplayBinding', 'resolveDisplayOwner', 'renderVariableDisplay', 'setDisplayLibrary',
+            'formatDisplaySetText', 'loadScheduleRundown', 'matchesScheduleFilters', 'resolveRelatedFieldLabel', 'resolveShortRelatedFieldValue', 'scheduleFieldOptions', 'scheduleFieldValue', 'scheduleRows', 'sortScheduleRows',
             'normalizeDisplayTable', 'displayFieldValue', 'getDisplayRows',
             'COUNTER_STYLES', 'COUNTER_THEMES', 'COUNTER_THEME_PRESETS', 'SOURCE_MODES', 'CAP_MODES', 'OVERFLOW_MODES', 'READOUT_MODES', 'LABEL_POSITIONS', 'READOUT_POSITIONS', 'ROW_SCOPES', 'defaultDisplayCounter', 'normalizeDisplayCounter', 'resolveCounterCap', 'formatCounterReadout', 'resolveCounterRows', 'renderMiniCounterHtml',
             'METER_STYLES', 'METER_THEMES', 'METER_READOUTS', 'METER_THEME_PRESETS', 'defaultDisplayMeter', 'normalizeDisplayMeter', 'resolveMeterRows', 'formatMeterReadout',
@@ -74,7 +75,7 @@ try {
             'SPEAKER_LAYOUTS', 'AVATAR_SHAPES', 'defaultSpeakerBadge', 'normalizeDisplaySpeakerBadge',
             'LOWER_THIRD_PRESETS', 'QUOTE_CARD_PRESETS', 'STATUS_BUG_PRESETS', 'normalizeCommonStyle', 'normalizeLowerThird', 'normalizeQuoteCard', 'normalizeStatusBug',
             'LEADERBOARD_PRESETS', 'SCORE_BUG_PRESETS', 'KPI_STRIP_PRESETS', 'normalizeLeaderboard', 'normalizeScoreBug', 'normalizeKpiStrip',
-            'SPLITS_PRESETS', 'TIMELINE_PRESETS', 'COMPARISON_PRESETS', 'CLOCK_PRESETS', 'normalizeSplits', 'normalizeTimeline', 'normalizeComparison', 'normalizeClock',
+            'SPLITS_PRESETS', 'TIMELINE_FIELD_KEYS', 'TIMELINE_PRESETS', 'COMPARISON_PRESETS', 'CLOCK_PRESETS', 'normalizeSplits', 'normalizeTimeline', 'normalizeTimelineField', 'normalizeComparison', 'normalizeClock',
             'ANIM_CODE_MAP', 'BACKGROUND_FILL_MODES', 'BACKGROUND_MODE_MAP', 'BORDER_ANIMATION_GROUPS', 'BORDER_PALETTES', 'BORDER_STYLE_GROUPS', 'SHADOW_MODES', 'SHADOW_MODE_MAP', 'STYLE_CODE_MAP',
             'computeAutoBorderPad', 'blurFillShadowCss', 'normalizeBlurFill', 'syncBlurFillMedia'
         ].sort(), 'facade preserves the complete public contract through both aliases');

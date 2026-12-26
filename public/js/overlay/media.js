@@ -6,6 +6,7 @@ import { expandVariables, resolveColorToken, resolveStyleVariables } from './var
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import { trackerMax, linkedSourceFields } from '../../../shared/variable-links.cjs';
 import { pickAutoContrastTextColor } from '../../../shared/color-contrast.cjs';
+import { resolveRelatedFieldValue, resolveShortRelatedFieldValue, resolveRelatedFieldLabel, resolveRelatedFieldType } from '../../../shared/display-source.cjs';
 
 function parseYouTubeUrl(urlStr) {
     if (!urlStr || typeof urlStr !== 'string') return null;
@@ -309,7 +310,7 @@ function mountPolygonBorder(avBox, shape, width, color, borderStyle) {
 const IMAGE_GROUP_LAYOUTS = new Set(['row', 'column', 'grid', 'overlap', 'cards', 'chips', 'spotlight', 'banners', 'stagger']);
 const IMAGE_GROUP_SHAPES = new Set(['rounded', 'circle', 'square', 'squircle', 'hexagon', 'diamond', 'octagon']);
 const IMAGE_GROUP_PLACEMENTS = new Set(['below', 'above', 'left', 'right', 'inside-bottom', 'inside-top', 'split']);
-const IMAGE_GROUP_SLOTS = new Set(['main', 'header', 'footer', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br']);
+const IMAGE_GROUP_SLOTS = new Set(['main', 'header', 'footer', 'leading', 'trailing', 'avatar-top', 'avatar-bottom', 'corner-tl', 'corner-tr', 'corner-bl', 'corner-br', 'avatar-tl', 'avatar-tr', 'avatar-bl', 'avatar-br']);
 const FIELD_ROLE_SCALE = { title: 1, accent: 0.88, subtitle: 0.82, caption: 0.75, badge: 0.72 };
 
 function looksLikeImageSource(val) {
@@ -333,6 +334,9 @@ function resolveGroupFieldSpecs(cfg = {}) {
     const optNum = (raw, min, max) => (raw === null || raw === undefined || raw === '') ? null : Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
     return list.map((f, idx) => ({
         key: String(f.key),
+        contentSource: f.contentSource === 'field-label' ? 'field-label' : 'value',
+        valueFormat: f.valueFormat === 'short' ? 'short' : 'full',
+        shortField: String(f.shortField || ''),
         kind: ['auto', 'text', 'image'].includes(f.kind) ? f.kind : 'auto',
         customSrc: String(f.customSrc || '').trim(),
         role: f.role || (idx === 0 ? 'title' : 'subtitle'),
@@ -360,12 +364,17 @@ function resolveGroupFieldSpecs(cfg = {}) {
     }));
 }
 
-function readMemberFieldValue(member, key, fallbackLabel = '') {
-    const vals = member.values || {};
-    const raw = key ? (vals[key] ?? member[key] ?? (key === 'name' ? member.label : '')) : '';
+function readMemberFieldValue(member, key, fallbackLabel = '', status = null, setObj = null, spec = null) {
+    if (!key) return fallbackLabel;
+    const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+    const raw = spec?.contentSource === 'field-label'
+        ? resolveRelatedFieldLabel(sets, setObj, member, key, spec.valueFormat === 'short')
+        : spec?.valueFormat === 'short'
+        ? resolveShortRelatedFieldValue(sets, setObj, member, key, spec.shortField)
+        : resolveRelatedFieldValue(sets, setObj, member, key);
     const str = String(raw ?? '').trim();
     if (str) return str;
-    return fallbackLabel;
+    return spec?.contentSource === 'field-label' ? '' : fallbackLabel;
 }
 
 function createStyledFieldNode(spec, text, ctx) {
@@ -824,6 +833,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
     const trackerField = filterMode === 'checklist' ? linked.fields[0] : null;
     const map = linked.entry?.values?.[trackerField?.key] || {};
     const targetId = ['linked', 'checklist'].includes(filterMode) ? linked.fields[0]?.targetSet : cfg.setId;
+    const setObj = (status?.variableSets || []).find(s => s && s.id === targetId) || null;
     const followsLinks = ['linked', 'checklist'].includes(filterMode);
     let rawMembers = followsLinks && !linked.entry ? [] : resolveGroupMembers(targetId, status, !followsLinks && cfg.onlySelected === true, followsLinks ? 'all' : filterMode);
     if (filterMode === 'linked') {
@@ -844,15 +854,15 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             if (tier?.[key] && Object.hasOwn(vals, key)) vals[key] = tier[key];
         }
         m = { ...m, values: vals, label: tier?.label || m.label };
-        const rawImgField = String(vals[imgField] ?? m[imgField] ?? m.image ?? '').trim();
+        const rawImgField = String(resolveRelatedFieldValue(status?.variableSets || [], setObj, m, imgField) || m[imgField] || m.image || '').trim();
         const hasTierImages = (m.tiers || []).some(tier => tier.image);
         const imgUrl = (filterMode === 'checklist' ? resolveTieredValue(m, imgField, level, true) : '') || rawImgField;
         const autoFallbackLabel = String(m.text || m.label || Object.values(vals).find(v => typeof v === 'string' && v.trim() && v.trim() !== imgUrl && v.trim() !== rawImgField) || '').trim();
         const tieredLabel = (filterMode === 'checklist' && primarySpec.key) ? resolveTieredValue(m, primarySpec.key, level, false) : '';
-        const labelText = primarySpec.key ? (tieredLabel || readMemberFieldValue(m, primarySpec.key, '')) : autoFallbackLabel;
-        const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, '') : '';
-        const hasAnyText = Boolean(labelText || subText || fieldSpecs.some(s => readMemberFieldValue(m, s.key, '')));
-        return { id: m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: trackerMax(trackerField, m), isInactive: filterMode === 'checklist' && level <= 0 };
+        const labelText = primarySpec.key ? (tieredLabel || readMemberFieldValue(m, primarySpec.key, '', status, setObj)) : autoFallbackLabel;
+        const subText = subSpec && subSpec.key ? readMemberFieldValue(m, subSpec.key, '', status, setObj) : '';
+        const hasAnyText = Boolean(labelText || subText || fieldSpecs.some(s => readMemberFieldValue(m, s.key, '', status, setObj)));
+        return { id: m.id, instanceId: m._instanceKey || m.id, raw: m, imgUrl, labelText, subText, hasAnyText, level, hasTierImages, maxTier: trackerMax(trackerField, m), isInactive: filterMode === 'checklist' && level <= 0 };
     }).filter(item => {
         if (filterMode === 'checklist' && showMode !== 'dim' && item.level <= 0) return false;
         if (!showAvatar || fallbackMode === 'hide-image') return item.hasAnyText || item.imgUrl !== '';
@@ -875,7 +885,6 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
     const st = resolveStyleVariables(element.style || {}, status, {});
     if (typeof loadGoogleFont === 'function' && st.fontFamily) loadGoogleFont(st.fontFamily);
-    const setObj = (status?.variableSets || []).find(s => s && s.id === targetId) || null;
     const setFieldTypes = new Map((setObj?.fields || []).map(f => [f.key, f.type]));
     const setFieldIcons = new Map((setObj?.fields || []).filter(f => f.icon).map(f => [f.key, f.icon]));
     const resolveMemberColor = (val, member, fallback = '') => resolveColorToken(val, status, {}, member, setObj) || fallback;
@@ -1013,7 +1022,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
         const isFitText = cfg.textWrap === 'fit' || cfg.textWrap === 'fit-fill';
         const card = document.createElement('div');
-        card.dataset.groupEntryId = item.id;
+        card.dataset.groupEntryId = item.instanceId || item.id;
         if (filterMode === 'checklist') card.dataset.checklistLevel = String(item.level);
         card.className = `sp-image-group-item${isFramed && !isChip ? ' sp-image-group-card' : ''}${isChip ? ' sp-image-group-chip' : ''}${isBanner ? ' sp-image-group-banner' : ''}${isSpotlightLead ? ' sp-image-group-lead' : ''}${cfg.textWrap === 'wrap' ? ' is-wrap' : ''}${isFitText ? ' is-fit' : ''}${item.isInactive ? ' sp-image-group-inactive' : ''}`;
         card.style.position = 'relative';
@@ -1097,7 +1106,7 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         }
 
         const slotBuckets = {
-            header: [], main: [], trailing: [], footer: [],
+            header: [], main: [], leading: [], trailing: [], footer: [],
             'avatar-top': [], 'avatar-bottom': [],
             'corner-tl': [], 'corner-tr': [], 'corner-bl': [], 'corner-br': [],
             'avatar-tl': [], 'avatar-tr': [], 'avatar-bl': [], 'avatar-br': []
@@ -1105,9 +1114,12 @@ function renderImageGroupStrip(container, element, status, options = {}) {
         let labelCount = 0;
         let subCount = 0;
         const activeSpecs = fieldSpecs.length ? fieldSpecs : (item.labelText ? [{ key: '', kind: 'text', role: 'title', slot: 'main', align: 'auto', inline: false, prefix: '', suffix: '', sizeScale: 100, color: '', bgColor: '' }] : []);
+        const itemParentSet = item.raw?._parentSetId
+            ? ((status?.variableSets || []).find(s => s && s.id === item.raw._parentSetId) || null)
+            : null;
         activeSpecs.forEach((spec, fIdx) => {
-            const sfType = setFieldTypes.get(spec.key);
-            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '') : (spec.kind === 'image' ? '' : item.labelText);
+            const sfType = setFieldTypes.get(spec.key) || resolveRelatedFieldType(status?.variableSets || [], setObj, spec.key, itemParentSet);
+            let memberRaw = spec.key ? readMemberFieldValue(item.raw, spec.key, fIdx === 0 && !cfg.labelField && spec.kind !== 'image' ? item.labelText : '', status, setObj, spec) : (spec.kind === 'image' ? '' : item.labelText);
             if (sfType === 'template' && memberRaw) {
                 const vals = item.raw?.values || {};
                 memberRaw = memberRaw.replace(/@([a-z0-9_]{1,20})\b/gi, (_, k) => (vals[k] !== undefined && vals[k] !== null ? String(vals[k]) : ''));
@@ -1150,13 +1162,17 @@ function renderImageGroupStrip(container, element, status, options = {}) {
 
         const appendCoreParts = (rowHost, stackColumnFirst = false) => {
             const mainList = slotBuckets.main;
+            const leadingList = slotBuckets.leading;
             const trailingList = slotBuckets.trailing;
+            const leadingNode = leadingList.length
+                ? buildGroupMetaContainer(leadingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== 'auto' ? alignMode : 'left', slotClass: 'sp-image-group-meta sp-image-group-leading' })
+                : null;
             const buildTrailing = () => trailingList.length
                 ? buildGroupMetaContainer(trailingList, { ...metaCtx, inside: false, stretchMain: false, noLabelBg: true, slotAlign: alignMode !== 'auto' ? alignMode : 'right', slotClass: 'sp-image-group-meta sp-image-group-trailing' })
                 : null;
             const trailingNode = buildTrailing();
 
-            if (!horizontalItem && trailingNode) {
+            if (!horizontalItem && (leadingNode || trailingNode)) {
                 rowHost.style.display = 'flex';
                 rowHost.style.flexDirection = 'row';
                 rowHost.style.alignItems = cardAlign;
@@ -1168,6 +1184,9 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     leftCol.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false, stretchMain: false }));
                     if (avBox) leftCol.appendChild(avBox);
                     if (mainList.length > 1) leftCol.appendChild(buildGroupMetaContainer(mainList.slice(1), { ...metaCtx, inside: false, stretchMain: false }));
+                } else if (leadingNode && inside && mainList.length && avMedia) {
+                    avMedia.appendChild(buildGroupMetaContainer(mainList, metaCtx));
+                    if (avBox) leftCol.appendChild(avBox);
                 } else if (labelPosition === 'above' && mainList.length) {
                     leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
                     if (avBox) leftCol.appendChild(avBox);
@@ -1175,10 +1194,16 @@ function renderImageGroupStrip(container, element, status, options = {}) {
                     if (avBox) leftCol.appendChild(avBox);
                     if (mainList.length) leftCol.appendChild(buildGroupMetaContainer(mainList, { ...metaCtx, stretchMain: false }));
                 }
+                if (leadingNode) {
+                    leadingNode.style.flex = '0 0 auto';
+                    rowHost.appendChild(leadingNode);
+                }
                 rowHost.appendChild(leftCol);
-                trailingNode.style.marginLeft = 'auto';
-                trailingNode.style.flex = '0 0 auto';
-                rowHost.appendChild(trailingNode);
+                if (trailingNode) {
+                    trailingNode.style.marginLeft = 'auto';
+                    trailingNode.style.flex = '0 0 auto';
+                    rowHost.appendChild(trailingNode);
+                }
                 return;
             }
 
@@ -1188,6 +1213,10 @@ function renderImageGroupStrip(container, element, status, options = {}) {
             if (stackColumnFirst) rowHost.style.justifyContent = stretchMain ? 'space-between' : 'center';
             rowHost.style.gap = `${innerGap}px`;
 
+            if (leadingNode) {
+                leadingNode.style.flex = '0 0 auto';
+                rowHost.appendChild(leadingNode);
+            }
             if (splitMode && mainList.length) {
                 rowHost.appendChild(buildGroupMetaContainer(mainList.slice(0, 1), { ...metaCtx, inside: false }));
                 if (avBox) rowHost.appendChild(avBox);

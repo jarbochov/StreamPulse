@@ -168,6 +168,16 @@ The source summary shows a readable path, resolved owner and enabled item/member
 
 An empty or deleted source entry shows no linked entries, rather than falling back to the full catalog. Editing a shared person's avatar or an item's level definition updates every consumer; assignments and per-owner progress remain separate.
 
+#### Short role labels
+
+In **Placeholder Studio → Variable Sets**, open the parent set's **Edit Set**. For each Linked entry or Linked entries field, set an optional **Short label**: for example, `Player 1` → `P1`, `Host 1` → `H`, and `Commentator` → `C`. Save the set; full labels, linked people, and slots do not change.
+
+Open a Badge in Display Library, select **From linked Variable Set**, add **Linked Role**, and set that field's **Format** to **Short**. A person assigned to Player 1 and Host 1 can now display `P1 · H`; **Full** shows `Player 1 · Host 1`. A Table can instead choose **Short labels** under **Linked role labels**. Unset short labels fall back to their full label. Each display chooses independently, and linked-role filters continue matching full labels.
+
+For text-based fields, **Edit Set** can store a short field label independently of its full label, such as `Platform` → `Plat`. Edit an entry and expand **Short values** to supply a different per-entry value, such as `Super Nintendo Entertainment System` → `SNES`. Select and Tags choices can also have an optional `short: ...` label in their preset options. A linked field's entry-level short value overrides its linked names even when the selection changes; otherwise linked entries use their first field's short value when it matches the entry label.
+
+In each Badge text field choose **Content → Entry value** or **Field label**, then **Format → Full / Short**. For a short entry value, optionally choose an **Alternate short field** (for example Name → Short Name); its nonempty value takes precedence, then the entry's short value or choice short label, then the full value. Other displays and placeholders retain their existing full values.
+
 #### Example: schedule roles or production assignments
 
 1. Create a **People** set (`people`) with Name and Avatar fields and add your reusable people.
@@ -179,6 +189,12 @@ An empty or deleted source entry shows no linked entries, rather than falling ba
 The same model works for a production rundown's presenters, a team's roster, or a project's assigned equipment.
 
 #### Driving Versus Scoreboards & Tournaments from Variable Sets
+
+Ontime Studio's linked Marathon Lineup mapping can sync 1–24 current and upcoming runs. Set **Sync Count** in the mapping editor; missing output slots are created automatically. Choose Manual or Locked ordering. Extra slots already assigned to another entry are left alone with a warning; when runs end, only the mapping's own assignments are cleared and roster entries are retained.
+
+For a game without a suitable Twitch category, open Ontime Studio's **Twitch Category Sync**, choose **Fix / Map** for the game, and select a broader category such as Retro or Just Chatting. In the same editor save reusable system, hardware, year and cover-art overrides independently of that category. In **Live Rundown**, expand **Override metadata for this cue** to change those values for one occurrence. Blank fields inherit; cue metadata takes priority over game metadata and Ontime. Lineup mappings must include the corresponding fields to copy them into the Variable Set.
+
+Disabling Ontime Schedule Sync in Config Editor stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
 
 When **Variable Sets** (`variable_sets_enabled`) is enabled, **Versus Studio** (`/versus.html`) automatically reveals three Variable Set tools (completely hidden when the module is disabled):
 

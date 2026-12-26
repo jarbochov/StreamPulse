@@ -49,9 +49,11 @@ function normalizeOptions(raw) {
         seen.add(key);
         const color = sanitizeOptionColor(obj.color);
         const icon = sanitizeOptionIcon(obj.icon);
+        const shortLabel = String(obj.shortLabel || '').trim().slice(0, 60);
         out.push({
             value,
             label: label || value,
+            ...(shortLabel ? { shortLabel } : {}),
             ...(color ? { color } : {}),
             ...(icon ? { icon } : {})
         });

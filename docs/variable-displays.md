@@ -2,7 +2,7 @@
 
 Design reusable data-driven OBS widgets once in **Overlays → Display Library**—then drop them into any **Custom Overlay** or paste their standalone OBS URL (`/overlays/display.html?id=<id>`) straight into a Browser Source.
 
-Display Library is organized into **Saved Designs** and **Create New Display** tabs with search filtering, and supports **21 broadcast widget types**:
+Display Library is organized into **Saved Designs** and **Create New Display** tabs with search filtering, and supports **21 broadcast widget types**. Ontime-specific rundown sources are available only while **Ontime Schedule Sync** is enabled in Config Editor. Disabling it preserves existing displays and mappings, but stops their Ontime data until re-enabled. The Timeline's provider-agnostic **Live Schedule** source remains available for external schedule feeds.
 
 - **Data & Progress:** **Inventory**, **Table** (responsive width + live Operator editing), **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **Checklist / Objectives**
 - **Broadcast & Live Graphics:** **Lower-Third / Chyron**, **Featured Quote Card**, **Broadcast Status Bug**, **Speaker Badge** (OBS audio-reactive), **News Ticker**, **Showcase Carousel**
@@ -12,11 +12,15 @@ Display Library is organized into **Saved Designs** and **Create New Display** t
 
 Keep your entire show visually cohesive without re-styling every widget by hand. Click **Themes** in the Display Library header to create reusable **Shared Display Themes** (`data/display-themes.json`, up to 50 themes):
 
-- **What Themes Control:** Typography (`fontFamily` from uploaded/Google/system fonts or `Var` bindings, configurable `fontWeight` starting at normal `400`), background mode (`solid`, `gradient`, or `transparent`), primary/secondary/muted text colors, surface & accent colors, border width (`0` for borderless), all 31 border styles, border glow, all 17 border animations, corner radius, blur, and drop shadow.
-- **Live-Linked vs Detached:** Link any display to a theme via the builder's theme bar—editing the theme updates every linked display live in OBS. Tweaking an individual display setting records a local override (with a one-click **Reset overrides** button), or click **Apply & Detach** to bake the theme's values into the display as a standalone starting point.
+- **What Themes Control:** Depending on the display kind, themes apply typography, background and surface colors, accents, borders and effects. The properties available for local override are shown in each display's builder.
+- **Live-Linked vs Detached:** Link any display to a theme via the builder's theme bar—editing the theme updates every linked display live in OBS. Select properties under **Display-specific overrides** to use their local settings, or click **Apply & Detach** to bake the theme's values into the display as a standalone starting point.
 - **Default Theme:** Mark any theme as your **Default Theme** so newly created displays inherit your show's look automatically.
+- **Per-display overrides:** Expand **Theme overrides** in a linked display to choose which available properties stay local. Clear an override to follow the shared theme again.
 - **Editing safely:** Switching themes or creating another theme asks before discarding unsaved edits. Blur and gradient-angle controls update their preview immediately; the native blend-color picker stays open while adjusting a color.
-- **Transparent & Pure Text-Only Mode:** Every broadcast and display kind supports `bgMode: "transparent"`, `borderWidth: 0` (cleanly removing outer borders, inner dividers, blur, and card shadows), configurable text shadows for legibility over gameplay, and a 1-click **Pure White Text (Transparent)** preset.
+- **Transparent & Pure Text-Only Mode:** Broadcast-style designers include transparent backgrounds and a **Pure White Text (Transparent)** preset; available controls differ between display kinds.
+- **Countdown surfaces:** Shared theme blur also applies to solid and gradient countdown surfaces and remains editable after **Apply & Detach**. Turn off **Shift colors & glow per stage** to show the selected theme gradient instead of stage backgrounds.
+- **Inventory and Table surfaces:** Choose solid, transparent, or linear/radial/conic gradient backgrounds, font weight, blur, shadows, and text shadow in Appearance. **Pure White Text (Transparent)** removes the surface and borders; on linked displays it selects the necessary local overrides.
+- **Counter, Meter, Ticker, Bingo and Checklist surfaces:** Use **Shared surface & effects** in Appearance for local typography, solid/transparent/gradient surfaces and effects. Set the border width to zero with a transparent background to remove the outer surface, blur and shadow without removing the widget's progress indicators.
 
 <div class="doc-gallery doc-gallery--2">
   <figure>
@@ -86,6 +90,14 @@ Preview owner and backdrop choices are local preferences, not shared design sett
 
 Create a **Table**, choose a Variable Set, then select and reorder its columns. A schedule might show Start, Event, Duration and Player 1's name. Linked Person fields read shared definitions directly: reassigning the role updates the row without copying a person's details into the schedule.
 
+For a direct Ontime table, enable Ontime, connect its rundown, create a Table, and choose **Ontime schedule** as the source. Pick **Current**, **Current and upcoming**, or **Entire rundown**, select the columns and filters, and optionally include breaks. `0` maximum rows means all matching events. Fields include Ontime custom values and available linked person/catalog fields. The entire rundown includes past events but excludes events marked skipped. Schedule tables are read-only in Operator; edit the source in Ontime Studio.
+
+Choose **Manual table** to create columns and enter rows without a Variable Set. Drag rows and columns to reorder them; disable a row to hide it. Operator can edit cell values or show and hide rows live, and Companion can target the row and column IDs shown in the designer. Up to 12 columns and 200 rows are saved with the display.
+
+All three Table sources support AND-combined row filters and sorting. Filters can compare full field values, including linked fields on Variable Set and Ontime sources; they do not use short display labels. Ontime start and end times sort chronologically, with missing times last.
+
+Ticker and Carousel offer an Ontime schedule source with field and range selectors; their limits are 100 items and 30 slides respectively. Lower-Third and Quote Card can use the rundown as their cue list. Timeline offers both the provider-agnostic live feed and a separate Ontime rundown source, with an optional unlimited item count.
+
 Choose column labels, proportions, alignment and presentation for text, images, colors or toggles. Arrange rows manually or sort by a field. In the overlay, choose all enabled entries, the active entry, occupied slots, grouped entries or explicitly ordered rows. A linked-entry list can supply a curated lineup. These are row selections, not inventory Trackers.
 
 ## Badge design belongs in the library
@@ -94,11 +106,28 @@ Choose **Badge** for reusable member cards and strips. Badge fields, images, zon
 
 The **Card Zone Blueprint** follows the selected badge layout and avatar visibility. Choose an editing field or click its pill, then click a zone to move it. On laptop screens the blueprint and live preview have wider columns around a compact field inspector, so the map does not consume the field editor's height. Narrower screens stack the panels. **Strip** arranges multiple badges; **Appearance** styles the member cards, avatars and field defaults.
 
+Use **Leading** for fields to the left of the badge content, including its avatar, and **Trailing** for fields on the right. Both zones support text and images.
+
 Under **Badge image & text defaults**, **Missing images** supports six fallback behaviors: **Skip entries without an image**, **No image (show text only)**, **Show initials** (with custom text or `@field`, length, casing, size, font, weight, spacing, and color), **Show fallback icon** (Font Awesome icon picker or `@iconField` / `{{var.*}}`, icon size, and color), **Show fallback image** (URL or Asset Library upload), and **Keep empty frame**. Frame padding, image fit (`Cover` / `Contain`), and color fields (`Frame background`, `Card background`, borders, labels, pills, and fallback icons) all accept live color variables (`{{var.name}}`, grouped `{{var.group.name}}`, `var:name|fallback`, per-member `@colorField`, and `@selectField.color`).
 
 Existing badge/strip layers are migrated to reusable designs while their placement-specific sources and geometry remain with the overlay. Sharing one design between scenes no longer requires separately maintaining every copy's field layout.
 
 There is no separate Group Strip creation or editing workflow in Custom Overlay Editor. **Badge** designs cover both single cards and multi-member strips. Existing source settings are converted to the same source controls used by new Saved Displays, not kept in a hidden alternate configuration.
+
+### Saved Linked Sources, Related Fields & Filter Rules
+
+For **Badge** and **Table** displays, Step 1 (**Member source**) can either read **Direct from catalog** (using `rowScope` such as All, In Group, Live Slots, or Active Entry) or pull **From linked Variable Set** (`memberSource: { mode: "linked", setId, selector, path, fields, dedupe }`):
+
+- **Pick Exact Linked Roles or Whole Casts:** Point a People badge at a parent Variable Set (for example, `Marathon Lineup` → `Now` / `slot:1`, or any active/slotted/fixed entry) and check the exact linking fields you want—such as **Player 1** alone, **Player 1 + Player 2**, or all Players, Hosts, and Commentators together. Leave all checkboxes cleared to include every reference field targeting the catalog. This works identically whether the parent Variable Set is driven manually, via Operator Mode, via Bitfocus Companion, or via Ontime Schedule Sync.
+- **Deduplication & Combined Role Labels:** When **Combine duplicate entries** (`dedupe: true`) is enabled, a person assigned to multiple checked roles appears once with their role labels merged (e.g., `Player 1 · Host 1`). Uncheck it to render one card/row per role assignment.
+- **Short labels and values:** In **Edit Set**, give text-based fields optional short labels such as `Player 1` → `P1`. Edit an entry's **Short values** separately, or add `short: ...` to a Select/Tags option. For each Badge text field choose **Content → Entry value / Field label** and **Format → Full / Short**; a short entry value can optionally use another existing field. Add **Linked Role** to show combined short roles like `P1 · H`. A Table can choose **Linked role labels → Short labels**. Full remains the default and is used by filters; missing short values fall back to full.
+- **Other Variable Set displays:** In a Table, choose the content and format independently for each text column. Inventory, Counter, Meter, Ticker, Bingo, Checklist, Carousel, Lower-Third, Quote, Leaderboard and set-sourced Timeline designs have **Variable Set text** controls for their set-backed text elements. Where a display accepts text placeholders, use `{{var.people.1.name|format:short}}` for the short value or `{{var.people.1.name|format:short-label}}` for the short field label. Empty short values fall back to full; these choices do not change the stored value.
+- **Pull Related & Linked Fields:** Badge fields (including avatars and secondary images) and Table columns can read:
+  - **`$role`** — the linking field’s label from the parent set (e.g., `Player 1`, `Host 1`, `Commentator 1`).
+  - **`$parent.<fieldKey>`** — fields from the parent entry (e.g., `$parent.game`, `$parent.system_original`, `$parent.$label`).
+  - **Chained `ref` fields** — dot-paths following reference fields on catalog entries up to 4 hops (e.g., `team.name`, `team.logo`, `sponsor.image`), working for both text and secondary images.
+- **Composable Filter Rules (`memberFilters`):** Add optional AND-combined filter rules (`equals`, `not_equals`, `contains`, `not_contains`, `not_empty`, `empty`, `gt`, `lt`) against any catalog field, `$role`, `$parent.<fieldKey>`, or chained `ref` path.
+- **Per-Placement & URL Overrides:** Standalone OBS URLs (`/overlays/display.html?id=<id>`) use Step 1’s saved `memberSource` and `memberFilters` automatically without extra query parameters. Individual Custom Overlay placements or URL parameters (`?set=`, `?selector=`, `?path=`, `?fields=`, `?rows=`, `?tracker=`) can still override the source per scene.
 
 ### Understand the live source
 

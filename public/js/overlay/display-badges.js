@@ -12,9 +12,14 @@ export function renderSavedBadge(host, element, status, definition, options = {}
     const binding = element.display || {};
     const badge = definition.badge || {};
     if (!options.skipSignature) {
-        const relevantSet = (status.variableSets || []).find(s => s && s.id === definition.catalogId) || null;
-        const ownerSet = binding.setId ? ((status.variableSets || []).find(s => s && s.id === binding.setId) || null) : null;
-        const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, status.modules?.variableSets]);
+        const sets = status.variableSets || [];
+        const relevantSet = sets.find(s => s && s.id === definition.catalogId) || null;
+        const ownerSet = binding.setId ? (sets.find(s => s && s.id === binding.setId) || null) : null;
+        const savedSourceId = badge.imageGroup?.memberSource?.mode === 'linked' ? badge.imageGroup.memberSource.setId : '';
+        const savedSourceSet = savedSourceId ? (sets.find(s => s && s.id === savedSourceId) || null) : null;
+        const refTargetIds = new Set((relevantSet?.fields || []).filter(f => f && f.type === 'ref' && f.targetSet).map(f => f.targetSet));
+        const refSets = refTargetIds.size ? sets.filter(s => s && refTargetIds.has(s.id)) : null;
+        const signature = JSON.stringify([badge, definition.catalogId, binding, element.style, element.width, element.height, relevantSet, ownerSet, savedSourceSet, refSets, status.modules?.variableSets]);
         if (host._badgeSignature === signature && host.querySelector('.sp-variable-display')) return true;
         host._badgeSignature = signature;
     }

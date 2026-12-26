@@ -20,6 +20,7 @@ import { FORMAT_PRESETS, LIST_FORMAT_PRESETS, VARIABLE_GROUPS, applyFormat, expa
 import { matchesPeriodFilter, matchesPeriodToken, renderGameList, renderProgress } from './widgets.js';
 import numericBindings from '../../../shared/numeric-bindings.cjs';
 import variableLinks from '../../../shared/variable-links.cjs';
+import displaySchedule from '../../../shared/display-schedule.cjs';
 import variableDisplays from '../../../shared/variable-displays.cjs';
 import displaySource from '../../../shared/display-source.cjs';
 import displayTable from '../../../shared/display-table.cjs';
@@ -34,7 +35,7 @@ import displayCompetition from '../../../shared/display-competition.cjs';
 import displayTiming from '../../../shared/display-timing.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
 import borderCatalog from '../../../shared/border-catalog.cjs';
-import { renderVariableDisplay, setDisplayLibrary } from './displays.js';
+import { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown } from './displays.js';
 import { renderMiniCounterHtml } from './display-counter.js';
 import { playCountdownTone } from './display-countdown.js';
 import { applyNumberAnimation, cleanupNumberAnimation } from './number-anim.js';
@@ -48,8 +49,9 @@ root.OverlayShared = Object.assign(root.OverlayShared || {}, { cleanupMedia, cle
 root.OverlayShared.borderPlacement = borderPlacement;
 Object.assign(root.OverlayShared, { ALERT_PRESENTATION_KEYS, resolveAlertLook, renderInlineText, sanitizeIconClass });
 Object.assign(root.OverlayShared, numericBindings);
+Object.assign(root.OverlayShared, displaySchedule);
 Object.assign(root.OverlayShared, variableLinks);
-Object.assign(root.OverlayShared, variableDisplays, displaySource, { renderVariableDisplay, setDisplayLibrary, playCountdownTone });
+Object.assign(root.OverlayShared, variableDisplays, displaySource, { renderVariableDisplay, setDisplayLibrary, loadScheduleRundown, playCountdownTone });
 Object.assign(root.OverlayShared, displayTable);
 Object.assign(root.OverlayShared, displayCounter, { renderMiniCounterHtml });
 Object.assign(root.OverlayShared, displayMeter);

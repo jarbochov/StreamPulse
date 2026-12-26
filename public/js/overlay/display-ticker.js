@@ -4,7 +4,7 @@ import {
 } from '../../../shared/display-ticker.cjs';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
-import { applyDisplayBorderEffects } from './styles.js';
+import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -55,7 +55,7 @@ function ensureTickerStyles() {
 .sp-ticker-display[data-ticker-theme="arcade"] .sp-ticker-shell {
     box-shadow: 0 0 12px color-mix(in srgb, var(--tkr-accent, #e879f9) 35%, transparent);
 }
-.sp-ticker-display[data-ticker-theme="minimal"] .sp-ticker-shell {
+.sp-ticker-display[data-ticker-theme="minimal"]:not([data-shared-surface="true"]) .sp-ticker-shell {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -139,6 +139,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
     const root = document.createElement('div');
     root.className = 'sp-variable-display sp-ticker-display';
     root.dataset.tickerTheme = cfg.theme;
+    root.dataset.sharedSurface = String(Boolean(cfg.bgMode));
     root.dataset.tickerDir = cfg.direction;
     root.style.setProperty('--tkr-accent', accentColor);
     Object.assign(root.style, {
@@ -165,6 +166,8 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
         overflow: 'hidden',
         boxSizing: 'border-box'
     });
+    const textOnly = applyLegacyDisplaySurface(shell, cfg, (value, fallback) => resolveColor(value, fallback, status));
+    if (shell.style.boxShadow && shell.style.boxShadow !== 'none') root.style.overflow = 'visible';
     applyDisplayBorderEffects(shell, definition.ticker || cfg, { borderWidth: cfg.borderWidth, borderColor, borderRadius: cfg.radius });
 
     if (cfg.badgeText) {
@@ -176,7 +179,7 @@ export function renderDisplayTicker(host, element, status = {}, definition) {
             alignItems: 'center',
             height: '100%',
             padding: '0 14px',
-            background: badgeBg,
+            background: textOnly ? 'transparent' : badgeBg,
             color: badgeText,
             fontSize: `${Math.max(11, Math.round(cfg.fontSize * 0.82))}px`,
             fontWeight: 'inherit',

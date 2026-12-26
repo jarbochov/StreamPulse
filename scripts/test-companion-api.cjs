@@ -446,8 +446,11 @@ test('Companion & API Integration: HTTP GET/POST triggers and status snapshot', 
         const updateRules = await request('/api/polls/settings', { method: 'POST', body: { numberVoting: true } });
         assert.equal(updateRules.status, 200);
         assert.equal(updateRules.json.poll.settings.numberVoting, true);
-        const invalidRules = await request('/api/polls/settings', { method: 'POST', body: { numberVoting: 'false' } });
+        const invalidRules = await request('/api/polls/settings', { method: 'POST', body: { numberVoting: 'false', keywordVoting: true } });
         assert.equal(invalidRules.status, 400);
+        const unchangedRules = await request('/api/polls/active');
+        assert.equal(unchangedRules.json.poll.settings.numberVoting, true);
+        assert.equal(unchangedRules.json.poll.settings.keywordVoting, false);
 
         // Toggle blind via GET
         const toggleBlind = await request('/api/polls/toggle-blind');

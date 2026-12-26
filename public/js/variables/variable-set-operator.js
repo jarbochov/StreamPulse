@@ -943,6 +943,7 @@ function bindEvents() {
                         if (dirty) await persistRoster(dirty);
                     }
                 }
+                if (!document.getElementById('op-table-host')?.contains(document.activeElement)) renderOperator();
             }
         } catch (err) { toast(err.message, 'error'); }
     });

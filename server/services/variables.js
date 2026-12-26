@@ -416,6 +416,11 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 const targetSet = normSetId(f?.targetSet || '');
                 if (targetSet) extra.targetSet = targetSet;
             }
+            if (!['image', 'icon', 'color', 'toggle', 'font', 'checklist'].includes(type)) {
+                const previous = cur?.fields?.find(field => field.key === key && field.type === type);
+                const shortLabel = String(f?.shortLabel ?? previous?.shortLabel ?? '').trim().slice(0, 40);
+                if (shortLabel) extra.shortLabel = shortLabel;
+            }
             if (type === 'checklist') {
                 const parsedMax = parseInt(f?.maxTier, 10);
                 extra.maxTier = (Number.isFinite(parsedMax) && parsedMax >= 1) ? Math.min(100, parsedMax) : 1;
@@ -444,6 +449,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         if (!fields.length) fields.push({ key: 'name', label: 'Name', type: 'text' });
 
         const rawRoster = Array.isArray(patch?.roster) ? patch.roster : (cur?.roster || []);
+        const previousEntries = new Map((cur?.roster || []).map(entry => [entry.id, entry]));
         const roster = [];
         const seenEntries = new Set();
         for (let idx = 0; idx < rawRoster.slice(0, 60).length; idx++) {
@@ -455,7 +461,13 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             for (let n = 2; seenEntries.has(entryId); n++) entryId = `${baseId.slice(0, 24 - String(n).length - 1)}_${n}`;
             seenEntries.add(entryId);
             const valuesMap = {};
+            const shortValues = {};
+            const rawShortValues = r.shortValues ?? previousEntries.get(entryId)?.shortValues ?? {};
             for (const f of fields) {
+                if (!['checklist', 'image', 'icon', 'color', 'toggle', 'font'].includes(f.type)) {
+                    const shortValue = String(rawShortValues?.[f.key] ?? '').trim().slice(0, 500);
+                    if (shortValue) shortValues[f.key] = shortValue;
+                }
                 const rawVal = r.values?.[f.key] ?? '';
                 if (f.type === 'color') valuesMap[f.key] = rawVal ? normalizeColor(rawVal) : '#3b82f6';
                 else if (f.type === 'toggle') valuesMap[f.key] = normalizeBool(rawVal);
@@ -484,7 +496,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                     ...(t?.icon ? { icon: sanitizeIcon(t.icon) } : {})
                 }))
                 : undefined;
-            roster.push({ id: entryId, label, enabled, inGroup, values: valuesMap, ...(tiers?.length ? { tiers } : {}) });
+            roster.push({ id: entryId, label, enabled, inGroup, values: valuesMap, ...(Object.keys(shortValues).length ? { shortValues } : {}), ...(tiers?.length ? { tiers } : {}) });
         }
 
         const prevSlots = Array.isArray(patch?.slots) ? patch.slots : (cur?.slots || []);
@@ -875,6 +887,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 checkExpected(options, entry);
                 const patch = options.patch || {};
                 if (patch.values) entry.values = { ...entry.values, ...patch.values };
+                if (Object.hasOwn(patch, 'shortValues')) entry.shortValues = patch.shortValues;
                 for (const property of ['label', 'enabled', 'inGroup', 'tiers']) {
                     if (Object.hasOwn(patch, property)) entry[property] = patch[property];
                 }

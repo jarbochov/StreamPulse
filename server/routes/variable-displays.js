@@ -37,6 +37,24 @@ module.exports = function createVariableDisplayRoutes(service) {
             return true;
         }
         const speakerMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/speaker$/i);
+        const tableRowMatch = url.pathname.match(/^\/api\/variable-displays\/([a-z0-9_-]{1,60})\/table\/row$/i);
+        if (tableRowMatch) {
+            try {
+                if (req.method !== 'GET' && req.method !== 'POST') {
+                    sendError(res, 'Method not allowed', 405);
+                } else {
+                    const body = req.method === 'POST' ? JSON.parse(await readRequestBody(req, 16 * 1024) || '{}') : {};
+                    const row = url.searchParams.get('row') ?? body.row;
+                    const field = url.searchParams.get('field') ?? body.field;
+                    const value = url.searchParams.get('value') ?? body.value;
+                    const enabled = url.searchParams.get('enabled') ?? body.enabled;
+                    sendJson(res, { ok: true, display: service.updateManualTableRow(tableRowMatch[1], row, { field, value, enabled }) });
+                }
+            } catch (error) {
+                sendError(res, error);
+            }
+            return true;
+        }
         if (speakerMatch) {
             const id = speakerMatch[1];
             try {

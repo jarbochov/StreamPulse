@@ -1,7 +1,9 @@
 'use strict';
+const { preserveThemeBorder } = require('./display-theme-style.cjs');
 
-const { filterSetEntriesByScope, normalizeRowScope } = require('./display-source.cjs');
+const { filterSetEntriesByScope, normalizeRowScope, formatDisplaySetText } = require('./display-source.cjs');
 const { isColorVarExpression } = require('./color-contrast.cjs');
+const { scheduleRows, scheduleFieldValue } = require('./display-schedule.cjs');
 
 const CAROUSEL_THEMES = ['modern', 'esports', 'sports', 'arcade', 'minimal', 'cozy'];
 const CAROUSEL_LAYOUTS = [
@@ -48,11 +50,11 @@ const CAROUSEL_BADGE_POSITIONS = ['inline', 'top-left', 'top-right', 'bottom-lef
 const CAROUSEL_DOTS_POSITIONS = ['bottom-center', 'bottom-left', 'bottom-right', 'top-center', 'top-right'];
 const CAROUSEL_PROGRESS_POSITIONS = ['bottom', 'top'];
 const CAROUSEL_ACCENT_BARS = ['none', 'left', 'top', 'bottom', 'right'];
-const CAROUSEL_SHADOWS = ['none', 'soft', 'elevated', 'glow'];
+const CAROUSEL_SHADOWS = ['none', 'soft', 'crisp', 'elevated', 'glow'];
 const CAROUSEL_TEXT_SHADOWS = ['none', 'soft', 'crisp', 'glow'];
 const CAROUSEL_TEXT_TRANSFORMS = ['none', 'uppercase', 'capitalize'];
 const CAROUSEL_TEXT_FITS = ['shrink', 'fit', 'none'];
-const CAROUSEL_GRADIENT_TYPES = ['linear', 'radial'];
+const CAROUSEL_GRADIENT_TYPES = ['linear', 'radial', 'conic'];
 const CAROUSEL_GRADIENT_POSITIONS = ['center', 'top', 'bottom', 'left', 'right'];
 const CAROUSEL_GRADIENT_BLENDS = ['smooth', 'stepped'];
 const CAROUSEL_CARD_MODES = ['standard', 'blueprint', 'badge'];
@@ -444,7 +446,15 @@ function normalizeDisplayCarousel(input = {}) {
     const defaultBadgeSize = Math.max(9, Math.round(fontSize * 0.56));
 
     return {
-        sourceMode: ['custom', 'set'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+        ...preserveThemeBorder(input),
+        sourceMode: ['custom', 'set', 'schedule'].includes(input.sourceMode) ? input.sourceMode : def.sourceMode,
+        scheduleRange: ['current', 'current-upcoming', 'all'].includes(input.scheduleRange) ? input.scheduleRange : 'current-upcoming',
+        scheduleIncludeBreaks: input.scheduleIncludeBreaks === true,
+        scheduleTitleField: cleanText(input.scheduleTitleField || 'schedule:standard:title', 1000),
+        scheduleSubtitleField: cleanText(input.scheduleSubtitleField, 1000),
+        scheduleBadgeField: cleanText(input.scheduleBadgeField, 1000),
+        scheduleImageField: cleanText(input.scheduleImageField, 1000),
+        scheduleMaxItems: Math.round(bound(input.scheduleMaxItems, MAX_SLIDES, 1, MAX_SLIDES)),
         slides: rawSlides ? rawSlides : def.slides,
         rowScope: normalizeRowScope(input.rowScope, def.rowScope),
         cardMode: CAROUSEL_CARD_MODES.includes(input.cardMode) ? input.cardMode : def.cardMode,
@@ -564,16 +574,30 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
     const cfg = normalizeDisplayCarousel(definition?.carousel || {});
     const slides = [];
 
-    if (cfg.sourceMode === 'set') {
+    if (cfg.sourceMode === 'schedule') {
+        const sets = Array.isArray(status.variableSets) ? status.variableSets : [];
+        const value = (event, field) => scheduleFieldValue(event, field, status.scheduleRundown, sets);
+        scheduleRows(status.scheduleRundown, status.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks)
+            .slice(0, cfg.scheduleMaxItems).forEach((event, index) => {
+                slides.push({
+                    index,
+                    title: cleanText(value(event, cfg.scheduleTitleField), 120),
+                    subtitle: cleanText(value(event, cfg.scheduleSubtitleField), 220),
+                    badge: cleanText(value(event, cfg.scheduleBadgeField), 40),
+                    image: cleanUrl(value(event, cfg.scheduleImageField)),
+                    weight: 1, duration: 0, accentColor: '', background: '', entry: null
+                });
+            });
+    } else if (cfg.sourceMode === 'set') {
         const sets = Array.isArray(status.variableSets) ? status.variableSets : [];
         const targetSetId = binding.setId || definition?.catalogId || '';
         const set = sets.find(s => s.id === targetSetId) || sets[0];
         if (set) {
             const entries = resolveSetEntries(set, cfg.rowScope, binding, sets);
             entries.slice(0, MAX_SLIDES).forEach((entry, index) => {
-                const title = cleanText(fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id, 120);
-                const subtitle = cleanText(fieldValue(entry, cfg.subtitleField, sets, set), 220);
-                const badge = cleanText(fieldValue(entry, cfg.badgeField, sets, set), 40);
+                const title = cleanText(formatDisplaySetText(definition, 'title', sets, set, entry, cfg.titleField, fieldValue(entry, cfg.titleField, sets, set) || entry.label || entry.id), 120);
+                const subtitle = cleanText(formatDisplaySetText(definition, 'subtitle', sets, set, entry, cfg.subtitleField, fieldValue(entry, cfg.subtitleField, sets, set)), 220);
+                const badge = cleanText(formatDisplaySetText(definition, 'badge', sets, set, entry, cfg.badgeField, fieldValue(entry, cfg.badgeField, sets, set)), 40);
                 const image = cleanUrl(fieldValue(entry, cfg.imageField, sets, set));
                 const rawWeight = cfg.weightField ? Number(fieldValue(entry, cfg.weightField, sets, set)) : 1;
                 const weight = Number.isFinite(rawWeight) && rawWeight > 0 ? Math.min(100, Math.max(1, rawWeight)) : 1;
@@ -584,7 +608,7 @@ function resolveCarouselSlides(definition, binding = {}, status = {}) {
                         ...f,
                         value: f.style === 'image'
                             ? cleanUrl(fieldValue(entry, f.key, sets, set))
-                            : cleanText(fieldValue(entry, f.key, sets, set), 220)
+                            : cleanText(formatDisplaySetText(definition, `field_${f.key}`, sets, set, entry, f.key, fieldValue(entry, f.key, sets, set)), 220)
                     }))
                     : [];
                 slides.push({ index, title, subtitle, badge, image, weight, duration, accentColor: '', background: '', entry, set, resolvedFields });

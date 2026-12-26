@@ -11,6 +11,73 @@ export const ROW_SCOPE_OPTIONS = [
     ['all-including-disabled', 'All entries (including disabled)']
 ];
 
+export const MEMBER_FILTER_OP_OPTIONS = [
+    ['equals', 'equals'],
+    ['not_equals', 'does not equal'],
+    ['contains', 'contains'],
+    ['not_contains', 'does not contain'],
+    ['not_empty', 'is not empty'],
+    ['empty', 'is empty'],
+    ['gt', 'greater than (>)'],
+    ['lt', 'less than (<)']
+];
+
+export function resolveMemberSourceParentSet(sets = [], memberSource = null) {
+    if (!memberSource || memberSource.mode !== 'linked' || !memberSource.setId) return null;
+    let cur = sets.find(s => s && s.id === memberSource.setId) || null;
+    for (const key of (Array.isArray(memberSource.path) ? memberSource.path : [])) {
+        const ref = cur?.fields?.find(f => f && f.key === key && f.type === 'ref');
+        cur = ref ? (sets.find(s => s && s.id === ref.targetSet) || null) : null;
+        if (!cur) break;
+    }
+    return cur;
+}
+
+export function relatedFieldChoices(sets = [], catalogId = '', memberSource = null, { includeLabel = true } = {}) {
+    const catalog = sets.find(s => s && s.id === catalogId) || null;
+    const out = [];
+    const seen = new Set();
+    const push = item => {
+        if (!item.key || seen.has(item.key)) return;
+        seen.add(item.key);
+        out.push(item);
+    };
+
+    if (catalog) {
+        if (includeLabel) push({ key: '$label', label: 'Entry label', type: 'text', group: 'Catalog' });
+        for (const field of (catalog.fields || [])) {
+            push({ key: field.key, label: field.label || field.key, type: field.type || 'text', group: 'Catalog' });
+        }
+    }
+
+    const parentSet = resolveMemberSourceParentSet(sets, memberSource);
+    if (parentSet) {
+        const pName = parentSet.name || parentSet.id;
+        push({ key: '$role', label: 'Linked Role (e.g. Player 1 / Host 1)', type: 'text', group: 'Linked Source' });
+        push({ key: '$parent.$label', label: `${pName} → Entry label`, type: 'text', group: 'Linked Source' });
+        for (const pf of (parentSet.fields || [])) {
+            if (!pf || pf.type === 'checklist') continue;
+            push({ key: `$parent.${pf.key}`, label: `${pName} → ${pf.label || pf.key}`, type: pf.type || 'text', group: 'Linked Source' });
+        }
+    }
+
+    if (catalog) {
+        for (const field of (catalog.fields || [])) {
+            if (!field || field.type !== 'ref' || !field.targetSet) continue;
+            const refSet = sets.find(s => s && s.id === field.targetSet);
+            if (!refSet) continue;
+            const fLabel = field.label || field.key;
+            push({ key: `${field.key}.$label`, label: `${fLabel} → Entry label`, type: 'text', group: 'Related' });
+            for (const rf of (refSet.fields || [])) {
+                if (!rf || ['ref_list', 'checklist'].includes(rf.type)) continue;
+                push({ key: `${field.key}.${rf.key}`, label: `${fLabel} → ${rf.label || rf.key}`, type: rf.type || 'text', group: 'Related' });
+            }
+        }
+    }
+
+    return out;
+}
+
 const setLabel = set => set?.name || 'Unnamed set';
 
 function selectorOptions(set, binding) {
@@ -39,8 +106,10 @@ const SELF_CONTAINED_KINDS = new Set([
 
 export function displaySourceFields(binding = {}, sets = [], catalogId = '', kind = 'inventory', variables = [], definition = null) {
     if (SELF_CONTAINED_KINDS.has(kind)) return [];
+    if (kind === 'table' && ['manual', 'schedule'].includes(definition?.table?.sourceMode)) return [];
     if (kind === 'counter' || kind === 'meter' || kind === 'ticker' || kind === 'bingo' || kind === 'checklist' || kind === 'carousel') {
         const cfg = definition?.[kind] || {};
+        if (cfg.sourceMode === 'schedule') return [];
         if ((kind === 'checklist' || kind === 'carousel') && cfg.sourceMode === 'custom') return [];
         if (cfg.sourceMode === 'set') {
             return [
@@ -165,6 +234,19 @@ export function updateDisplaySource(binding, path, value) {
 
 export function displaySourceSummary(binding = {}, sets = [], definition, enabled = true, variables = []) {
     if (!definition) return { ok: false, chain: 'Saved design', message: 'Choose an available saved design.' };
+    if (definition.kind === 'table' && definition.table?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Rows follow the selected Ontime rundown range.' };
+    }
+    if (definition.kind === 'table' && definition.table?.sourceMode === 'manual') {
+        const count = window.OverlayShared?.getDisplayRows?.(sets, definition, binding)?.entries.length || 0;
+        return { ok: true, chain: `${definition.name} → Manual rows`, message: `${count} matching ${count === 1 ? 'row' : 'rows'}. Edit rows in Display Library or Operator.` };
+    }
+    if (definition.kind === 'ticker' && definition.ticker?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Ticker items follow the selected Ontime rundown range.' };
+    }
+    if (definition.kind === 'carousel' && definition.carousel?.sourceMode === 'schedule') {
+        return { ok: true, chain: `${definition.name} → Ontime schedule`, message: 'Carousel slides follow the selected Ontime rundown range.' };
+    }
     if (definition.kind === 'countdown') {
         const cd = definition.countdown || {};
         const stagesCount = Array.isArray(cd.stages) ? cd.stages.length : 0;
@@ -363,36 +445,55 @@ export function displaySourceSummary(binding = {}, sets = [], definition, enable
     const catalog = sets.find(set => set.id === definition.catalogId);
     if (!catalog) return { ok: false, chain: definition.name, message: 'The design catalog is missing. Choose another catalog in Display Library.' };
     const shared = window.OverlayShared;
-    const parts = [binding.setId ? sets.find(set => set.id === binding.setId)?.name || 'Missing source set' : catalog.name || 'Catalog'];
-    let current = sets.find(set => set.id === binding.setId);
-    const needsOwner = definition.kind === 'inventory' && binding.setId || binding.tracker || binding.fields?.length || binding.path?.length || binding.rows === 'active';
-    if (binding.setId && needsOwner) {
-        const selector = binding.selector || 'active';
+    const savedSource = definition.kind === 'badge'
+        ? definition.badge?.imageGroup?.memberSource
+        : definition.kind === 'table'
+            ? definition.table?.memberSource
+            : null;
+    const savedFilters = definition.kind === 'badge'
+        ? definition.badge?.imageGroup?.memberFilters
+        : definition.kind === 'table'
+            ? definition.table?.memberFilters
+            : null;
+    const hasBindingOverride = Boolean(binding.setId || binding.tracker || binding.fields?.length || binding.path?.length);
+    const effectiveBinding = (!hasBindingOverride && savedSource?.mode === 'linked' && savedSource.setId)
+        ? { setId: savedSource.setId, selector: savedSource.selector || 'active', path: savedSource.path || [], fields: savedSource.fields || [] }
+        : binding;
+    const parts = [effectiveBinding.setId ? sets.find(set => set.id === effectiveBinding.setId)?.name || 'Missing source set' : catalog.name || 'Catalog'];
+    let current = sets.find(set => set.id === effectiveBinding.setId);
+    const needsOwner = definition.kind === 'inventory' && effectiveBinding.setId || effectiveBinding.tracker || effectiveBinding.fields?.length || effectiveBinding.path?.length || binding.rows === 'active' || (!hasBindingOverride && savedSource?.mode === 'linked' && savedSource.setId);
+    if (effectiveBinding.setId && needsOwner) {
+        const selector = effectiveBinding.selector || 'active';
         parts.push(selector.startsWith('entry:') ? current?.roster?.find(entry => entry.id === selector.slice(6))?.label || 'Missing entry'
             : selector.startsWith('slot:') ? current?.slotNames?.[Number(selector.slice(5)) - 1] || `Slot ${selector.slice(5)}` : 'Active entry');
     }
-    for (const key of binding.path || []) {
+    for (const key of effectiveBinding.path || []) {
         const field = current?.fields?.find(field => field.key === key && field.type === 'ref');
         parts.push(field?.label || `${key} (missing role)`);
         current = sets.find(set => set.id === field?.targetSet);
     }
-    const { set, entry } = shared?.resolveDisplayOwner?.(sets, binding) || {};
-    if (binding.setId && needsOwner && !entry) return { ok: false, chain: parts.join(' → '), message: 'No enabled entry resolves here. Assign the slot or linked role in Variable Set Operator.' };
-    if (binding.setId && !set) return { ok: false, chain: parts.join(' → '), message: 'The selected source set is missing.' };
-    if (binding.tracker || definition.kind === 'inventory' && binding.setId) {
-        const tracker = set?.fields?.find(field => field.key === binding.tracker && field.type === 'checklist' && field.targetSet === catalog.id);
+    const { set, entry } = shared?.resolveDisplayOwner?.(sets, effectiveBinding) || {};
+    if (effectiveBinding.setId && needsOwner && !entry) return { ok: false, chain: parts.join(' → '), message: 'No enabled entry resolves here. Assign the slot or linked role in Variable Set Operator.' };
+    if (effectiveBinding.setId && !set) return { ok: false, chain: parts.join(' → '), message: 'The selected source set is missing.' };
+    if (effectiveBinding.tracker || definition.kind === 'inventory' && effectiveBinding.setId) {
+        const tracker = set?.fields?.find(field => field.key === effectiveBinding.tracker && field.type === 'checklist' && field.targetSet === catalog.id);
         if (!tracker) return { ok: false, chain: parts.join(' → '), message: 'Choose a progress tracker linked to this design catalog.' };
         parts.push(tracker.label || tracker.key);
     }
-    if (binding.fields?.length) {
-        const fields = binding.fields.map(key => set?.fields?.find(field => field.key === key && ['ref', 'ref_list'].includes(field.type) && field.targetSet === catalog.id));
+    if (effectiveBinding.fields?.length) {
+        const fields = effectiveBinding.fields.map(key => set?.fields?.find(field => field.key === key && ['ref', 'ref_list'].includes(field.type) && field.targetSet === catalog.id));
         if (fields.some(field => !field)) return { ok: false, chain: parts.join(' → '), message: 'A linked member field is missing or targets a different catalog.' };
         parts.push(fields.map(field => field.label || field.key).join(' + '));
+    } else if (!hasBindingOverride && savedSource?.mode === 'linked' && savedSource.setId) {
+        parts.push('All linked fields');
+    }
+    if (Array.isArray(savedFilters) && savedFilters.length) {
+        parts.push(`${savedFilters.length} filter${savedFilters.length === 1 ? '' : 's'}`);
     }
     if (definition.kind === 'inventory') {
         const count = (definition.sections || []).flatMap(section => section.items || []).filter(item => catalog.roster?.some(entry => entry.id === item.itemId && entry.enabled !== false)).length;
         return { ok: count > 0, chain: parts.join(' → '), message: count ? `${entry ? `Owner: ${entry.label}. ` : ''}${count} enabled arranged item${count === 1 ? '' : 's'}.` : 'No enabled arranged items. Add items in Display Library or enable them in Variable Sets.' };
     }
     const count = shared?.getDisplayRows?.(sets, definition, binding)?.entries.length || 0;
-    return { ok: count > 0, chain: parts.join(' → '), message: count ? `${entry && needsOwner ? `Resolved: ${entry.label}. ` : ''}${count} enabled ${definition.kind === 'table' ? 'row' : 'member'}${count === 1 ? '' : 's'}.` : 'No enabled entries match this selection. Check linked members, slots, grouping, and Enabled flags in Variable Set Operator.' };
+    return { ok: count > 0, chain: parts.join(' → '), message: count ? `${entry && needsOwner ? `Resolved: ${entry.label}. ` : ''}${count} enabled ${definition.kind === 'table' ? 'row' : 'member'}${count === 1 ? '' : 's'}.` : 'No enabled entries match this selection. Check linked members, filter rules, slots, grouping, and Enabled flags in Variable Set Operator.' };
 }

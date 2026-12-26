@@ -321,7 +321,10 @@ function renderSpeakerBadge(node, element, options = {}) {
             card.style.webkitBackdropFilter = '';
         }
 
-        if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
+        if (typeof s.shadow === 'string') {
+            const shadow = resolveColorToken(s.shadow, options.status || {}, {});
+            card.style.setProperty('--sb-base-shadow', shadow && shadow !== 'none' ? shadow : '0 0 0 transparent');
+        } else if (s.shadow && (Number(s.shadow.blur) > 0 || Number(s.shadow.spread) > 0 || Number(s.shadow.x) || Number(s.shadow.y))) {
             const sh = s.shadow;
             card.style.setProperty('--sb-base-shadow', `${sh.x || 0}px ${sh.y != null ? sh.y : 4}px ${sh.blur || 0}px ${sh.spread || 0}px ${sh.color || 'rgba(0,0,0,0.5)'}`);
         } else {
@@ -333,6 +336,7 @@ function renderSpeakerBadge(node, element, options = {}) {
     if (s && typeof s === 'object') {
         const bw = s.borderWidth != null && s.borderWidth !== '' ? Number(s.borderWidth) : 2;
         const br = layout === 'compact-pill' ? 999 : (s.borderRadius != null && s.borderRadius !== '' ? Number(s.borderRadius) : 14);
+        card.style.boxShadow = 'var(--sb-base-shadow)';
         applyDisplayBorderEffects(card, s, {
             borderWidth: bw,
             borderColor: s.borderColor || 'rgba(255, 255, 255, 0.12)',

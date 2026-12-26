@@ -1,4 +1,4 @@
-import { displaySourceFields, displaySourceSummary, updateDisplaySource } from './display-source.js';
+import { displaySourceFields, displaySourceSummary, updateDisplaySource, MEMBER_FILTER_OP_OPTIONS, relatedFieldChoices, resolveMemberSourceParentSet } from './display-source.js';
 import { createTableDesigner, defaultTable, tableFieldOptions } from './table-designer.js';
 import { createBadgeDesigner } from './badge-designer.js';
 import { createCounterDesigner, defaultCounter } from './counter-designer.js';
@@ -14,6 +14,7 @@ import { createThemeManager } from './theme-manager.js';
 import { defaultImageGroupConfig } from './badge-model.js';
 import { badgeVisualControls, bindBadgeControls, pickBadgeAsset, uploadBadgeAsset } from './badge-controls.js';
 import { setDisplayFormContext, refreshBoundDisplayNumbers, rowScopeOptionsHtml } from './display-form.js';
+import { createLegacySurfaceDesigner } from './legacy-surface-designer.js';
 
 const $ = selector => document.querySelector(selector);
 const libraryView = $('#display-library');
@@ -77,7 +78,7 @@ const defaults = () => ({
     layout: { mode: 'flow', columns: 6, cellWidth: 80, cellHeight: 92, gap: 8, sectionGap: 16 },
     style: {
         background: '#10182700', cellBackground: '#182338cc', color: '#eef4ff', borderColor: '#ffffff22',
-        borderWidth: 1, radius: 8, padding: 12, fontSize: 12, fontFamily: 'sans-serif',
+        borderWidth: 1, radius: 8, padding: 12, fontSize: 12, fontFamily: 'sans-serif', fontWeight: '400',
         inactiveOpacity: 0.3, showLabels: true, showLevels: false, showOwner: false, showSectionTitles: true
     },
     sections: [{ id: 'section_1', title: '', items: [] }]
@@ -108,13 +109,14 @@ const isColorVarToken = value => {
 };
 const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value || '').trim());
 const state = {
-    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], draft: null, baseline: '', previewBinding: null,
+    displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], scheduleFeed: null, scheduleRundown: null, ontimeEnabled: false, draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
     libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
     countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
-    bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), badgePreviewHidden: new Set(), badgePreviewOrder: null, pendingPreviewRedraw: false, pendingLibraryRefresh: false
+    bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), badgePreviewHidden: new Set(), badgePreviewOrder: null, pendingPreviewRedraw: false, pendingLibraryRefresh: false, pendingModuleRender: false
 };
+const tableSourceDrafts = new WeakMap();
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const clone = value => JSON.parse(JSON.stringify(value));
 const catalogSet = () => state.sets.find(set => set.id === state.draft?.catalogId);
@@ -127,46 +129,55 @@ const totalItems = () => state.draft?.sections.reduce((sum, section) => sum + se
 const displayPreviewId = () => state.draft.id || 'display-preview-draft';
 setDisplayFormContext(() => state.draft?.kind === 'badge' ? { badge: state.draft.badge, variables: state.variables, sets: state.sets, catalogId: state.draft.catalogId } : null);
 const tableDesigner = createTableDesigner($('#table-design-controls'), {
-    getDraft: () => state.draft, getSets: () => state.sets, onChange: () => { markDirty(); schedulePreview(); }
+    getDraft: () => state.draft, getSets: () => state.sets, getRundown: () => state.scheduleRundown,
+    onChange: () => { markDirty(); schedulePreview(); }
 });
 const openFontPicker = ({ onSelect }) => window.PlaceholderPicker?.open({
     filter: 'font',
     getStatus: () => ({ customVars: state.variables, variableSets: state.sets }),
     onPick: (token, meta) => onSelect(meta?.raw ? token : `{{${token}}}`)
 });
+const legacySurfaceDesigner = createLegacySurfaceDesigner($('#legacy-surface-controls'), {
+    getDraft: () => state.draft,
+    onChange: () => { markDirty(); schedulePreview(); },
+    pickColor: openBadgeColorPicker,
+    pickFont: openFontPicker
+});
 const counterDesigner = createCounterDesigner($('#counter-design-controls'), $('#counter-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
 const meterDesigner = createMeterDesigner($('#meter-design-controls'), $('#meter-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
 const tickerDesigner = createTickerDesigner($('#ticker-design-controls'), $('#ticker-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    getRundown: () => state.scheduleRundown, getOntimeEnabled: () => state.ontimeEnabled, onScheduleSource: () => { void refreshScheduleRundown(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
 const bingoDesigner = createBingoDesigner($('#bingo-design-controls'), $('#bingo-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
 const checklistDesigner = createChecklistDesigner($('#checklist-design-controls'), $('#checklist-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getVariables: () => state.variables,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
 const carouselDesigner = createCarouselDesigner($('#carousel-design-controls'), $('#carousel-appearance-controls'), {
     getDraft: () => state.draft, getSets: () => state.sets, getDisplays: () => state.displays,
-    onChange: () => { markDirty(); renderPreviewControls(); schedulePreview(); },
+    getRundown: () => state.scheduleRundown, getOntimeEnabled: () => state.ontimeEnabled, onScheduleSource: () => { void refreshScheduleRundown(); },
+    onChange: () => { markDirty(); renderPreviewControls(); renderVariableTextFormats(); schedulePreview(); },
     onPreviewSlide: idx => {
         state.carouselPreviewIndex = Math.max(0, Number(idx) || 0);
         schedulePreview();
@@ -262,7 +273,10 @@ const broadcastDesigner = createBroadcastDesigner($('#broadcast-design-controls'
     getSets: () => state.sets,
     getVariables: () => state.variables,
     getTimers: () => state.timers,
-    onChange: () => { markDirty(); schedulePreview(); },
+    getRundown: () => state.scheduleRundown,
+    getOntimeEnabled: () => state.ontimeEnabled,
+    onScheduleSource: () => { void refreshScheduleRundown(); },
+    onChange: () => { markDirty(); renderVariableTextFormats(); schedulePreview(); },
     pickColor: openBadgeColorPicker,
     pickFont: openFontPicker
 });
@@ -298,6 +312,26 @@ function renderBuilderThemeBar() {
     const themeId = state.draft.themeId || '';
     const linked = themeId ? state.themes.find(t => t.id === themeId) : null;
     const overrideCount = Array.isArray(state.draft.themeOverrides) ? state.draft.themeOverrides.length : 0;
+    const borderKeys = ['borderColor', 'borderWidth', 'borderStyle', 'borderGlow', 'borderAnimation', 'radius'];
+    const basicKeys = ['fontFamily', 'background', 'color', ...borderKeys];
+    const gradientKeys = ['bgGradientTo', 'bgGradientType', 'bgGradientAngle', 'bgGradientAnimate'];
+    const kind = state.draft.kind;
+    const supported = kind === 'inventory' || kind === 'table' ? [...basicKeys, 'bgMode', ...gradientKeys, 'surface', 'fontWeight', 'accent', 'blur', 'shadow']
+        : kind === 'badge' || kind === 'speaker-badge' ? [...basicKeys, 'bgMode', ...gradientKeys, 'fontWeight', 'blur', ...(kind === 'speaker-badge' ? ['shadow', 'accent', 'accentSecondary'] : [])]
+            : kind === 'countdown' ? [...basicKeys, 'bgMode', ...gradientKeys, 'fontWeight', 'blur', 'shadow']
+                : kind === 'carousel' ? [...basicKeys, 'bgMode', ...gradientKeys, 'fontWeight', 'mutedColor', 'accent', 'shadow', 'blur']
+                    : ['counter', 'meter', 'bingo', 'checklist'].includes(kind) ? [...basicKeys, 'bgMode', ...gradientKeys, 'fontWeight', 'blur', 'shadow', 'surface', ...(kind === 'bingo' ? [] : ['mutedColor']), 'accent', 'accentSecondary']
+                        : kind === 'ticker' ? [...basicKeys, 'bgMode', ...gradientKeys, 'fontWeight', 'blur', 'shadow', 'accent']
+                            : (window.OverlayShared?.THEME_OVERRIDE_KEYS || []);
+    const labels = {
+        fontFamily: 'Font family', fontWeight: 'Font weight', bgMode: 'Background mode',
+        background: 'Background color', bgGradientTo: 'Gradient end color', bgGradientType: 'Gradient type',
+        bgGradientAngle: 'Gradient angle', bgGradientAnimate: 'Gradient animation', surface: 'Surface color',
+        color: 'Text color', mutedColor: 'Muted text', accent: 'Accent', accentSecondary: 'Secondary accent',
+        borderColor: 'Border color', borderWidth: 'Border width', borderStyle: 'Border style',
+        borderGlow: 'Border glow', borderAnimation: 'Border animation', radius: 'Corner radius',
+        shadow: 'Shadow', blur: 'Blur'
+    };
     bar.innerHTML = `
         <div class="dl-builder-theme-left">
             <span class="dl-builder-theme-label">Shared Theme</span>
@@ -312,16 +346,22 @@ function renderBuilderThemeBar() {
             ${linked && overrideCount ? '<button type="button" class="btn btn-sm" data-builder-theme-act="reset-overrides">Reset Overrides</button>' : ''}
             <button type="button" class="btn btn-sm" data-builder-theme-act="manage">${linked ? 'Edit Theme' : 'Manage Themes'}</button>
         </div>
+        ${linked ? `<details class="dl-theme-overrides"><summary>Display-specific overrides</summary>
+            <p class="display-muted">Selected properties use this display’s own settings instead of the shared theme.</p>
+            <div class="dl-theme-override-grid">${supported.map(key => `<label><input type="checkbox" data-theme-override="${key}"${state.draft.themeOverrides?.includes(key) ? ' checked' : ''}> ${esc(labels[key] || key)}</label>`).join('')}</div>
+        </details>` : ''}
     `;
 }
 
 async function loadLibrary() {
-    const [library, variables, timersRes, palettesRes, obsAudioRes] = await Promise.all([
+    const [library, variables, timersRes, palettesRes, obsAudioRes, schedRes, ontimeStatus] = await Promise.all([
         request('/api/variable-displays'),
         request('/api/variables'),
         request('/api/timers').catch(() => ({ timers: {} })),
         request('/api/palettes').catch(() => ({ palettes: [] })),
-        request('/api/obs-layout/source-slots/obs-catalog').catch(() => ({ audioInputs: [] }))
+        request('/api/obs-layout/source-slots/obs-catalog').catch(() => ({ audioInputs: [] })),
+        request('/api/schedule/feed').catch(() => ({ schedule: null })),
+        request('/api/ontime/status').catch(() => ({ enabled: false }))
     ]);
     state.displays = Array.isArray(library.displays) ? library.displays : [];
     state.themes = Array.isArray(library.themes) ? library.themes : [];
@@ -334,17 +374,44 @@ async function loadLibrary() {
     state.variables = Array.isArray(variables.variables) ? variables.variables : [];
     state.timers = timersRes?.timers && typeof timersRes.timers === 'object' ? timersRes.timers : {};
     state.palettes = Array.isArray(palettesRes?.palettes) ? palettesRes.palettes : (Array.isArray(palettesRes) ? palettesRes : []);
+    state.scheduleFeed = schedRes?.schedule || null;
+    state.ontimeEnabled = ontimeStatus?.enabled === true;
+    state.scheduleRundown = state.ontimeEnabled
+        ? (await request('/api/ontime/rundown').catch(() => ({ rundown: null }))).rundown || null
+        : null;
     state.loaded = true;
     updateThemesCountPill();
     await window.OverlayShared?.loadAssetFonts?.();
     renderLibrary();
 }
 
+async function refreshScheduleRundown() {
+    if (!state.ontimeEnabled) {
+        state.scheduleRundown = null;
+        return;
+    }
+    try {
+        const result = await request('/api/ontime/rundown');
+        if (!state.ontimeEnabled) return;
+        state.scheduleRundown = result.rundown || null;
+        if (!builderView.hidden && (state.draft?.table?.sourceMode === 'schedule' || state.draft?.ticker?.sourceMode === 'schedule' || state.draft?.carousel?.sourceMode === 'schedule' || state.draft?.timeline?.sourceMode === 'ontime' || state.draft?.lowerThird?.sourceMode === 'schedule' || state.draft?.quoteCard?.sourceMode === 'schedule')) {
+            if (state.draft.kind === 'table') { renderCatalogControls(); tableDesigner.render(); }
+            if (state.draft.kind === 'ticker') tickerDesigner.render();
+            if (state.draft.kind === 'carousel') carouselDesigner.render();
+            if (['lower-third', 'quote-card'].includes(state.draft.kind)) broadcastDesigner.render();
+            schedulePreview();
+        }
+    } catch {
+        state.scheduleRundown = null;
+        if (state.draft?.kind === 'table' && state.draft.table?.sourceMode === 'schedule') renderCatalogControls();
+    }
+}
+
 function displaySummary(display) {
     const set = state.sets.find(candidate => candidate.id === display.catalogId);
     const items = (display.sections || []).reduce((count, section) => count + (section.items || []).length, 0);
     const columnCount = display.table?.columns?.length || 0, fieldCount = display.badge?.imageGroup?.fields?.length || 0;
-    if (display.kind === 'table') return [set?.name || 'Catalog unavailable', `${columnCount} ${columnCount === 1 ? 'column' : 'columns'}`, 'Table'];
+    if (display.kind === 'table') return [display.table?.sourceMode === 'manual' ? 'Manual rows' : display.table?.sourceMode === 'schedule' ? 'Ontime schedule' : set?.name || 'Catalog unavailable', `${columnCount} ${columnCount === 1 ? 'column' : 'columns'}`, 'Table'];
     if (display.kind === 'badge') return [set?.name || 'Catalog unavailable', `${fieldCount} ${fieldCount === 1 ? 'field' : 'fields'}`, 'Badge / strip'];
     if (display.kind === 'counter') {
         const c = display.counter || {};
@@ -471,8 +538,19 @@ function cardIllustration(kind) {
     }
 }
 
-function obsUrlFor(id) {
-    return `${location.origin}/overlays/display.html?id=${encodeURIComponent(id)}`;
+function obsUrlFor(id, binding = null) {
+    const params = new URLSearchParams();
+    params.set('id', id);
+    if (binding && typeof binding === 'object') {
+        if (binding.setId) params.set('set', binding.setId);
+        if (binding.selector && binding.selector !== 'active') params.set('selector', binding.selector);
+        if (Array.isArray(binding.path) && binding.path.length) params.set('path', binding.path.join(','));
+        if (Array.isArray(binding.fields) && binding.fields.length) params.set('fields', binding.fields.join(','));
+        if (binding.tracker) params.set('tracker', binding.tracker);
+        if (binding.rows) params.set('rows', binding.rows);
+        if (binding.variableName) params.set('var', binding.variableName);
+    }
+    return `${location.origin}/overlays/display.html?${params.toString()}`;
 }
 
 function operatorUrlFor(id) {
@@ -801,30 +879,227 @@ function availableFields(kind) {
     return keys.map(key => [key, seen.get(key) || key]);
 }
 
+function draftMemberContainer() {
+    if (!state.draft) return null;
+    if (state.draft.kind === 'badge') {
+        state.draft.badge ||= {};
+        state.draft.badge.imageGroup ||= {};
+        return state.draft.badge.imageGroup;
+    }
+    if (state.draft.kind === 'table') {
+        state.draft.table ||= defaultTable();
+        return state.draft.table;
+    }
+    return null;
+}
+
+function ensureMemberSource() {
+    const box = draftMemberContainer();
+    if (!box) return null;
+    if (!box.memberSource || typeof box.memberSource !== 'object') {
+        box.memberSource = { mode: 'catalog', setId: '', selector: 'active', path: [], fields: [], dedupe: true };
+    }
+    if (!Array.isArray(box.memberSource.path)) box.memberSource.path = [];
+    if (!Array.isArray(box.memberSource.fields)) box.memberSource.fields = [];
+    if (box.memberSource.dedupe === undefined) box.memberSource.dedupe = true;
+    return box.memberSource;
+}
+
+function ensureMemberFilters() {
+    const box = draftMemberContainer();
+    if (!box) return [];
+    if (!Array.isArray(box.memberFilters)) box.memberFilters = [];
+    return box.memberFilters;
+}
+
+function memberSelectorOptions(set, current = 'active') {
+    const opts = [['active', 'Active entry']];
+    const count = Math.max(0, Number(set?.slotsCount) || Number(set?.slots?.length) || 0);
+    for (let i = 1; i <= count; i++) {
+        opts.push([`slot:${i}`, set?.slotNames?.[i - 1] || `Slot ${i}`]);
+    }
+    for (const entry of (set?.roster || [])) {
+        opts.push([`entry:${entry.id}`, entry.label || entry.id]);
+    }
+    if (current && !opts.some(([v]) => v === current)) {
+        opts.push([current, current]);
+    }
+    return opts;
+}
+
+function renderMemberSourceControls(kind) {
+    const catalogId = state.draft.catalogId;
+    if (!catalogId || (kind !== 'badge' && kind !== 'table')) return '';
+    const box = kind === 'badge' ? state.draft.badge?.imageGroup : state.draft.table;
+    const rawMs = box?.memberSource && typeof box.memberSource === 'object' ? box.memberSource : null;
+    const ms = {
+        mode: rawMs?.mode === 'linked' ? 'linked' : 'catalog',
+        setId: rawMs?.setId || '',
+        selector: rawMs?.selector || 'active',
+        path: Array.isArray(rawMs?.path) ? rawMs.path : [],
+        fields: Array.isArray(rawMs?.fields) ? rawMs.fields : [],
+        dedupe: rawMs?.dedupe !== false,
+        roleLabels: rawMs?.roleLabels === 'short' ? 'short' : 'full'
+    };
+    const filters = Array.isArray(box?.memberFilters) ? box.memberFilters : [];
+    const mode = ms.mode;
+
+    let modeHtml = '';
+    if (mode === 'catalog') {
+        const scopeBind = kind === 'badge' ? 'badge.imageGroup.rowScope' : 'table.rowScope';
+        const scopeVal = box?.rowScope || 'all';
+        modeHtml = `<div class="control-field"><label for="member-row-scope">Default ${kind === 'table' ? 'rows' : 'members'}</label>
+            <select id="member-row-scope" class="select input" data-bind="${scopeBind}">${rowScopeOptionsHtml(scopeVal, { includeOrdered: kind === 'table' })}</select>
+        </div>`;
+    } else {
+        const directParents = state.sets.filter(s => s && (s.fields || []).some(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId));
+        const directIds = new Set(directParents.map(s => s.id));
+        const otherParents = state.sets.filter(s => s && !directIds.has(s.id) && (s.fields || []).some(f => f.type === 'ref'));
+        const rootParent = state.sets.find(s => s.id === ms.setId) || null;
+        const resolvedParent = resolveMemberSourceParentSet(state.sets, ms);
+        const linkingFields = (resolvedParent?.fields || []).filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId);
+
+        let chainHtml = '';
+        if (rootParent) {
+            let cur = rootParent;
+            const path = ms.path || [];
+            for (let idx = 0; idx < Math.min(path.length + 1, 4); idx++) {
+                const chosen = path[idx] || '';
+                const intermediateRefs = (cur?.fields || []).filter(f => f.type === 'ref' && f.targetSet && f.targetSet !== catalogId && state.sets.some(s => s.id === f.targetSet));
+                if (!intermediateRefs.length && !chosen) break;
+                chainHtml += `<div class="control-field"><label for="ms-path-${idx}">${idx === 0 ? 'Follow linked role (optional)' : `Linked role · hop ${idx + 1}`}</label>
+                    <select id="ms-path-${idx}" class="select input" data-ms-path-idx="${idx}">
+                        <option value="">Stay on ${esc(cur?.name || 'this set')}</option>
+                        ${intermediateRefs.map(f => `<option value="${esc(f.key)}"${chosen === f.key ? ' selected' : ''}>${esc(f.label || f.key)} → ${esc(state.sets.find(s => s.id === f.targetSet)?.name || f.targetSet)}</option>`).join('')}
+                    </select>
+                </div>`;
+                if (!chosen) break;
+                const refField = cur?.fields?.find(f => f.key === chosen && f.type === 'ref');
+                cur = refField ? state.sets.find(s => s.id === refField.targetSet) : null;
+                if (!cur) break;
+            }
+        }
+
+        modeHtml = `
+            <div class="control-field"><label for="ms-parent-set">Parent Variable Set</label>
+                <select id="ms-parent-set" class="select input" data-ms-prop="setId">
+                    <option value="">Choose a parent set…</option>
+                    ${directParents.length ? `<optgroup label="Sets linking directly to this catalog">${directParents.map(s => {
+                        const cnt = (s.fields || []).filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === catalogId).length;
+                        return `<option value="${esc(s.id)}"${ms.setId === s.id ? ' selected' : ''}>${esc(s.name || s.id)} (${cnt} linking ${cnt === 1 ? 'field' : 'fields'})</option>`;
+                    }).join('')}</optgroup>` : ''}
+                    ${otherParents.length ? `<optgroup label="Other sets (multi-hop)">${otherParents.map(s => `<option value="${esc(s.id)}"${ms.setId === s.id ? ' selected' : ''}>${esc(s.name || s.id)}</option>`).join('')}</optgroup>` : ''}
+                </select>
+            </div>
+            ${rootParent ? `
+            <div class="control-field"><label for="ms-parent-selector">Parent Entry / Slot</label>
+                <select id="ms-parent-selector" class="select input" data-ms-prop="selector">
+                    ${memberSelectorOptions(rootParent, ms.selector || 'active').map(([val, lbl]) => `<option value="${esc(val)}"${(ms.selector || 'active') === val ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}
+                </select>
+            </div>
+            ${chainHtml}
+            <fieldset class="control-field" style="grid-column:1/-1;border:1px solid var(--border);border-radius:8px;padding:10px 12px;">
+                <legend style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-muted);padding:0 6px;">Linked fields to include</legend>
+                ${linkingFields.length ? `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                        <span class="display-muted" style="font-size:.78rem;">Pick exact roles (e.g. Player 1 only, or Players 1 &amp; 2). Leave all unchecked to include every field below.</span>
+                        <div style="display:inline-flex;gap:6px;">
+                            <button type="button" class="btn btn-sm" data-ms-act="select-all">Select all</button>
+                            <button type="button" class="btn btn-sm" data-ms-act="clear-fields">Clear</button>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:10px 14px;flex-wrap:wrap;">
+                        ${linkingFields.map(f => `
+                            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:.86rem;">
+                                <input type="checkbox" data-ms-field="${esc(f.key)}"${ms.fields.includes(f.key) ? ' checked' : ''}>
+                                <span>${esc(f.label || f.key)}</span>
+                            </label>
+                        `).join('')}
+                    </div>
+                ` : `<p class="display-muted" style="margin:0;font-size:.82rem;">No fields on “${esc(resolvedParent?.name || rootParent.name)}” target this catalog yet. Add a Reference or Reference List field in Variable Sets, or follow an intermediate linked role above.</p>`}
+            </fieldset>
+            <div class="control-field toggle-field" style="grid-column:1/-1;">
+                <input id="ms-dedupe" type="checkbox" data-ms-prop="dedupe"${ms.dedupe !== false ? ' checked' : ''}>
+                <label for="ms-dedupe">Combine duplicate entries (merges <code>$role</code> labels, e.g. Player 1 · Host 1)</label>
+            </div>
+            ${kind === 'table' ? `<div class="control-field"><label for="ms-role-labels">Linked role labels</label>
+                <select id="ms-role-labels" class="select input" data-ms-prop="roleLabels">
+                    <option value="full"${ms.roleLabels === 'full' ? ' selected' : ''}>Full labels</option>
+                    <option value="short"${ms.roleLabels === 'short' ? ' selected' : ''}>Short labels</option>
+                </select>
+                <span class="display-muted">Set optional short labels on the parent Variable Set's linked fields. Missing short labels use the full label.</span>
+            </div>` : ''}` : ''}
+        `;
+    }
+
+    const filterFieldChoices = relatedFieldChoices(state.sets, catalogId, ms, { includeLabel: true });
+    const filterHtml = `
+        <details class="sect" style="grid-column:1/-1;margin-top:4px;"${filters.length ? ' open' : ''}>
+            <summary style="cursor:pointer;font-size:.86rem;font-weight:600;">Filter rules ${filters.length ? `(${filters.length} active)` : '(optional)'}</summary>
+            <div style="display:flex;flex-direction:column;gap:8px;padding-top:10px;">
+                ${filters.length ? filters.map((rule, idx) => {
+                    const needsVal = rule.op !== 'empty' && rule.op !== 'not_empty';
+                    const hasField = filterFieldChoices.some(c => c.key === rule.field);
+                    return `<div style="display:grid;grid-template-columns:minmax(140px,1.2fr) minmax(130px,1fr) minmax(110px,1fr) auto;gap:8px;align-items:center;">
+                        <select class="select input input-sm" data-mf-idx="${idx}" data-mf-prop="field" aria-label="Filter field ${idx + 1}">
+                            ${filterFieldChoices.map(c => `<option value="${esc(c.key)}"${rule.field === c.key ? ' selected' : ''}>${esc(c.label)} (${esc(c.key)})</option>`).join('')}
+                            ${hasField ? '' : `<option value="${esc(rule.field)}" selected>${esc(rule.field)}</option>`}
+                        </select>
+                        <select class="select input input-sm" data-mf-idx="${idx}" data-mf-prop="op" aria-label="Filter operator ${idx + 1}">
+                            ${MEMBER_FILTER_OP_OPTIONS.map(([opVal, opLbl]) => `<option value="${esc(opVal)}"${rule.op === opVal ? ' selected' : ''}>${esc(opLbl)}</option>`).join('')}
+                        </select>
+                        <input class="input input-sm" type="text" maxlength="160" data-mf-idx="${idx}" data-mf-prop="value" value="${esc(rule.value || '')}" placeholder="${needsVal ? 'Match value…' : 'No value needed'}"${needsVal ? '' : ' disabled'} aria-label="Filter value ${idx + 1}">
+                        <button type="button" class="btn btn-sm btn-danger" data-mf-del="${idx}" aria-label="Remove filter rule ${idx + 1}">Remove</button>
+                    </div>`;
+                }).join('') : '<p class="display-muted" style="margin:0;font-size:.82rem;">No filter rules yet. Filter by any catalog field, <code>$role</code>, <code>$parent.*</code>, or related reference field.</p>'}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" data-mf-add${filters.length >= 12 ? ' disabled' : ''}>+ Add filter rule</button>
+                    <span class="display-muted" style="font-size:.76rem;">All active rules must match (AND).</span>
+                </div>
+            </div>
+        </details>
+    `;
+
+    return `
+        <div class="control-field"><label for="member-source-mode">Member source</label>
+            <select id="member-source-mode" class="select input" data-ms-prop="mode">
+                <option value="catalog"${mode === 'catalog' ? ' selected' : ''}>Direct from catalog</option>
+                <option value="linked"${mode === 'linked' ? ' selected' : ''}>From linked Variable Set</option>
+            </select>
+        </div>
+        ${modeHtml}
+        ${kind === 'badge' ? filterHtml : ''}
+    `;
+}
+
 function renderCatalogControls() {
     const currentSet = catalogSet();
     const kind = state.draft.kind, inventory = kind === 'inventory';
-    $('#catalog-heading').textContent = `1. Choose ${kind === 'badge' ? 'a member' : kind === 'table' ? 'a table' : 'an item'} catalog`;
-    $('#catalog-intro').textContent = inventory ? 'Arrange saved catalog items and explicitly configured tiers.' : kind === 'table' ? 'Choose the entries and linked fields used by your table columns.' : 'Choose the member fields used by badge text, images and icons.';
-    $('#preview-binding-help').textContent = inventory ? 'Reuse this inventory with a separate checklist tracker for each player or placement.' : kind === 'table' ? 'Each placement chooses its own row scope and linked source; the saved columns are shared.' : 'Each placement chooses its own members or linked source; the badge design is shared.';
+    const scheduleTable = kind === 'table' && state.draft.table?.sourceMode === 'schedule';
+    const manualTable = kind === 'table' && state.draft.table?.sourceMode === 'manual';
+    $('#catalog-heading').textContent = kind === 'table' ? '1. Choose table source' : `1. Choose ${kind === 'badge' ? 'a member' : 'an item'} catalog`;
+    $('#catalog-intro').textContent = inventory ? 'Arrange saved catalog items and explicitly configured tiers.' : kind === 'table' ? 'Choose the catalog, optional linked Variable Set source, and filter rules used by your table columns.' : 'Choose the catalog, optional linked Variable Set source, and filter rules used by badge text, images, and icons.';
+    $('#preview-binding-help').textContent = inventory ? 'Reuse this inventory with a separate checklist tracker for each player or placement.' : kind === 'table' ? 'Override rows or linked source per placement/URL, or leave blank to use Step 1’s saved source.' : 'Override members or linked source per placement/URL, or leave blank to use Step 1’s saved source.';
     $('#placement-source-step').textContent = inventory ? 'Choose the player or owner entry and its checklist tracker.' : kind === 'table' ? 'Choose the live row scope or linked entries for this table placement.' : 'Choose the live members or linked source for this badge placement.';
     $('#appearance-description').textContent = inventory ? 'Item cells, labels and unselected states' : 'Column cells, table rows and labels';
     const fields = state.draft.catalogId ? currentSet?.fields || [] : [];
     const catalogs = state.sets.filter(set => Array.isArray(set.roster));
     $('#catalog-controls').innerHTML = `
+        ${kind === 'table' ? `<div class="control-field"><label for="table-source">Table source</label>
+            <select id="table-source" class="select input" data-bind="table.sourceMode">
+                <option value="set"${scheduleTable || manualTable ? '' : ' selected'}>Variable Set / Lineup</option>
+                ${state.ontimeEnabled ? `<option value="schedule"${scheduleTable ? ' selected' : ''}>Ontime schedule</option>` : scheduleTable ? '<option value="schedule" selected disabled>Ontime schedule (disabled)</option>' : ''}
+                <option value="manual"${manualTable ? ' selected' : ''}>Manual table</option>
+            </select></div>` : ''}
+        ${manualTable ? '<p class="display-muted">Create columns and enter rows below. This table does not require a Variable Set.</p>' : ''}
+        ${!scheduleTable && !manualTable ? `
         <div class="control-field"><label for="catalog-set">Variable Set catalog</label>
             <select id="catalog-set" class="select input" data-bind="catalogId">
                 <option value="">Choose a catalog</option>${catalogs.map(set => { const count = (set.roster || []).length; return `<option value="${esc(set.id)}"${state.draft.catalogId === set.id ? ' selected' : ''}>${esc(set.name || 'Unnamed set')} · ${count} ${count === 1 ? (inventory ? 'item' : 'entry') : (inventory ? 'items' : 'entries')}</option>`; }).join('')}
             </select>
         </div>
-        ${state.draft.catalogId && state.draft.kind === 'badge' ? `
-        <div class="control-field"><label for="badge-row-scope">Default members</label>
-            <select id="badge-row-scope" class="select input" data-bind="badge.imageGroup.rowScope">${rowScopeOptionsHtml(state.draft.badge?.imageGroup?.rowScope || 'all')}</select>
-        </div>` : ''}
-        ${state.draft.catalogId && state.draft.kind === 'table' ? `
-        <div class="control-field"><label for="table-row-scope">Default rows</label>
-            <select id="table-row-scope" class="select input" data-bind="table.rowScope">${rowScopeOptionsHtml(state.draft.table?.rowScope || 'all', { includeOrdered: true })}</select>
-        </div>` : ''}
+        ${renderMemberSourceControls(kind)}
+        ` : ''}
         ${state.draft.catalogId && state.draft.kind === 'inventory' ? `
         <div class="control-field"><label for="image-field">Item image field</label>
             <select id="image-field" class="select input" data-bind="imageField">${availableFields('image').map(([key, label]) => `<option value="${esc(key)}"${state.draft.imageField === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
@@ -833,7 +1108,14 @@ function renderCatalogControls() {
             <select id="label-field" class="select input" data-bind="labelField">${availableFields('label').map(([key, label]) => `<option value="${esc(key)}"${state.draft.labelField === key ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>
         </div>` : ''}
     `;
-    if (!state.sets.length) {
+    if (manualTable) {
+        $('#catalog-help').textContent = 'Enter and reorder your own rows below; no Variable Set is needed.';
+    } else if (scheduleTable) {
+        $('#catalog-help').textContent = !state.ontimeEnabled ? 'Ontime is disabled. Your saved source is preserved; enable Ontime in Config Editor to use it.'
+            : state.scheduleRundown?.available
+            ? 'Connected to the full Ontime rundown. Choose fields and the row range below.'
+            : 'Waiting for an Ontime rundown. Enable and connect Ontime to select its custom and linked fields.';
+    } else if (!state.sets.length) {
         $('#catalog-help').innerHTML = `No Variable Sets are available. <a href="/placeholders.html#sets">Create a catalog in Placeholders &amp; Variables</a>, then return here.`;
     } else if (currentSet && !currentSet.roster?.length) {
         $('#catalog-help').textContent = 'This catalog has no entries yet. Add entries to its roster before building a display.';
@@ -962,16 +1244,32 @@ function renderLayoutControls() {
         </div>
         ${layoutFields.map(([name, label, min, max, step]) => numericControl(name, label, state.draft.layout[name], min, max, step)).join('')}
     `;
-    const fontVal = state.draft.style.fontFamily || 'sans-serif';
+    const style = state.draft.style;
+    const fontVal = style.fontFamily || 'sans-serif';
+    const surfaceMode = style.bgMode || 'solid';
+    const colorFields = appearanceColors.filter(([name]) => name !== 'background' || surfaceMode !== 'transparent');
+    if (surfaceMode === 'gradient') colorFields.push(['bgGradientTo', 'Gradient end color']);
+    if (style.shadow === 'glow') colorFields.push(['accent', 'Shadow glow color']);
+    const selectStyle = (name, label, options, value) => `<div class="control-field"><label for="style-${name}">${esc(label)}</label><select id="style-${name}" class="select input" data-bind="style.${name}">${options.map(([key, text]) => `<option value="${esc(key)}"${key === value ? ' selected' : ''}>${esc(text)}</option>`).join('')}</select></div>`;
     $('#appearance-controls').innerHTML = `
-        ${appearanceColors.map(([name, label]) => {
-            const raw = String(state.draft.style[name] || '');
+        ${selectStyle('bgMode', 'Background mode', [['solid', 'Solid'], ['gradient', 'Gradient'], ['transparent', 'Transparent']], surfaceMode)}
+        ${colorFields.map(([name, label]) => {
+            const raw = String(style[name] || (name === 'bgGradientTo' ? '#1e1b4be6' : name === 'accent' ? '#38bdf8' : ''));
             const pickerHex = isHexColor(raw) ? raw.slice(0, 7) : '#101827';
             const isBound = isColorVarToken(raw);
-            return `<div class="control-field"><label for="style-${name}">${label}</label><span class="display-color-pair"><input type="color" data-bind="style.${name}" value="${esc(pickerHex)}" aria-label="${label} picker"><input id="style-${name}" class="input" type="text" maxlength="80" placeholder="#RRGGBBAA or {var.NAME}" value="${esc(raw)}" data-bind="style.${name}"><button type="button" class="btn btn-sm counter-var-btn${isBound ? ' active' : ''}" data-action="pick-style-color" data-style-key="${esc(name)}" title="Bind color variable" aria-label="Bind color variable for ${esc(label)}">{}</button></span><small>Hex (#RRGGBBAA) or {var.NAME}</small></div>`;
+            return `<div class="control-field"><label for="style-${name}">${label}</label><span class="display-color-pair"><input type="color" data-bind="style.${name}" value="${esc(pickerHex)}" aria-label="${label} picker"><input id="style-${name}" class="input" type="text" maxlength="80" placeholder="#RRGGBBAA, transparent or {var.NAME}" value="${esc(raw)}" data-bind="style.${name}"><button type="button" class="btn btn-sm counter-var-btn${isBound ? ' active' : ''}" data-action="pick-style-color" data-style-key="${esc(name)}" title="Bind color variable" aria-label="Bind color variable for ${esc(label)}">{}</button></span></div>`;
         }).join('')}
+        ${surfaceMode === 'gradient' ? selectStyle('bgGradientType', 'Gradient type', [['linear', 'Linear'], ['radial', 'Radial'], ['conic', 'Conic']], style.bgGradientType || 'linear')
+            + (style.bgGradientType === 'radial' ? '' : numericControl('bgGradientAngle', 'Gradient angle', style.bgGradientAngle ?? 135, 0, 360, 1, 'style'))
+            + checkboxControl('bgGradientAnimate', 'Animate gradient') : ''}
         ${appearanceNumeric.filter(([name]) => state.draft.kind === 'inventory' || name !== 'inactiveOpacity').map(([name, label, min, max, step]) => numericControl(name, label, state.draft.style[name], min, max, step, 'style')).join('')}
         <div class="control-field"><label for="style-fontFamily-select">Font family</label><div class="display-font-combo"><select id="style-fontFamily-select" class="select input" aria-label="Font family preset">${appearanceFontOptions(fontVal)}</select><span class="display-font-custom-row"><input id="style-fontFamily" class="input" type="text" maxlength="120" value="${esc(fontVal)}" placeholder="Custom font or {{var.font}}" data-bind="style.fontFamily" aria-label="Custom font family"><button type="button" class="btn btn-sm counter-var-btn${fontVal.includes('{') ? ' active' : ''}" data-action="pick-style-font" title="Bind font variable" aria-label="Bind font variable">{}</button></span></div></div>
+        ${selectStyle('fontWeight', 'Font weight', [['', 'Legacy default'], ['400', 'Normal'], ['500', 'Medium'], ['600', 'Semi-bold'], ['700', 'Bold'], ['800', 'Extra-bold'], ['900', 'Black']], style.fontWeight || '')}
+        ${numericControl('blur', 'Background blur', style.blur ?? 0, 0, 32, 1, 'style')}
+        ${selectStyle('shadow', 'Shadow', [['none', 'None'], ['soft', 'Soft'], ['crisp', 'Crisp'], ['glow', 'Glow']], style.shadow || 'none')}
+        ${selectStyle('textShadow', 'Text shadow', [['none', 'None'], ['soft', 'Soft'], ['crisp', 'Crisp'], ['strong', 'Strong']], style.textShadow || 'none')}
+        <div class="control-field toggle-field"><input id="style-showImages" type="checkbox" data-bind="style.showImages"${style.showImages !== false ? ' checked' : ''}><label for="style-showImages">Show images</label></div>
+        <button type="button" class="btn btn-sm" data-action="pure-text-style">Pure White Text (Transparent)</button>
         ${state.draft.kind === 'inventory' ? checkboxControl('showLabels', 'Show labels') + checkboxControl('showLevels', 'Show tracker levels') + checkboxControl('showOwner', 'Show owner name') + checkboxControl('showSectionTitles', 'Show section titles') : ''}
     `;
 }
@@ -1119,6 +1417,38 @@ function renderPreviewControls() {
     applyPreviewBackdrop();
 }
 
+function renderVariableTextFormats() {
+    const host = $('#set-text-format-controls');
+    const draft = state.draft;
+    if (!host || !draft) return;
+    const kind = draft.kind;
+    const prop = { 'lower-third': 'lowerThird', 'quote-card': 'quoteCard', 'status-bug': 'statusBug', 'score-bug': 'scoreBug', 'kpi-strip': 'kpiStrip' }[kind] || kind;
+    const cfg = draft[prop] || {};
+    const isSetVariable = name => Boolean(name && (state.variables || []).some(variable => variable.name === name && variable.setId));
+    let fields = [];
+    if (kind === 'inventory' && draft.catalogId) fields = [['label', 'Item label']];
+    else if (['counter', 'meter', 'bingo', 'checklist'].includes(kind) && cfg.sourceMode === 'set') fields = [['label', 'Entry label']];
+    else if (kind === 'ticker' && cfg.sourceMode === 'set') fields = [['label', 'Headline'], ...(cfg.subField ? [['subtitle', 'Subtitle']] : [])];
+    else if (kind === 'carousel' && cfg.sourceMode === 'set' && cfg.cardMode !== 'badge') {
+        fields = cfg.cardMode === 'blueprint'
+            ? (cfg.fieldLayout || []).filter(field => field.style !== 'image').map(field => [`field_${field.key}`, field.key])
+            : [['title', 'Title'], ...(cfg.subtitleField ? [['subtitle', 'Subtitle']] : []), ...(cfg.badgeField ? [['badge', 'Badge']] : [])];
+    } else if (kind === 'lower-third' && cfg.sourceMode === 'set') {
+        fields = [['headline', 'Headline'], ...(cfg.kickerField ? [['kicker', 'Kicker']] : []), ...(cfg.tagField ? [['tag', 'Tag']] : [])];
+    } else if (kind === 'quote-card' && cfg.sourceMode === 'set') {
+        fields = [['quote', 'Quote'], ...[['author', 'Author'], ['role', 'Role'], ['category', 'Category']].filter(([key]) => cfg[`${key}Field`])];
+    } else if (kind === 'leaderboard' && cfg.setId) fields = [['label', 'Entry label'], ...(cfg.subtitleField ? [['subtitle', 'Subtitle']] : [])];
+    else if (kind === 'timeline' && cfg.sourceMode === 'set') fields = [['title', 'Title'], ...(cfg.subtitleField ? [['subtitle', 'Subtitle']] : [])];
+    else if (kind === 'status-bug' && cfg.sourceMode === 'variable' && isSetVariable(cfg.variableName)) fields = [['label', 'Status']];
+    else if (kind === 'score-bug' && cfg.sourceMode === 'variables') fields = [['nameA', 'Side A'], ['nameB', 'Side B'], ['round', 'Round']].filter(([key]) => isSetVariable(cfg[`${key}Var`]));
+    else if (kind === 'kpi-strip') fields = (cfg.items || []).filter(item => item.sourceType === 'variable' && isSetVariable(item.variableName)).map(item => [`item_${item.id}`, item.label || 'Value']);
+    host.hidden = fields.length === 0;
+    if (!fields.length) { host.innerHTML = ''; return; }
+    const options = [['full', 'Full value'], ['short', 'Short value'], ['field-label', 'Full field label'], ['short-field-label', 'Short field label']];
+    host.innerHTML = `<div class="builder-card-heading"><div><h3>Variable Set text</h3><p class="display-muted">Choose a value or field label for each element. Missing short text uses its full version.</p></div></div>
+        <div class="control-grid">${fields.map(([key, label]) => `<label class="field-label"><span>${esc(label)}</span><select class="input" data-bind="textFormats.${esc(key)}">${options.map(([value, name]) => `<option value="${value}"${(draft.textFormats?.[key] || 'full') === value ? ' selected' : ''}>${name}</option>`).join('')}</select></label>`).join('')}</div>`;
+}
+
 function renderBuilder() {
     const kind = state.draft.kind || 'inventory';
     builderView.dataset.kind = kind;
@@ -1171,10 +1501,12 @@ function renderBuilder() {
     if (kind === 'ticker') tickerDesigner.render();
     if (kind === 'bingo') bingoDesigner.render();
     if (kind === 'checklist') checklistDesigner.render();
+    legacySurfaceDesigner.render();
     if (kind === 'carousel') carouselDesigner.render();
     if (kind === 'countdown') { countdownDesigner.render(); syncCountdownScrubberRange(); }
     if (kind === 'speaker-badge') speakerBadgeDesigner.render();
     if (isBroadcastKind(kind)) broadcastDesigner.render();
+    renderVariableTextFormats();
     renderLayoutControls();
     renderPreviewControls();
     applyBuilderView();
@@ -1295,6 +1627,8 @@ function schedulePreview() {
             variableSets: previewSets,
             customVars: previewVars,
             timers: state.timers,
+            scheduleFeed: state.scheduleFeed,
+            scheduleRundown: state.scheduleRundown,
             countdownPreview: state.draft.kind === 'countdown' && state.countdownPreviewMode === 'simulate'
                 ? {
                     mode: 'simulate',
@@ -1339,12 +1673,33 @@ function updateBoundInput(input) {
     const path = input.dataset.bind;
     if (!path) return;
     const value = readControlValue(input);
-    if (path === 'catalogId') {
+    if (path === 'table.sourceMode') {
+        const oldMode = ['schedule', 'manual'].includes(state.draft.table.sourceMode) ? state.draft.table.sourceMode : 'set';
+        const nextMode = ['schedule', 'manual'].includes(value) ? value : 'set';
+        if (oldMode === nextMode) return;
+        const drafts = tableSourceDrafts.get(state.draft) || {};
+        drafts[oldMode] = structuredClone(state.draft.table);
+        state.draft.table = drafts[nextMode] || {
+            ...defaultTable(),
+            sourceMode: nextMode,
+            columns: nextMode === 'schedule'
+                ? [{ key: 'schedule:standard:title', label: 'Title', width: 2, type: 'text', align: 'left' }]
+                : nextMode === 'manual' ? [{ key: 'column_1', label: 'Name', width: 2, type: 'text', align: 'left' }]
+                : [{ key: '$label', label: 'Name', width: 2, type: 'text', align: 'left' }],
+            manualRows: [],
+            maxRows: nextMode === 'schedule' ? 0 : 60
+        };
+        tableSourceDrafts.set(state.draft, drafts);
+        renderCatalogControls();
+        tableDesigner.render();
+        if (nextMode === 'schedule') void refreshScheduleRundown();
+    } else if (path === 'catalogId') {
         state.draft.catalogId = value;
         state.draft.imageField = 'image';
         state.draft.labelField = 'name';
         state.draft.sections = state.draft.sections.map(section => ({ ...section, items: [] }));
         renderCatalogControls();
+        renderVariableTextFormats();
         renderCatalogItems();
         renderSections();
         if (state.draft.kind === 'table') {
@@ -1353,7 +1708,20 @@ function updateBoundInput(input) {
             state.draft.table.columns = choices.map(([key, label]) => ({ key, label, width: 1, type: catalogSet()?.fields?.find(field => field.key === key)?.type === 'image' ? 'image' : 'text', align: 'left' }));
             tableDesigner.render();
         }
-        if (state.draft.kind === 'badge') badgeDesigner.render();
+        if (state.draft.kind === 'badge') {
+            if (state.draft.badge?.imageGroup) {
+                state.draft.badge.imageGroup.memberSource = { mode: 'catalog', setId: '', selector: 'active', path: [], fields: [], dedupe: true };
+                state.draft.badge.imageGroup.memberFilters = [];
+            }
+            renderCatalogControls();
+            badgeDesigner.render();
+        }
+    } else if (path === 'badge.imageGroup.rowScope') {
+        state.draft.badge ||= {};
+        state.draft.badge.imageGroup ||= {};
+        state.draft.badge.imageGroup.rowScope = value || 'all';
+        renderCatalogControls();
+        badgeDesigner.render();
     } else if (path.startsWith('layout.')) {
         const key = path.slice('layout.'.length);
         if (value === '') {
@@ -1364,7 +1732,8 @@ function updateBoundInput(input) {
             if (key === 'columns' && value !== oldColumns) reflowCells();
         }
     } else if (path.startsWith('style.')) {
-        setNested(state.draft, path, value);
+        if (path === 'style.fontWeight' && value === '') delete state.draft.style.fontWeight;
+        else setNested(state.draft, path, value);
         if (path === 'style.fontFamily') {
             window.OverlayShared?.loadGoogleFont?.(value);
             const sel = $('#style-fontFamily-select');
@@ -1373,6 +1742,9 @@ function updateBoundInput(input) {
                 sel.value = match ? value : '__custom__';
             }
         }
+    } else if (path.startsWith('textFormats.')) {
+        state.draft.textFormats ||= {};
+        setNested(state.draft, path, value);
     } else if (path.includes('.')) {
         setNested(state.draft, path, value);
     } else {
@@ -1723,7 +2095,7 @@ function validateDraft() {
         const cfg = state.draft.ticker || {};
         if (cfg.sourceMode === 'set') {
             if (!catalogSet()) throw new Error('Choose a Variable Set for this ticker.');
-        } else if (!cfg.listVariable) {
+        } else if (cfg.sourceMode !== 'schedule' && !cfg.listVariable) {
             throw new Error('Choose a List variable for this ticker.');
         }
         return;
@@ -1746,7 +2118,7 @@ function validateDraft() {
         return;
     }
     if (state.draft.kind === 'countdown' || state.draft.kind === 'speaker-badge' || isBroadcastKind(state.draft.kind)) return;
-    if (!catalogSet()) throw new Error('Choose a Variable Set catalog.');
+    if (!(state.draft.kind === 'table' && ['schedule', 'manual'].includes(state.draft.table?.sourceMode)) && !catalogSet()) throw new Error('Choose a Variable Set catalog.');
     if (state.draft.kind === 'badge') return;
     if (state.draft.kind === 'table') {
         if (!state.draft.table.columns.length) throw new Error('Add at least one table column.');
@@ -1768,7 +2140,7 @@ function validateDraft() {
     }
     for (const [key, label] of appearanceColors) {
         const value = state.draft.style[key];
-        if (!isHexColor(value) && !isColorVarToken(value)) throw new Error(`${label} must be a 6- or 8-digit hex color or a {var.NAME} token.`);
+        if (!isHexColor(value) && value !== 'transparent' && !isColorVarToken(value)) throw new Error(`${label} must be a 6- or 8-digit hex color, transparent, or a {var.NAME} token.`);
     }
     for (const [key, label, min, max] of [...layoutFields, ...appearanceNumeric]) {
         const values = key in state.draft.layout ? state.draft.layout : state.draft.style;
@@ -1828,6 +2200,17 @@ function onBuilderInput(event) {
         const varBtn = colorPair.querySelector('[data-action="pick-style-color"]');
         if (varBtn) varBtn.classList.toggle('active', isColorVarToken(colorPair.querySelector('input[type=text]').value));
     }
+    if (input.matches('[data-mf-prop="value"]')) {
+        const filters = ensureMemberFilters();
+        const idx = Number(input.dataset.mfIdx);
+        if (filters[idx]) {
+            filters[idx].value = input.value;
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     if (input.matches('[data-bind]')) updateBoundInput(input);
     else if (input.matches('[data-section-title]')) {
         const section = sectionById(input.dataset.sectionTitle);
@@ -1848,8 +2231,81 @@ function onBuilderInput(event) {
     }
 }
 
+function refreshMemberSourceDesigners() {
+    renderCatalogControls();
+    renderPreviewControls();
+    if (state.draft?.kind === 'badge') badgeDesigner.render();
+    else if (state.draft?.kind === 'table') tableDesigner.render();
+    markDirty();
+    schedulePreview();
+}
+
 function onBuilderChange(event) {
     const input = event.target;
+    if (input.matches('[data-ms-prop]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        const prop = input.dataset.msProp;
+        if (prop === 'mode') {
+            ms.mode = input.value === 'linked' ? 'linked' : 'catalog';
+            if (ms.mode === 'linked' && !ms.setId) {
+                const autoParent = state.sets.find(s => s && (s.fields || []).some(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === state.draft.catalogId));
+                if (autoParent) {
+                    ms.setId = autoParent.id;
+                    ms.selector = autoParent.slotsCount > 0 ? 'slot:1' : 'active';
+                    ms.path = [];
+                    ms.fields = [];
+                }
+            }
+        } else if (prop === 'setId') {
+            ms.setId = input.value || '';
+            const nextSet = state.sets.find(s => s.id === ms.setId);
+            ms.selector = nextSet?.slotsCount > 0 ? 'slot:1' : 'active';
+            ms.path = [];
+            ms.fields = [];
+        } else if (prop === 'selector') {
+            ms.selector = input.value || 'active';
+        } else if (prop === 'dedupe') {
+            ms.dedupe = input.checked;
+        } else if (prop === 'roleLabels') {
+            ms.roleLabels = input.value === 'short' ? 'short' : 'full';
+        }
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (input.matches('[data-ms-path-idx]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        const idx = Number(input.dataset.msPathIdx);
+        const nextPath = (ms.path || []).slice(0, idx);
+        if (input.value) nextPath.push(input.value);
+        ms.path = nextPath.slice(0, 4);
+        ms.fields = [];
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (input.matches('[data-ms-field]')) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        ms.fields = [...$('#catalog-controls').querySelectorAll('[data-ms-field]:checked')].map(el => el.dataset.msField);
+        renderPreviewControls();
+        markDirty();
+        schedulePreview();
+        return;
+    }
+    if (input.matches('[data-mf-prop]')) {
+        const filters = ensureMemberFilters();
+        const idx = Number(input.dataset.mfIdx);
+        const prop = input.dataset.mfProp;
+        if (filters[idx]) {
+            filters[idx][prop] = input.value;
+            if (prop === 'op') renderCatalogControls();
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     if (input.id === 'style-fontFamily-select') {
         if (input.value !== '__custom__') {
             state.draft.style.fontFamily = input.value;
@@ -1879,6 +2335,7 @@ function onBuilderChange(event) {
         moveItem(input.dataset.moveItem, input.dataset.fromSection, input.value);
     } else if (input.matches('[data-bind]')) {
         updateBoundInput(input);
+        if (['style.bgMode', 'style.bgGradientType', 'style.shadow'].includes(input.dataset.bind)) renderLayoutControls();
         if (input.dataset.bind === 'catalogId') {
             updateDisplaySource(state.previewBinding, 'setId', '');
             savePreviewPreferences();
@@ -1891,12 +2348,60 @@ function onBuilderChange(event) {
 }
 
 function onBuilderClick(event) {
+    const msActBtn = event.target.closest('[data-ms-act]');
+    if (msActBtn) {
+        const ms = ensureMemberSource();
+        if (!ms) return;
+        if (msActBtn.dataset.msAct === 'select-all') {
+            const parentSet = resolveMemberSourceParentSet(state.sets, ms);
+            ms.fields = (parentSet?.fields || [])
+                .filter(f => ['ref', 'ref_list'].includes(f.type) && f.targetSet === state.draft.catalogId)
+                .map(f => f.key);
+        } else if (msActBtn.dataset.msAct === 'clear-fields') {
+            ms.fields = [];
+        }
+        refreshMemberSourceDesigners();
+        return;
+    }
+    if (event.target.closest('[data-mf-add]')) {
+        const filters = ensureMemberFilters();
+        if (filters.length >= 12) return;
+        const choices = relatedFieldChoices(state.sets, state.draft.catalogId, ensureMemberSource(), { includeLabel: true });
+        const firstKey = choices[0]?.key || '$label';
+        filters.push({ field: firstKey, op: 'not_empty', value: '' });
+        renderCatalogControls();
+        renderPreviewControls();
+        markDirty();
+        schedulePreview();
+        return;
+    }
+    const delFilterBtn = event.target.closest('[data-mf-del]');
+    if (delFilterBtn) {
+        const filters = ensureMemberFilters();
+        const idx = Number(delFilterBtn.dataset.mfDel);
+        if (Number.isInteger(idx) && idx >= 0 && idx < filters.length) {
+            filters.splice(idx, 1);
+            renderCatalogControls();
+            renderPreviewControls();
+            markDirty();
+            schedulePreview();
+        }
+        return;
+    }
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const menu = button.closest('details.display-card-menu');
     if (menu) menu.open = false;
     const { action, id, itemId, sectionId, mode, styleKey } = button.dataset;
     if (action === 'add-item') addItem(itemId);
+    else if (action === 'pure-text-style') {
+        Object.assign(state.draft.style, { bgMode: 'transparent', background: 'transparent', color: '#ffffff', borderWidth: 0, blur: 0, shadow: 'none', textShadow: 'crisp', showImages: false });
+        if (state.draft.themeId) state.draft.themeOverrides = [...new Set([...(state.draft.themeOverrides || []), 'bgMode', 'background', 'color', 'borderWidth', 'blur', 'shadow'])];
+        renderBuilderThemeBar();
+        renderLayoutControls();
+        markDirty();
+        schedulePreview();
+    }
     else if (action === 'remove-item') removeItem(sectionId, itemId);
     else if (action === 'remove-section') removeSection(sectionId);
     else if (action === 'layout-mode') changeLayoutMode(mode);
@@ -2044,6 +2549,19 @@ function installEvents() {
     }));
     $('#manage-themes-btn')?.addEventListener('click', () => themeManager.open());
     $('#builder-theme-bar')?.addEventListener('change', event => {
+        const override = event.target.closest('[data-theme-override]');
+        if (override && state.draft) {
+            const overrides = new Set(state.draft.themeOverrides || []);
+            if (override.checked) overrides.add(override.dataset.themeOverride);
+            else overrides.delete(override.dataset.themeOverride);
+            state.draft.themeOverrides = [...overrides];
+            renderBuilderThemeBar();
+            const details = $('#builder-theme-bar .dl-theme-overrides');
+            if (details) details.open = true;
+            markDirty();
+            schedulePreview();
+            return;
+        }
         const sel = event.target.closest('#builder-theme-select');
         if (!sel || !state.draft) return;
         state.draft.themeId = sel.value || '';
@@ -2207,7 +2725,9 @@ function installEvents() {
     document.querySelectorAll('[data-carousel-preview]').forEach(button => button.addEventListener('click', () => {
         const act = button.dataset.carouselPreview;
         const cfg = state.draft?.carousel || {};
-        const count = cfg.sourceMode === 'set'
+        const count = cfg.sourceMode === 'schedule'
+            ? Math.max(1, Math.min(cfg.scheduleMaxItems || 30, (window.OverlayShared?.scheduleRows?.(state.scheduleRundown, state.scheduleFeed, cfg.scheduleRange, cfg.scheduleIncludeBreaks) || []).length))
+            : cfg.sourceMode === 'set'
             ? Math.max(1, (catalogSet()?.roster || []).filter(e => e && e.enabled !== false).length)
             : Math.max(1, (cfg.slides || []).length);
         if (act === 'prev') state.carouselPreviewIndex = ((state.carouselPreviewIndex - 1) % count + count) % count;
@@ -2334,7 +2854,7 @@ function installEvents() {
     $('#copy-obs-url')?.addEventListener('click', () => {
         if (state.draft?.id) {
             const autostart = state.draft.kind === 'countdown' && $('#countdown-autostart').checked;
-            copyToClipboard(obsUrlFor(state.draft.id) + (autostart ? '&autostart=true' : ''), 'OBS URL');
+            copyToClipboard(obsUrlFor(state.draft.id, state.previewBinding) + (autostart ? '&autostart=true' : ''), 'OBS URL');
         }
     });
     $('#open-operator')?.addEventListener('click', event => {
@@ -2383,6 +2903,17 @@ function startLiveSources() {
     let socket, retry, stopped = false;
     const onVisibilityChange = () => {
         if (document.hidden) return;
+        if (state.pendingModuleRender) {
+            state.pendingModuleRender = false;
+            if (state.draft && !builderView.hidden) {
+                if (state.draft.kind === 'table') { renderCatalogControls(); tableDesigner.render(); }
+                if (state.draft.kind === 'ticker') tickerDesigner.render();
+                if (state.draft.kind === 'carousel') carouselDesigner.render();
+                if (isBroadcastKind(state.draft.kind)) broadcastDesigner.render();
+                if (state.ontimeEnabled) void refreshScheduleRundown();
+                schedulePreview();
+            }
+        }
         if (state.pendingPreviewRedraw) {
             state.pendingPreviewRedraw = false;
             if (state.draft && !builderView.hidden) {
@@ -2402,6 +2933,48 @@ function startLiveSources() {
         socket.addEventListener('message', event => {
             let message;
             try { message = JSON.parse(event.data); } catch { return; }
+            if (message.type === 'schedule-feed-update' && message.data) {
+                state.scheduleFeed = message.data;
+                if (state.draft && !builderView.hidden) {
+                    if (document.hidden) state.pendingPreviewRedraw = true;
+                    else schedulePreview();
+                }
+                return;
+            }
+            if (message.type === 'schedule-rundown-update') {
+                if (message.data?.enabled === false) {
+                    state.ontimeEnabled = false;
+                    state.scheduleRundown = null;
+                    if (state.draft && !builderView.hidden) {
+                        if (document.hidden) { state.pendingModuleRender = true; return; }
+                        if (state.draft.kind === 'table') { renderCatalogControls(); tableDesigner.render(); }
+                        if (state.draft.kind === 'ticker') tickerDesigner.render();
+                        if (state.draft.kind === 'carousel') carouselDesigner.render();
+                        if (isBroadcastKind(state.draft.kind)) broadcastDesigner.render();
+                        schedulePreview();
+                    }
+                    return;
+                }
+                if (!document.hidden && (state.draft?.table?.sourceMode === 'schedule' || state.draft?.ticker?.sourceMode === 'schedule' || state.draft?.carousel?.sourceMode === 'schedule' || state.draft?.timeline?.sourceMode === 'ontime' || state.draft?.lowerThird?.sourceMode === 'schedule' || state.draft?.quoteCard?.sourceMode === 'schedule')) {
+                    void refreshScheduleRundown();
+                } else {
+                    state.scheduleRundown = null;
+                }
+                return;
+            }
+            if (message.type === 'ontime-update' && typeof message.data?.enabled === 'boolean' && state.ontimeEnabled !== message.data.enabled) {
+                state.ontimeEnabled = message.data.enabled;
+                if (state.draft && !builderView.hidden) {
+                    if (document.hidden) { state.pendingModuleRender = true; return; }
+                    if (state.draft.kind === 'table') { renderCatalogControls(); tableDesigner.render(); }
+                    if (state.draft.kind === 'ticker') tickerDesigner.render();
+                    if (state.draft.kind === 'carousel') carouselDesigner.render();
+                    if (isBroadcastKind(state.draft.kind)) broadcastDesigner.render();
+                    if (state.ontimeEnabled) void refreshScheduleRundown();
+                    schedulePreview();
+                }
+                return;
+            }
             if (message.type === 'variables-update' && message.data) {
                 state.sets = message.data.sets || state.sets;
                 state.variables = message.data.variables || state.variables;

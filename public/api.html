@@ -763,6 +763,8 @@
                     details: 'Create, update, list, or delete Shared Display Themes (fontFamily, fontWeight, bgMode, background, bgGradientTo, surface, color, mutedColor, accent, accentSecondary, borderColor, borderWidth, borderStyle, borderGlow, borderAnimation, radius, shadow, blur; limit 50). Displays with themeId live-inherit their linked theme (respecting themeOverrides) and update immediately in OBS whenever the theme is saved. POST /api/variable-displays/themes/default with { themeId } sets or clears the default theme for newly created displays.' },
                 { method: 'GET / POST', path: '/api/variable-displays/:id/speaker', desc: 'Update a Display Library Speaker Badge live',
                     details: 'Companion-friendly GET/POST endpoint for saved Speaker Badge displays (kind:"speaker-badge"). Query params or JSON body accept name, handle, pronouns, location, statusTag, avatar, inputName, layout, thresholdDb, holdMs, and visibility toggles (showAvatar, showHandle, showPronouns, showLocation, showStatus, showEq). Updates live across standalone /overlays/display.html?id=... and Custom Overlay placements.' },
+                { method: 'GET / POST', path: '/api/variable-displays/:id/table/row', desc: 'Update a manual Table row',
+                    details: 'For a table with sourceMode:"manual", POST {row:"row_1",field:"column_1",value:"Opening"} changes one cell, or POST {row:"row_1",enabled:false} hides a row. GET query equivalents: ?row=row_1&field=column_1&value=Opening or ?row=row_1&enabled=0. enabled accepts true/false or 1/0. Empty cell values are allowed. Query parameters override JSON body fields. Returns {ok:true,display:<updated definition>}; invalid IDs or inputs return HTTP 400 {error}. Row and column IDs are shown in the Table designer.' },
                 { method: 'GET / POST', path: '/api/variable-displays/:id/live/:action', desc: 'Trigger live actions on Broadcast Display Library items',
                     details: 'GET /api/variable-displays/:id/live returns current persisted live state. GET or POST /api/variable-displays/:id/live/:action triggers Companion-friendly live updates: lower-third & quote-card (show, hide, toggle, next, prev, cue?index=0 or ?headline=&kicker=), status-bug (show, hide, toggle, next, prev, state?index=0 or ?id=), score-bug (score?side=a|b&delta=1, series?side=a|b&delta=1, swap, round?label=, reset), splits (start, split, skip, undo, reset), timeline (next, prev, jump?index=0, complete, reset), comparison (left?entry=, right?entry=, swap).' },
                 { method: 'GET / POST', path: '/api/variable-displays/:id/bingo/toggle', desc: 'Toggle, shuffle, or reset a Bingo display',
@@ -778,15 +780,15 @@
                 { method: 'POST', path: '/api/variable-displays', desc: 'Create or replace a display',
                     details: 'JSON body is a full definition, not a patch. Example: { id:"adventure", name:"Adventure inventory", kind:"inventory", catalogId:"equipment", imageField:"image", labelField:"name", layout:{ mode:"fixed", columns:4 }, sections:[{ title:"Equipment", items:[{ itemId:"sword", cell:0 },{ itemId:"shield", cell:2 }] }] }. Omit id to generate one. Returns the saved definition. Defaults: layout {mode:"flow",columns:6,cellWidth:80,cellHeight:92,gap:8,sectionGap:16}; style {background:"#10182700",cellBackground:"#182338cc",color:"#eef4ff",borderColor:"#ffffff22",borderWidth:1,radius:8,padding:12,fontSize:12,fontFamily:"sans-serif",inactiveOpacity:0.3,showLabels:true,showLevels:false,showOwner:false,showSectionTitles:true}. Six/eight-digit hex colors supported. Limits: 100 designs, 20 sections, 60 unique items; fixed cells 0-255 and unique within each section. Flow cells normalize to array order. Columns 1-16; cell width24-300, height24-360, gap0-80, sectionGap0-100; borderWidth0-12, radius/padding0-100, fontSize8-60, inactiveOpacity0-1. Invalid input: HTTP400 {error}; unsupported method:405. No query parameters or progress changes.' },
                 { method: 'PUT / POST', path: '/api/variable-displays/:id', desc: 'Replace a design by ID',
-                    details: 'Same complete JSON definition as POST root; path ID wins. Returns the normalized definition. Shared placements update immediately. This is studio design management, not an on-air progress trigger.' },
+                    details: 'Same complete JSON definition as POST root; path ID wins. Returns the normalized definition. Shared placements update immediately. Badge fields and Table columns accept contentSource:"value" or "field-label", valueFormat:"full" or "short", and optional shortField. Other set-backed designs accept textFormats, for example {"label":"short","subtitle":"short-field-label"}; supported formats are full, short, field-label, and short-field-label. Expanded text accepts {{var.people.1.name|format:short}} and |format:short-label. Short values fall back to full; filters and sorting still match full values. Table memberSource also accepts roleLabels:"short" for $role columns. This is studio design management, not an on-air progress trigger.' },
                 { method: 'DELETE', path: '/api/variable-displays/:id', desc: 'Delete a display',
                     details: 'No body/query parameters. Returns {ok:true}; unknown ID returns HTTP400 {error}. Referenced designs cannot be deleted: HTTP409 {error,dependencies:[{kind,id,label}]} names the saved overlays/presets to update first. Dependency checks run again when deleting, not only when the UI opens. Full backups transfer designs and their Variable Sets/assets; selective overlay/preset shares containing Saved Displays are rejected.' },
                 { method: 'GET', path: '/api/variable-displays/:id/dependencies', desc: 'Find saved placements using a display',
                     details: 'No body/query parameters. Returns {dependencies:[{kind,id,label}]}; an empty array means no saved overlay/preset placement currently references this design. Example: fetch this endpoint before DELETE and show each dependency label. Remove or replace referenced placements before deleting. Unknown display returns HTTP400 {error}.' },
                 { method: 'POST / PUT', path: '/api/variable-displays/:id', desc: 'Define a reusable table',
-                    details: 'Full-definition example: {id:"schedule",name:"Show schedule",kind:"table",catalogId:"schedule",table:{columns:[{key:"start",label:"Start",width:1,type:"text",align:"left"},{key:"player_1.name",label:"Player 1",width:2,type:"text",align:"left"}],rowOrder:["opening","main"],sortKey:"",sortDirection:"asc",showHeader:true,rowHeight:44,headerHeight:40,alternateColor:"#ffffff0a",maxRows:60}}. Returns the complete normalized definition with shared layout/style defaults. Up to12 unique columns, widths0.25-10 (proportional), types text/image/color/toggle, align left/center/right. key:$label uses entry label; dotted single-ref paths traverse up to4 links, e.g player_1.$label. Missing fields are blank. Text preserves date/time/duration strings; linked entries/lists resolve names. Sort is stable and numeric-aware; sortDirection asc/desc. rowOrder retains at most200 IDs, appending new roster rows unless placement rows is ordered. maxRows1-200; rowHeight/headerHeight20-200. Column/header/row styling uses the shared style object. No query parameters.' },
+                    details: 'Full-definition example: {id:"schedule",name:"Show schedule",kind:"table",catalogId:"schedule",table:{columns:[{key:"start",label:"Start",width:1,type:"text",align:"left"},{key:"player_1.name",label:"Player 1",width:2,type:"text",align:"left"}],rowOrder:["opening","main"],sortKey:"",sortDirection:"asc",showHeader:true,rowHeight:44,headerHeight:40,alternateColor:"#ffffff0a",maxRows:60,memberSource:{mode:"catalog",setId:"",selector:"active",path:[],fields:[],dedupe:true},memberFilters:[]}}. Returns the complete normalized definition with shared layout/style defaults. Up to 12 unique columns, widths 0.25-10 (proportional), types text/image/color/toggle, align left/center/right. key supports $label, $role (linking field label when sourced from a parent Variable Set), $parent.<fieldKey> (parent entry fields), and dotted single-ref paths up to 4 links (e.g. player_1.$label or team.logo). memberSource (mode:"linked", setId, selector, path, fields, dedupe) lets the table pull rows from any parent Variable Set entry/slot without needing URL query overrides; memberFilters ([{field,op,value}], ops: equals, not_equals, contains, not_contains, not_empty, empty, gt, lt) filters rows with AND logic. Sort is stable and numeric-aware; sortDirection asc/desc. rowOrder retains at most 200 IDs, appending new roster rows unless placement rows is ordered. maxRows 1-200; rowHeight/headerHeight 20-200.' },
                 { method: 'POST / PUT', path: '/api/variable-displays/:id', desc: 'Define a reusable member badge',
-                    details: 'Full-definition shape: {id:"hosts",name:"Host cards",kind:"badge",catalogId:"people",badge:{width:800,height:240,imageGroup:{enabled:true,layout:"row",imageField:"avatar",labelPosition:"right",fields:[{key:"name",slot:"main",fontSize:24}]},style:{fontFamily:"sans-serif",fontSize:24,color:"#ffffff"}}}. Field slot supports main, header, footer, trailing, avatar-top, avatar-bottom, avatar-tl/tr/bl/br and corner-tl/tr/bl/br. Main fields follow labelPosition: above/below/left/right, inside-top/inside-bottom or split. Without an avatar, its top/bottom slots become card header/footer and its corner slots become card corners. The library edits intrinsic member card/avatar/field styling, while overall placement effects stay in Custom Overlay Editor. Existing Image Group layers and source queries convert to saved badge definitions and canonical data-display bindings using setId, selector, path, fields, tracker, rows and showMode. There is no separate Group Strip editor or hidden badgeSource runtime configuration. Full backup is required for transferring dependencies.' },
+                    details: 'Full-definition shape: {id:"hosts",name:"Host cards",kind:"badge",catalogId:"people",badge:{width:800,height:240,imageGroup:{enabled:true,layout:"row",imageField:"avatar",labelPosition:"right",memberSource:{mode:"linked",setId:"lineup",selector:"slot:1",path:[],fields:["player_1","player_2"],dedupe:true},memberFilters:[{field:"$role",op:"contains",value:"Player"}],fields:[{key:"name",slot:"main",fontSize:24},{key:"$role",role:"badge",slot:"leading"}]},style:{fontFamily:"sans-serif",fontSize:24,color:"#ffffff"}}}. Field keys and imageField support catalog fields, $label, $role (linking field label from parent set), $parent.<fieldKey> (fields from parent entry), and dotted ref chains up to 4 hops (e.g. team.name, team.logo). Field slot supports main, header, footer, leading, trailing, avatar-top, avatar-bottom, avatar-tl/tr/bl/br and corner-tl/tr/bl/br. Leading and trailing appear to the left and right of the core content, respectively. memberSource lets a badge save a linked Variable Set source directly on the design (independent of Ontime or any specific provider) and choose exact linking fields (e.g. Player 1 only, Players 1 & 2, or all roles) with optional deduplication. memberFilters supports up to 12 AND filter rules (equals, not_equals, contains, not_contains, not_empty, empty, gt, lt). Individual overlay placements and standalone OBS URLs (?set=, ?selector=, ?path=, ?fields=, ?tracker=, ?rows=) can still override the saved source.' },
                 { method: 'POST / PUT', path: '/api/variable-displays/:id', desc: 'Define a reusable counter & pips display',
                     details: 'Full-definition shape: {id:"boss_hearts",name:"Boss Hearts",kind:"counter",counter:{sourceMode:"variables",variables:[{name:"lives",label:"Lives",cap:null}],theme:"cozy",style:"hearts",capMode:"auto",customCap:5,overflowMode:"plus",perRow:10,readout:"fraction",readoutPosition:"right",labelPosition:"left",filledColor:"#f43f5e",emptyColor:"#ffffff1f",outlineColor:"#ffffff66",animate:"pop"}}. Supported themes: modern, esports, sports, arcade, minimal, cozy, chalkboard. Supported styles: pips, hearts (filled + outlined), stars, diamonds, squares, bars, tally (5-count with diagonal slash), tally-chalk, number. sourceMode:"variables" binds up to 16 Counter/Number variables without requiring catalogId; sourceMode:"set" binds catalogId + valueField + labelField + rowScope (all, active, slots, group, group-slots), inheriting any min/max/step configured on the Variable Set field. capMode: auto (uses variable/field max when set, otherwise grows dynamically), custom (uses customCap 1-100), or none (always grows). overflowMode: plus (+N badge), overflow (extra overflow-colored markers), clamp. Overlay placements can optionally set display.variableName to override the tracked variable per placement.' },
                 { method: 'PUT', path: '/api/custom-overlays/:id', desc: 'Place saved designs in an overlay',
@@ -1094,7 +1096,7 @@
                     method: 'GET', path: '/api/variables/sets/:setId',
                     desc: 'Inspect, create/update, or delete a Variable Set',
                     companion: true,
-                    details: 'GET returns the full set object (including slots[0] for Slot 1, activeEntry, slotNames, slotQueues, roster, and rotation). PUT/POST accepts JSON and creates/updates it; DELETE removes an unreferenced set. Linked field definitions: { key: "host", label: "Host", type: "ref", targetSet: "people" }, type "ref_list" for ordered entry lists, or { key: "gear", type: "checklist", targetSet: "equipment", maxTier: 1 } for per-owner tracking. Entry API values remain IDs/arrays/maps: { host: "alex", guests: ["sam"], gear: { sword: 2 } }. Item entries optionally define tiers: [{ level: 1, label: "Wood", image: "/assets/wood.png", description: "Starter" }] (up to 20, saved consecutively from 1). Explicit levels determine each item maximum; maxTier (1–100) applies only without custom levels. Zero-level items are omitted. Links do not change target slots. Broadcast placeholders resolve linked names, not JSON: {{var.schedule_1_host.field.name}} follows a field; repeat .field.KEY up to4 reference hops. Direct Item Placeholders resolve roster rows lazily without occupying a slot: {{var.<set>.1.<field>}} (1st enabled entry), {{var.<set>.all.1.<field>}} (1st entry including disabled), {{var.<set>.<slug>.<field>}} (by entry ID/slug), {{var.<set>.count}} (enabled count), and {{var.<set>.total}} (all entries). {{var.people_2_items}} shows names; .count counts linked entries. Tracker .started counts positive levels; .completed counts items at their maximum tier; .total counts enabled catalog items; .progress shows completed/total, e.g.2/8. Lists accept |lines or |sep: formatting and retain explicit order. Missing/disabled/unassigned links are empty. Slot aliases remain supported but the picker lists each canonical path once. Dependency protection covers set/entry deletion, roster replacements/imports and schema field removal/type/target changes: HTTP409 {error,code:"dependencies",dependencies:[{kind,id,label}]} names uses to remove first.'
+                    details: 'GET returns the full set object (including slots[0] for Slot 1, activeEntry, slotNames, slotQueues, roster, and rotation). PUT/POST accepts JSON and creates/updates it; DELETE removes an unreferenced set. Linked field definitions: { key: "host", label: "Host", shortLabel: "H", type: "ref", targetSet: "people" }, type "ref_list" for ordered entry lists, or { key: "gear", type: "checklist", targetSet: "equipment", maxTier: 1 } for per-owner tracking. Optional shortLabel is trimmed to 40 characters; omit to preserve it on an existing field or send an empty string to clear it. Badge and Table displays can use short labels for linked roles without changing the full field label. Entry API values remain IDs/arrays/maps: { host: "alex", guests: ["sam"], gear: { sword: 2 } }. Item entries optionally define tiers: [{ level: 1, label: "Wood", image: "/assets/wood.png", description: "Starter" }] (up to 20, saved consecutively from 1). Explicit levels determine each item maximum; maxTier (1–100) applies only without custom levels. Zero-level items are omitted. Links do not change target slots. Broadcast placeholders resolve linked names, not JSON: {{var.schedule_1_host.field.name}} follows a field; repeat .field.KEY up to4 reference hops. Direct Item Placeholders resolve roster rows lazily without occupying a slot: {{var.<set>.1.<field>}} (1st enabled entry), {{var.<set>.all.1.<field>}} (1st entry including disabled), {{var.<set>.<slug>.<field>}} (by entry ID/slug), {{var.<set>.count}} (enabled count), and {{var.<set>.total}} (all entries). {{var.people_2_items}} shows names; .count counts linked entries. Tracker .started counts positive levels; .completed counts items at their maximum tier; .total counts enabled catalog items; .progress shows completed/total, e.g.2/8. Lists accept |lines or |sep: formatting and retain explicit order. Missing/disabled/unassigned links are empty. Slot aliases remain supported but the picker lists each canonical path once. Dependency protection covers set/entry deletion, roster replacements/imports and schema field removal/type/target changes: HTTP409 {error,code:"dependencies",dependencies:[{kind,id,label}]} names uses to remove first.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId/dependencies',
@@ -2914,7 +2916,7 @@
                     method: 'GET / POST', path: '/api/polls/settings',
                     desc: 'Set active poll voting rules',
                     companion: true,
-                    details: 'Pass boolean numberVoting, keywordVoting and/or allowVoteChange in JSON or query parameters. Commands remain enabled. Linked tournament settings are updated for subsequent matches. Returns {status:"ok",poll:{...}}; missing active poll or invalid values return an error.',
+                    details: 'Pass JSON booleans for numberVoting, keywordVoting and/or allowVoteChange, or use query parameters with GET. Commands remain enabled. Linked tournament settings are updated for subsequent matches. Returns {status:"ok",poll:{...}}; missing active poll or invalid values return an error.',
                     body: '{ "numberVoting": false, "keywordVoting": false, "allowVoteChange": true }'
                 },
                 {
@@ -3034,6 +3036,145 @@
                     desc: 'Companion trigger for poll tournament camera & section',
                     companion: true,
                     details: 'Same parameters as POST in the query string, e.g. ?display=match&followActive=true. Existing static URLs ignore dynamic settings.'
+                }
+            ]
+        },
+        {
+            section: 'Schedule Feed, Ontime & Twitch Category Sync',
+            items: [
+                {
+                    method: 'GET', path: '/api/schedule/feed',
+                    desc: 'Get normalized provider-agnostic live schedule snapshot',
+                    details: 'Returns { schedule: { provider, connected, playback, countdownActive, countdownReference, delayMs, current, next, upcoming[] } }. Drives Display Library Run-of-Show schedule layouts and {{schedule.*}} placeholders independently of Ontime.'
+                },
+                {
+                    method: 'POST', path: '/api/schedule/feed',
+                    desc: 'Push a live schedule snapshot from any external provider',
+                    details: 'Publishes normalized { provider, playback, countdownActive, countdownReference, current, next, upcoming } to StreamPulse overlays and triggers Twitch Category Sync when the current item changes.',
+                    body: '{ "provider": "external", "countdownActive": true, "current": { "id": "c1", "title": "Super Mario World", "system": "SNES" }, "upcoming": [] }'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings',
+                    desc: 'Get persistent Twitch category mappings and auto-sync settings',
+                    details: 'Returns { autoUpdateCategory, autoUpdateTitle, titleTemplate, createMarkers, skipBreaks, fallbackCategory, mappings[], lastResult } stored in data/twitch-category-mappings.json.'
+                },
+                {
+                    method: 'POST', path: '/api/twitch/category-mappings',
+                    desc: 'Update Twitch category/title auto-sync configuration',
+                    body: '{ "autoUpdateCategory": true, "autoUpdateTitle": false, "titleTemplate": "{{title}} — Marathon", "fallbackCategory": "Retro" }'
+                },
+                {
+                    method: 'GET / POST', path: '/api/twitch/category-mappings/entry',
+                    desc: 'Add or update a Twitch category and independent game metadata',
+                    details: 'POST JSON or GET query parameters; GET metadata is URL-encoded JSON. metadata accepts system, systemTech, year, and coverArt (URL or asset path). An omitted metadata field preserves the existing object; a supplied object replaces it, and {} clears it. Omitted category fields preserve an existing mapping. Metadata-only rules do not mask broader category mappings. Returns {status:"ok",mappings,...settings}; invalid input returns HTTP 400 {error}. Ontime cues inherit matching game metadata before their per-cue overrides.',
+                    body: '{ "match": "Calculator Game", "matchType": "exact", "categoryName": "Retro", "metadata": { "system": "TI-92", "year": "1995", "coverArt": "/assets/cover.png" } }'
+                },
+                {
+                    method: 'DELETE', path: '/api/twitch/category-mappings/entry/:id',
+                    desc: 'Remove a Twitch category mapping'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings/search',
+                    desc: 'Search Twitch Helix categories (?q=...)',
+                    details: 'Returns matching Twitch categories { categories: [{ id, name, boxArtUrl }] } for live autocomplete.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings/validate',
+                    desc: 'Audit all unique scheduled games against saved overrides and Twitch Helix (?lookup=1)',
+                    details: 'Accepts GET or POST. Deduplicates non-filtered schedule titles and reports Mapped, Verified on Twitch, Unchecked, or Needs Mapping.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/category-mappings/apply',
+                    desc: 'Push current schedule game (or ?title=...) to Twitch channel category/title',
+                    companion: true,
+                    details: 'Accepts GET or POST. Applies mapped Twitch category, optional title template, and optional stream marker.'
+                },
+                {
+                    method: 'GET', path: '/api/ontime/status',
+                    desc: 'Get Ontime integration status & current/next summary (readable when disabled)',
+                    companion: true,
+                    details: 'Returns { enabled, connected, playback, countdownActive, autoAssignEnabled, current, next, upcomingCount, warningCount }.'
+                },
+                {
+                    method: 'GET', path: '/api/ontime',
+                    desc: 'Get full Ontime state, detected fields, fieldMap, catalogLinks, catalogAudits, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
+                },
+                {
+                    method: 'GET', path: '/api/ontime/rundown',
+                    desc: 'Get the full non-skipped Ontime rundown with linked catalog data',
+                    details: 'Requires ontime_enabled (403 otherwise). Returns { status: "ok", rundown: { revision, available, currentId, events, catalogs } }, including past events and breaks. Fetch again when schedule-rundown-update reports a new revision. On disable, the event includes enabled:false; stop fetching and clear cached Ontime data. Saved configuration is preserved, and external /api/schedule/feed providers remain available.'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/config',
+                    desc: 'Update Ontime URL, auth token, fieldMap (including tags), soonLabel/soonThresholdMin, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
+                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "soonLabel": "SOON", "soonThresholdMin": 0, "fieldMap": { "system": "System_Original", "tags": "Tags", "extraFields": ["Incentive"] }, "filters": [{ "field": "System_Original", "contains": "Break, Tech" }] }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-links',
+                    desc: 'Save or upsert Variable Set catalog linkers (People, Systems, Games, Tags, or Custom fields with multiValue splitting and logo/color auto-detection)',
+                    body: '{ "link": { "id": "tags", "name": "Tags", "kind": "tags", "setId": "tags", "ontimeFields": ["Tags"], "multiValue": true } }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/mappings',
+                    desc: 'Save Variable Set auto-fill mappings (linked window, group In-Group multi-match sync, or direct slots with multi-value spread)',
+                    details: 'Linked mappings support windowSync: true and syncCount: 1–24 for current and upcoming runs. Existing mappings retain Now/Next behavior until opted in. Occupied additional slots are preserved with a warning.',
+                    body: '{ "mappings": [{ "name": "Active Tags", "targetMode": "group", "targetSetId": "tags", "fields": [{ "ontimeField": "Tags", "kind": "ref_list", "spread": true }] }] }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/catalog-links/:linkId',
+                    desc: 'Remove a Variable Set catalog linker and its aliases'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-aliases',
+                    desc: 'Associate a raw Ontime value (person, system, game, or custom) with a Variable Set entry across all cues and overlays',
+                    body: '{ "linkId": "systems", "rawValue": "Super Famicom", "entryId": "snes" }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/catalog-aliases/:linkId/:rawValue',
+                    desc: 'Remove a saved catalog value alias'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-entries',
+                    desc: '1-click create a new entry inside the linked Variable Set from an unmatched Ontime value and re-sync immediately',
+                    body: '{ "setId": "systems", "linkId": "systems", "rawValue": "Analogue Pocket", "label": "Analogue Pocket" }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/people-aliases',
+                    desc: 'Alias shorthand to associate an Ontime person name with a People Variable Set entry across the schedule and overlays',
+                    body: '{ "rawName": "Jarbo", "entryId": "jared" }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/people-aliases/:rawName',
+                    desc: 'Remove a saved Ontime person name alias'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/create-starter-set',
+                    desc: 'Create a 2-slot Marathon Lineup Variable Set linked to People (and optionally Systems) and wire Ontime mappings',
+                    body: '{ "peopleSetId": "people", "systemsSetId": "systems", "setId": "lineup", "name": "Marathon Lineup" }'
+                },
+                {
+                    method: 'GET / POST / PUT', path: '/api/ontime/overrides/:cueId',
+                    desc: 'Save StreamPulse-owned cue role, catalog or game metadata overrides',
+                    details: 'Requires ontime_enabled. metadata replaces the cue metadata object; {} clears just metadata, while DELETE clears all cue overrides. Allowed keys: system, systemTech, year, coverArt. GET accepts a URL-encoded JSON metadata query parameter. Cue metadata takes priority over linked cue catalog selections, game metadata and Ontime. Success returns {status:"ok",...ontimeState}; invalid input returns 400 and disabled integration returns 403.',
+                    body: '{ "roles": { "player_2": "jordan" }, "metadata": { "system": "TI-92", "year": "1995", "coverArt": "/assets/cover.png" } }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/overrides/:cueId',
+                    desc: 'Clear local StreamPulse overrides for a cue'
+                },
+                {
+                    method: 'GET', path: '/api/ontime/resync',
+                    desc: 'Companion trigger to immediately re-sync active Ontime cue to Variable Sets',
+                    companion: true
+                },
+                {
+                    method: 'GET', path: '/api/ontime/auto-assign',
+                    desc: 'Companion trigger to pause, resume, or toggle Ontime auto-sync (?enabled=1|0|toggle)',
+                    companion: true
+                },
+                {
+                    method: 'GET', path: '/api/ontime/validate',
+                    desc: 'Pre-show rundown validation against Variable Sets and Twitch category mappings (?lookupTwitch=1)'
                 }
             ]
         },

@@ -669,7 +669,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         </select>
                     </label>
                     ${st.bgMode === 'solid' || st.bgMode === 'glass' ? colorInput('data-cd-style="bgColor"', 'Background color', st.bgColor, '#0f172acc') : ''}
-                    ${st.bgMode === 'glass' ? sliderField('Backdrop blur', 'backdropBlur', st.backdropBlur, 'px', 'min="0" max="40" data-cd-style="backdropBlur"') : ''}
+                    ${st.bgMode === 'glass' || st.blurOnSurface ? sliderField('Backdrop blur', 'backdropBlur', st.backdropBlur, 'px', 'min="0" max="40" data-cd-style="backdropBlur"') : ''}
                     ${hasSurface ? sliderField('Padding', 'padding', st.padding, 'px', 'min="0" max="96" data-cd-style="padding"') : ''}
                     ${hasSurface ? sliderField('Corner radius', 'borderRadius', st.borderRadius, 'px', 'min="0" max="120" data-cd-style="borderRadius"') : ''}
                     ${hasSurface ? `
@@ -678,12 +678,14 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                                 <option value="none"${st.shadow === 'none' ? ' selected' : ''}>None</option>
                                 <option value="subtle"${st.shadow === 'subtle' ? ' selected' : ''}>Subtle</option>
                                 <option value="medium"${st.shadow === 'medium' ? ' selected' : ''}>Medium</option>
+                                <option value="crisp"${st.shadow === 'crisp' ? ' selected' : ''}>Crisp</option>
                                 <option value="dramatic"${st.shadow === 'dramatic' ? ' selected' : ''}>Dramatic</option>
                                 <option value="neon"${st.shadow === 'neon' ? ' selected' : ''}>Neon Glow</option>
                             </select>
                         </label>
                     ` : ''}
                 </div>
+                ${hasSurface && st.bgMode !== 'glass' ? `<label class="display-check"><input type="checkbox" data-cd-style-bool="blurOnSurface"${st.blurOnSurface ? ' checked' : ''}> Blur behind this surface</label>` : ''}
                 ${st.bgMode === 'image' ? `
                     <div class="cd-grad-panel">
                         <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
@@ -721,8 +723,9 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                         <div class="cd-grid">
                             <label class="display-field"><span>Type</span>
                                 <select class="input" data-cd-style="bgGradientType">
-                                    <option value="linear"${st.bgGradientType !== 'radial' ? ' selected' : ''}>Linear</option>
+                                    <option value="linear"${st.bgGradientType === 'linear' ? ' selected' : ''}>Linear</option>
                                     <option value="radial"${st.bgGradientType === 'radial' ? ' selected' : ''}>Radial</option>
+                                    <option value="conic"${st.bgGradientType === 'conic' ? ' selected' : ''}>Conic</option>
                                 </select>
                             </label>
                             ${st.bgGradientType !== 'radial'
@@ -945,7 +948,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         if (t.dataset.cdStyleBool) {
             const k = t.dataset.cdStyleBool;
             cfg.style[k] = Boolean(t.checked);
-            if (k === 'textShadow' || k === 'bgGradientAnimate') renderAppearance();
+            if (k === 'textShadow' || k === 'bgGradientAnimate' || k === 'blurOnSurface') renderAppearance();
             onChange();
             return;
         }

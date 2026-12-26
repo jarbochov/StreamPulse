@@ -21,6 +21,36 @@ function makeTmpDir() {
 const getVar = (store, name) => store.list().find(v => v.name === name) || null;
 const getSet = (store, id) => store.listSets().find(s => s.id === id) || null;
 
+test('Linked field short labels persist independently of role names and assignments', () => {
+    const dir = makeTmpDir();
+    const store = createVariablesStore({ dataDir: dir });
+    try {
+        store.upsertSet('people', { fields: [{ key: 'name', label: 'Name', shortLabel: 'Nm', type: 'text' }], roster: [{ id: 'alex', label: 'Alex' }] });
+        store.mutateEntry('people', 'update', { entry: 'alex', patch: { shortValues: { name: 'Al' } } });
+        store.upsertSet('lineup', {
+            fields: [
+                { key: 'player_1', label: 'Player 1', shortLabel: ' P1 ', type: 'ref', targetSet: 'people' },
+                { key: 'hosts', label: 'Hosts', shortLabel: 'H', type: 'ref_list', targetSet: 'people' }
+            ],
+            roster: [{ id: 'run', shortValues: { player_1: 'A' }, values: { player_1: 'alex', hosts: ['alex'] } }]
+        });
+        store.reload();
+        assert.equal(getSet(store, 'people').roster[0].shortValues.name, 'Al');
+        assert.equal(getSet(store, 'people').fields[0].shortLabel, 'Nm');
+        store.mutateEntry('people', 'update', { entry: 'alex', patch: { values: { name: 'Alexandra' } } });
+        assert.equal(getSet(store, 'people').roster[0].shortValues.name, 'Al');
+        let set = getSet(store, 'lineup');
+        assert.deepEqual(set.fields.map(field => [field.label, field.shortLabel]), [['Player 1', 'P1'], ['Hosts', 'H']]);
+        assert.equal(set.roster[0].values.player_1, 'alex');
+        assert.equal(set.roster[0].shortValues.player_1, 'A');
+        store.upsertSet('lineup', { fields: set.fields.map(({ shortLabel, ...field }) => field) });
+        set = getSet(store, 'lineup');
+        assert.deepEqual(set.fields.map(field => field.shortLabel), ['P1', 'H']);
+        store.upsertSet('lineup', { fields: set.fields.map(field => ({ ...field, shortLabel: '' })) });
+        assert.deepEqual(getSet(store, 'lineup').fields.map(field => field.shortLabel), [undefined, undefined]);
+    } finally { store.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('Variable Set ordering persists manual positions and reorders live aliases on edits', async () => {
     const dir = makeTmpDir();
     const notifications = [];
@@ -1906,6 +1936,14 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         await page.waitForSelector('[data-select-set="people"]');
         await page.click('[data-select-set="people"]');
         await page.waitForSelector('[data-set-card="people"]');
+        await page.click('[data-set-card="people"] [data-set-act="edit-set"]');
+        await page.waitForSelector('#vp-set-form');
+        await page.type('[data-f-idx="1"] [data-f-prop="shortLabel"]', 'F');
+        await page.type('[data-f-idx="2"] [data-f-prop="shortLabel"]', 'C');
+        await page.click('[form="vp-set-form"][type="submit"]');
+        await page.waitForFunction(() => !document.querySelector('#vp-set-form'));
+        assert.deepEqual(getSet(store, 'people').fields.slice(1, 3).map(field => field.shortLabel), ['F', 'C']);
+        await page.waitForSelector('[data-set-card="people"] [data-set-act="edit-entry"][data-entry="alex"]');
         await page.click('[data-set-act="edit-entry"][data-entry="alex"]');
         await page.waitForSelector('#vp-entry-form');
         assert.equal(await page.$eval('[data-entry-field="favorite"]', input => input.value), 'sword');

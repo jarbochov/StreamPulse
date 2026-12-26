@@ -343,6 +343,9 @@ function createTwitchRoutes({
             }
             try {
                 const body = await parseJsonOrQuery(req, url);
+                if (req.method === 'POST' && ['numberVoting', 'keywordVoting', 'allowVoteChange'].some(key => body[key] !== undefined && typeof body[key] !== 'boolean')) {
+                    throw new Error('Voting rules must be JSON booleans');
+                }
                 sendJson(res, { status: 'ok', poll: pollService.updatePollVotingSettings(body) });
             } catch (err) {
                 sendError(res, 400, err.message);

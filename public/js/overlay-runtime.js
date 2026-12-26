@@ -5,6 +5,7 @@
     if (!overlayId || !root) return;
     const isHidden = () => Boolean(window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden);
     let liveStatus = {};
+    let rundownStale = false;
     const randomTimers = new Map();
     const randomIndexes = new Map();
     let currentOverlay = null;
@@ -1780,6 +1781,28 @@
                     liveStatus = { ...liveStatus, external };
                     if (currentOverlay && shared.variableSnapshot(liveStatus, variableContext()) !== before) render(currentOverlay);
                 }
+                else if (message.type === 'schedule-feed-update' && message.data) {
+                    liveStatus = { ...liveStatus, scheduleFeed: message.data };
+                    if (currentOverlay) render(currentOverlay);
+                }
+                else if (message.type === 'schedule-rundown-update' && currentOverlay) {
+                    if (message.data?.enabled === false) {
+                        liveStatus = { ...liveStatus, modules: { ...liveStatus.modules, ontime: false }, scheduleRundown: null };
+                        void shared.loadScheduleRundown?.(liveStatus, currentOverlay.elements, true);
+                    }
+                    if (isHidden()) { rundownStale = true; return; }
+                    const targetStatus = liveStatus;
+                    shared.loadScheduleRundown?.(targetStatus, currentOverlay.elements, true).then(() => {
+                        if (liveStatus.modules?.ontime === false) return;
+                        liveStatus = { ...liveStatus, scheduleRundown: targetStatus.scheduleRundown };
+                        if (currentOverlay) render(currentOverlay);
+                    });
+                }
+                else if (message.type === 'ontime-update' && message.data?.enabled === true && liveStatus.modules?.ontime === false) {
+                    liveStatus = { ...liveStatus, modules: { ...liveStatus.modules, ontime: true } };
+                    if (isHidden()) { rundownStale = true; return; }
+                    if (currentOverlay) shared.loadScheduleRundown?.(liveStatus, currentOverlay.elements, true).then(() => render(currentOverlay));
+                }
                 else if (message.type === 'variable-displays-update' && message.data) {
                     shared.setDisplayLibrary(message.data);
                     liveStatus.variableDisplays = message.data.displays;
@@ -1855,6 +1878,14 @@
             });
         } else {
             refreshStatus();
+            if (rundownStale && currentOverlay) {
+                rundownStale = false;
+                const targetStatus = liveStatus;
+                shared.loadScheduleRundown?.(targetStatus, currentOverlay.elements, true).then(() => {
+                    liveStatus = { ...liveStatus, scheduleRundown: targetStatus.scheduleRundown };
+                    if (currentOverlay) render(currentOverlay);
+                });
+            }
             if (pendingTimerDisplayRefresh) refreshTimerDisplays();
             tickPlaceholders();
             root.querySelectorAll('video').forEach(v => {

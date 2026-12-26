@@ -1,0 +1,754 @@
+/* ==========================================================================
+   Ontime & Schedule Sync Studio — Theme-Harmonized Layout Styles
+   Built exclusively on StreamPulse admin.css & studio-common.css design tokens
+   so Dark Mode, Light Mode, and custom Appearance accents stay 100% consistent.
+   ========================================================================== */
+
+body {
+    background: var(--bg-page);
+    color: var(--text);
+}
+
+#ot-sub-nav a.sub-nav-btn {
+    text-decoration: none;
+}
+
+.ot-wrap [hidden] {
+    display: none !important;
+}
+
+.ot-wrap {
+    max-width: 1600px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 1.5rem 2rem 2.5rem;
+    display: grid;
+    gap: 1.25rem;
+}
+
+.ot-panel {
+    display: grid;
+    gap: 1.25rem;
+}
+
+.ot-subtext {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.ot-subtext a {
+    color: var(--accent);
+}
+
+.ot-subtext code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.78rem;
+    padding: 0.08rem 0.35rem;
+    border-radius: 4px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.ot-hero {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1rem;
+}
+
+.ot-now-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.2rem;
+    display: grid;
+    gap: 0.4rem;
+}
+
+.ot-now-card.is-live {
+    border-color: var(--accent-border);
+    background: linear-gradient(180deg, var(--accent-bg), transparent 70%), var(--bg-card);
+}
+
+.ot-micro {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.ot-now-title {
+    font-size: 1.08rem;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.ot-now-meta {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.ot-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.ot-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.2rem;
+    display: grid;
+    gap: 1rem;
+}
+
+.ot-card.is-accent {
+    border-color: var(--accent-border);
+}
+
+.ot-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ot-card-head-plain {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.ot-card-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text);
+    display: block;
+    margin-bottom: 0.15rem;
+}
+
+.ot-error {
+    padding: 0.7rem 0.95rem;
+    border-radius: 8px;
+    border: 1px solid var(--danger);
+    background: var(--danger-soft-bg);
+    color: var(--text);
+    font-size: 0.82rem;
+}
+
+.ot-warn-note {
+    font-size: 0.8rem;
+    color: var(--warn);
+}
+
+.ot-ok-note {
+    font-size: 0.8rem;
+    color: var(--success);
+}
+
+/* Status pills built on admin.css semantic tokens */
+.ot-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--bg-raised);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.ot-pill.is-live {
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    border-color: var(--success);
+    color: var(--success);
+}
+
+.ot-pill.is-warn {
+    background: var(--warn-bg);
+    border-color: var(--warn);
+    color: var(--warn);
+}
+
+.ot-pill.is-accent {
+    background: var(--accent-bg);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.ot-pill.is-danger {
+    background: var(--danger-bg);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.ot-filter-list,
+.ot-map-list {
+    display: grid;
+    gap: 0.55rem;
+}
+
+.ot-filter-row {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) auto;
+    gap: 0.65rem;
+    align-items: end;
+}
+
+.ot-map-row {
+    display: grid;
+    grid-template-columns: minmax(150px, 1fr) 22px minmax(180px, 1.3fr) auto;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.ot-inline-fix-row td {
+    background: var(--bg-card);
+    padding: 0.75rem 0.9rem;
+}
+
+.ot-inline-fix {
+    display: grid;
+    gap: 0.55rem;
+}
+
+.ot-details {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.65rem 0.9rem;
+    background: var(--bg-inset);
+}
+
+.ot-details > summary {
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.ot-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+}
+
+.ot-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+}
+
+.ot-table th {
+    text-align: left;
+    padding: 0.6rem 0.8rem;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    background: var(--bg-raised);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+.ot-table td {
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.ot-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.ot-table tr.is-active td {
+    background: var(--accent-bg);
+}
+
+.ot-table tr.is-break td {
+    opacity: 0.6;
+}
+
+.ot-role-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 0.45rem;
+}
+
+.ot-role-cell {
+    display: grid;
+    gap: 0.2rem;
+}
+
+.ot-role-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.ot-role-select {
+    width: 100%;
+    padding: 0.3rem 0.45rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ot-role-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-border);
+}
+
+.ot-role-select.is-overridden {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.ot-role-select.is-unmatched {
+    border-color: var(--warn);
+    background: var(--warn-soft-bg);
+}
+
+.ot-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem;
+}
+
+.ot-field {
+    display: grid;
+    gap: 0.32rem;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.ot-field input,
+.ot-field select,
+.ot-map-row input,
+.ot-map-row select,
+.ot-inline-fix input {
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ot-field input:focus,
+.ot-field select:focus,
+.ot-map-row input:focus,
+.ot-map-row select:focus,
+.ot-inline-fix input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-border);
+}
+
+.ot-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.48rem;
+    font-size: 13px;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.ot-rule-card {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.85rem 1rem;
+    display: grid;
+    gap: 0.65rem;
+}
+
+.ot-starter-callout {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem 1.1rem;
+    border-radius: 8px;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-bg);
+}
+
+.ot-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: center;
+}
+
+.ot-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    font-size: 12px;
+    color: var(--text);
+}
+
+.ot-template-row {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+}
+
+.ot-template-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.ot-search-results {
+    display: grid;
+    gap: 0.3rem;
+    margin-top: 0.25rem;
+}
+
+.ot-search-hit {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ot-search-hit:hover {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.ot-cat-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.ot-cat-info {
+    display: grid;
+    gap: 0.14rem;
+    min-width: 0;
+}
+
+.ot-cat-art {
+    width: 30px;
+    height: 40px;
+    border-radius: 4px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    background: var(--bg-raised);
+    flex: none;
+}
+
+.ot-cat-art.is-sm {
+    width: 24px;
+    height: 32px;
+}
+
+.ot-overlay-layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 0.95fr) minmax(380px, 1.35fr);
+    gap: 1.25rem;
+    align-items: start;
+}
+
+.ot-overlay-list {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.ot-overlay-card {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.9rem 1rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+
+.ot-overlay-card.is-selected {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+}
+
+.ot-url-row {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+.ot-url-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.36rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+}
+
+.ot-preview-stage {
+    position: relative;
+    width: 100%;
+    height: 440px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    background: repeating-conic-gradient(var(--bg-raised) 0% 25%, var(--bg-inset) 0% 50%) 50% / 16px 16px;
+}
+
+.ot-preview-stage.is-strip {
+    height: 170px;
+}
+
+.ot-preview-frame {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+}
+
+.ot-json-pre {
+    margin: 0;
+    padding: 0.85rem;
+    border-radius: 8px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    overflow: auto;
+    max-height: 24rem;
+    color: var(--text);
+}
+
+.ot-disabled-banner {
+    display: grid;
+    gap: 0.65rem;
+    max-width: 680px;
+}
+
+/* Unified Variable Set Catalog Linker Switcher & Metadata Previews */
+.ot-seg-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.3rem;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+}
+
+.ot-seg-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.42rem 0.78rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ot-seg-tab:hover {
+    color: var(--text);
+    background: var(--bg-raised);
+}
+
+.ot-seg-tab.active {
+    background: var(--bg-card);
+    color: var(--accent);
+    border-color: var(--border);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.ot-seg-count {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0.05rem 0.42rem;
+    border-radius: 999px;
+    background: var(--bg-raised);
+    color: var(--text-muted);
+}
+
+.ot-seg-tab.active .ot-seg-count {
+    background: var(--accent-bg);
+    color: var(--accent);
+}
+
+.ot-seg-count.has-warn {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+.ot-catalog-match-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.ot-catalog-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    object-fit: contain;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    padding: 1px;
+    flex: none;
+    display: block;
+}
+
+.ot-color-swatch {
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    flex: none;
+    display: inline-block;
+}
+
+.ot-sys-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.08rem 0.42rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-raised);
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--text);
+    vertical-align: middle;
+}
+
+.ot-sys-inline img {
+    height: 13px;
+    width: auto;
+    max-width: 26px;
+    object-fit: contain;
+    display: block;
+}
+
+.ot-catalog-config-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    align-items: end;
+}
+
+.ot-row-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    justify-content: flex-end;
+}
+
+.ot-tag-toggle-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    align-items: center;
+}
+
+.ot-tag-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.16rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.ot-tag-toggle:hover {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.ot-tag-toggle.is-on {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+    color: var(--text);
+}
+
+.ot-tag-toggle.is-overridden {
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
+@media (max-width: 960px) {
+    .ot-overlay-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 720px) {
+    .ot-wrap {
+        padding: 1rem 1rem 2rem;
+    }
+    .ot-filter-row,
+    .ot-map-row {
+        grid-template-columns: 1fr;
+    }
+}
