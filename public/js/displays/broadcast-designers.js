@@ -641,6 +641,7 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 const defaults = {
                     hosts: { prefix: 'Host: ', role: 'caption', slot: 'footer' },
                     commentators: { prefix: 'Comms: ', role: 'caption', slot: 'footer' },
+                    system: { role: 'badge', slot: 'main' },
                     system_full: { role: 'badge', slot: 'main' },
                     year: { inline: true, role: 'caption', slot: 'main' },
                     duration: { inline: true, role: 'caption', slot: 'trailing' }

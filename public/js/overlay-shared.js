@@ -9318,7 +9318,7 @@ html.sp-fx-paused .sp-num-prev {
           upcomingHeader: "COMING UP",
           relativeTimeStyle: "pill",
           itemFields: [
-            { id: "tf_1", key: "system_full", slot: "main", role: "badge", inline: false, showOn: "both", prefix: "", suffix: "" },
+            { id: "tf_1", key: "system", slot: "main", role: "badge", inline: false, showOn: "both", prefix: "", suffix: "" },
             { id: "tf_2", key: "year", slot: "main", role: "caption", inline: true, showOn: "both", prefix: "", suffix: "" },
             { id: "tf_3", key: "subtitle", slot: "main", role: "caption", inline: true, showOn: "both", prefix: "", suffix: "" },
             { id: "tf_4", key: "players", slot: "main", role: "subtitle", inline: false, showOn: "both", prefix: "", suffix: "" },
@@ -9547,7 +9547,7 @@ html.sp-fx-paused .sp-num-prev {
             }, itemFields.length));
           };
           const tracker = { seenInline: false };
-          addLegacy(src.showSystemTech !== false ? "system_full" : "system", systemPlacement, { firstInlineRef: tracker });
+          addLegacy(src.showSystemTech === true ? "system_full" : "system", systemPlacement, { firstInlineRef: tracker });
           addLegacy("year", yearPlacement, { firstInlineRef: tracker });
           addLegacy("subtitle", subtitlePlacement, { firstInlineRef: tracker });
           addLegacy("players", playersPlacement, { prefix: src.playersLabel ? `${String(src.playersLabel).trim()}: ` : "", firstInlineRef: tracker });
@@ -9627,7 +9627,7 @@ html.sp-fx-paused .sp-num-prev {
           showPager: src.showPager !== false,
           showMeta: src.showMeta !== false,
           showSystem: systemPlacement !== "hidden",
-          showSystemTech: src.showSystemTech !== false,
+          showSystemTech: src.showSystemTech === true,
           showYear: yearPlacement !== "hidden",
           showPlayers: playersPlacement !== "hidden",
           showHosts: hostsPlacement !== "hidden",

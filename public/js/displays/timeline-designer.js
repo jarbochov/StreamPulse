@@ -40,7 +40,7 @@ const ZONE_LABELS = {
 };
 
 const QUICK_ADD_FIELDS = [
-    ['system_full', 'System'],
+    ['system', 'System'],
     ['year', 'Year'],
     ['subtitle', 'Category'],
     ['tags', 'Tags'],
@@ -302,6 +302,11 @@ export function renderTimelineDesignerHtml({
                             <span style="font-size:11px;color:var(--text-muted);">Zone: <strong>${esc(ZONE_LABELS[activeField.slot || 'main'])}</strong></span>
                         </div>
                         <div class="tl-controls-grid">
+                            ${['system', 'system_full', 'system_tech'].includes(activeField.key) ? segControl('System Detail', '__item_key', activeField.key, [
+                                ['system', 'System Only'],
+                                ['system_full', 'System + Tech'],
+                                ['system_tech', 'Hardware / Tech Only']
+                            ]) : ''}
                             ${segControl('Display Style', '__item_role', activeField.role, [
                                 ['subtitle', 'Text'],
                                 ['badge', 'Badge Pill'],
@@ -506,7 +511,7 @@ export function renderTimelineDesignerHtml({
                 <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Fallback Durations</span></label>
                 ${!isScheduleSource ? `<label class="check-row"><input type="checkbox" data-bc-bool="hideCompleted" ${cfg.hideCompleted ? 'checked' : ''}><span>Hide Completed</span></label>` : ''}
                 ${!isStacked && !isRotating ? `
-                    <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress Counter</span></label>
+                    <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress Counter (1/4 · 25%)</span></label>
                     <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Step Numbers</span></label>
                 ` : ''}
                 ${isRotating ? `<label class="check-row"><input type="checkbox" data-bc-bool="showPager" ${cfg.showPager !== false ? 'checked' : ''}><span>Slide Counter (1/4)</span></label>` : ''}
