@@ -142,7 +142,7 @@ test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnigh
     assert.equal(formatRelativeTime(135 * M), '2 h 15 m');
     assert.equal(formatRelativeTime(DAY_MS + 3 * H + 10 * M), '1 d 3 h 10 m');
 
-    // 4. Multi-rule cue filtering & field discovery
+    // 4. Multi-rule cue filtering, custom fieldMap & field discovery
     const multiFiltered = mapOntimeSchedule(rundown, {
         timer: { playback: 'play', expectedFinish: 23 * H + 30 * M, current: 60 * M },
         eventNow: { id: 'cue_1' }
@@ -154,6 +154,46 @@ test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnigh
         ]
     });
     assert.deepEqual(multiFiltered.upcoming.map(u => u.id), ['cue_3'], 'Both filter rules must hide matching cues');
+
+    const customFieldRundown = {
+        order: ['c1'],
+        entries: {
+            c1: {
+                id: 'c1',
+                type: 'event',
+                title: 'Fallback Title',
+                timeStart: 12 * H,
+                duration: 45 * M,
+                custom: {
+                    Run_Title: 'Metroid Prime',
+                    Console_Orig: 'GameCube',
+                    Hardware_Box: 'Wii HDMI',
+                    Runner_1: 'SamusFan',
+                    Runner_2: 'Chozo',
+                    Incentive: 'Save the Animals'
+                }
+            }
+        }
+    };
+    const customMapped = mapOntimeSchedule(customFieldRundown, {
+        timer: { playback: 'play', expectedFinish: 12 * H + 45 * M, current: 45 * M },
+        eventNow: { id: 'c1' }
+    }, {
+        nowMs,
+        fieldMap: {
+            title: 'Run_Title',
+            system: 'Console_Orig',
+            systemTech: 'Hardware_Box',
+            players: 'Runner_1, Runner_2',
+            extraFields: ['Incentive']
+        }
+    });
+    assert.equal(customMapped.current.title, 'Metroid Prime');
+    assert.equal(customMapped.current.system, 'GameCube');
+    assert.equal(customMapped.current.systemTech, 'Wii HDMI');
+    assert.deepEqual(customMapped.current.players, ['SamusFan', 'Chozo']);
+    assert.equal(customMapped.current.extra.Incentive, 'Save the Animals');
+
     const discovered = discoverOntimeFields(rundown);
     assert.ok(discovered.custom.includes('System_Original'));
     assert.ok(discovered.custom.includes('Player_1'));
@@ -363,6 +403,54 @@ test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects 
         // Clearing override reverts back to Sam
         ontime.deleteCueOverride('cue_1');
         assert.deepEqual(matchup.getMatchup().competitors.map(c => c.name), ['Alex', 'Sam']);
+
+        // Generic Catalog Linkers: Systems (logo + brand color + alias + 1-click createCatalogEntry) & Games (curated coverArt)
+        const snesLogo = 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%237c3aed%22%2F%3E%3C%2Fsvg%3E';
+        const customGameArt = 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2260%22%20height%3D%2280%22%3E%3Crect%20width%3D%2260%22%20height%3D%2280%22%20fill%3D%22%2322c55e%22%2F%3E%3C%2Fsvg%3E';
+        store.upsertSet('systems', {
+            name: 'Systems',
+            slotsCount: 1,
+            fields: [
+                { key: 'name', label: 'Name', type: 'text' },
+                { key: 'logo', label: 'Logo', type: 'image' },
+                { key: 'brand_color', label: 'Brand Color', type: 'color' }
+            ],
+            roster: [
+                { id: 'snes', label: 'Super Nintendo', values: { name: 'Super Nintendo', logo: snesLogo, brand_color: '#7c3aed' } }
+            ]
+        });
+        store.upsertSet('games', {
+            name: 'Games',
+            slotsCount: 0,
+            fields: [
+                { key: 'title', label: 'Title', type: 'text' },
+                { key: 'cover', label: 'Cover Art', type: 'image' }
+            ],
+            roster: [
+                { id: 'smw', label: 'Super Mario World', values: { title: 'Super Mario World', cover: customGameArt } }
+            ]
+        });
+        ontime.setCatalogLinks({
+            link: { id: 'systems', name: 'Systems', kind: 'systems', setId: 'systems', ontimeFields: ['System_Original', 'System_Tech'] }
+        });
+        ontime.setCatalogLinks({
+            link: { id: 'games', name: 'Games', kind: 'games', setId: 'games', ontimeFields: ['title'] }
+        });
+        // Direct match on SNES (slug/id) enriches Schedule Feed with logo, color, and clean display name; Games set supplies curated coverArt
+        const enrichedFeed = scheduleFeed.getSnapshot();
+        assert.equal(enrichedFeed.current.system, 'Super Nintendo', 'Systems linker must replace raw Ontime code with clean Variable Set label');
+        assert.equal(enrichedFeed.current.systemMeta.icon, snesLogo);
+        assert.equal(enrichedFeed.current.systemMeta.color, '#7c3aed');
+        assert.equal(enrichedFeed.current.coverArt, customGameArt, 'Games Variable Set coverArt must populate Schedule Feed');
+
+        // 1-click "+ Add Entry to Set" creates Analogue Pocket directly inside Systems set and flips unmatched -> matched!
+        const beforeSysAudit = ontime.getState().catalogAudits.find(a => a.id === 'systems');
+        assert.ok(beforeSysAudit.items.some(i => i.rawValue === 'Analogue Pocket' && i.status === 'unmatched'));
+        const createdRes = ontime.createCatalogEntry({ setId: 'systems', linkId: 'systems', rawValue: 'Analogue Pocket', label: 'Analogue Pocket' });
+        assert.equal(createdRes.entry.id, 'analogue_pocket');
+        const afterSysAudit = createdRes.state.catalogAudits.find(a => a.id === 'systems');
+        assert.ok(afterSysAudit.items.some(i => i.rawValue === 'Analogue Pocket' && i.status === 'matched'));
+        assert.equal(scheduleFeed.getSnapshot().current.systemTechMeta.entryId, 'analogue_pocket');
     } finally {
         ontime.destroy();
         matchup.destroy();
@@ -385,6 +473,19 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             { id: 'alex', label: 'Alex', values: { pronouns: 'he/him' } },
             { id: 'sam', label: 'Sam', values: { pronouns: 'they/them' } },
             { id: 'jordan', label: 'Jordan', values: { pronouns: 'she/her' } }
+        ]
+    });
+    const snesLogoUri = 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%237c3aed%22%2F%3E%3C%2Fsvg%3E';
+    store.upsertSet('systems', {
+        name: 'Systems',
+        slotsCount: 1,
+        fields: [
+            { key: 'name', label: 'Name', type: 'text' },
+            { key: 'logo', label: 'Logo', type: 'image' },
+            { key: 'brand_color', label: 'Brand Color', type: 'color' }
+        ],
+        roster: [
+            { id: 'snes', label: 'Super Nintendo', values: { name: 'Super Nintendo', logo: snesLogoUri, brand_color: '#7c3aed' } }
         ]
     });
     const displays = createVariableDisplays({ dataDir: dir });
@@ -513,7 +614,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             body: JSON.stringify({
                 provider: 'external',
                 countdownActive: true,
-                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'], hosts: ['Riley'], coverArt: 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2260%22%20height%3D%2280%22%3E%3Crect%20width%3D%2260%22%20height%3D%2280%22%20fill%3D%22%2338bdf8%22%2F%3E%3C%2Fsvg%3E', durationMs: 90 * 60000 },
+                current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', systemMeta: { entryId: 'snes', label: 'SNES', icon: snesLogoUri, iconType: 'image', color: '#7c3aed' }, year: '1995', players: ['Alex'], hosts: ['Riley'], coverArt: 'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2260%22%20height%3D%2280%22%3E%3Crect%20width%3D%2260%22%20height%3D%2280%22%20fill%3D%22%2338bdf8%22%2F%3E%3C%2Fsvg%3E', durationMs: 90 * 60000 },
                 upcoming: [
                     { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 },
                     { id: 'ext_3', title: 'Hidden Second Run', system: 'SNES', year: '1995', players: ['Alex'], expectedStartMs: now + 120 * 60000 }
@@ -542,6 +643,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         assert.match(stackedText, /Host: Riley/, 'hostsPlacement=stacked must display stacked Host line');
         assert.match(stackedText, /NEXT UP/);
         assert.ok(await page.$('img.sp-tl-boxart'), 'showArt=both must render IGDB/Twitch cover art thumbnail');
+        assert.ok(await page.$('img.sp-tl-sys-logo'), 'showSystemIcon=true must render matched System logo image');
         assert.ok(!stackedText.includes('90m'), 'currentTimeMode=hidden must hide duration on current item');
         assert.ok(!stackedText.includes('Hidden Second Run'), 'maxItems: 1 must cap upcoming events to 1');
 
@@ -575,11 +677,23 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.click('[data-ot-act="create-overlay-strip"]');
         await page.waitForFunction(() => document.body.textContent.includes('Up-Next Rotating Strip'));
 
-        // 3. People & Sync tab: associate UnknownRunner -> Jordan globally, add multi-rule filter, create starter Lineup set & edit rule
+        // 3. Catalogs & Sync tab: associate People alias, add Systems catalog linker + 1-click "+ Add to Set", add multi-rule filter, create starter Lineup set & edit rule
         await page.click('[data-ot-tab="mappings"]');
-        await page.waitForSelector('select[data-ot-alias-raw="UnknownRunner"]');
-        await page.select('select[data-ot-alias-raw="UnknownRunner"]', 'jordan');
+        await page.waitForSelector('select[data-ot-cat-alias-raw="UnknownRunner"]');
+        await page.select('select[data-ot-cat-alias-raw="UnknownRunner"]', 'jordan');
         await page.waitForFunction(() => document.body.textContent.includes('Linked Alias'));
+
+        // Link Systems preset (auto-detects Systems Variable Set), verify Super Nintendo match & 1-click "+ Add to Set" for Analogue Pocket
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/catalog-links') && r.status() === 200),
+            page.click('[data-ot-add-preset="systems"]')
+        ]);
+        await page.waitForSelector('button[data-ot-add-entry-raw="Analogue Pocket"]');
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/catalog-entries') && r.status() === 200),
+            page.click('button[data-ot-add-entry-raw="Analogue Pocket"]')
+        ]);
+        await page.waitForFunction(() => !document.querySelector('button[data-ot-add-entry-raw="Analogue Pocket"]'));
 
         await page.click('[data-ot-act="add-filter"]');
         await page.waitForSelector('[data-ot-flt-field="1"]');

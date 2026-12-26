@@ -486,7 +486,7 @@ function normalizeTimeline(input = {}) {
         hostsLabel: src.hostsLabel !== undefined ? String(src.hostsLabel).trim().slice(0, 24) : 'Host',
         commentatorsLabel: src.commentatorsLabel !== undefined ? String(src.commentatorsLabel).trim().slice(0, 24) : 'Comms',
 
-        // Game Box Art (IGDB / Twitch Category Mapping)
+        // Game Box Art & Linked System Branding
         showArt: pick(src.showArt, ['off', 'both', 'current-only', 'upcoming-only'], 'off'),
         artPosition: pick(src.artPosition, ['left', 'right', 'background'], 'left'),
         artCurrentSize: Math.round(clamp(src.artCurrentSize, 72, 28, 180)),
@@ -496,6 +496,8 @@ function normalizeTimeline(input = {}) {
         artFit: pick(src.artFit, ['cover', 'contain'], 'cover'),
         artBorderWidth: Math.round(clamp(src.artBorderWidth, 1, 0, 4)),
         artBgOpacity: Math.round(clamp(src.artBgOpacity, 22, 6, 65)),
+        showSystemIcon: src.showSystemIcon !== false,
+        useSystemColor: src.useSystemColor !== false,
 
         // Badge-style composable fields
         itemFields,

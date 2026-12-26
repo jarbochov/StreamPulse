@@ -239,6 +239,67 @@ function createOntimeAndScheduleRoutes({
             }
         }
 
+        if (pathname === '/api/ontime/catalog-links' && (req.method === 'POST' || req.method === 'PUT')) {
+            try {
+                const raw = await readRequestBody(req);
+                const body = raw ? JSON.parse(raw) : {};
+                const input = Array.isArray(body) ? body : (body.catalogLinks || (body.link ? { link: body.link } : body));
+                sendJson(res, { status: 'ok', ...ontimeService.setCatalogLinks(input) });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname.startsWith('/api/ontime/catalog-links/') && req.method === 'DELETE') {
+            const linkId = decodeURIComponent(pathname.replace('/api/ontime/catalog-links/', ''));
+            try {
+                sendJson(res, { status: 'ok', ...ontimeService.deleteCatalogLink(linkId) });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname === '/api/ontime/catalog-aliases' && (req.method === 'POST' || req.method === 'PUT')) {
+            try {
+                const raw = await readRequestBody(req);
+                const body = raw ? JSON.parse(raw) : {};
+                sendJson(res, {
+                    status: 'ok',
+                    ...ontimeService.setCatalogAlias(body.linkId || 'people', body.rawValue || body.rawName || body.name, body.entryId || '')
+                });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname.startsWith('/api/ontime/catalog-aliases/') && req.method === 'DELETE') {
+            const rest = pathname.replace('/api/ontime/catalog-aliases/', '');
+            const slash = rest.indexOf('/');
+            const linkId = slash >= 0 ? decodeURIComponent(rest.slice(0, slash)) : 'people';
+            const rawVal = slash >= 0 ? decodeURIComponent(rest.slice(slash + 1)) : decodeURIComponent(rest);
+            try {
+                sendJson(res, { status: 'ok', ...ontimeService.deleteCatalogAlias(linkId, rawVal) });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname === '/api/ontime/catalog-entries' && req.method === 'POST') {
+            try {
+                const raw = await readRequestBody(req);
+                const body = raw ? JSON.parse(raw) : {};
+                const created = ontimeService.createCatalogEntry(body);
+                sendJson(res, { status: 'ok', ...created });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
         if (pathname === '/api/ontime/people-aliases' && (req.method === 'POST' || req.method === 'PUT')) {
             try {
                 const raw = await readRequestBody(req);

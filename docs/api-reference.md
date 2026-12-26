@@ -462,11 +462,14 @@ Persisted in `data/twitch-category-mappings.json` (included in backups) and work
 ### Opt-In Read-Only Ontime Integration (`ontime_enabled: true`)
 Completely idle (zero sockets/timers) when disabled; write/sync endpoints return HTTP `403` when `ontime_enabled` is false:
 - `GET /api/ontime/status` — Always readable connection health, playback, current/next cue summary, `autoAssignEnabled`, and warning count.
-- `GET /api/ontime` — Full config, detected `availableFields`, `peopleAudit` match report, `personAliases`, mappings, StreamPulse-owned `cueOverrides`, enriched schedule, and raw current cue.
-- `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, `peopleSetId`, `timeZone`, multi-rule cue `filters` (`[{ field, contains }]`, plus legacy `filterField`/`filterContains`), `overlayDelaySeconds`, and `autoAssignEnabled`.
-- `POST / DELETE /api/ontime/people-aliases` (`/:rawName`) — Associates an Ontime person name with a People Variable Set entry across every cue on the Schedule Feed, Schedule Overlays, and Variable Sets.
+- `GET /api/ontime` — Full config (including `fieldMap`), detected `availableFields`, unified `catalogLinks`, `catalogAliases`, `catalogAudits`, `peopleAudit`, `personAliases`, mappings, StreamPulse-owned `cueOverrides`, enriched schedule (with `systemMeta`, `systemTechMeta`, and `gameMeta`), and raw current cue.
+- `POST /api/ontime/config` — Updates Ontime `url`, optional `authToken`, configurable `fieldMap` (`title`, `category`, `system`, `systemTech`, `year`, `players`, `hosts`, `commentators`, `extraFields`), `peopleSetId`, `timeZone`, multi-rule cue `filters` (`[{ field, contains }]`), `overlayDelaySeconds`, and `autoAssignEnabled`.
+- `POST / DELETE /api/ontime/catalog-links` (`/:linkId`) — Saves, upserts, or removes generic Variable Set catalog linkers (`people`, `systems`, `games`, `custom`) with auto-detected logo/cover-art and brand-color fields.
+- `POST / DELETE /api/ontime/catalog-aliases` (`/:linkId/:rawValue`) — Associates any raw Ontime value (person, system, game, or custom field) with an entry in its linked Variable Set across all cues, Schedule Overlays, and Variable Set syncs.
+- `POST /api/ontime/catalog-entries` — 1-click helper to create a new entry inside a linked Variable Set directly from an unmatched Ontime value (`{ setId, linkId, rawValue, label }`) and immediately re-publish Schedule Feed & Variable Sets.
+- `POST / DELETE /api/ontime/people-aliases` (`/:rawName`) — Shorthand alias endpoint for the People catalog linker.
 - `POST /api/ontime/mappings` — Saves ordered Variable Set mapping rules (`linked` Now/Next set or direct `slots`).
-- `POST /api/ontime/create-starter-set` — 1-click helper creating a 2-slot `Lineup` Variable Set (`Now`/`Next`) linked to a `People` set and wiring default Ontime role mappings.
+- `POST /api/ontime/create-starter-set` — 1-click helper creating a 2-slot `Lineup` Variable Set (`Now`/`Next`) linked to a `People` set (and optional `systemsSetId`) and wiring default Ontime role mappings.
 - `POST / DELETE /api/ontime/overrides/:cueId` — Saves or clears StreamPulse-owned role dropdown overrides per cue (read-only to Ontime).
 - `GET / POST /api/ontime/resync` — Companion trigger to immediately re-apply the active cue to Variable Sets.
 - `GET / POST /api/ontime/auto-assign?enabled=1|0|toggle` — Companion trigger to pause/resume automatic cue syncing.

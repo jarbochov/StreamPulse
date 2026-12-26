@@ -405,7 +405,7 @@ export function renderTimelineDesignerHtml({
             </div>
 
             <div class="tl-controls-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
-                ${segControl('Game Box Art (IGDB / Twitch)', 'showArt', cfg.showArt || 'off', [
+                ${segControl('Game Box Art (Variable Set / IGDB)', 'showArt', cfg.showArt || 'off', [
                     ['off', 'Off'],
                     ['both', 'All'],
                     ['current-only', 'Current Only'],
@@ -432,6 +432,10 @@ export function renderTimelineDesignerHtml({
                     <label class="field-label" style="width:92px;"><span>Next px</span><input type="number" class="input" data-bc-num="artUpcomingSize" min="22" max="120" value="${Number(cfg.artUpcomingSize) || 44}"></label>
                     <label class="field-label" style="width:82px;"><span>Radius</span><input type="number" class="input" data-bc-num="artRadius" min="0" max="24" value="${Number(cfg.artRadius) || 6}"></label>
                 ` : ''}
+            </div>
+            <div style="display:flex;gap:12px 16px;flex-wrap:wrap;margin-top:8px;">
+                <label class="check-row"><input type="checkbox" data-bc-bool="showSystemIcon" ${cfg.showSystemIcon !== false ? 'checked' : ''}><span>Show Matched System Logos</span></label>
+                <label class="check-row"><input type="checkbox" data-bc-bool="useSystemColor" ${cfg.useSystemColor !== false ? 'checked' : ''}><span>Use Matched System Brand Colors</span></label>
             </div>
         </div>
 

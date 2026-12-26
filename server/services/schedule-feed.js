@@ -34,6 +34,24 @@ function cleanStr(val, max = 200) {
     return String(val ?? '').trim().slice(0, max);
 }
 
+function normalizeCatalogMeta(meta) {
+    if (!meta || typeof meta !== 'object') return null;
+    const entryId = cleanStr(meta.entryId, 80);
+    const label = cleanStr(meta.label, 160);
+    const icon = cleanStr(meta.icon || meta.coverArt, 500);
+    const iconType = meta.iconType === 'icon' ? 'icon' : (icon ? 'image' : '');
+    const color = cleanStr(meta.color, 40);
+    if (!entryId && !label && !icon && !color) return null;
+    return {
+        entryId,
+        label,
+        icon,
+        iconType,
+        color,
+        ...(meta.coverArt ? { coverArt: cleanStr(meta.coverArt, 500) } : {})
+    };
+}
+
 function normalizeScheduleItem(raw = {}, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const title = cleanStr(raw.title || raw.name, 160);
@@ -50,6 +68,10 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
     const hosts = Array.isArray(raw.hosts)
         ? raw.hosts.map(p => cleanStr(p, 80)).filter(Boolean).slice(0, 8)
         : [];
+    const systemMeta = normalizeCatalogMeta(raw.systemMeta);
+    const systemTechMeta = normalizeCatalogMeta(raw.systemTechMeta);
+    const gameMeta = normalizeCatalogMeta(raw.gameMeta);
+    const coverArt = cleanStr(raw.coverArt || gameMeta?.coverArt || raw.boxArt || raw.image, 500);
     return {
         id,
         title,
@@ -61,7 +83,11 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
         players,
         commentators,
         hosts,
-        coverArt: cleanStr(raw.coverArt || raw.boxArt || raw.image, 500),
+        coverArt,
+        ...(systemMeta ? { systemMeta } : {}),
+        ...(systemTechMeta ? { systemTechMeta } : {}),
+        ...(gameMeta ? { gameMeta } : {}),
+        ...(raw.resolvedCatalogs && typeof raw.resolvedCatalogs === 'object' ? { resolvedCatalogs: raw.resolvedCatalogs } : {}),
         durationMs,
         expectedStartMs,
         expectedEndMs,
@@ -107,6 +133,9 @@ function computeBroadcastSig(snap) {
             hosts: snap.current.hosts,
             commentators: snap.current.commentators,
             coverArt: snap.current.coverArt || '',
+            systemIcon: snap.current.systemMeta?.icon || '',
+            systemColor: snap.current.systemMeta?.color || '',
+            systemTechIcon: snap.current.systemTechMeta?.icon || '',
             isBreak: snap.current.isBreak,
             isUpNext: snap.current.isUpNext,
             expectedEndMs: snap.current.expectedEndMs ? Math.floor(snap.current.expectedEndMs / 60000) : null
@@ -122,6 +151,8 @@ function computeBroadcastSig(snap) {
             hosts: u.hosts,
             commentators: u.commentators,
             coverArt: u.coverArt || '',
+            systemIcon: u.systemMeta?.icon || '',
+            systemColor: u.systemMeta?.color || '',
             expectedStartMs: u.expectedStartMs ? Math.floor(u.expectedStartMs / 60000) : null
         }))
     });

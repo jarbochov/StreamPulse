@@ -16,7 +16,24 @@
 const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
-const { mapOntimeSchedule, getCustomValue, normalizeFilterRules, discoverOntimeFields } = require('./ontime-schedule');
+const {
+    DEFAULT_FIELD_MAP,
+    normalizeFieldMap,
+    mapOntimeSchedule,
+    getCustomValue,
+    normalizeFilterRules,
+    discoverOntimeFields
+} = require('./ontime-schedule');
+const {
+    slugifyId,
+    normalizeCatalogLink,
+    normalizeCatalogAliases,
+    matchEntryInSet,
+    matchValueAcrossSetAliases,
+    resolveEffectiveCatalogLinks,
+    buildCatalogAuditForLink,
+    enrichEventWithCatalogs
+} = require('./ontime-catalogs');
 
 const DEFAULT_CONFIG = Object.freeze({
     url: 'http://localhost:4001',
@@ -26,6 +43,7 @@ const DEFAULT_CONFIG = Object.freeze({
     filterField: 'System_Original',
     filterContains: 'Break',
     filters: [{ field: 'System_Original', contains: 'Break' }],
+    fieldMap: DEFAULT_FIELD_MAP,
     overlayDelaySeconds: 0,
     autoAssignEnabled: true
 });
@@ -120,40 +138,42 @@ function normalizePersistedState(input = {}) {
             cfg.filterField ?? DEFAULT_CONFIG.filterField,
             cfg.filterContains !== undefined ? cfg.filterContains : DEFAULT_CONFIG.filterContains
         );
+    const fieldMap = normalizeFieldMap(cfg.fieldMap);
+    const rawLinks = Array.isArray(src.catalogLinks) ? src.catalogLinks : [];
+    const seenLinkIds = new Set();
+    const catalogLinks = [];
+    for (let i = 0; i < rawLinks.length && catalogLinks.length < 20; i++) {
+        const norm = normalizeCatalogLink(rawLinks[i], i, fieldMap);
+        if (!norm || seenLinkIds.has(norm.id)) continue;
+        seenLinkIds.add(norm.id);
+        catalogLinks.push(norm);
+    }
+    const catalogAliases = normalizeCatalogAliases(src.catalogAliases, personAliases);
+    // Keep peopleSetId synchronized if a people catalog link specifies a setId
+    const peopleLink = catalogLinks.find(l => l.kind === 'people');
+    const resolvedPeopleSetCfg = cleanStr(cfg.peopleSetId ?? '', 80) || peopleLink?.setId || '';
+    if (peopleLink && !peopleLink.setId && resolvedPeopleSetCfg) {
+        peopleLink.setId = resolvedPeopleSetCfg;
+    }
     return {
         config: {
             url: normalizeBaseUrl(cfg.url ?? DEFAULT_CONFIG.url),
             authToken: cleanStr(cfg.authToken ?? '', 256),
             timeZone: cleanStr(cfg.timeZone ?? '', 64),
-            peopleSetId: cleanStr(cfg.peopleSetId ?? '', 80),
+            peopleSetId: resolvedPeopleSetCfg,
             filters,
             filterField: filters[0]?.field || 'System_Original',
             filterContains: filters[0]?.contains || '',
+            fieldMap,
             overlayDelaySeconds: Math.max(0, Math.min(120, Number(cfg.overlayDelaySeconds) || 0)),
             autoAssignEnabled: cfg.autoAssignEnabled !== undefined ? Boolean(cfg.autoAssignEnabled) : true
         },
         mappings,
+        catalogLinks,
+        catalogAliases,
         cueOverrides,
         personAliases
     };
-}
-
-function matchEntryInSet(setObj, rawValue) {
-    if (!setObj || !Array.isArray(setObj.roster)) return null;
-    const str = cleanStr(rawValue, 160);
-    if (!str) return null;
-    const lower = str.toLowerCase();
-    const slug = lower.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    const enabled = setObj.roster.filter(e => e && e.enabled !== false);
-    // 1. Exact ID or slug
-    let hit = enabled.find(e => e.id === str || e.id.toLowerCase() === lower || (slug && e.id === slug));
-    if (hit) return hit;
-    // 2. Exact label (case-insensitive)
-    hit = enabled.find(e => String(e.label || '').trim().toLowerCase() === lower);
-    if (hit) return hit;
-    // 3. Any text field exact match (e.g. Display Name / Volunteer ID / alias)
-    hit = enabled.find(e => Object.values(e.values || {}).some(v => typeof v === 'string' && v.trim().toLowerCase() === lower));
-    return hit || null;
 }
 
 function createOntimeService({
@@ -261,20 +281,11 @@ function createOntimeService({
             || /^(people|volunteers|runners|casters|hosts|talent)$/i.test(String(s.name || '').trim())) || null;
     }
 
-    function matchPersonWithAliases(rawName, targetSet) {
-        const clean = cleanStr(rawName, 160);
-        if (!clean || !targetSet) return { entry: null, via: '' };
-        const alias = persisted.personAliases[clean.toLowerCase()];
-        if (alias?.entryId) {
-            const byAlias = (targetSet.roster || []).find(e => e && e.enabled !== false && e.id === alias.entryId);
-            if (byAlias) return { entry: byAlias, via: 'alias' };
-        }
-        const direct = matchEntryInSet(targetSet, clean);
-        if (direct) return { entry: direct, via: 'match' };
-        return { entry: null, via: '' };
+    function getEffectiveLinks(sets, setsById) {
+        return resolveEffectiveCatalogLinks(persisted, sets, setsById, resolvePeopleSet);
     }
 
-    function resolveEventFieldValue(event, fieldDef, setsById) {
+    function resolveEventFieldValue(event, fieldDef, setsById, effectiveLinks = []) {
         if (!event) return { value: '', raw: '', matched: true, overridden: false };
         const override = persisted.cueOverrides[event.id];
         const hasOverride = Boolean(override?.roles && Object.prototype.hasOwnProperty.call(override.roles, fieldDef.roleKey));
@@ -284,145 +295,48 @@ function createOntimeService({
             if (fieldDef.ontimeField === 'estimate') return { value: hasOverride ? rawText : (event.estimate || ''), raw: event.estimate || '', matched: true, overridden: hasOverride };
             return { value: rawText, raw: rawText, matched: true, overridden: hasOverride };
         }
-        // ref kind: resolve entry ID in target catalog (checking global personAliases + direct match)
+        // ref kind: resolve entry ID in target catalog (checking all catalogAliases for that set + direct match)
         if (!rawText) return { value: '', raw: '', matched: true, overridden: hasOverride };
         const targetSet = setsById.get(fieldDef._catalogSetId);
         if (!targetSet) return { value: '', raw: rawText, matched: false, overridden: hasOverride, warning: `Target set "${fieldDef._catalogSetId}" not found` };
-        const { entry: hit } = matchPersonWithAliases(rawText, targetSet);
+        const { entry: hit } = matchValueAcrossSetAliases(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
         if (hit) return { value: hit.id, label: hit.label, raw: rawText, matched: true, overridden: hasOverride };
         return { value: '', raw: rawText, matched: false, overridden: hasOverride, warning: `Unmatched "${rawText}" for ${fieldDef.roleKey} in set "${targetSet.name || targetSet.id}"` };
     }
 
-    function enrichEventWithOverrides(event, setsById, peopleSet = null) {
-        if (!event) return null;
-        const override = persisted.cueOverrides[event.id];
-        const ovRoles = override?.roles || {};
-        const findEntryById = id => {
-            if (!id) return null;
-            if (peopleSet) {
-                const hit = (peopleSet.roster || []).find(e => e && e.id === id);
-                if (hit) return hit;
-            }
-            for (const set of setsById.values()) {
-                const hit = (set.roster || []).find(e => e && e.id === id);
-                if (hit) return hit;
-            }
-            return null;
-        };
-
-        const resolveSlotList = (prefix, maxCount, rawArr) => {
-            const outNames = [];
-            const meta = {};
-            for (let i = 1; i <= maxCount; i++) {
-                const roleKey = `${prefix}_${i}`;
-                const customKey = `${prefix[0].toUpperCase()}${prefix.slice(1)}_${i}`;
-                const rawName = getCustomValue(event, customKey) || (rawArr[i - 1] || '');
-                const hasOv = Object.prototype.hasOwnProperty.call(ovRoles, roleKey);
-                if (hasOv) {
-                    const ovVal = ovRoles[roleKey];
-                    if (!ovVal) {
-                        meta[roleKey] = { raw: rawName, entryId: '', label: '', status: 'cleared' };
-                        continue;
-                    }
-                    const entry = findEntryById(ovVal);
-                    const label = entry ? (entry.label || entry.id) : ovVal;
-                    outNames.push(label);
-                    meta[roleKey] = { raw: rawName, entryId: entry?.id || ovVal, label, status: 'overridden' };
-                    continue;
-                }
-                if (!rawName) continue;
-                const { entry, via } = matchPersonWithAliases(rawName, peopleSet);
-                if (entry) {
-                    const label = entry.label || entry.id;
-                    outNames.push(label);
-                    meta[roleKey] = { raw: rawName, entryId: entry.id, label, status: via === 'alias' ? 'aliased' : 'matched' };
-                } else {
-                    outNames.push(rawName);
-                    meta[roleKey] = { raw: rawName, entryId: '', label: rawName, status: peopleSet ? 'unmatched' : 'raw' };
-                }
-            }
-            return { outNames, meta };
-        };
-
-        const playersRes = resolveSlotList('player', 5, event.players || []);
-        const commRes = resolveSlotList('commentator', 3, event.commentators || []);
-        const hostsRes = resolveSlotList('host', 2, event.hosts || []);
-
-        return {
-            ...event,
-            rawPlayers: [...(event.players || [])],
-            rawCommentators: [...(event.commentators || [])],
-            rawHosts: [...(event.hosts || [])],
-            players: playersRes.outNames,
-            commentators: commRes.outNames,
-            hosts: hostsRes.outNames,
-            resolvedRoles: { ...playersRes.meta, ...commRes.meta, ...hostsRes.meta }
-        };
+    function enrichEventWithOverrides(event, setsById, effectiveLinks = []) {
+        return enrichEventWithCatalogs(event, {
+            setsById,
+            effectiveLinks,
+            cueOverrides: persisted.cueOverrides,
+            catalogAliases: persisted.catalogAliases,
+            legacyPersonAliases: persisted.personAliases,
+            fieldMap: persisted.config.fieldMap
+        });
     }
 
-    function buildPeopleAudit(events, peopleSet) {
-        const byLower = new Map();
-        const roleFieldNames = [
-            'Player_1', 'Player_2', 'Player_3', 'Player_4', 'Player_5',
-            'Commentator_1', 'Commentator_2', 'Commentator_3',
-            'Host_1', 'Host_2'
-        ];
+    function buildAllCatalogAudits(events, effectiveLinks, setsById) {
+        const extraPeopleFields = [];
         for (const rule of persisted.mappings) {
             if (!rule.enabled) continue;
             for (const f of (rule.fields || [])) {
-                if (f.kind === 'ref' && f.ontimeField && !roleFieldNames.includes(f.ontimeField)) {
-                    roleFieldNames.push(f.ontimeField);
+                if (f.kind === 'ref' && f.ontimeField && !extraPeopleFields.includes(f.ontimeField)) {
+                    extraPeopleFields.push(f.ontimeField);
                 }
             }
         }
-        for (const ev of (events || [])) {
-            if (!ev || ev.isBreak) continue;
-            const seenInCue = new Set();
-            const collectName = raw => {
-                const name = cleanStr(raw, 120);
-                if (!name) return;
-                const key = name.toLowerCase();
-                if (!byLower.has(key)) {
-                    byLower.set(key, { rawName: name, cueCount: 0, sampleCues: [] });
-                }
-                if (!seenInCue.has(key)) {
-                    seenInCue.add(key);
-                    const rec = byLower.get(key);
-                    rec.cueCount += 1;
-                    if (ev.title && rec.sampleCues.length < 3) rec.sampleCues.push(ev.title);
-                }
-            };
-            for (const fieldName of roleFieldNames) collectName(getCustomValue(ev, fieldName));
-            for (const name of (ev.rawPlayers || ev.players || [])) collectName(name);
-            for (const name of (ev.rawCommentators || ev.commentators || [])) collectName(name);
-            for (const name of (ev.rawHosts || ev.hosts || [])) collectName(name);
-        }
-
-        const items = [];
-        for (const rec of byLower.values()) {
-            const { entry, via } = matchPersonWithAliases(rec.rawName, peopleSet);
-            const status = !peopleSet ? 'unlinked' : (entry ? (via === 'alias' ? 'aliased' : 'matched') : 'unmatched');
-            items.push({
-                rawName: rec.rawName,
-                cueCount: rec.cueCount,
-                sampleCues: rec.sampleCues,
-                status,
-                matchedEntryId: entry?.id || '',
-                matchedLabel: entry ? (entry.label || entry.id) : '',
-                matchedVia: via
-            });
-        }
-        const rank = s => (s === 'unmatched' ? 0 : s === 'aliased' ? 1 : 2);
-        items.sort((a, b) => rank(a.status) - rank(b.status) || b.cueCount - a.cueCount || a.rawName.localeCompare(b.rawName));
-        return {
-            peopleSetId: peopleSet?.id || '',
-            peopleSetName: peopleSet ? (peopleSet.name || peopleSet.id) : '',
-            totalNames: items.length,
-            matchedCount: items.filter(i => i.status === 'matched').length,
-            aliasedCount: items.filter(i => i.status === 'aliased').length,
-            unmatchedCount: items.filter(i => i.status === 'unmatched').length,
-            items
-        };
+        return effectiveLinks.map(link => {
+            const targetSet = link.setId ? (setsById.get(link.setId) || null) : null;
+            return buildCatalogAuditForLink(
+                events,
+                link,
+                targetSet,
+                persisted.catalogAliases,
+                persisted.personAliases,
+                persisted.config.fieldMap,
+                link.kind === 'people' ? extraPeopleFields : []
+            );
+        });
     }
 
     function applyVariableSetMappings(currentEvent, nextEvent, { force = false } = {}) {
@@ -430,6 +344,7 @@ function createOntimeService({
         if (!force && !persisted.config.autoAssignEnabled) return { applied: false, skipped: 'auto-assign-off', warnings: [] };
         const sets = typeof variablesStore.listSets === 'function' ? variablesStore.listSets() : [];
         const setsById = new Map(sets.map(s => [s.id, s]));
+        const effectiveLinks = getEffectiveLinks(sets, setsById);
         const warnings = [];
         let appliedCount = 0;
         syncingVariables = true;
@@ -449,7 +364,7 @@ function createOntimeService({
                         for (const f of rule.fields) {
                             const schemaField = (targetSet.fields || []).find(sf => sf.key === f.targetField);
                             const catalogSetId = schemaField?.targetSet || targetSet.id;
-                            const resolved = resolveEventFieldValue(eventObj, { ...f, _catalogSetId: catalogSetId }, setsById);
+                            const resolved = resolveEventFieldValue(eventObj, { ...f, _catalogSetId: catalogSetId }, setsById, effectiveLinks);
                             if (!resolved.matched && resolved.warning) warnings.push(`${eventObj.title || eventObj.id}: ${resolved.warning}`);
                             patch[f.targetField] = resolved.value;
                         }
@@ -479,7 +394,7 @@ function createOntimeService({
                 } else if (rule.targetMode === 'slots' && currentEvent) {
                     for (const f of rule.fields) {
                         if (!f.slot || f.slot > (targetSet.slotsCount || 0)) continue;
-                        const resolved = resolveEventFieldValue(currentEvent, { ...f, _catalogSetId: targetSet.id }, setsById);
+                        const resolved = resolveEventFieldValue(currentEvent, { ...f, _catalogSetId: targetSet.id }, setsById, effectiveLinks);
                         if (!resolved.matched && resolved.warning) warnings.push(`${currentEvent.title || currentEvent.id}: ${resolved.warning}`);
                         try {
                             if (resolved.value) variablesStore.assignSetSlot(targetSet.id, f.slot, resolved.value);
@@ -502,11 +417,11 @@ function createOntimeService({
     function publishFeedAndSync({ forceSync = false, skipDelay = false } = {}) {
         const sets = typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [];
         const setsById = new Map(sets.map(s => [s.id, s]));
-        const peopleSet = resolvePeopleSet(sets, setsById);
+        const effectiveLinks = getEffectiveLinks(sets, setsById);
 
-        const enrichedCurrent = enrichEventWithOverrides(scheduleState.current, setsById, peopleSet);
-        const enrichedNext = enrichEventWithOverrides(scheduleState.next, setsById, peopleSet);
-        const enrichedUpcoming = (scheduleState.upcoming || []).map(ev => enrichEventWithOverrides(ev, setsById, peopleSet));
+        const enrichedCurrent = enrichEventWithOverrides(scheduleState.current, setsById, effectiveLinks);
+        const enrichedNext = enrichEventWithOverrides(scheduleState.next, setsById, effectiveLinks);
+        const enrichedUpcoming = (scheduleState.upcoming || []).map(ev => enrichEventWithOverrides(ev, setsById, effectiveLinks));
 
         const cueKey = enrichedCurrent ? `${enrichedCurrent.id}:${enrichedCurrent.isUpNext ? 'upnext' : 'live'}` : '';
         const delayMs = skipDelay ? 0 : Math.max(0, (Number(persisted.config.overlayDelaySeconds) || 0) * 1000);
@@ -569,7 +484,8 @@ function createOntimeService({
             timeZone: persisted.config.timeZone,
             filters: persisted.config.filters,
             filterField: persisted.config.filterField,
-            filterContains: persisted.config.filterContains
+            filterContains: persisted.config.filterContains,
+            fieldMap: persisted.config.fieldMap
         });
         return publishFeedAndSync({ forceSync, skipDelay });
     }
@@ -700,8 +616,29 @@ function createOntimeService({
     function getState() {
         const sets = typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [];
         const setsById = new Map(sets.map(s => [s.id, s]));
-        const peopleSet = resolvePeopleSet(sets, setsById);
-        const allEnriched = (scheduleState.allEvents || []).map(e => enrichEventWithOverrides(e, setsById, peopleSet));
+        const effectiveLinks = getEffectiveLinks(sets, setsById);
+        const peopleLink = effectiveLinks.find(l => l.kind === 'people') || null;
+        const peopleSet = peopleLink?.setId ? (setsById.get(peopleLink.setId) || null) : null;
+        const allEnriched = (scheduleState.allEvents || []).map(e => enrichEventWithOverrides(e, setsById, effectiveLinks));
+        const catalogAudits = buildAllCatalogAudits(allEnriched, effectiveLinks, setsById);
+        const peopleAuditRaw = catalogAudits.find(a => a.kind === 'people') || {
+            setId: peopleSet?.id || '',
+            setName: peopleSet ? (peopleSet.name || peopleSet.id) : '',
+            totalValues: 0,
+            matchedCount: 0,
+            aliasedCount: 0,
+            unmatchedCount: 0,
+            items: []
+        };
+        const peopleAudit = {
+            peopleSetId: peopleAuditRaw.setId,
+            peopleSetName: peopleAuditRaw.setName,
+            totalNames: peopleAuditRaw.totalValues,
+            matchedCount: peopleAuditRaw.matchedCount,
+            aliasedCount: peopleAuditRaw.aliasedCount,
+            unmatchedCount: peopleAuditRaw.unmatchedCount,
+            items: peopleAuditRaw.items
+        };
         return {
             enabled: Boolean(isEnabled()),
             status: getStatus(),
@@ -712,14 +649,27 @@ function createOntimeService({
                 hasAuthToken: Boolean(persisted.config.authToken)
             },
             mappings: persisted.mappings,
+            catalogLinks: effectiveLinks.map(l => ({
+                id: l.id,
+                name: l.name,
+                kind: l.kind,
+                setId: l.setId,
+                ontimeFields: l.ontimeFields,
+                iconField: l.iconField,
+                colorField: l.colorField,
+                enabled: l.enabled !== false,
+                virtual: Boolean(l._virtual)
+            })),
+            catalogAliases: persisted.catalogAliases,
+            catalogAudits,
             cueOverrides: persisted.cueOverrides,
             personAliases: persisted.personAliases,
-            peopleAudit: buildPeopleAudit(allEnriched, peopleSet),
+            peopleAudit,
             availableFields: discoverOntimeFields(rundownCache),
             schedule: {
-                current: enrichEventWithOverrides(scheduleState.current, setsById, peopleSet),
-                next: enrichEventWithOverrides(scheduleState.next, setsById, peopleSet),
-                upcoming: (scheduleState.upcoming || []).map(e => enrichEventWithOverrides(e, setsById, peopleSet)),
+                current: enrichEventWithOverrides(scheduleState.current, setsById, effectiveLinks),
+                next: enrichEventWithOverrides(scheduleState.next, setsById, effectiveLinks),
+                upcoming: (scheduleState.upcoming || []).map(e => enrichEventWithOverrides(e, setsById, effectiveLinks)),
                 allEvents: allEnriched
             },
             rawCurrent: runtimeCache?.eventNow || scheduleState.rawCurrent || null
@@ -734,7 +684,15 @@ function createOntimeService({
         if (patch.filters === undefined && (patch.filterField !== undefined || patch.filterContains !== undefined)) {
             delete nextCfg.filters;
         }
-        persisted = normalizePersistedState({ ...persisted, config: nextCfg });
+        let nextCatalogLinks = persisted.catalogLinks;
+        if (patch.peopleSetId !== undefined) {
+            const cleanPeopleId = cleanStr(patch.peopleSetId, 80);
+            const hasPeopleLink = nextCatalogLinks.some(l => l.kind === 'people');
+            if (hasPeopleLink) {
+                nextCatalogLinks = nextCatalogLinks.map(l => (l.kind === 'people' ? { ...l, setId: cleanPeopleId } : l));
+            }
+        }
+        persisted = normalizePersistedState({ ...persisted, config: nextCfg, catalogLinks: nextCatalogLinks });
         save();
         if (isEnabled() && (persisted.config.url !== prevUrl || persisted.config.authToken !== prevToken)) {
             rundownCache = null;
@@ -790,26 +748,142 @@ function createOntimeService({
         return getState();
     }
 
-    function setPersonAlias(rawName, entryId) {
-        const cleanRaw = cleanStr(rawName, 120);
-        if (!cleanRaw) throw new Error('Ontime person name is required');
-        const key = cleanRaw.toLowerCase();
-        const cleanEntry = cleanStr(entryId, 120);
-        if (!cleanEntry) {
-            delete persisted.personAliases[key];
+    function setCatalogLinks(input) {
+        let nextLinks;
+        if (Array.isArray(input)) {
+            nextLinks = input;
+        } else if (input && typeof input === 'object' && input.link) {
+            const norm = normalizeCatalogLink(input.link, persisted.catalogLinks.length, persisted.config.fieldMap);
+            if (!norm) throw new Error('Invalid catalog linker');
+            const existingIdx = persisted.catalogLinks.findIndex(l => l.id === norm.id);
+            nextLinks = existingIdx >= 0
+                ? persisted.catalogLinks.map((l, i) => (i === existingIdx ? norm : l))
+                : [...persisted.catalogLinks, norm];
         } else {
-            persisted.personAliases[key] = {
-                rawName: cleanRaw,
-                entryId: cleanEntry,
-                updatedAt: Date.now()
-            };
+            throw new Error('catalogLinks array or link object is required');
         }
+        const peopleLink = nextLinks.find(l => l && l.kind === 'people');
+        const nextCfg = {
+            ...persisted.config,
+            ...(peopleLink ? { peopleSetId: cleanStr(peopleLink.setId, 80) } : {})
+        };
+        persisted = normalizePersistedState({ ...persisted, config: nextCfg, catalogLinks: nextLinks });
         save();
         if (isEnabled()) {
             publishFeedAndSync({ forceSync: true, skipDelay: true });
         }
         broadcastToOverlays('ontime-update', getStatus());
         return getState();
+    }
+
+    function deleteCatalogLink(linkId) {
+        const id = slugifyId(linkId, 48);
+        if (!id) throw new Error('Catalog linker ID is required');
+        const removed = persisted.catalogLinks.find(l => l.id === id);
+        const nextLinks = persisted.catalogLinks.filter(l => l.id !== id);
+        const nextAliases = { ...persisted.catalogAliases };
+        delete nextAliases[id];
+        const nextCfg = {
+            ...persisted.config,
+            ...(removed?.kind === 'people' ? { peopleSetId: '' } : {})
+        };
+        persisted = normalizePersistedState({ ...persisted, config: nextCfg, catalogLinks: nextLinks, catalogAliases: nextAliases });
+        save();
+        if (isEnabled()) {
+            publishFeedAndSync({ forceSync: true, skipDelay: true });
+        }
+        broadcastToOverlays('ontime-update', getStatus());
+        return getState();
+    }
+
+    function setCatalogAlias(linkId, rawValue, entryId) {
+        const cleanLinkId = slugifyId(linkId || 'people', 48) || 'people';
+        const cleanRaw = cleanStr(rawValue, 160);
+        if (!cleanRaw) throw new Error('Ontime value is required');
+        const key = cleanRaw.toLowerCase();
+        const cleanEntry = cleanStr(entryId, 120);
+        const nextAliases = { ...persisted.catalogAliases };
+        const bucket = { ...(nextAliases[cleanLinkId] || {}) };
+        const isPeopleLink = cleanLinkId === 'people' || persisted.catalogLinks.some(l => l.id === cleanLinkId && l.kind === 'people');
+
+        if (!cleanEntry) {
+            delete bucket[key];
+            if (isPeopleLink) delete persisted.personAliases[key];
+        } else {
+            const record = { rawName: cleanRaw, entryId: cleanEntry, updatedAt: Date.now() };
+            bucket[key] = record;
+            if (isPeopleLink) persisted.personAliases[key] = record;
+        }
+        if (Object.keys(bucket).length) nextAliases[cleanLinkId] = bucket;
+        else delete nextAliases[cleanLinkId];
+        persisted.catalogAliases = nextAliases;
+        save();
+        if (isEnabled()) {
+            publishFeedAndSync({ forceSync: true, skipDelay: true });
+        }
+        broadcastToOverlays('ontime-update', getStatus());
+        return getState();
+    }
+
+    function deleteCatalogAlias(linkId, rawValue) {
+        return setCatalogAlias(linkId, rawValue, '');
+    }
+
+    function createCatalogEntry({ setId, label, linkId = '', rawValue = '', values = {} } = {}) {
+        if (!variablesStore) throw new Error('Variables store is not available');
+        const cleanLabel = cleanStr(label || rawValue, 120);
+        if (!cleanLabel) throw new Error('Entry label is required');
+        const sets = variablesStore.listSets();
+        const targetSet = sets.find(s => s.id === cleanStr(setId, 80));
+        if (!targetSet) throw new Error(`Variable Set "${setId}" not found`);
+
+        const baseId = slugifyId(cleanLabel, 32) || 'entry';
+        const existingIds = new Set((targetSet.roster || []).map(e => e.id));
+        let entryId = baseId;
+        let suffix = 2;
+        while (existingIds.has(entryId)) {
+            entryId = `${baseId.slice(0, 26)}_${suffix}`;
+            suffix += 1;
+        }
+
+        const entryValues = values && typeof values === 'object' ? { ...values } : {};
+        const firstTextField = (targetSet.fields || []).find(f => f.type === 'text');
+        if (firstTextField && !entryValues[firstTextField.key]) {
+            entryValues[firstTextField.key] = cleanLabel;
+        }
+
+        syncingVariables = true;
+        try {
+            variablesStore.mutateEntry(targetSet.id, 'add', {
+                entry: {
+                    id: entryId,
+                    label: cleanLabel,
+                    enabled: true,
+                    values: entryValues
+                }
+            });
+        } finally {
+            syncingVariables = false;
+        }
+
+        const cleanRaw = cleanStr(rawValue, 160);
+        if (linkId && cleanRaw && cleanRaw.toLowerCase() !== cleanLabel.toLowerCase()) {
+            setCatalogAlias(linkId, cleanRaw, entryId);
+        } else if (isEnabled()) {
+            publishFeedAndSync({ forceSync: true, skipDelay: true });
+            broadcastToOverlays('ontime-update', getStatus());
+        }
+
+        return {
+            entry: { id: entryId, label: cleanLabel, values: entryValues },
+            sets: variablesStore.listSets(),
+            state: getState()
+        };
+    }
+
+    function setPersonAlias(rawName, entryId) {
+        const peopleLink = persisted.catalogLinks.find(l => l.kind === 'people');
+        return setCatalogAlias(peopleLink?.id || 'people', rawName, entryId);
     }
 
     function deletePersonAlias(rawName) {
@@ -835,17 +909,26 @@ function createOntimeService({
         return getState();
     }
 
-    function createStarterLineupSet({ peopleSetId, setId = 'lineup', name = 'Marathon Lineup' } = {}) {
+    function createStarterLineupSet({ peopleSetId, systemsSetId = '', setId = 'lineup', name = 'Marathon Lineup' } = {}) {
         if (!variablesStore) throw new Error('Variables store is not available');
         const sets = variablesStore.listSets();
         const people = sets.find(s => s.id === peopleSetId);
         if (!people) throw new Error(`People Variable Set "${peopleSetId}" not found`);
+        const linkedSystemsId = cleanStr(systemsSetId, 80)
+            || persisted.catalogLinks.find(l => l.kind === 'systems' && l.setId)?.setId
+            || '';
+        const systemsSet = linkedSystemsId ? sets.find(s => s.id === linkedSystemsId) : null;
+        const fm = normalizeFieldMap(persisted.config.fieldMap);
 
         const cleanSetId = cleanStr(setId, 40).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'lineup';
         const fields = [
             { key: 'game', label: 'Game Title', type: 'text' },
-            { key: 'system_original', label: 'System (Original)', type: 'text' },
-            { key: 'system_tech', label: 'System (Tech)', type: 'text' },
+            systemsSet
+                ? { key: 'system_original', label: 'System (Original)', type: 'ref', targetSet: systemsSet.id }
+                : { key: 'system_original', label: 'System (Original)', type: 'text' },
+            systemsSet
+                ? { key: 'system_tech', label: 'System (Tech)', type: 'ref', targetSet: systemsSet.id }
+                : { key: 'system_tech', label: 'System (Tech)', type: 'text' },
             { key: 'estimate', label: 'Estimate', type: 'text' },
             { key: 'player_1', label: 'Player 1', type: 'ref', targetSet: people.id },
             { key: 'player_2', label: 'Player 2', type: 'ref', targetSet: people.id },
@@ -878,9 +961,9 @@ function createOntimeService({
             nextEntryId: 'next',
             syncNext: true,
             fields: [
-                { roleKey: 'game', ontimeField: 'title', targetField: 'game', kind: 'text' },
-                { roleKey: 'system_original', ontimeField: 'System_Original', targetField: 'system_original', kind: 'text' },
-                { roleKey: 'system_tech', ontimeField: 'System_Tech', targetField: 'system_tech', kind: 'text' },
+                { roleKey: 'game', ontimeField: fm.title || 'title', targetField: 'game', kind: 'text' },
+                { roleKey: 'system_original', ontimeField: fm.system || 'System_Original', targetField: 'system_original', kind: systemsSet ? 'ref' : 'text' },
+                { roleKey: 'system_tech', ontimeField: fm.systemTech || 'System_Tech', targetField: 'system_tech', kind: systemsSet ? 'ref' : 'text' },
                 { roleKey: 'estimate', ontimeField: 'estimate', targetField: 'estimate', kind: 'text' },
                 { roleKey: 'player_1', ontimeField: 'Player_1', targetField: 'player_1', kind: 'ref' },
                 { roleKey: 'player_2', ontimeField: 'Player_2', targetField: 'player_2', kind: 'ref' },
@@ -910,6 +993,7 @@ function createOntimeService({
     async function validateRundown({ lookupTwitch = false } = {}) {
         const sets = typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [];
         const setsById = new Map(sets.map(s => [s.id, s]));
+        const effectiveLinks = getEffectiveLinks(sets, setsById);
         const events = (scheduleState.allEvents || []).filter(e => !e.isBreak);
         const issues = [];
         let matchedRoles = 0;
@@ -924,7 +1008,7 @@ function createOntimeService({
                     if (f.kind !== 'ref') continue;
                     const schemaField = (targetSet.fields || []).find(sf => sf.key === f.targetField);
                     const catalogSetId = rule.targetMode === 'linked' ? (schemaField?.targetSet || targetSet.id) : targetSet.id;
-                    const resolved = resolveEventFieldValue(ev, { ...f, _catalogSetId: catalogSetId }, setsById);
+                    const resolved = resolveEventFieldValue(ev, { ...f, _catalogSetId: catalogSetId }, setsById, effectiveLinks);
                     if (!resolved.raw) continue;
                     if (resolved.matched) {
                         matchedRoles += 1;
@@ -991,6 +1075,11 @@ function createOntimeService({
         getState,
         updateConfig,
         setMappings,
+        setCatalogLinks,
+        deleteCatalogLink,
+        setCatalogAlias,
+        deleteCatalogAlias,
+        createCatalogEntry,
         setCueOverride,
         deleteCueOverride,
         setPersonAlias,

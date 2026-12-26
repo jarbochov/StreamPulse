@@ -9637,7 +9637,7 @@ html.sp-fx-paused .sp-num-prev {
           playersLabel: src.playersLabel !== void 0 ? String(src.playersLabel).trim().slice(0, 24) : "",
           hostsLabel: src.hostsLabel !== void 0 ? String(src.hostsLabel).trim().slice(0, 24) : "Host",
           commentatorsLabel: src.commentatorsLabel !== void 0 ? String(src.commentatorsLabel).trim().slice(0, 24) : "Comms",
-          // Game Box Art (IGDB / Twitch Category Mapping)
+          // Game Box Art & Linked System Branding
           showArt: pick(src.showArt, ["off", "both", "current-only", "upcoming-only"], "off"),
           artPosition: pick(src.artPosition, ["left", "right", "background"], "left"),
           artCurrentSize: Math.round(clamp(src.artCurrentSize, 72, 28, 180)),
@@ -9647,6 +9647,8 @@ html.sp-fx-paused .sp-num-prev {
           artFit: pick(src.artFit, ["cover", "contain"], "cover"),
           artBorderWidth: Math.round(clamp(src.artBorderWidth, 1, 0, 4)),
           artBgOpacity: Math.round(clamp(src.artBgOpacity, 22, 6, 65)),
+          showSystemIcon: src.showSystemIcon !== false,
+          useSystemColor: src.useSystemColor !== false,
           // Badge-style composable fields
           itemFields,
           segments,
@@ -16178,15 +16180,79 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (!raw) return "";
     return `${field.prefix || ""}${raw}${field.suffix || ""}`;
   }
-  function buildFieldChipNode(field, text, { cfg, metaColor, palette, status }) {
+  function makeSampleSystemSvg(c1, c2) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="6" fill="${c1}"/><rect x="6" y="10.5" width="4" height="1.5" rx=".5" fill="${c2}"/><rect x="7.25" y="9.25" width="1.5" height="4" rx=".5" fill="${c2}"/><circle cx="15.5" cy="10.5" r="1.15" fill="${c2}"/><circle cx="17.5" cy="12.5" r="1.15" fill="${c2}"/></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+  function getSystemMetaForField(item, fieldKey) {
+    if (!item || !fieldKey) return null;
+    if (fieldKey === "system_tech") return item.systemTechMeta || null;
+    if (fieldKey === "system" || fieldKey === "system_full") return item.systemMeta || item.systemTechMeta || null;
+    return null;
+  }
+  function buildFieldChipNode(field, text, { item, cfg, metaColor, palette, status }) {
     const el = document.createElement("span");
-    el.textContent = text;
+    const sysMeta = getSystemMetaForField(item, field.key);
+    const sysColor = sysMeta?.color && cfg.useSystemColor !== false ? sysMeta.color : "";
     const isBadge = field.role === "badge" || Boolean(field.bgColor);
     const defaultSize = field.role === "title" ? cfg.upcomingTitleSize : field.role === "badge" ? Math.max(9, cfg.metaSize - 1) : cfg.metaSize;
     const size = field.fontSize || defaultSize;
-    const resolvedBg = field.bgColor ? resolveOptionalColor(field.bgColor, `${palette.accent}26`, status) : isBadge ? palette.isTransparent ? "transparent" : `${palette.accent}24` : "transparent";
-    const resolvedColor = field.color ? resolveOptionalColor(field.color, metaColor, status) : field.role === "badge" ? palette.accent : field.role === "title" ? palette.color : metaColor;
+    let resolvedBg;
+    if (field.bgColor) {
+      resolvedBg = resolveOptionalColor(field.bgColor, `${palette.accent}26`, status);
+    } else if (isBadge && sysColor) {
+      resolvedBg = sysColor;
+    } else if (isBadge) {
+      resolvedBg = palette.isTransparent ? "transparent" : `${palette.accent}24`;
+    } else {
+      resolvedBg = "transparent";
+    }
+    let resolvedColor;
+    if (field.color) {
+      resolvedColor = resolveOptionalColor(field.color, metaColor, status);
+    } else if (isBadge && sysColor && resolvedBg === sysColor) {
+      resolvedColor = (0, import_color_contrast.pickAutoContrastTextColor)(sysColor, "#ffffff", "#090d16");
+    } else if (!isBadge && sysColor) {
+      resolvedColor = sysColor;
+    } else {
+      resolvedColor = field.role === "badge" ? palette.accent : field.role === "title" ? palette.color : metaColor;
+    }
+    const showIcon = Boolean(sysMeta?.icon && cfg.showSystemIcon !== false);
+    if (showIcon) {
+      if (sysMeta.iconType === "icon") {
+        const iconEl = document.createElement("i");
+        iconEl.className = `${sysMeta.icon} sp-tl-sys-icon`;
+        iconEl.setAttribute("aria-hidden", "true");
+        Object.assign(iconEl.style, { fontSize: `${Math.max(10, Math.round(size * 0.95))}px`, lineHeight: "1", flex: "none" });
+        el.append(iconEl);
+      } else {
+        const img = document.createElement("img");
+        img.src = sysMeta.icon;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.className = "sp-tl-sys-logo";
+        const iconH = Math.max(12, Math.round(size * 1.15));
+        Object.assign(img.style, {
+          height: `${iconH}px`,
+          width: "auto",
+          maxWidth: `${Math.round(iconH * 2.1)}px`,
+          objectFit: "contain",
+          display: "block",
+          flex: "none"
+        });
+        el.append(img);
+      }
+      const txtNode = document.createElement("span");
+      txtNode.textContent = text;
+      el.append(txtNode);
+    } else {
+      el.textContent = text;
+    }
     Object.assign(el.style, {
+      display: showIcon ? "inline-flex" : "inline",
+      alignItems: showIcon ? "center" : void 0,
+      gap: showIcon ? "5px" : void 0,
       fontSize: `${size}px`,
       fontWeight: field.fontWeight || (field.role === "title" ? "600" : "inherit"),
       textTransform: field.textTransform || (field.role === "badge" ? "uppercase" : "none"),
@@ -16195,19 +16261,19 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       background: resolvedBg,
       padding: isBadge ? "1px 7px" : "0",
       borderRadius: isBadge ? "4px" : "0",
-      border: isBadge && resolvedBg !== "transparent" ? `1px solid ${resolvedColor}44` : "none",
+      border: isBadge && resolvedBg !== "transparent" ? `1px solid ${sysColor && resolvedBg === sysColor ? "rgba(255,255,255,0.22)" : `${resolvedColor}44`}` : "none",
       lineHeight: "1.3",
       wordBreak: "break-word"
     });
     return { el, isBadge };
   }
-  function buildZoneRowsElement(entries, { cfg, metaColor, palette, status, align = "left" }) {
+  function buildZoneRowsElement(entries, { item, cfg, metaColor, palette, status, align = "left" }) {
     if (!entries.length) return null;
     const sep = cfg.metaSeparator || " \xB7 ";
     const justify = align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start";
     const rows = [];
     for (const entry of entries) {
-      const chip = buildFieldChipNode(entry.field, entry.text, { cfg, metaColor, palette, status });
+      const chip = buildFieldChipNode(entry.field, entry.text, { item, cfg, metaColor, palette, status });
       if (entry.field.inline && rows.length > 0) rows[rows.length - 1].push(chip);
       else rows.push([chip]);
     }
@@ -16253,7 +16319,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       const slot = buckets[entry.field.slot] ? entry.field.slot : "main";
       buckets[slot].push(entry);
     }
-    const opts = { cfg, metaColor, palette, status, align };
+    const opts = { item, cfg, metaColor, palette, status, align };
     const titleRowNodes = buckets["title-row"].map((e) => buildFieldChipNode(e.field, e.text, opts));
     const headerEl = buildZoneRowsElement(buckets.header, opts);
     const mainEl = buildZoneRowsElement(buckets.main, opts);
@@ -16341,6 +16407,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function sampleScheduleData() {
     const base = Date.now();
+    const snesMeta = { entryId: "snes", label: "SNES", icon: makeSampleSystemSvg("#ffffff", "#7c3aed"), iconType: "image", color: "#7c3aed" };
+    const saturnMeta = { entryId: "saturn", label: "Saturn", icon: makeSampleSystemSvg("#ffffff", "#0284c7"), iconType: "image", color: "#0284c7" };
+    const n64Meta = { entryId: "n64", label: "N64", icon: makeSampleSystemSvg("#ffffff", "#059669"), iconType: "image", color: "#059669" };
     return {
       countdownActive: true,
       countdownReference: base,
@@ -16350,6 +16419,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         subtitle: "96 Exit Race",
         system: "SNES",
         systemTech: "Analogue Pocket",
+        systemMeta: snesMeta,
         year: "1990",
         players: ["Alex", "Sam"],
         hosts: ["Riley"],
@@ -16359,10 +16429,10 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         isUpNext: false
       },
       upcoming: [
-        { id: "sample_1", title: "A Link to the Past", subtitle: "Any% NMG", system: "SNES", year: "1991", players: ["Jordan"], hosts: ["Alex"], coverArt: makeSampleCoverSvg("ZELDA ALTTP", "#047857", "#ca8a04"), expectedStartMs: base + 45 * 6e4, durationMin: 95 },
-        { id: "sample_2", title: "Chrono Trigger", subtitle: "Any% Glitchless", system: "SNES", year: "1995", players: ["Riley"], hosts: ["Sam"], coverArt: makeSampleCoverSvg("CHRONO", "#b45309", "#be123c"), expectedStartMs: base + 140 * 6e4, durationMin: 180 },
-        { id: "sample_3", title: "Super Metroid", subtitle: "100% Race", system: "SNES", year: "1994", players: ["Alex", "Jordan"], hosts: ["Riley"], coverArt: makeSampleCoverSvg("METROID", "#991b1b", "#1e3a8a"), expectedStartMs: base + 320 * 6e4, durationMin: 75 },
-        { id: "sample_4", title: "Mega Man X", subtitle: "100%", system: "SNES", year: "1993", players: ["Sam"], hosts: ["Alex"], coverArt: makeSampleCoverSvg("MEGA MAN X", "#0369a1", "#1d4ed8"), expectedStartMs: base + 410 * 6e4, durationMin: 50 }
+        { id: "sample_1", title: "A Link to the Past", subtitle: "Any% NMG", system: "SNES", systemMeta: snesMeta, year: "1991", players: ["Jordan"], hosts: ["Alex"], coverArt: makeSampleCoverSvg("ZELDA ALTTP", "#047857", "#ca8a04"), expectedStartMs: base + 45 * 6e4, durationMin: 95 },
+        { id: "sample_2", title: "NiGHTS into Dreams", subtitle: "Any%", system: "Saturn", systemMeta: saturnMeta, year: "1996", players: ["Riley"], hosts: ["Sam"], coverArt: makeSampleCoverSvg("NIGHTS", "#b45309", "#be123c"), expectedStartMs: base + 140 * 6e4, durationMin: 90 },
+        { id: "sample_3", title: "Star Fox 64", subtitle: "100% Medals", system: "N64", systemMeta: n64Meta, year: "1997", players: ["Alex", "Jordan"], hosts: ["Riley"], coverArt: makeSampleCoverSvg("STAR FOX 64", "#991b1b", "#1e3a8a"), expectedStartMs: base + 320 * 6e4, durationMin: 75 },
+        { id: "sample_4", title: "Mega Man X", subtitle: "100%", system: "SNES", systemMeta: snesMeta, year: "1993", players: ["Sam"], hosts: ["Alex"], coverArt: makeSampleCoverSvg("MEGA MAN X", "#0369a1", "#1d4ed8"), expectedStartMs: base + 410 * 6e4, durationMin: 50 }
       ]
     };
   }
@@ -18983,19 +19053,33 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       emit("now.subtitle", c.subtitle || "");
       emit("now.category", c.category || "");
       emit("now.system", c.system || "");
+      emit("now.system_icon", c.systemMeta?.icon || "");
+      emit("now.system_color", c.systemMeta?.color || "");
       emit("now.system_tech", c.systemTech || "");
+      emit("now.system_tech_icon", c.systemTechMeta?.icon || "");
+      emit("now.system_tech_color", c.systemTechMeta?.color || "");
       emit("now.year", c.year || "");
+      emit("now.cover_art", c.coverArt || "");
       emit("now.players", Array.isArray(c.players) ? c.players.join(", ") : "");
       emit("now.hosts", Array.isArray(c.hosts) ? c.hosts.join(", ") : "");
       emit("now.commentators", Array.isArray(c.commentators) ? c.commentators.join(", ") : "");
+      if (c.custom && typeof c.custom === "object") {
+        for (const [k, v] of Object.entries(c.custom).slice(0, 24)) {
+          const slug = String(k).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
+          if (slug && v !== void 0 && v !== null) emit(`now.custom.${slug}`, String(v));
+        }
+      }
     }
     if (feed.next) {
       const n = feed.next;
       emit("next.id", n.id || "");
       emit("next.title", n.title || "");
       emit("next.system", n.system || "");
+      emit("next.system_icon", n.systemMeta?.icon || "");
+      emit("next.system_color", n.systemMeta?.color || "");
       emit("next.system_tech", n.systemTech || "");
       emit("next.year", n.year || "");
+      emit("next.cover_art", n.coverArt || "");
       emit("next.players", Array.isArray(n.players) ? n.players.join(", ") : "");
       emit("next.in", n.inText || "");
       emit("next.in_prefix", n.inPrefixText || "");
@@ -19007,8 +19091,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       emit(`upcoming.${n}.id`, u.id || "");
       emit(`upcoming.${n}.title`, u.title || "");
       emit(`upcoming.${n}.system`, u.system || "");
+      emit(`upcoming.${n}.system_icon`, u.systemMeta?.icon || "");
+      emit(`upcoming.${n}.system_color`, u.systemMeta?.color || "");
       emit(`upcoming.${n}.system_tech`, u.systemTech || "");
       emit(`upcoming.${n}.year`, u.year || "");
+      emit(`upcoming.${n}.cover_art`, u.coverArt || "");
       emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(", ") : "");
       emit(`upcoming.${n}.in`, u.inText || "");
       emit(`upcoming.${n}.in_prefix`, u.inPrefixText || "");

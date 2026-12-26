@@ -10,11 +10,12 @@
  */
 
 import { connectLiveSocket, esc, toast } from '../shared/client-core.js';
-import { autoSuggestFieldRows, createMappingsDraft, getOntimeFieldChoices, renderMappingsTab } from './ontime-mappings.js';
+import { autoSuggestFieldRows, createMappingsDraft, DEFAULT_FIELD_MAP, getOntimeFieldChoices, renderMappingsTab } from './ontime-mappings.js';
 import { getScheduleDisplays, renderOverlaysTab } from './ontime-overlays.js';
 import { renderTwitchTab } from './ontime-twitch.js';
 
 const TAB_STORAGE_KEY = 'sp_ontime_active_tab';
+const CATALOG_STORAGE_KEY = 'sp_ontime_active_catalog';
 
 let activeTab = 'rundown';
 let ontimeEnabled = false;
@@ -28,10 +29,11 @@ let selectedOverlayId = '';
 let liveStatusCache = null;
 let validationReport = null;
 
-// Draft state for People & Sync tab
+// Draft state for Catalogs & Sync tab
+let activeCatalogLinkId = 'people';
 let filterDraft = null;
 let ruleDraft = null;
-let onlyUnmatchedPeople = false;
+let onlyUnmatchedCatalog = false;
 let showCustomBuilder = false;
 
 // State for Twitch Category Audit & inline Fix
@@ -181,9 +183,23 @@ function renderRundownPanel() {
     const overrides = ontimeState.cueOverrides || {};
     const peopleSet = getActivePeopleSet();
     const roster = (peopleSet?.roster || []).filter(e => e && e.enabled !== false);
-    const peopleAudit = ontimeState.peopleAudit || {};
+    const catalogAudits = Array.isArray(ontimeState.catalogAudits) ? ontimeState.catalogAudits : [];
+    const totalUnmatchedCatalogs = catalogAudits.reduce((sum, a) => sum + (Number(a.unmatchedCount) || 0), 0);
     const nowRef = st.countdownActive ? Date.now() : (cur?.expectedStartMs || Date.now());
     const needsSetup = !st.connected && !allEvents.length;
+
+    const renderSystemBadge = ev => {
+        if (!ev?.system) return '';
+        const meta = ev.systemMeta;
+        if (!meta) return esc(ev.system);
+        const iconHtml = meta.icon
+            ? (meta.iconType === 'icon'
+                ? `<i class="${esc(meta.icon)}" style="font-size:12px;" aria-hidden="true"></i>`
+                : `<img src="${esc(meta.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">`)
+            : '';
+        const borderStyle = meta.color ? ` style="border-color:${esc(meta.color)};"` : '';
+        return `<span class="ot-sys-inline"${borderStyle}>${iconHtml}<span>${esc(ev.system)}</span></span>`;
+    };
 
     host.innerHTML = `
         ${needsSetup ? `
@@ -220,7 +236,7 @@ function renderRundownPanel() {
                 </div>
                 <div class="ot-now-title">${esc(cur?.title || 'No active cue')}</div>
                 <div class="ot-now-meta">
-                    ${cur ? esc([cur.system, cur.systemTech, cur.year, (cur.players || []).join(', ')].filter(Boolean).join(' · ') || 'Waiting for rundown details') : 'Enter your Ontime URL above and click Save & Connect.'}
+                    ${cur ? `${renderSystemBadge(cur)}${cur.system ? ' ' : ''}${esc([cur.systemTech, cur.year, (cur.players || []).join(', ')].filter(Boolean).join(' · ') || (!cur.system ? 'Waiting for rundown details' : ''))}` : 'Enter your Ontime URL above and click Save & Connect.'}
                 </div>
             </div>
             <div class="ot-now-card">
@@ -230,7 +246,7 @@ function renderRundownPanel() {
                 </div>
                 <div class="ot-now-title">${esc(next?.title || 'End of schedule')}</div>
                 <div class="ot-now-meta">
-                    ${next ? esc([next.system, next.year, (next.players || []).join(', ')].filter(Boolean).join(' · ')) : ''}
+                    ${next ? `${renderSystemBadge(next)}${next.system ? ' ' : ''}${esc([next.year, (next.players || []).join(', ')].filter(Boolean).join(' · '))}` : ''}
                 </div>
             </div>
         </div>
@@ -241,7 +257,7 @@ function renderRundownPanel() {
                     <strong class="ot-card-title">Live Rundown &amp; People Assignments</strong>
                     <div class="ot-subtext">
                         Swapping a person on a run replaces them immediately on your <strong>Schedule Overlays</strong> and synced Variable Sets without writing back to Ontime.
-                        ${peopleAudit.unmatchedCount > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="mappings">Fix ${peopleAudit.unmatchedCount} Unmatched People</button>` : ''}
+                        ${totalUnmatchedCatalogs > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="mappings">Fix ${totalUnmatchedCatalogs} Unmatched Catalog Item${totalUnmatchedCatalogs === 1 ? '' : 's'}</button>` : ''}
                     </div>
                 </div>
                 <div class="ot-toolbar">
@@ -294,7 +310,10 @@ function renderRundownPanel() {
                                     </td>
                                     <td>
                                         <div style="font-weight:600;">${esc(ev.title || '(Untitled)')}</div>
-                                        <div style="font-size:0.74rem;color:var(--text-muted);">${esc([ev.system, ev.systemTech, ev.year, ev.estimate].filter(Boolean).join(' · '))}</div>
+                                        <div style="font-size:0.74rem;color:var(--text-muted);display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;margin-top:0.15rem;">
+                                            ${renderSystemBadge(ev)}
+                                            <span>${esc([ev.systemTech, ev.year, ev.estimate].filter(Boolean).join(' · '))}</span>
+                                        </div>
                                     </td>
                                     <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(relText)}</td>
                                     <td>
@@ -365,9 +384,10 @@ function renderMappingsPanel() {
         ontimeState,
         variableSets,
         variableSetsEnabled,
+        activeCatalogLinkId,
         filterDraft,
         ruleDraft,
-        onlyUnmatchedPeople,
+        onlyUnmatchedCatalog,
         showCustomBuilder
     });
 }
@@ -643,6 +663,96 @@ document.addEventListener('click', async e => {
         return;
     }
 
+    const selCat = e.target.closest('[data-ot-select-catalog]');
+    if (selCat) {
+        activeCatalogLinkId = selCat.dataset.otSelectCatalog || 'people';
+        try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+        renderMappingsPanel();
+        return;
+    }
+
+    const addPreset = e.target.closest('[data-ot-add-preset]');
+    if (addPreset) {
+        const kind = addPreset.dataset.otAddPreset;
+        const links = ontimeState?.catalogLinks || [];
+        const existing = kind !== 'custom' ? links.find(l => l.kind === kind && !l.virtual) : null;
+        if (existing) {
+            activeCatalogLinkId = existing.id;
+            try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+            renderMappingsPanel();
+            return;
+        }
+        try {
+            const fm = { ...DEFAULT_FIELD_MAP, ...(ontimeState?.config?.fieldMap || {}) };
+            const guessSet = kind === 'systems'
+                ? variableSets.find(s => /^(systems|consoles|platforms|hardware)$/i.test(s.id) || /^(systems|consoles|platforms|hardware)$/i.test(String(s.name || '').trim()))
+                : (kind === 'games'
+                    ? variableSets.find(s => /^(games|titles|runs|library)$/i.test(s.id) || /^(games|titles|runs|library)$/i.test(String(s.name || '').trim()))
+                    : null);
+            const id = kind === 'custom' ? `cat_${Date.now().toString(36)}` : kind;
+            const name = kind === 'systems' ? 'Systems' : (kind === 'games' ? 'Games' : (kind === 'people' ? 'People' : 'Custom Catalog'));
+            const ontimeFields = kind === 'systems'
+                ? [fm.system, fm.systemTech].filter(Boolean)
+                : (kind === 'games'
+                    ? [fm.title || 'title']
+                    : []);
+            const nextLinks = [
+                ...links.filter(l => !l.virtual || l.setId).map(l => ({ ...l })),
+                { id, name, kind, setId: guessSet?.id || '', ontimeFields, iconField: '', colorField: '', enabled: true }
+            ];
+            ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
+            activeCatalogLinkId = id;
+            try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+            renderAll();
+            toast(`Added ${name} catalog linker`);
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
+    const delCat = e.target.closest('[data-ot-del-catalog]');
+    if (delCat) {
+        try {
+            const id = delCat.dataset.otDelCatalog;
+            ontimeState = await api(`/api/ontime/catalog-links/${encodeURIComponent(id)}`, 'DELETE');
+            activeCatalogLinkId = ontimeState?.catalogLinks?.[0]?.id || 'people';
+            try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+            renderAll();
+            toast('Catalog linker removed');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
+    const addEntryBtn = e.target.closest('[data-ot-add-entry-raw]');
+    if (addEntryBtn) {
+        const setId = addEntryBtn.dataset.otAddEntrySet;
+        const linkId = addEntryBtn.dataset.otAddEntryLink;
+        const rawValue = addEntryBtn.dataset.otAddEntryRaw;
+        addEntryBtn.disabled = true;
+        try {
+            const res = await api('/api/ontime/catalog-entries', 'POST', { setId, linkId, rawValue, label: rawValue });
+            if (Array.isArray(res.sets)) variableSets = res.sets;
+            if (res.state) ontimeState = res.state;
+            renderAll();
+            toast(`Added "${rawValue}" to Variable Set`);
+        } catch (err) {
+            addEntryBtn.disabled = false;
+            showError(err.message);
+        }
+        return;
+    }
+
+    const delCatAlias = e.target.closest('[data-ot-del-cat-alias-raw]');
+    if (delCatAlias) {
+        try {
+            const linkId = delCatAlias.dataset.otDelCatAliasLink || 'people';
+            const rawVal = delCatAlias.dataset.otDelCatAliasRaw || '';
+            ontimeState = await api(`/api/ontime/catalog-aliases/${encodeURIComponent(linkId)}/${encodeURIComponent(rawVal)}`, 'DELETE');
+            renderAll();
+            toast('Catalog association reset');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
     const delAlias = e.target.closest('[data-ot-del-alias]');
     if (delAlias) {
         try {
@@ -872,10 +982,54 @@ document.addEventListener('click', async e => {
             ruleDraft = createMappingsDraft(ontimeState, variableSets);
             renderAll();
             toast(`Saved mapping "${newRule.name}"`);
+        } else if (act === 'save-catalog-link') {
+            const strip = document.querySelector('[data-ot-active-link]');
+            const linkId = strip?.dataset.otActiveLink || activeCatalogLinkId;
+            const links = ontimeState?.catalogLinks || [];
+            const curLink = links.find(l => l.id === linkId);
+            if (!curLink) throw new Error('Catalog linker not found');
+            const updatedLink = {
+                id: curLink.id,
+                kind: curLink.kind,
+                name: ($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name,
+                setId: $('ot-cat-set')?.value || '',
+                ontimeFields: String($('ot-cat-fields')?.value || '').split(',').map(s => s.trim()).filter(Boolean),
+                iconField: $('ot-cat-icon-field')?.value || '',
+                colorField: $('ot-cat-color-field')?.value || '',
+                enabled: true
+            };
+            const nextLinks = links
+                .filter(l => !l.virtual || l.id === linkId || l.setId)
+                .map(l => (l.id === linkId ? updatedLink : l));
+            if (!nextLinks.some(l => l.id === linkId)) nextLinks.push(updatedLink);
+            ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
+            renderAll();
+            toast(`Saved "${updatedLink.name}" catalog linker`);
+        } else if (act === 'save-field-map') {
+            const extraRaw = $('ot-fm-extra')?.value || '';
+            const fieldMap = {
+                title: ($('ot-fm-title')?.value || '').trim() || DEFAULT_FIELD_MAP.title,
+                category: ($('ot-fm-category')?.value || '').trim() || DEFAULT_FIELD_MAP.category,
+                system: ($('ot-fm-system')?.value || '').trim() || DEFAULT_FIELD_MAP.system,
+                systemTech: ($('ot-fm-system-tech')?.value || '').trim() || DEFAULT_FIELD_MAP.systemTech,
+                year: ($('ot-fm-year')?.value || '').trim() || DEFAULT_FIELD_MAP.year,
+                players: ($('ot-fm-players')?.value || '').trim() || DEFAULT_FIELD_MAP.players,
+                hosts: ($('ot-fm-hosts')?.value || '').trim() || DEFAULT_FIELD_MAP.hosts,
+                commentators: ($('ot-fm-commentators')?.value || '').trim() || DEFAULT_FIELD_MAP.commentators,
+                extraFields: extraRaw.split(',').map(s => s.trim()).filter(Boolean)
+            };
+            ontimeState = await api('/api/ontime/config', 'POST', { fieldMap });
+            renderAll();
+            toast('Ontime field schema map saved');
+        } else if (act === 'reset-field-map') {
+            ontimeState = await api('/api/ontime/config', 'POST', { fieldMap: { ...DEFAULT_FIELD_MAP } });
+            renderAll();
+            toast('Field map reset to marathon defaults');
         } else if (act === 'create-starter') {
             const peopleSetId = $('ot-starter-people')?.value;
+            const systemsSetId = $('ot-starter-systems')?.value || '';
             const setId = $('ot-starter-id')?.value || 'lineup';
-            const res = await api('/api/ontime/create-starter-set', 'POST', { peopleSetId, setId });
+            const res = await api('/api/ontime/create-starter-set', 'POST', { peopleSetId, systemsSetId, setId });
             ontimeState = res.state;
             const varsRes = await api('/api/variables').catch(() => ({ sets: [] }));
             variableSets = Array.isArray(varsRes?.sets) ? varsRes.sets : variableSets;
@@ -980,25 +1134,46 @@ document.addEventListener('change', async e => {
         renderTwitchPanel();
         return;
     }
-    if (t.matches('[data-ot-people-filter="unmatched"]')) {
-        onlyUnmatchedPeople = t.checked;
+    if (t.matches('[data-ot-catalog-filter="unmatched"]')) {
+        onlyUnmatchedCatalog = t.checked;
         renderMappingsPanel();
         return;
     }
-    if (t.id === 'ot-people-set') {
+    if (t.matches('[data-ot-cat-set-link]') || t.id === 'ot-cat-icon-field' || t.id === 'ot-cat-color-field') {
+        const strip = document.querySelector('[data-ot-active-link]');
+        const linkId = t.dataset.otCatSetLink || strip?.dataset.otActiveLink || activeCatalogLinkId;
+        const links = ontimeState?.catalogLinks || [];
+        const curLink = links.find(l => l.id === linkId);
+        if (!curLink) return;
+        const setChanged = t.matches('[data-ot-cat-set-link]');
         try {
-            ontimeState = await api('/api/ontime/config', 'POST', { peopleSetId: t.value || '' });
+            const updatedLink = {
+                id: curLink.id,
+                kind: curLink.kind,
+                name: ($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name,
+                setId: $('ot-cat-set')?.value || '',
+                ontimeFields: String($('ot-cat-fields')?.value || (curLink.ontimeFields || []).join(', ')).split(',').map(s => s.trim()).filter(Boolean),
+                iconField: setChanged ? '' : ($('ot-cat-icon-field')?.value || ''),
+                colorField: setChanged ? '' : ($('ot-cat-color-field')?.value || ''),
+                enabled: true
+            };
+            const nextLinks = links
+                .filter(l => !l.virtual || l.id === linkId || l.setId)
+                .map(l => (l.id === linkId ? updatedLink : l));
+            if (!nextLinks.some(l => l.id === linkId)) nextLinks.push(updatedLink);
+            ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
             renderAll();
-            toast('People Roster Variable Set updated');
+            toast(`Updated "${updatedLink.name}" catalog linker`);
         } catch (err) { showError(err.message); }
         return;
     }
-    if (t.matches('[data-ot-alias-raw]')) {
-        const rawName = t.dataset.otAliasRaw;
+    if (t.matches('[data-ot-cat-alias-raw]')) {
+        const linkId = t.dataset.otCatAliasLink || 'people';
+        const rawValue = t.dataset.otCatAliasRaw;
         try {
-            ontimeState = await api('/api/ontime/people-aliases', 'POST', { rawName, entryId: t.value || '' });
+            ontimeState = await api('/api/ontime/catalog-aliases', 'POST', { linkId, rawValue, entryId: t.value || '' });
             renderAll();
-            toast(t.value ? `Linked "${rawName}" across the entire schedule` : `Cleared alias for "${rawName}"`);
+            toast(t.value ? `Linked "${rawValue}" across the schedule` : `Cleared alias for "${rawValue}"`);
         } catch (err) { showError(err.message); }
         return;
     }
@@ -1071,6 +1246,8 @@ function init() {
     try {
         const saved = localStorage.getItem(TAB_STORAGE_KEY);
         if (saved) switchTab(saved);
+        const savedCat = localStorage.getItem(CATALOG_STORAGE_KEY);
+        if (savedCat) activeCatalogLinkId = savedCat;
     } catch { /* ignore */ }
     void loadAll();
     connectLiveSocket({

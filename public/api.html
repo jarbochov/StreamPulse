@@ -3094,16 +3094,39 @@
                 },
                 {
                     method: 'GET', path: '/api/ontime',
-                    desc: 'Get full Ontime state, detected fields, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
+                    desc: 'Get full Ontime state, detected fields, fieldMap, catalogLinks, catalogAudits, mappings, cue overrides, and enriched schedule (requires ontime_enabled)'
                 },
                 {
                     method: 'POST', path: '/api/ontime/config',
-                    desc: 'Update Ontime URL, auth token, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
-                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "filters": [{ "field": "System_Original", "contains": "Break, Tech" }, { "field": "title", "contains": "Sponsor" }], "overlayDelaySeconds": 0 }'
+                    desc: 'Update Ontime URL, auth token, fieldMap, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
+                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "fieldMap": { "system": "System_Original", "systemTech": "System_Tech", "extraFields": ["Incentive"] }, "filters": [{ "field": "System_Original", "contains": "Break, Tech" }], "overlayDelaySeconds": 0 }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-links',
+                    desc: 'Save or upsert Variable Set catalog linkers (People, Systems, Games, or Custom fields with logo/color auto-detection)',
+                    body: '{ "link": { "id": "systems", "name": "Systems", "kind": "systems", "setId": "systems", "ontimeFields": ["System_Original", "System_Tech"] } }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/catalog-links/:linkId',
+                    desc: 'Remove a Variable Set catalog linker and its aliases'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-aliases',
+                    desc: 'Associate a raw Ontime value (person, system, game, or custom) with a Variable Set entry across all cues and overlays',
+                    body: '{ "linkId": "systems", "rawValue": "Super Famicom", "entryId": "snes" }'
+                },
+                {
+                    method: 'DELETE', path: '/api/ontime/catalog-aliases/:linkId/:rawValue',
+                    desc: 'Remove a saved catalog value alias'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/catalog-entries',
+                    desc: '1-click create a new entry inside the linked Variable Set from an unmatched Ontime value and re-sync immediately',
+                    body: '{ "setId": "systems", "linkId": "systems", "rawValue": "Analogue Pocket", "label": "Analogue Pocket" }'
                 },
                 {
                     method: 'POST', path: '/api/ontime/people-aliases',
-                    desc: 'Associate an Ontime person name with a People Variable Set entry across the entire schedule and overlays',
+                    desc: 'Alias shorthand to associate an Ontime person name with a People Variable Set entry across the schedule and overlays',
                     body: '{ "rawName": "Jarbo", "entryId": "jared" }'
                 },
                 {
@@ -3112,8 +3135,8 @@
                 },
                 {
                     method: 'POST', path: '/api/ontime/create-starter-set',
-                    desc: 'Create a 2-slot Marathon Lineup Variable Set linked to a People set and wire Ontime mappings',
-                    body: '{ "peopleSetId": "people", "setId": "lineup", "name": "Marathon Lineup" }'
+                    desc: 'Create a 2-slot Marathon Lineup Variable Set linked to People (and optionally Systems) and wire Ontime mappings',
+                    body: '{ "peopleSetId": "people", "systemsSetId": "systems", "setId": "lineup", "name": "Marathon Lineup" }'
                 },
                 {
                     method: 'POST', path: '/api/ontime/overrides/:cueId',

@@ -1,0 +1,547 @@
+'use strict';
+
+/**
+ * Unified Variable Set Catalog Linkers for Ontime Integration.
+ *
+ * Allows binding ANY Ontime field or field group (People, Systems, Games, or
+ * custom fields) to ANY StreamPulse Variable Set with:
+ *  - Auto-matching by ID, slug, label, or any text field value
+ *  - Global persistent aliases per catalog linker (backward-compatible with personAliases)
+ *  - Automatic logo/image/icon & brand color field detection on the target Variable Set
+ *  - Unified audit reports (Matched / Linked Alias / Needs Match) + 1-click entry creation
+ *  - Event enrichment (resolved players/hosts/commentators, systemMeta, systemTechMeta,
+ *    gameMeta with curated cover art, and custom catalog lookups)
+ */
+
+const {
+    DEFAULT_FIELD_MAP,
+    normalizeFieldMap,
+    getFieldListForRole,
+    getCustomValue,
+    parseFieldList
+} = require('./ontime-schedule');
+
+const VALID_KINDS = ['people', 'systems', 'games', 'custom'];
+
+function cleanStr(val, max = 200) {
+    return String(val ?? '').trim().slice(0, max);
+}
+
+function slugifyId(raw, max = 40) {
+    return String(raw || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, max);
+}
+
+function defaultFieldsForKind(kind, fieldMap = DEFAULT_FIELD_MAP) {
+    const fm = normalizeFieldMap(fieldMap);
+    if (kind === 'people') {
+        return [
+            ...getFieldListForRole(fm, 'player'),
+            ...getFieldListForRole(fm, 'commentator'),
+            ...getFieldListForRole(fm, 'host')
+        ];
+    }
+    if (kind === 'systems') {
+        return [fm.system, fm.systemTech].filter(Boolean);
+    }
+    if (kind === 'games') {
+        return [fm.title || 'title'];
+    }
+    return [];
+}
+
+function defaultNameForKind(kind) {
+    if (kind === 'people') return 'People';
+    if (kind === 'systems') return 'Systems';
+    if (kind === 'games') return 'Games';
+    return 'Custom Catalog';
+}
+
+function normalizeCatalogLink(raw = {}, idx = 0, fieldMap = DEFAULT_FIELD_MAP) {
+    if (!raw || typeof raw !== 'object') return null;
+    const kind = VALID_KINDS.includes(raw.kind) ? raw.kind : 'custom';
+    const id = slugifyId(raw.id || (kind !== 'custom' ? kind : `cat_${idx + 1}`), 48) || `cat_${idx + 1}`;
+    const name = cleanStr(raw.name, 60) || defaultNameForKind(kind);
+    const setId = cleanStr(raw.setId, 80);
+    const parsedFields = parseFieldList(raw.ontimeFields);
+    const ontimeFields = parsedFields.length ? parsedFields : defaultFieldsForKind(kind, fieldMap);
+    return {
+        id,
+        name,
+        kind,
+        setId,
+        ontimeFields,
+        iconField: cleanStr(raw.iconField, 60),
+        colorField: cleanStr(raw.colorField, 60),
+        enabled: raw.enabled !== false
+    };
+}
+
+function normalizeCatalogAliases(rawAliases = {}, legacyPersonAliases = {}) {
+    const out = {};
+    if (rawAliases && typeof rawAliases === 'object') {
+        for (const [linkId, bucket] of Object.entries(rawAliases)) {
+            const cleanLinkId = slugifyId(linkId, 48);
+            if (!cleanLinkId || !bucket || typeof bucket !== 'object') continue;
+            const normBucket = {};
+            for (const [k, v] of Object.entries(bucket)) {
+                const rawName = cleanStr(typeof v === 'string' ? k : (v?.rawName || k), 160);
+                const entryId = cleanStr(typeof v === 'string' ? v : v?.entryId, 120);
+                if (!rawName || !entryId) continue;
+                normBucket[rawName.toLowerCase()] = {
+                    rawName,
+                    entryId,
+                    updatedAt: Number(v?.updatedAt) || Date.now()
+                };
+            }
+            if (Object.keys(normBucket).length) out[cleanLinkId] = normBucket;
+        }
+    }
+    // Merge legacy personAliases into the 'people' bucket if present
+    if (legacyPersonAliases && typeof legacyPersonAliases === 'object') {
+        const peopleBucket = { ...(out.people || {}) };
+        for (const [k, v] of Object.entries(legacyPersonAliases)) {
+            const rawName = cleanStr(typeof v === 'string' ? k : (v?.rawName || k), 160);
+            const entryId = cleanStr(typeof v === 'string' ? v : v?.entryId, 120);
+            if (!rawName || !entryId) continue;
+            const lower = rawName.toLowerCase();
+            if (!peopleBucket[lower]) {
+                peopleBucket[lower] = {
+                    rawName,
+                    entryId,
+                    updatedAt: Number(v?.updatedAt) || Date.now()
+                };
+            }
+        }
+        if (Object.keys(peopleBucket).length) out.people = peopleBucket;
+    }
+    return out;
+}
+
+function matchEntryInSet(setObj, rawValue) {
+    if (!setObj || !Array.isArray(setObj.roster)) return null;
+    const str = cleanStr(rawValue, 160);
+    if (!str) return null;
+    const lower = str.toLowerCase();
+    const slug = slugifyId(str, 60);
+    const enabled = setObj.roster.filter(e => e && e.enabled !== false);
+    // 1. Exact ID or slug
+    let hit = enabled.find(e => e.id === str || e.id.toLowerCase() === lower || (slug && e.id === slug));
+    if (hit) return hit;
+    // 2. Exact label (case-insensitive)
+    hit = enabled.find(e => String(e.label || '').trim().toLowerCase() === lower);
+    if (hit) return hit;
+    // 3. Any text field exact match (e.g. Display Name / Short Code / Alias)
+    hit = enabled.find(e => Object.values(e.values || {}).some(v => typeof v === 'string' && v.trim().toLowerCase() === lower));
+    return hit || null;
+}
+
+function resolveCatalogFieldMeta(setObj, link = {}) {
+    if (!setObj || !Array.isArray(setObj.fields)) {
+        return { iconField: '', iconFieldType: '', colorField: '' };
+    }
+    const fields = setObj.fields;
+    let iconFieldObj = link.iconField
+        ? fields.find(f => f.key === link.iconField)
+        : null;
+    if (!iconFieldObj) {
+        const mediaFields = fields.filter(f => f.type === 'image' || f.type === 'icon');
+        iconFieldObj = mediaFields.find(f => /(logo|icon|cover|art|box|avatar|image|badge|emblem)/i.test(f.key))
+            || mediaFields[0]
+            || null;
+    }
+    let colorFieldObj = link.colorField
+        ? fields.find(f => f.key === link.colorField)
+        : null;
+    if (!colorFieldObj) {
+        colorFieldObj = fields.find(f => f.type === 'color') || null;
+    }
+    return {
+        iconField: iconFieldObj?.key || '',
+        iconFieldType: iconFieldObj?.type || '',
+        colorField: colorFieldObj?.key || ''
+    };
+}
+
+function extractEntryMeta(entry, setObj, link = {}) {
+    if (!entry) return null;
+    const { iconField, iconFieldType, colorField } = resolveCatalogFieldMeta(setObj, link);
+    const values = entry.values && typeof entry.values === 'object' ? entry.values : {};
+    const icon = iconField ? cleanStr(values[iconField], 500) : '';
+    const color = colorField ? cleanStr(values[colorField], 40) : '';
+    return {
+        entryId: entry.id,
+        label: entry.label || entry.id,
+        icon,
+        iconType: icon ? (iconFieldType === 'icon' ? 'icon' : 'image') : '',
+        color
+    };
+}
+
+function matchCatalogValue(rawValue, link, targetSet, catalogAliases = {}, legacyPersonAliases = {}) {
+    const clean = cleanStr(rawValue, 160);
+    if (!clean || !targetSet) return { entry: null, via: '' };
+    const lower = clean.toLowerCase();
+    const linkBucket = link?.id ? catalogAliases[link.id] : null;
+    const alias = linkBucket?.[lower] || (link?.kind === 'people' ? legacyPersonAliases[lower] : null);
+    if (alias?.entryId) {
+        const byAlias = (targetSet.roster || []).find(e => e && e.enabled !== false && e.id === alias.entryId);
+        if (byAlias) return { entry: byAlias, via: 'alias' };
+    }
+    const direct = matchEntryInSet(targetSet, clean);
+    if (direct) return { entry: direct, via: 'match' };
+    return { entry: null, via: '' };
+}
+
+function matchValueAcrossSetAliases(rawValue, targetSet, catalogLinks = [], catalogAliases = {}, legacyPersonAliases = {}) {
+    const clean = cleanStr(rawValue, 160);
+    if (!clean || !targetSet) return { entry: null, via: '' };
+    const lower = clean.toLowerCase();
+    for (const link of catalogLinks) {
+        if (!link || !link.enabled || link.setId !== targetSet.id) continue;
+        const alias = catalogAliases[link.id]?.[lower];
+        if (alias?.entryId) {
+            const byAlias = (targetSet.roster || []).find(e => e && e.enabled !== false && e.id === alias.entryId);
+            if (byAlias) return { entry: byAlias, via: 'alias' };
+        }
+    }
+    const legacy = legacyPersonAliases[lower];
+    if (legacy?.entryId) {
+        const byAlias = (targetSet.roster || []).find(e => e && e.enabled !== false && e.id === legacy.entryId);
+        if (byAlias) return { entry: byAlias, via: 'alias' };
+    }
+    const direct = matchEntryInSet(targetSet, clean);
+    if (direct) return { entry: direct, via: 'match' };
+    return { entry: null, via: '' };
+}
+
+function detectDefaultSetForKind(kind, sets) {
+    const patterns = {
+        people: /^(people|volunteers|runners|casters|hosts|talent|players)$/i,
+        systems: /^(systems|consoles|platforms|hardware)$/i,
+        games: /^(games|titles|runs|library)$/i
+    };
+    const re = patterns[kind];
+    if (!re) return null;
+    return sets.find(s => re.test(String(s.id || '')) || re.test(String(s.name || '').trim())) || null;
+}
+
+function resolveEffectiveCatalogLinks(persisted, sets, setsById, resolveLegacyPeopleSet) {
+    const fm = normalizeFieldMap(persisted.config?.fieldMap);
+    const savedLinks = Array.isArray(persisted.catalogLinks) ? persisted.catalogLinks : [];
+    const result = savedLinks.map(l => ({ ...l, ontimeFields: [...(l.ontimeFields || [])] }));
+
+    // Ensure a 'people' linker is always present (synthesized seamlessly from legacy peopleSetId / auto-detect)
+    let peopleLink = result.find(l => l.kind === 'people');
+    if (!peopleLink) {
+        const legacySet = resolveLegacyPeopleSet(sets, setsById);
+        peopleLink = normalizeCatalogLink({
+            id: 'people',
+            name: 'People',
+            kind: 'people',
+            setId: persisted.config?.peopleSetId || legacySet?.id || '',
+            ontimeFields: defaultFieldsForKind('people', fm),
+            enabled: true
+        }, 0, fm);
+        peopleLink._virtual = true;
+        result.unshift(peopleLink);
+    } else if (!peopleLink.setId) {
+        const legacySet = resolveLegacyPeopleSet(sets, setsById);
+        if (legacySet) peopleLink.setId = legacySet.id;
+    }
+    return result;
+}
+
+function extractFieldValuesFromEvent(event, fieldName, fm) {
+    const cleanField = cleanStr(fieldName, 80);
+    if (!cleanField || !event) return [];
+    const lower = cleanField.toLowerCase();
+    if (lower === 'title' || lower === fm.title.toLowerCase()) {
+        const v = event.rawTitle || event.title || getCustomValue(event, cleanField);
+        return v ? [v] : [];
+    }
+    if (lower === 'system' || lower === fm.system.toLowerCase()) {
+        const v = event.rawSystem || event.system || getCustomValue(event, cleanField);
+        return v ? [v] : [];
+    }
+    if (lower === 'systemtech' || lower === 'system_tech' || lower === fm.systemTech.toLowerCase()) {
+        const v = event.rawSystemTech || event.systemTech || getCustomValue(event, cleanField);
+        return v ? [v] : [];
+    }
+    if (lower === 'year' || lower === fm.year.toLowerCase()) {
+        const v = event.year || getCustomValue(event, cleanField);
+        return v ? [v] : [];
+    }
+    if (lower === 'category' || lower === 'subtitle' || lower === fm.category.toLowerCase()) {
+        const v = event.category || event.subtitle || getCustomValue(event, cleanField);
+        return v ? [v] : [];
+    }
+    const v = getCustomValue(event, cleanField);
+    return v ? [v] : [];
+}
+
+function buildCatalogAuditForLink(events, link, targetSet, catalogAliases, legacyPersonAliases, fieldMap, extraRoleFields = []) {
+    const fm = normalizeFieldMap(fieldMap);
+    const byLower = new Map();
+    const fieldList = [...new Set([...(link.ontimeFields || []), ...extraRoleFields])].filter(Boolean);
+
+    for (const ev of (events || [])) {
+        if (!ev || ev.isBreak) continue;
+        const seenInCue = new Set();
+        const collectVal = raw => {
+            const val = cleanStr(raw, 160);
+            if (!val) return;
+            const key = val.toLowerCase();
+            if (!byLower.has(key)) {
+                byLower.set(key, { rawValue: val, cueCount: 0, sampleCues: [] });
+            }
+            if (!seenInCue.has(key)) {
+                seenInCue.add(key);
+                const rec = byLower.get(key);
+                rec.cueCount += 1;
+                if (ev.title && rec.sampleCues.length < 3) rec.sampleCues.push(ev.title);
+            }
+        };
+
+        for (const fieldName of fieldList) {
+            for (const v of extractFieldValuesFromEvent(ev, fieldName, fm)) collectVal(v);
+        }
+        if (link.kind === 'people') {
+            for (const name of (ev.rawPlayers || ev.players || [])) collectVal(name);
+            for (const name of (ev.rawCommentators || ev.commentators || [])) collectVal(name);
+            for (const name of (ev.rawHosts || ev.hosts || [])) collectVal(name);
+        }
+    }
+
+    const fieldMeta = resolveCatalogFieldMeta(targetSet, link);
+    const items = [];
+    for (const rec of byLower.values()) {
+        const { entry, via } = matchCatalogValue(rec.rawValue, link, targetSet, catalogAliases, legacyPersonAliases);
+        const meta = entry ? extractEntryMeta(entry, targetSet, link) : null;
+        const status = !targetSet ? 'unlinked' : (entry ? (via === 'alias' ? 'aliased' : 'matched') : 'unmatched');
+        items.push({
+            rawValue: rec.rawValue,
+            rawName: rec.rawValue, // backward-compatible alias for peopleAudit consumers
+            cueCount: rec.cueCount,
+            sampleCues: rec.sampleCues,
+            status,
+            matchedEntryId: meta?.entryId || '',
+            matchedLabel: meta?.label || '',
+            matchedIcon: meta?.icon || '',
+            matchedIconType: meta?.iconType || '',
+            matchedColor: meta?.color || '',
+            matchedVia: via
+        });
+    }
+
+    const rank = s => (s === 'unmatched' ? 0 : s === 'aliased' ? 1 : 2);
+    items.sort((a, b) => rank(a.status) - rank(b.status) || b.cueCount - a.cueCount || a.rawValue.localeCompare(b.rawValue));
+
+    return {
+        id: link.id,
+        name: link.name,
+        kind: link.kind,
+        setId: targetSet?.id || link.setId || '',
+        setName: targetSet ? (targetSet.name || targetSet.id) : '',
+        ontimeFields: link.ontimeFields || [],
+        iconField: fieldMeta.iconField,
+        iconFieldType: fieldMeta.iconFieldType,
+        colorField: fieldMeta.colorField,
+        enabled: link.enabled !== false,
+        totalValues: items.length,
+        matchedCount: items.filter(i => i.status === 'matched').length,
+        aliasedCount: items.filter(i => i.status === 'aliased').length,
+        unmatchedCount: items.filter(i => i.status === 'unmatched').length,
+        items
+    };
+}
+
+function enrichEventWithCatalogs(event, {
+    setsById,
+    effectiveLinks = [],
+    cueOverrides = {},
+    catalogAliases = {},
+    legacyPersonAliases = {},
+    fieldMap = DEFAULT_FIELD_MAP
+}) {
+    if (!event) return null;
+    const fm = normalizeFieldMap(fieldMap);
+    const override = cueOverrides[event.id];
+    const ovRoles = override?.roles || {};
+
+    const peopleLink = effectiveLinks.find(l => l.kind === 'people' && l.enabled !== false) || null;
+    const peopleSet = peopleLink?.setId ? (setsById.get(peopleLink.setId) || null) : null;
+
+    const findEntryById = id => {
+        if (!id) return null;
+        if (peopleSet) {
+            const hit = (peopleSet.roster || []).find(e => e && e.id === id);
+            if (hit) return hit;
+        }
+        for (const set of setsById.values()) {
+            const hit = (set.roster || []).find(e => e && e.id === id);
+            if (hit) return hit;
+        }
+        return null;
+    };
+
+    const resolveSlotList = (roleKind, maxCount, rawArr) => {
+        const outNames = [];
+        const meta = {};
+        const configuredFields = getFieldListForRole(fm, roleKind);
+        for (let i = 1; i <= maxCount; i++) {
+            const roleKey = `${roleKind}_${i}`;
+            const customKey = configuredFields[i - 1] || `${roleKind[0].toUpperCase()}${roleKind.slice(1)}_${i}`;
+            const rawName = getCustomValue(event, customKey) || (rawArr[i - 1] || '');
+            const hasOv = Object.prototype.hasOwnProperty.call(ovRoles, roleKey);
+            if (hasOv) {
+                const ovVal = ovRoles[roleKey];
+                if (!ovVal) {
+                    meta[roleKey] = { raw: rawName, entryId: '', label: '', status: 'cleared' };
+                    continue;
+                }
+                const entry = findEntryById(ovVal);
+                const label = entry ? (entry.label || entry.id) : ovVal;
+                outNames.push(label);
+                meta[roleKey] = { raw: rawName, entryId: entry?.id || ovVal, label, status: 'overridden' };
+                continue;
+            }
+            if (!rawName) continue;
+            const { entry, via } = matchCatalogValue(rawName, peopleLink, peopleSet, catalogAliases, legacyPersonAliases);
+            if (entry) {
+                const label = entry.label || entry.id;
+                outNames.push(label);
+                meta[roleKey] = { raw: rawName, entryId: entry.id, label, status: via === 'alias' ? 'aliased' : 'matched' };
+            } else {
+                outNames.push(rawName);
+                meta[roleKey] = { raw: rawName, entryId: '', label: rawName, status: peopleSet ? 'unmatched' : 'raw' };
+            }
+        }
+        return { outNames, meta };
+    };
+
+    const playersRes = resolveSlotList('player', 5, event.players || []);
+    const commRes = resolveSlotList('commentator', 3, event.commentators || []);
+    const hostsRes = resolveSlotList('host', 2, event.hosts || []);
+
+    // Resolve Systems, Games, and Custom Catalog Linkers
+    let resolvedSystem = event.system || '';
+    let resolvedSystemTech = event.systemTech || '';
+    let resolvedTitle = event.title || '';
+    let coverArt = event.coverArt || '';
+    let systemMeta = null;
+    let systemTechMeta = null;
+    let gameMeta = null;
+    const resolvedCatalogs = {};
+
+    for (const link of effectiveLinks) {
+        if (!link || link.enabled === false || link.kind === 'people') continue;
+        const targetSet = link.setId ? setsById.get(link.setId) : null;
+        if (!targetSet) continue;
+
+        if (link.kind === 'systems') {
+            const lowerFields = (link.ontimeFields || []).map(f => f.toLowerCase());
+            const wantsSystem = !lowerFields.length
+                || lowerFields.includes(fm.system.toLowerCase())
+                || lowerFields.includes('system')
+                || lowerFields.includes('system_original');
+            const wantsTech = !lowerFields.length
+                || lowerFields.includes(fm.systemTech.toLowerCase())
+                || lowerFields.includes('system_tech')
+                || lowerFields.includes('systemtech');
+
+            if (wantsSystem && event.system) {
+                const { entry, via } = matchCatalogValue(event.system, link, targetSet, catalogAliases, legacyPersonAliases);
+                if (entry) {
+                    const meta = extractEntryMeta(entry, targetSet, link);
+                    resolvedSystem = meta.label;
+                    systemMeta = { ...meta, raw: event.system, status: via === 'alias' ? 'aliased' : 'matched' };
+                }
+            }
+            if (wantsTech && event.systemTech) {
+                const { entry, via } = matchCatalogValue(event.systemTech, link, targetSet, catalogAliases, legacyPersonAliases);
+                if (entry) {
+                    const meta = extractEntryMeta(entry, targetSet, link);
+                    resolvedSystemTech = meta.label;
+                    systemTechMeta = { ...meta, raw: event.systemTech, status: via === 'alias' ? 'aliased' : 'matched' };
+                }
+            }
+        } else if (link.kind === 'games') {
+            if (event.title) {
+                const { entry, via } = matchCatalogValue(event.title, link, targetSet, catalogAliases, legacyPersonAliases);
+                if (entry) {
+                    const meta = extractEntryMeta(entry, targetSet, link);
+                    resolvedTitle = meta.label;
+                    gameMeta = {
+                        entryId: meta.entryId,
+                        label: meta.label,
+                        coverArt: meta.iconType === 'image' ? meta.icon : '',
+                        color: meta.color,
+                        raw: event.title,
+                        status: via === 'alias' ? 'aliased' : 'matched'
+                    };
+                    if (gameMeta.coverArt) coverArt = gameMeta.coverArt;
+                }
+            }
+        } else {
+            // Custom catalog linker: resolve each configured Ontime field
+            const entries = {};
+            for (const fName of (link.ontimeFields || [])) {
+                const vals = extractFieldValuesFromEvent(event, fName, fm);
+                const rawVal = vals[0] || '';
+                if (!rawVal) continue;
+                const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
+                if (entry) {
+                    const meta = extractEntryMeta(entry, targetSet, link);
+                    entries[fName] = { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                } else {
+                    entries[fName] = { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
+                }
+            }
+            if (Object.keys(entries).length) resolvedCatalogs[link.id] = entries;
+        }
+    }
+
+    return {
+        ...event,
+        rawTitle: event.title || '',
+        title: resolvedTitle,
+        rawSystem: event.system || '',
+        system: resolvedSystem,
+        rawSystemTech: event.systemTech || '',
+        systemTech: resolvedSystemTech,
+        rawPlayers: [...(event.players || [])],
+        rawCommentators: [...(event.commentators || [])],
+        rawHosts: [...(event.hosts || [])],
+        players: playersRes.outNames,
+        commentators: commRes.outNames,
+        hosts: hostsRes.outNames,
+        ...(coverArt ? { coverArt } : {}),
+        ...(systemMeta ? { systemMeta } : {}),
+        ...(systemTechMeta ? { systemTechMeta } : {}),
+        ...(gameMeta ? { gameMeta } : {}),
+        ...(Object.keys(resolvedCatalogs).length ? { resolvedCatalogs } : {}),
+        resolvedRoles: { ...playersRes.meta, ...commRes.meta, ...hostsRes.meta }
+    };
+}
+
+module.exports = {
+    VALID_KINDS,
+    slugifyId,
+    defaultFieldsForKind,
+    defaultNameForKind,
+    normalizeCatalogLink,
+    normalizeCatalogAliases,
+    matchEntryInSet,
+    resolveCatalogFieldMeta,
+    extractEntryMeta,
+    matchCatalogValue,
+    matchValueAcrossSetAliases,
+    detectDefaultSetForKind,
+    resolveEffectiveCatalogLinks,
+    buildCatalogAuditForLink,
+    enrichEventWithCatalogs
+};

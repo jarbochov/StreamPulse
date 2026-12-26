@@ -268,19 +268,33 @@ function scheduleValues(status) {
         emit('now.subtitle', c.subtitle || '');
         emit('now.category', c.category || '');
         emit('now.system', c.system || '');
+        emit('now.system_icon', c.systemMeta?.icon || '');
+        emit('now.system_color', c.systemMeta?.color || '');
         emit('now.system_tech', c.systemTech || '');
+        emit('now.system_tech_icon', c.systemTechMeta?.icon || '');
+        emit('now.system_tech_color', c.systemTechMeta?.color || '');
         emit('now.year', c.year || '');
+        emit('now.cover_art', c.coverArt || '');
         emit('now.players', Array.isArray(c.players) ? c.players.join(', ') : '');
         emit('now.hosts', Array.isArray(c.hosts) ? c.hosts.join(', ') : '');
         emit('now.commentators', Array.isArray(c.commentators) ? c.commentators.join(', ') : '');
+        if (c.custom && typeof c.custom === 'object') {
+            for (const [k, v] of Object.entries(c.custom).slice(0, 24)) {
+                const slug = String(k).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+                if (slug && v !== undefined && v !== null) emit(`now.custom.${slug}`, String(v));
+            }
+        }
     }
     if (feed.next) {
         const n = feed.next;
         emit('next.id', n.id || '');
         emit('next.title', n.title || '');
         emit('next.system', n.system || '');
+        emit('next.system_icon', n.systemMeta?.icon || '');
+        emit('next.system_color', n.systemMeta?.color || '');
         emit('next.system_tech', n.systemTech || '');
         emit('next.year', n.year || '');
+        emit('next.cover_art', n.coverArt || '');
         emit('next.players', Array.isArray(n.players) ? n.players.join(', ') : '');
         emit('next.in', n.inText || '');
         emit('next.in_prefix', n.inPrefixText || '');
@@ -292,8 +306,11 @@ function scheduleValues(status) {
         emit(`upcoming.${n}.id`, u.id || '');
         emit(`upcoming.${n}.title`, u.title || '');
         emit(`upcoming.${n}.system`, u.system || '');
+        emit(`upcoming.${n}.system_icon`, u.systemMeta?.icon || '');
+        emit(`upcoming.${n}.system_color`, u.systemMeta?.color || '');
         emit(`upcoming.${n}.system_tech`, u.systemTech || '');
         emit(`upcoming.${n}.year`, u.year || '');
+        emit(`upcoming.${n}.cover_art`, u.coverArt || '');
         emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(', ') : '');
         emit(`upcoming.${n}.in`, u.inText || '');
         emit(`upcoming.${n}.in_prefix`, u.inPrefixText || '');

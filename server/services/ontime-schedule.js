@@ -13,8 +13,62 @@
 
 const DAY_MS = 86400000;
 
+const DEFAULT_FIELD_MAP = Object.freeze({
+    title: 'title',
+    category: 'Game_Type',
+    system: 'System_Original',
+    systemTech: 'System_Tech',
+    year: 'Release_Year',
+    players: 'Player_1, Player_2, Player_3, Player_4, Player_5',
+    hosts: 'Host_1, Host_2',
+    commentators: 'Commentator_1, Commentator_2, Commentator_3',
+    extraFields: []
+});
+
 function cleanStr(val, max = 200) {
     return String(val ?? '').trim().slice(0, max);
+}
+
+function parseFieldList(spec) {
+    if (Array.isArray(spec)) {
+        return spec.map(s => cleanStr(s, 80)).filter(Boolean).slice(0, 20);
+    }
+    return String(spec ?? '')
+        .split(',')
+        .map(s => cleanStr(s, 80))
+        .filter(Boolean)
+        .slice(0, 20);
+}
+
+function normalizeFieldMap(input = {}) {
+    const src = input && typeof input === 'object' ? input : {};
+    const extraFields = parseFieldList(src.extraFields);
+    return {
+        title: cleanStr(src.title, 80) || DEFAULT_FIELD_MAP.title,
+        category: cleanStr(src.category, 80) || DEFAULT_FIELD_MAP.category,
+        system: cleanStr(src.system, 80) || DEFAULT_FIELD_MAP.system,
+        systemTech: cleanStr(src.systemTech, 80) || DEFAULT_FIELD_MAP.systemTech,
+        year: cleanStr(src.year, 80) || DEFAULT_FIELD_MAP.year,
+        players: cleanStr(src.players, 240) || DEFAULT_FIELD_MAP.players,
+        hosts: cleanStr(src.hosts, 240) || DEFAULT_FIELD_MAP.hosts,
+        commentators: cleanStr(src.commentators, 240) || DEFAULT_FIELD_MAP.commentators,
+        extraFields
+    };
+}
+
+function getFieldListForRole(fieldMap, roleKind) {
+    const fm = normalizeFieldMap(fieldMap);
+    const rawSpec = roleKind === 'player'
+        ? fm.players
+        : (roleKind === 'host' ? fm.hosts : fm.commentators);
+    const parts = parseFieldList(rawSpec);
+    if (parts.length > 1) return parts;
+    const single = parts[0] || '';
+    if (!single) return [];
+    if (/_\d+$/.test(single)) return [single];
+    // Single prefix like "Player" or "Runner" -> expand 1..max
+    const max = roleKind === 'player' ? 5 : (roleKind === 'commentator' ? 3 : 2);
+    return Array.from({ length: max }, (_, i) => `${single}_${i + 1}`);
 }
 
 function getMidnightEpochMs(nowMs = Date.now(), timeZone = '') {
@@ -66,14 +120,29 @@ function getCustomValue(event, fieldName) {
     return '';
 }
 
-function collectRoleNames(event, prefix, maxCount = 5) {
+function collectRoleNames(event, prefixOrSpec, maxCount = 5) {
+    const parts = parseFieldList(prefixOrSpec);
     const out = [];
+    if (parts.length > 1) {
+        for (const fieldName of parts) {
+            const val = getCustomValue(event, fieldName);
+            if (val) out.push(val);
+        }
+        return out;
+    }
+    const single = parts[0] || '';
+    if (!single) return out;
+    if (/_\d+$/.test(single)) {
+        const val = getCustomValue(event, single);
+        if (val) out.push(val);
+        return out;
+    }
     for (let i = 1; i <= maxCount; i++) {
-        const val = getCustomValue(event, `${prefix}_${i}`);
+        const val = getCustomValue(event, `${single}_${i}`);
         if (val) out.push(val);
     }
     if (!out.length) {
-        const plural = getCustomValue(event, `${prefix}s`) || getCustomValue(event, prefix);
+        const plural = getCustomValue(event, `${single}s`) || getCustomValue(event, single);
         if (plural) {
             for (const part of plural.split(/[,;&]+/)) {
                 const s = cleanStr(part, 80);
@@ -148,25 +217,35 @@ function formatDurationEstimate(ms) {
     return `${pad(m)}:${pad(s)}`;
 }
 
-function normalizeOntimeEvent(event, { expectedStartMs = null, expectedEndMs = null, isBreak = false, isUpNext = false } = {}) {
+function normalizeOntimeEvent(event, { expectedStartMs = null, expectedEndMs = null, isBreak = false, isUpNext = false, fieldMap = null } = {}) {
+    const fm = normalizeFieldMap(fieldMap);
     const custom = event.custom && typeof event.custom === 'object' ? { ...event.custom } : {};
     const durationMs = Number.isFinite(Number(event.duration)) ? Math.max(0, Number(event.duration)) : 0;
-    const system = getCustomValue(event, 'System_Original') || getCustomValue(event, 'System');
-    const systemTech = getCustomValue(event, 'System_Tech');
-    const year = getCustomValue(event, 'Release_Year') || getCustomValue(event, 'Year');
-    const category = getCustomValue(event, 'Category') || getCustomValue(event, 'Game_Type') || cleanStr(event.note, 120);
+    const title = fm.title === 'title'
+        ? cleanStr(event.title, 160)
+        : (getCustomValue(event, fm.title) || cleanStr(event.title, 160));
+    const system = getCustomValue(event, fm.system) || (fm.system === DEFAULT_FIELD_MAP.system ? getCustomValue(event, 'System') : '');
+    const systemTech = getCustomValue(event, fm.systemTech);
+    const year = getCustomValue(event, fm.year) || (fm.year === DEFAULT_FIELD_MAP.year ? getCustomValue(event, 'Year') : '');
+    const category = getCustomValue(event, fm.category)
+        || (fm.category === DEFAULT_FIELD_MAP.category ? (getCustomValue(event, 'Category') || cleanStr(event.note, 120)) : '');
+    const extra = {};
+    for (const ef of fm.extraFields) {
+        const val = getCustomValue(event, ef);
+        if (val) extra[ef] = val;
+    }
     return {
         id: cleanStr(event.id, 80),
         cue: cleanStr(event.cue, 40),
-        title: cleanStr(event.title, 160),
+        title,
         subtitle: category,
         category,
         system,
         systemTech,
         year,
-        players: collectRoleNames(event, 'Player', 5),
-        commentators: collectRoleNames(event, 'Commentator', 3),
-        hosts: collectRoleNames(event, 'Host', 2),
+        players: collectRoleNames(event, fm.players, 5),
+        commentators: collectRoleNames(event, fm.commentators, 3),
+        hosts: collectRoleNames(event, fm.hosts, 2),
         durationMs,
         estimate: formatDurationEstimate(durationMs),
         timeStartMs: Number.isFinite(Number(event.timeStart)) ? Number(event.timeStart) : 0,
@@ -178,6 +257,7 @@ function normalizeOntimeEvent(event, { expectedStartMs = null, expectedEndMs = n
         isBreak,
         isUpNext,
         skip: Boolean(event.skip),
+        extra,
         custom
     };
 }
@@ -192,6 +272,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
     const filterField = cleanStr(options.filterField, 60) || 'System_Original';
     const filterContains = options.filterContains !== undefined ? String(options.filterContains) : 'Break';
     const filterRules = normalizeFilterRules(options.filters, filterField, filterContains);
+    const fieldMap = normalizeFieldMap(options.fieldMap);
 
     const timer = runtime?.timer && typeof runtime.timer === 'object' ? runtime.timer : {};
     const playback = cleanStr(timer.playback || runtime?.playback, 24).toLowerCase();
@@ -289,6 +370,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
         expectedStartMs: midnightMs + evt.expectedStartRel + liveOffsetMs,
         expectedEndMs: midnightMs + evt.expectedEndRel + liveOffsetMs,
         isBreak: evt.isBreak,
+        fieldMap,
         ...extra
     });
 
@@ -315,7 +397,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
         }
     } else if (eventNowRaw && eventNowRaw.id) {
         const fallbackBreak = isFilteredEvent(eventNowRaw, filterRules);
-        rawCurrent = normalizeOntimeEvent(eventNowRaw, { isBreak: fallbackBreak });
+        rawCurrent = normalizeOntimeEvent(eventNowRaw, { isBreak: fallbackBreak, fieldMap });
         displayCurrent = rawCurrent;
         upcoming = allEvents.filter(e => !e.isBreak && e.id !== rawCurrent.id);
     } else {
@@ -355,6 +437,10 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
 
 module.exports = {
     DAY_MS,
+    DEFAULT_FIELD_MAP,
+    parseFieldList,
+    normalizeFieldMap,
+    getFieldListForRole,
     getMidnightEpochMs,
     extractOrderedEntries,
     getCustomValue,
