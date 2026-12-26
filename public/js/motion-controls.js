@@ -5,10 +5,10 @@ const choices = (values, selected) => values.map(value => {
     return `<option value="${esc(id)}"${String(id) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`;
 }).join('');
 
-export function effectControlsHtml(effect, prefix = '', { inherit = false } = {}) {
+export function effectControlsHtml(effect, prefix = '', { inherit = false, inheritLabel = 'Use Project Transition' } = {}) {
     const engine = window.StreamPulseCreditSuiteEngine;
     const field = (key, label, min, max, step = 0.1) => `<label class="cs-field">${label}<input type="number" data-motion="${prefix}${key}" min="${min}" max="${max}" step="${step}" value="${effect[key]}"></label>`;
-    return `<div class="cs-field"><label>Effect</label><select data-motion="${prefix}type">${choices([...(inherit ? [['inherit', 'Use Project Transition']] : []), ...engine.MOTION_EFFECTS], effect.type)}</select></div>
+    return `<div class="cs-field"><label>Effect</label><select data-motion="${prefix}type">${choices([...(inherit ? [['inherit', inheritLabel]] : []), ...engine.MOTION_EFFECTS], effect.type)}</select></div>
         ${['none', 'inherit'].includes(effect.type) ? '' : `<div class="cs-grid-2">${field('durationSec', 'Duration (s)', 0.05, 30)}${field('delaySec', 'Delay (s)', 0, 60)}</div>
         <div class="cs-field"><label>Easing</label><select data-motion="${prefix}easing">${choices(engine.MOTION_EASINGS, effect.easing)}</select></div>
         ${['slide', 'swipe', 'wipe'].includes(effect.type) ? `<div class="cs-grid-2"><label class="cs-field">Direction<select data-motion="${prefix}direction">${choices(engine.DIRECTIONS, effect.direction)}</select></label>${effect.type !== 'wipe' ? field('distance', 'Travel (% canvas)', 0, 200, 1) : ''}</div>` : ''}
@@ -58,6 +58,8 @@ export function bindMotionControls(root, value, onChange) {
         const result = structuredClone(value), keys = path.split('.');
         let target = result;
         for (const key of keys.slice(0, -1)) target = target[key] ||= {};
+        if (keys.at(-1) === 'type' && ['none', 'inherit'].includes(target.type) &&
+            !['none', 'inherit'].includes(next) && !(target.durationSec > 0)) target.durationSec = 0.6;
         target[keys.at(-1)] = next;
         onChange(result);
     };
@@ -119,7 +121,7 @@ export function mountMotionPathOverlay(root, points, { origin, width, height, on
     return () => { if (raf) cancelAnimationFrame(raf); svg.remove(); };
 }
 
-export function itemMotionHtml(raw) {
+export function itemMotionHtml(raw, { layerDefaults = false } = {}) {
     const motion = window.StreamPulseCreditSuiteEngine.normalizeItemMotion(raw);
     return `<label class="cs-field">Start<select data-motion="startMode">${choices([
         ['with-previous', 'With Previous'], ['after-previous', 'After Previous'], ['at', 'At Cue Time'], ['build', 'On Next Build']
@@ -127,7 +129,7 @@ export function itemMotionHtml(raw) {
         ${motion.startMode === 'at' ? `<label class="cs-field">Cue Offset (s)<input type="number" data-motion="atSec" min="0" max="3600" step=".1" value="${motion.atSec}"></label>` : ''}
         ${motion.startMode === 'build' ? `<label class="cs-field">Build Group<input type="number" data-motion="buildIndex" min="1" max="64" value="${motion.buildIndex}"></label>` : ''}
         <label class="cs-field">Additional Delay (s)<input type="number" data-motion="delaySec" min="0" max="3600" step=".1" value="${motion.delaySec}"></label>
-        </div><details class="cs-acc" open><summary>Entrance</summary><div class="cs-acc-body">${effectControlsHtml(motion.enter, 'enter.')}</div></details>
+        </div><details class="cs-acc" open><summary>Entrance</summary><div class="cs-acc-body">${effectControlsHtml(motion.enter, 'enter.', { inherit: layerDefaults, inheritLabel: 'Use Default Layer Entrance' })}</div></details>
         <details class="cs-acc"><summary>Motion / Emphasis</summary><div class="cs-acc-body">
         <label class="cs-field">Motion<select data-motion="emphasis.type">${choices(['none', 'pulse', 'float', 'wave', 'wiggle', 'bounce', 'path'], motion.emphasis.type)}</select></label>
         ${motion.emphasis.type === 'none' ? '' : `<div class="cs-grid-2"><label class="cs-field">Duration (s)<input type="number" data-motion="emphasis.durationSec" min=".1" max="60" step=".1" value="${motion.emphasis.durationSec}"></label>
@@ -135,5 +137,5 @@ export function itemMotionHtml(raw) {
         ${motion.emphasis.type === 'path' ? '' : `<label class="cs-field">Intensity<input type="number" data-motion="emphasis.intensity" min="0" max="100" value="${motion.emphasis.intensity}"></label>`}</div>
         <label class="cs-check-row"><input type="checkbox" data-motion="emphasis.loop"${motion.emphasis.loop ? ' checked' : ''}>Loop Motion</label>
         ${motion.emphasis.type === 'path' ? '<div data-motion-path="emphasis."></div>' : ''}`}
-        </div></details><details class="cs-acc"><summary>Exit</summary><div class="cs-acc-body">${effectControlsHtml(motion.exit, 'exit.')}</div></details>`;
+        </div></details><details class="cs-acc"><summary>Exit</summary><div class="cs-acc-body">${effectControlsHtml(motion.exit, 'exit.', { inherit: layerDefaults, inheritLabel: 'Use Default Layer Exit' })}</div></details>`;
 }

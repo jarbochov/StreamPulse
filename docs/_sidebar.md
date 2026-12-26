@@ -13,7 +13,7 @@
   * [Overlay Wizards](overlay-wizards.md)
   * [Alerts & SFX](alerts-guide.md)
   * [Promos & Announcements](promo-creator.md)
-  * [Credit Suite](credit-suite.md)
+  * [Graphics & Credits Studio](credit-suite.md)
   * [Closing Credits](credits-guide.md)
 
 * **Interactive & Games**

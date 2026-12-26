@@ -111,7 +111,7 @@ const isHexColor = value => /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(String(value ||
 const state = {
     displays: [], themes: [], defaultThemeId: '', audioInputs: [], usageCounts: {}, sets: [], variables: [], timers: {}, palettes: [], scheduleFeed: null, scheduleRundown: null, ontimeEnabled: false, csvTables: {}, csvAssets: [], csvStatus: '', csvWarning: false, draft: null, baseline: '', previewBinding: null,
     previewBackdrop: 'checker', previewResolution: 'native', dragged: null, previewFrame: 0, loaded: false, busy: false,
-    libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', builderView: 'design', counterPreviewDelta: 0,
+    libraryFilter: 'all', libraryUsage: 'all', librarySort: 'name', libraryLayout: 'cards', builderView: 'design', counterPreviewDelta: 0,
     carouselPreviewIndex: 0, carouselPreviewPaused: false, speakerSimulateSpeaking: false, broadcastPreviewState: {},
     countdownPreviewMode: 'simulate', countdownPreviewRemainingMs: 600000, countdownPreviewPlaying: false, countdownPreviewSpeed: 1, countdownPreviewTimer: 0,
     bingoPreviewStamped: new Set(), checklistPreviewChecked: new Set(), badgePreviewHidden: new Set(), badgePreviewOrder: null, pendingPreviewRedraw: false, pendingLibraryRefresh: false, pendingModuleRender: false
@@ -642,6 +642,13 @@ async function copyToClipboard(text, label) {
     } catch {
         showAlert(`Could not copy ${label.toLowerCase()}.`, 'error');
     }
+}
+
+function applyLibraryLayout() {
+    $('#display-list').classList.toggle('is-list', state.libraryLayout === 'list');
+    document.querySelectorAll('[data-library-layout]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.libraryLayout === state.libraryLayout));
+    });
 }
 
 function renderLibrary() {
@@ -2791,6 +2798,11 @@ function installEvents() {
         try { localStorage.setItem('streampulse:display-library:sort', state.librarySort); } catch { /* Optional preference. */ }
         renderLibrary();
     });
+    document.querySelectorAll('[data-library-layout]').forEach(button => button.addEventListener('click', () => {
+        state.libraryLayout = button.dataset.libraryLayout === 'list' ? 'list' : 'cards';
+        try { localStorage.setItem('streampulse:display-library:layout', state.libraryLayout); } catch { /* Optional preference. */ }
+        applyLibraryLayout();
+    }));
     $('#import-display-btn')?.addEventListener('click', () => $('#import-display-file')?.click());
     $('#import-display-file')?.addEventListener('change', async event => {
         const file = event.target.files?.[0];
@@ -3179,9 +3191,11 @@ async function start() {
         if (['all', 'used', 'unused'].includes(usage)) state.libraryUsage = usage;
         const sort = localStorage.getItem('streampulse:display-library:sort');
         if (['name', 'usage', 'kind'].includes(sort)) state.librarySort = sort;
+        state.libraryLayout = localStorage.getItem('streampulse:display-library:layout') === 'list' ? 'list' : 'cards';
         state.builderView = localStorage.getItem('streampulse:display-library:view') === 'appearance' ? 'appearance' : 'design';
         $('#display-library-search').value = localStorage.getItem('streampulse:display-library:search') || '';
     } catch { /* Optional preferences. */ }
+    applyLibraryLayout();
     try {
         await loadLibrary();
         const requestedId = new URLSearchParams(location.search).get('id');

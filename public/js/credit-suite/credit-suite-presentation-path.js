@@ -2,8 +2,8 @@ import { mountMotionPathOverlay } from '../motion-controls.js';
 
 export function mountPresentationPathStage({ root, scaler, state }) {
     const editing = state.store.presentationPath;
-    if (!editing || state.store.project?.mode !== 'presentation' || state.store.selection.id !== editing.blockId ||
-        state.store.compositeElementId !== editing.elementId || state.store.compositeTab !== 'motion') return;
+    if (!editing || state.store.project?.mode !== 'presentation' || state.store.studioView !== 'timing' ||
+        state.store.selection.id !== editing.blockId || state.store.compositeElementId !== editing.elementId) return;
     const block = state.store.project.blocks.find(block => block.id === editing.blockId);
     const element = block?.composite?.elements.find(element => element.id === editing.elementId);
     const canvas = scaler.querySelector(`.cs-block[data-block-id="${CSS.escape(editing.blockId)}"] .cs-composite-canvas`);

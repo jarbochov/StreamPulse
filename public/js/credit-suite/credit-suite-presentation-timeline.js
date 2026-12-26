@@ -1,16 +1,21 @@
 import { escapeMotionHtml as esc } from '../motion-controls.js';
 import { createPresentationTimingControls } from './credit-suite-presentation-timing.js';
+import { createPresentationBuildControls } from './credit-suite-presentation-builds.js';
 
 export function mountPresentationTimeline({ root, state, stage }) {
     const engine = window.StreamPulseCreditSuiteEngine;
-    let blockId = '', info = null, duration = 8, timer = 0, drag = null, raf = 0, plotWidth = 0;
+    let blockId = '', info = null, duration = 8, axisDuration = 8, timer = 0, drag = null, raf = 0, plotWidth = 0;
     let cursors = [], clock = null, timeInput = null, buildButton = null, previousBuildButton = null;
     let renderedKey = '';
     let inView = true;
     let zoom = 100, zoomRaf = 0, lastTicks = '';
     const zoomKey = 'streampulse.credit-suite.presentation-timeline-zoom';
-    try { zoom = Math.max(100, Math.min(800, Number(localStorage.getItem(zoomKey)) || 100)); } catch {}
+    try { zoom = Math.max(5, Math.min(800, Number(localStorage.getItem(zoomKey)) || 100)); } catch {}
     const timingControls = createPresentationTimingControls({ state, stage });
+    const buildControls = createPresentationBuildControls({ state, stage });
+    const advancedKey = 'streampulse.credit-suite.advanced-timing';
+    let advanced = false;
+    try { advanced = localStorage.getItem(advancedKey) === 'true'; } catch {}
     const helpKey = 'streampulse.credit-suite.timing-help';
     let helpOpen = false;
     try { helpOpen = localStorage.getItem(helpKey) === 'true'; } catch {}
@@ -20,39 +25,47 @@ export function mountPresentationTimeline({ root, state, stage }) {
         const viewport = root.querySelector('.cs-cue-timeline-scroll'), grid = root.querySelector('.cs-cue-timeline-grid');
         const ruler = root.querySelector('[data-cue-ruler]');
         if (!viewport || !ruler || !viewport.clientWidth) return;
-        const anchor = preserveAnchor ? viewport.scrollLeft / Math.max(1, plotWidth) : 0;
+        const anchor = preserveAnchor ? viewport.scrollLeft / Math.max(1, plotWidth) * axisDuration : 0;
+        axisDuration = zoom < 100 ? Math.max(duration, Math.min(3600, duration * 100 / zoom)) : duration;
         const fixed = ruler.parentElement.clientWidth - ruler.clientWidth;
         const fitted = Math.max(parseFloat(getComputedStyle(grid).minWidth) || 0, viewport.clientWidth);
-        const width = Math.round(fixed + (fitted - fixed) * zoom / 100);
+        const width = Math.round(fixed + (fitted - fixed) * Math.max(100, zoom) / 100);
         if (grid.style.width !== `${width}px`) grid.style.width = `${width}px`;
         plotWidth = ruler.clientWidth;
-        if (preserveAnchor) viewport.scrollLeft = anchor * plotWidth;
+        if (preserveAnchor) viewport.scrollLeft = anchor / axisDuration * plotWidth;
         root.querySelector('[data-timeline-zoom]').value = zoom;
-        root.querySelector('[data-zoom-value]').textContent = `${zoom}%`;
+        root.querySelector('[data-zoom-value]').textContent = `${zoom}% · ${Number(axisDuration.toFixed(1))}s`;
         root.querySelector('[data-zoom-fit]').setAttribute('aria-pressed', String(zoom === 100));
-        root.querySelector('[data-zoom-out]').disabled = zoom === 100;
+        root.querySelector('[data-zoom-out]').disabled = zoom === 5;
         root.querySelector('[data-zoom-in]').disabled = zoom === 800;
-        const targetStep = Math.max(duration * 80 / Math.max(1, plotWidth), duration / 200);
+        ruler.setAttribute('aria-valuemax', String(axisDuration));
+        root.querySelectorAll('[data-timing-item]').forEach(bar => {
+            const track = info.tracks.find(item => item.id === bar.dataset.timingItem);
+            if (!track) return;
+            bar.style.left = `${(track.startSec + track.motion.enter.delaySec) / axisDuration * 100}%`;
+            bar.style.width = `${Math.max(.08, track.motion.enter.durationSec) / axisDuration * 100}%`;
+        });
+        const targetStep = Math.max(axisDuration * 80 / Math.max(1, plotWidth), axisDuration / 200);
         const step = [.01, .02, .05, .1, .2, .5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 3600].find(value => value >= targetStep) || 7200;
-        const signature = `${duration}:${step}`;
+        const signature = `${axisDuration}:${step}`;
         if (lastTicks !== signature) {
             lastTicks = signature;
             ruler.querySelectorAll('span').forEach(node => node.remove());
             const ticks = document.createDocumentFragment();
-            for (let index = 0; index * step <= duration + .001; index++) {
+            for (let index = 0; index * step <= axisDuration + .001; index++) {
                 const at = index * step, tick = document.createElement('span');
-                tick.style.left = `${at / duration * 100}%`;
+                tick.style.left = `${at / axisDuration * 100}%`;
                 tick.textContent = `${at.toFixed(step < .1 ? 2 : step < 1 ? 1 : 0)}s`;
-                if (Math.abs(at - duration) < .001) tick.dataset.cueTickEnd = '';
+                if (Math.abs(at - axisDuration) < .001) tick.dataset.cueTickEnd = '';
                 ticks.append(tick);
             }
             ruler.prepend(ticks);
-            grid.style.setProperty('--cs-cue-tick-width', `${step / duration * 100}%`);
+            grid.style.setProperty('--cs-cue-tick-width', `${step / axisDuration * 100}%`);
         }
         updateClock();
     }
     function setZoom(value, reset = false) {
-        zoom = Math.max(100, Math.min(800, Math.round(Number(value) / 25) * 25 || 100));
+        zoom = Math.max(5, Math.min(800, Math.round(Number(value) / 5) * 5 || 100));
         layoutZoom(!reset);
         if (reset) root.querySelector('.cs-cue-timeline-scroll').scrollLeft = 0;
         try { localStorage.setItem(zoomKey, String(zoom)); } catch {}
@@ -60,7 +73,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
     function stopClock() { clearTimeout(timer); timer = 0; }
     function updateClock() {
         stopClock();
-        if (document.hidden || !inView || root.hidden || state.store.studioView !== 'studio' || !info) return;
+        if (document.hidden || !inView || root.hidden || state.store.studioView !== 'timing' || !info) return;
         const preview = stage.renderer.getPreviewState();
         if (!preview || preview.cueId !== blockId) return;
         const t = preview.layout ? 0 : preview.timeSec;
@@ -78,7 +91,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
             const build = Number(cursor.dataset.build || 0);
             const anchor = build ? preview.buildTimes[build] : 0;
             cursor.hidden = preview.layout || !Number.isFinite(anchor) || t < anchor;
-            cursor.style.transform = `translateX(${Math.max(0, Math.min(1, (t - (anchor || 0)) / duration)) * plotWidth}px)`;
+            cursor.style.transform = `translateX(${Math.max(0, Math.min(1, (t - (anchor || 0)) / axisDuration)) * plotWidth}px)`;
         }
         const ruler = root.querySelector('[data-cue-ruler]');
         if (ruler) ruler.setAttribute('aria-valuenow', t.toFixed(1));
@@ -91,8 +104,11 @@ export function mountPresentationTimeline({ root, state, stage }) {
             const target = item.isClip ? project.tracks.flatMap(track => track.clips).find(clip => clip.id === item.id)
                 : block?.composite?.elements.find(element => element.id === item.id);
             if (!target) return;
-            const motion = engine.normalizeItemMotion(target.motion || (item.isClip ? { startMode: 'at' } : {}));
-            if (resize) motion.enter.durationSec = Math.max(.05, Math.min(30, value));
+            const motion = item.isClip ? engine.normalizeItemMotion(target.motion || { startMode: 'at' }) : engine.normalizeLayerMotion(target.motion);
+            if (resize) {
+                if (motion.enter.type === 'inherit') motion.enter = { ...item.motion.enter };
+                motion.enter.durationSec = Math.max(.05, Math.min(30, value));
+            }
             else if (item.buildIndex) {
                 motion.startMode = 'build'; motion.buildIndex = item.buildIndex;
                 motion.delaySec = Math.max(0, value);
@@ -100,6 +116,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
                 motion.startMode = 'at'; motion.atSec = Math.max(0, value); motion.delaySec = 0;
             }
             if (!resize) {
+                if (motion.enter.type === 'inherit' && item.motion.enter.delaySec) motion.enter = { ...item.motion.enter };
                 motion.enter.delaySec = 0;
                 if (item.isClip) target.anchorOffsetSec = 0;
             }
@@ -108,7 +125,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
     }
 
     function seconds(event, bounds) {
-        return Math.max(0, Math.min(3600, (event.clientX - bounds.left) / bounds.width * duration));
+        return Math.max(0, Math.min(3600, (event.clientX - bounds.left) / bounds.width * axisDuration));
     }
     function finishDrag(event) {
         if (!drag) return;
@@ -128,7 +145,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
     function moveDrag(event) {
         if (!drag) return;
         if (drag.item) {
-            const delta = (event.clientX - drag.startX) / drag.bounds.width * duration;
+            const delta = (event.clientX - drag.startX) / drag.bounds.width * axisDuration;
             drag.value = Math.round(Math.max(drag.resize ? .05 : 0, Math.min(drag.resize ? 30 : 3600, drag.initial + delta)) * 100) / 100;
         } else drag.value = Math.round(seconds(event, drag.bounds) * 100) / 100;
         if (!raf) raf = requestAnimationFrame(() => {
@@ -138,8 +155,8 @@ export function mountPresentationTimeline({ root, state, stage }) {
             else {
                 const start = drag.resize ? drag.item.startSec + drag.item.motion.enter.delaySec : drag.value;
                 const width = drag.resize ? drag.value : drag.item.motion.enter.durationSec;
-                drag.bar.style.left = `${start / duration * 100}%`;
-                drag.bar.style.width = `${Math.max(.08, width) / duration * 100}%`;
+                drag.bar.style.left = `${start / axisDuration * 100}%`;
+                drag.bar.style.width = `${Math.max(.08, width) / axisDuration * 100}%`;
                 drag.bar.textContent = `${drag.value.toFixed(2)}s`;
             }
         });
@@ -176,7 +193,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
         if (drag) return;
         stopClock();
         const project = state.store.project;
-        if (project?.mode !== 'presentation') { root.hidden = true; info = null; return; }
+        if (project?.mode !== 'presentation' || state.store.studioView !== 'timing') { root.hidden = true; info = null; return; }
         root.hidden = false;
         const selected = state.getSelectedBlock();
         const clip = state.getSelectedClip()?.clip;
@@ -196,16 +213,18 @@ export function mountPresentationTimeline({ root, state, stage }) {
         const key = `${project.id}:${blockId}`, oldScroll = root.querySelector('.cs-cue-timeline-scroll');
         const scroll = renderedKey === key ? { top: oldScroll?.scrollTop || 0, left: oldScroll?.scrollLeft || 0 } : { top: 0, left: 0 };
         renderedKey = key;
-        root.innerHTML = `<div class="cs-timeline-head"><div><strong>Slide Timeline</strong><span class="cs-cue-subtitle">${esc(block.title || block.id)} / ${info.tracks.length} item tracks</span></div>
-            <div class="cs-topbar-group"><div class="cs-cue-zoom" role="group" aria-label="Timeline scale">
+        root.classList.toggle('cs-simple-builds', !advanced);
+        root.innerHTML = `<div class="cs-timeline-head"><div><strong>${advanced ? 'Slide Timeline' : 'Reveal Steps'}</strong><span class="cs-cue-subtitle">${esc(block.title || block.id)} / ${info.tracks.length} items</span></div>
+            <div class="cs-topbar-group"><button type="button" class="cs-btn cs-btn-sm" data-advanced-timing aria-pressed="${advanced}">${advanced ? 'Simple Reveals' : 'Advanced Timeline'}</button><div class="cs-cue-zoom" role="group" aria-label="Timeline scale">
             <button type="button" class="cs-btn cs-btn-sm" data-zoom-fit title="Fit the complete slide timeline">Fit</button>
             <button type="button" class="cs-btn cs-btn-sm" data-zoom-out aria-label="Zoom timeline out"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-            <label>Zoom <input type="range" min="100" max="800" step="25" value="${zoom}" data-timeline-zoom aria-label="Timeline zoom"></label><output data-zoom-value>${zoom}%</output>
+            <label>Zoom <input type="range" min="5" max="800" step="5" value="${zoom}" data-timeline-zoom aria-label="Timeline zoom"></label><output data-zoom-value>${zoom}%</output>
             <button type="button" class="cs-btn cs-btn-sm" data-zoom-in aria-label="Zoom timeline in"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
             <button type="button" class="cs-btn cs-btn-sm" data-preview-run>Replay Slide</button>
-            ${info.builds.length ? '<button type="button" class="cs-btn cs-btn-sm" data-preview-build-back aria-label="Previous build in local preview" title="Undo the last local reveal"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6-6 6 6 6M3 12h11a6 6 0 0 1 6 6"/></svg></button><button type="button" class="cs-btn cs-btn-sm" data-preview-build title="Reveal the next group locally, not in OBS">Next Build</button>' : ''}
+            ${info.builds.length ? '<button type="button" class="cs-btn cs-btn-sm" data-preview-build-back title="Undo the last reveal locally, not in OBS">Previous Reveal</button><button type="button" class="cs-btn cs-btn-sm" data-preview-build title="Reveal the next group locally, not in OBS">Next Reveal</button>' : '<span class="cs-cue-subtitle">Assign a reveal step to enable preview controls</span>'}
             <button type="button" class="cs-btn cs-btn-sm" data-preview-reset>Edit Layout</button>
             <label class="cs-tl-inline-num">Time<input type="number" min="0" max="3600" step=".1" value="0" data-preview-time aria-label="Preview cue time in seconds">s</label></div></div>
+            ${buildControls.html(info, names)}
             <div class="cs-cue-timing-help"><span data-preview-clock></span><details class="cs-cue-help"${helpOpen ? ' open' : ''}><summary>Timing Help</summary><p>Drag bars for independent starts and their right edges for duration. Click the ruler to scrub; scroll for more tracks. For manual reveals, choose <strong>One Item per Click</strong> below and <strong>Set Click Builds</strong>. Play Slide, then Next Build reveals one item per click; earlier items remain shown. Use matching group numbers to reveal items together. This timeline is local; Live Output / OBS controls broadcast output.</p></details></div>
             <div class="cs-cue-timeline-scroll"><div class="cs-cue-timeline-grid">
             <div class="cs-cue-row cs-cue-ruler"><span>Item / trigger</span><div data-cue-ruler role="slider" tabindex="0" aria-label="Slide preview playhead" aria-valuemin="0" aria-valuemax="${duration}">
@@ -223,11 +242,18 @@ export function mountPresentationTimeline({ root, state, stage }) {
         buildButton = root.querySelector('[data-preview-build]'); cursors = [...root.querySelectorAll('.cs-cue-playhead')];
         previousBuildButton = root.querySelector('[data-preview-build-back]');
         const viewport = root.querySelector('.cs-cue-timeline-scroll');
+        root.querySelector('[data-advanced-timing]').onclick = () => {
+            advanced = !advanced;
+            try { localStorage.setItem(advancedKey, String(advanced)); } catch {}
+            refresh();
+            root.dispatchEvent(new Event('cs-presentation-layout', { bubbles: true }));
+        };
+        buildControls.bind(root, block, info);
         lastTicks = ''; layoutZoom(false);
         viewport.scrollTop = scroll.top; viewport.scrollLeft = scroll.left;
         root.querySelector('[data-zoom-fit]').onclick = () => setZoom(100, true);
-        root.querySelector('[data-zoom-in]').onclick = () => setZoom(zoom + 50);
-        root.querySelector('[data-zoom-out]').onclick = () => setZoom(zoom - 50);
+        root.querySelector('[data-zoom-in]').onclick = () => setZoom(zoom < 100 ? Math.min(100, zoom * 2) : zoom + 50);
+        root.querySelector('[data-zoom-out]').onclick = () => setZoom(zoom <= 100 ? Math.max(5, zoom / 2) : zoom - 50);
         const zoomInput = root.querySelector('[data-timeline-zoom]');
         zoomInput.oninput = () => {
             zoom = Number(zoomInput.value);
@@ -262,7 +288,7 @@ export function mountPresentationTimeline({ root, state, stage }) {
             if (ids.has(id)) ids.delete(id); else ids.add(id);
             state.store.compositeElementId = id; state.store.compositeElementIds = [...ids];
             state.store.compositeElementOwner = `${project.id}:${blockId}`; state.store.compositeTab = 'motion';
-            state.setSelection('block', blockId); state.emit('ui');
+            state.setSelection('block', blockId, null, { composite: true }); state.emit('ui');
         });
         updateClock();
     }

@@ -268,7 +268,7 @@
             { label: 'Hashtag Tools', href: '/manage-hashtags.html', module: 'hashtags' },
             { heading: 'Production & Exports' },
             { label: 'Promo Creator', href: '/promo-creator.html', module: 'promoCreator' },
-            { label: 'Credit Suite', href: '/tools/credit-suite.html', module: 'creditSuite' },
+            { label: 'Graphics & Credits Studio', href: '/tools/credit-suite.html', module: 'creditSuite' },
             { heading: 'OBS Studios' },
             { label: 'OBS Border Studio', href: '/tools/obs-borders.html', module: 'obsBorders' },
             { label: 'OBS Pattern Studio', href: '/tools/obs-patterns.html', module: 'obsPatterns' },
@@ -386,7 +386,7 @@
 
         // 4. Production & Exports
         list.push({ label: 'Promo Creator', href: '/promo-creator.html', group: 'Production & Exports', module: 'promoCreator', keywords: 'promo creator announcement graphic export png mp4 social' });
-        list.push({ label: 'Credit Suite', href: '/tools/credit-suite.html', group: 'Production & Exports', module: 'creditSuite', keywords: 'credit suite cinema film credits crawl timeline scroll mp4 webm prores alpha overlay' });
+        list.push({ label: 'Graphics & Credits Studio', href: '/tools/credit-suite.html', group: 'Production & Exports', module: 'creditSuite', keywords: 'credit suite graphics presentation cinema film credits crawl timeline scroll mp4 webm prores alpha overlay' });
         list.push({ label: 'Ontime & Schedule Sync', href: '/tools/ontime.html', group: 'Data & Social', module: 'ontime', keywords: 'ontime schedule marathon rundown relative twitch category sync lineup' });
 
         // 5. OBS Studios

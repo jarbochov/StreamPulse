@@ -5,6 +5,7 @@ import { mountCreditSuiteTimeline } from './credit-suite-timeline.js';
 import { mountCreditSuiteInspector } from './credit-suite-inspector.js';
 import { mountCreditSuiteContent } from './credit-suite-content.js';
 import { mountCreditPresentationStudio } from './credit-suite-presentation-studio.js';
+import { compositeSelection, removeCompositeLayers } from './credit-suite-composite.js';
 import { openStudioDialog } from '../studio-dialog.js';
 
 function esc(str) {
@@ -45,23 +46,62 @@ function initCreditSuiteStudio() {
     const studioShell = document.getElementById('cs-studio-shell');
     const contentView = document.getElementById('cs-content-view');
     const mainViewBtns = document.querySelectorAll('[data-cs-main-view]');
+    const viewHashes = {
+        credits: { studio: 'credit-design', content: 'credits-content', timing: 'timing-timeline' },
+        presentation: { studio: 'slide-design', content: 'presentation-content', timing: 'timing-builds', live: 'live-operation' }
+    };
+    const routes = {
+        credits: ['credits', 'studio'], 'credit-design': ['credits', 'studio'],
+        'credits-content': ['credits', 'content'], 'timing-timeline': ['credits', 'timing'],
+        presentation: ['presentation', 'studio'], 'slide-design': ['presentation', 'studio'],
+        'presentation-content': ['presentation', 'content'], 'timing-builds': ['presentation', 'timing'],
+        'live-operation': ['presentation', 'live']
+    };
+    let routing = false, routeReady = false;
+    const normalLinkClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    function writeViewHash(method = 'replaceState') {
+        const mode = state.store.project?.mode === 'presentation' ? 'presentation' : 'credits';
+        const hash = viewHashes[mode][state.store.studioView] || viewHashes[mode].studio;
+        if (location.hash !== `#${hash}`) history[method](null, '', `#${hash}`);
+    }
     mainViewBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', event => {
+            if (!normalLinkClick(event)) return;
+            event.preventDefault();
+            routing = true;
             state.setStudioView(btn.dataset.csMainView);
+            routing = false;
+            writeViewHash('pushState');
         });
     });
 
     let lastRenderedView = '';
     function syncMainView(force = false) {
+        const presentation = state.store.project?.mode === 'presentation';
+        if (!presentation && state.store.studioView === 'live') {
+            state.setStudioView('studio');
+            return;
+        }
         const view = state.store.studioView;
-        if (!force && view === lastRenderedView) return;
-        lastRenderedView = view;
+        const signature = `${presentation}:${view}`;
+        if (!force && signature === lastRenderedView) return;
+        lastRenderedView = signature;
         const isContent = view === 'content';
+        studioShell?.classList.toggle('cs-view-timing', presentation && view === 'timing');
+        studioShell?.classList.toggle('cs-view-live', presentation && view === 'live');
         if (studioShell) studioShell.style.display = isContent ? 'none' : 'flex';
         if (contentView) contentView.style.display = isContent ? 'block' : 'none';
         mainViewBtns.forEach(btn => {
+            btn.hidden = !presentation && btn.dataset.csMainView === 'live';
             btn.classList.toggle('active', btn.dataset.csMainView === view);
+            btn.setAttribute('aria-selected', String(btn.dataset.csMainView === view));
+            const hash = viewHashes[presentation ? 'presentation' : 'credits'][btn.dataset.csMainView];
+            if (hash) btn.setAttribute('href', `#${hash}`);
         });
+        const studioLabel = document.querySelector('[data-cs-main-view="studio"] [data-cs-view-label]');
+        if (studioLabel) studioLabel.textContent = presentation ? 'Slide Design' : 'Credit Design';
+        const timingLabel = document.querySelector('[data-cs-timing-label]');
+        if (timingLabel) timingLabel.textContent = presentation ? 'Timing & Builds' : 'Timing & Timeline';
         if (isContent) {
             stageApi.pause();
             contentApi.render();
@@ -117,7 +157,7 @@ function initCreditSuiteStudio() {
             : 'Continuous rolls and timed credit cards. Use a copy to create presentation slides.';
         document.getElementById('cs-btn-presentation-copy').hidden = mode === 'presentation';
         newBtn.textContent = mode === 'presentation' ? '+ New Presentation' : '+ New Credits';
-        document.title = `StreamPulse - ${mode === 'presentation' ? 'Presentation Studio' : 'Scrolling Credits'}`;
+        document.title = `StreamPulse - Graphics & Credits Studio - ${mode === 'presentation' ? 'Presentation' : 'Scrolling Credits'}`;
         if (s.project && modeProjects[mode] !== s.project.id) {
             modeProjects[mode] = s.project.id;
             try { localStorage.setItem('streampulse.credit-suite.libraries', JSON.stringify(modeProjects)); } catch {}
@@ -148,25 +188,50 @@ function initCreditSuiteStudio() {
         if (delBtn) delBtn.disabled = (s.projects || []).length <= 1;
     }
 
-    async function switchProject(id) {
+    async function switchProject(id, { activate = true } = {}) {
         if (state.store.dirty && !await openStudioDialog({
             title: 'Switch Project?', content: '<p>Discard unsaved edits and open the other project? This does not convert your project or take a presentation live.</p>', accept: 'Discard & Switch'
         })) {
             lastProjSelectSig = '';
             syncTopBar();
-            return;
+            return false;
         }
-        await state.selectProject(id);
+        await state.selectProject(id, { activate });
+        return true;
     }
     projSelect?.addEventListener('change', () => switchProject(projSelect.value));
-    document.querySelectorAll('[data-cs-project-mode]').forEach(button => button.addEventListener('click', async () => {
+    async function navigateRoute([mode, view], { createIfMissing = false } = {}) {
+        routing = true;
+        try {
+            if (mode !== projectMode(state.store.project)) {
+                const projects = state.store.projects.filter(project => projectMode(project) === mode);
+                const target = projects.find(project => project.id === modeProjects[mode]) || projects[0];
+                if (target) {
+                    if (!await switchProject(target.id, { activate: false })) return false;
+                } else if (createIfMissing) {
+                    await createProject(mode);
+                } else {
+                    document.dispatchEvent(new CustomEvent('cs-presentation-error', { detail: `No saved ${mode === 'presentation' ? 'presentation' : 'credits project'} is available for this link.` }));
+                    return false;
+                }
+                if (mode !== projectMode(state.store.project)) return false;
+            }
+            state.setStudioView(view);
+            return true;
+        } finally { routing = false; }
+    }
+    document.querySelectorAll('[data-cs-project-mode]').forEach(button => button.addEventListener('click', async event => {
+        if (!normalLinkClick(event)) return;
+        event.preventDefault();
         const mode = button.dataset.csProjectMode;
         if (mode === projectMode(state.store.project)) return;
-        const projects = state.store.projects.filter(project => projectMode(project) === mode);
-        const target = projects.find(project => project.id === modeProjects[mode]) || projects[0];
-        if (target) await switchProject(target.id);
-        else await createProject(mode);
+        if (await navigateRoute([mode, 'studio'], { createIfMissing: true })) writeViewHash('pushState');
     }));
+    window.addEventListener('hashchange', async () => {
+        if (!routeReady) return;
+        const route = routes[location.hash.slice(1).toLowerCase()];
+        if (route && !await navigateRoute(route)) writeViewHash();
+    });
 
     saveBtn?.addEventListener('click', () => {
         state.saveProject().catch(err => window.alert(err.message));
@@ -183,7 +248,7 @@ function initCreditSuiteStudio() {
             title: mode === 'presentation' ? 'New Presentation' : 'New Scrolling Credits',
             content: `${state.store.dirty ? '<p>Unsaved edits will be discarded when creating this project.</p>' : ''}
                 <label class="cs-field">Project Name<input name="name" value="${mode === 'presentation' ? 'New Presentation' : 'New Credit Sequence'}" required maxlength="120"></label>
-                <p class="cs-audio-help">${mode === 'presentation' ? 'A deck of slides with timed or manual item builds. Play Slide previews animations locally; Take Selected controls OBS.' : 'A continuous credit roll with optional timed cards. Existing credit projects remain in Scrolling Credits; Make Presentation Copy preserves the original.'}</p>`,
+                <p class="cs-audio-help">${mode === 'presentation' ? 'Starts with a transparent background for graphics over video. Add a Lower Third from Add Slide, or choose a project background for full-screen output. Play Slide previews locally; Take Selected controls OBS.' : 'A continuous credit roll with optional timed cards. Existing credit projects remain in Scrolling Credits; Make Presentation Copy preserves the original.'}</p>`,
             accept: 'Create Project'
         });
         if (values?.name?.trim()) {
@@ -235,7 +300,7 @@ function initCreditSuiteStudio() {
             try {
                 const parsed = JSON.parse(reader.result);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-                    throw new Error('JSON file must contain a Credit Suite project object');
+                    throw new Error('JSON file must contain a Graphics & Credits Studio project object');
                 }
                 const engine = window.StreamPulseCreditSuiteEngine;
                 const norm = engine.normalizeProject({ ...parsed, id: `${parsed.id || 'imported'}-${Date.now().toString(36)}` });
@@ -302,6 +367,17 @@ function initCreditSuiteStudio() {
                 return;
             }
         }
+        const layerEditing = ['studio', 'timing'].includes(state.store.studioView) &&
+            state.store.compositeKeyboardTarget && state.store.selection.kind === 'block';
+        const checkbox = tag === 'input' && ev.target.type === 'checkbox';
+        if ((ev.key === 'Delete' || ev.key === 'Backspace') && layerEditing && (!isTyping || checkbox)) {
+            const block = state.getSelectedBlock();
+            if (block?.type === 'composite') {
+                ev.preventDefault();
+                removeCompositeLayers(state, block.id, compositeSelection(block, state).map(item => item.id));
+                return;
+            }
+        }
         if (isTyping || state.store.studioView !== 'studio') return;
         const isInteractiveTarget = tag === 'button' || tag === 'a' || tag === 'summary' || ev.target?.getAttribute?.('role') === 'button';
         if (ev.key === 'Delete' || ev.key === 'Backspace') {
@@ -365,13 +441,18 @@ function initCreditSuiteStudio() {
 
     state.subscribe(reason => {
         syncTopBar();
-        if (reason === 'studio-view' || reason === 'init') {
+        if (['studio-view', 'init', 'project-switched'].includes(reason)) {
             syncMainView(reason === 'init');
+            if (routeReady && !routing && reason !== 'init') writeViewHash();
         }
     });
 
     state.loadInitial()
-        .then(() => {
+        .then(async () => {
+            routeReady = true;
+            const route = routes[location.hash.slice(1).toLowerCase()];
+            if (route) await navigateRoute(route);
+            else if (!location.hash) writeViewHash();
             syncTopBar();
             syncMainView(true);
             state.connectWs();

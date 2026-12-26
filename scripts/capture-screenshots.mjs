@@ -982,6 +982,19 @@ const dummyOperatorProfile = {
     overlays: ['border-showcase'],
     tabs: { hidden: [] }
 };
+const dummyOperatorPresentation = creditSuiteEngine.normalizeProject({
+    id: 'fictional-show', name: 'Fictional Show', mode: 'presentation',
+    blocks: [
+        { id: 'opening', type: 'featured', title: 'Welcome' },
+        { id: 'segment', type: 'featured', title: 'Community Spotlight' },
+        { id: 'closing', type: 'featured', title: 'Thank You' }
+    ]
+});
+const dummyPresentationProfile = {
+    ...dummyOperatorProfile,
+    board: { columns: 1, cards: [{ id: 'op-presentation', type: 'credit-suite', title: 'Presentation',
+        span: 1, config: { projectId: dummyOperatorPresentation.id } }] }
+};
 
 const dummyTimersPayload = {
     timers: [
@@ -1298,15 +1311,23 @@ async function run() {
     // Enable request interception to guarantee zero real streamer or chatter data
     let captureAssetPicker = false;
     let captureCompositeCredits = false;
+    let capturePresentationOperator = false;
     await page.setRequestInterception(true);
     page.on('request', req => {
         const url = req.url();
         if (new URL(url).pathname.startsWith('/api/credit-suite')) {
             const pathname = new URL(url).pathname;
-            const credits = captureCompositeCredits ? dummyCompositeCredits : dummyCreditSuite;
+            const credits = capturePresentationOperator ? dummyOperatorPresentation : captureCompositeCredits ? dummyCompositeCredits : dummyCreditSuite;
             const body = pathname === '/api/credit-suite'
                 ? { enabled: true, activeProjectId: credits.id, projects: [credits], revision: 1,
                     themes: creditSuiteEngine.buildDefaultThemes(), canvasPresets: creditSuiteEngine.CANVAS_PRESETS, blockTypes: creditSuiteEngine.BLOCK_TYPES }
+                : capturePresentationOperator && pathname === '/api/credit-suite/status'
+                    ? { enabled: true, mode: 'presentation', projectId: credits.id, projectName: credits.name,
+                        cueId: 'opening', cueName: 'Welcome', nextCueId: 'segment', nextCueName: 'Community Spotlight',
+                        cueIndex: 0, cueCount: 3, phase: 'holding', playing: true, manualHold: true,
+                        buildCount: 2, buildIndex: 1, remainingBuilds: 1, timeSec: 18 }
+                : capturePresentationOperator && pathname === '/api/credit-suite/cues/layers'
+                    ? { ok: true, layers: [] }
                 : pathname === '/api/credit-suite/data-sources'
                     ? { listVariables: [], variableSets: [], sessionCategories: [] }
                     : { ok: true, enabled: true, project: credits };
@@ -1453,7 +1474,8 @@ async function run() {
         } else if (new URL(url).pathname === '/api/operator/runbooks') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, runbooks: dummyOperatorRunbooks }) });
         } else if (new URL(url).pathname === '/api/operator' || new URL(url).pathname === '/api/operator/profiles') {
-            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, activeProfileId: 'main-show', profiles: [dummyOperatorProfile], profile: dummyOperatorProfile, runbooks: dummyOperatorRunbooks }) });
+            const profile = capturePresentationOperator ? dummyPresentationProfile : dummyOperatorProfile;
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 1, activeProfileId: 'main-show', profiles: [profile], profile, runbooks: dummyOperatorRunbooks }) });
         } else if (new URL(url).pathname.startsWith('/api/operator/')) {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, profile: dummyOperatorProfile, runbook: dummyOperatorRunbooks[0], runbooks: dummyOperatorRunbooks }) });
         } else if (new URL(url).pathname === '/api/palettes') {
@@ -1538,7 +1560,8 @@ async function run() {
         } else if (new URL(url).pathname === '/api/variables/sets') {
             req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ sets: dummyVariablesPayload.sets }) });
         } else if (new URL(url).pathname === '/api/status') {
-            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(dummyStatus) });
+            req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(capturePresentationOperator
+                ? { ...dummyStatus, modules: { ...dummyStatus.modules, creditSuite: true } } : dummyStatus) });
         } else if (new URL(url).pathname.startsWith('/api/')) {
             req.respond({ status: 200, contentType: 'application/json', body: '{}' });
         } else {
@@ -1967,6 +1990,14 @@ async function run() {
             }
         },
         {
+            url: `${baseUrl}/operator.html?profile=main-show&dock=1`,
+            file: 'operator-presentation.png',
+            action: async p => {
+                await p.setViewport({ width: 440, height: 900, deviceScaleFactor: 2 });
+                await p.waitForSelector('[data-cs-project-id="fictional-show"]');
+            }
+        },
+        {
             url: `${baseUrl}/tools/tier-list.html`,
             file: 'tier-list-studio.png',
             wait: 1500,
@@ -2385,6 +2416,7 @@ async function run() {
         try {
             captureAssetPicker = target.file === 'asset-picker.png';
             captureCompositeCredits = target.file === 'credit-suite-composite.png';
+            capturePresentationOperator = target.file === 'operator-presentation.png';
             console.log(`Capturing ${target.url} -> ${target.file}...`);
             await page.goto(target.url, { waitUntil: 'networkidle2', timeout: 30000 });
             if (target.wait) {

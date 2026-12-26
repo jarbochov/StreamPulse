@@ -6,7 +6,8 @@ const copy = value => JSON.parse(JSON.stringify(value));
 
 function normalizeCue(raw = {}, block = {}) {
     return {
-        advance: raw.advance === 'auto' ? 'auto' : 'hold',
+        advance: ['auto', 'media'].includes(raw.advance) ? raw.advance : 'hold',
+        mediaClipId: String(raw.mediaClipId || '').slice(0, 64),
         dwellSec: bounded(raw.dwellSec, 0.1, 3600, block.duration || 8),
         exportDurationSec: raw.exportDurationSec === '' || raw.exportDurationSec == null ? null : bounded(raw.exportDurationSec, 0.1, 3600, 8),
         transition: raw.transition?.type === 'inherit' || !raw.transition ? { type: 'inherit' } : motion.normalizeEffect(raw.transition, { type: 'slide', durationSec: 0.6, direction: 'right', distance: 100 }),
@@ -17,6 +18,10 @@ function normalizeCue(raw = {}, block = {}) {
 function normalizePresentation(raw = {}) {
     return {
         transition: motion.normalizeEffect(raw.transition, { type: 'slide', durationSec: 0.6, direction: 'right', distance: 100 }),
+        layerDefaults: {
+            enter: motion.normalizeEffect(raw.layerDefaults?.enter),
+            exit: motion.normalizeEffect(raw.layerDefaults?.exit)
+        },
         endBehavior: ['hold', 'clear', 'loop'].includes(raw.endBehavior) ? raw.endBehavior : 'hold',
         useRecordedTake: raw.useRecordedTake === true,
         recordedTake: Array.isArray(raw.recordedTake) ? raw.recordedTake.slice(0, 2000).filter(event => event && ['take', 'build', 'build-reset', 'clear'].includes(event.action)).map(event => ({
@@ -32,7 +37,7 @@ function cueClips(project, cueId) {
 }
 
 function cueInfo(project, block) {
-    const tracks = motion.solveItemTracks(block, cueClips(project, block.id));
+    const tracks = motion.solveItemTracks(block, cueClips(project, block.id), project.presentation.layerDefaults);
     const builds = [...new Set(tracks.map(track => track.buildIndex).filter(Boolean))].sort((a, b) => a - b);
     const transition = block.cue.transition.type === 'inherit' ? project.presentation.transition : block.cue.transition;
     const automaticEndSec = Math.max(0, ...tracks.filter(track => !track.buildIndex).map(track => track.endSec));
@@ -40,9 +45,19 @@ function cueInfo(project, block) {
     return { block, tracks, builds, transition, automaticEndSec, exitDurationSec };
 }
 
+function cueTransitionTiming(info, previous) {
+    const incomingSec = info.transition.delaySec + info.transition.durationSec;
+    const exitSec = previous ? Math.max(incomingSec, previous.exitDurationSec) : 0;
+    return { exitSec, entranceSec: exitSec + incomingSec };
+}
+
 function validateCue(project, block, { exporting = false } = {}) {
     const info = cueInfo(project, block);
     const errors = [];
+    if (block.cue.advance === 'media' && !cueClips(project, block.id).some(clip =>
+        clip.id === block.cue.mediaClipId && clip.elementType === 'video')) {
+        errors.push(`"${block.title || block.id}" needs a video selected for When Video Finishes.`);
+    }
     const duration = block.cue.advance === 'auto' ? block.cue.dwellSec : block.cue.exportDurationSec;
     if ((exporting || block.cue.advance === 'auto') && duration == null) errors.push(`"${block.title || block.id}" needs an export duration for its manual hold.`);
     if (exporting || block.cue.advance === 'auto') {
@@ -70,12 +85,12 @@ function solvePresentation(project, { strict = false } = {}) {
         const dwellSec = info.block.cue.advance === 'auto' ? info.block.cue.dwellSec : info.block.cue.exportDurationSec;
         if (dwellSec == null) indefinite = true;
         const startSec = time;
-        const entranceSec = Math.max(info.transition.delaySec + info.transition.durationSec, cues[index - 1]?.exitDurationSec || 0);
+        const { exitSec, entranceSec } = cueTransitionTiming(info, cues[index - 1]);
         if (dwellSec != null) time += entranceSec + dwellSec;
         return {
             id: `cue-${info.block.id}`, kind: 'card', blockId: info.block.id, block: info.block, info,
             startSec, endSec: indefinite ? null : time, durationSec: dwellSec == null ? null : entranceSec + dwellSec,
-            dwellSec, entranceSec, buildTimes: Object.fromEntries(info.builds.map((build, index) => [build, info.block.cue.exportBuildTimes[index]]))
+            dwellSec, exitSec, entranceSec, buildTimes: Object.fromEntries(info.builds.map((build, index) => [build, info.block.cue.exportBuildTimes[index]]))
         };
     });
     if (strict && errors.length) {
@@ -104,9 +119,9 @@ function exportPresentationFrames(project) {
                 const block = project.blocks.find(block => block.id === event.cueId && block.enabled && block.type !== 'spacer');
                 if (!block) { errors.push(`Recorded slide "${event.cueId}" is missing or disabled.`); continue; }
                 const info = cueInfo(project, block), previous = segments.at(-1);
-                const entranceSec = Math.max(info.transition.delaySec + info.transition.durationSec, previous?.info.exitDurationSec || 0);
+                const { exitSec, entranceSec } = cueTransitionTiming(info, previous?.info);
                 if (previous) previous.endSec = event.timeSec;
-                segments.push({ id: `take-${segments.length}`, kind: 'card', blockId: block.id, block, info, startSec: event.timeSec, entranceSec, buildTimes: {}, buildEvents: [] });
+                segments.push({ id: `take-${segments.length}`, kind: 'card', blockId: block.id, block, info, startSec: event.timeSec, exitSec, entranceSec, buildTimes: {}, buildEvents: [] });
             } else {
                 const segment = segments.at(-1);
                 if (!segment) continue;
@@ -149,7 +164,7 @@ function exportPresentationFrames(project) {
             const item = segment.info.tracks.find(item => item.id === clip.id && item.isClip);
             if (!item) return;
             const origin = segment.startSec + segment.entranceSec;
-            const end = Math.min(solved.totalDurationSec, segment.endSec + (solved.segments[index + 1]?.entranceSec || 0));
+            const end = Math.min(solved.totalDurationSec, segment.endSec + (solved.segments[index + 1]?.exitSec || 0));
             const ranges = [];
             if (item.buildIndex && segment.buildEvents) {
                 let anchor = null;
@@ -207,6 +222,6 @@ function createPresentationCopy(project, choices = {}) {
 }
 
 module.exports = {
-    ...motion, normalizeCue, normalizePresentation, cueInfo, cueClips, validateCue, solvePresentation,
+    ...motion, normalizeCue, normalizePresentation, cueInfo, cueClips, cueTransitionTiming, validateCue, solvePresentation,
     exportPresentationFrames, conversionIssues, createPresentationCopy
 };

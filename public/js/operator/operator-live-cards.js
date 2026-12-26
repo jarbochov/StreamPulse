@@ -4,7 +4,7 @@ import { api, esc, toast } from '../shared/client-core.js';
 import { OP_ICONS } from './operator-icons.js';
 import { getCardType, registerCardType, registerOperatorModule } from './operator-registry.js';
 import { isEditLocked } from './operator-state.js';
-import { creditPresentationControls } from './operator-credit-presentation.js';
+import { creditPresentationControls, creditPresentationClock, captureCreditPresentationUi, restoreCreditPresentationUi } from './operator-credit-presentation.js';
 
 let displaysCache = null;
 let varsCache = null;
@@ -1411,7 +1411,7 @@ registerCardType({
 registerCardType({
     type: 'credit-suite',
     moduleId: 'overlays',
-    label: 'Credit Suite Transport',
+    label: 'Graphics & Credits Transport',
     description: 'Control scrolling credits or Presentation slides, manual builds and captured on-air graphics.',
     iconSvg: OP_ICONS.overlays,
     isEnabled: status => status?.modules?.creditSuite === true,
@@ -1426,25 +1426,84 @@ registerCardType({
                 config: { projectId: p.id }
             }));
         } catch {
-            return [{ title: 'Active Credit Suite Project', subtitle: 'Uses active project', defaultTitle: 'Credit Suite', config: { projectId: '' } }];
+            return [{ title: 'Active Graphics & Credits Project', subtitle: 'Uses active project', defaultTitle: 'Graphics & Credits', config: { projectId: '' } }];
         }
     },
     mount(el, card) {
         const projectId = card.config?.projectId || '';
-        let projectCatalog = null;
-        const draw = async () => {
+        const viewStates = new Map();
+        let projectCatalog = null, drawVersion = 0, destroyed = false, renderedHtml = '', liveStatus = null, clockTimer = 0;
+        const cardElement = el.closest('.op-board-card');
+        const updateClock = () => {
+            clearTimeout(clockTimer); clockTimer = 0;
+            const node = el.querySelector('[data-cs-clock]');
+            if (destroyed || !node || !liveStatus || document.hidden || cardElement?.classList.contains('is-collapsed')) return;
+            const text = creditPresentationClock(liveStatus);
+            if (node.textContent !== text) node.textContent = text;
+            if (liveStatus.playing) clockTimer = setTimeout(updateClock, 1000);
+        };
+        const observer = cardElement ? new MutationObserver(updateClock) : null;
+        observer?.observe(cardElement, { attributes: true, attributeFilter: ['class'] });
+        document.addEventListener('visibilitychange', updateClock);
+        const uiKey = id => `streampulse:operator:credit-presentation:${card.id}:${id}`;
+        const getUi = id => {
+            if (!viewStates.has(id)) {
+                let saved = {};
+                try { saved = JSON.parse(localStorage.getItem(uiKey(id)) || '{}') || {}; } catch {}
+                viewStates.set(id, saved);
+            }
+            return viewStates.get(id);
+        };
+        const captureUi = () => {
+            const id = el.querySelector('[data-cs-project-id]')?.dataset.csProjectId;
+            if (!id) return null;
+            const ui = getUi(id), focus = captureCreditPresentationUi(el, ui);
             try {
-                const status = await fetch('/api/credit-suite/status').then(r => r.json());
+                localStorage.setItem(uiKey(id), JSON.stringify({
+                    'cue-choice': ui['cue-choice'], moreOpen: ui.moreOpen, layersOpen: ui.layersOpen,
+                    openLayers: ui.openLayers, 'layer-placement': ui['layer-placement'], 'layer-background': ui['layer-background'],
+                    'layer-bed': ui['layer-bed']
+                }));
+            } catch {}
+            return focus;
+        };
+        const draw = async () => {
+            const version = ++drawVersion;
+            try {
+                const status = await api('/api/credit-suite/status');
+                if (destroyed || version !== drawVersion) return;
                 if (status.enabled === false) {
-                    el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Credit Suite is disabled in System Config.</div>';
+                    liveStatus = null; updateClock();
+                    renderedHtml = '';
+                    el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Graphics &amp; Credits Studio is disabled in System Config.</div>';
                     return;
                 }
-                projectCatalog ||= await api('/api/credit-suite');
+                if (!projectCatalog) {
+                    const catalog = await api('/api/credit-suite');
+                    if (destroyed || version !== drawVersion) return;
+                    projectCatalog = catalog;
+                }
                 const project = projectCatalog.projects?.find(project => project.id === (projectId || status.projectId || projectCatalog.activeProjectId));
                 if (project?.mode === 'presentation') {
-                    el.innerHTML = creditPresentationControls(project, status, isEditLocked());
+                    const layers = await api('/api/credit-suite/cues/layers');
+                    if (destroyed || version !== drawVersion) return;
+                    const oldId = el.querySelector('[data-cs-project-id]')?.dataset.csProjectId;
+                    const focus = captureUi();
+                    const ui = getUi(project.id);
+                    const html = creditPresentationControls(project, status, isEditLocked(), layers.layers || [], ui['cue-choice']);
+                    if (renderedHtml !== html) {
+                        el.innerHTML = html;
+                        renderedHtml = html;
+                        restoreCreditPresentationUi(el, ui, oldId === project.id ? focus : null);
+                        ui['cue-choice'] = el.querySelector('[data-cs-cue-choice]')?.value || '';
+                    }
+                    liveStatus = status.mode === 'presentation' && status.projectId === project.id && status.cueId ? status : null;
+                    updateClock();
                     return;
                 }
+                liveStatus = null; updateClock();
+                captureUi();
+                renderedHtml = '';
                 const markers = Array.isArray(status.markers) ? status.markers : [];
                 const isPlaying = Boolean(status.playing);
                 const readOnly = isEditLocked();
@@ -1462,22 +1521,46 @@ registerCardType({
                     ${markers.length ? `<div style="display:flex;gap:.3rem;flex-wrap:wrap;">${markers.map(m => `<button type="button" class="op-btn sm" data-cs-jump="${esc(m.name || '')}" ${readOnly ? 'disabled' : ''}>${esc(m.name || '')}</button>`).join('')}</div>` : ''}
                 `;
             } catch {
-                el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Credit Suite unavailable.</div>';
+                if (destroyed || version !== drawVersion) return;
+                liveStatus = null; updateClock();
+                renderedHtml = '';
+                el.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Graphics &amp; Credits Studio unavailable.</div>';
             }
         };
         const onClick = async e => {
             if (isEditLocked()) return;
+            const layerButton = e.target.closest('[data-cs-layer-action]');
+            if (layerButton) {
+                try {
+                    const action = layerButton.dataset.csLayerAction;
+                    const layer = layerButton.dataset.csLayerId || el.querySelector('[data-cs-layer-name]')?.value.trim();
+                    if (action !== 'clear-all' && !layer) throw new Error('Enter a layer name.');
+                    await api(`/api/credit-suite/cues/layers/${action}`, 'POST', {
+                        layer, ...(action === 'take' ? { projectId: el.querySelector('[data-cs-project-id]')?.dataset.csProjectId } : {}),
+                        cueId: el.querySelector('[data-cs-cue-choice]')?.value,
+                        placement: layerButton.dataset.csLayerPosition || el.querySelector('[data-cs-layer-placement]')?.value,
+                        background: el.querySelector('[data-cs-layer-background]')?.value,
+                        includeBed: el.querySelector('[data-cs-layer-bed]')?.checked
+                    });
+                    draw();
+                } catch (error) { toast(error.message, 'error'); draw(); }
+                return;
+            }
             const cueButton = e.target.closest('[data-cs-cue]');
             if (cueButton) {
                 try {
+                    const action = cueButton.dataset.csCue;
+                    const targetProjectId = el.querySelector('[data-cs-project-id]')?.dataset.csProjectId;
                     const response = await fetch(`/api/credit-suite/cues/${cueButton.dataset.csCue}`, {
                         method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ projectId, ...(cueButton.dataset.csCue === 'take' ? { cueId: el.querySelector('[data-cs-cue-choice]')?.value } : {}) })
+                        body: JSON.stringify({ projectId: targetProjectId, ...(action === 'take'
+                            ? { cueId: el.querySelector('[data-cs-cue-choice]')?.value }
+                            : { requireLive: true }) })
                     });
                     const data = await response.json();
                     if (!response.ok) throw new Error(data.error || 'Presentation command failed');
                     draw();
-                } catch (error) { toast(error.message, 'error'); }
+                } catch (error) { toast(error.message, 'error'); draw(); }
                 return;
             }
             const actBtn = e.target.closest('[data-cs-act]');
@@ -1501,8 +1584,20 @@ registerCardType({
             }
         };
         el.addEventListener('click', onClick);
+        el.addEventListener('input', captureUi);
+        el.addEventListener('change', captureUi);
+        el.addEventListener('toggle', captureUi, true);
         el._opRefresh = type => { if (type === 'credit-suite-update') projectCatalog = null; return draw(); };
-        el._opCleanup = () => el.removeEventListener('click', onClick);
+        el._opCleanup = () => {
+            destroyed = true; drawVersion++;
+            clearTimeout(clockTimer);
+            observer?.disconnect();
+            document.removeEventListener('visibilitychange', updateClock);
+            el.removeEventListener('click', onClick);
+            el.removeEventListener('input', captureUi);
+            el.removeEventListener('change', captureUi);
+            el.removeEventListener('toggle', captureUi, true);
+        };
         draw();
     },
     onSocket(el, card, type) {

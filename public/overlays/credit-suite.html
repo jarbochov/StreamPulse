@@ -35,7 +35,11 @@
         }
         #cs-stage-scaler {
             transform-origin: center center;
+            position: relative;
+            isolation: isolate;
         }
+        #cs-main-layer { position: relative; z-index: 0; }
+        .cs-output-layer { position: absolute; left: 50%; top: 50%; transform-origin: center; pointer-events: none; }
         body.cs-export-static #cs-stage-scaler {
             transform: none !important;
         }
@@ -43,7 +47,7 @@
 </head>
 <body>
     <div id="cs-overlay-root">
-        <div id="cs-stage-scaler"></div>
+        <div id="cs-stage-scaler"><div id="cs-main-layer"></div></div>
     </div>
 
     <script src="/js/border-catalog.js"></script>
@@ -56,11 +60,29 @@
         import { createCreditSuiteRenderer } from '/js/credit-suite/credit-suite-renderer.js';
         import { createCreditSuiteVariableFeed } from '/js/credit-suite/credit-suite-variables.js';
         import { createCreditCueFollower } from '/js/credit-suite/credit-suite-cue-follower.js';
+        import { createCreditGraphicLayers } from '/js/credit-suite/credit-suite-graphic-layers.js';
 
         const params = new URLSearchParams(window.location.search);
         const requestedProjectId = params.get('project') || '';
         const isExport = params.get('export') === '1';
         const isStatic = params.get('static') === '1';
+        const muteOutput = params.get('mute') === '1';
+        const followTransport = params.get('follow') === '1' && !requestedProjectId && !isExport && !isStatic;
+        const presentationOnly = followTransport && params.get('presentation') === '1';
+        const mediaAuthority = params.get('mediaAuthority') === '1' && !followTransport && !isExport && !isStatic;
+        const monitorAuthority = presentationOnly && params.get('monitorAuthority') === '1';
+        let mediaProtocol = false, mediaGranted = false, obsVisible = true;
+        function syncMediaSource() {
+            if (!ws || ws.readyState !== WebSocket.OPEN || !(mediaAuthority || monitorAuthority)) return;
+            ws.send(JSON.stringify({ type: 'credit-suite-media-source', data: {
+                kind: mediaAuthority ? 'output' : 'monitor',
+                projectId: mediaAuthority ? requestedProjectId : '',
+                visible: !document.hidden && obsVisible
+            } }));
+        }
+        function notifyMonitor(error = '') {
+            if (muteOutput && window.parent !== window) window.parent.postMessage({ type: 'credit-suite-monitor', error }, window.location.origin);
+        }
         const bgOverride = params.get('bg') || '';
         const chromaOverride = params.get('chroma') || '';
         const overrideW = Number(params.get('w')) || 0;
@@ -76,6 +98,7 @@
 
         const overlayRoot = document.getElementById('cs-overlay-root');
         const scaler = document.getElementById('cs-stage-scaler');
+        const mainLayer = document.getElementById('cs-main-layer');
         if (!isExport && !isStatic && shouldPreload && overlayRoot) {
             overlayRoot.style.visibility = 'hidden';
         }
@@ -87,20 +110,23 @@
         let preloadPromise = Promise.resolve();
         let cueFollower = null;
         let cueBootstrap = null;
+        let graphicLayers = null;
+        let transportSerial = 0;
 
         function createCueFollower() {
             return createCreditCueFollower({
                 renderer, getProjectId: () => requestedProjectId,
                 transformProject: applyProjectOverrides,
                 onProgram: project => { currentProject = project; variableFeed.configure(); applyResponsiveScale(); },
-                onError: error => console.error('[Credit Suite Live]', error)
+                onError: error => { console.error('[Credit Suite Live]', error); notifyMonitor(error.message); }
             });
         }
         const variableFeed = createCreditSuiteVariableFeed({
-            getProject: () => currentProject,
+            getProject: () => ({ projects: [currentProject, ...(graphicLayers?.projects() || [])] }),
             live: !isExport && !isStatic,
             onChange: () => {
                 renderer?.setVariables(variablesMap);
+                graphicLayers?.setVariables(variablesMap);
                 applyResponsiveScale();
             }
         });
@@ -157,6 +183,7 @@
             scaler.style.width = `${cw}px`;
             scaler.style.height = `${ch}px`;
             scaler.style.transform = Math.abs(s - 1) < 0.001 ? '' : `scale(${s})`;
+            graphicLayers?.resize();
         }
 
         function applyProjectOverrides(raw) {
@@ -206,9 +233,12 @@
                 moduleDisabled = true;
                 return;
             }
+            const projects = data.projects || [];
             const raw = window.__creditSuiteProjectSnapshot || (requestedProjectId
                 ? data.project
-                : ((data.projects || []).find(p => p.id === (data.transport?.mode === 'presentation' ? data.transport.projectId : data.activeProjectId)) || data.projects?.[0]));
+                : presentationOnly
+                    ? (projects.find(p => p.id === data.transport?.projectId && p.mode === 'presentation') || projects.find(p => p.mode === 'presentation'))
+                    : (projects.find(p => p.id === (followTransport || data.transport?.mode === 'presentation' ? data.transport?.projectId : data.activeProjectId)) || projects[0]));
             if (!raw) throw new Error('No Credit Suite project available');
 
             currentProject = applyProjectOverrides(raw);
@@ -223,9 +253,25 @@
             variableFeed.configure();
             await variableFeed.refresh();
             if (!renderer) {
-                renderer = createCreditSuiteRenderer(scaler, {
+                renderer = createCreditSuiteRenderer(mainLayer, {
                     interactive: false,
                     deterministic: isExport,
+                    muteOutput,
+                    onMediaEnded: mediaAuthority || monitorAuthority ? async details => {
+                        try {
+                            if (mediaProtocol) {
+                                if (mediaGranted && ws?.readyState === WebSocket.OPEN) {
+                                    ws.send(JSON.stringify({ type: 'credit-suite-media-ended', data: details }));
+                                }
+                                return;
+                            }
+                            if (!mediaAuthority) return;
+                            const response = await fetch('/api/credit-suite/cues/media-ended', {
+                                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(details)
+                            });
+                            if (!response.ok) throw new Error('Could not advance after video playback');
+                        } catch (error) { console.error('[Credit Suite Live]', error); }
+                    } : null,
                     resolveVariable: variableFeed.resolve,
                     variables: variablesMap,
                     bgOverride,
@@ -238,6 +284,17 @@
                 renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
                 cueFollower ||= createCueFollower();
             }
+            if (!isExport && !isStatic && !graphicLayers) graphicLayers = createCreditGraphicLayers({
+                mount: scaler,
+                getProjectId: () => requestedProjectId,
+                getCanvas: () => renderer?.getProject()?.canvas || currentProject?.canvas,
+                getVariables: () => variablesMap,
+                resolveVariable: variableFeed.resolve,
+                muteOutput,
+                transformProject: applyProjectOverrides,
+                onProjectsChange: () => variableFeed.configure(),
+                onError: error => { console.error('[Credit Suite Layers]', error); notifyMonitor(error.message); }
+            });
             applyResponsiveScale();
             if (currentProject.mode !== 'presentation') renderer.seek(0);
         }
@@ -247,25 +304,58 @@
 
         async function applyTransportMessage(msg) {
             if (!renderer || !currentProject || isExport || isStatic) return;
+            const serial = ++transportSerial;
+            if (presentationOnly && msg.mode === 'credits') {
+                mainLayer.style.visibility = 'hidden';
+                cueFollower?.destroy(); cueFollower = null;
+                renderer.pause();
+                return;
+            }
             if (msg.mode === 'presentation') {
+                if (followTransport) mainLayer.style.visibility = msg.cueId && cueFollower ? '' : 'hidden';
                 if (requestedProjectId && msg.projectId && requestedProjectId !== msg.projectId) {
                     if (currentProject.mode === 'presentation') renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
                     return;
                 }
                 if (!cueFollower && msg.cueId) {
-                    cueBootstrap ||= (async () => {
+                    if (followTransport) {
                         const response = await fetch('/api/credit-suite/cues/program', { cache: 'no-store' });
                         const data = await response.json();
                         if (!response.ok || !data.project) throw new Error(data.error || 'Live presentation unavailable');
+                        if (serial !== transportSerial) return;
                         currentProject = applyProjectOverrides(data.project);
                         renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
                         renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
                         cueFollower = createCueFollower();
-                    })().finally(() => { cueBootstrap = null; });
-                    await cueBootstrap;
+                        mainLayer.style.visibility = '';
+                    } else {
+                        cueBootstrap ||= (async () => {
+                            const response = await fetch('/api/credit-suite/cues/program', { cache: 'no-store' });
+                            const data = await response.json();
+                            if (!response.ok || !data.project) throw new Error(data.error || 'Live presentation unavailable');
+                            currentProject = applyProjectOverrides(data.project);
+                            renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
+                            renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
+                            cueFollower = createCueFollower();
+                        })().finally(() => { cueBootstrap = null; });
+                        await cueBootstrap;
+                    }
                 }
                 await cueFollower?.apply(msg); return;
             }
+            if (followTransport && msg.mode === 'credits' && msg.projectId &&
+                (currentProject.mode !== 'credits' || currentProject.id !== msg.projectId)) {
+                const response = await fetch(`/api/credit-suite/projects/${encodeURIComponent(msg.projectId)}`, { cache: 'no-store' });
+                const data = await response.json();
+                if (!response.ok || !data.project) throw new Error(data.error || 'Live credits project unavailable');
+                if (serial !== transportSerial) return;
+                cueFollower?.destroy(); cueFollower = null;
+                currentProject = applyProjectOverrides(data.project);
+                variableFeed.configure();
+                renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
+                applyResponsiveScale();
+            }
+            if (followTransport && msg.mode === 'credits') mainLayer.style.visibility = '';
             if (currentProject.mode === 'presentation') {
                 renderer.applyCueSnapshot({ cueId: '', playing: false }, null);
                 return;
@@ -277,20 +367,40 @@
             else if (msg.playing === false) renderer.pause();
         }
 
+        async function refreshFollowTransport() {
+            const serial = transportSerial;
+            const response = await fetch('/api/credit-suite/status', { cache: 'no-store' });
+            const status = await response.json();
+            if (!response.ok) throw new Error(status.error || 'Could not load live output status');
+            if (serial === transportSerial) await applyTransportMessage(status);
+        }
+
         function connectWs() {
             if (isExport || isStatic || unloading) return;
             if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
             const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(`${proto}//${window.location.host}`);
-            ws.onopen = () => cueFollower?.refresh();
+            ws.onopen = () => {
+                syncMediaSource();
+                if (followTransport) refreshFollowTransport().catch(error => { console.error('[Credit Suite Live]', error); notifyMonitor(error.message); });
+                else cueFollower?.refresh();
+                graphicLayers?.refresh();
+            };
             ws.onmessage = ev => {
                 try {
                     const msg = JSON.parse(ev.data);
+                    if (msg.type === 'credit-suite-media-authority') {
+                        mediaProtocol = true;
+                        mediaGranted = msg.data?.active === true;
+                        if (mediaGranted) renderer?.reportMediaEnded();
+                        return;
+                    }
                     if (msg.type === 'variables-update' && msg.data?.variables) {
                         variablesMap = flattenVariables(msg.data);
                     }
                     variableFeed.handleMessage(msg);
                     if (msg.type === 'credit-suite-update') {
+                        if (presentationOnly) return;
                         const payload = msg.data || {};
                         // Ignore theme-only broadcasts or edits to unrelated projects to prevent live on-air flicker
                         if (!Array.isArray(payload.projects)) return;
@@ -311,6 +421,8 @@
                             renderer.seek(prevTime);
                             if (wasPlaying) renderer.play();
                         }
+                    } else if (msg.type === 'credit-suite-transport' && msg.data?.mode === 'presentation-layers') {
+                        graphicLayers?.apply(msg.data);
                     } else if (msg.type === 'credit-suite-transport') {
                         applyTransportMessage(msg.data || {}).catch(error => console.error('[Credit Suite Live]', error));
                     }
@@ -318,6 +430,7 @@
             };
             ws.onclose = () => {
                 ws = null;
+                mediaProtocol = false; mediaGranted = false;
                 if (unloading) return;
                 clearTimeout(wsRetry);
                 wsRetry = setTimeout(connectWs, 3000);
@@ -327,10 +440,18 @@
         // OBS Browser Source visibility hook
         if (window.obsstudio && !isExport && !isStatic) {
             window.obsstudio.onVisibilityChange = visible => {
+                obsVisible = visible;
+                syncMediaSource();
                 if (!renderer || !currentProject) return;
+                if (followTransport) {
+                    if (visible) refreshFollowTransport().catch(error => { console.error('[Credit Suite Live]', error); notifyMonitor(error.message); });
+                    else { renderer.pause(); graphicLayers?.pause(); }
+                    return;
+                }
+                document.addEventListener('visibilitychange', syncMediaSource);
                 if (currentProject.mode === 'presentation') {
-                    if (visible) cueFollower?.refresh();
-                    else renderer.pause();
+                    if (visible) { cueFollower?.refresh(); graphicLayers?.refresh(); }
+                    else { renderer.pause(); graphicLayers?.pause(); }
                     return;
                 }
                 if (visible) {
@@ -397,6 +518,7 @@
         window.addEventListener('resize', applyResponsiveScale);
         window.addEventListener('beforeunload', () => {
             unloading = true;
+            document.removeEventListener('visibilitychange', syncMediaSource);
             clearTimeout(wsRetry);
             clearTimeout(varReloadTimer);
             if (ws) {
@@ -406,6 +528,7 @@
             }
             renderer?.destroy();
             cueFollower?.destroy();
+            graphicLayers?.destroy();
             variableFeed.destroy();
         });
 
@@ -415,6 +538,7 @@
             .then(async () => {
                 if (moduleDisabled) {
                     if (isExport) throw new Error('Credit Suite is disabled');
+                    notifyMonitor('Credit Suite is disabled.');
                     window.__creditSuiteReady = true;
                     return;
                 }
@@ -433,6 +557,8 @@
                 if (overlayRoot) overlayRoot.style.visibility = '';
                 if (isExport && !isStatic) {
                     await renderer?.seekAsync(0);
+                } else if (followTransport) {
+                    await refreshFollowTransport();
                 } else if (!isStatic && currentProject?.mode === 'presentation') {
                     await cueFollower?.refresh();
                 } else if (!isStatic && renderer?.getProject()?.timing?.autoplay !== false) {
@@ -442,11 +568,13 @@
                     renderer?.seek(0);
                 }
                 window.__creditSuiteReady = true;
+                notifyMonitor();
                 connectWs();
             })
             .catch(err => {
                 console.error('[Credit Suite Overlay]', err);
                 window.__creditSuiteError = err.message;
+                notifyMonitor(err.message);
                 if (overlayRoot) overlayRoot.style.visibility = '';
                 window.__creditSuiteReady = true;
             });

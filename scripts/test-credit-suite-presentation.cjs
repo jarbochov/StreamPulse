@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const engine = require('../shared/credit-suite-engine.cjs');
 const { createCreditCueTransport } = require('../server/services/credit-suite-cues');
+const { createCreditGraphicLayers } = require('../server/services/credit-suite-layers');
+const { createCreditMediaAuthority } = require('../server/services/credit-suite-media-authority');
 const { createCreditSuiteService } = require('../server/services/credit-suite');
 
 function deck(overrides = {}) {
@@ -52,6 +54,220 @@ function transportFixture(project = deck()) {
 }
 
 describe('Credit Suite Presentation', () => {
+    it('rejects guarded transport controls after the live project changes', () => {
+        const first = deck(), second = deck({ id: 'other-presentation' });
+        const projects = new Map([[first.id, first], [second.id, second]]);
+        const transport = createCreditCueTransport({ getProject: id => projects.get(id), getRevision: () => 1 });
+        try {
+            assert.throws(() => transport.control('next', { projectId: first.id, requireLive: true }), /not on air/);
+            transport.control('take', { projectId: first.id, cueId: 'opening' });
+            transport.control('pause', { projectId: first.id, requireLive: true });
+            transport.control('clear', { projectId: first.id });
+            transport.control('take', { projectId: second.id, cueId: 'opening' });
+            for (const action of ['next', 'pause', 'resume', 'restart', 'update', 'clear', 'build-next', 'build-previous']) {
+                assert.throws(() => transport.control(action, { projectId: first.id, requireLive: true }), /not on air/);
+            }
+            assert.equal(transport.snapshot().projectId, second.id);
+        } finally { transport.dispose(); }
+    });
+    it('links unconfigured layer effects to project defaults while preserving explicit overrides and clips', () => {
+        const project = deck({
+            presentation: { layerDefaults: { enter: { type: 'fade', durationSec: 0.8 }, exit: { type: 'zoom', durationSec: 1.2 } } },
+            blocks: [{ id: 'opening', type: 'composite', composite: { elements: [
+                { id: 'inherited', type: 'text' },
+                { id: 'timed', type: 'text', motion: { startMode: 'build', buildIndex: 2 } },
+                { id: 'override', type: 'text', motion: { enter: { type: 'none' }, exit: { type: 'fade', durationSec: 0.3 } } }
+            ] } }],
+            tracks: [{ id: 'above', clips: [{ id: 'clip', elementType: 'image', anchorBlockId: 'opening' }] }]
+        });
+        const getTracks = value => Object.fromEntries(engine.cueInfo(value, value.blocks[0]).tracks.map(track => [track.id, track]));
+        let tracks = getTracks(project);
+        assert.equal(tracks.inherited.motion.enter.type, 'fade');
+        assert.equal(tracks.timed.motion.exit.type, 'zoom');
+        assert.equal(tracks.override.motion.enter.type, 'none');
+        assert.equal(tracks.override.motion.exit.durationSec, 0.3);
+        assert.equal(tracks.clip.motion.enter.type, 'none');
+        const entering = engine.evaluateItemTrack(tracks.inherited, 0.4);
+        const exiting = engine.evaluateItemTrack(tracks.inherited, 2, {}, { exitTime: 0.6 });
+        assert.ok(entering.opacity > 0 && entering.opacity < 1, 'linked entrance animates');
+        assert.ok(exiting.opacity > 0 && exiting.opacity < 1, 'linked exit animates');
+        const fixture = transportFixture(project);
+        fixture.transport.control('take', { cueId: 'opening' });
+        project.presentation.layerDefaults.enter = engine.normalizeEffect({ type: 'slide', durationSec: 0.4 });
+        assert.equal(fixture.transport.getProgram().project.presentation.layerDefaults.enter.type, 'fade', 'saved edits cannot change a captured cue');
+        fixture.transport.dispose();
+        const roundTrip = engine.normalizeProject(JSON.parse(JSON.stringify(project)));
+        tracks = getTracks(roundTrip);
+        assert.equal(tracks.inherited.motion.enter.type, 'slide');
+        assert.equal(tracks.timed.motion.enter.durationSec, 0.4);
+        assert.equal(tracks.override.motion.enter.type, 'none');
+        assert.equal(roundTrip.blocks[0].composite.elements[1].motion.enter.type, 'inherit');
+    });
+    it('elects one visible matching output before a monitor and hands over on disconnect', () => {
+        let projectId = 'show';
+        const reports = [];
+        const socket = () => ({ readyState: 1, messages: [], send(value) { this.messages.push(JSON.parse(value)); } });
+        const monitor = socket(), secondMonitor = socket(), output = socket(), other = socket();
+        const authority = createCreditMediaAuthority({ getProjectId: () => projectId, onEnded: data => reports.push(data) });
+        authority.register(monitor, { kind: 'monitor', visible: true });
+        authority.register(secondMonitor, { kind: 'monitor', visible: true });
+        authority.ended(secondMonitor, { id: 'ignored' });
+        authority.register(other, { kind: 'output', projectId: 'other', visible: true });
+        authority.register(output, { kind: 'output', projectId: 'show', visible: true });
+        authority.ended(monitor, { id: 'ignored' });
+        authority.ended(output, { id: 'output' });
+        assert.deepEqual(reports, [{ id: 'output' }]);
+        authority.register(output, { kind: 'output', projectId: 'show', visible: false });
+        authority.ended(monitor, { id: 'monitor' });
+        assert.equal(monitor.messages.at(-1).data.active, true);
+        authority.remove(monitor);
+        authority.ended(secondMonitor, { id: 'second' });
+        projectId = 'other'; authority.refresh();
+        authority.ended(secondMonitor, { id: 'ignored' });
+        authority.ended(other, { id: 'other' });
+        assert.deepEqual(reports.map(item => item.id), ['output', 'monitor', 'second', 'other']);
+        authority.dispose();
+    });
+    it('rejects video-finished cues without an eligible selected video', () => {
+        const project = deck();
+        project.blocks[0].cue = engine.normalizeCue({ advance: 'media' });
+        project.tracks = engine.normalizeProject({ tracks: [{ id: 'above', clips: [
+            { id: 'film', elementType: 'video', anchorBlockId: 'opening' }
+        ] }] }).tracks;
+        const f = transportFixture(project);
+        assert.throws(() => f.transport.control('take', { cueId: 'opening' }), /needs a video selected/);
+        project.blocks[0].cue.mediaClipId = 'film';
+        project.tracks[0].visible = false;
+        assert.throws(() => f.transport.control('take', { cueId: 'opening' }), /needs a video selected/);
+        project.tracks[0].visible = true;
+        project.tracks[0].clips[0].anchorBlockId = 'closing';
+        assert.throws(() => f.transport.control('take', { cueId: 'opening' }), /needs a video selected/);
+        project.tracks[0].clips[0].anchorBlockId = 'opening';
+        assert.equal(f.transport.control('take', { cueId: 'opening' }).cueId, 'opening');
+        f.transport.dispose();
+    });
+    it('advances only for the current captured video and leaves looping videos on hold', () => {
+        const project = deck();
+        project.blocks[0].cue = engine.normalizeCue({ advance: 'media', mediaClipId: 'film' });
+        project.tracks = engine.normalizeProject({ tracks: [{ id: 'above', layer: 'above', clips: [
+            { id: 'film', elementType: 'video', anchorBlockId: 'opening', videoLoop: false, videoAutoplay: true, mediaUrl: '/film.mp4', cueMedia: { continueOnHold: true } }
+        ] }] }).tracks;
+        const f = transportFixture(project);
+        const first = f.transport.control('take', { cueId: 'opening' });
+        const signal = { projectId: project.id, cueId: 'opening', clipId: 'film', programRevision: first.programRevision };
+        assert.equal(first.waitingForMedia, true);
+        f.transport.mediaEnded({ ...signal, programRevision: first.programRevision - 1 });
+        f.transport.mediaEnded({ ...signal, clipId: 'other' });
+        assert.equal(f.transport.snapshot().cueId, 'opening');
+        f.transport.control('pause');
+        f.transport.mediaEnded(signal);
+        assert.equal(f.transport.snapshot().cueId, 'opening');
+        f.transport.control('resume');
+        f.transport.mediaEnded(signal);
+        f.tick(1);
+        assert.equal(f.transport.snapshot().cueId, 'closing');
+        project.tracks[0].clips[0].videoLoop = true;
+        const loop = f.transport.control('take', { cueId: 'opening' });
+        f.transport.mediaEnded({ ...signal, programRevision: loop.programRevision });
+        f.tick(10);
+        assert.equal(f.transport.snapshot().cueId, 'opening');
+        assert.equal(f.transport.snapshot().waitingForMedia, true);
+        f.transport.dispose();
+    });
+    it('keeps a pending wake-up when a delayed reveal is less than a millisecond away', () => {
+        const project = deck();
+        project.blocks[0].composite.elements = [engine.normalizeBlock({
+            type: 'composite', composite: { elements: [
+                { id: 'delayed', type: 'text', motion: { startMode: 'build', buildIndex: 1, delaySec: 1, enter: { type: 'fade', durationSec: 0.05 } } }
+            ] }
+        }).composite.elements[0]];
+        const before = engine.evaluateCueFrame(project, 'opening', 1.9995, { 1: 1 });
+        assert.equal(before.items[0].pose.visible, false);
+        assert.equal(before.nextWakeSec, 2);
+        const after = engine.evaluateCueFrame(project, 'opening', 2.025, { 1: 1 });
+        assert.equal(after.items[0].pose.visible, true);
+    });
+    it('persists reusable layer presets with independent locks and groups', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-layer-presets-'));
+        const changes = [];
+        let service = createCreditSuiteService({ dataDir: dir, onChange: change => changes.push(globalThis.structuredClone(change)) });
+        try {
+            const preset = service.createCompositePreset({ name: 'Lower Third', composite: { elements: [
+                { id: 'panel', type: 'shape', locked: true, groupId: 'lower-third', groupName: 'Lower Third' },
+                { id: 'name', type: 'text', groupId: 'lower-third', groupName: 'Lower Third' }
+            ] } });
+            assert.equal(preset.composite.elements[0].locked, true);
+            assert.equal(preset.composite.elements[1].groupId, 'lower-third');
+            assert.equal(changes.at(-1).type, 'composite-preset-saved');
+            assert.equal(changes.at(-1).compositePresets[0].id, preset.id);
+            assert.equal('projects' in changes.at(-1), false, 'preset edits must not refresh live projects');
+            assert.throws(() => service.createCompositePreset({ composite: { elements: [] } }), /between 1 and 64/);
+            service.dispose();
+            service = createCreditSuiteService({ dataDir: dir });
+            assert.equal(service.getState().compositePresets[0].composite.elements[0].groupName, 'Lower Third');
+            service.deleteCompositePreset(preset.id);
+            assert.deepEqual(service.getState().compositePresets, []);
+        } finally {
+            service.dispose();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+    it('advances and rewinds the actual numbered reveal groups without changing slides', () => {
+        const project = deck();
+        const elements = project.blocks[0].composite.elements;
+        elements.forEach((element, index) => {
+            element.motion = engine.normalizeItemMotion({ startMode: 'build', buildIndex: index + 1 });
+        });
+        const f = transportFixture(project);
+        f.transport.control('take', { cueId: 'opening' });
+        f.tick(1);
+        const visibility = () => {
+            const status = f.transport.snapshot();
+            return engine.evaluateCueFrame(project, 'opening', status.timeSec, status.buildTimes).items.map(item => item.pose.visible);
+        };
+        assert.deepEqual(visibility(), [false, false, false]);
+        f.transport.control('build-next');
+        assert.deepEqual(visibility(), [true, false, false]);
+        f.transport.control('build-next');
+        assert.deepEqual(visibility(), [true, true, false]);
+        f.transport.control('build-previous');
+        assert.deepEqual(visibility(), [true, false, false]);
+        f.transport.control('build-next');
+        assert.deepEqual(visibility(), [true, true, false]);
+        f.transport.control('build-next');
+        assert.deepEqual(visibility(), [true, true, true]);
+        assert.equal(f.transport.snapshot().cueId, 'opening');
+        f.transport.dispose();
+    });
+    it('keeps graphics layers independent, bounded and captured until explicitly updated', () => {
+        const project = deck(), events = [];
+        project.tracks.push({ id: 'music', clips: [{ id: 'bed', cueMedia: { scope: 'bed' } }] });
+        const layers = createCreditGraphicLayers({
+            getProject: id => !id || id === project.id ? project : null,
+            getRevision: () => 1,
+            onChange: state => events.push(state)
+        });
+        layers.control('take', { layer: 'Photo', projectId: project.id, cueId: 'opening', placement: 'below' });
+        layers.control('take', { layer: 'Name', projectId: project.id, cueId: 'closing', placement: 'above', includeBed: true });
+        assert.equal(layers.snapshot().layers.length, 2);
+        assert.equal(layers.getProgram('Photo').project.tracks.find(track => track.id === 'music').clips.length, 0);
+        assert.equal(layers.getProgram('Name').project.tracks.find(track => track.id === 'music').clips.length, 1);
+        project.blocks[0].title = 'Unsaved live change';
+        assert.equal(layers.getProgram('Photo').project.blocks[0].title, 'Opening');
+        layers.control('placement', { layer: 'Photo', placement: 'above' });
+        assert.equal(layers.snapshot().layers[0].placement, 'above');
+        assert.throws(() => layers.control('take', { layer: 'Broken', projectId: project.id, cueId: 'missing', placement: 'above' }), /Unknown or disabled/);
+        assert.equal(layers.snapshot().layers.length, 2);
+        const firstGeneration = layers.snapshot().layers[0].generation;
+        layers.control('clear', { layer: 'Photo' });
+        assert.equal(layers.snapshot().layers[0].id, 'Name');
+        layers.control('take', { layer: 'Photo', projectId: project.id, cueId: 'opening', placement: 'below' });
+        assert.ok(layers.snapshot().layers[1].generation > firstGeneration);
+        assert.ok(events.every((event, index) => !index || event.seq > events[index - 1].seq));
+        layers.clearProject(project.id);
+        assert.equal(layers.snapshot().layers.length, 0);
+        layers.dispose();
+    });
     it('defaults legacy projects to credits and keeps manual presentation duration explicitly unknown', () => {
         assert.equal(engine.normalizeProject({}).mode, 'credits');
         const project = deck(), solved = engine.solveTimeline(project);
@@ -137,7 +353,7 @@ describe('Credit Suite Presentation', () => {
         assert.equal(f.transport.getProgram().project.blocks[0].title, 'Opening');
         f.tick(0.6);
         assert.equal(f.transport.snapshot().cueId, 'third');
-        f.tick(0.6);
+        f.tick(1.1);
         f.transport.control('previous');
         assert.equal(f.transport.snapshot().direction, 'backward');
         f.transport.control('clear');
@@ -202,17 +418,19 @@ describe('Credit Suite Presentation', () => {
         assert.equal(engine.evaluateCueFrame(delayed, 'opening', 5).activeAudio.length, 0);
     });
 
-    it('uses the same bounded entrance/exit duration for live and explicit exports', () => {
+    it('finishes the outgoing slide before the incoming slide in live and export timing', () => {
         const project = deck();
         project.blocks[0].cue.exportDurationSec = 3;
         project.blocks[0].cue.exportBuildTimes = [1];
         project.blocks[0].composite.elements[0].motion.exit = engine.normalizeEffect({ type: 'fade', durationSec: 2, delaySec: .3 });
         project.blocks[1].cue.exportDurationSec = 4;
         const solved = engine.exportPresentationFrames(project);
-        assert.equal(solved.segments[1].entranceSec, 2.3);
+        assert.ok(Math.abs(solved.segments[1].exitSec - 2.3) < 1e-9);
+        assert.ok(Math.abs(solved.segments[1].entranceSec - 2.8) < 1e-9);
         const f = transportFixture(project);
         f.transport.control('take', { cueId: 'opening' }); f.tick(1);
         f.transport.control('take', { cueId: 'closing' });
+        assert.equal(f.transport.snapshot().exitSec, solved.segments[1].exitSec);
         assert.equal(f.transport.snapshot().entranceSec, solved.segments[1].entranceSec);
         f.transport.dispose();
     });

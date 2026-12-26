@@ -744,8 +744,8 @@ export function mountCreditSuiteTimeline({ state, stage, blocksApi }) {
     window.addEventListener('pointercancel', handlePointerCancel);
 
     state.subscribe(reason => {
-        if (marquee || state.store.studioView !== 'studio') return;
-        if (['init', 'project-switched', 'solved', 'selection', 'timeline-zoom', 'audio-mix'].includes(reason)) {
+        if (marquee || state.store.project?.mode === 'presentation' || state.store.studioView !== 'timing') return;
+        if (['init', 'project-switched', 'studio-view', 'solved', 'selection', 'timeline-zoom', 'audio-mix'].includes(reason)) {
             render();
         }
     });

@@ -819,6 +819,66 @@ test('table library, overlay editor and production share ordered typed rows and 
 });
 
 
+test('saved displays offer compact cards and a persistent responsive list with the same actions', { timeout: 30000 }, async t => {
+    const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
+    const displays = [
+        { ...fixture.badge, name: 'Alpha fictional badge' },
+        { ...fixture.table, name: 'Beta fictional table' }
+    ];
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://fixture.local');
+        if (url.pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(url.pathname === '/api/variable-displays' ? { displays, revision: 1 }
+                : url.pathname === '/api/variables' ? { sets: fixture.sets, variables: [], variableSetsEnabled: true }
+                    : url.pathname === '/api/status' ? { modules: { variableSets: true }, variableDisplaysRevision: 1 } : {}));
+        } else if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
+    });
+    const sockets = new WebSocketServer({ server });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+    t.after(async () => {
+        await browser.close();
+        sockets.clients.forEach(socket => socket.terminate());
+        await new Promise(resolve => sockets.close(resolve));
+        await new Promise(resolve => server.close(resolve));
+    });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.setRequestInterception(true);
+    page.on('request', request => request.url().startsWith(origin) || request.url().startsWith('data:')
+        ? request.continue() : request.respond({ status: 200, body: '' }));
+    await page.goto(`${origin}/variable-displays.html`);
+    await page.waitForSelector('.display-list-card');
+    const cardHeight = await page.$eval('.display-list-card', node => node.getBoundingClientRect().height);
+    assert.ok(cardHeight < 250, `cards should be compact (${cardHeight}px)`);
+    await page.click('[data-library-layout="list"]');
+    assert.equal(await page.$eval('[data-library-layout="list"]', node => node.getAttribute('aria-pressed')), 'true');
+    assert.ok(await page.$eval('.display-list-card', node => node.getBoundingClientRect().height) < cardHeight);
+    await page.click('.display-card-menu summary');
+    assert.equal(await page.$eval('.display-card-menu [data-action="duplicate"]', node => node.checkVisibility()), true);
+    await page.type('#display-library-search', 'Beta');
+    assert.deepEqual(await page.$$eval('.display-list-card h3', nodes => nodes.map(node => node.textContent)), ['Beta fictional table']);
+    await page.reload();
+    await page.waitForSelector('.display-list.is-list .display-list-card');
+    assert.equal(await page.$eval('#display-library-search', node => node.value), 'Beta');
+    await page.setViewport({ width: 375, height: 800 });
+    const overflow = await page.evaluate(() => ({
+        width: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+        elements: [...document.querySelectorAll('body *')].filter(node => node.getBoundingClientRect().right > window.innerWidth + 1)
+            .slice(0, 8).map(node => `${node.tagName}.${node.className}`)
+    }));
+    assert.ok(overflow.width <= overflow.viewport + 1, `list must fit mobile width: ${JSON.stringify(overflow)}`);
+    assert.ok(await page.$('.display-list-card [data-action="edit"]'));
+    await page.click('[data-library-layout="cards"]');
+    assert.equal(await page.$eval('#display-list', node => node.classList.contains('is-list')), false);
+    assert.deepEqual(errors, []);
+});
+
 test('badge library uses persistent active navigation and keeps placement effects out of its appearance controls', { timeout: 60000 }, async t => {
     const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
     const server = http.createServer((req, res) => {

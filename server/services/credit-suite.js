@@ -5,6 +5,8 @@ const path = require('path');
 const engine = require('../../shared/credit-suite-engine.cjs');
 const { createCreditVariableResolver } = require('./credit-suite-variables');
 const { createCreditCueTransport } = require('./credit-suite-cues');
+const { createCreditMediaAuthority } = require('./credit-suite-media-authority');
+const { createCreditGraphicLayers } = require('./credit-suite-layers');
 
 function createCreditSuiteService(options = {}) {
     const dataDir = options.dataDir || path.resolve(__dirname, '../../data');
@@ -45,6 +47,7 @@ function createCreditSuiteService(options = {}) {
         activeProjectId: 'cinematic-feature',
         projects: [],
         themes: [],
+        compositePresets: [],
         revision: 1
     };
 
@@ -56,11 +59,7 @@ function createCreditSuiteService(options = {}) {
         startedAtMs: 0,
         seq: 1
     };
-    const cues = createCreditCueTransport({
-        getProject,
-        getRevision: () => state.revision,
-        onChange: onTransport,
-        captureProject: project => {
+    function captureCueProject(project) {
             const captured = JSON.parse(JSON.stringify(project));
             const resolved = resolveProject(project);
             engine.keepPlaybackSettings(captured, resolved);
@@ -84,7 +83,23 @@ function createCreditSuiteService(options = {}) {
                 unbind(clip, key => /^(motion\.|audio|video|startSec|durationSec|anchor|timingMode)/.test(key) || (clip.elementType === 'audio' && key === 'mediaUrl'));
             }));
             return captured;
-        }
+    }
+    let mediaAuthority;
+    const cues = createCreditCueTransport({
+        getProject,
+        getRevision: () => state.revision,
+        onChange: snapshot => { mediaAuthority?.refresh(); onTransport(snapshot); },
+        captureProject: captureCueProject
+    });
+    mediaAuthority = createCreditMediaAuthority({
+        getProjectId: () => cues.snapshot().projectId,
+        onEnded: details => cues.mediaEnded(details)
+    });
+    const graphicLayers = createCreditGraphicLayers({
+        getProject,
+        getRevision: () => state.revision,
+        onChange: onTransport,
+        captureProject: captureCueProject
     });
 
     // Cache solved timeline per (projectId, revision) so status/transport polls do zero redundant math
@@ -127,6 +142,7 @@ function createCreditSuiteService(options = {}) {
             activeProjectId: state.activeProjectId,
             projects: state.projects,
             themes: state.themes,
+            compositePresets: state.compositePresets,
             revision: state.revision
         }, null, 2), 'utf8');
         fs.renameSync(tmp, statePath);
@@ -152,6 +168,7 @@ function createCreditSuiteService(options = {}) {
                     activeProjectId: activeId,
                     projects,
                     themes,
+                    compositePresets: (Array.isArray(parsed?.compositePresets) ? parsed.compositePresets : []).slice(0, 100).map(normalizeCompositePreset),
                     revision: Number(parsed?.revision) || 1
                 };
                 transport.projectId = activeId;
@@ -170,6 +187,7 @@ function createCreditSuiteService(options = {}) {
             activeProjectId: defaults[0].id,
             projects: defaults,
             themes: engine.buildDefaultThemes(),
+            compositePresets: [],
             revision: 1
         };
         transport.projectId = defaults[0].id;
@@ -190,12 +208,13 @@ function createCreditSuiteService(options = {}) {
         solvedCache.clear();
         saveState();
         const isThemeEvent = eventType === 'theme-saved' || eventType === 'theme-deleted' || eventType === 'themes-reset';
+        const isPresetEvent = eventType === 'composite-preset-saved' || eventType === 'composite-preset-deleted';
         onChange({
             type: eventType,
             activeProjectId: state.activeProjectId,
             changedProjectId: meta.projectId || '',
             revision: state.revision,
-            ...(isThemeEvent ? { themes: state.themes } : { projects: state.projects })
+            ...(isThemeEvent ? { themes: state.themes } : isPresetEvent ? { compositePresets: state.compositePresets } : { projects: state.projects })
         });
     }
 
@@ -261,7 +280,9 @@ function createCreditSuiteService(options = {}) {
             projects: state.projects,
             revision: state.revision,
             transport: getTransportSnapshot(),
+            graphicLayers: graphicLayers.snapshot(),
             themes: state.themes,
+            compositePresets: state.compositePresets,
             starterThemes: engine.STARTER_THEMES,
             canvasPresets: engine.CANVAS_PRESETS,
             blockTypes: engine.BLOCK_TYPES,
@@ -356,6 +377,7 @@ function createCreditSuiteService(options = {}) {
             throw new Error('Cannot delete the last remaining Credit Suite project');
         }
         if (cues.snapshot().projectId === id) cues.reset();
+        graphicLayers.clearProject(id);
         state.projects.splice(idx, 1);
         let resetTransport = false;
         if (state.activeProjectId === id) {
@@ -379,7 +401,7 @@ function createCreditSuiteService(options = {}) {
         if (!id || !String(id).trim()) throw new Error('Project ID is required');
         const proj = state.projects.find(p => p.id === String(id).trim());
         if (!proj) throw makeNotFoundError(`Credit project "${id}" not found`);
-        if (proj.mode !== 'presentation') cues.reset();
+        if (proj.mode !== 'presentation') { cues.reset(); graphicLayers.clearAll(); }
         state.activeProjectId = proj.id;
         transport.projectId = proj.id;
         transport.playing = false;
@@ -766,9 +788,49 @@ function createCreditSuiteService(options = {}) {
         return state.themes;
     }
 
+    function normalizeCompositePreset(raw = {}, index = 0) {
+        const composite = engine.normalizeBlock({ type: 'composite', composite: raw.composite || {} }).composite;
+        return {
+            id: engine.sanitizeId(raw.id, `preset-${index + 1}`),
+            name: String(raw.name || 'Layer Preset').trim().slice(0, 80) || 'Layer Preset',
+            composite
+        };
+    }
+
+    function createCompositePreset(raw) {
+        ensureLoaded();
+        if (state.compositePresets.length >= 100) {
+            const error = new Error('The layer preset library is full (100 presets).');
+            error.statusCode = 400;
+            throw error;
+        }
+        if (!Array.isArray(raw?.composite?.elements) || !raw.composite.elements.length || raw.composite.elements.length > 64) {
+            const error = new Error('A preset must contain between 1 and 64 layers.');
+            error.statusCode = 400;
+            throw error;
+        }
+        const base = engine.sanitizeId(raw.name, 'layer-preset').slice(0, 48);
+        let id = base, suffix = 2;
+        while (state.compositePresets.some(preset => preset.id === id)) id = `${base}-${suffix++}`;
+        const preset = normalizeCompositePreset({ ...raw, id });
+        state.compositePresets.push(preset);
+        bumpRevision('composite-preset-saved');
+        return preset;
+    }
+
+    function deleteCompositePreset(id) {
+        ensureLoaded();
+        const index = state.compositePresets.findIndex(preset => preset.id === id);
+        if (index < 0) throw makeNotFoundError(`Layer preset "${id}" not found`);
+        state.compositePresets.splice(index, 1);
+        bumpRevision('composite-preset-deleted');
+        return state.compositePresets;
+    }
+
     function resetDefaults() {
         ensureLoaded();
         cues.reset();
+        graphicLayers.clearAll();
         const defaults = engine.buildDefaultProjects();
         state.projects = defaults;
         state.activeProjectId = defaults[0].id;
@@ -783,6 +845,7 @@ function createCreditSuiteService(options = {}) {
 
     function pauseIfDisabled() {
         if (cues.hasProgram()) cues.reset();
+        graphicLayers.clearAll();
         if (transport.playing) {
             transport.playing = false;
             transport.timeSec = 0;
@@ -794,6 +857,7 @@ function createCreditSuiteService(options = {}) {
     function reload() {
         if (!isEnabled() && !loaded) return null;
         cues.reset();
+        graphicLayers.clearAll();
         loadState();
         return getState();
     }
@@ -813,19 +877,44 @@ function createCreditSuiteService(options = {}) {
         upsertTheme,
         deleteTheme,
         resetStarterThemes,
+        createCompositePreset,
+        deleteCompositePreset,
         controlTransport,
         controlCue: (action, params = {}) => {
             ensureLoaded();
             return cues.control(action, { ...params, projectId: params.projectId || cues.snapshot().projectId || state.activeProjectId });
         },
+        completeCueMedia: params => { ensureLoaded(); return mediaAuthority.hasSources() ? cues.snapshot() : cues.mediaEnded(params); },
+        registerCueMediaSource: (socket, data) => mediaAuthority.register(socket, data),
+        removeCueMediaSource: socket => mediaAuthority.remove(socket),
+        completeCueMediaFromSource: (socket, data) => mediaAuthority.ended(socket, data),
         getCueProgram: () => cues.getProgram(),
         getCueRehearsal: () => cues.getRehearsal(),
+        getGraphicLayers: () => graphicLayers.snapshot(),
+        getGraphicLayerProgram: id => graphicLayers.getProgram(id),
+        controlGraphicLayer: (action, params = {}) => {
+            ensureLoaded();
+            return graphicLayers.control(action, params);
+        },
+        clearGraphicLayers: () => graphicLayers.clearAll(),
+        clearCueOutput: ({ requireLiveProjectId = '' } = {}) => {
+            ensureLoaded();
+            if (requireLiveProjectId) {
+                const current = cues.snapshot();
+                if (!current.cueId || current.projectId !== requireLiveProjectId) {
+                    throw Object.assign(new Error('This presentation is not on air. Take a slide first.'), { statusCode: 409 });
+                }
+            }
+            const snapshot = cues.clearLive();
+            graphicLayers.clearAll();
+            return snapshot;
+        },
         convertToPresentation: (id, choices) => {
             const project = getProject(id);
             if (!project) throw makeNotFoundError(`Credit project "${id}" not found`);
             return upsertProject(engine.createPresentationCopy(project, choices), { createNew: true });
         },
-        dispose: () => cues.dispose(),
+        dispose: () => { mediaAuthority.dispose(); cues.dispose(); graphicLayers.dispose(); },
         getTransportSnapshot,
         pauseIfDisabled,
         listDataSources,

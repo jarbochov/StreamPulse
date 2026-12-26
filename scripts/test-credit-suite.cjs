@@ -382,6 +382,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
             await page.click('.cs-block-row[data-block-id="campaign"]');
             await page.click('[data-b-subtab="content"]');
+            await page.click('#cs-outliner-tab-layers');
             await page.click('[data-composite-multiselect="two"]');
             await page.click('[data-composite-multiselect="three"]');
             await page.click('[data-composite-tab="layout"]');
@@ -416,7 +417,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             await page.mouse.move(cancelBox.x + cancelBox.width / 2, cancelBox.y + cancelBox.height / 2);
             await page.mouse.down();
             await page.mouse.move(cancelBox.x + cancelBox.width / 2 + 10, cancelBox.y + cancelBox.height / 2 + 6);
-            await page.evaluate(() => window.dispatchEvent(new window.PointerEvent('pointercancel')));
+            await page.evaluate(() => window.dispatchEvent(new window.PointerEvent('pointercancel', { pointerId: 1 })));
             await page.mouse.up();
             assert.deepEqual(await positions(), before, 'cancelling a group drag commits nothing');
             await page.click('[data-composite-tab="style"]');
@@ -437,8 +438,11 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             });
             assert.deepEqual(placement, { width: '50%', right: '0px', vertical: 'flex-end', actualRightAligned: true, actualWidth: true, belowMiddle: true });
             await page.click('#cs-insp-dup-block');
+            await page.click('#cs-outliner-tab-blocks');
             await page.click('.cs-block-row:not([data-block-id="campaign"])');
+            await page.click('#cs-outliner-tab-layers');
             assert.equal(await page.$$eval('[data-composite-multiselect]:checked', inputs => inputs.length), 1, 'selection does not leak to a different card with identical child IDs');
+            await page.click('#cs-outliner-tab-blocks');
             await page.click('.cs-block-row[data-block-id="campaign"]');
             await page.click('#cs-btn-save');
             await page.waitForFunction(() => document.querySelector('#cs-dirty-pill')?.textContent.toLowerCase().includes('saved'));
@@ -512,6 +516,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             await page.click('.cs-block-row[data-block-id="campaign"]');
             await page.click('[data-b-subtab="content"]');
             await page.waitForSelector('[data-composite-editor]');
+            await page.click('#cs-outliner-tab-layers');
             assert.equal(await page.$$eval('.cs-composite-row', rows => rows.length), 7);
             assert.equal(await page.$eval('[data-composite-id="total"] .cs-composite-text', node => node.textContent), '$1,250.00');
             assert.equal(await page.$eval('[data-composite-id="label"]', node => getComputedStyle(node).fontWeight), '400');
@@ -575,9 +580,11 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             await page.reload({ waitUntil: 'networkidle0' });
             assert.equal(await page.$eval('[data-cr-element="note"]', input => input.value), 'Fictional community, thank you.');
             await page.click('[data-cs-main-view="studio"]');
+            await page.click('#cs-outliner-tab-blocks');
             await page.click('#cs-btn-add-block-toggle');
             await page.click('[data-add-block="composite"]');
             await page.waitForFunction(() => document.querySelectorAll('.cs-block-row').length === 2);
+            await page.click('#cs-outliner-tab-layers');
             assert.equal(await page.$$eval('.cs-composite-row', rows => rows.length), 3, 'the Add menu creates a native composite with a ready-to-edit starter');
             const apiPage = await browser.newPage();
             apiPage.on('pageerror', error => errors.push(error.message));
@@ -2532,7 +2539,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             };
             await page.evaluateOnNewDocument(instrument);
             await page.setViewport({ width: 1440, height: 900 });
-            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html#timing-timeline`, { waitUntil: 'networkidle0' });
             await page.waitForSelector('[data-tl-clip="music"]');
             await page.click('[data-tl-clip="music"]');
             await page.waitForSelector('[data-audio-edit="split"]');
@@ -2887,7 +2894,7 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             const errors = [];
             page.on('pageerror', err => errors.push(err.message));
             await page.setViewport({ width: 1440, height: 900 });
-            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html`, { waitUntil: 'networkidle0' });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html#timing-timeline`, { waitUntil: 'networkidle0' });
             await page.waitForSelector('#cs-tl-add-audio', { timeout: 6000 });
 
             // Click "+ Music / SFX" -> opens dedicated Audio Clip Inspector

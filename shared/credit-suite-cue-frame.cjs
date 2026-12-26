@@ -19,7 +19,7 @@ function evaluateCueFrame(engine, project, cueId, timeSec, buildTimes = {}, { ex
     const frame = { ...empty, durationSec: block.cue.advance === 'auto' ? block.cue.dwellSec : null };
     frame.activeCards.push({ blockId: cueId, opacity: 1, translateX: 0, translateY: 0, scale: 1, blur: 0, clipPath: '', localTime: timeSec });
     const wake = at => {
-        if (at > timeSec + 0.001 && (frame.nextWakeSec === null || at < frame.nextWakeSec)) frame.nextWakeSec = at;
+        if (at > timeSec && (frame.nextWakeSec === null || at < frame.nextWakeSec)) frame.nextWakeSec = at;
     };
     for (const track of info.tracks) {
         const anchor = track.buildIndex ? buildTimes[track.buildIndex] : 0;

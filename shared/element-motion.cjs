@@ -30,8 +30,8 @@ function normalizeItemMotion(raw = {}) {
         atSec: finite(raw.atSec, 0, 3600, 0),
         delaySec: finite(raw.delaySec, 0, 3600, 0),
         buildIndex: Math.round(finite(raw.buildIndex, 1, 64, 1)),
-        enter: normalizeEffect(raw.enter),
-        exit: normalizeEffect(raw.exit),
+        enter: raw.enter?.type === 'inherit' ? { type: 'inherit' } : normalizeEffect(raw.enter),
+        exit: raw.exit?.type === 'inherit' ? { type: 'inherit' } : normalizeEffect(raw.exit),
         emphasis: {
             type: ['none', 'pulse', 'float', 'wave', 'wiggle', 'bounce', 'path'].includes(raw.emphasis?.type) ? raw.emphasis.type : 'none',
             durationSec: finite(raw.emphasis?.durationSec, 0.1, 60, 3),
@@ -41,6 +41,14 @@ function normalizeItemMotion(raw = {}) {
             path: DEFAULT_PATH.map((p, index) => point(raw.emphasis?.path?.[index], p))
         }
     };
+}
+
+function normalizeLayerMotion(raw = {}) {
+    return normalizeItemMotion({
+        ...raw,
+        enter: raw.enter || { type: 'inherit' },
+        exit: raw.exit || { type: 'inherit' }
+    });
 }
 
 function bezierPoint(points, progress) {
@@ -96,11 +104,18 @@ function evaluateEmphasis(config, timeSec, width, height) {
     return result;
 }
 
-function solveItemTracks(block, clips = []) {
+function solveItemTracks(block, clips = [], layerDefaults = {}) {
     const items = [...(block.composite?.elements || []).filter(item => item.enabled !== false), ...clips.filter(item => item.enabled !== false)];
     let previous = { startSec: 0, endSec: 0, buildIndex: 0 };
     return items.map(item => {
-        const motion = normalizeItemMotion(item.motion || (clips.includes(item) ? { startMode: 'at' } : {}));
+        const isClip = clips.includes(item);
+        const rawMotion = item.motion || (isClip ? { startMode: 'at' } : {});
+        const motion = normalizeItemMotion(rawMotion);
+        if (!isClip) {
+            for (const phase of ['enter', 'exit']) {
+                if (!rawMotion[phase] || rawMotion[phase].type === 'inherit') motion[phase] = normalizeEffect(layerDefaults[phase]);
+            }
+        }
         let buildIndex = 0, startSec = 0;
         if (motion.startMode === 'with-previous' || motion.startMode === 'after-previous') {
             buildIndex = previous.buildIndex;
@@ -109,7 +124,7 @@ function solveItemTracks(block, clips = []) {
         else buildIndex = motion.buildIndex;
         startSec += motion.delaySec;
         const endSec = startSec + motion.enter.delaySec + motion.enter.durationSec;
-        const track = { id: item.id, motion, buildIndex, startSec, endSec, isClip: clips.includes(item) };
+        const track = { id: item.id, motion, buildIndex, startSec, endSec, isClip };
         previous = track;
         return track;
     });
@@ -141,4 +156,4 @@ function evaluateItemTrack(track, cueTime, buildTimes = {}, context = {}) {
     return { ...pose, visible: pose.opacity > 0, localTime: Math.max(0, cueTime - start), animating: entering || exiting || emphasisActive || localTime < 0 };
 }
 
-module.exports = { MOTION_EFFECTS, MOTION_EASINGS: easing.options(), DIRECTIONS, DEFAULT_PATH, normalizeEffect, normalizeItemMotion, bezierPoint, evaluateEffect, evaluateEmphasis, solveItemTracks, evaluateItemTrack };
+module.exports = { MOTION_EFFECTS, MOTION_EASINGS: easing.options(), DIRECTIONS, DEFAULT_PATH, normalizeEffect, normalizeItemMotion, normalizeLayerMotion, bezierPoint, evaluateEffect, evaluateEmphasis, solveItemTracks, evaluateItemTrack };

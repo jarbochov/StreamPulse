@@ -1,4 +1,5 @@
 import { applyCreditTextEffects } from './credit-suite-text-effects.js';
+import { buildSnapModel, computeSmartMoveSnap, computeSmartResizeSnap } from '../editor-geometry.js';
 
 export function renderCompositeCard(block, { theme, fontStack, color, applyBorder, interactive }) {
     const config = block.composite;
@@ -59,7 +60,7 @@ export function renderCompositeCard(block, { theme, fontStack, color, applyBorde
             }
         });
         node.style.borderRadius = `${element.radius / config.canvasWidth * 100}cqw`;
-        if (interactive) {
+        if (interactive && !element.locked) {
             const handle = document.createElement('span');
             handle.className = 'cs-composite-resize';
             handle.title = 'Drag to resize this element';
@@ -125,22 +126,56 @@ export function compositeSelection(block, state) {
     return block.composite.elements.filter(element => ids.includes(element.id));
 }
 
-export function selectCompositeElement(state, blockId, elementId, { toggle = false, preserve = false } = {}) {
-    const block = state.store.project.blocks.find(item => item.id === blockId);
+export function selectCompositeElement(state, blockId, elementId, { toggle = false, preserve = false, individual = false } = {}) {
+    const block = state.store.project?.blocks.find(item => item.id === blockId);
+    if (!block?.composite) return;
     const ids = new Set(compositeSelection(block, state).map(item => item.id));
-    if (toggle && ids.has(elementId) && ids.size > 1) ids.delete(elementId);
-    else if (toggle || preserve && ids.has(elementId)) ids.add(elementId);
-    else { ids.clear(); ids.add(elementId); }
+    const element = block.composite.elements.find(item => item.id === elementId);
+    if (!element) return;
+    const members = !individual && element.groupId ? block.composite.elements.filter(item => item.groupId === element.groupId).map(item => item.id) : [elementId];
+    if (toggle && members.every(id => ids.has(id)) && ids.size > members.length) members.forEach(id => ids.delete(id));
+    else if (!(preserve && ids.has(elementId))) {
+        if (!toggle) ids.clear();
+        members.forEach(id => ids.add(id));
+    }
     state.store.compositeElementIds = [...ids];
     state.store.compositeElementId = ids.has(elementId) ? elementId : [...ids][0];
     state.store.compositeElementOwner = `${state.store.project.id}:${blockId}`;
     try { localStorage.setItem(`sp_cs_element_${state.store.project.id}_${blockId}`, state.store.compositeElementId); } catch {}
-    state.setSelection('block', blockId);
+    state.setSelection('block', blockId, null, { composite: true });
+}
+
+export function removeCompositeLayers(state, blockId, ids) {
+    const selected = new Set(ids);
+    if (!selected.size) return;
+    state.store.compositeKeyboardTarget = true;
+    state.mutateProject(project => {
+        const block = project.blocks.find(item => item.id === blockId);
+        if (block?.type === 'composite') block.composite.elements = block.composite.elements.filter(item => !selected.has(item.id));
+    }, { reason: 'project-structure' });
 }
 
 export function mountCompositeStageControls(root, state, { onDragStart = () => {} } = {}) {
     let drag = null, raf = 0, pending = null;
     const round1 = value => Math.round(value * 10) / 10;
+    const paintGuides = guides => {
+        if (!drag?.guideLayer) return;
+        const layer = drag.guideLayer;
+        layer.replaceChildren();
+        for (const guide of guides.filter(item => item.kind === 'line')) {
+            const line = document.createElement('span');
+            line.className = `cs-composite-snap-line ${guide.axis === 'v' ? 'vertical' : 'horizontal'}`;
+            if (guide.axis === 'v') Object.assign(line.style, {
+                left: `${guide.pos / drag.canvasWidth * 100}%`, top: `${guide.start / drag.canvasHeight * 100}%`,
+                height: `${(guide.end - guide.start) / drag.canvasHeight * 100}%`
+            });
+            else Object.assign(line.style, {
+                top: `${guide.pos / drag.canvasHeight * 100}%`, left: `${guide.start / drag.canvasWidth * 100}%`,
+                width: `${(guide.end - guide.start) / drag.canvasWidth * 100}%`
+            });
+            layer.append(line);
+        }
+    };
     const paint = () => {
         raf = 0;
         if (!drag || !pending) return;
@@ -152,18 +187,39 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
                 key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${value}%`
             ])));
         }
+        paintGuides(drag.guides || []);
     };
     const move = event => {
-        if (!drag) return;
+        if (!drag || event.pointerId !== drag.pointerId) return;
         const dx = (event.clientX - drag.startX) / drag.rect.width * 100;
         const dy = (event.clientY - drag.startY) / drag.rect.height * 100;
         const { original: e, bounds } = drag;
         const clamp = window.StreamPulseCreditSuiteEngine.clamp;
-        const rdx = round1(clamp(dx, -bounds.x, 100 - bounds.right, 0));
-        const rdy = round1(clamp(dy, -bounds.y, 100 - bounds.bottom, 0));
+        let snapX = 0, snapY = 0, guides = [];
+        if (!event.altKey && drag.snapEnabled) {
+            const w = drag.canvasWidth, h = drag.canvasHeight;
+            const threshold = 6 * w / drag.rect.width;
+            if (drag.resize) {
+                const original = { x: e.x * w / 100, y: e.y * h / 100, w: e.width * w / 100, h: e.height * h / 100 };
+                const result = computeSmartResizeSnap(original, 'se', dx * w / 100, dy * h / 100,
+                    drag.snapModel, threshold, { dimensions: false });
+                snapX = (result.w - original.w) * 100 / w - dx;
+                snapY = (result.h - original.h) * 100 / h - dy;
+                guides = result.guides;
+            } else {
+                const result = computeSmartMoveSnap({
+                    x: (bounds.x + dx) * w / 100, y: (bounds.y + dy) * h / 100,
+                    w: (bounds.right - bounds.x) * w / 100, h: (bounds.bottom - bounds.y) * h / 100
+                }, drag.snapModel, threshold, { spacing: false });
+                snapX = result.dx * 100 / w; snapY = result.dy * 100 / h; guides = result.guides;
+            }
+        }
+        const rdx = round1(clamp(dx + snapX, -bounds.x, 100 - bounds.right, 0));
+        const rdy = round1(clamp(dy + snapY, -bounds.y, 100 - bounds.bottom, 0));
+        drag.guides = guides;
         pending = drag.resize ? { [e.id]: {
-            width: round1(clamp(e.width + dx, 1, 100 - e.x, e.width)),
-            height: round1(clamp(e.height + dy, 1, 100 - e.y, e.height))
+            width: round1(clamp(e.width + dx + snapX, 1, 100 - e.x, e.width)),
+            height: round1(clamp(e.height + dy + snapY, 1, 100 - e.y, e.height))
         } } : Object.fromEntries(drag.items.map(({ original }) => [original.id, {
             x: round1(original.x + rdx),
             y: round1(original.y + rdy)
@@ -171,16 +227,17 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         if (!raf) raf = requestAnimationFrame(paint);
     };
     const finish = event => {
-        if (!drag) return;
+        if (!drag || event.pointerId !== drag.pointerId) return;
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
         const previous = drag, values = pending;
         drag = pending = null;
+        previous.guideLayer?.remove();
         if (event?.type === 'pointercancel') {
             for (const item of previous.items) if (item.node) Object.assign(item.node.style, Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [
                 key === 'x' ? 'left' : key === 'y' ? 'top' : key, `${item.original[key]}%`
             ])));
-        } else if (values) {
+        } else if (values && state.store.project?.id === previous.projectId) {
             state.mutateProject(project => {
                 for (const item of project.blocks.find(b => b.id === previous.blockId)?.composite?.elements || []) {
                     if (values[item.id]) Object.assign(item, values[item.id]);
@@ -189,7 +246,8 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         }
     };
     const down = event => {
-        const node = event.target.closest('.cs-composite-element');
+        if (drag) return;
+        let node = event.target.closest('.cs-composite-element');
         const blockId = node?.closest('.cs-block')?.dataset.blockId;
         const block = state.store.project?.blocks.find(b => b.id === blockId);
         const item = block?.composite?.elements.find(e => e.id === node.dataset.compositeId);
@@ -199,30 +257,49 @@ export function mountCompositeStageControls(root, state, { onDragStart = () => {
         const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
         selectCompositeElement(state, blockId, item.id, { toggle, preserve: !toggle });
         if (toggle) return;
+        node = root.querySelector(`.cs-block[data-block-id="${CSS.escape(blockId)}"] .cs-composite-element[data-composite-id="${CSS.escape(item.id)}"]`);
+        if (!node?.parentElement) return;
+        const rect = node.parentElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         const selected = compositeSelection(block, state);
-        if (selected.some(element => ['x', 'y', 'width', 'height'].some(key => element.variableBindings?.[key]))) {
-            node.title = 'Unlink variable-bound geometry before dragging or resizing.';
+        if (selected.some(element => element.locked || ['x', 'y', 'width', 'height'].some(key => element.variableBindings?.[key]))) {
+            node.title = 'Unlock layers and unlink variable-bound geometry before dragging or resizing.';
             return;
         }
         onDragStart();
         const items = selected.map(original => ({ id: original.id, original,
             node: node.parentElement.querySelector(`[data-composite-id="${CSS.escape(original.id)}"]`) }));
-        drag = { node, blockId, id: item.id, original: item, items,
+        const { canvasWidth, canvasHeight } = block.composite;
+        const selectedIds = new Set(selected.map(element => element.id));
+        const snapModel = buildSnapModel(block.composite.elements.filter(element => element.enabled && !selectedIds.has(element.id))
+            .map(element => ({ id: element.id, x: element.x * canvasWidth / 100, y: element.y * canvasHeight / 100,
+                w: element.width * canvasWidth / 100, h: element.height * canvasHeight / 100 })), canvasWidth, canvasHeight);
+        const guideLayer = document.createElement('div');
+        guideLayer.className = 'cs-composite-snap-guides';
+        node.parentElement.append(guideLayer);
+        drag = { node, blockId, projectId: state.store.project.id, pointerId: event.pointerId, id: item.id, original: item, items,
+            canvasWidth, canvasHeight, snapModel, guideLayer, snapEnabled: state.store.compositeSnapEnabled !== false,
             bounds: { x: Math.min(...selected.map(e => e.x)), y: Math.min(...selected.map(e => e.y)),
                 right: Math.max(...selected.map(e => e.x + e.width)), bottom: Math.max(...selected.map(e => e.y + e.height)) },
             resize: selected.length === 1 && Boolean(event.target.closest('.cs-composite-resize')),
-            startX: event.clientX, startY: event.clientY, rect: node.parentElement.getBoundingClientRect() };
+            startX: event.clientX, startY: event.clientY, rect };
+    };
+    const cancelOnBlur = () => {
+        if (drag) finish({ type: 'pointercancel', pointerId: drag.pointerId });
     };
     root.addEventListener('pointerdown', down);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', finish);
     window.addEventListener('pointercancel', finish);
+    window.addEventListener('blur', cancelOnBlur);
     return () => {
         if (raf) cancelAnimationFrame(raf);
+        drag?.guideLayer?.remove();
         drag = pending = null;
         root.removeEventListener('pointerdown', down);
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', finish);
         window.removeEventListener('pointercancel', finish);
+        window.removeEventListener('blur', cancelOnBlur);
     };
 }

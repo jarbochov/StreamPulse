@@ -66,12 +66,16 @@ export function createPresentationTimingControls({ state, stage }) {
                 if (backwards) items = items.reverse();
                 if (type === 'sequence') target.cue.advance = 'hold';
                 items.forEach((item, index) => {
-                    item.motion = engine.normalizeItemMotion({
-                        ...item.motion, startMode: type === 'auto' ? 'at' : 'build',
+                    const motion = engine.normalizeLayerMotion(item.motion);
+                    if (motion.enter.type === 'inherit' && project.presentation.layerDefaults?.enter?.delaySec) {
+                        motion.enter = { ...project.presentation.layerDefaults.enter };
+                    }
+                    item.motion = engine.normalizeLayerMotion({
+                        ...motion, startMode: type === 'auto' ? 'at' : 'build',
                         buildIndex: type === 'sequence' ? group + index : group,
                         atSec: type === 'auto' ? index * gap : 0,
                         delaySec: type === 'build' ? index * gap : 0,
-                        enter: { ...item.motion?.enter, delaySec: 0 }
+                        enter: { ...motion.enter, delaySec: 0 }
                     });
                 });
             }, { reason: 'project-structure' });

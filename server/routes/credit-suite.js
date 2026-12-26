@@ -292,6 +292,25 @@ function createCreditSuiteRoutes({
                 }
             }
 
+            if (pathname === '/api/credit-suite/layer-presets' && req.method === 'GET') {
+                const state = creditSuiteService.getState();
+                sendJson(res, { ok: true, presets: state.compositePresets, revision: state.revision });
+                return true;
+            }
+            if (pathname === '/api/credit-suite/layer-presets' && req.method === 'POST') {
+                const body = await parseOptionalJson(req);
+                const preset = creditSuiteService.createCompositePreset(assertPlainObject(body.preset || body, 'Layer preset'));
+                const state = creditSuiteService.getState();
+                sendJson(res, { ok: true, preset, presets: state.compositePresets, revision: state.revision });
+                return true;
+            }
+            const presetMatch = pathname.match(/^\/api\/credit-suite\/layer-presets\/([^/]+)$/);
+            if (presetMatch && req.method === 'DELETE') {
+                const presets = creditSuiteService.deleteCompositePreset(decodeURIComponent(presetMatch[1]));
+                sendJson(res, { ok: true, presets, revision: creditSuiteService.getState().revision });
+                return true;
+            }
+
             // Theme Library CRUD (editable & deletable cinema themes)
             if (pathname === '/api/credit-suite/themes' && req.method === 'GET') {
                 sendJson(res, { ok: true, themes: creditSuiteService.getState().themes });

@@ -21,10 +21,51 @@ function createCreditCueRoutes({ service, parseJson }) {
         }
         if (!pathname.startsWith('/api/credit-suite/cues')) return false;
         const path = pathname.slice('/api/credit-suite/cues'.length).replace(/^\//, '');
+        if (path === 'layers' && req.method === 'GET') {
+            sendJson(res, { ok: true, ...service.getGraphicLayers() });
+            return true;
+        }
+        if (path === 'layers/program' && req.method === 'GET') {
+            const program = service.getGraphicLayerProgram(url.searchParams.get('layer'));
+            sendJson(res, { ok: true, ...(program || { project: null, outgoingProject: null, programRevision: 0 }) });
+            return true;
+        }
+        if (path === 'layers/clear-all' && (req.method === 'GET' || req.method === 'POST')) {
+            service.clearGraphicLayers();
+            sendJson(res, { ok: true, ...service.getGraphicLayers() });
+            return true;
+        }
+        if (path === 'clear-all' && (req.method === 'GET' || req.method === 'POST')) {
+            const body = await parseJson(req);
+            const requireLive = url.searchParams.get('requireLive') === '1' || body.requireLive === true;
+            const projectId = url.searchParams.get('project') || body.projectId;
+            if (requireLive && !projectId) { sendError(res, 'A project is required for guarded controls.', 400); return true; }
+            sendJson(res, { ok: true, transport: service.clearCueOutput({ requireLiveProjectId: requireLive ? projectId : '' }) });
+            return true;
+        }
+        const layerAction = path.match(/^layers\/(take|clear|placement|next|previous|pause|resume|restart|update|build-next|build-previous)$/);
+        if (layerAction && (req.method === 'GET' || req.method === 'POST')) {
+            const body = await parseJson(req);
+            const result = service.controlGraphicLayer(layerAction[1], {
+                layer: url.searchParams.get('layer') || body.layer,
+                projectId: url.searchParams.get('project') || body.projectId,
+                cueId: url.searchParams.get('cue') || body.cueId,
+                placement: url.searchParams.get('placement') || body.placement,
+                background: url.searchParams.get('background') || body.background,
+                includeBed: url.searchParams.get('includeBed') ?? body.includeBed
+            });
+            sendJson(res, { ok: true, ...result });
+            return true;
+        }
         if (path === 'program' && req.method === 'GET') {
             const program = service.getCueProgram();
             const requested = url.searchParams.get('project');
             sendJson(res, { ok: true, ...(program && (!requested || program.project.id === requested) ? program : { project: null, outgoingProject: null, programRevision: 0 }) });
+            return true;
+        }
+        if (path === 'media-ended' && req.method === 'POST') {
+            const body = await parseJson(req);
+            sendJson(res, { ok: true, transport: service.completeCueMedia(body) });
             return true;
         }
         if ((path === 'status' || path === '') && req.method === 'GET') {
@@ -50,9 +91,13 @@ function createCreditCueRoutes({ service, parseJson }) {
         const action = path === 'builds/next' ? 'build-next' : path === 'builds/previous' ? 'build-previous' : path;
         if ((actions.has(action) || action === 'build-next' || action === 'build-previous') && (req.method === 'GET' || req.method === 'POST')) {
             const body = await parseJson(req);
+            const requireLive = url.searchParams.get('requireLive') === '1' || body.requireLive === true;
+            const projectId = url.searchParams.get('project') || body.projectId;
+            if (requireLive && !projectId) { sendError(res, 'A project is required for guarded controls.', 400); return true; }
             const transport = service.controlCue(action, {
-                projectId: url.searchParams.get('project') || body.projectId,
-                cueId: url.searchParams.get('cue') || body.cueId || body.cue
+                projectId,
+                cueId: url.searchParams.get('cue') || body.cueId || body.cue,
+                requireLive
             });
             sendJson(res, { ok: true, action, transport });
             return true;

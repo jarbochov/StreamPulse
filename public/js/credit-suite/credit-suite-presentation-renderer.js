@@ -28,6 +28,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
 
     function buildScene(source, cueId, beds = false) {
         let lastFrame = null;
+        const cue = source.blocks.find(block => block.id === cueId)?.cue;
         const host = document.createElement('div');
         host.className = 'cs-presentation-scene';
         viewport.append(host);
@@ -40,6 +41,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         };
         const scene = createScene(host, {
             ...options, externalClock: true, interactive: !beds && options.interactive,
+            mediaAuthorityClipId: !beds && options.onMediaEnded && cue?.advance === 'media' ? cue.mediaClipId : '',
             isNumberVisible: prefix => {
                 if (!prefix.includes(':element:')) return true;
                 const id = prefix.split(':element:')[1];
@@ -54,6 +56,15 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             textMotions: new Map(), info: cueId ? engine.cueInfo(source, source.blocks.find(block => block.id === cueId)) : null,
             ratio: composite ? (host.querySelector('.cs-composite-canvas')?.clientWidth || composite.canvasWidth) / composite.canvasWidth : 1,
             items: new Map([...host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node])) };
+        if (options.onMediaEnded && cue?.advance === 'media' && cue.mediaClipId) {
+            const video = host.querySelector(`[data-clip-id="${CSS.escape(cue.mediaClipId)}"] video.cs-clip-media-el`);
+            entry.reportEnded = () => {
+                if (current !== entry || !playing || video.loop || !snapshot?.programRevision) return;
+                options.onMediaEnded({ projectId: source.id, cueId, clipId: cue.mediaClipId, programRevision: snapshot.programRevision });
+            };
+            video?.addEventListener('ended', entry.reportEnded);
+            entry.video = video;
+        }
         refreshTextMotions(entry);
         return entry;
     }
@@ -86,6 +97,8 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
 
     function install(next, source, oldSource) {
         cancel();
+        const seekVideo = snapshot && next.programRevision === snapshot.programRevision &&
+            next.mediaSeekRevision !== undefined && next.mediaSeekRevision !== snapshot.mediaSeekRevision;
         snapshot = { cueElapsedSec: 0, programTimeSec: 0, entranceSec: 0, ...next };
         speed = next.speedRate || speed;
         playing = next.playing === true;
@@ -103,10 +116,16 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             else { drop(current); if (next.outgoingCueId && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId); }
             current = buildScene(source, next.cueId);
         }
+        if (next.outgoingCueId && !outgoing && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId);
         if (!next.outgoingCueId) { drop(outgoing); outgoing = null; }
         setBed(source);
         options.onStateChange?.(playing);
         draw();
+        if (seekVideo && current.video) {
+            const clip = current.lastFrame?.activeClips.find(item => item.clip.id === current.info.block.cue.mediaClipId);
+            if (clip) { try { current.video.currentTime = clip.mediaTime; } catch {} }
+        }
+        if (playing && current.video?.ended) current.reportEnded?.();
     }
 
     function render(entry, cueTime, builds, exitTime) {
@@ -146,16 +165,22 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         const reverse = snapshot.direction === 'backward';
         const direction = reverse ? ({ left: 'right', right: 'left', up: 'down', down: 'up' })[info.transition.direction] : info.transition.direction;
         const transitionDuration = info.transition.durationSec;
-        const progress = transitionDuration ? Math.max(0, Math.min(1, (elapsed - info.transition.delaySec) / transitionDuration)) : 1;
-        applyPose(current.host, engine.evaluateEffect(info.transition, progress, { width: project.canvas.width, height: project.canvas.height, direction }));
-        const frame = render(current, cueTime, snapshot.buildTimes || {});
+        const exitSec = snapshot.exitSec || 0;
+        const progressAt = t => transitionDuration ? Math.max(0, Math.min(1, (t - info.transition.delaySec) / transitionDuration)) : 1;
+        const entering = elapsed >= exitSec;
+        current.host.style.visibility = entering ? '' : 'hidden';
+        let frame;
+        if (entering) {
+            applyPose(current.host, engine.evaluateEffect(info.transition, progressAt(elapsed - exitSec), { width: project.canvas.width, height: project.canvas.height, direction }));
+            frame = render(current, cueTime, snapshot.buildTimes || {});
+        } else frame = engine.evaluateCueFrame(current.scene.getProject(), current.cueId, cueTime, snapshot.buildTimes || {});
         let moving = elapsed < snapshot.entranceSec || frame.needsAnimation;
         if (outgoing) {
-            if (elapsed >= snapshot.entranceSec) { drop(outgoing); outgoing = null; }
+            if (elapsed >= exitSec) { drop(outgoing); outgoing = null; }
             else {
                 const oldInfo = outgoing.info;
                 const oldDirection = ({ left: 'right', right: 'left', up: 'down', down: 'up' })[direction];
-                applyPose(outgoing.host, engine.evaluateEffect(info.transition, progress, { exiting: true, direction: oldDirection, width: project.canvas.width, height: project.canvas.height }));
+                applyPose(outgoing.host, engine.evaluateEffect(info.transition, progressAt(elapsed), { exiting: true, direction: oldDirection, width: project.canvas.width, height: project.canvas.height }));
                 render(outgoing, snapshot.outgoingTimeSec + elapsed - snapshot.cueElapsedSec, snapshot.outgoingBuildTimes || {}, elapsed);
                 moving ||= elapsed < oldInfo.exitDurationSec;
             }
@@ -261,6 +286,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             const delay = next.playing ? Math.max(0, Date.now() - next.serverTimeMs) / 1000 * (next.speedRate || 1) : 0;
             install({ ...next, cueElapsedSec: next.cueElapsedSec + delay, programTimeSec: next.programTimeSec + delay }, program.project, program.outgoingProject);
         },
+        reportMediaEnded() { if (current?.video?.ended) current.reportEnded?.(); },
         isPlaying: () => playing,
         getTime: () => Math.max(0, time() - (snapshot?.entranceSec || 0)),
         getProject: () => project, getSolved: () => solved,
@@ -285,8 +311,8 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             };
             const builds = buildTimes(segment, exportTime - segment.startSec - segment.entranceSec);
             if (index !== exportIndex) { drop(current); drop(outgoing); current = outgoing = null; exportIndex = index; }
-            install({ cueId: block.id, cueElapsedSec: exportTime - segment.startSec, entranceSec: segment.entranceSec, buildTimes: builds,
-                outgoingCueId: previous && exportTime - segment.startSec < segment.entranceSec ? previous.blockId : '',
+            install({ cueId: block.id, cueElapsedSec: exportTime - segment.startSec, exitSec: segment.exitSec, entranceSec: segment.entranceSec, buildTimes: builds,
+                outgoingCueId: previous && exportTime - segment.startSec < segment.exitSec ? previous.blockId : '',
                 outgoingTimeSec: previous ? previous.dwellSec + Math.max(0, exportTime - segment.startSec) : 0,
                 outgoingBuildTimes: previous ? buildTimes(previous, previous.dwellSec) : {},
                 programTimeSec: exportTime, playing: false,

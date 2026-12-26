@@ -5,9 +5,9 @@
 
 import { mountAudioEditControls } from './credit-suite-audio-editor.js';
 import { mountCreditVariableControls, mountCreditNumberControls } from './credit-suite-variable-controls.js';
-import { compositeInspectorHtml, mountCompositeInspector } from './credit-suite-composite-editor.js';
+import { compositeInspectorHtml, mountCompositeInspector, selectedCompositeElement } from './credit-suite-composite-editor.js';
 import { mountCreditTextControls } from './credit-suite-text-effects-editor.js';
-import { mountPresentationCueControls } from './credit-suite-presentation-studio.js';
+import { mountPresentationCueControls, mountPresentationDeckControls, mountPresentationItemControls } from './credit-suite-presentation-studio.js';
 import { itemMotionHtml, bindMotionControls } from '../motion-controls.js';
 
 function esc(str) {
@@ -1228,8 +1228,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
         bodyEl.innerHTML = `
             ${subTabsHtml}
             ${activeSubTab === 'style' ? styleTabHtml : (activeSubTab === 'edge' ? edgeTabHtml : block.type === 'composite'
-                ? `<div class="cs-section-head"><span>Composite Card</span>${blockActionsHtml}</div>${contentHtml}<details class="cs-acc"><summary>Card Timing &amp; Transitions</summary>${choreographyHtml}</details>`
-                : `${choreographyHtml}${contentHtml}`)}
+                ? `<div class="cs-section-head"><span>Composite Card</span>${blockActionsHtml}</div>${contentHtml}${proj.mode === 'presentation' ? '' : `<details class="cs-acc"><summary>Card Timing &amp; Transitions</summary>${choreographyHtml}</details>`}`
+                : `${proj.mode === 'presentation' ? `<div class="cs-section-head"><span>Slide</span>${blockActionsHtml}</div><div class="cs-field"><label>Jump Marker</label><input type="text" data-b="marker" value="${esc(block.marker || '')}"></div>` : choreographyHtml}${contentHtml}`)}
         `;
         if (block.type === 'composite') disposeCompositeInspector = mountCompositeInspector(bodyEl, state, block);
 
@@ -2928,7 +2928,26 @@ export function mountCreditSuiteInspector({ state, stage }) {
             inlineSortable.destroy();
             inlineSortable = null;
         }
-        const tab = state.store.inspectorTab;
+        const timing = state.store.project.mode === 'presentation' && state.store.studioView === 'timing';
+        const timingBlock = timing && state.getSelectedBlock();
+        bodyEl.classList.toggle('cs-inspector-clip-timing', Boolean(timing && !timingBlock && state.getSelectedClip()));
+        if (timingBlock) {
+            bodyEl.innerHTML = `<section class="cs-section"><div class="cs-section-head">Item Timing &amp; Motion</div><div data-presentation-item-motion></div></section>`;
+            const element = timingBlock.type === 'composite' ? selectedCompositeElement(timingBlock, state) : null;
+            const motion = bodyEl.querySelector('[data-presentation-item-motion]');
+            if (element) {
+                motion.insertAdjacentHTML('beforebegin', `<p class="cs-audio-help">Selected layer: ${esc(element.name)}. Choose another layer in the left rail or on the stage.</p>`);
+                mountPresentationItemControls(bodyEl, state, timingBlock, element);
+            } else motion.textContent = 'Select a composite layer to edit item motion.';
+            mountPresentationCueControls(bodyEl, state, timingBlock);
+            mountPresentationDeckControls(bodyEl, state);
+            bodyEl.querySelectorAll('details.cs-acc').forEach(det => {
+                if (openAccTitles.has(det.querySelector('summary')?.textContent?.trim())) det.open = true;
+            });
+            bodyEl.scrollTop = prevScroll;
+            return;
+        }
+        const tab = timing ? 'selected' : state.store.inspectorTab;
         tabBtns.forEach(b => b.classList.toggle('active', b.dataset.csInspTab === tab));
 
         if (tab === 'theme') {
@@ -2951,16 +2970,16 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 bodyEl.querySelectorAll('[data-b="presentation"], [data-b="zoneOverride"], [data-b-num="duration"], [data-b-num="transitionInSec"], [data-b-num="transitionOutSec"], [data-b="transitionIn"], [data-b="transitionOut"]').forEach(node => { node.closest('.cs-field').hidden = true; });
                 bodyEl.querySelector('[data-p="timing.mode"]')?.closest('.cs-section').setAttribute('hidden', '');
                 bodyEl.querySelectorAll('[data-p-num="canvas.edgeFadeTop"], [data-p-num="canvas.edgeFadeBottom"]').forEach(node => { node.closest('.cs-field').hidden = true; });
-                const block = state.getSelectedBlock();
-                if (tab === 'selected' && block) mountPresentationCueControls(bodyEl, state, block);
+                bodyEl.querySelector('[data-c="timingMode"]')?.closest('.cs-section')?.setAttribute('hidden', '');
                 const selected = state.getSelectedClip();
-                if (tab === 'selected' && selected) {
+                if (timing && tab === 'selected' && selected) {
                     const section = document.createElement('section');
-                    section.className = 'cs-section';
+                    section.className = 'cs-section cs-timing-focus';
                     const clipMotion = engine.normalizeItemMotion(selected.clip.motion || { startMode: 'at' });
                     const bed = selected.clip.cueMedia?.scope === 'bed';
                     bodyEl.querySelectorAll('[data-c="timingMode"], [data-c-num="startSec"], [data-c="anchorBlockId"], [data-c-num="anchorOffsetSec"]').forEach(node => { node.closest('.cs-field').hidden = true; });
                     section.innerHTML = `<div class="cs-section-head">Presentation Media</div><label class="cs-field">Scope<select data-cue-media><option value="cue">Slide / Build</option>${selected.track.layer === 'audio' || selected.clip.elementType === 'audio' ? '<option value="bed">Project Music Bed</option>' : ''}</select></label>
+                        <label class="cs-field">Clip Duration (s)<input type="number" min=".01" max="36000" step=".1" value="${selected.clip.durationSec}" data-clip-duration></label>
                         ${bed ? '<p class="cs-audio-help">Uses the project clock and keeps playing across slides. Source trim, volume and loop settings remain below.</p>' : `<label class="cs-field">Slide<select data-clip-cue>${state.store.project.blocks.filter(block => block.enabled && block.type !== 'spacer').map(block => `<option value="${esc(block.id)}"${block.id === selected.clip.anchorBlockId ? ' selected' : ''}>${esc(block.title || block.id)}</option>`).join('')}</select></label>
                         <label class="cs-field">Cue Offset (s)<input type="number" min="-3600" max="3600" step=".1" value="${selected.clip.anchorOffsetSec || 0}" data-clip-offset></label>
                         ${selected.clip.elementType === 'video' ? `<label class="cs-check-row"><input type="checkbox" data-clip-continue${selected.clip.cueMedia?.continueOnHold ? ' checked' : ''}>Continue video beyond clip duration during a hold</label>` : ''}
@@ -2977,10 +2996,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             clip.anchorBlockId ||= project.blocks.find(block => block.enabled && block.type !== 'spacer')?.id || '';
                         }
                     }, { reason: 'project-structure' });
-                    for (const [selector, field] of [['[data-clip-cue]', 'anchorBlockId'], ['[data-clip-offset]', 'anchorOffsetSec']]) section.querySelector(selector)?.addEventListener('change', event => state.mutateProject(project => {
+                    for (const [selector, field] of [['[data-clip-cue]', 'anchorBlockId'], ['[data-clip-offset]', 'anchorOffsetSec'], ['[data-clip-duration]', 'durationSec']]) section.querySelector(selector)?.addEventListener('change', event => state.mutateProject(project => {
                         const clip = project.tracks.flatMap(track => track.clips).find(clip => clip.id === selected.clip.id);
-                        clip[field] = field === 'anchorOffsetSec' ? Number(event.target.value) : event.target.value;
-                        clip.timingMode = 'block';
+                        clip[field] = field === 'anchorBlockId' ? event.target.value : Number(event.target.value);
+                        if (field !== 'durationSec' || !bed) clip.timingMode = 'block';
                     }, { reason: 'project-structure' }));
                     section.querySelector('[data-clip-continue]')?.addEventListener('change', event => state.mutateProject(project => {
                         const clip = project.tracks.flatMap(track => track.clips).find(clip => clip.id === selected.clip.id);
@@ -3037,7 +3056,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             }
             return;
         }
-        if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'themes', 'clipboard', 'fonts'].includes(reason)) {
+        if (['init', 'project-switched', 'project-structure', 'selection', 'inspector-tab', 'studio-view', 'themes', 'clipboard', 'fonts'].includes(reason)) {
             render();
         } else if (reason === 'variables') {
             patchBoundVariableFields();

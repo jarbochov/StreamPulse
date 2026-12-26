@@ -8,9 +8,31 @@ export function mountPresentationWorkspace({ shell, timeline }) {
     let share = Math.max(.25, Math.min(.85, Number(prefs.share) || .4));
     let stackedHeight = Math.max(230, Math.min(900, Number(prefs.stackedHeight) || 320));
     let deckHidden = prefs.deckHidden === true, inspectorHidden = prefs.inspectorHidden === true;
-    let active = false, drag = null, raf = 0, limits = { min: 230, max: 600, available: 600 };
+    let active = false, panelsActive = false, drag = null, raf = 0, limits = { min: 230, max: 600, available: 600 };
     const stacked = window.matchMedia('(max-width: 960px), (max-height: 600px)');
     const controls = document.querySelector('.cs-workspace-panels');
+    const program = shell.querySelector('.cs-program-monitor');
+    const programFrame = program.querySelector('iframe');
+    const programStatus = program.querySelector('.cs-program-monitor-status');
+    let monitorActive = false, monitorLoaded = false;
+    function syncProgram() {
+        const show = monitorActive && !document.hidden;
+        program.hidden = !monitorActive;
+        if (show && !monitorLoaded) {
+            programStatus.textContent = 'Connecting to live output...';
+            programStatus.hidden = false;
+            monitorLoaded = true;
+            programFrame.contentWindow.location.replace('/overlays/credit-suite.html?mute=1&follow=1&presentation=1&monitorAuthority=1&preload=0');
+        } else if (!show && monitorLoaded) {
+            monitorLoaded = false;
+            programFrame.contentWindow.location.replace('about:blank');
+        }
+    }
+    function onMonitorMessage(event) {
+        if (event.origin !== location.origin || event.source !== programFrame.contentWindow || event.data?.type !== 'credit-suite-monitor') return;
+        programStatus.hidden = !event.data.error;
+        if (event.data.error) programStatus.textContent = `Live output monitor: ${event.data.error}`;
+    }
     const panelButtons = [...controls.querySelectorAll('[data-cs-panel]')];
     const previewOptions = mountPresentationPreviewOptions(shell.querySelector('.cs-transport-bar'));
     const divider = document.createElement('div');
@@ -27,9 +49,11 @@ export function mountPresentationWorkspace({ shell, timeline }) {
         try { localStorage.setItem(PREFS_KEY, JSON.stringify({ share, stackedHeight, deckHidden, inspectorHidden })); } catch {}
     }
     function syncPanels() {
-        shell.classList.toggle('cs-deck-hidden', active && deckHidden);
-        shell.classList.toggle('cs-inspector-hidden', active && inspectorHidden);
+        shell.classList.toggle('cs-deck-hidden', panelsActive && deckHidden);
+        shell.classList.toggle('cs-inspector-hidden', panelsActive && inspectorHidden);
         panelButtons.forEach(button => button.setAttribute('aria-expanded', String(!(button.dataset.csPanel === 'deck' ? deckHidden : inspectorHidden))));
+        timeline.hidden = !active;
+        divider.hidden = !active;
     }
     function togglePanel(event) {
         if (event.currentTarget.dataset.csPanel === 'deck') deckHidden = !deckHidden;
@@ -38,7 +62,7 @@ export function mountPresentationWorkspace({ shell, timeline }) {
     }
     function measure() {
         if (!active || !shell.clientHeight) return;
-        const chrome = [...timeline.children].filter(node => !node.classList.contains('cs-cue-timeline-scroll'))
+        const chrome = [...timeline.children].filter(node => !node.classList.contains('cs-cue-timeline-scroll') && !node.classList.contains('cs-build-steps'))
             .reduce((height, node) => height + node.offsetHeight, 0);
         const min = Math.max(parseFloat(getComputedStyle(timeline).minHeight) || 200, chrome + 72);
         if (stacked.matches) {
@@ -46,7 +70,7 @@ export function mountPresentationWorkspace({ shell, timeline }) {
             limits = { min, max: Math.max(min, 400, Math.min(900, window.innerHeight)), available: 0 };
         } else {
             if (timeline.previousElementSibling !== divider) timeline.before(divider);
-            const available = shell.clientHeight - (shell.querySelector('.cs-presentation-control')?.offsetHeight || 0) - divider.offsetHeight;
+            const available = shell.clientHeight - (shell.querySelector('.cs-live-bar')?.offsetHeight || 0) - divider.offsetHeight;
             limits = { min, max: Math.max(min, available - 170), available };
         }
         applyHeight(stacked.matches ? stackedHeight : limits.available * share);
@@ -98,29 +122,41 @@ export function mountPresentationWorkspace({ shell, timeline }) {
     function cancel() { if (drag) finish({ type: 'pointercancel' }); }
     const resize = new ResizeObserver(measure);
     resize.observe(shell);
-    resize.observe(shell.querySelector('.cs-presentation-control'));
+    resize.observe(shell.querySelector('.cs-live-bar'));
     divider.addEventListener('pointerdown', start); divider.addEventListener('pointermove', move);
     divider.addEventListener('pointerup', finish); divider.addEventListener('pointercancel', finish);
     divider.addEventListener('lostpointercapture', cancel); divider.addEventListener('dblclick', reset);
     divider.addEventListener('keydown', keydown);
     stacked.addEventListener('change', measure);
     document.addEventListener('visibilitychange', cancel);
+    document.addEventListener('visibilitychange', syncProgram);
+    window.addEventListener('message', onMonitorMessage);
     shell.addEventListener('cs-presentation-layout', measure);
     panelButtons.forEach(button => button.addEventListener('click', togglePanel));
     return {
         refresh: measure,
-        sync(enabled, editing = true) {
-            controls.hidden = !enabled || !editing;
-            if (!editing) previewOptions.close();
-            if (active === enabled) return;
-            active = enabled; divider.hidden = !enabled;
-            if (!enabled) cancel();
-            previewOptions.sync(enabled); syncPanels(); measure();
+        sync(enabled, view = 'studio') {
+            const timing = enabled && view === 'timing';
+            const visible = enabled && view !== 'content';
+            monitorActive = enabled && view === 'live';
+            syncProgram();
+            panelsActive = visible;
+            controls.hidden = !visible;
+            const inspectorButton = controls.querySelector('[data-cs-panel="inspector"]');
+            if (inspectorButton) inspectorButton.hidden = view === 'live';
+            if (view === 'content') previewOptions.close();
+            previewOptions.sync(true);
+            if (active === timing) { syncPanels(); return; }
+            active = timing;
+            if (!timing) cancel();
+            syncPanels(); measure();
         },
         destroy() {
-            active = false; cancel(); syncPanels(); controls.hidden = true; previewOptions.destroy();
+            active = false; monitorActive = false; syncProgram(); cancel(); syncPanels(); controls.hidden = true; previewOptions.destroy();
             resize.disconnect(); stacked.removeEventListener('change', measure);
             document.removeEventListener('visibilitychange', cancel); divider.remove();
+            document.removeEventListener('visibilitychange', syncProgram);
+            window.removeEventListener('message', onMonitorMessage);
             shell.removeEventListener('cs-presentation-layout', measure);
             panelButtons.forEach(button => button.removeEventListener('click', togglePanel));
             if (raf) cancelAnimationFrame(raf);

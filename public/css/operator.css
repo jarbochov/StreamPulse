@@ -968,6 +968,61 @@ html[data-operator-dense="1"] .op-group-var-row {
     color: #f87171;
 }
 
+.op-presentation {
+    display: grid;
+    gap: .55rem;
+    min-width: 0;
+}
+.op-presentation-status {
+    display: grid;
+    gap: .3rem;
+    padding: .65rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-inset);
+    min-width: 0;
+}
+.op-presentation-project, .op-presentation-meta, .op-presentation-help {
+    color: var(--text-muted);
+    font-size: .75rem;
+    overflow-wrap: anywhere;
+}
+.op-presentation-line {
+    display: grid;
+    grid-template-columns: 3.2rem minmax(0, 1fr);
+    gap: .4rem;
+    align-items: baseline;
+    font-size: .8rem;
+}
+.op-presentation-line > span { color: var(--text-muted); }
+.op-presentation-line > strong { min-width: 0; overflow-wrap: anywhere; }
+.op-presentation-label { display: grid; gap: .3rem; font-size: .75rem; color: var(--text-muted); }
+.op-presentation-label select, .op-presentation-layer-form select, .op-presentation-layer-form input:not([type="checkbox"]) {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.op-presentation-help { margin: 0; }
+.op-presentation-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: .35rem;
+}
+.op-presentation-details {
+    border-top: 1px solid var(--border);
+    padding-top: .5rem;
+    min-width: 0;
+}
+.op-presentation-details > summary, .op-presentation-layer > summary {
+    cursor: pointer;
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+}
+.op-presentation-details > .op-btn-row, .op-presentation-layer > .op-btn-row { margin-top: .5rem; }
+.op-presentation-layer-form { display: grid; gap: .4rem; margin: .55rem 0; }
+.op-presentation-layer-form label { font-size: .75rem; color: var(--text-muted); }
+.op-presentation-layer { margin: .5rem 0; }
+
 /* Overlays Domain & Card */
 .op-overlay-list {
     display: grid;

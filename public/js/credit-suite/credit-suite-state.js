@@ -36,6 +36,7 @@ export function createCreditSuiteState() {
         themes: [],
         activeProjectId: '',
         presentationOnAir: false,
+        graphicLayersOnAir: false,
         project: null,
         solved: null,
         capabilities: null,
@@ -45,9 +46,10 @@ export function createCreditSuiteState() {
         assets: [],
         assetFonts: [],
         selection: { kind: null, id: null, trackId: null },
+        compositeKeyboardTarget: false,
         selectedClipIds: new Set(),
-        studioView: prefs.studioView === 'content' ? 'content' : 'studio',
-        outlinerTab: prefs.outlinerTab === 'tracks' ? 'tracks' : 'blocks',
+        studioView: ['content', 'timing', 'live'].includes(prefs.studioView) ? prefs.studioView : 'studio',
+        outlinerTab: ['tracks', 'layers'].includes(prefs.outlinerTab) ? prefs.outlinerTab : 'blocks',
         inspectorTab: ['selected', 'theme', 'export'].includes(prefs.inspectorTab) ? prefs.inspectorTab : 'selected',
         backdrop: ['checker', 'dark', 'light'].includes(prefs.backdrop) ? prefs.backdrop : 'checker',
         showGuides: prefs.showGuides !== undefined ? Boolean(prefs.showGuides) : true,
@@ -178,9 +180,10 @@ export function createCreditSuiteState() {
         return true;
     }
 
-    function setSelection(kind, id, trackId = null) {
+    function setSelection(kind, id, trackId = null, { composite = false } = {}) {
         const resolvedTrackId = kind === 'clip' ? (trackId || findClipTrackId(id)) : null;
         store.selection = { kind, id, trackId: resolvedTrackId };
+        store.compositeKeyboardTarget = kind === 'block' && composite;
         store.selectedClipIds = kind === 'clip' && id ? new Set([id]) : new Set();
         if (kind) {
             store.inspectorTab = 'selected';
@@ -222,7 +225,7 @@ export function createCreditSuiteState() {
     }
 
     function setStudioView(view) {
-        const next = view === 'content' ? 'content' : 'studio';
+        const next = ['content', 'timing', 'live'].includes(view) ? view : 'studio';
         if (store.studioView === next) return;
         store.studioView = next;
         savePrefs({ studioView: store.studioView });
@@ -230,7 +233,7 @@ export function createCreditSuiteState() {
     }
 
     function setOutlinerTab(tab) {
-        store.outlinerTab = tab === 'tracks' ? 'tracks' : 'blocks';
+        store.outlinerTab = ['tracks', 'layers'].includes(tab) ? tab : 'blocks';
         savePrefs({ outlinerTab: store.outlinerTab });
         emit('outliner-ui');
     }
@@ -355,11 +358,14 @@ export function createCreditSuiteState() {
         ]);
         const suiteData = await suiteRes.json();
         store.projects = suiteData.projects || [];
+        store.compositePresets = Array.isArray(suiteData.compositePresets) ? suiteData.compositePresets : [];
+        store.compositePresetRevision = suiteData.revision || 0;
         store.themes = Array.isArray(suiteData.themes)
             ? suiteData.themes
             : (window.StreamPulseCreditSuiteEngine?.buildDefaultThemes?.() || []);
         store.capabilities = suiteData.capabilities || null;
         store.presentationOnAir = suiteData.transport?.mode === 'presentation' && Boolean(suiteData.transport.cueId);
+        store.graphicLayersOnAir = Boolean(suiteData.graphicLayers?.layers?.length);
         const preferred = prefs.activeProjectId && store.projects.some(p => p.id === prefs.activeProjectId)
             ? prefs.activeProjectId
             : (suiteData.activeProjectId || store.projects[0]?.id || '');
@@ -389,7 +395,7 @@ export function createCreditSuiteState() {
         emit('init');
     }
 
-    async function selectProject(id) {
+    async function selectProject(id, { activate = true } = {}) {
         const found = store.projects.find(p => p.id === id);
         if (!found) return;
         lastUndoGroup = '';
@@ -404,7 +410,7 @@ export function createCreditSuiteState() {
             : { kind: null, id: null, trackId: null };
         savePrefs({ activeProjectId: found.id });
         try {
-            if (found.mode === 'presentation' || store.presentationOnAir) { emit('project-switched'); return; }
+            if (!activate || found.mode === 'presentation' || store.presentationOnAir || store.graphicLayersOnAir) { emit('project-switched'); return; }
             await fetch('/api/credit-suite/activate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -426,7 +432,7 @@ export function createCreditSuiteState() {
                 const res = await fetch(`/api/credit-suite/projects/${encodeURIComponent(projSnapshot.id)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ project: projSnapshot, setActive: projSnapshot.mode !== 'presentation' && !store.presentationOnAir })
+                    body: JSON.stringify({ project: projSnapshot, setActive: projSnapshot.mode !== 'presentation' && !store.presentationOnAir && !store.graphicLayersOnAir })
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Save failed');
@@ -450,6 +456,7 @@ export function createCreditSuiteState() {
         const engine = window.StreamPulseCreditSuiteEngine;
         const fresh = engine.normalizeProject({
             name, mode,
+            ...(mode === 'presentation' ? { background: { type: 'transparent' } } : {}),
             blocks: mode === 'presentation' ? [
                 { id: `slide-${Date.now()}-1`, type: 'composite', presentation: 'card', title: 'Opening Slide', composite: engine.defaultComposite() },
                 { id: `slide-${Date.now()}-2`, type: 'featured', presentation: 'card', title: 'THANK YOU', subtitle: 'Hold until Next Slide', content: name }
@@ -461,7 +468,7 @@ export function createCreditSuiteState() {
         const res = await fetch('/api/credit-suite/projects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ project: fresh, createNew: true, setActive: mode !== 'presentation' && !store.presentationOnAir })
+            body: JSON.stringify({ project: fresh, createNew: true, setActive: mode !== 'presentation' && !store.presentationOnAir && !store.graphicLayersOnAir })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Create failed');
@@ -616,11 +623,26 @@ export function createCreditSuiteState() {
         const ws = new WebSocket(`${proto}//${window.location.host}`);
         store.ws = ws;
         emit('connection');
+        ws.onopen = () => {
+            fetch('/api/credit-suite/layer-presets').then(response => response.ok ? response.json() : null).then(data => {
+                if (!data || !Array.isArray(data.presets) || data.revision < (store.compositePresetRevision || 0)) return;
+                store.compositePresets = data.presets;
+                store.compositePresetRevision = data.revision || 0;
+                emit('outliner-ui');
+            }).catch(() => {});
+        };
         ws.onmessage = ev => {
             try {
                 const msg = JSON.parse(ev.data);
-                if (msg.type === 'credit-suite-transport') store.presentationOnAir = msg.data?.mode === 'presentation' && Boolean(msg.data.cueId);
+                if (msg.type === 'credit-suite-transport' && msg.data?.mode === 'presentation-layers') store.graphicLayersOnAir = Boolean(msg.data.layers?.length);
+                else if (msg.type === 'credit-suite-transport') store.presentationOnAir = msg.data?.mode === 'presentation' && Boolean(msg.data.cueId);
                 if (msg.type !== 'variables-update') variableFeed.handleMessage(msg);
+                if (msg.type === 'credit-suite-update' && Array.isArray(msg.data?.compositePresets)
+                    && msg.data.revision >= (store.compositePresetRevision || 0)) {
+                    store.compositePresets = msg.data.compositePresets;
+                    store.compositePresetRevision = msg.data.revision;
+                    emit('outliner-ui');
+                }
                 if (msg.type === 'credit-suite-export-progress' && msg.data) {
                     if (!store.activeExportJob || store.activeExportJob.id === msg.data.id) {
                         store.activeExportJob = msg.data;

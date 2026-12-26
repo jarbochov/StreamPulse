@@ -5,8 +5,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
 
 function createCreditCueTransport({ getProject, getRevision, captureProject = project => project, onChange = () => {}, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
     let program = null, outgoing = null, cueId = '', buildTimes = {}, pending = null;
-    let elapsed = 0, anchoredAt = 0, playing = false, cueStart = 0, entranceSec = 0, endHold = false;
-    let seq = 0, revision = 0, timer = null, recording = false, rehearsal = [], speedRate = 1, lastError = '';
+    let elapsed = 0, anchoredAt = 0, playing = false, cueStart = 0, exitSec = 0, entranceSec = 0, endHold = false, mediaDone = false;
+    let seq = 0, revision = 0, mediaSeekRevision = 0, timer = null, recording = false, rehearsal = [], speedRate = 1, lastError = '';
     let recordedBuilds = new Set();
 
     const clock = () => elapsed + (playing ? Math.max(0, now() - anchoredAt) / 1000 * speedRate : 0);
@@ -82,9 +82,9 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         cueId = targetId;
         program.presentationDirection = previousIndex >= 0 && nextIndex < previousIndex ? 'backward' : 'forward';
         const next = info();
-        entranceSec = Math.max(next.transition.delaySec + next.transition.durationSec, outgoing?.exitDurationSec || 0);
+        ({ exitSec, entranceSec } = engine.cueTransitionTiming(next, outgoing ? previous : null));
         revision++;
-        endHold = false;
+        endHold = false; mediaDone = false;
         pending = null;
         buildTimes = {};
         recordedBuilds = new Set();
@@ -108,7 +108,9 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
             }
         }
         const current = info();
-        if (!endHold && current.block.cue.advance === 'auto' && cueTime() >= current.block.cue.dwellSec - 0.001) {
+        const complete = current.block.cue.advance === 'auto' && cueTime() >= current.block.cue.dwellSec - 0.001
+            || current.block.cue.advance === 'media' && mediaDone && clock() >= cueStart + entranceSec - 0.001;
+        if (!endHold && complete) {
             const project = getProject(program.id) || program;
             const slides = enabled(project), index = slides.findIndex(block => block.id === cueId);
             if (index >= 0 && index < slides.length - 1) take(project, slides[index + 1].id, { force: true });
@@ -121,7 +123,7 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
     function clear() {
         record('clear');
         recording = false;
-        elapsed = clock(); anchoredAt = now(); playing = false; cueId = ''; outgoing = null; pending = null; buildTimes = {};
+        elapsed = clock(); anchoredAt = now(); playing = false; cueId = ''; outgoing = null; pending = null; buildTimes = {}; exitSec = entranceSec = 0; mediaDone = false;
         clearTimer();
     }
 
@@ -140,16 +142,17 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
             timeSec: local, programTimeSec: t, cueElapsedSec: Math.max(0, t - cueStart),
             cueId, cueName: current?.block.title || cueId, cueIndex: index, cueCount: slides.length,
             nextCueId: slides[index + 1]?.id || '', nextCueName: slides[index + 1]?.title || '',
-            pendingCueId: pending?.cueId || '', manualHold: Boolean(current && (current.block.cue.advance === 'hold' || endHold)),
+            pendingCueId: pending?.cueId || '', manualHold: Boolean(current && (current.block.cue.advance !== 'auto' || endHold)),
+            waitingForMedia: Boolean(current && current.block.cue.advance === 'media' && !endHold),
             durationSec: current?.block.cue.advance === 'auto' && !endHold ? current.block.cue.dwellSec : null,
             remainingSec: current?.block.cue.advance === 'auto' && !endHold ? Math.max(0, current.block.cue.dwellSec - local) : null,
             progressPct: current?.block.cue.advance === 'auto' ? Math.min(100, local / current.block.cue.dwellSec * 100) : 0,
-            entranceSec, transitionTimeSec: Math.max(0, t - cueStart), direction: program?.presentationDirection || 'forward',
+            exitSec, entranceSec, transitionTimeSec: Math.max(0, t - cueStart), direction: program?.presentationDirection || 'forward',
             buildIndex: completed.at(-1) || 0, buildCount: current?.builds.length || 0,
             remainingBuilds: (current?.builds.length || 0) - completed.length, buildTimes: { ...buildTimes },
             outgoingCueId: outgoing?.cueId || '', outgoingTimeSec: outgoing ? outgoing.timeSec + Math.max(0, t - outgoing.startSec) : 0,
             outgoingBuildTimes: outgoing?.buildTimes || {},
-            programRevision: revision, sourceRevision: getRevision(), seq, serverTimeMs: now(), speedRate,
+            programRevision: revision, mediaSeekRevision, sourceRevision: getRevision(), seq, serverTimeMs: now(), speedRate,
             recording, recordedEvents: rehearsal.length, error: lastError
         };
     }
@@ -159,6 +162,9 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         advance();
         const project = getProject(params.projectId || program?.id);
         if (!project || project.mode !== 'presentation') throw Object.assign(new Error('Choose a Presentation / Graphics project first.'), { statusCode: 400 });
+        if (params.requireLive === true && (!cueId || program?.id !== project.id)) {
+            throw Object.assign(new Error('This presentation is not on air. Take a slide first.'), { statusCode: 409 });
+        }
         const slides = enabled(project);
         if (!slides.length && !['stop', 'clear', 'record-stop'].includes(action)) throw Object.assign(new Error('Add an enabled slide before taking this presentation.'), { statusCode: 400 });
         const destination = () => String(params.cueId || params.cue || cueId || slides[0]?.id || '');
@@ -191,7 +197,7 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
                 if (!block) throw Object.assign(new Error('The live slide no longer exists in the saved project.'), { statusCode: 409 });
                 const errors = engine.validateCue(project, block);
                 if (errors.length) throw Object.assign(new Error(errors.join(' ')), { statusCode: 400 });
-                program = clone(captureProject(project)); revision++; outgoing = null;
+                program = clone(captureProject(project)); revision++; outgoing = null; mediaDone = false;
                 break;
             }
             case 'build-next': {
@@ -214,7 +220,7 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
                 if (recording) throw Object.assign(new Error('Finish recording before seeking. Rehearsal timings must move forward.'), { statusCode: 409 });
                 if (!cueId) throw Object.assign(new Error('Take a slide before seeking its local clock.'), { statusCode: 409 });
                 const target = engine.clamp(params.t ?? params.timeSec, 0, 3600, 0);
-                elapsed = cueStart + entranceSec + target; anchoredAt = now();
+                elapsed = cueStart + entranceSec + target; anchoredAt = now(); mediaSeekRevision++;
                 break;
             }
             case 'speed':
@@ -236,11 +242,24 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         return snapshot();
     }
 
+    function mediaEnded({ projectId, cueId: reportedCue, clipId, programRevision }) {
+        const current = info();
+        if (!playing || !current || endHold || mediaDone || program.id !== projectId || cueId !== reportedCue || revision !== Number(programRevision) ||
+            current.block.cue.advance !== 'media' || current.block.cue.mediaClipId !== clipId) return snapshot();
+        const clip = program.tracks.filter(track => track.visible !== false).flatMap(track => track.clips)
+            .find(item => item.id === clipId && item.anchorBlockId === cueId && item.enabled !== false && item.elementType === 'video');
+        if (!clip || clip.videoLoop !== false || clip.videoAutoplay === false) return snapshot();
+        mediaDone = true;
+        advance(); emit(); scheduleNext();
+        return snapshot();
+    }
+
     return {
-        control, snapshot,
+        control, snapshot, mediaEnded,
         hasProgram: () => program !== null,
         getProgram: () => program ? { project: clone(program), outgoingProject: outgoing ? clone(outgoing.project) : null, programRevision: revision } : null,
         getRehearsal: () => rehearsal.map(event => ({ ...event })),
+        clearLive: () => { clear(); emit(); return snapshot(); },
         reset: () => { clear(); program = null; rehearsal = []; recording = false; revision++; emit(); },
         dispose: clearTimer
     };

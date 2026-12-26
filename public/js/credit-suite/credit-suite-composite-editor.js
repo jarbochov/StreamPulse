@@ -1,10 +1,214 @@
 import { mountCreditNumberControls } from './credit-suite-variable-controls.js';
-import { selectCompositeElement, compositeSelection } from './credit-suite-composite.js';
+import { selectCompositeElement, compositeSelection, removeCompositeLayers } from './credit-suite-composite.js';
 import { mountCreditTextControls } from './credit-suite-text-effects-editor.js';
 import { alignmentOffset, distributionOffsets } from '../editor-geometry.js';
 import { mountPresentationItemControls } from './credit-suite-presentation-studio.js';
+import { openStudioDialog } from '../studio-dialog.js';
 
 const GRIP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></svg>';
+const EYE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A11 11 0 0 1 12 6c6.5 0 10 6 10 6a13 13 0 0 1-3 3.5M6.3 6.3A13 13 0 0 0 2 12s3.5 6 10 6c1.3 0 2.5-.2 3.5-.6M10 10a3 3 0 0 0 4 4"/></svg>';
+const LOCK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+const UNLOCK = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2.6"/></svg>';
+const TRASH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg>';
+const escapeHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function compositeLayersHtml(block, state, esc) {
+    const config = block.composite;
+    selectedCompositeElement(block, state);
+    if (state.store.compositePresetsOpen === undefined) {
+        try { state.store.compositePresetsOpen = localStorage.getItem('sp_cs_presets_open') === '1'; } catch { state.store.compositePresetsOpen = false; }
+    }
+    const selection = compositeSelection(block, state);
+    const selectedIds = new Set(selection.map(item => item.id));
+    const groups = new Map(), emittedGroups = new Set();
+    for (const element of config.elements) if (element.groupId) {
+        if (!groups.has(element.groupId)) groups.set(element.groupId, []);
+        groups.get(element.groupId).push(element);
+    }
+    return `<div class="cs-section-head">Layers <span>${config.elements.length} / 64</span></div>
+        <div class="cs-composite-add"><select aria-label="New composite element type" data-composite-type>
+            <option value="text">Text</option><option value="number">Number / Currency</option><option value="image">Logo / Image</option><option value="icon">Icon</option><option value="shape">Shape / Panel</option>
+        </select><button type="button" class="cs-btn cs-btn-sm" data-composite-add${config.elements.length >= 64 ? ' disabled' : ''}>Add Element</button></div>
+        <div class="cs-composite-layers">${config.elements.map(element => {
+            const group = groups.get(element.groupId);
+            let heading = '';
+            if (group && !emittedGroups.has(element.groupId)) {
+                emittedGroups.add(element.groupId);
+                heading = `<div class="cs-composite-group" data-group-row="${esc(element.groupId)}">
+                    <button type="button" class="cs-composite-group-select" data-composite-select-group="${esc(element.groupId)}" aria-pressed="${group.every(item => selectedIds.has(item.id))}" title="Select all layers in this group">${esc(element.groupName || 'Group')} <small>${group.length} layers</small></button>
+                    <button type="button" class="cs-btn cs-btn-sm" data-composite-rename-group="${esc(element.groupId)}">Rename</button>
+                </div>`;
+            }
+            return `${heading}<div class="cs-composite-row${element.groupId ? ' grouped' : ''}${selectedIds.has(element.id) ? ' active' : ''}" data-element-row="${esc(element.id)}">
+            <input type="checkbox" data-composite-multiselect="${esc(element.id)}" aria-label="Select ${esc(element.name)}" title="Select for editing"${selection.some(item => item.id === element.id) ? ' checked' : ''}>
+            <span class="cs-grip" title="Drag layer">${GRIP}</span>
+            <button type="button" class="cs-composite-select" data-composite-select="${esc(element.id)}" aria-pressed="${selectedIds.has(element.id)}">${esc(element.name)} <small>${esc(element.type)}${element.groupId ? ` / ${esc(element.groupName || 'Group')}` : ''}</small></button>
+            <button type="button" class="cs-composite-visibility" data-composite-lock="${esc(element.id)}" aria-label="${element.locked ? 'Unlock' : 'Lock'} ${esc(element.name)}" aria-pressed="${Boolean(element.locked)}" title="${element.locked ? 'Unlock layer' : 'Lock layer position'}">${element.locked ? LOCK : UNLOCK}</button>
+            <button type="button" class="cs-composite-visibility" data-composite-enabled="${esc(element.id)}" aria-label="Visibility for ${esc(element.name)}" aria-pressed="${Boolean(element.enabled)}" title="${element.variableBindings?.enabled ? 'Unlink Show Element in the element settings to edit visibility' : element.enabled ? 'Hide layer' : 'Show layer'}"${element.variableBindings?.enabled ? ' disabled' : ''}>${element.enabled ? EYE : EYE_OFF}</button>
+            <button type="button" class="cs-composite-visibility cs-composite-remove" data-composite-remove="${esc(element.id)}" aria-label="Remove ${esc(element.name)}" title="Remove layer">${TRASH}</button>
+        </div>`;
+        }).join('')}</div>
+        <div class="cs-composite-group-actions">
+            <button type="button" class="cs-btn cs-btn-sm" data-composite-group${selection.length < 2 ? ' disabled' : ''}>Group Selected</button>
+            <button type="button" class="cs-btn cs-btn-sm" data-composite-ungroup${selection.some(item => item.groupId) ? '' : ' disabled'}>Ungroup</button>
+        </div>
+        <details class="cs-acc" data-preset-details${state.store.compositePresetsOpen ? ' open' : ''}><summary>Reusable Layer Presets</summary><div class="cs-acc-body">
+            <button type="button" class="cs-btn cs-btn-sm" data-preset-save${selection.length ? '' : ' disabled'}>Save Selected as Preset</button>
+            <label class="cs-field">Saved Preset<select data-preset-select><option value="">Choose a preset</option>${(state.store.compositePresets || []).map(preset => `<option value="${esc(preset.id)}"${state.store.compositePresetId === preset.id ? ' selected' : ''}>${esc(preset.name)}</option>`).join('')}</select></label>
+            <div class="cs-composite-group-actions"><button type="button" class="cs-btn cs-btn-sm" data-preset-insert>Insert Layers</button><button type="button" class="cs-btn cs-btn-sm danger" data-preset-delete>Delete Preset</button></div>
+            <p class="cs-audio-help">Presets are shared between projects. Insert adds copies without replacing existing layers.</p>
+            <p class="cs-preset-error" data-preset-error role="alert" hidden></p>
+        </div></details>
+        <p class="cs-audio-help">Select a layer to edit it, or select its group to move members together. Lock protects position; the eye controls visibility. Drag grips to reorder; last layer is on top.</p>`;
+}
+
+export function mountCompositeLayers(root, state, block) {
+    const mutate = (fn, structure = false) => state.mutateProject(project => {
+        const card = project.blocks.find(item => item.id === block.id);
+        if (!card) return;
+        fn(card.composite);
+        card.composite = window.StreamPulseCreditSuiteEngine.normalizeBlock(card).composite;
+    }, { reason: structure ? 'project-structure' : 'project' });
+    const select = (id, toggle = false) => selectCompositeElement(state, block.id, id, { toggle, individual: true });
+    root.querySelectorAll('[data-composite-select]').forEach(button => button.addEventListener('click', event =>
+        select(button.dataset.compositeSelect, event.shiftKey || event.metaKey || event.ctrlKey)));
+    root.querySelectorAll('[data-composite-multiselect]').forEach(input => input.addEventListener('change', () => select(input.dataset.compositeMultiselect, true)));
+    root.querySelectorAll('[data-composite-select-group]').forEach(button => button.addEventListener('click', () => {
+        const element = block.composite.elements.find(item => item.groupId === button.dataset.compositeSelectGroup);
+        if (element) selectCompositeElement(state, block.id, element.id);
+    }));
+    root.querySelectorAll('[data-composite-rename-group]').forEach(button => button.addEventListener('click', async () => {
+        const groupId = button.dataset.compositeRenameGroup, projectId = state.store.project?.id;
+        const group = block.composite.elements.find(item => item.groupId === groupId);
+        if (!group) return;
+        const values = await openStudioDialog({ title: 'Rename Group', accept: 'Rename',
+            content: `<label class="cs-field">Group Name<input name="name" required maxlength="80" value="${escapeHtml(group.groupName || 'Group')}"></label>` });
+        if (!values?.name?.trim() || state.store.project?.id !== projectId
+            || state.store.selection?.kind !== 'block' || state.store.selection.id !== block.id || !root.isConnected) return;
+        mutate(config => config.elements.filter(item => item.groupId === groupId).forEach(item => { item.groupName = values.name.trim(); }), true);
+    }));
+    root.querySelectorAll('[data-composite-enabled]').forEach(button => button.addEventListener('click', () => mutate(config => {
+        const element = config.elements.find(item => item.id === button.dataset.compositeEnabled);
+        if (element) element.enabled = !element.enabled;
+    }, true)));
+    root.querySelectorAll('[data-composite-lock]').forEach(button => button.addEventListener('click', () => mutate(config => {
+        const element = config.elements.find(item => item.id === button.dataset.compositeLock);
+        if (element) element.locked = !element.locked;
+    }, true)));
+    root.querySelectorAll('[data-composite-remove]').forEach(button => button.addEventListener('click', () =>
+        removeCompositeLayers(state, block.id, [button.dataset.compositeRemove])));
+    root.querySelector('[data-composite-group]')?.addEventListener('click', async () => {
+        const projectId = state.store.project?.id;
+        const ids = compositeSelection(block, state).map(item => item.id);
+        if (ids.length < 2) return;
+        const values = await openStudioDialog({ title: 'Group Layers', accept: 'Create Group',
+            content: '<label class="cs-field">Group Name<input name="name" required maxlength="80" value="Group"></label>' });
+        if (!values?.name?.trim() || state.store.project?.id !== projectId || !root.isConnected) return;
+        const groupId = `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        mutate(config => config.elements.filter(item => ids.includes(item.id)).forEach(item => {
+            item.groupId = groupId; item.groupName = values.name.trim();
+        }), true);
+    });
+    root.querySelector('[data-composite-ungroup]')?.addEventListener('click', () => {
+        const groups = new Set(compositeSelection(block, state).map(item => item.groupId).filter(Boolean));
+        mutate(config => config.elements.filter(item => groups.has(item.groupId)).forEach(item => {
+            delete item.groupId; delete item.groupName;
+        }), true);
+    });
+    const showPresetError = message => {
+        const error = root.querySelector('[data-preset-error]');
+        if (error) { error.textContent = message; error.hidden = false; }
+    };
+    root.querySelector('[data-preset-details]')?.addEventListener('toggle', event => {
+        if (!event.currentTarget.isConnected) return;
+        state.store.compositePresetsOpen = event.currentTarget.open;
+        try { localStorage.setItem('sp_cs_presets_open', event.currentTarget.open ? '1' : '0'); } catch {}
+    });
+    root.querySelector('[data-preset-select]')?.addEventListener('change', event => {
+        state.store.compositePresetId = event.currentTarget.value;
+    });
+    const requestPresets = async (url, options) => {
+        const response = await fetch(url, options);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to update layer presets.');
+        if (data.revision >= (state.store.compositePresetRevision || 0)) {
+            state.store.compositePresets = data.presets;
+            state.store.compositePresetRevision = data.revision;
+        }
+        if (data.preset) state.store.compositePresetId = data.preset.id;
+        state.emit('outliner-ui');
+    };
+    root.querySelector('[data-preset-save]')?.addEventListener('click', async () => {
+        const projectId = state.store.project?.id;
+        const elements = JSON.parse(JSON.stringify(compositeSelection(block, state)));
+        const values = await openStudioDialog({ title: 'Save Layer Preset', accept: 'Save Preset',
+            content: '<label class="cs-field">Preset Name<input name="name" required maxlength="80" value="New Layer Preset"></label>' });
+        if (!values?.name?.trim() || state.store.project?.id !== projectId || !root.isConnected) return;
+        try {
+            await requestPresets('/api/credit-suite/layer-presets', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: values.name.trim(), composite: { ...block.composite, elements } })
+            });
+        } catch (error) { showPresetError(error.message); }
+    });
+    root.querySelector('[data-preset-insert]')?.addEventListener('click', () => {
+        const preset = (state.store.compositePresets || []).find(item => item.id === root.querySelector('[data-preset-select]')?.value);
+        if (!preset) { showPresetError('Choose a preset first.'); return; }
+        if (block.composite.elements.length + preset.composite.elements.length > 64) {
+            showPresetError('This card cannot exceed 64 layers.'); return;
+        }
+        const groups = new Map(), ratio = block.composite.canvasWidth / preset.composite.canvasWidth;
+        const elements = JSON.parse(JSON.stringify(preset.composite.elements)).map(item => {
+            item.id = `element-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+            if (item.groupId) {
+                if (!groups.has(item.groupId)) groups.set(item.groupId, `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+                item.groupId = groups.get(item.groupId);
+            }
+            for (const key of ['fontSize', 'padding', 'radius', 'borderWidth']) item[key] *= ratio;
+            return item;
+        });
+        state.store.compositeElementOwner = `${state.store.project.id}:${block.id}`;
+        state.store.compositeKeyboardTarget = true;
+        state.store.compositeElementId = elements[0].id;
+        state.store.compositeElementIds = elements.map(item => item.id);
+        mutate(config => { config.elements.push(...elements); }, true);
+    });
+    root.querySelector('[data-preset-delete]')?.addEventListener('click', async () => {
+        const preset = (state.store.compositePresets || []).find(item => item.id === root.querySelector('[data-preset-select]')?.value);
+        if (!preset) { showPresetError('Choose a preset first.'); return; }
+        const values = await openStudioDialog({ title: 'Delete Layer Preset?', accept: 'Delete Preset',
+            content: `<p>Delete <strong>${escapeHtml(preset.name)}</strong> from the shared library? Existing cards will not change.</p>` });
+        if (!values || !root.isConnected) return;
+        try { await requestPresets(`/api/credit-suite/layer-presets/${encodeURIComponent(preset.id)}`, { method: 'DELETE' }); }
+        catch (error) { showPresetError(error.message); }
+    });
+    root.querySelector('[data-composite-add]')?.addEventListener('click', () => {
+        const type = root.querySelector('[data-composite-type]').value;
+        const newId = `element-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        state.store.compositeElementOwner = `${state.store.project.id}:${block.id}`;
+        state.store.compositeKeyboardTarget = true;
+        state.store.compositeElementId = newId;
+        state.store.compositeElementIds = [newId];
+        state.store.compositeTab = 'content';
+        mutate(config => {
+            if (config.elements.length >= 64) return;
+            config.elements.push({ id: newId, type, name: type === 'image' ? 'Logo / Image' : type,
+                text: type === 'number' ? '1250' : type === 'text' ? 'Your text' : '',
+                x: 10, y: 10, width: type === 'image' || type === 'icon' ? 25 : 80, height: 25,
+                ...(type === 'shape' ? { bgMode: 'solid' } : {}) });
+        }, true);
+    });
+    const list = root.querySelector('.cs-composite-layers');
+    const sortable = window.Sortable && list ? new window.Sortable(list, {
+        handle: '.cs-grip', draggable: '.cs-composite-row', animation: 120,
+        onEnd: event => mutate(config => {
+            const [element] = config.elements.splice(event.oldDraggableIndex, 1);
+            config.elements.splice(event.newDraggableIndex, 0, element);
+        }, true)
+    }) : null;
+    return () => sortable?.destroy();
+}
 
 export function selectedCompositeElement(block, state) {
     const sameOwner = state.store.compositeElementOwner === `${state.store.project.id}:${block.id}`;
@@ -16,7 +220,9 @@ export function selectedCompositeElement(block, state) {
     state.store.compositeElementOwner = `${state.store.project.id}:${block.id}`;
     state.store.compositeElementId = element?.id || '';
     const ids = (sameOwner ? state.store.compositeElementIds || [] : []).filter(key => block.composite.elements.some(e => e.id === key));
-    state.store.compositeElementIds = ids.includes(element?.id) ? ids : element ? [element.id] : [];
+    state.store.compositeElementIds = ids.includes(element?.id) ? ids : element?.groupId
+        ? block.composite.elements.filter(item => item.groupId === element.groupId).map(item => item.id)
+        : element ? [element.id] : [];
     return element;
 }
 
@@ -30,7 +236,7 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
         } catch {}
     }
     const tabs = [['content', 'Content', 'font'], ['layout', 'Layout', 'ruler-combined'], ['style', 'Style', 'paintbrush']];
-    if (state.store.project.mode === 'presentation') tabs.push(['motion', 'Motion', 'wand-magic-sparkles']);
+    if (state.store.project.mode === 'presentation' && state.store.studioView === 'timing') tabs.push(['motion', 'Motion', 'wand-magic-sparkles']);
     const tab = tabs.some(([id]) => id === state.store.compositeTab) ? state.store.compositeTab : 'content';
     const mixed = key => multiple && selection.some(item => item[key] !== selected[key]);
     const field = (key, label, type = 'number', min = '', max = '', step = '1') =>
@@ -52,17 +258,6 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
             <div class="cs-field"><label>Reference Height (px)</label><input type="number" min="100" max="2160" data-composite-canvas="canvasHeight" value="${config.canvasHeight}"></div>
             </div><p class="cs-audio-help">Placement respects the available credits area and Auto-Reflow. Reduce Card Width to leave horizontal room. Reference dimensions set the design proportions, not the output resolution.</p>
         </div></details>
-        <div class="cs-section-head">Layers <span>${config.elements.length} / 64</span></div>
-        <div class="cs-composite-add"><select aria-label="New composite element type" data-composite-type>
-            <option value="text">Text</option><option value="number">Number / Currency</option><option value="image">Logo / Image</option><option value="icon">Icon</option><option value="shape">Shape / Panel</option>
-        </select><button type="button" class="cs-btn cs-btn-sm" data-composite-add${config.elements.length >= 64 ? ' disabled' : ''}>Add Element</button></div>
-        <div class="cs-composite-layers">${config.elements.map(element => `<div class="cs-composite-row${selection.some(item => item.id === element.id) ? ' active' : ''}" data-element-row="${esc(element.id)}">
-            <input type="checkbox" data-composite-multiselect="${esc(element.id)}" aria-label="Select ${esc(element.name)}"${selection.some(item => item.id === element.id) ? ' checked' : ''}>
-            <span class="cs-grip" title="Drag layer">${GRIP}</span>
-            <button type="button" class="cs-composite-select" data-composite-select="${esc(element.id)}" aria-pressed="${selection.some(item => item.id === element.id)}">${esc(element.name)} <small>${esc(element.type)}</small></button>
-            <input type="checkbox" data-composite-enabled="${esc(element.id)}" aria-label="Show ${esc(element.name)}"${element.enabled ? ' checked' : ''}${element.variableBindings?.enabled ? ' disabled title="Unlink Show Element in the element settings to edit visibility"' : ''}>
-        </div>`).join('')}</div>
-        <p class="cs-audio-help">Select with the checkboxes or Shift/Ctrl/Cmd-click. Drag grips to reorder; last layer is on top.</p>
         ${selected ? `<div class="cs-composite-element-editor">
             <div class="cs-section-head">${multiple ? `${selection.length} Elements Selected` : esc(selected.name)}</div>
             <div class="cs-grid-2"><button type="button" class="cs-btn cs-btn-sm" data-composite-duplicate${config.elements.length + selection.length > 64 ? ' disabled' : ''}>Duplicate${multiple ? ' Selected' : ' Element'}</button><button type="button" class="cs-btn cs-btn-sm danger" data-composite-delete>Remove${multiple ? ' Selected' : ' Element'}</button></div>
@@ -87,7 +282,7 @@ export function compositeInspectorHtml(block, { state, esc, fontOptionsHtml, get
             </div></details>
             <section class="cs-section"><div class="cs-section-head">Align &amp; Distribute</div>
                 ${multiple ? `<div class="cs-field"><label>Align Relative To</label><select data-composite-align-target><option value="selection"${state.store.compositeAlignTo !== 'canvas' ? ' selected' : ''}>Selection</option><option value="canvas"${state.store.compositeAlignTo === 'canvas' ? ' selected' : ''}>Card Canvas</option></select></div>` : '<p class="cs-audio-help">Align this element to the card canvas.</p>'}
-                ${selection.some(item => ['x', 'y', 'width', 'height'].some(key => item.variableBindings?.[key])) ? '<p class="cs-audio-help" role="status">Unlink variable-bound geometry on selected elements before alignment, distribution or group dragging.</p>' : `<div class="cs-grid-3">${['left', 'center', 'right', 'top', 'middle', 'bottom'].map(mode => `<button type="button" class="cs-btn cs-btn-sm" data-composite-align="${mode}">${mode[0].toUpperCase() + mode.slice(1)}</button>`).join('')}</div>${selection.length > 2 ? '<div class="cs-grid-2"><button type="button" class="cs-btn cs-btn-sm" data-composite-distribute="h">Distribute Horizontally</button><button type="button" class="cs-btn cs-btn-sm" data-composite-distribute="v">Distribute Vertically</button></div>' : ''}`}
+                ${selection.some(item => item.locked || ['x', 'y', 'width', 'height'].some(key => item.variableBindings?.[key])) ? '<p class="cs-audio-help" role="status">Unlock layers and unlink variable-bound geometry before alignment, distribution or dragging.</p>' : `<div class="cs-grid-3">${['left', 'center', 'right', 'top', 'middle', 'bottom'].map(mode => `<button type="button" class="cs-btn cs-btn-sm" data-composite-align="${mode}">${mode[0].toUpperCase() + mode.slice(1)}</button>`).join('')}</div>${selection.length > 2 ? '<div class="cs-grid-2"><button type="button" class="cs-btn cs-btn-sm" data-composite-distribute="h">Distribute Horizontally</button><button type="button" class="cs-btn cs-btn-sm" data-composite-distribute="v">Distribute Vertically</button></div>' : ''}`}
             </section>` : ''}
             ${tab === 'style' ? `
             ${selection.every(item => item.type !== 'image') ? `<details class="cs-acc" open><summary>Element Typography</summary><div class="cs-acc-body">
@@ -128,12 +323,6 @@ export function mountCompositeInspector(root, state, block) {
             card.composite = window.StreamPulseCreditSuiteEngine.normalizeBlock(card).composite;
         }
     }, { reason: structure ? 'project-structure' : 'project' });
-    const select = (selectedId, toggle = false) => {
-        selectCompositeElement(state, block.id, selectedId, { toggle });
-    };
-    editor.querySelectorAll('[data-composite-select]').forEach(button => button.addEventListener('click', event =>
-        select(button.dataset.compositeSelect, event.shiftKey || event.metaKey || event.ctrlKey)));
-    editor.querySelectorAll('[data-composite-multiselect]').forEach(input => input.addEventListener('change', () => select(input.dataset.compositeMultiselect, true)));
     const changeTab = value => {
         state.store.compositeTab = value;
         try { localStorage.setItem('sp_cs_composite_tab', value); } catch {}
@@ -159,7 +348,7 @@ export function mountCompositeInspector(root, state, block) {
     });
     const arrange = (mode, axis) => mutate(config => {
         const items = config.elements.filter(item => ids.has(item.id));
-        if (items.some(item => ['x', 'y', 'width', 'height'].some(key => item.variableBindings?.[key]))) return;
+        if (items.some(item => item.locked || ['x', 'y', 'width', 'height'].some(key => item.variableBindings?.[key]))) return;
         const boxes = items.map(item => ({ x: item.x, y: item.y, w: item.width, h: item.height }));
         const relative = items.length > 1 && state.store.compositeAlignTo !== 'canvas'
             ? { x: Math.min(...items.map(e => e.x)), y: Math.min(...items.map(e => e.y)),
@@ -174,30 +363,20 @@ export function mountCompositeInspector(root, state, block) {
     });
     editor.querySelectorAll('[data-composite-align]').forEach(button => button.addEventListener('click', () => arrange(button.dataset.compositeAlign)));
     editor.querySelectorAll('[data-composite-distribute]').forEach(button => button.addEventListener('click', () => arrange(null, button.dataset.compositeDistribute)));
-    editor.querySelectorAll('[data-composite-enabled]').forEach(input => input.addEventListener('change', () => mutate(config => {
-        config.elements.find(e => e.id === input.dataset.compositeEnabled).enabled = input.checked;
-    })));
-    editor.querySelector('[data-composite-add]').addEventListener('click', () => {
-        const type = editor.querySelector('[data-composite-type]').value;
-        const newId = `element-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-        state.store.compositeElementId = newId;
-        state.store.compositeTab = 'content';
-        mutate(config => {
-            if (config.elements.length >= 64) return;
-            config.elements.push({ id: newId, type, name: type === 'image' ? 'Logo / Image' : type,
-                text: type === 'number' ? '1250' : type === 'text' ? 'Your text' : '',
-                x: 10, y: 10, width: type === 'image' || type === 'icon' ? 25 : 80, height: 25,
-                ...(type === 'shape' ? { bgMode: 'solid' } : {}) });
-        }, true);
-    });
     editor.querySelector('[data-composite-duplicate]')?.addEventListener('click', () => {
+        const groups = new Map();
         const copies = selection.map(item => {
             const copy = JSON.parse(JSON.stringify(item));
             copy.id = `element-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+            if (copy.groupId) {
+                if (!groups.has(copy.groupId)) groups.set(copy.groupId, `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
+                copy.groupId = groups.get(copy.groupId);
+            }
             copy.name += ' copy';
             return copy;
         });
         state.store.compositeElementId = copies[0].id;
+        state.store.compositeKeyboardTarget = true;
         state.store.compositeElementIds = copies.map(item => item.id);
         mutate(config => { if (config.elements.length + copies.length <= 64) config.elements.push(...copies); }, true);
     });
@@ -224,6 +403,7 @@ export function mountCompositeInspector(root, state, block) {
                 }
             }
             const isGeom = ['x', 'y', 'width', 'height'].includes(key);
+            if (isGeom && !input.hasAttribute('data-composite-canvas') && selection.some(item => item.locked)) return;
             state.mutateProject(project => {
                 const card = findBlock(project);
                 if (!card) return;
@@ -235,6 +415,10 @@ export function mountCompositeInspector(root, state, block) {
                 undoGroup: `composite-${block.id}-${id}-${key}` });
         };
         input.addEventListener(input.matches('select, [type="checkbox"]') ? 'change' : 'input', change);
+        if (input.dataset.ce && ['x', 'y', 'width', 'height'].includes(input.dataset.ce) && selection.some(item => item.locked)) {
+            input.disabled = true;
+            input.title = 'Unlock selected layers before changing their position or size.';
+        }
         if (selection.length > 1 && input.dataset.ce && selection.some(item => item.variableBindings?.[input.dataset.ce])) {
             input.disabled = true;
             input.title = 'Unlink this setting on selected elements before bulk editing.';
@@ -259,13 +443,6 @@ export function mountCompositeInspector(root, state, block) {
         find, title: 'Element Number Animation & Formatting',
         inherit: project => findBlock(project)?.style.numberAnim || project.theme.numberAnim
     });
-    const sortable = window.Sortable ? new window.Sortable(editor.querySelector('.cs-composite-layers'), {
-        handle: '.cs-grip', animation: 120,
-        onEnd: event => mutate(config => {
-            const [element] = config.elements.splice(event.oldIndex, 1);
-            config.elements.splice(event.newIndex, 0, element);
-        }, true)
-    }) : null;
     mountPresentationItemControls(editor, state, block, find(state.store.project));
-    return () => sortable?.destroy();
+    return () => {};
 }

@@ -4,6 +4,7 @@
  */
 
 import { cueThumbnail } from './credit-suite-cue-thumbnail.js';
+import { compositeLayersHtml, mountCompositeLayers } from './credit-suite-composite-editor.js';
 
 const SVG_GRIP = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 const SVG_EYE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -25,10 +26,31 @@ function fmtSec(sec) {
 function makeDefaultBlock(kind) {
     const engine = window.StreamPulseCreditSuiteEngine;
     const id = `blk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-    const type = (kind === 'image' || kind === 'video' || kind === 'icon') ? 'media' : kind;
+    const type = ['lower-third', 'photo-graphic', 'fullscreen-video'].includes(kind) ? 'composite' : (kind === 'image' || kind === 'video' || kind === 'icon') ? 'media' : kind;
     const defaults = {
         featured: { title: 'FEATURED CREDIT', subtitle: 'Role or Billing', content: 'NAME HERE', presentation: 'card', duration: 4.5 },
         composite: { title: 'Composite Card', presentation: 'card', duration: 8, composite: engine.defaultComposite() },
+        'lower-third': {
+            title: 'Lower Third', presentation: 'card', duration: 8,
+            composite: {
+                canvasWidth: 1200, canvasHeight: 675, cardWidth: 100,
+                elements: [
+                    { id: 'panel', type: 'shape', name: 'Background', x: 5, y: 76, width: 58, height: 15, bgMode: 'solid', bgColor: '#111827E8', radius: 8 },
+                    { id: 'accent', type: 'shape', name: 'Accent', x: 5, y: 76, width: 1, height: 15, bgMode: 'solid', bgColor: '#38BDF8FF' },
+                    { id: 'name', type: 'text', name: 'Name', text: 'Alex Morgan', x: 8, y: 77, width: 51, height: 7, fontSize: 44, fontWeight: '600', align: 'left', color: '#FFFFFFFF' },
+                    { id: 'role', type: 'text', name: 'Role', text: 'Host / Producer', x: 8, y: 84, width: 51, height: 5, fontSize: 24, align: 'left', color: '#D5E5F5FF' }
+                ]
+            }
+        },
+        'photo-graphic': {
+            title: 'Photo Graphic', presentation: 'card', duration: 8,
+            composite: { canvasWidth: 1200, canvasHeight: 675, cardWidth: 100,
+                elements: [{ id: 'photo', type: 'image', name: 'Photo', x: 5, y: 8, width: 28, height: 28, fit: 'contain' }] }
+        },
+        'fullscreen-video': {
+            title: 'Fullscreen Video', presentation: 'card', duration: 8,
+            composite: { canvasWidth: 1200, canvasHeight: 675, cardWidth: 100, elements: [] }
+        },
         'role-split': {
             title: 'Production Crew',
             presentation: 'crawl',
@@ -169,13 +191,16 @@ function makeDefaultClip(elementType, trackLayer, currentTimeSec = 0, opts = {})
 export function mountCreditSuiteBlocks({ state, seekToTime }) {
     const tabBlocksBtn = document.getElementById('cs-outliner-tab-blocks');
     const tabTracksBtn = document.getElementById('cs-outliner-tab-tracks');
+    const tabLayersBtn = document.getElementById('cs-outliner-tab-layers');
     const addBar = document.getElementById('cs-outliner-add-bar');
     const listEl = document.getElementById('cs-outliner-list');
     let sortableInst = null;
+    let disposeLayers = null;
     let menuOpen = false;
 
     tabBlocksBtn?.addEventListener('click', () => { menuOpen = false; state.setOutlinerTab('blocks'); });
     tabTracksBtn?.addEventListener('click', () => { menuOpen = false; state.setOutlinerTab('tracks'); });
+    tabLayersBtn?.addEventListener('click', () => { menuOpen = false; state.setOutlinerTab('layers'); });
 
     document.addEventListener('click', ev => {
         if (menuOpen && !ev.target.closest('#cs-outliner-add-bar')) {
@@ -186,11 +211,29 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
 
     function addBlock(type) {
         const blk = makeDefaultBlock(type);
+        let mediaClip = null, mediaTrackId = '';
         state.mutateProject(p => {
             if (p.mode === 'presentation') { blk.presentation = 'card'; blk.cue = window.StreamPulseCreditSuiteEngine.normalizeCue({}, blk); }
             p.blocks.push(blk);
+            if (p.mode === 'presentation' && type === 'fullscreen-video') {
+                const engine = window.StreamPulseCreditSuiteEngine;
+                let track = p.tracks.find(item => item.layer === 'above') || p.tracks.find(item => item.layer === 'side');
+                if (!track) {
+                    track = engine.normalizeTrack({ id: `trk-video-${Date.now().toString(36)}`, name: 'Video', layer: 'above', clips: [] });
+                    p.tracks.push(track);
+                }
+                mediaTrackId = track.id;
+                mediaClip = engine.normalizeClip({
+                    ...makeDefaultClip('video', track.layer), name: 'Fullscreen Video', x: 0, y: 0, width: 100, height: 100,
+                    borderRadius: 0, shadow: false,
+                    timingMode: 'block', anchorBlockId: blk.id, anchorOffsetSec: 0, pushCredits: 'none',
+                    cueMedia: { scope: 'cue', continueOnHold: true }, videoLoop: false
+                });
+                track.clips.push(mediaClip);
+            }
         }, { reason: 'project-structure' });
-        state.setSelection('block', blk.id);
+        if (mediaClip) state.setSelection('clip', mediaClip.id, mediaTrackId);
+        else state.setSelection('block', blk.id);
         menuOpen = false;
         renderAddBar();
         return blk;
@@ -259,7 +302,10 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
     function renderAddBar() {
         if (!addBar) return;
         const engine = window.StreamPulseCreditSuiteEngine;
-        const tab = state.store.outlinerTab;
+        const live = state.store.project?.mode === 'presentation' && state.store.studioView === 'live';
+        const tab = live ? 'blocks' : state.store.outlinerTab;
+        addBar.hidden = live || tab === 'layers';
+        if (live || tab === 'layers') { addBar.innerHTML = ''; return; }
         if (tab === 'blocks') {
             addBar.innerHTML = `
                 <button type="button" class="cs-btn cs-btn-primary" id="cs-btn-add-block-toggle" style="flex:1;">
@@ -267,6 +313,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
                     ${state.store.project?.mode === 'presentation' ? 'Add Slide' : 'Add Credit Block'}
                 </button>
                 <div class="cs-add-menu ${menuOpen ? 'open' : ''}" id="cs-add-block-menu">
+                    ${state.store.project?.mode === 'presentation' ? '<button type="button" data-add-block="lower-third">Lower Third</button><button type="button" data-add-block="photo-graphic">Photo Graphic</button><button type="button" data-add-block="fullscreen-video">Fullscreen Video</button>' : ''}
                     ${BLOCK_ADD_OPTIONS.map(bt => `<button type="button" data-add-block="${bt.id}">${esc(bt.label)}</button>`).join('')}
                 </div>
             `;
@@ -313,16 +360,35 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
         const proj = state.store.project;
         if (!proj || !listEl) return;
 
-        tabBlocksBtn?.classList.toggle('active', state.store.outlinerTab === 'blocks');
-        tabTracksBtn?.classList.toggle('active', state.store.outlinerTab === 'tracks');
+        const presentation = proj.mode === 'presentation';
+        const live = presentation && state.store.studioView === 'live';
+        const tab = live ? 'blocks' : state.store.outlinerTab;
+        tabLayersBtn.hidden = live;
+        tabTracksBtn.hidden = live;
+        for (const [button, value] of [[tabBlocksBtn, 'blocks'], [tabLayersBtn, 'layers'], [tabTracksBtn, 'tracks']]) {
+            button?.classList.toggle('active', tab === value);
+            button?.setAttribute('aria-selected', String(tab === value));
+        }
         renderAddBar();
 
+        disposeLayers?.();
+        disposeLayers = null;
         if (sortableInst) {
             sortableInst.destroy();
             sortableInst = null;
         }
 
-        if (state.store.outlinerTab === 'blocks') {
+        if (tab === 'layers') {
+            const block = proj.blocks.find(item => state.store.selection.kind === 'block' && item.id === state.store.selection.id);
+            if (!block || block.type !== 'composite') {
+                listEl.innerHTML = `<div class="cs-layer-sidebar-empty">Select a composite ${presentation ? 'slide in Slide Deck' : 'card in Credit Blocks'} to edit its layers.</div>`;
+                return;
+            }
+            listEl.innerHTML = `<div class="cs-layer-sidebar"><strong class="cs-layer-sidebar-title">${esc(block.title || 'Composite Card')}</strong>${compositeLayersHtml(block, state, esc)}</div>`;
+            disposeLayers = mountCompositeLayers(listEl, state, block);
+            return;
+        }
+        if (tab === 'blocks') {
             const solved = state.store.solved;
             const sel = state.store.selection;
             if (!proj.blocks.length) {
@@ -333,7 +399,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
             listEl.innerHTML = proj.blocks.map((b, index) => {
                 const isSel = sel.kind === 'block' && sel.id === b.id;
                 const bt = solved?.blockTimings?.[b.id];
-                const tLabel = proj.mode === 'presentation' ? (b.cue?.advance === 'auto' ? `${b.cue.dwellSec}s dwell` : 'Hold') : bt ? fmtSec(bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec) : '--:--';
+                const tLabel = proj.mode === 'presentation' ? (b.cue?.advance === 'auto' ? `${b.cue.dwellSec}s dwell` : b.cue?.advance === 'media' ? 'Video end' : 'Hold') : bt ? fmtSec(bt.kind === 'crawl' ? bt.focusStartSec : bt.startSec) : '--:--';
                 const label = b.title || (b.type === 'divider' ? `Divider (${b.dividerStyle})` : b.type === 'spacer' ? `Spacer (${b.spacerHeight}px)` : b.type === 'media' ? `${(b.mediaKind || 'image')[0].toUpperCase()}${(b.mediaKind || 'image').slice(1)} Block` : b.type.replace('-', ' '));
                 const typeLabel = b.type === 'media' ? (b.mediaKind || 'image') : b.type.replace('-', ' ');
                 return `
@@ -512,7 +578,7 @@ export function mountCreditSuiteBlocks({ state, seekToTime }) {
     }
 
     state.subscribe(reason => {
-        if (['init', 'project-structure', 'project-switched', 'selection', 'outliner-ui', 'solved'].includes(reason)) {
+        if (['init', 'project', 'project-structure', 'project-switched', 'selection', 'outliner-ui', 'solved', 'studio-view'].includes(reason)) {
             renderList();
         }
     });

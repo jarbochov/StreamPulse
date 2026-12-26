@@ -16,6 +16,8 @@ function createOverlayWsServer({
     getPollTournament = () => null,
     getMatchup = () => null,
     listOverlayVisibility = () => [],
+    onCreditSuiteMessage = () => {},
+    onCreditSuiteDisconnect = () => {},
     log = console.log
 } = {}) {
     let overlayWss = null;
@@ -25,6 +27,7 @@ function createOverlayWsServer({
     let heartbeatTimer = null;
 
     function removeClient(ws) {
+        onCreditSuiteDisconnect(ws);
         for (const key of ws.slideshowKeys || []) {
             if (slideshowOwners.get(key) === ws) {
                 slideshowStates.delete(key);
@@ -120,6 +123,10 @@ function createOverlayWsServer({
             if (!overlayClients.has(ws)) return;
             try {
                 const msg = JSON.parse(raw);
+                if (msg.type === 'credit-suite-media-source' || msg.type === 'credit-suite-media-ended') {
+                    onCreditSuiteMessage(ws, msg);
+                    return;
+                }
                 if (msg.type === 'overlay-source' && typeof msg.key === 'string' && msg.key.length > 0 && msg.key.length <= 100) {
                     ws.overlaySource = msg.key;
                     return;

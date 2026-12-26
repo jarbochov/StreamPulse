@@ -151,6 +151,16 @@
                         <option value="usage">Sort: Most used</option>
                         <option value="kind">Sort: Type</option>
                     </select>
+                    <div class="display-layout-toggle" role="group" aria-label="Saved displays layout">
+                        <button type="button" class="btn btn-sm" data-library-layout="cards" aria-pressed="true" title="Card view">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                            Cards
+                        </button>
+                        <button type="button" class="btn btn-sm" data-library-layout="list" aria-pressed="false" title="List view">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h2m3 0h11M4 12h2m3 0h11M4 18h2m3 0h11"/></svg>
+                            List
+                        </button>
+                    </div>
                     <button id="import-display-btn" class="btn btn-sm display-tool-btn" type="button">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                         Import JSON

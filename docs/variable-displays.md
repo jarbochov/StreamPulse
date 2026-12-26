@@ -2,7 +2,7 @@
 
 Design reusable data-driven OBS widgets once in **Overlays → Display Library**—then drop them into any **Custom Overlay** or paste their standalone OBS URL (`/overlays/display.html?id=<id>`) straight into a Browser Source.
 
-Display Library is organized into **Saved Designs** and **Create New Display** tabs with search filtering, and supports **21 broadcast widget types**. Ontime-specific rundown sources are available only while **Ontime Schedule Sync** is enabled in Config Editor. Disabling it preserves existing displays and mappings, but stops their Ontime data until re-enabled. The Timeline's provider-agnostic **Live Schedule** source remains available for external schedule feeds.
+Display Library is organized into **Saved Designs** and **Create New Display** tabs with search filtering, and supports **21 broadcast widget types**. In Saved Designs, switch between compact **Cards** and **List**; your choice is remembered in this browser, and both layouts retain the same actions, search, filters, and sorting. Ontime-specific rundown sources are available only while **Ontime Schedule Sync** is enabled in Config Editor. Disabling it preserves existing displays and mappings, but stops their Ontime data until re-enabled. The Timeline's provider-agnostic **Live Schedule** source remains available for external schedule feeds.
 
 - **Data & Progress:** **Inventory**, **Table** (responsive width + live Operator editing), **Badge & Strip**, **Counter & Pips**, **Meter & Gauge**, **Checklist / Objectives**
 - **Broadcast & Live Graphics:** **Lower-Third / Chyron**, **Featured Quote Card**, **Broadcast Status Bug**, **Speaker Badge** (OBS audio-reactive), **News Ticker**, **Showcase Carousel**

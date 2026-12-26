@@ -23,7 +23,17 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     const stepFwdBtn = document.getElementById('cs-btn-step-fwd');
     const speedSel = document.getElementById('cs-playback-speed');
     const guidesBtn = document.getElementById('cs-btn-guides');
+    const snapBtn = document.getElementById('cs-btn-snap');
+    const zoomSelect = document.getElementById('cs-stage-zoom');
     const backdropBtns = document.querySelectorAll('[data-cs-backdrop]');
+    let stageZoom = 1, snapping = true;
+    try {
+        const savedZoom = localStorage.getItem('sp_cs_stage_zoom');
+        if (zoomSelect && [...zoomSelect.options].some(option => option.value === savedZoom)) stageZoom = Number(savedZoom);
+        snapping = localStorage.getItem('sp_cs_snap') !== 'off';
+    } catch {}
+    if (zoomSelect) zoomSelect.value = String(stageZoom);
+    state.store.compositeSnapEnabled = snapping;
 
     const disposeCompositeControls = mountCompositeStageControls(scalerEl, state, {
         onDragStart: () => { renderer.pause(); updatePlayButton(); }
@@ -119,7 +129,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         const rect = areaEl.getBoundingClientRect();
         const availW = Math.max(200, rect.width - 28);
         const availH = Math.max(proj.mode === 'presentation' ? 1 : 140, rect.height - 28);
-        const scale = Math.min(availW / cw, availH / ch);
+        const scale = Math.min(availW / cw, availH / ch) * stageZoom;
         currentScale = scale;
 
         frameEl.style.width = `${Math.round(cw * scale)}px`;
@@ -135,9 +145,13 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
             frameEl.classList.add(`backdrop-${state.store.backdrop}`);
         }
         backdropBtns.forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.csBackdrop === state.store.backdrop);
+            const active = btn.dataset.csBackdrop === state.store.backdrop;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
         });
         guidesBtn?.classList.toggle('cs-btn-primary', state.store.showGuides);
+        snapBtn?.classList.toggle('cs-btn-primary', state.store.compositeSnapEnabled);
+        snapBtn?.setAttribute('aria-pressed', String(state.store.compositeSnapEnabled));
         renderGizmo();
     }
 
@@ -333,6 +347,16 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
     guidesBtn?.addEventListener('click', () => {
         state.setShowGuides(!state.store.showGuides);
     });
+    snapBtn?.addEventListener('click', () => {
+        state.store.compositeSnapEnabled = !state.store.compositeSnapEnabled;
+        try { localStorage.setItem('sp_cs_snap', state.store.compositeSnapEnabled ? 'on' : 'off'); } catch {}
+        applyBackdropAndGuides();
+    });
+    zoomSelect?.addEventListener('change', () => {
+        stageZoom = Number(zoomSelect.value) || 1;
+        try { localStorage.setItem('sp_cs_stage_zoom', String(stageZoom)); } catch {}
+        fitStage();
+    });
     backdropBtns.forEach(btn => {
         btn.addEventListener('click', () => state.setBackdrop(btn.dataset.csBackdrop));
     });
@@ -345,7 +369,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
 
     function syncProjectToRenderer(resetTime = false) {
         if (!state.store.project) return;
-        if (state.store.studioView !== 'studio') {
+        if (state.store.studioView === 'content') {
             needsStageSync = true;
             return;
         }
@@ -366,7 +390,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         if (reason === 'init' || reason === 'project-switched') {
             syncProjectToRenderer(true);
         } else if (reason === 'variables') {
-            if (state.store.studioView === 'studio') renderer.setVariables(state.store.variablesMap);
+            if (state.store.studioView !== 'content') renderer.setVariables(state.store.variablesMap);
             else needsStageSync = true;
         } else if (reason === 'project' || reason === 'project-structure' || reason === 'fonts') {
             syncProjectToRenderer(false);

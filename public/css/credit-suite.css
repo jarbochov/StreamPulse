@@ -857,15 +857,16 @@ details.cs-acc[open] > summary {
     flex: 1 1 0;
     min-height: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: safe center;
+    justify-content: safe center;
     padding: 14px;
     position: relative;
-    overflow: hidden;
+    overflow: auto;
 }
 
 .cs-stage-frame {
     position: relative;
+    flex: none;
     box-shadow: 0 18px 54px rgba(0, 0, 0, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.1);
     overflow: hidden;
@@ -1858,13 +1859,29 @@ details.cs-acc[open] > summary {
 .cs-composite-layers { display: grid; gap: 4px; margin-bottom: 12px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; }
 .cs-composite-row {
     display: grid;
-    grid-template-columns: 24px 18px minmax(0, 1fr) 24px;
+    grid-template-columns: 24px 18px minmax(0, 1fr) 24px 24px 24px;
     align-items: center;
     padding: 5px;
     border: 1px solid var(--border);
     border-radius: 6px;
 }
 .cs-composite-row.active { border-color: var(--accent); background: var(--bg-inset); }
+.cs-composite-row.grouped { margin-left: 12px; }
+.cs-composite-group { display: flex; align-items: center; gap: 6px; padding: 4px 0; min-width: 0; }
+.cs-composite-group-select { flex: 1; min-width: 0; padding: 4px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.cs-composite-group-select[aria-pressed="true"] { color: var(--accent); background: var(--bg-inset); }
+.cs-composite-group-select small { color: var(--text-muted); font-weight: normal; }
+.cs-composite-visibility { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer; }
+.cs-composite-visibility[aria-pressed="false"] { color: var(--text-muted); }
+.cs-composite-visibility:disabled { opacity: .5; cursor: not-allowed; }
+.cs-composite-visibility:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.cs-composite-remove:hover { color: var(--danger, #dc5959); }
+.cs-composite-group-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-preset-error { color: var(--danger, #dc5959); }
+.cs-composite-snap-guides { position: absolute; inset: 0; pointer-events: none; z-index: 9999; }
+.cs-composite-snap-line { position: absolute; background: #e85dff; pointer-events: none; }
+.cs-composite-snap-line.vertical { width: 1px; }
+.cs-composite-snap-line.horizontal { height: 1px; }
 .cs-composite-select {
     color: var(--text);
     background: transparent;

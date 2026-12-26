@@ -393,7 +393,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     };
     for (const name of ['updateAudioMix', 'setVariables', 'play', 'pause', 'seek', 'seekAsync', 'setSpeedRate', 'isPlaying', 'getTime', 'getSolved', 'getProject',
         'refit', 'remeasureAndResolve', 'ensureFontsReady', 'preloadAudioReady', 'preloadAllMedia', 'prepareStaticSheet', 'listStaticBlocks', 'prepareStaticBlock',
-        'destroy', 'previewCue', 'previewBuild', 'restartPreview', 'getPreviewState', 'applyCueSnapshot', 'getDiagnostics']) api[name] = (...args) => implementation?.[name]?.(...args);
+        'destroy', 'previewCue', 'previewBuild', 'restartPreview', 'getPreviewState', 'applyCueSnapshot', 'reportMediaEnded', 'getDiagnostics']) api[name] = (...args) => implementation?.[name]?.(...args);
     Object.defineProperty(api, 'viewport', { get: () => implementation?.viewport });
     return api;
 }
@@ -402,6 +402,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
     const engine = getEngine();
     const interactive = Boolean(options.interactive);
     const deterministic = Boolean(options.deterministic);
+    const muteOutput = Boolean(options.muteOutput);
     const onSolved = typeof options.onSolved === 'function' ? options.onSolved : () => {};
     const onTimeUpdate = typeof options.onTimeUpdate === 'function' ? options.onTimeUpdate : () => {};
     const onStateChange = typeof options.onStateChange === 'function' ? options.onStateChange : () => {};
@@ -560,7 +561,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             prevMap.delete(clip.id);
             prev.clip = clip;
             prev.el.loop = Boolean(clip.audioLoop);
-            prev.el.muted = Boolean(clip.audioMuted);
+            prev.el.muted = muteOutput || Boolean(clip.audioMuted);
             try { prev.el.playbackRate = Math.max(0.25, (clip.audioRate || 1) * speedRate); } catch {}
             return prev;
         }
@@ -568,7 +569,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
         a.preload = 'auto';
         a.crossOrigin = 'anonymous';
         a.loop = Boolean(clip.audioLoop);
-        a.muted = Boolean(clip.audioMuted);
+        a.muted = muteOutput || Boolean(clip.audioMuted);
         a.volume = Math.max(0, Math.min(1, (clip.audioVolume ?? 80) / 100));
         try { a.playbackRate = Math.max(0.25, (clip.audioRate || 1) * speedRate); } catch {}
 
@@ -624,7 +625,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
         const clip = aa.clip || entry.clip;
         entry.lastActiveSpec = aa;
 
-        const nextMuted = Boolean(aa.muted);
+        const nextMuted = muteOutput || Boolean(aa.muted);
         if (a.muted !== nextMuted) a.muted = nextMuted;
         const nextVol = Math.max(0, Math.min(1, Number(aa.gain) || 0));
         if (Math.abs((a.volume ?? 1) - nextVol) > 0.004) {
@@ -868,7 +869,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             media.style.objectFit = (bg.mediaFit === 'contain' || bg.mediaFit === 'contain-blur') ? 'contain' : 'cover';
             if (bg.mediaBlur > 0) media.style.filter = `blur(${bg.mediaBlur}px)`;
             if (effectiveType === 'video') {
-                media.muted = bg.mediaMuted !== false;
+                media.muted = muteOutput || bg.mediaMuted !== false;
                 media.volume = Math.max(0, Math.min(1, (bg.mediaVolume ?? 80) / 100));
                 media.loop = bg.mediaLoop !== false;
                 media.playsInline = true;
@@ -1036,7 +1037,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             m.src = block.mediaUrl;
             m.style.objectFit = fit === 'contain-blur' ? 'contain' : fit;
             if (isVid) {
-                m.muted = block.mediaMuted !== false;
+                m.muted = muteOutput || block.mediaMuted !== false;
                 m.volume = Math.max(0, Math.min(1, (block.mediaVolume ?? 80) / 100));
                 m.loop = block.mediaLoop !== false;
                 m.playsInline = true;
@@ -1352,7 +1353,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                         media.style.objectFit = clip.mediaFit || 'cover';
                     }
                     if (type === 'video') {
-                        media.muted = clip.videoMuted !== false;
+                        media.muted = muteOutput || clip.videoMuted !== false;
                         media.volume = Math.max(0, Math.min(1, (clip.videoVolume ?? 80) / 100));
                         media.loop = clip.videoLoop !== false;
                         media.playsInline = true;
@@ -1885,11 +1886,14 @@ function createCreditSceneRenderer(mountEl, options = {}) {
         renderAtTime(currentTime);
     }
 
+    const nativeVideoInitialized = new WeakSet();
     function syncVideoElement(v, {
         mediaTime = 0,
+        startOffset = 0,
         targetRate = 1,
         loop = true,
         autoplay = true,
+        nativePlayback = false,
         activeWindow = true,
         playDriftTolerance = 0.65,
         pauseDriftTolerance = 0.05
@@ -1901,6 +1905,20 @@ function createCreditSceneRenderer(mountEl, options = {}) {
         }
         if (Boolean(v.loop) !== Boolean(loop)) {
             try { v.loop = Boolean(loop); } catch {}
+        }
+        if (nativePlayback && !deterministic) {
+            if (!nativeVideoInitialized.has(v)) {
+                nativeVideoInitialized.add(v);
+                if (startOffset > 0) {
+                    const seekStart = () => { try { v.currentTime = startOffset; } catch {} };
+                    if (v.readyState >= 1) seekStart();
+                    else v.addEventListener('loadedmetadata', seekStart, { once: true });
+                }
+            }
+            if (playing && autoplay && activeWindow && !v.ended) {
+                if (v.paused) v.play().catch(() => {});
+            } else if (!v.paused) v.pause();
+            return;
         }
         const decision = engine.computeVideoSyncAction({
             mediaTime,
@@ -2100,6 +2118,8 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                 for (const v of entry.videos) {
                     syncVideoElement(v, {
                         mediaTime: ac.mediaTime,
+                        startOffset: ac.clip.videoStartSec || 0,
+                        nativePlayback: ac.clip.id === options.mediaAuthorityClipId,
                         targetRate,
                         loop,
                         autoplay,

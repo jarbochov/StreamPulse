@@ -381,6 +381,11 @@ const wsService = createOverlayWsServer({
     getPollTournament: () => (pollService ? pollService.getTournament({ isPoll: true }) : null),
     getMatchup: () => (matchupService ? matchupService.getMatchup() : null),
     listOverlayVisibility: () => listOverlayVisibility(),
+    onCreditSuiteMessage: (socket, message) => {
+        if (message.type === 'credit-suite-media-source') creditSuiteService.registerCueMediaSource(socket, message.data);
+        else creditSuiteService.completeCueMediaFromSource(socket, message.data);
+    },
+    onCreditSuiteDisconnect: socket => creditSuiteService.removeCueMediaSource(socket),
     log: console.log
 });
 let obsBordersSyncTimer = null;
