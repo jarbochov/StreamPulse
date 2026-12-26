@@ -3,59 +3,65 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ontime &amp; Schedule Sync — StreamPulse</title>
-    <link rel="stylesheet" href="/css/admin.css">
+    <title>StreamPulse — Ontime &amp; Schedule Sync</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="/admin.css">
+    <script src="/appearance.js"></script>
     <link rel="stylesheet" href="/css/studio-common.css">
     <link rel="stylesheet" href="/css/ontime.css">
 </head>
 <body>
-<script src="/js/nav.js"></script>
-
-<div class="sub-nav-bar" id="ot-sub-nav">
-    <div class="sub-nav-inner">
-        <div class="sub-nav-group" role="tablist" aria-label="Ontime Studio Views">
-            <button type="button" class="sub-nav-btn active" role="tab" aria-selected="true" data-ot-tab="rundown">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                Live Rundown &amp; Roles
-            </button>
-            <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="mappings">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                Variable Set Sync
-            </button>
-            <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="twitch">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"/></svg>
-                Twitch Category Sync
-            </button>
-            <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="connection">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                Connection &amp; Inspector
-            </button>
-        </div>
-        <div class="sub-nav-actions">
-            <span class="ot-pill" id="ot-conn-pill">Disconnected</span>
-        </div>
+    <div class="header">
+        <h1>StreamPulse <span>Ontime &amp; Schedule Sync</span></h1>
+        <div id="main-nav" class="nav"></div>
+        <script src="/js/nav.js"></script>
     </div>
-</div>
 
-<main class="ot-wrap">
-    <div id="ot-error" class="ot-error" role="alert" hidden></div>
-
-    <div id="ot-disabled-banner" class="ot-disabled-banner" hidden>
-        <strong style="font-size:1rem;">Ontime Integration Is Disabled</strong>
-        <div style="font-size:0.86rem;color:var(--text-muted);">
-            Enable <code>ontime_enabled</code> under <strong>Config → Modules &amp; Services → Variables &amp; Dynamic Settings</strong> to connect to a local/LAN Ontime server. You can still configure standalone Twitch Category Sync below.
-        </div>
-        <div>
-            <a class="btn btn-primary btn-sm" href="/config-editor.html">Open Config Editor</a>
+    <div class="sub-nav-bar" id="ot-sub-nav">
+        <div class="sub-nav-inner">
+            <div class="sub-nav-group" role="tablist" aria-label="Ontime Studio Views">
+                <button type="button" class="sub-nav-btn active" role="tab" aria-selected="true" data-ot-tab="rundown">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                    Live Rundown &amp; Roles
+                </button>
+                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="mappings">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                    Variable Set Sync
+                </button>
+                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="twitch">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"/></svg>
+                    Twitch Category Sync
+                </button>
+                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="connection">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    Connection &amp; Inspector
+                </button>
+            </div>
+            <div class="sub-nav-actions">
+                <span class="ot-pill" id="ot-conn-pill">Disconnected</span>
+            </div>
         </div>
     </div>
 
-    <section id="ot-panel-rundown" class="ot-panel" data-ot-panel="rundown"></section>
-    <section id="ot-panel-mappings" class="ot-panel" data-ot-panel="mappings" hidden></section>
-    <section id="ot-panel-twitch" class="ot-panel" data-ot-panel="twitch" hidden></section>
-    <section id="ot-panel-connection" class="ot-panel" data-ot-panel="connection" hidden></section>
-</main>
+    <main class="ot-wrap">
+        <div id="ot-error" class="ot-error" role="alert" hidden></div>
 
-<script type="module" src="/js/ontime/ontime-studio.js"></script>
+        <div id="ot-disabled-banner" class="ot-disabled-banner" hidden>
+            <strong style="font-size:1rem;">Ontime Schedule Sync Is Disabled</strong>
+            <div style="font-size:0.86rem;color:var(--text-muted);">
+                Enable <strong>Ontime Schedule Sync</strong> under <strong>Config → Modules &amp; Services → Production &amp; Exports</strong> to connect to your Ontime server. Standalone <strong>Twitch Category Sync</strong> below works even with Ontime off.
+            </div>
+            <div>
+                <a class="btn primary sm" href="/config-editor.html">Open Config Editor</a>
+            </div>
+        </div>
+
+        <section id="ot-panel-rundown" class="ot-panel" data-ot-panel="rundown"></section>
+        <section id="ot-panel-mappings" class="ot-panel" data-ot-panel="mappings" hidden></section>
+        <section id="ot-panel-twitch" class="ot-panel" data-ot-panel="twitch" hidden></section>
+        <section id="ot-panel-connection" class="ot-panel" data-ot-panel="connection" hidden></section>
+    </main>
+
+    <script type="module" src="/js/ontime/ontime-studio.js"></script>
 </body>
 </html>

@@ -439,6 +439,7 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
             nowMs: new Date(2026, 5, 10, 22, 30, 0).getTime()
         });
         await page.goto(`${origin}/tools/ontime.html`);
+        await page.waitForSelector('#main-nav a, #main-nav button');
         await page.waitForFunction(() => document.body.textContent.includes('Super Mario World'));
 
         // Switch to Variable Set Sync tab and create Marathon Lineup starter set

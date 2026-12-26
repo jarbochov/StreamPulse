@@ -14,6 +14,7 @@ const TAB_STORAGE_KEY = 'sp_ontime_active_tab';
 
 let activeTab = 'rundown';
 let ontimeEnabled = false;
+let variableSetsEnabled = false;
 let ontimeState = null;
 let twitchState = null;
 let variableSets = [];
@@ -128,14 +129,42 @@ function renderRundownPanel() {
         return;
     }
     const st = ontimeState.status || {};
+    const cfg = ontimeState.config || {};
     const cur = ontimeState.schedule?.current;
     const next = ontimeState.schedule?.next;
     const allEvents = ontimeState.schedule?.allEvents || [];
     const overrides = ontimeState.cueOverrides || {};
     const roleCols = getRoleColumnsFromMappings();
     const nowRef = st.countdownActive ? Date.now() : (cur?.expectedStartMs || Date.now());
+    const needsSetup = !st.connected && !allEvents.length;
 
     host.innerHTML = `
+        ${needsSetup ? `
+            <div class="ot-card" style="border-color: rgba(56, 189, 248, 0.45);">
+                <div class="ot-card-head">
+                    <div>
+                        <strong>Connect to Ontime Server (Read-Only)</strong>
+                        <div style="font-size:0.78rem;color:var(--text-muted);">Enter your LAN or Docker Ontime address (for example <code>http://192.168.1.4:4001</code> or <code>http://ontime:4001</code>). StreamPulse reads your rundown and live clock without modifying Ontime.</div>
+                    </div>
+                </div>
+                <div class="ot-form-grid" style="align-items:end;">
+                    <label class="ot-field">
+                        <span>Ontime Server URL</span>
+                        <input type="text" id="ot-quick-url" value="${esc(cfg.url || 'http://localhost:4001')}" placeholder="http://192.168.1.4:4001">
+                    </label>
+                    <label class="ot-field">
+                        <span>Optional Auth Token (blank for open LAN)</span>
+                        <input type="password" id="ot-quick-token" value="${esc(cfg.authToken || '')}" placeholder="Leave blank on open LAN">
+                    </label>
+                    <div class="ot-toolbar">
+                        <button type="button" class="btn primary sm" data-ot-act="save-quick-conn">Save &amp; Connect</button>
+                        <button type="button" class="btn sm" data-ot-act="refresh">Test Rundown</button>
+                    </div>
+                </div>
+                ${st.lastError ? `<div class="ot-error">${esc(st.lastError)}</div>` : ''}
+            </div>
+        ` : ''}
+
         <div class="ot-hero">
             <div class="ot-now-card is-live">
                 <div class="ot-micro">
@@ -144,7 +173,7 @@ function renderRundownPanel() {
                 </div>
                 <div class="ot-now-title">${esc(cur?.title || 'No active cue')}</div>
                 <div class="ot-now-meta">
-                    ${cur ? esc([cur.system, cur.systemTech, cur.year, (cur.players || []).join(', ')].filter(Boolean).join(' · ') || 'Waiting for rundown details') : 'Connect Ontime in the Connection tab or refresh rundown.'}
+                    ${cur ? esc([cur.system, cur.systemTech, cur.year, (cur.players || []).join(', ')].filter(Boolean).join(' · ') || 'Waiting for rundown details') : 'Enter your Ontime URL above and click Save & Connect.'}
                 </div>
             </div>
             <div class="ot-now-card">
@@ -166,12 +195,12 @@ function renderRundownPanel() {
                     <div style="font-size:0.78rem;color:var(--text-muted);">Ontime owns schedule &amp; timing. Dropdown overrides here stay inside StreamPulse and never write back to Ontime.</div>
                 </div>
                 <div class="ot-toolbar">
-                    <button type="button" class="btn btn-secondary btn-sm" data-ot-act="toggle-auto">
+                    <button type="button" class="btn sm" data-ot-act="toggle-auto">
                         Auto-Sync: ${st.autoAssignEnabled ? 'ON' : 'OFF'}
                     </button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-ot-act="refresh">Refresh</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="resync">Re-Sync Active Cue</button>
-                    <button type="button" class="btn btn-secondary btn-sm" data-ot-act="validate">Validate Rundown</button>
+                    <button type="button" class="btn sm" data-ot-act="refresh">Refresh</button>
+                    <button type="button" class="btn primary sm" data-ot-act="resync">Re-Sync Active Cue</button>
+                    <button type="button" class="btn sm" data-ot-act="validate">Validate Rundown</button>
                 </div>
             </div>
 
@@ -243,11 +272,11 @@ function renderRundownPanel() {
                                         ` : `<span style="font-size:0.76rem;color:var(--text-muted);">${esc([...(ev.players || []), ...(ev.hosts || []), ...(ev.commentators || [])].join(', ') || '—')}</span>`}
                                     </td>
                                     <td style="white-space:nowrap;">
-                                        ${hasOv ? `<button type="button" class="btn btn-secondary btn-sm" data-ot-clear-ov="${esc(ev.id)}">Reset</button>` : ''}
+                                        ${hasOv ? `<button type="button" class="btn sm" data-ot-clear-ov="${esc(ev.id)}">Reset</button>` : ''}
                                     </td>
                                 </tr>
                             `;
-                        }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1.25rem;">No rundown cues loaded yet. Check your Ontime URL in Connection &amp; Inspector.</td></tr>'}
+                        }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1.25rem;">No rundown cues loaded yet. Enter your Ontime URL above and click Save &amp; Connect.</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -269,53 +298,10 @@ function renderMappingsPanel() {
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong>Quick Start: Marathon Lineup Set</strong>
-                    <div style="font-size:0.78rem;color:var(--text-muted);">Creates a 2-slot <code>Lineup</code> Variable Set (<code>Now</code> &amp; <code>Next</code>) linked to your People set so Badges, Lower-Thirds, and Versus update automatically on cue changes.</div>
+                    <strong>Schedule Filter &amp; Timing Rules</strong>
+                    <div style="font-size:0.78rem;color:var(--text-muted);">Applies to Display Library Schedule overlays, placeholders, and Variable Set syncing.</div>
                 </div>
-            </div>
-            <div class="ot-form-grid" style="align-items:end;">
-                <label class="ot-field">
-                    <span>People Catalog Set</span>
-                    <select id="ot-starter-people">
-                        ${variableSets.length
-                            ? variableSets.map(s => `<option value="${esc(s.id)}">${esc(s.name || s.id)} (${(s.roster || []).length})</option>`).join('')
-                            : '<option value="">No Variable Sets found</option>'}
-                    </select>
-                </label>
-                <label class="ot-field">
-                    <span>Lineup Set ID</span>
-                    <input type="text" id="ot-starter-id" value="lineup" placeholder="lineup">
-                </label>
-                <div>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="create-starter"${!variableSets.length ? ' disabled' : ''}>Create &amp; Bind Marathon Lineup Set</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <strong>Active Variable Set Mappings (${mappings.length})</strong>
-            </div>
-            ${mappings.length ? mappings.map(rule => `
-                <div class="ot-rule-card">
-                    <div class="ot-card-head">
-                        <div>
-                            <strong>${esc(rule.name || rule.targetSetId)}</strong>
-                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${rule.targetMode === 'linked' ? 'Linked Set (Now & Next)' : 'Direct Slots'}</span>
-                        </div>
-                        <button type="button" class="btn btn-secondary btn-sm" data-ot-del-rule="${esc(rule.id)}">Remove</button>
-                    </div>
-                    <div class="ot-chip-row">
-                        ${(rule.fields || []).map(f => `<span class="ot-chip"><code>${esc(f.ontimeField)}</code> → <code>${esc(f.targetField || `Slot ${f.slot}`)}</code></span>`).join('')}
-                    </div>
-                </div>
-            `).join('') : '<div style="font-size:0.82rem;color:var(--text-muted);">No Variable Set mappings configured yet. Use the Quick Start button above to scaffold one in 1 click.</div>'}
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <strong>Schedule Filter &amp; Timing Rules</strong>
-                <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-schedule-rules">Save Rules</button>
+                <button type="button" class="btn primary sm" data-ot-act="save-schedule-rules">Save Rules</button>
             </div>
             <div class="ot-form-grid">
                 <label class="ot-field">
@@ -336,6 +322,56 @@ function renderMappingsPanel() {
                 </label>
             </div>
         </div>
+
+        <div class="ot-card">
+            <div class="ot-card-head">
+                <div>
+                    <strong>Optional: Auto-Fill Variable Sets from Ontime</strong>
+                    <div style="font-size:0.78rem;color:var(--text-muted);">Not required for Schedule Displays or Twitch Category Sync. Use this if you want Ontime cue changes to automatically populate Badges, Lower-Thirds, or Versus from a People catalog.</div>
+                </div>
+            </div>
+            ${!variableSetsEnabled ? `
+                <div style="font-size:0.8rem;color:var(--text-muted);">Variable Sets are currently disabled. Enable <strong>Variable Sets</strong> in <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a> if you want to link Ontime roles to Variable Sets.</div>
+            ` : `
+                <div class="ot-form-grid" style="align-items:end;">
+                    <label class="ot-field">
+                        <span>People Catalog Set</span>
+                        <select id="ot-starter-people">
+                            ${variableSets.length
+                                ? variableSets.map(s => `<option value="${esc(s.id)}">${esc(s.name || s.id)} (${(s.roster || []).length})</option>`).join('')
+                                : '<option value="">No Variable Sets created yet</option>'}
+                        </select>
+                    </label>
+                    <label class="ot-field">
+                        <span>Lineup Set ID</span>
+                        <input type="text" id="ot-starter-id" value="lineup" placeholder="lineup">
+                    </label>
+                    <div>
+                        <button type="button" class="btn primary sm" data-ot-act="create-starter"${!variableSets.length ? ' disabled' : ''}>Create &amp; Bind Marathon Lineup Set</button>
+                    </div>
+                </div>
+            `}
+        </div>
+
+        <div class="ot-card">
+            <div class="ot-card-head">
+                <strong>Active Variable Set Mappings (${mappings.length})</strong>
+            </div>
+            ${mappings.length ? mappings.map(rule => `
+                <div class="ot-rule-card">
+                    <div class="ot-card-head">
+                        <div>
+                            <strong>${esc(rule.name || rule.targetSetId)}</strong>
+                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${rule.targetMode === 'linked' ? 'Linked Set (Now & Next)' : 'Direct Slots'}</span>
+                        </div>
+                        <button type="button" class="btn sm" data-ot-del-rule="${esc(rule.id)}">Remove</button>
+                    </div>
+                    <div class="ot-chip-row">
+                        ${(rule.fields || []).map(f => `<span class="ot-chip"><code>${esc(f.ontimeField)}</code> → <code>${esc(f.targetField || `Slot ${f.slot}`)}</code></span>`).join('')}
+                    </div>
+                </div>
+            `).join('') : '<div style="font-size:0.82rem;color:var(--text-muted);">No Variable Set mappings configured yet.</div>'}
+        </div>
     `;
 }
 
@@ -352,8 +388,8 @@ function renderTwitchPanel() {
                     <div style="font-size:0.78rem;color:var(--text-muted);">Provider-agnostic: automatically updates your Twitch category/title whenever StreamPulse's active schedule cue changes, or push manually in 1 click.</div>
                 </div>
                 <div class="ot-toolbar">
-                    <button type="button" class="btn btn-secondary btn-sm" data-ot-act="tw-apply">Push Current Game to Twitch</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="tw-save-cfg">Save Settings</button>
+                    <button type="button" class="btn sm" data-ot-act="tw-apply">Push Current Game to Twitch</button>
+                    <button type="button" class="btn primary sm" data-ot-act="tw-save-cfg">Save Settings</button>
                 </div>
             </div>
 
@@ -404,8 +440,8 @@ function renderTwitchPanel() {
                     <input type="text" id="ot-tw-cat-name" value="${esc(selectedTwitchMatch.categoryName)}" placeholder="Search or enter Twitch category">
                 </label>
                 <div class="ot-toolbar">
-                    <button type="button" class="btn btn-secondary btn-sm" data-ot-act="tw-search">Search Twitch</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="tw-add-map">Add Mapping</button>
+                    <button type="button" class="btn sm" data-ot-act="tw-search">Search Twitch</button>
+                    <button type="button" class="btn primary sm" data-ot-act="tw-add-map">Add Mapping</button>
                 </div>
             </div>
             ${twitchSearchHits.length ? `
@@ -425,7 +461,7 @@ function renderTwitchPanel() {
                                 <td><strong>${esc(m.match)}</strong></td>
                                 <td><span class="ot-pill">${esc(m.matchType)}</span></td>
                                 <td>${esc(m.categoryName)}${m.categoryId ? ` <span style="font-size:0.72rem;color:var(--text-muted);">(#${esc(m.categoryId)})</span>` : ''}</td>
-                                <td style="text-align:right;"><button type="button" class="btn btn-secondary btn-sm" data-ot-del-tw="${esc(m.id)}">Delete</button></td>
+                                <td style="text-align:right;"><button type="button" class="btn sm" data-ot-del-tw="${esc(m.id)}">Delete</button></td>
                             </tr>
                         `).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:1rem;">No custom category overrides yet. Exact game titles look up automatically on Twitch.</td></tr>'}
                     </tbody>
@@ -461,8 +497,8 @@ function renderConnectionPanel() {
                 </label>
             </div>
             <div class="ot-toolbar">
-                <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-conn">Save &amp; Reconnect</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-ot-act="refresh">Test &amp; Fetch Rundown</button>
+                <button type="button" class="btn primary sm" data-ot-act="save-conn">Save &amp; Reconnect</button>
+                <button type="button" class="btn sm" data-ot-act="refresh">Test &amp; Fetch Rundown</button>
             </div>
             ${st.lastError ? `<div class="ot-error">${esc(st.lastError)}</div>` : ''}
         </div>
@@ -495,6 +531,7 @@ async function loadAll() {
             api('/api/twitch/category-mappings').catch(() => null)
         ]);
         ontimeEnabled = Boolean(statusRes?.enabled);
+        variableSetsEnabled = Boolean(varsRes?.variableSetsEnabled);
         variableSets = Array.isArray(varsRes?.sets) ? varsRes.sets : [];
         twitchState = twRes;
         if (ontimeEnabled) {
@@ -599,10 +636,12 @@ document.addEventListener('click', async e => {
             });
             renderAll();
             toast('Schedule rules saved');
-        } else if (act === 'save-conn') {
+        } else if (act === 'save-conn' || act === 'save-quick-conn') {
+            const urlVal = act === 'save-quick-conn' ? $('ot-quick-url')?.value : $('ot-url')?.value;
+            const tokVal = act === 'save-quick-conn' ? $('ot-quick-token')?.value : $('ot-token')?.value;
             ontimeState = await api('/api/ontime/config', 'POST', {
-                url: $('ot-url')?.value || 'http://localhost:4001',
-                authToken: $('ot-token')?.value ?? ''
+                url: urlVal || 'http://localhost:4001',
+                authToken: tokVal ?? ''
             });
             renderAll();
             toast('Ontime connection saved');
