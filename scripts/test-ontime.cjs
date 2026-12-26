@@ -12,6 +12,7 @@ const { createScheduleFeedService, formatRelativeTime } = require('../server/ser
 const { createTwitchChannelService } = require('../server/services/twitch-channel');
 const { createOntimeService } = require('../server/services/ontime');
 const { createOntimeAndScheduleRoutes } = require('../server/routes/ontime');
+const { createSystemRoutes } = require('../server/routes/system');
 const createVariablesStore = require('../server/services/variables');
 const { createMatchupService } = require('../server/services/matchup');
 const createVariableDisplays = require('../server/services/variable-displays');
@@ -467,6 +468,50 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         server.close();
         ontime.destroy();
         store.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('System /api/config persists and returns ontime_enabled toggle', async () => {
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, 'config.json');
+    let cfg = { ontime_enabled: false };
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+    const handleSystem = createSystemRoutes({
+        rootDir: dir,
+        configPath: cfgPath,
+        getConfig: () => cfg,
+        safeWriteFileSync: (p, data) => fs.writeFileSync(p, data),
+        applyRuntimeConfig: next => { cfg = next; },
+        getRestartRequiredConfigChanges: () => [],
+        normalizeViewerTrackingConfig: c => c,
+        normalizeWeatherConfig: c => c,
+        normalizeGoalsConfig: c => c,
+        normalizeClipCandidateConfig: c => c
+    });
+    const srv = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture');
+        if (await handleSystem(req, res, url, url.pathname)) return;
+        res.writeHead(404);
+        res.end();
+    });
+    try {
+        await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+        const origin = `http://127.0.0.1:${srv.address().port}`;
+        const before = await (await fetch(`${origin}/api/config`)).json();
+        assert.equal(before.ontime_enabled, false);
+        const saveRes = await fetch(`${origin}/api/config`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ontime_enabled: true })
+        });
+        assert.equal(saveRes.status, 200);
+        const after = await (await fetch(`${origin}/api/config`)).json();
+        assert.equal(after.ontime_enabled, true);
+        assert.equal(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).ontime_enabled, true);
+    } finally {
+        srv.closeAllConnections?.();
+        srv.close();
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
