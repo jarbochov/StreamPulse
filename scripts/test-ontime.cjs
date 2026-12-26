@@ -190,6 +190,12 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
         const svc = createTwitchChannelService({
             dataDir: dir,
             twitchService: mockTwitch,
+            gameInfoService: {
+                refreshGameInfo: async () => null,
+                publicGameInfo: name => (/super metroid/i.test(name)
+                    ? { name, cover: 'https://images.igdb.com/cover.jpg', releaseYear: 1994, platforms: ['SNES'], developers: ['Nintendo R&D1'], igdbUrl: 'https://igdb.com/games/super-metroid' }
+                    : { name })
+            },
             resolvePlaceholders: text => text.replace(/\{\{\s*var\.event\s*\}\}/gi, 'MMM 2026')
         });
         svc.updateConfig({
@@ -246,6 +252,10 @@ test('Twitch Category Sync resolves exact/contains/regex mappings, templates tit
         assert.equal(report.verifiedCount, 1, 'Suffix-stripped Super Metroid (Any% Race) should verify automatically');
         assert.equal(report.guessCount, 1, 'A Link to the Past should surface as a Best Guess');
         assert.equal(report.items.find(i => i.id === 'c4').bestGuess.name, 'The Legend of Zelda: A Link to the Past');
+        const metroidRow = report.items.find(i => i.id === 'c3');
+        assert.equal(metroidRow.gameInfo.releaseYear, 1994, 'Should reuse existing gameInfoService IGDB metadata');
+        assert.deepEqual(metroidRow.gameInfo.platforms, ['SNES']);
+        assert.match(metroidRow.matchReason, /Auto-matched/i);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -398,12 +408,27 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         isOntimeEnabled: () => ontimeEnabled
     });
 
-    // Save two decoupled Display Library timelines (stacked-schedule & rotating-strip)
+    // Save two decoupled Display Library timelines (stacked-schedule with custom emphasis/labels/filter & rotating-strip)
     const stackedDisp = displays.save({
         id: 'disp_stacked_sched',
         name: 'Full Marathon Schedule',
         kind: 'timeline',
-        timeline: { title: 'MARATHON SCHEDULE', layout: 'stacked-schedule', sourceMode: 'schedule', showCurrent: true, maxItems: 3 }
+        timeline: {
+            title: 'MARATHON SCHEDULE',
+            layout: 'stacked-schedule',
+            sourceMode: 'schedule',
+            eventWindow: 'current-upcoming',
+            showCurrent: true,
+            maxItems: 1,
+            currentEmphasis: 'accent-bar',
+            upcomingStyle: 'dividers',
+            nowLabel: 'ON STAGE',
+            upcomingHeader: 'NEXT UP',
+            currentTitleSize: 24,
+            upcomingTitleSize: 15,
+            currentBorder: '#22d3ee',
+            upcomingTitleColor: '#f8fafc'
+        }
     });
     const stripDisp = displays.save({
         id: 'disp_strip_sched',
@@ -454,7 +479,8 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
                 countdownActive: true,
                 current: { id: 'ext_1', title: 'Chrono Trigger', system: 'SNES', systemTech: 'MiSTer', year: '1995', players: ['Alex'] },
                 upcoming: [
-                    { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 }
+                    { id: 'ext_2', title: 'EarthBound', system: 'SNES', year: '1994', players: ['Sam'], expectedStartMs: now + 40 * 60000 },
+                    { id: 'ext_3', title: 'Hidden Second Run', system: 'SNES', year: '1995', players: ['Alex'], expectedStartMs: now + 120 * 60000 }
                 ]
             })
         });
@@ -471,10 +497,14 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.setRequestInterception(true);
         page.on('request', req => (req.url().startsWith(origin) || req.url().startsWith('data:') ? req.continue() : req.abort()));
 
-        // Verify stacked-schedule Display Library overlay renders generic external feed (Ontime OFF!)
+        // Verify stacked-schedule Display Library overlay renders generic external feed (Ontime OFF!) + respects maxItems: 1 & custom labels
         await page.goto(`${origin}/overlays/display.html?id=${stackedDisp.id}`);
         await page.waitForFunction(() => document.body.textContent.includes('Chrono Trigger') && document.body.textContent.includes('EarthBound'));
-        assert.match(await page.evaluate(() => document.body.textContent), /40 min/);
+        const stackedText = await page.evaluate(() => document.body.textContent);
+        assert.match(stackedText, /40 min/);
+        assert.match(stackedText, /ON STAGE/);
+        assert.match(stackedText, /NEXT UP/);
+        assert.ok(!stackedText.includes('Hidden Second Run'), 'maxItems: 1 must cap upcoming events to 1');
 
         // Verify rotating-strip Display Library overlay renders generic external feed
         await page.goto(`${origin}/overlays/display.html?id=${stripDisp.id}`);

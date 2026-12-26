@@ -126,14 +126,35 @@ export function renderTwitchTab({
                         ${visibleItems.length ? visibleItems.map(item => {
                             const isFixing = fixingTitle && fixingTitle.toLowerCase() === item.title.toLowerCase();
                             const inlineHits = fixSearchHits.length ? fixSearchHits : (item.suggestions || []);
+                            const gi = item.gameInfo || null;
+                            const artUrl = item.boxArtUrl || gi?.cover || '';
+                            const metaBits = [
+                                gi?.releaseYear,
+                                gi?.platforms?.length ? gi.platforms.join(', ') : '',
+                                gi?.developers?.length ? gi.developers[0] : ''
+                            ].filter(Boolean);
                             return `
                                 <tr>
-                                    <td><strong>${esc(item.title)}</strong></td>
-                                    <td style="white-space:nowrap;">${statusPillFor(item)}</td>
                                     <td>
-                                        ${esc(item.categoryName || '—')}
-                                        ${item.categoryId ? `<span style="font-size:0.72rem;color:var(--text-muted);"> (#${esc(item.categoryId)})</span>` : ''}
-                                        ${item.usedFallback ? '<span class="ot-pill is-warn" style="margin-left:0.35rem;">Fallback</span>' : ''}
+                                        <strong>${esc(item.title)}</strong>
+                                        ${item.system || item.year ? `<div style="font-size:0.74rem;color:var(--text-muted);">${esc([item.system, item.year].filter(Boolean).join(' · '))}</div>` : ''}
+                                    </td>
+                                    <td style="white-space:nowrap;">
+                                        ${statusPillFor(item)}
+                                        ${item.matchReason ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:0.2rem;white-space:normal;">${esc(item.matchReason)}</div>` : ''}
+                                    </td>
+                                    <td>
+                                        <div class="ot-cat-cell">
+                                            ${artUrl ? `<img class="ot-cat-art" src="${esc(artUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+                                            <div class="ot-cat-info">
+                                                <div>
+                                                    <strong>${esc(item.categoryName || '—')}</strong>
+                                                    ${item.usedFallback ? '<span class="ot-pill is-warn" style="margin-left:0.35rem;">Fallback</span>' : ''}
+                                                </div>
+                                                ${metaBits.length ? `<div style="font-size:0.74rem;color:var(--text-muted);">${esc(metaBits.join(' · '))}${gi?.igdbUrl ? ` · <a href="${esc(gi.igdbUrl)}" target="_blank" rel="noopener" style="color:var(--accent);">IGDB</a>` : ''}</div>` : ''}
+                                                ${item.mapping?.titleOverride ? `<div style="font-size:0.72rem;color:var(--text-muted);">Title override: <code>${esc(item.mapping.titleOverride)}</code></div>` : ''}
+                                            </div>
+                                        </div>
                                     </td>
                                     <td style="text-align:right;white-space:nowrap;">
                                         <div class="ot-toolbar" style="justify-content:flex-end;">
@@ -159,14 +180,20 @@ export function renderTwitchTab({
                                                 </div>
                                                 ${inlineHits.length ? `
                                                     <div class="ot-search-results">
-                                                        ${inlineHits.map(c => `
-                                                            <button type="button" class="ot-search-hit" data-ot-fix-pick-game="${esc(item.title)}" data-ot-fix-pick-cat="${esc(c.name)}" data-ot-fix-pick-id="${esc(c.id)}">
-                                                                <span><strong>${esc(c.name)}</strong>${c.score ? ` <span style="font-size:0.72rem;color:var(--text-muted);">(${c.score}% match)</span>` : ''}</span>
-                                                                <span class="ot-pill is-accent">Use Category (#${esc(c.id)})</span>
-                                                            </button>
-                                                        `).join('')}
+                                                        ${inlineHits.map(c => {
+                                                            const hitArt = String(c.boxArtUrl || '').replace('{width}', '64').replace('{height}', '86');
+                                                            return `
+                                                                <button type="button" class="ot-search-hit" data-ot-fix-pick-game="${esc(item.title)}" data-ot-fix-pick-cat="${esc(c.name)}" data-ot-fix-pick-id="${esc(c.id)}">
+                                                                    <span class="ot-cat-cell">
+                                                                        ${hitArt ? `<img class="ot-cat-art is-sm" src="${esc(hitArt)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+                                                                        <span><strong>${esc(c.name)}</strong>${c.score ? ` <span style="font-size:0.74rem;color:var(--text-muted);">(${c.score}% match)</span>` : ''}</span>
+                                                                    </span>
+                                                                    <span class="ot-pill is-accent">Use Category</span>
+                                                                </button>
+                                                            `;
+                                                        }).join('')}
                                                     </div>
-                                                ` : '<div style="font-size:0.75rem;color:var(--text-muted);">Click Search Twitch to pick an exact Twitch category ID, use a quick category above, or type a name and click Save Exact Name.</div>'}
+                                                ` : '<div style="font-size:0.75rem;color:var(--text-muted);">Click Search Twitch to pick a Twitch category, use a quick category above, or type a name and click Save Exact Name.</div>'}
                                             </div>
                                         </td>
                                     </tr>
@@ -206,7 +233,10 @@ export function renderTwitchTab({
             </div>
             ${manualSearchHits.length ? `
                 <div class="ot-search-results">
-                    ${manualSearchHits.map(c => `<button type="button" class="ot-search-hit" data-ot-pick-tw-cat="${esc(c.name)}" data-ot-pick-tw-id="${esc(c.id)}"><span>${esc(c.name)}</span><span style="font-size:0.72rem;color:var(--text-muted);">ID: ${esc(c.id)}</span></button>`).join('')}
+                    ${manualSearchHits.map(c => {
+                        const hitArt = String(c.boxArtUrl || '').replace('{width}', '64').replace('{height}', '86');
+                        return `<button type="button" class="ot-search-hit" data-ot-pick-tw-cat="${esc(c.name)}" data-ot-pick-tw-id="${esc(c.id)}"><span class="ot-cat-cell">${hitArt ? `<img class="ot-cat-art is-sm" src="${esc(hitArt)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span><strong>${esc(c.name)}</strong></span></span><span class="ot-pill is-accent">Select</span></button>`;
+                    }).join('')}
                 </div>
             ` : ''}
 
@@ -220,7 +250,10 @@ export function renderTwitchTab({
                             <tr>
                                 <td><strong>${esc(m.match)}</strong></td>
                                 <td><span class="ot-pill">${esc(m.matchType)}</span></td>
-                                <td>${esc(m.categoryName)}${m.categoryId ? ` <span style="font-size:0.72rem;color:var(--text-muted);">(#${esc(m.categoryId)})</span>` : ''}</td>
+                                <td>
+                                    <strong>${esc(m.categoryName)}</strong>
+                                    ${m.titleOverride ? `<div style="font-size:0.74rem;color:var(--text-muted);">Title override: <code>${esc(m.titleOverride)}</code></div>` : ''}
+                                </td>
                                 <td style="text-align:right;"><button type="button" class="btn btn-sm btn-danger" data-ot-del-tw="${esc(m.id)}">Delete</button></td>
                             </tr>
                         `).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:1rem;">No custom category overrides saved yet.</td></tr>'}

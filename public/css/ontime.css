@@ -457,6 +457,34 @@ body {
     background: var(--accent-bg);
 }
 
+.ot-cat-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.ot-cat-info {
+    display: grid;
+    gap: 0.14rem;
+    min-width: 0;
+}
+
+.ot-cat-art {
+    width: 30px;
+    height: 40px;
+    border-radius: 4px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    background: var(--bg-raised);
+    flex: none;
+}
+
+.ot-cat-art.is-sm {
+    width: 24px;
+    height: 32px;
+}
+
 .ot-overlay-layout {
     display: grid;
     grid-template-columns: minmax(320px, 0.95fr) minmax(380px, 1.35fr);

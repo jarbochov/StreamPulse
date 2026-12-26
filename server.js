@@ -1482,6 +1482,7 @@ const scheduleFeed = createScheduleFeedService({
 twitchChannelService = createTwitchChannelService({
     dataDir: DATA_DIR,
     twitchService,
+    gameInfoService,
     resolvePlaceholders: text => {
         if (!text || !text.includes('{{')) return text;
         const customVars = typeof variablesStore.list === 'function' ? variablesStore.list() : [];

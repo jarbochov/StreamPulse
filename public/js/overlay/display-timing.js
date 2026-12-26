@@ -5,6 +5,7 @@ import {
     normalizeTimeline
 } from '../../../shared/display-timing.cjs';
 import { filterSetEntriesByScope } from '../../../shared/display-source.cjs';
+import { pickAutoContrastTextColor } from '../../../shared/color-contrast.cjs';
 import { applyBroadcastSurface, resolveBroadcastColor } from './display-broadcast.js';
 import { expandVariables } from './variables.js';
 
@@ -145,12 +146,27 @@ function formatRelativeScheduleTime(diffMs, { prefix = false } = {}) {
     return prefix ? `in ${out}` : out;
 }
 
+function formatScheduleTimeValue(expectedStartMs, { style = 'pill', countdownActive = false, countdownReference = Date.now() } = {}) {
+    if (!expectedStartMs) return '';
+    if (style === 'clock') {
+        try {
+            return new Date(expectedStartMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        } catch {
+            return '';
+        }
+    }
+    const ref = countdownActive ? Date.now() : countdownReference;
+    return formatRelativeScheduleTime(expectedStartMs - ref, { prefix: style === 'prefix' });
+}
+
 function getTimelineUrlOverrides() {
     if (typeof window === 'undefined' || !window.location?.search) return {};
     try {
         const p = new URLSearchParams(window.location.search);
         const out = {};
         if (p.has('layout')) out.layout = p.get('layout');
+        if (p.has('eventWindow')) out.eventWindow = p.get('eventWindow');
+        if (p.has('emphasis')) out.currentEmphasis = p.get('emphasis');
         if (p.has('showCurrent')) out.showCurrent = p.get('showCurrent') !== '0' && p.get('showCurrent') !== 'false';
         if (p.has('maxItems') || p.has('maxGames')) {
             const n = parseInt(p.get('maxItems') ?? p.get('maxGames'), 10);
@@ -166,18 +182,33 @@ function getTimelineUrlOverrides() {
     }
 }
 
-function buildMetaLine(item) {
+function buildMetaLine(item, cfg = {}) {
+    if (cfg.showMeta === false) return '';
     const parts = [];
-    if (item.system) {
-        parts.push(item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase()
-            ? `${item.system} (${item.systemTech})`
-            : item.system);
-    } else if (item.systemTech) {
+    if (cfg.showSystem !== false) {
+        if (item.system) {
+            parts.push(cfg.showSystemTech !== false && item.systemTech && item.systemTech.toLowerCase() !== item.system.toLowerCase()
+                ? `${item.system} (${item.systemTech})`
+                : item.system);
+        } else if (cfg.showSystemTech !== false && item.systemTech) {
+            parts.push(item.systemTech);
+        }
+    } else if (cfg.showSystemTech !== false && item.systemTech) {
         parts.push(item.systemTech);
     }
-    if (item.year) parts.push(item.year);
-    if (Array.isArray(item.players) && item.players.length) parts.push(item.players.join(', '));
-    else if (item.subtitle) parts.push(item.subtitle);
+    if (cfg.showYear !== false && item.year) parts.push(item.year);
+    if (cfg.showSubtitle !== false && item.subtitle && (!item.players?.length || item.subtitle !== item.players.join(', '))) {
+        parts.push(item.subtitle);
+    }
+    if (cfg.showPlayers !== false && Array.isArray(item.players) && item.players.length) {
+        parts.push(item.players.join(', '));
+    }
+    if (cfg.showHosts === true && Array.isArray(item.hosts) && item.hosts.length) {
+        parts.push(`Host: ${item.hosts.join(', ')}`);
+    }
+    if (cfg.showCommentators === true && Array.isArray(item.commentators) && item.commentators.length) {
+        parts.push(`Comms: ${item.commentators.join(', ')}`);
+    }
     return parts.filter(Boolean).join(' · ');
 }
 
@@ -194,15 +225,95 @@ function sampleScheduleData() {
             systemTech: 'Analogue Pocket',
             year: '1990',
             players: ['Alex', 'Sam'],
+            hosts: ['Riley'],
+            commentators: ['Jordan'],
             durationMin: 85,
             isUpNext: false
         },
         upcoming: [
-            { id: 'sample_1', title: 'A Link to the Past', subtitle: 'Any% NMG', system: 'SNES', year: '1991', players: ['Jordan'], expectedStartMs: base + 45 * 60000, durationMin: 95 },
-            { id: 'sample_2', title: 'Chrono Trigger', subtitle: 'Any% Glitchless', system: 'SNES', year: '1995', players: ['Riley'], expectedStartMs: base + 140 * 60000, durationMin: 180 },
-            { id: 'sample_3', title: 'Super Metroid', subtitle: '100% Race', system: 'SNES', year: '1994', players: ['Alex', 'Jordan'], expectedStartMs: base + 320 * 60000, durationMin: 75 }
+            { id: 'sample_1', title: 'A Link to the Past', subtitle: 'Any% NMG', system: 'SNES', year: '1991', players: ['Jordan'], hosts: ['Alex'], expectedStartMs: base + 45 * 60000, durationMin: 95 },
+            { id: 'sample_2', title: 'Chrono Trigger', subtitle: 'Any% Glitchless', system: 'SNES', year: '1995', players: ['Riley'], hosts: ['Sam'], expectedStartMs: base + 140 * 60000, durationMin: 180 },
+            { id: 'sample_3', title: 'Super Metroid', subtitle: '100% Race', system: 'SNES', year: '1994', players: ['Alex', 'Jordan'], hosts: ['Riley'], expectedStartMs: base + 320 * 60000, durationMin: 75 },
+            { id: 'sample_4', title: 'Mega Man X', subtitle: '100%', system: 'SNES', year: '1993', players: ['Sam'], hosts: ['Alex'], expectedStartMs: base + 410 * 60000, durationMin: 50 }
         ]
     };
+}
+
+function resolveOptionalColor(val, fallback, status) {
+    if (!val) return fallback;
+    if (String(val).trim().toLowerCase() === 'transparent') return 'transparent';
+    return resolveBroadcastColor(val, fallback, status);
+}
+
+function applyCurrentItemStyle(el, cfg, colors, palette, { isHoriz = false } = {}) {
+    const radius = `${cfg.itemRadius}px`;
+    const pad = `${cfg.currentPadding}px ${Math.round(cfg.currentPadding * 1.15)}px`;
+    const emphasis = cfg.currentEmphasis || 'hero-card';
+    el.style.borderRadius = radius;
+    el.style.padding = pad;
+
+    if (emphasis === 'minimal') {
+        el.style.background = cfg.currentBg ? colors.currentBg : 'transparent';
+        el.style.border = cfg.currentBorder ? `1px solid ${colors.currentBorder}` : 'none';
+        return;
+    }
+    if (emphasis === 'solid-accent') {
+        el.style.background = cfg.currentBg || palette.accent;
+        el.style.border = palette.hasBorder || cfg.currentBorder ? `1px solid ${colors.currentBorder}` : 'none';
+        return;
+    }
+    if (emphasis === 'accent-bar') {
+        el.style.background = colors.currentBg;
+        el.style.border = palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none';
+        if (isHoriz) el.style.borderTop = `4px solid ${colors.currentBorder}`;
+        else el.style.borderLeft = `4px solid ${colors.currentBorder}`;
+        return;
+    }
+    if (emphasis === 'glow-frame') {
+        el.style.background = colors.currentBg;
+        el.style.border = `2px solid ${colors.currentBorder}`;
+        el.style.boxShadow = `0 0 18px ${colors.currentBorder}44, inset 0 0 12px ${colors.currentBorder}1a`;
+        return;
+    }
+    // hero-card (default)
+    el.style.background = colors.currentBg;
+    el.style.border = palette.hasBorder || cfg.currentBorder ? `1px solid ${colors.currentBorder}` : 'none';
+    if (!palette.isTransparent) {
+        el.style.boxShadow = `0 4px 14px rgba(0, 0, 0, 0.22)`;
+    }
+}
+
+function applyUpcomingItemStyle(el, cfg, colors, palette, { idx = 0, total = 1 } = {}) {
+    const styleMode = cfg.upcomingStyle || 'cards';
+    const pad = `${cfg.itemPadding}px ${Math.round(cfg.itemPadding * 1.15)}px`;
+    el.style.padding = pad;
+    el.style.opacity = String((Number(cfg.upcomingOpacity) || 88) / 100);
+
+    if (styleMode === 'minimal') {
+        el.style.background = cfg.upcomingBg || 'transparent';
+        el.style.border = 'none';
+        el.style.borderRadius = '0';
+        return;
+    }
+    if (styleMode === 'dividers') {
+        el.style.background = cfg.upcomingBg || 'transparent';
+        el.style.border = 'none';
+        el.style.borderRadius = '0';
+        if (idx < total - 1) {
+            el.style.borderBottom = `1px solid ${colors.upcomingBorder}`;
+        }
+        return;
+    }
+    if (styleMode === 'rows') {
+        el.style.background = colors.upcomingBg;
+        el.style.border = 'none';
+        el.style.borderRadius = `${Math.max(2, Math.min(cfg.itemRadius, 8))}px`;
+        return;
+    }
+    // cards (default)
+    el.style.background = colors.upcomingBg;
+    el.style.borderRadius = `${cfg.itemRadius}px`;
+    el.style.border = palette.hasBorder || cfg.upcomingBorder ? `1px solid ${colors.upcomingBorder}` : 'none';
 }
 
 export function renderDisplayTimeline(host, element, status, definition) {
@@ -217,6 +328,8 @@ export function renderDisplayTimeline(host, element, status, definition) {
     const cfg = {
         ...rawCfg,
         ...(overrides.layout && ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'].includes(overrides.layout) ? { layout: overrides.layout } : {}),
+        ...(overrides.eventWindow && ['all', 'current-upcoming', 'upcoming-only'].includes(overrides.eventWindow) ? { eventWindow: overrides.eventWindow } : {}),
+        ...(overrides.currentEmphasis && ['hero-card', 'accent-bar', 'glow-frame', 'solid-accent', 'minimal'].includes(overrides.currentEmphasis) ? { currentEmphasis: overrides.currentEmphasis } : {}),
         ...(overrides.showCurrent !== undefined ? { showCurrent: overrides.showCurrent } : {}),
         ...(overrides.maxItems !== undefined ? { maxItems: overrides.maxItems } : {}),
         ...(overrides.rotateSeconds !== undefined ? { rotateSeconds: overrides.rotateSeconds } : {})
@@ -260,7 +373,6 @@ export function renderDisplayTimeline(host, element, status, definition) {
         }
     }
 
-    // Derive current + upcoming for schedule layouts even when using segments or Variable Sets
     if (cfg.sourceMode !== 'schedule') {
         const clampedActive = Math.min(activeIdx, Math.max(0, segs.length - 1));
         scheduleCurrent = segs[clampedActive] || null;
@@ -280,15 +392,40 @@ export function renderDisplayTimeline(host, element, status, definition) {
 
     const card = document.createElement('div');
     card.className = 'sp-bc-card';
-    Object.assign(card.style, { display: 'flex', flexDirection: 'column', gap: '10px' });
+    Object.assign(card.style, { display: 'flex', flexDirection: 'column', gap: `${cfg.itemGap}px`, textAlign: cfg.align });
     const palette = applyBroadcastSurface(card, cfg.style, status);
 
+    // Derive Current vs Upcoming resolved color tokens (respecting overrides + theme + auto-contrast)
+    const isSolidAccentCurrent = cfg.currentEmphasis === 'solid-accent';
+    const defaultCurrentBg = palette.isTransparent ? 'transparent' : `${palette.accent}24`;
+    const currentBg = resolveOptionalColor(cfg.currentBg, isSolidAccentCurrent ? palette.accent : defaultCurrentBg, status);
+    const currentBorder = resolveOptionalColor(cfg.currentBorder, palette.accent, status);
+    const solidContrast = pickAutoContrastTextColor(currentBg === 'transparent' ? palette.accent : currentBg, '', '#ffffff', '#090d16') || '#090d16';
+    const currentTitleColor = resolveOptionalColor(cfg.currentTitleColor, isSolidAccentCurrent ? solidContrast : palette.color, status);
+    const currentMetaColor = resolveOptionalColor(cfg.currentMetaColor, isSolidAccentCurrent ? `${solidContrast}cc` : palette.muted, status);
+    const nowBadgeBg = resolveOptionalColor(cfg.nowBadgeBg, isSolidAccentCurrent ? solidContrast : palette.accent, status);
+    const nowBadgeColor = resolveOptionalColor(cfg.nowBadgeColor, pickAutoContrastTextColor(nowBadgeBg === 'transparent' ? palette.accent : nowBadgeBg, '', '#ffffff', '#090d16') || '#090d16', status);
+    const upcomingBg = resolveOptionalColor(cfg.upcomingBg, palette.surface, status);
+    const upcomingBorder = resolveOptionalColor(cfg.upcomingBorder, palette.borderColor, status);
+    const upcomingTitleColor = resolveOptionalColor(cfg.upcomingTitleColor, palette.color, status);
+    const upcomingMetaColor = resolveOptionalColor(cfg.upcomingMetaColor, palette.muted, status);
+    const timePillBg = resolveOptionalColor(cfg.timePillBg, palette.isTransparent ? 'transparent' : `${palette.accent}1f`, status);
+    const timePillColor = resolveOptionalColor(cfg.timePillColor, palette.accent, status);
+    const headerColor = resolveOptionalColor(cfg.headerColor, palette.accent, status);
+
+    const colors = {
+        currentBg, currentBorder, currentTitleColor, currentMetaColor,
+        nowBadgeBg, nowBadgeColor,
+        upcomingBg, upcomingBorder, upcomingTitleColor, upcomingMetaColor,
+        timePillBg, timePillColor, headerColor
+    };
+
+    const flexAlign = cfg.align === 'center' ? 'center' : (cfg.align === 'right' ? 'flex-end' : 'flex-start');
     const relTimeNodes = [];
-    const registerRelNode = (el, expectedStartMs, prefix = false) => {
+    const registerRelNode = (el, expectedStartMs, styleMode = cfg.relativeTimeStyle) => {
         if (!el || !expectedStartMs) return;
         const update = () => {
-            const ref = countdownActive ? Date.now() : countdownReference;
-            el.textContent = formatRelativeScheduleTime(expectedStartMs - ref, { prefix });
+            el.textContent = formatScheduleTimeValue(expectedStartMs, { style: styleMode, countdownActive, countdownReference });
         };
         update();
         relTimeNodes.push(update);
@@ -303,18 +440,47 @@ export function renderDisplayTimeline(host, element, status, definition) {
         startCleanupBag.push(() => clearInterval(id));
     };
 
+    const makeTimeChip = (item, styleMode = cfg.relativeTimeStyle) => {
+        if (cfg.showRelativeTime && item.expectedStartMs) {
+            const rel = document.createElement('span');
+            const isPill = styleMode === 'pill';
+            Object.assign(rel.style, {
+                fontSize: `${cfg.timeSize}px`,
+                fontWeight: 'inherit',
+                color: colors.timePillColor,
+                padding: isPill ? '2px 8px' : '0',
+                borderRadius: isPill ? '999px' : '0',
+                background: isPill ? colors.timePillBg : 'transparent',
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                flex: 'none'
+            });
+            registerRelNode(rel, item.expectedStartMs, styleMode);
+            return rel;
+        }
+        if (cfg.showDuration && item.durationMin > 0) {
+            const dur = document.createElement('span');
+            dur.textContent = `${item.durationMin}m`;
+            Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.upcomingMetaColor, fontVariantNumeric: 'tabular-nums', flex: 'none', whiteSpace: 'nowrap' });
+            return dur;
+        }
+        return null;
+    };
+
+    const showCurrentCard = cfg.showCurrent && cfg.eventWindow !== 'upcoming-only';
+
     if (cfg.layout === 'stacked-schedule') {
         if (cfg.showHeader && cfg.title) {
             const head = document.createElement('div');
             Object.assign(head.style, {
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'space-between',
-                fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+                justifyContent: cfg.align === 'center' ? 'center' : (cfg.align === 'right' ? 'flex-end' : 'space-between'),
+                fontSize: `${cfg.headerSize}px`,
                 fontWeight: 'inherit',
                 letterSpacing: '0.08em',
                 textTransform: 'uppercase',
-                color: palette.accent
+                color: colors.headerColor
             });
             const lbl = document.createElement('span');
             lbl.textContent = expandVariables(cfg.title, status);
@@ -322,109 +488,131 @@ export function renderDisplayTimeline(host, element, status, definition) {
             card.append(head);
         }
 
-        if (cfg.showCurrent && scheduleCurrent) {
+        if (showCurrentCard && scheduleCurrent) {
             const hero = document.createElement('div');
             Object.assign(hero.style, {
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '4px',
-                padding: '10px 12px',
-                borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-                background: palette.isTransparent ? 'transparent' : `${palette.accent}22`,
-                border: palette.hasBorder ? `1px solid ${palette.accent}` : 'none'
+                alignItems: flexAlign,
+                gap: '4px'
             });
-            const topRow = document.createElement('div');
-            Object.assign(topRow.style, { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' });
-            const badge = document.createElement('span');
-            badge.textContent = scheduleCurrent.isUpNext ? 'UP NEXT' : 'NOW';
-            Object.assign(badge.style, {
-                fontSize: '10px',
-                fontWeight: 'inherit',
-                letterSpacing: '0.08em',
-                padding: '2px 7px',
-                borderRadius: '4px',
-                background: palette.accent,
-                color: '#090d16'
-            });
-            topRow.append(badge);
-            if (cfg.showDuration && scheduleCurrent.durationMin > 0) {
-                const dur = document.createElement('span');
-                dur.textContent = `${scheduleCurrent.durationMin}m`;
-                Object.assign(dur.style, { fontSize: '11px', color: palette.muted, fontVariantNumeric: 'tabular-nums' });
-                topRow.append(dur);
+            applyCurrentItemStyle(hero, cfg, colors, palette);
+
+            if (cfg.showNowBadge || (cfg.showDuration && scheduleCurrent.durationMin > 0)) {
+                const topRow = document.createElement('div');
+                Object.assign(topRow.style, {
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: cfg.align === 'center' ? 'center' : (cfg.align === 'right' ? 'flex-end' : 'space-between'),
+                    gap: '8px',
+                    width: '100%'
+                });
+                if (cfg.showNowBadge) {
+                    const badge = document.createElement('span');
+                    badge.textContent = scheduleCurrent.isUpNext ? (cfg.upNextLabel || 'UP NEXT') : (cfg.nowLabel || 'NOW');
+                    Object.assign(badge.style, {
+                        fontSize: `${cfg.badgeSize}px`,
+                        fontWeight: 'inherit',
+                        letterSpacing: '0.08em',
+                        textTransform: 'uppercase',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: colors.nowBadgeBg,
+                        color: colors.nowBadgeColor
+                    });
+                    topRow.append(badge);
+                }
+                if (cfg.showDuration && scheduleCurrent.durationMin > 0) {
+                    const dur = document.createElement('span');
+                    dur.textContent = `${scheduleCurrent.durationMin}m`;
+                    Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: 'tabular-nums' });
+                    topRow.append(dur);
+                }
+                hero.append(topRow);
             }
-            hero.append(topRow);
+
             const titleEl = document.createElement('div');
             titleEl.textContent = scheduleCurrent.title;
-            Object.assign(titleEl.style, { fontSize: `${cfg.fontSize + 2}px`, fontWeight: 'inherit', wordBreak: 'break-word' });
+            Object.assign(titleEl.style, {
+                fontSize: `${cfg.currentTitleSize}px`,
+                fontWeight: cfg.currentWeight,
+                color: colors.currentTitleColor,
+                lineHeight: '1.2',
+                wordBreak: 'break-word'
+            });
             hero.append(titleEl);
-            if (cfg.showMeta) {
-                const metaText = buildMetaLine(scheduleCurrent);
-                if (metaText) {
-                    const metaEl = document.createElement('div');
-                    metaEl.textContent = metaText;
-                    Object.assign(metaEl.style, { fontSize: `${Math.max(10, cfg.fontSize - 2)}px`, color: palette.muted, wordBreak: 'break-word' });
-                    hero.append(metaEl);
-                }
+
+            const metaText = buildMetaLine(scheduleCurrent, cfg);
+            if (metaText) {
+                const metaEl = document.createElement('div');
+                metaEl.textContent = metaText;
+                Object.assign(metaEl.style, {
+                    fontSize: `${cfg.metaSize}px`,
+                    color: colors.currentMetaColor,
+                    wordBreak: 'break-word'
+                });
+                hero.append(metaEl);
             }
             card.append(hero);
         }
 
         const upcomingSlice = scheduleUpcoming.slice(0, cfg.maxItems);
         if (upcomingSlice.length) {
+            if (cfg.upcomingHeader) {
+                const upHead = document.createElement('div');
+                upHead.textContent = expandVariables(cfg.upcomingHeader, status);
+                Object.assign(upHead.style, {
+                    fontSize: `${Math.max(10, cfg.headerSize - 2)}px`,
+                    letterSpacing: '0.08em',
+                    textTransform: 'uppercase',
+                    color: colors.upcomingMetaColor,
+                    paddingTop: '2px'
+                });
+                card.append(upHead);
+            }
+
             const list = document.createElement('div');
-            Object.assign(list.style, { display: 'flex', flexDirection: 'column', gap: '7px' });
-            for (const item of upcomingSlice) {
+            Object.assign(list.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: cfg.upcomingStyle === 'dividers' ? '0px' : `${cfg.itemGap}px`
+            });
+            upcomingSlice.forEach((item, idx) => {
                 const row = document.createElement('div');
                 Object.assign(row.style, {
                     display: 'flex',
+                    flexDirection: cfg.align === 'right' ? 'row-reverse' : 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '10px',
-                    padding: '8px 11px',
-                    borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-                    background: palette.surface,
-                    border: palette.hasBorder ? `1px solid ${palette.borderColor}` : 'none'
+                    gap: '10px'
                 });
+                applyUpcomingItemStyle(row, cfg, colors, palette, { idx, total: upcomingSlice.length });
+
                 const left = document.createElement('div');
-                Object.assign(left.style, { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '0', flex: '1' });
+                Object.assign(left.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', minWidth: '0', flex: '1' });
                 const ttl = document.createElement('div');
                 ttl.textContent = item.title;
-                Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: 'inherit', wordBreak: 'break-word' });
+                Object.assign(ttl.style, {
+                    fontSize: `${cfg.upcomingTitleSize}px`,
+                    fontWeight: cfg.upcomingWeight,
+                    color: colors.upcomingTitleColor,
+                    lineHeight: '1.25',
+                    wordBreak: 'break-word'
+                });
                 left.append(ttl);
-                if (cfg.showMeta) {
-                    const metaText = buildMetaLine(item);
-                    if (metaText) {
-                        const sub = document.createElement('div');
-                        sub.textContent = metaText;
-                        Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted, wordBreak: 'break-word' });
-                        left.append(sub);
-                    }
+                const metaText = buildMetaLine(item, cfg);
+                if (metaText) {
+                    const sub = document.createElement('div');
+                    sub.textContent = metaText;
+                    Object.assign(sub.style, { fontSize: `${cfg.metaSize}px`, color: colors.upcomingMetaColor, wordBreak: 'break-word' });
+                    left.append(sub);
                 }
                 row.append(left);
-                if (cfg.showRelativeTime && item.expectedStartMs) {
-                    const rel = document.createElement('span');
-                    Object.assign(rel.style, {
-                        fontSize: `${Math.max(10, cfg.fontSize - 2)}px`,
-                        fontWeight: 'inherit',
-                        color: palette.accent,
-                        padding: '2px 7px',
-                        borderRadius: '999px',
-                        background: palette.isTransparent ? 'transparent' : `${palette.accent}1f`,
-                        fontVariantNumeric: 'tabular-nums',
-                        whiteSpace: 'nowrap',
-                        flex: 'none'
-                    });
-                    registerRelNode(rel, item.expectedStartMs, false);
-                    row.append(rel);
-                } else if (cfg.showDuration && item.durationMin > 0) {
-                    const dur = document.createElement('span');
-                    dur.textContent = `${item.durationMin}m`;
-                    Object.assign(dur.style, { fontSize: '11px', color: palette.muted, fontVariantNumeric: 'tabular-nums', flex: 'none' });
-                    row.append(dur);
-                }
+
+                const timeEl = makeTimeChip(item, cfg.relativeTimeStyle);
+                if (timeEl) row.append(timeEl);
                 list.append(row);
-            }
+            });
             card.append(list);
         }
 
@@ -432,7 +620,11 @@ export function renderDisplayTimeline(host, element, status, definition) {
             registerInterval(() => relTimeNodes.forEach(fn => fn()), 15000);
         }
     } else if (cfg.layout === 'rotating-strip') {
-        const pool = (scheduleUpcoming.length ? scheduleUpcoming : (scheduleCurrent ? [scheduleCurrent] : [])).slice(0, cfg.maxItems);
+        const poolBase = cfg.eventWindow === 'upcoming-only'
+            ? scheduleUpcoming
+            : (cfg.showCurrent && scheduleCurrent ? [scheduleCurrent, ...scheduleUpcoming] : (scheduleUpcoming.length ? scheduleUpcoming : (scheduleCurrent ? [scheduleCurrent] : [])));
+        const pool = poolBase.slice(0, cfg.maxItems);
+
         const strip = document.createElement('div');
         Object.assign(strip.style, {
             display: 'flex',
@@ -443,49 +635,63 @@ export function renderDisplayTimeline(host, element, status, definition) {
         });
 
         const tag = document.createElement('span');
-        tag.textContent = cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : 'UP NEXT';
         Object.assign(tag.style, {
-            fontSize: `${Math.max(10, cfg.fontSize - 3)}px`,
+            fontSize: `${cfg.badgeSize}px`,
             fontWeight: 'inherit',
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
-            padding: '3px 8px',
+            padding: '3px 9px',
             borderRadius: '4px',
-            background: palette.accent,
-            color: '#090d16',
+            background: colors.nowBadgeBg,
+            color: colors.nowBadgeColor,
             whiteSpace: 'nowrap',
             flex: 'none'
         });
+        if (!cfg.showNowBadge) tag.style.display = 'none';
 
         const content = document.createElement('div');
         Object.assign(content.style, {
             display: 'flex',
             flexDirection: 'column',
+            alignItems: flexAlign,
             gap: '2px',
             flex: '1',
             minWidth: '0',
-            transition: 'opacity 0.28s ease, transform 0.28s ease'
+            transition: cfg.rotateTransition === 'none' ? 'none' : 'opacity 0.28s ease, transform 0.28s ease'
         });
         const titleEl = document.createElement('div');
-        Object.assign(titleEl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: 'inherit', wordBreak: 'break-word' });
+        Object.assign(titleEl.style, {
+            fontSize: `${cfg.currentTitleSize}px`,
+            fontWeight: cfg.currentWeight,
+            color: colors.currentTitleColor,
+            wordBreak: 'break-word'
+        });
         const metaEl = document.createElement('div');
-        Object.assign(metaEl.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted, wordBreak: 'break-word' });
+        Object.assign(metaEl.style, {
+            fontSize: `${cfg.metaSize}px`,
+            color: colors.upcomingMetaColor,
+            wordBreak: 'break-word'
+        });
         content.append(titleEl, metaEl);
 
         const rightCol = document.createElement('div');
         Object.assign(rightCol.style, { display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' });
         const relEl = document.createElement('span');
+        const isPill = cfg.relativeTimeStyle === 'pill';
         Object.assign(relEl.style, {
-            fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+            fontSize: `${cfg.timeSize}px`,
             fontWeight: 'inherit',
-            color: palette.accent,
+            color: colors.timePillColor,
+            padding: isPill ? '2px 8px' : '0',
+            borderRadius: isPill ? '999px' : '0',
+            background: isPill ? colors.timePillBg : 'transparent',
             fontVariantNumeric: 'tabular-nums',
             whiteSpace: 'nowrap'
         });
         const pagerEl = document.createElement('span');
         Object.assign(pagerEl.style, {
-            fontSize: '10px',
-            color: palette.muted,
+            fontSize: `${Math.max(9, cfg.badgeSize)}px`,
+            color: colors.upcomingMetaColor,
             fontVariantNumeric: 'tabular-nums',
             whiteSpace: 'nowrap'
         });
@@ -497,20 +703,30 @@ export function renderDisplayTimeline(host, element, status, definition) {
         let rotIdx = 0;
         const paintTimeOnly = () => {
             const cur = pool[rotIdx];
-            if (!cur) { relEl.textContent = ''; return; }
+            if (!cur) { relEl.textContent = ''; relEl.style.display = 'none'; return; }
+            const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
+            if (isNowItem && !cur.expectedStartMs) {
+                relEl.textContent = cfg.showDuration && cur.durationMin > 0 ? `${cur.durationMin}m` : '';
+                relEl.style.display = relEl.textContent ? 'inline-block' : 'none';
+                return;
+            }
             if (cfg.showRelativeTime && cur.expectedStartMs) {
-                const ref = countdownActive ? Date.now() : countdownReference;
-                relEl.textContent = formatRelativeScheduleTime(cur.expectedStartMs - ref, { prefix: true });
+                const mode = cfg.relativeTimeStyle === 'pill' ? 'prefix' : cfg.relativeTimeStyle;
+                relEl.textContent = formatScheduleTimeValue(cur.expectedStartMs, { style: mode, countdownActive, countdownReference });
+                relEl.style.display = relEl.textContent ? 'inline-block' : 'none';
             } else if (cfg.showDuration && cur.durationMin > 0) {
                 relEl.textContent = `${cur.durationMin}m`;
+                relEl.style.display = 'inline-block';
             } else {
                 relEl.textContent = '';
+                relEl.style.display = 'none';
             }
         };
 
         const paintSlide = (animate = false) => {
             const cur = pool[rotIdx];
             if (!cur) {
+                tag.textContent = cfg.upNextLabel || 'UP NEXT';
                 titleEl.textContent = 'Schedule Clear';
                 metaEl.textContent = '';
                 relEl.textContent = '';
@@ -518,21 +734,27 @@ export function renderDisplayTimeline(host, element, status, definition) {
                 return;
             }
             const apply = () => {
+                const isNowItem = scheduleCurrent && cur.id === scheduleCurrent.id && !cur.isUpNext;
+                tag.textContent = isNowItem
+                    ? (cfg.nowLabel || 'NOW')
+                    : (cfg.showHeader && cfg.title ? expandVariables(cfg.title, status) : (cfg.upNextLabel || 'UP NEXT'));
                 titleEl.textContent = cur.title;
-                const mText = cfg.showMeta ? buildMetaLine(cur) : '';
+                const mText = buildMetaLine(cur, cfg);
                 metaEl.textContent = mText;
                 metaEl.style.display = mText ? 'block' : 'none';
-                pagerEl.textContent = pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : '';
+                pagerEl.textContent = cfg.showPager && pool.length > 1 ? `${rotIdx + 1}/${pool.length}` : '';
                 paintTimeOnly();
                 content.style.opacity = '1';
-                content.style.transform = 'translateY(0)';
+                content.style.transform = 'translate(0, 0)';
             };
-            if (!animate) {
+            if (!animate || cfg.rotateTransition === 'none') {
                 apply();
                 return;
             }
             content.style.opacity = '0';
-            content.style.transform = 'translateY(4px)';
+            if (cfg.rotateTransition === 'slide-up') content.style.transform = 'translateY(6px)';
+            else if (cfg.rotateTransition === 'slide-left') content.style.transform = 'translateX(10px)';
+            else content.style.transform = 'none';
             const swapTimer = setTimeout(apply, 180);
             startCleanupBag.push(() => clearTimeout(swapTimer));
         };
@@ -545,25 +767,60 @@ export function renderDisplayTimeline(host, element, status, definition) {
             }, cfg.rotateSeconds * 1000);
         }
         if (countdownActive && pool.length > 0) {
-            // Tick relative minutes in-place without resetting slide transitions
             registerInterval(paintTimeOnly, 15000);
         }
     } else {
+        // Horizontal, Vertical, and Compact Rundown layouts — with full event filtering & Current vs Upcoming emphasis!
+        const indexedSegs = segs.map((seg, idx) => ({
+            seg,
+            idx,
+            isActive: cfg.sourceMode === 'schedule' ? idx === 0 && Boolean(scheduleCurrent && !scheduleCurrent.isUpNext) : idx === activeIdx,
+            isDone: cfg.sourceMode === 'schedule' ? false : (completed.has(idx) && idx !== activeIdx)
+        }));
+
+        let filtered = indexedSegs;
+        if (cfg.hideCompleted) {
+            filtered = filtered.filter(x => !x.isDone);
+        }
+        if (cfg.eventWindow === 'upcoming-only') {
+            filtered = filtered.filter(x => !x.isActive && !x.isDone && (cfg.sourceMode === 'schedule' || x.idx > activeIdx));
+            filtered = filtered.slice(0, cfg.maxItems);
+        } else if (cfg.eventWindow === 'current-upcoming') {
+            filtered = filtered.filter(x => x.isActive || (!x.isDone && (cfg.sourceMode === 'schedule' || x.idx >= activeIdx)));
+            filtered = filtered.slice(0, cfg.maxItems + (showCurrentCard ? 1 : 0));
+        } else if (filtered.length > cfg.maxItems) {
+            const curPos = Math.max(0, filtered.findIndex(x => x.isActive));
+            const start = Math.max(0, Math.min(filtered.length - cfg.maxItems, curPos - Math.floor(cfg.maxItems / 3)));
+            filtered = filtered.slice(start, start + cfg.maxItems);
+        }
+
+        if (!showCurrentCard) {
+            filtered = filtered.filter(x => !x.isActive);
+        }
+
         if (cfg.showHeader && cfg.title) {
             const head = document.createElement('div');
             Object.assign(head.style, {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                fontSize: `${Math.max(11, cfg.fontSize - 1)}px`,
+                gap: '8px',
+                fontSize: `${cfg.headerSize}px`,
                 fontWeight: 'inherit',
                 letterSpacing: '0.08em',
                 textTransform: 'uppercase',
-                color: palette.accent
+                color: colors.headerColor
             });
             const pct = segs.length ? Math.round((completed.size / segs.length) * 100) : 0;
-            head.innerHTML = `<span></span><span style="color:${palette.muted};font-variant-numeric:tabular-nums;">${Math.min(activeIdx + 1, segs.length)} / ${segs.length}${cfg.showProgress ? ` · ${pct}%` : ''}</span>`;
-            head.firstChild.textContent = expandVariables(cfg.title, status);
+            const leftSpan = document.createElement('span');
+            leftSpan.textContent = expandVariables(cfg.title, status);
+            head.append(leftSpan);
+            if (cfg.showProgress) {
+                const rightSpan = document.createElement('span');
+                rightSpan.textContent = `${Math.min(activeIdx + 1, segs.length)} / ${segs.length} · ${pct}%`;
+                Object.assign(rightSpan.style, { color: colors.upcomingMetaColor, fontVariantNumeric: 'tabular-nums' });
+                head.append(rightSpan);
+            }
             card.append(head);
         }
 
@@ -571,66 +828,88 @@ export function renderDisplayTimeline(host, element, status, definition) {
         const isHoriz = cfg.layout === 'horizontal';
         Object.assign(list.style, {
             display: 'grid',
-            gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, segs.length)}, minmax(0, 1fr))` : '1fr',
-            gap: '8px'
+            gridTemplateColumns: isHoriz ? `repeat(${Math.max(1, filtered.length)}, minmax(0, 1fr))` : '1fr',
+            gap: !isHoriz && cfg.upcomingStyle === 'dividers' ? '0px' : `${cfg.itemGap}px`
         });
 
-        segs.forEach((seg, idx) => {
-            const isActive = idx === activeIdx;
-            const isDone = completed.has(idx) && !isActive;
+        filtered.forEach(({ seg, idx, isActive, isDone }, visIdx) => {
             const item = document.createElement('div');
             Object.assign(item.style, {
                 display: 'flex',
-                flexDirection: isHoriz ? 'column' : 'row',
-                alignItems: isHoriz ? 'flex-start' : 'center',
-                gap: '6px',
-                padding: cfg.layout === 'compact' ? '6px 10px' : '9px 12px',
-                borderRadius: `${Math.max(4, cfg.style.radius - 4)}px`,
-                background: isActive ? (palette.isTransparent ? 'transparent' : `${palette.accent}26`) : palette.surface,
-                border: palette.hasBorder ? `1px solid ${isActive ? palette.accent : palette.borderColor}` : 'none',
-                opacity: isDone ? '0.52' : '1'
+                flexDirection: isHoriz ? 'column' : (cfg.align === 'right' ? 'row-reverse' : 'row'),
+                alignItems: isHoriz ? flexAlign : 'center',
+                gap: '8px'
             });
 
-            if (cfg.showNumbers) {
+            if (isActive) {
+                applyCurrentItemStyle(item, cfg, colors, palette, { isHoriz });
+            } else {
+                applyUpcomingItemStyle(item, cfg, colors, palette, { idx: visIdx, total: filtered.length });
+                if (isDone) item.style.opacity = String((Number(cfg.pastOpacity) || 48) / 100);
+            }
+
+            if ((isActive && cfg.showNowBadge) || (!isActive && cfg.showNumbers)) {
                 const num = document.createElement('span');
-                num.textContent = isDone ? 'DONE' : (isActive ? 'NOW' : String(idx + 1).padStart(2, '0'));
+                num.textContent = isDone ? 'DONE' : (isActive ? (seg.isUpNext ? (cfg.upNextLabel || 'UP NEXT') : (cfg.nowLabel || 'NOW')) : String(idx + 1).padStart(2, '0'));
                 Object.assign(num.style, {
-                    fontSize: '10px',
+                    fontSize: `${cfg.badgeSize}px`,
                     fontWeight: 'inherit',
                     letterSpacing: '0.07em',
-                    padding: '2px 6px',
+                    textTransform: 'uppercase',
+                    padding: '2px 7px',
                     borderRadius: '4px',
-                    background: isActive ? palette.accent : (isDone ? `${palette.accentSecondary}33` : `${palette.muted}22`),
-                    color: isActive ? '#090d16' : (isDone ? palette.accentSecondary : palette.muted),
+                    background: isActive ? colors.nowBadgeBg : (isDone ? `${palette.accentSecondary}33` : `${colors.upcomingMetaColor}22`),
+                    color: isActive ? colors.nowBadgeColor : (isDone ? palette.accentSecondary : colors.upcomingMetaColor),
                     flex: 'none'
                 });
                 item.append(num);
             }
 
             const meta = document.createElement('div');
-            Object.assign(meta.style, { display: 'flex', flexDirection: 'column', gap: '2px', flex: '1', minWidth: '0' });
+            Object.assign(meta.style, { display: 'flex', flexDirection: 'column', alignItems: flexAlign, gap: '2px', flex: '1', minWidth: '0' });
             const ttl = document.createElement('span');
             ttl.textContent = seg.title;
-            Object.assign(ttl.style, { fontSize: `${cfg.fontSize}px`, fontWeight: 'inherit', textDecoration: isDone ? 'line-through' : 'none', wordBreak: 'break-word' });
+            Object.assign(ttl.style, {
+                fontSize: `${isActive ? cfg.currentTitleSize : cfg.upcomingTitleSize}px`,
+                fontWeight: isActive ? cfg.currentWeight : cfg.upcomingWeight,
+                color: isActive ? colors.currentTitleColor : colors.upcomingTitleColor,
+                textDecoration: isDone ? 'line-through' : 'none',
+                lineHeight: '1.22',
+                wordBreak: 'break-word'
+            });
             meta.append(ttl);
-            if (seg.subtitle && cfg.layout !== 'compact') {
-                const sub = document.createElement('span');
-                sub.textContent = seg.subtitle;
-                Object.assign(sub.style, { fontSize: `${Math.max(10, cfg.fontSize - 3)}px`, color: palette.muted });
-                meta.append(sub);
+
+            if (cfg.layout !== 'compact') {
+                const mText = buildMetaLine(seg, cfg);
+                if (mText) {
+                    const sub = document.createElement('span');
+                    sub.textContent = mText;
+                    Object.assign(sub.style, {
+                        fontSize: `${cfg.metaSize}px`,
+                        color: isActive ? colors.currentMetaColor : colors.upcomingMetaColor,
+                        wordBreak: 'break-word'
+                    });
+                    meta.append(sub);
+                }
             }
             item.append(meta);
 
-            if (cfg.showDuration && seg.durationMin > 0) {
+            const timeEl = !isActive ? makeTimeChip(seg, cfg.relativeTimeStyle) : (cfg.showDuration && seg.durationMin > 0 ? (() => {
                 const dur = document.createElement('span');
                 dur.textContent = `${seg.durationMin}m`;
-                Object.assign(dur.style, { fontSize: '11px', fontWeight: 'inherit', color: palette.muted, fontVariantNumeric: 'tabular-nums', flex: 'none' });
-                item.append(dur);
-            }
+                Object.assign(dur.style, { fontSize: `${cfg.timeSize}px`, color: colors.currentMetaColor, fontVariantNumeric: 'tabular-nums', flex: 'none' });
+                return dur;
+            })() : null);
+            if (timeEl) item.append(timeEl);
+
             list.append(item);
         });
 
         card.append(list);
+
+        if (countdownActive && relTimeNodes.length) {
+            registerInterval(() => relTimeNodes.forEach(fn => fn()), 15000);
+        }
     }
 
     if (startCleanupBag.length) {

@@ -3,6 +3,7 @@
 import { bindCommonAppearance, esc, renderCommonAppearanceHtml } from './broadcast-designer-shared.js';
 import { rowScopeOptionsHtml } from './display-form.js';
 import { renderNumberAnimControls, handleNumberAnimInput } from './number-anim-controls.js';
+import { renderTimelineDesignerHtml } from './timeline-designer.js';
 
 const KIND_PROP = {
     'lower-third': 'lowerThird',
@@ -388,55 +389,14 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                     </div>
                 </div>`;
         } else if (k === 'timeline') {
-            const isScheduleLayout = cfg.layout === 'stacked-schedule' || cfg.layout === 'rotating-strip';
-            designHost.innerHTML = `
-                <div class="inspector-section">
-                    <div class="micro-head">Rundown &amp; Schedule Layout</div>
-                    <div class="dl-theme-form-grid">
-                        <label class="field-label"><span>Header Title</span><input type="text" class="input" data-bc-f="title" value="${esc(cfg.title)}"></label>
-                        <label class="field-label"><span>Layout</span><select class="input" data-bc-f="layout" data-bc-rerender="1">${[['horizontal', 'Horizontal Bar'], ['vertical', 'Vertical Sidebar'], ['compact', 'Compact'], ['stacked-schedule', 'Stacked Full Schedule'], ['rotating-strip', 'Rotating Bottom Strip']].map(([v, l]) => `<option value="${v}"${cfg.layout === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-                        <label class="field-label"><span>Source Mode</span><select class="input" data-bc-f="sourceMode" data-bc-rerender="1"><option value="segments"${cfg.sourceMode === 'segments' ? ' selected' : ''}>Custom Segments</option><option value="set"${cfg.sourceMode === 'set' ? ' selected' : ''}>Variable Set</option><option value="schedule"${cfg.sourceMode === 'schedule' ? ' selected' : ''}>Live Schedule Feed (API / Ontime)</option></select></label>
-                        <label class="field-label"><span>Font Size (px)</span><input type="number" class="input" data-bc-num="fontSize" min="10" max="28" value="${cfg.fontSize}"></label>
-                        ${isScheduleLayout ? `
-                            <label class="field-label"><span>Max Upcoming</span><input type="number" class="input" data-bc-num="maxItems" min="1" max="20" value="${cfg.maxItems || 4}"></label>
-                        ` : ''}
-                        ${cfg.layout === 'rotating-strip' ? `
-                            <label class="field-label"><span>Rotate Interval (sec)</span><input type="number" class="input" data-bc-num="rotateSeconds" min="3" max="120" value="${cfg.rotateSeconds || 12}"></label>
-                        ` : ''}
-                        ${cfg.sourceMode === 'set' ? `
-                            <label class="field-label"><span>Variable Set</span><select class="input" data-bc-f="setId" data-bc-rerender="1">${setOptions(sets, cfg.setId)}</select></label>
-                            <label class="field-label"><span>Entries to include</span><select class="input" data-bc-f="rowScope">${rowScopeOptionsHtml(cfg.rowScope || 'all')}</select></label>
-                            <label class="field-label"><span>Title Field</span><select class="input" data-bc-f="titleField">${setFieldOptions(sets, cfg.setId, cfg.titleField, { includeLabel: true })}</select></label>
-                        ` : ''}
-                    </div>
-                    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showHeader" ${cfg.showHeader ? 'checked' : ''}><span>Header</span></label>
-                        ${isScheduleLayout ? `
-                            ${cfg.layout === 'stacked-schedule' ? `<label class="check-row"><input type="checkbox" data-bc-bool="showCurrent" ${cfg.showCurrent !== false ? 'checked' : ''}><span>Current / Up Next Card</span></label>` : ''}
-                            <label class="check-row"><input type="checkbox" data-bc-bool="showRelativeTime" ${cfg.showRelativeTime !== false ? 'checked' : ''}><span>Relative Times</span></label>
-                            <label class="check-row"><input type="checkbox" data-bc-bool="showMeta" ${cfg.showMeta !== false ? 'checked' : ''}><span>System &amp; Players Meta</span></label>
-                        ` : `
-                            <label class="check-row"><input type="checkbox" data-bc-bool="showProgress" ${cfg.showProgress ? 'checked' : ''}><span>Progress %</span></label>
-                            <label class="check-row"><input type="checkbox" data-bc-bool="showNumbers" ${cfg.showNumbers ? 'checked' : ''}><span>Status Badges</span></label>
-                        `}
-                        <label class="check-row"><input type="checkbox" data-bc-bool="showDuration" ${cfg.showDuration ? 'checked' : ''}><span>Durations</span></label>
-                    </div>
-                </div>
-                ${cfg.sourceMode === 'segments' ? `
-                    <div class="inspector-section">
-                        <div class="micro-head">Show Segments</div>
-                        <div style="display:grid;gap:8px;">
-                            ${(cfg.segments || []).map((seg, idx) => renderListCard('segments', idx, `
-                                <div style="display:grid;grid-template-columns:1fr 1fr 70px;gap:6px;">
-                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="title" value="${esc(seg.title)}" placeholder="Title">
-                                    <input type="text" class="input" data-bc-item="segments" data-bc-idx="${idx}" data-bc-k="subtitle" value="${esc(seg.subtitle)}" placeholder="Subtitle">
-                                    <input type="number" class="input" data-bc-item-num="segments" data-bc-idx="${idx}" data-bc-k="durationMin" min="0" max="600" value="${seg.durationMin}" title="Duration (min)">
-                                </div>
-                            `)).join('')}
-                            <button type="button" class="btn btn-secondary btn-sm" data-bc-list-add="segments">+ Add Segment</button>
-                        </div>
-                    </div>
-                ` : ''}`;
+            designHost.innerHTML = renderTimelineDesignerHtml({
+                cfg,
+                sets,
+                setOptions,
+                setFieldOptions,
+                renderListCard,
+                allowVarColor: Boolean(pickColor)
+            });
         } else if (k === 'comparison') {
             const set = sets.find(s => s.id === cfg.setId);
             const roster = set?.roster || [];
@@ -552,7 +512,14 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
                 if (!d || !cfg) return;
                 const preset = window.OverlayShared?.[KIND_PRESETS[d.kind]]?.[presetId];
                 if (!preset) return;
-                for (const prop of ['layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar', 'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion']) {
+                for (const prop of [
+                    'layout', 'accentBar', 'transition', 'showQuoteMark', 'showDot', 'showClock', 'showBar',
+                    'highlightTop3', 'dividers', 'mode', 'dateFormat', 'tzDisplay', 'showSeconds', 'dialStyle', 'secondMotion',
+                    'sourceMode', 'eventWindow', 'showHeader', 'showCurrent', 'maxItems', 'rotateSeconds', 'rotateTransition',
+                    'currentEmphasis', 'upcomingStyle', 'upcomingOpacity', 'pastOpacity', 'currentTitleSize', 'upcomingTitleSize',
+                    'metaSize', 'timeSize', 'badgeSize', 'currentWeight', 'upcomingWeight', 'nowLabel', 'upNextLabel',
+                    'upcomingHeader', 'relativeTimeStyle', 'showRelativeTime', 'showMeta'
+                ]) {
                     if (preset[prop] !== undefined) cfg[prop] = preset[prop];
                 }
                 if (preset.style) cfg.style = { ...(cfg.style || {}), ...JSON.parse(JSON.stringify(preset.style)) };
@@ -570,6 +537,37 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             const cfg = getCfg();
             const d = getDraft();
             if (!cfg || !d) return;
+            const resetColorsBtn = e.target.closest('[data-bc-tl-reset-colors]');
+            if (resetColorsBtn) {
+                e.preventDefault();
+                for (const ck of ['headerColor', 'currentBg', 'currentBorder', 'currentTitleColor', 'currentMetaColor', 'nowBadgeBg', 'nowBadgeColor', 'upcomingBg', 'upcomingBorder', 'upcomingTitleColor', 'upcomingMetaColor', 'timePillBg', 'timePillColor']) {
+                    cfg[ck] = '';
+                }
+                renderDesign();
+                onChange();
+                return;
+            }
+            const setColBtn = e.target.closest('[data-bc-f-set-color]');
+            if (setColBtn) {
+                cfg[setColBtn.dataset.bcFSetColor] = setColBtn.dataset.bcFVal ?? '';
+                renderDesign();
+                onChange();
+                return;
+            }
+            const varColBtn = e.target.closest('[data-bc-f-var-color]');
+            if (varColBtn && pickColor) {
+                const key = varColBtn.dataset.bcFVarColor;
+                pickColor({
+                    onSelect: token => {
+                        const c = getCfg();
+                        if (!c) return;
+                        c[key] = token;
+                        renderDesign();
+                        onChange();
+                    }
+                });
+                return;
+            }
             const addBtn = e.target.closest('[data-bc-list-add]');
             if (addBtn) {
                 const key = addBtn.dataset.bcListAdd;
@@ -602,6 +600,16 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             if (!cfg) return;
             if (handleNumberAnimInput(e, () => getCfg(), { rerender: renderDesign, onChange })) return;
             const t = e.target;
+            if (t.dataset.bcFColorPick) {
+                const key = t.dataset.bcFColorPick;
+                const prev = String(cfg[key] || '');
+                const alpha = /^#[a-f0-9]{8}$/i.test(prev) ? prev.slice(7) : '';
+                cfg[key] = `${t.value}${alpha}`;
+                const txtEl = designHost.querySelector(`[data-bc-f="${key}"]`);
+                if (txtEl) txtEl.value = cfg[key];
+                onChange();
+                return;
+            }
             if (t.dataset.bcStatField) {
                 const set = new Set(cfg.statFields || []);
                 if (t.checked) set.add(t.dataset.bcStatField);
@@ -639,11 +647,16 @@ export function createBroadcastDesigner(designHost, appearanceHost, {
             }
             if (t.dataset.bcBool) {
                 cfg[t.dataset.bcBool] = Boolean(t.checked);
+                if (t.dataset.bcRerender) renderDesign();
                 onChange();
                 return;
             }
             if (t.dataset.bcNum) {
                 cfg[t.dataset.bcNum] = Number(t.value) || 0;
+                if (t.type === 'range') {
+                    const span = t.closest('label')?.querySelector('span');
+                    if (span) span.textContent = span.textContent.replace(/\(\d+%\)/, `(${cfg[t.dataset.bcNum]}%)`);
+                }
                 onChange();
                 return;
             }

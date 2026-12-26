@@ -193,6 +193,7 @@ function formatTitleTemplate(template, item = {}, resolvePlaceholders = null) {
 function createTwitchChannelService({
     dataDir,
     twitchService = null,
+    gameInfoService = null,
     resolvePlaceholders = null,
     safeWriteFileSync = (p, c) => fs.writeFileSync(p, c, 'utf8'),
     broadcastToOverlays = () => {},
@@ -490,6 +491,8 @@ function createTwitchChannelService({
     async function validateItems(items = [], { lookupTwitch = false } = {}) {
         const results = [];
         const lookupCache = new Map();
+        const normalizeBoxArt = url => String(url || '').replace('{width}', '96').replace('{height}', '128');
+
         for (const item of (Array.isArray(items) ? items : [])) {
             const title = cleanStr(item?.title || item, 160);
             if (!title) continue;
@@ -498,33 +501,81 @@ function createTwitchChannelService({
             let twitchFound = Boolean(resolved.categoryId);
             let twitchCategoryName = resolved.categoryName;
             let twitchCategoryId = resolved.categoryId;
+            let boxArtUrl = '';
             let bestGuess = null;
             let suggestions = [];
             let usedFallback = false;
 
             if (lookupTwitch && !twitchFound && (twitchService?.getGameCategoryByName || twitchService?.searchCategories)) {
                 const lookup = await resolveBestTwitchCategory(resolved.categoryName, lookupCache);
-                suggestions = lookup.suggestions || [];
+                suggestions = (lookup.suggestions || []).map(s => ({ ...s, boxArtUrl: normalizeBoxArt(s.boxArtUrl) }));
                 if (lookup.exact?.id) {
                     twitchFound = true;
                     twitchCategoryId = lookup.exact.id;
                     twitchCategoryName = lookup.exact.name || resolved.categoryName;
+                    boxArtUrl = normalizeBoxArt(lookup.exact.boxArtUrl);
                 } else if (lookup.bestGuess?.id) {
-                    bestGuess = lookup.bestGuess;
+                    bestGuess = { ...lookup.bestGuess, boxArtUrl: normalizeBoxArt(lookup.bestGuess.boxArtUrl) };
                     twitchCategoryId = lookup.bestGuess.id;
                     twitchCategoryName = lookup.bestGuess.name;
+                    boxArtUrl = normalizeBoxArt(lookup.bestGuess.boxArtUrl);
                 } else if (state.fallbackCategory) {
                     usedFallback = true;
                     twitchCategoryName = state.fallbackCategory;
                 }
             }
 
+            // Reuse StreamPulse's shared IGDB / Game Info cache (game-info.js) — zero duplicate IGDB calls!
+            let gameInfo = null;
+            if (gameInfoService && twitchCategoryName) {
+                if (lookupTwitch && typeof gameInfoService.refreshGameInfo === 'function') {
+                    try { await gameInfoService.refreshGameInfo(twitchCategoryName); } catch { /* best-effort */ }
+                }
+                if (typeof gameInfoService.publicGameInfo === 'function') {
+                    const pub = gameInfoService.publicGameInfo(twitchCategoryName);
+                    if (pub && (pub.cover || pub.boxArt || pub.releaseYear || pub.platforms?.length || pub.developers?.length || pub.igdbUrl)) {
+                        gameInfo = {
+                            cover: pub.cover || pub.boxArt || '',
+                            releaseYear: pub.releaseYear || '',
+                            platforms: (pub.platforms || []).slice(0, 5),
+                            developers: (pub.developers || []).slice(0, 2),
+                            genres: (pub.genres || []).slice(0, 2),
+                            igdbUrl: pub.igdbUrl || ''
+                        };
+                        if (!boxArtUrl) boxArtUrl = gameInfo.cover;
+                    }
+                }
+            }
+
+            let matchReason = '';
+            if (resolved.matched && resolved.mapping) {
+                matchReason = `Rule (${resolved.mapping.matchType}): "${resolved.mapping.match}"`;
+            } else if (usedFallback) {
+                matchReason = `Fallback category`;
+            } else if (twitchFound) {
+                matchReason = twitchCategoryName.toLowerCase() === title.toLowerCase()
+                    ? 'Exact Twitch category match'
+                    : 'Auto-matched after stripping run tags';
+            } else if (bestGuess) {
+                matchReason = `Closest Twitch match (${bestGuess.score || 0}% similarity)`;
+            } else if (lookupTwitch) {
+                matchReason = 'No confident Twitch category found';
+            } else {
+                matchReason = 'Not yet checked against Twitch';
+            }
+
             results.push({
                 id: item?.id || '',
                 title,
+                system: item?.system || '',
+                year: item?.year || '',
                 matchedByMapping: resolved.matched,
+                mapping: resolved.mapping || null,
+                matchReason,
                 categoryName: twitchCategoryName,
                 categoryId: twitchCategoryId,
+                boxArtUrl,
+                gameInfo,
                 twitchVerified: lookupTwitch ? twitchFound : null,
                 bestGuess,
                 suggestions,

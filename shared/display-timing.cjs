@@ -84,33 +84,35 @@ function normalizeSplits(input = {}) {
 // ============================================================
 // 8. RUN-OF-SHOW / SEGMENT TIMELINE
 // ============================================================
+const optCol = v => {
+    const s = String(v || '').trim();
+    if (!s) return '';
+    return col(s, '');
+};
+
 const TIMELINE_PRESETS = {
-    'broadcast-rundown': {
-        label: 'Broadcast Rundown',
-        layout: 'horizontal',
-        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
-    },
-    'podcast-deck': {
-        label: 'Podcast Deck',
-        layout: 'vertical',
-        style: { background: '#111827f2', bgMode: 'solid', surface: '#1f2937cc', accent: '#f59e0b', accentSecondary: '#10b981', color: '#f9fafb', mutedColor: '#9ca3af', borderColor: '#f59e0b55', borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
-    },
-    'minimal-glass': {
-        label: 'Minimal Glass',
-        layout: 'horizontal',
-        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
-    },
-    'neon-stage': {
-        label: 'Neon Stage',
-        layout: 'horizontal',
-        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
-    },
     'marathon-schedule': {
         label: 'Marathon Full Schedule',
         layout: 'stacked-schedule',
         sourceMode: 'schedule',
+        eventWindow: 'current-upcoming',
+        showHeader: true,
         showCurrent: true,
         maxItems: 4,
+        currentEmphasis: 'hero-card',
+        upcomingStyle: 'cards',
+        upcomingOpacity: 88,
+        currentTitleSize: 20,
+        upcomingTitleSize: 15,
+        metaSize: 12,
+        timeSize: 12,
+        badgeSize: 10,
+        currentWeight: '700',
+        upcomingWeight: '400',
+        nowLabel: 'NOW PLAYING',
+        upNextLabel: 'UP NEXT',
+        upcomingHeader: 'COMING UP',
+        relativeTimeStyle: 'pill',
         showRelativeTime: true,
         showMeta: true,
         style: { background: '#0b1222ee', bgMode: 'gradient', bgGradientTo: '#14203cee', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#38bdf844', borderWidth: 1, radius: 12, padding: 14, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
@@ -119,17 +121,113 @@ const TIMELINE_PRESETS = {
         label: 'Rotating Bottom Strip',
         layout: 'rotating-strip',
         sourceMode: 'schedule',
+        eventWindow: 'upcoming-only',
         showHeader: false,
         showCurrent: false,
         maxItems: 6,
         rotateSeconds: 12,
+        rotateTransition: 'slide-up',
+        currentEmphasis: 'accent-bar',
+        upcomingStyle: 'cards',
+        currentTitleSize: 18,
+        upcomingTitleSize: 15,
+        metaSize: 12,
+        timeSize: 13,
+        nowLabel: 'NOW',
+        upNextLabel: 'UP NEXT',
+        relativeTimeStyle: 'prefix',
         showRelativeTime: true,
         showMeta: true,
         style: { background: '#0b1222ee', bgMode: 'solid', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 10, padding: 10, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     },
+    'esports-stack': {
+        label: 'Esports Broadcast Stack',
+        layout: 'stacked-schedule',
+        sourceMode: 'schedule',
+        eventWindow: 'current-upcoming',
+        showHeader: true,
+        showCurrent: true,
+        maxItems: 4,
+        currentEmphasis: 'accent-bar',
+        upcomingStyle: 'rows',
+        upcomingOpacity: 84,
+        currentTitleSize: 22,
+        upcomingTitleSize: 15,
+        metaSize: 12,
+        timeSize: 13,
+        currentWeight: '700',
+        upcomingWeight: '500',
+        nowLabel: 'LIVE NOW',
+        upNextLabel: 'NEXT MATCH',
+        upcomingHeader: 'SCHEDULE',
+        relativeTimeStyle: 'pill',
+        style: { background: '#090d1af5', bgMode: 'gradient', bgGradientTo: '#131d38f5', surface: '#162040cc', accent: '#22d3ee', accentSecondary: '#a855f7', color: '#ffffff', mutedColor: '#94a3b8', borderColor: '#22d3ee88', borderWidth: 2, borderStyle: 'chamfer', radius: 6, padding: 16, fontFamily: "'Rajdhani', sans-serif", fontWeight: '400' }
+    },
+    'broadcast-rundown': {
+        label: 'Broadcast Rundown',
+        layout: 'horizontal',
+        eventWindow: 'all',
+        maxItems: 6,
+        currentEmphasis: 'hero-card',
+        upcomingStyle: 'cards',
+        upcomingOpacity: 88,
+        currentTitleSize: 16,
+        upcomingTitleSize: 14,
+        currentWeight: '600',
+        upcomingWeight: '400',
+        style: { background: '#0b1222f2', bgMode: 'gradient', bgGradientTo: '#162447f2', surface: '#1e293bcc', accent: '#38bdf8', accentSecondary: '#22c55e', color: '#f8fafc', mutedColor: '#94a3b8', borderColor: '#38bdf855', borderWidth: 1, radius: 12, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
+    'podcast-deck': {
+        label: 'Podcast Deck',
+        layout: 'vertical',
+        eventWindow: 'all',
+        maxItems: 6,
+        currentEmphasis: 'accent-bar',
+        upcomingStyle: 'dividers',
+        upcomingOpacity: 82,
+        currentTitleSize: 17,
+        upcomingTitleSize: 14,
+        currentWeight: '600',
+        upcomingWeight: '400',
+        style: { background: '#111827f2', bgMode: 'solid', surface: '#1f2937cc', accent: '#f59e0b', accentSecondary: '#10b981', color: '#f9fafb', mutedColor: '#9ca3af', borderColor: '#f59e0b55', borderWidth: 1, radius: 12, fontFamily: "'Montserrat', sans-serif", fontWeight: '400' }
+    },
+    'minimal-glass': {
+        label: 'Minimal Glass',
+        layout: 'stacked-schedule',
+        eventWindow: 'current-upcoming',
+        maxItems: 4,
+        currentEmphasis: 'glow-frame',
+        upcomingStyle: 'rows',
+        upcomingOpacity: 86,
+        currentTitleSize: 19,
+        upcomingTitleSize: 14,
+        style: { background: '#0f172acc', bgMode: 'solid', surface: '#ffffff12', accent: '#38bdf8', accentSecondary: '#818cf8', color: '#f8fafc', mutedColor: '#cbd5e1', borderColor: '#ffffff24', borderWidth: 1, radius: 16, blur: 16, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
+    },
+    'neon-stage': {
+        label: 'Neon Stage',
+        layout: 'stacked-schedule',
+        eventWindow: 'current-upcoming',
+        maxItems: 4,
+        currentEmphasis: 'glow-frame',
+        upcomingStyle: 'cards',
+        upcomingOpacity: 86,
+        currentTitleSize: 20,
+        upcomingTitleSize: 14,
+        style: { background: '#0b0820f2', bgMode: 'gradient', bgGradientTo: '#240b36f2', surface: '#1a1138cc', accent: '#f43f5e', accentSecondary: '#22d3ee', color: '#ffffff', mutedColor: '#e2e8f0', borderColor: '#f43f5eaa', borderWidth: 2, borderStyle: 'neon-tube', borderGlow: { enabled: true, color: '#f43f5e', blur: 14, neon: true }, radius: 12, fontFamily: "'Orbitron', sans-serif", fontWeight: '400' }
+    },
     'text-only': {
         label: 'Pure White Text (Transparent)',
-        layout: 'compact',
+        layout: 'stacked-schedule',
+        eventWindow: 'current-upcoming',
+        maxItems: 4,
+        currentEmphasis: 'minimal',
+        upcomingStyle: 'minimal',
+        upcomingOpacity: 78,
+        currentTitleSize: 22,
+        upcomingTitleSize: 15,
+        currentWeight: '700',
+        upcomingWeight: '400',
+        relativeTimeStyle: 'plain',
         style: { bgMode: 'transparent', background: 'transparent', surface: 'transparent', color: '#ffffff', mutedColor: '#e2e8f0', accent: '#ffffff', accentSecondary: '#cbd5e1', borderColor: 'transparent', borderWidth: 0, borderStyle: 'solid', borderGlow: { enabled: false }, borderAnimation: { type: 'none' }, radius: 0, blur: 0, shadow: 'none', textShadow: 'crisp', padding: 4, fontFamily: "'Inter', sans-serif", fontWeight: '400' }
     }
 };
@@ -150,24 +248,86 @@ function normalizeTimeline(input = {}) {
         subtitle: txt(s?.subtitle, '', 80),
         durationMin: Math.round(clamp(s?.durationMin, 10, 0, 600))
     }));
+    const baseFont = Math.round(clamp(src.fontSize, 14, 10, 36));
+    const defaultWindow = src.layout === 'stacked-schedule' || src.layout === 'rotating-strip' ? 'current-upcoming' : 'all';
+    const WEIGHTS = ['inherit', '400', '500', '600', '700', '800', '900'];
     return {
         title: txt(src.title, 'RUN OF SHOW', 80),
         layout: pick(src.layout, ['horizontal', 'vertical', 'compact', 'stacked-schedule', 'rotating-strip'], 'horizontal'),
-        showHeader: src.showHeader !== false,
-        showProgress: src.showProgress !== false,
-        showDuration: src.showDuration !== false,
-        showNumbers: src.showNumbers !== false,
-        showCurrent: src.showCurrent !== false,
-        showRelativeTime: src.showRelativeTime !== false,
-        showMeta: src.showMeta !== false,
-        maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
-        rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
         sourceMode: pick(src.sourceMode, ['segments', 'set', 'schedule'], 'segments'),
         setId: txt(src.setId, '', 80),
         rowScope: normalizeRowScope(src.rowScope, 'all'),
         titleField: txt(src.titleField, 'label', 60),
         subtitleField: txt(src.subtitleField, '', 60),
-        fontSize: Math.round(clamp(src.fontSize, 14, 10, 28)),
+
+        // Filtering & windowing
+        eventWindow: pick(src.eventWindow, ['all', 'current-upcoming', 'upcoming-only'], defaultWindow),
+        maxItems: Math.round(clamp(src.maxItems, 4, 1, 20)),
+        hideCompleted: src.hideCompleted === true,
+        rotateSeconds: Math.round(clamp(src.rotateSeconds, 12, 3, 120)),
+        rotateTransition: pick(src.rotateTransition, ['slide-up', 'fade', 'slide-left', 'none'], 'slide-up'),
+
+        // Current vs Upcoming emphasis & visual hierarchy
+        currentEmphasis: pick(src.currentEmphasis, ['hero-card', 'accent-bar', 'glow-frame', 'solid-accent', 'minimal'], 'hero-card'),
+        upcomingStyle: pick(src.upcomingStyle, ['cards', 'rows', 'dividers', 'minimal'], 'cards'),
+        upcomingOpacity: Math.round(clamp(src.upcomingOpacity, 88, 30, 100)),
+        pastOpacity: Math.round(clamp(src.pastOpacity, 48, 15, 100)),
+        align: pick(src.align, ['left', 'center', 'right'], 'left'),
+
+        // Labels
+        nowLabel: txt(src.nowLabel, 'NOW', 32),
+        upNextLabel: txt(src.upNextLabel, 'UP NEXT', 32),
+        upcomingHeader: txt(src.upcomingHeader, '', 48),
+
+        // Granular sizing & spacing
+        fontSize: baseFont,
+        headerSize: Math.round(clamp(src.headerSize, Math.max(11, baseFont - 1), 9, 36)),
+        currentTitleSize: Math.round(clamp(src.currentTitleSize, baseFont + 4, 11, 56)),
+        upcomingTitleSize: Math.round(clamp(src.upcomingTitleSize, baseFont, 10, 42)),
+        metaSize: Math.round(clamp(src.metaSize, Math.max(10, baseFont - 2), 9, 28)),
+        timeSize: Math.round(clamp(src.timeSize, Math.max(11, baseFont - 2), 9, 32)),
+        badgeSize: Math.round(clamp(src.badgeSize, 10, 8, 24)),
+        currentWeight: pick(String(src.currentWeight ?? 'inherit'), WEIGHTS, 'inherit'),
+        upcomingWeight: pick(String(src.upcomingWeight ?? 'inherit'), WEIGHTS, 'inherit'),
+        itemGap: Math.round(clamp(src.itemGap, 8, 2, 32)),
+        currentPadding: Math.round(clamp(src.currentPadding, 12, 2, 36)),
+        itemPadding: Math.round(clamp(src.itemPadding, 9, 2, 28)),
+        itemRadius: Math.round(clamp(src.itemRadius, 8, 0, 28)),
+
+        // Current vs Upcoming color overrides (empty = inherit from Display/Shared Theme)
+        headerColor: optCol(src.headerColor),
+        currentBg: optCol(src.currentBg),
+        currentBorder: optCol(src.currentBorder),
+        currentTitleColor: optCol(src.currentTitleColor),
+        currentMetaColor: optCol(src.currentMetaColor),
+        nowBadgeBg: optCol(src.nowBadgeBg),
+        nowBadgeColor: optCol(src.nowBadgeColor),
+        upcomingBg: optCol(src.upcomingBg),
+        upcomingBorder: optCol(src.upcomingBorder),
+        upcomingTitleColor: optCol(src.upcomingTitleColor),
+        upcomingMetaColor: optCol(src.upcomingMetaColor),
+        timePillBg: optCol(src.timePillBg),
+        timePillColor: optCol(src.timePillColor),
+
+        // Visibility & metadata toggles
+        showHeader: src.showHeader !== false,
+        showProgress: src.showProgress !== false,
+        showDuration: src.showDuration !== false,
+        showNumbers: src.showNumbers !== false,
+        showCurrent: src.showCurrent !== false,
+        showNowBadge: src.showNowBadge !== false,
+        showRelativeTime: src.showRelativeTime !== false,
+        relativeTimeStyle: pick(src.relativeTimeStyle, ['pill', 'plain', 'prefix', 'clock'], 'pill'),
+        showPager: src.showPager !== false,
+        showMeta: src.showMeta !== false,
+        showSystem: src.showSystem !== false,
+        showSystemTech: src.showSystemTech !== false,
+        showYear: src.showYear !== false,
+        showPlayers: src.showPlayers !== false,
+        showHosts: src.showHosts === true,
+        showCommentators: src.showCommentators === true,
+        showSubtitle: src.showSubtitle !== false,
+
         segments,
         style: normalizeCommonStyle(src.style, { padding: 14, radius: 12 })
     };
