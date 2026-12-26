@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
-const { mapOntimeSchedule, discoverOntimeFields, DAY_MS } = require('../server/services/ontime-schedule');
+const { mapOntimeSchedule, discoverOntimeFields, splitMultiValues, DAY_MS } = require('../server/services/ontime-schedule');
 const { createScheduleFeedService, formatRelativeTime } = require('../server/services/schedule-feed');
 const { createTwitchChannelService, buildSearchCandidates, scoreCategoryMatch } = require('../server/services/twitch-channel');
 const { createOntimeService } = require('../server/services/ontime');
@@ -41,6 +41,7 @@ function sampleRundown() {
                     System_Tech: 'Analogue Pocket',
                     Release_Year: '1990',
                     Game_Type: '96 Exit Race',
+                    Tags: '#speedrun #any% #race',
                     Player_1: 'Alex',
                     Player_2: 'Sam',
                     Host_1: 'Riley'
@@ -196,6 +197,11 @@ test('mapOntimeSchedule handles break promotion, delay blocks, linkStart midnigh
     assert.equal(customMapped.current.systemTech, 'Wii HDMI');
     assert.deepEqual(customMapped.current.players, ['SamusFan', 'Chozo']);
     assert.equal(customMapped.current.extra.Incentive, 'Save the Animals');
+
+    // Multi-value tag splitting supports #hashtags and comma/semicolon lists
+    assert.deepEqual(splitMultiValues('#speedrun #any% #100%'), ['#speedrun', '#any%', '#100%']);
+    assert.deepEqual(splitMultiValues('Speedrun, Co-op; Race'), ['Speedrun', 'Co-op', 'Race']);
+    assert.deepEqual(playing.current.tags, ['#speedrun', '#any%', '#race']);
 
     const discovered = discoverOntimeFields(rundown);
     assert.ok(discovered.custom.includes('System_Original'));
@@ -454,6 +460,55 @@ test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects 
         const afterSysAudit = createdRes.state.catalogAudits.find(a => a.id === 'systems');
         assert.ok(afterSysAudit.items.some(i => i.rawValue === 'Analogue Pocket' && i.status === 'matched'));
         assert.equal(scheduleFeed.getSnapshot().current.systemTechMeta.entryId, 'analogue_pocket');
+
+        // Multi-value Tags catalog linker (#speedrun #any% #race) + In-Group sync + Direct Slot spread + ref_list sync!
+        store.upsertSet('tags', {
+            name: 'Tags',
+            slotsCount: 3,
+            fields: [
+                { key: 'name', label: 'Name', type: 'text' },
+                { key: 'color', label: 'Color', type: 'color' }
+            ],
+            roster: [
+                { id: 'speedrun', label: '#speedrun', values: { name: '#speedrun', color: '#0ea5e9' } },
+                { id: 'any_percent', label: 'Any%', values: { name: 'Any%', color: '#8b5cf6' } },
+                { id: 'race', label: '#race', values: { name: '#race', color: '#f43f5e' } },
+                { id: 'casual', label: '#casual', values: { name: '#casual', color: '#10b981' } }
+            ]
+        });
+        ontime.setCatalogLinks({
+            link: { id: 'tags', name: 'Tags', kind: 'tags', setId: 'tags', ontimeFields: ['Tags'], multiValue: true }
+        });
+        // Alias #any% -> any_percent so all 3 tags match across Schedule Feed and Variable Sets
+        ontime.setCatalogAlias('tags', '#any%', 'any_percent');
+        const feedWithTags = scheduleFeed.getSnapshot();
+        assert.deepEqual(feedWithTags.current.tags, ['#speedrun', 'Any%', '#race']);
+        assert.equal(feedWithTags.current.tagsMeta.length, 3);
+        assert.equal(feedWithTags.current.tagsMeta[0].color, '#0ea5e9');
+
+        // Sync active tags into Tags Variable Set via BOTH `group` (inGroup) AND `slots` (multi-value spread)
+        ontime.setMappings([
+            ...ontime.getState().mappings,
+            {
+                id: 'tags_group_sync',
+                name: 'Active Tags Group',
+                targetMode: 'group',
+                targetSetId: 'tags',
+                fields: [{ roleKey: 'tags', ontimeField: 'Tags', kind: 'ref_list', spread: true }]
+            },
+            {
+                id: 'tags_slots_spread',
+                name: 'Active Tags Slots',
+                targetMode: 'slots',
+                targetSetId: 'tags',
+                fields: [{ roleKey: 'tags_spread', ontimeField: 'Tags', kind: 'ref_list', slot: 0, spread: true }]
+            }
+        ]);
+        ontime.resyncActiveCue();
+        const syncedTagsSet = store.listSets().find(s => s.id === 'tags');
+        const inGroupIds = syncedTagsSet.roster.filter(e => e.inGroup).map(e => e.id);
+        assert.deepEqual(inGroupIds, ['speedrun', 'any_percent', 'race'], 'targetMode=group must mark only matched tags In Group');
+        assert.deepEqual(syncedTagsSet.slots, ['speedrun', 'any_percent', 'race'], 'slots spread must fill Slots 1..N with all matched tags');
     } finally {
         ontime.destroy();
         matchup.destroy();
@@ -684,33 +739,25 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.click('[data-ot-act="create-overlay-strip"]');
         await page.waitForFunction(() => document.body.textContent.includes('Up-Next Rotating Strip'));
 
-        // 3. Catalogs & Sync tab: associate People alias, add Systems catalog linker + 1-click "+ Add to Set", add multi-rule filter, create starter Lineup set & edit rule
-        await page.click('[data-ot-tab="mappings"]');
+        // 3. Catalogs & Sync tab (#catalogs): associate People alias, add Systems catalog linker + 1-click "+ Add to Set", create starter Lineup set & edit rule
+        await page.click('[data-ot-tab="catalogs"]');
+        await page.waitForFunction(() => window.location.hash.startsWith('#catalogs'));
         await page.waitForSelector('select[data-ot-cat-alias-raw="UnknownRunner"]');
         await page.select('select[data-ot-cat-alias-raw="UnknownRunner"]', 'jordan');
         await page.waitForFunction(() => document.body.textContent.includes('Linked Alias'));
 
-        // Link Systems preset (auto-detects Systems Variable Set), verify Super Nintendo match & 1-click "+ Add to Set" for Analogue Pocket
+        // Link Systems preset (auto-detects Systems Variable Set), verify URL hash updates to #catalogs/systems & 1-click "+ Add to Set" for Analogue Pocket
         await Promise.all([
             page.waitForResponse(r => r.url().includes('/api/ontime/catalog-links') && r.status() === 200),
             page.click('[data-ot-add-preset="systems"]')
         ]);
+        await page.waitForFunction(() => window.location.hash === '#catalogs/systems');
         await page.waitForSelector('button[data-ot-add-entry-raw="Analogue Pocket"]');
         await Promise.all([
             page.waitForResponse(r => r.url().includes('/api/ontime/catalog-entries') && r.status() === 200),
             page.click('button[data-ot-add-entry-raw="Analogue Pocket"]')
         ]);
         await page.waitForFunction(() => !document.querySelector('button[data-ot-add-entry-raw="Analogue Pocket"]'));
-
-        await page.click('[data-ot-act="add-filter"]');
-        await page.waitForSelector('[data-ot-flt-field="1"]');
-        await page.$eval('[data-ot-flt-field="1"]', el => { el.value = 'title'; });
-        await page.$eval('[data-ot-flt-contains="1"]', el => { el.value = 'Sponsor'; });
-        await Promise.all([
-            page.waitForResponse(r => r.url().includes('/api/ontime/config') && r.status() === 200),
-            page.click('[data-ot-act="save-schedule-rules"]')
-        ]);
-        await page.waitForFunction(() => document.querySelectorAll('[data-ot-filter-idx]').length === 2);
 
         await page.waitForSelector('[data-ot-act="create-starter"]');
         await page.click('[data-ot-act="create-starter"]');
@@ -721,6 +768,21 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         await page.waitForSelector('[data-ot-act="rule-save"]');
         await page.click('[data-ot-act="rule-save"]');
         await page.waitForFunction(() => document.body.textContent.includes('Saved Variable Set Mappings (1)'));
+
+        // 3b. Dedicated Filters & Fields tab (#filters): verify hash deep-link & multi-rule cue filters + field schema map
+        await page.goto(`${origin}/tools/ontime.html#filters`);
+        await page.waitForSelector('[data-ot-act="add-filter"]');
+        assert.equal(await page.evaluate(() => window.location.hash), '#filters');
+        await page.click('[data-ot-act="add-filter"]');
+        await page.waitForSelector('[data-ot-flt-field="1"]');
+        await page.$eval('[data-ot-flt-field="1"]', el => { el.value = 'title'; });
+        await page.$eval('[data-ot-flt-contains="1"]', el => { el.value = 'Sponsor'; });
+        await Promise.all([
+            page.waitForResponse(r => r.url().includes('/api/ontime/config') && r.status() === 200),
+            page.click('[data-ot-act="save-schedule-rules"]')
+        ]);
+        await page.waitForFunction(() => document.querySelectorAll('[data-ot-filter-idx]').length === 2);
+        await page.waitForSelector('#ot-fm-tags');
 
         // 4. Twitch Category Sync tab: PlaceholderPicker on Stream Title Template + smart Best Guess + 1-click Accept + manual rule
         await page.click('[data-ot-tab="twitch"]');

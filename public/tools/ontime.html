@@ -25,26 +25,30 @@
     <div class="sub-nav-bar" id="ot-sub-nav">
         <div class="sub-nav-inner">
             <div class="sub-nav-group" role="tablist" aria-label="Ontime Studio Views">
-                <button type="button" class="sub-nav-btn active" role="tab" aria-selected="true" data-ot-tab="rundown">
+                <a href="#rundown" class="sub-nav-btn active" role="tab" aria-selected="true" data-ot-tab="rundown">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
                     Live Rundown
-                </button>
-                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="overlays">
+                </a>
+                <a href="#overlays" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="overlays">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                     Schedule Overlays
-                </button>
-                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="mappings">
+                </a>
+                <a href="#catalogs" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="catalogs">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     Catalogs &amp; Sync
-                </button>
-                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="twitch">
+                </a>
+                <a href="#filters" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="filters">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                    Filters &amp; Fields
+                </a>
+                <a href="#twitch" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="twitch">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2H3v16h5v4l4-4h5l4-4V2zm-10 9V7m5 4V7"/></svg>
                     Twitch Category Sync
-                </button>
-                <button type="button" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="connection">
+                </a>
+                <a href="#connection" class="sub-nav-btn" role="tab" aria-selected="false" data-ot-tab="connection">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     Connection &amp; Inspector
-                </button>
+                </a>
             </div>
             <div class="sub-nav-actions">
                 <span class="badge" id="ot-conn-pill">Disconnected</span>
@@ -67,7 +71,8 @@
 
         <section id="ot-panel-rundown" class="ot-panel" data-ot-panel="rundown"></section>
         <section id="ot-panel-overlays" class="ot-panel" data-ot-panel="overlays" hidden></section>
-        <section id="ot-panel-mappings" class="ot-panel" data-ot-panel="mappings" hidden></section>
+        <section id="ot-panel-catalogs" class="ot-panel" data-ot-panel="catalogs" hidden></section>
+        <section id="ot-panel-filters" class="ot-panel" data-ot-panel="filters" hidden></section>
         <section id="ot-panel-twitch" class="ot-panel" data-ot-panel="twitch" hidden></section>
         <section id="ot-panel-connection" class="ot-panel" data-ot-panel="connection" hidden></section>
     </main>

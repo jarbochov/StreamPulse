@@ -10,12 +10,14 @@
  */
 
 import { connectLiveSocket, esc, toast } from '../shared/client-core.js';
+import { renderFiltersTab } from './ontime-filters.js';
 import { autoSuggestFieldRows, createMappingsDraft, DEFAULT_FIELD_MAP, getOntimeFieldChoices, renderMappingsTab } from './ontime-mappings.js';
 import { getScheduleDisplays, renderOverlaysTab } from './ontime-overlays.js';
 import { renderTwitchTab } from './ontime-twitch.js';
 
 const TAB_STORAGE_KEY = 'sp_ontime_active_tab';
 const CATALOG_STORAGE_KEY = 'sp_ontime_active_catalog';
+const VALID_TABS = ['rundown', 'overlays', 'catalogs', 'filters', 'twitch', 'connection'];
 
 let activeTab = 'rundown';
 let ontimeEnabled = false;
@@ -90,9 +92,47 @@ function formatRel(diffMs) {
     return parts.join(' ');
 }
 
-function switchTab(tab) {
-    activeTab = ['rundown', 'overlays', 'mappings', 'twitch', 'connection'].includes(tab) ? tab : 'rundown';
+function normalizeTabName(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean === 'mappings' || clean === 'people') return 'catalogs';
+    if (clean === 'rules' || clean === 'fields' || clean === 'schema') return 'filters';
+    return VALID_TABS.includes(clean) ? clean : 'rundown';
+}
+
+function parseHashRoute(hashStr = window.location.hash) {
+    const cleaned = String(hashStr || '').replace(/^#\/?/, '').trim();
+    if (!cleaned) return null;
+    const [tabPart, subPart] = cleaned.split('/');
+    const tab = normalizeTabName(tabPart);
+    return {
+        tab,
+        catalogId: tab === 'catalogs' && subPart ? decodeURIComponent(subPart) : ''
+    };
+}
+
+function updateUrlHash(tab, catalogId = '') {
+    const nextHash = tab === 'catalogs' && catalogId
+        ? `#catalogs/${encodeURIComponent(catalogId)}`
+        : `#${tab}`;
+    if (window.location.hash !== nextHash) {
+        try {
+            window.history.replaceState(null, '', nextHash);
+        } catch {
+            window.location.hash = nextHash;
+        }
+    }
+}
+
+function switchTab(tab, { updateHash = true, catalogId = '' } = {}) {
+    activeTab = normalizeTabName(tab);
+    if (activeTab === 'catalogs' && catalogId) {
+        activeCatalogLinkId = catalogId;
+        try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+    }
     try { localStorage.setItem(TAB_STORAGE_KEY, activeTab); } catch { /* ignore */ }
+    if (updateHash) {
+        updateUrlHash(activeTab, activeTab === 'catalogs' ? activeCatalogLinkId : '');
+    }
     document.querySelectorAll('[data-ot-tab]').forEach(btn => {
         const isOn = btn.dataset.otTab === activeTab;
         btn.classList.toggle('active', isOn);
@@ -101,6 +141,8 @@ function switchTab(tab) {
     document.querySelectorAll('[data-ot-panel]').forEach(panel => {
         panel.hidden = panel.dataset.otPanel !== activeTab;
     });
+    if (activeTab === 'catalogs') renderMappingsPanel();
+    if (activeTab === 'filters') renderFiltersPanel();
     if (activeTab === 'twitch' && !auditReport) {
         void loadTwitchAudit({ lookupTwitch: false });
     }
@@ -260,7 +302,7 @@ function renderRundownPanel() {
                     <strong class="ot-card-title">Live Rundown &amp; People Assignments</strong>
                     <div class="ot-subtext">
                         Swapping a person on a run replaces them immediately on your <strong>Schedule Overlays</strong> and synced Variable Sets without writing back to Ontime.
-                        ${totalUnmatchedCatalogs > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="mappings">Fix ${totalUnmatchedCatalogs} Unmatched Catalog Item${totalUnmatchedCatalogs === 1 ? '' : 's'}</button>` : ''}
+                        ${totalUnmatchedCatalogs > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="catalogs">Fix ${totalUnmatchedCatalogs} Unmatched Catalog Item${totalUnmatchedCatalogs === 1 ? '' : 's'}</button>` : ''}
                     </div>
                 </div>
                 <div class="ot-toolbar">
@@ -370,14 +412,11 @@ function renderOverlaysPanel() {
 }
 
 function renderMappingsPanel() {
-    const host = $('ot-panel-mappings');
+    const host = $('ot-panel-catalogs');
     if (!host) return;
     if (!ontimeEnabled || !ontimeState) {
         host.innerHTML = '';
         return;
-    }
-    if (!Array.isArray(filterDraft)) {
-        filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
     }
     if (!ruleDraft && variableSets.length) {
         ruleDraft = createMappingsDraft(ontimeState, variableSets);
@@ -388,10 +427,26 @@ function renderMappingsPanel() {
         variableSets,
         variableSetsEnabled,
         activeCatalogLinkId,
-        filterDraft,
         ruleDraft,
         onlyUnmatchedCatalog,
         showCustomBuilder
+    });
+}
+
+function renderFiltersPanel() {
+    const host = $('ot-panel-filters');
+    if (!host) return;
+    if (!ontimeEnabled || !ontimeState) {
+        host.innerHTML = '';
+        return;
+    }
+    if (!Array.isArray(filterDraft)) {
+        filterDraft = (ontimeState.config?.filters || []).map(f => ({ ...f }));
+    }
+    renderFiltersTab({
+        host,
+        ontimeState,
+        filterDraft
     });
 }
 
@@ -487,6 +542,7 @@ function renderAll() {
     renderRundownPanel();
     renderOverlaysPanel();
     renderMappingsPanel();
+    renderFiltersPanel();
     renderTwitchPanel();
     renderConnectionPanel();
 }
@@ -643,6 +699,7 @@ function openTitlePlaceholderPicker() {
 document.addEventListener('click', async e => {
     const tabBtn = e.target.closest('[data-ot-tab]');
     if (tabBtn) {
+        e.preventDefault();
         switchTab(tabBtn.dataset.otTab);
         return;
     }
@@ -670,6 +727,7 @@ document.addEventListener('click', async e => {
     if (selCat) {
         activeCatalogLinkId = selCat.dataset.otSelectCatalog || 'people';
         try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+        if (activeTab === 'catalogs') updateUrlHash('catalogs', activeCatalogLinkId);
         renderMappingsPanel();
         return;
     }
@@ -682,6 +740,7 @@ document.addEventListener('click', async e => {
         if (existing) {
             activeCatalogLinkId = existing.id;
             try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+            if (activeTab === 'catalogs') updateUrlHash('catalogs', activeCatalogLinkId);
             renderMappingsPanel();
             return;
         }
@@ -691,21 +750,24 @@ document.addEventListener('click', async e => {
                 ? variableSets.find(s => /^(systems|consoles|platforms|hardware)$/i.test(s.id) || /^(systems|consoles|platforms|hardware)$/i.test(String(s.name || '').trim()))
                 : (kind === 'games'
                     ? variableSets.find(s => /^(games|titles|runs|library)$/i.test(s.id) || /^(games|titles|runs|library)$/i.test(String(s.name || '').trim()))
-                    : null);
+                    : (kind === 'tags'
+                        ? variableSets.find(s => /^(tags|hashtags|categories|badges|labels)$/i.test(s.id) || /^(tags|hashtags|categories|badges|labels)$/i.test(String(s.name || '').trim()))
+                        : null));
             const id = kind === 'custom' ? `cat_${Date.now().toString(36)}` : kind;
-            const name = kind === 'systems' ? 'Systems' : (kind === 'games' ? 'Games' : (kind === 'people' ? 'People' : 'Custom Catalog'));
+            const name = kind === 'systems' ? 'Systems' : (kind === 'games' ? 'Games' : (kind === 'tags' ? 'Tags' : (kind === 'people' ? 'People' : 'Custom Catalog')));
             const ontimeFields = kind === 'systems'
                 ? [fm.system, fm.systemTech].filter(Boolean)
                 : (kind === 'games'
                     ? [fm.title || 'title']
-                    : []);
+                    : (kind === 'tags' ? [fm.tags || 'Tags'] : []));
             const nextLinks = [
                 ...links.filter(l => !l.virtual || l.setId).map(l => ({ ...l })),
-                { id, name, kind, setId: guessSet?.id || '', ontimeFields, iconField: '', colorField: '', enabled: true }
+                { id, name, kind, setId: guessSet?.id || '', ontimeFields, multiValue: kind === 'tags', iconField: '', colorField: '', enabled: true }
             ];
             ontimeState = await api('/api/ontime/catalog-links', 'POST', { catalogLinks: nextLinks });
             activeCatalogLinkId = id;
             try { localStorage.setItem(CATALOG_STORAGE_KEY, activeCatalogLinkId); } catch { /* ignore */ }
+            if (activeTab === 'catalogs') updateUrlHash('catalogs', activeCatalogLinkId);
             renderAll();
             toast(`Added ${name} catalog linker`);
         } catch (err) { showError(err.message); }
@@ -838,7 +900,7 @@ document.addEventListener('click', async e => {
     if (delFilter) {
         captureFilterDraftFromDom();
         filterDraft.splice(Number(delFilter.dataset.otDelFilter), 1);
-        renderMappingsPanel();
+        renderFiltersPanel();
         return;
     }
 
@@ -917,7 +979,7 @@ document.addEventListener('click', async e => {
             captureFilterDraftFromDom();
             filterDraft = Array.isArray(filterDraft) ? filterDraft : [];
             filterDraft.push({ field: 'System_Original', contains: '' });
-            renderMappingsPanel();
+            renderFiltersPanel();
         } else if (act === 'save-schedule-rules') {
             captureFilterDraftFromDom();
             const cleaned = (filterDraft || []).filter(f => f.field && f.contains);
@@ -943,8 +1005,9 @@ document.addEventListener('click', async e => {
                 roleKey: `field_${ruleDraft.fields.length + 1}`,
                 ontimeField: '',
                 targetField: '',
-                kind: ruleDraft.targetMode === 'slots' ? 'ref' : 'text',
-                slot: nextSlot
+                kind: ruleDraft.targetMode === 'group' ? 'ref_list' : (ruleDraft.targetMode === 'slots' ? 'ref' : 'text'),
+                slot: nextSlot,
+                spread: ruleDraft.targetMode === 'group'
             });
             renderMappingsPanel();
         } else if (act === 'rule-cancel-edit') {
@@ -955,15 +1018,40 @@ document.addEventListener('click', async e => {
             const setObj = variableSets.find(s => s.id === ruleDraft.targetSetId);
             if (!setObj) throw new Error('Choose a target Variable Set');
             const normalizedFields = (ruleDraft.fields || [])
-                .filter(f => f.ontimeField && (ruleDraft.targetMode === 'slots' ? Number(f.slot) > 0 : f.targetField))
-                .map(f => {
+                .filter(f => f.ontimeField && (ruleDraft.targetMode === 'group' || ruleDraft.targetMode === 'slots' || f.targetField))
+                .map((f, idx) => {
+                    if (ruleDraft.targetMode === 'group') {
+                        return {
+                            roleKey: `group_${idx + 1}`,
+                            ontimeField: f.ontimeField,
+                            targetField: '',
+                            kind: 'ref_list',
+                            slot: 0,
+                            spread: true
+                        };
+                    }
+                    if (ruleDraft.targetMode === 'slots') {
+                        const isSpread = Boolean(f.spread) || Number(f.slot) === 0;
+                        return {
+                            roleKey: isSpread ? `spread_${idx + 1}` : `slot_${f.slot}`,
+                            ontimeField: f.ontimeField,
+                            targetField: '',
+                            kind: isSpread ? 'ref_list' : 'ref',
+                            slot: isSpread ? 0 : (Number(f.slot) || 1),
+                            spread: isSpread
+                        };
+                    }
                     const sf = (setObj.fields || []).find(item => item.key === f.targetField);
+                    const kind = sf?.type === 'ref_list'
+                        ? 'ref_list'
+                        : (sf?.type === 'tags' ? 'tags' : (sf?.type === 'ref' ? 'ref' : 'text'));
                     return {
-                        roleKey: ruleDraft.targetMode === 'slots' ? `slot_${f.slot}` : f.targetField,
+                        roleKey: f.targetField,
                         ontimeField: f.ontimeField,
-                        targetField: ruleDraft.targetMode === 'slots' ? '' : f.targetField,
-                        kind: ruleDraft.targetMode === 'slots' ? 'ref' : (sf?.type === 'ref' ? 'ref' : 'text'),
-                        slot: ruleDraft.targetMode === 'slots' ? Number(f.slot) : 0
+                        targetField: f.targetField,
+                        kind,
+                        slot: 0,
+                        spread: false
                     };
                 });
             if (!normalizedFields.length) throw new Error('Add at least one valid field mapping row');
@@ -999,6 +1087,7 @@ document.addEventListener('click', async e => {
                 name: ($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name,
                 setId: $('ot-cat-set')?.value || '',
                 ontimeFields: String($('ot-cat-fields')?.value || '').split(',').map(s => s.trim()).filter(Boolean),
+                multiValue: Boolean($('ot-cat-multi')?.checked),
                 iconField: $('ot-cat-icon-field')?.value || '',
                 colorField: $('ot-cat-color-field')?.value || '',
                 enabled: true
@@ -1018,6 +1107,7 @@ document.addEventListener('click', async e => {
                 system: ($('ot-fm-system')?.value || '').trim() || DEFAULT_FIELD_MAP.system,
                 systemTech: ($('ot-fm-system-tech')?.value || '').trim() || DEFAULT_FIELD_MAP.systemTech,
                 year: ($('ot-fm-year')?.value || '').trim() || DEFAULT_FIELD_MAP.year,
+                tags: ($('ot-fm-tags')?.value || '').trim() || DEFAULT_FIELD_MAP.tags,
                 players: ($('ot-fm-players')?.value || '').trim() || DEFAULT_FIELD_MAP.players,
                 hosts: ($('ot-fm-hosts')?.value || '').trim() || DEFAULT_FIELD_MAP.hosts,
                 commentators: ($('ot-fm-commentators')?.value || '').trim() || DEFAULT_FIELD_MAP.commentators,
@@ -1144,7 +1234,7 @@ document.addEventListener('change', async e => {
         renderMappingsPanel();
         return;
     }
-    if (t.matches('[data-ot-cat-set-link]') || t.id === 'ot-cat-icon-field' || t.id === 'ot-cat-color-field') {
+    if (t.matches('[data-ot-cat-set-link]') || t.id === 'ot-cat-icon-field' || t.id === 'ot-cat-color-field' || t.id === 'ot-cat-multi') {
         const strip = document.querySelector('[data-ot-active-link]');
         const linkId = t.dataset.otCatSetLink || strip?.dataset.otActiveLink || activeCatalogLinkId;
         const links = ontimeState?.catalogLinks || [];
@@ -1158,6 +1248,7 @@ document.addEventListener('change', async e => {
                 name: ($('ot-cat-name')?.value || curLink.name || '').trim() || curLink.name,
                 setId: $('ot-cat-set')?.value || '',
                 ontimeFields: String($('ot-cat-fields')?.value || (curLink.ontimeFields || []).join(', ')).split(',').map(s => s.trim()).filter(Boolean),
+                multiValue: Boolean($('ot-cat-multi')?.checked),
                 iconField: setChanged ? '' : ($('ot-cat-icon-field')?.value || ''),
                 colorField: setChanged ? '' : ($('ot-cat-color-field')?.value || ''),
                 enabled: true
@@ -1199,7 +1290,7 @@ document.addEventListener('change', async e => {
     if (t.id === 'ot-rule-mode' && ruleDraft) {
         captureRuleDraftFromDom();
         const setObj = variableSets.find(s => s.id === ruleDraft.targetSetId);
-        ruleDraft.targetMode = t.value === 'slots' ? 'slots' : 'linked';
+        ruleDraft.targetMode = ['slots', 'group'].includes(t.value) ? t.value : 'linked';
         ruleDraft.fields = autoSuggestFieldRows(setObj, ruleDraft.targetMode, getOntimeFieldChoices(ontimeState));
         renderMappingsPanel();
         return;
@@ -1211,7 +1302,11 @@ document.addEventListener('change', async e => {
     }
     if (t.matches('[data-ot-mf-slot]') && ruleDraft) {
         const idx = Number(t.dataset.otMfSlot);
-        if (ruleDraft.fields[idx]) ruleDraft.fields[idx].slot = Number(t.value) || 1;
+        const val = Number(t.value) || 0;
+        if (ruleDraft.fields[idx]) {
+            ruleDraft.fields[idx].slot = val;
+            ruleDraft.fields[idx].spread = val === 0;
+        }
         return;
     }
     const sel = t.closest('select[data-ot-ov-cue]');
@@ -1242,18 +1337,30 @@ function renderLiveSyncUpdate() {
     const disabledBanner = $('ot-disabled-banner');
     if (disabledBanner) disabledBanner.hidden = ontimeEnabled;
     if (!isUserEditingPanel('ot-panel-rundown')) renderRundownPanel();
-    if (!isUserEditingPanel('ot-panel-mappings')) renderMappingsPanel();
+    if (!isUserEditingPanel('ot-panel-catalogs')) renderMappingsPanel();
+    if (!isUserEditingPanel('ot-panel-filters')) renderFiltersPanel();
     if (!fixingTitle && !isUserEditingPanel('ot-panel-twitch')) renderTwitchPanel();
     if (!isUserEditingPanel('ot-panel-connection')) renderConnectionPanel();
 }
 
 function init() {
     try {
-        const saved = localStorage.getItem(TAB_STORAGE_KEY);
-        if (saved) switchTab(saved);
         const savedCat = localStorage.getItem(CATALOG_STORAGE_KEY);
         if (savedCat) activeCatalogLinkId = savedCat;
+        const hashRoute = parseHashRoute();
+        if (hashRoute) {
+            switchTab(hashRoute.tab, { updateHash: false, catalogId: hashRoute.catalogId });
+        } else {
+            const saved = localStorage.getItem(TAB_STORAGE_KEY);
+            switchTab(saved || 'rundown', { updateHash: true });
+        }
     } catch { /* ignore */ }
+    window.addEventListener('hashchange', () => {
+        const hashRoute = parseHashRoute();
+        if (hashRoute) {
+            switchTab(hashRoute.tab, { updateHash: false, catalogId: hashRoute.catalogId });
+        }
+    });
     void loadAll();
     connectLiveSocket({
         reconnectMs: 2500,

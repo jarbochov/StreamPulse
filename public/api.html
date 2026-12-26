@@ -3098,13 +3098,18 @@
                 },
                 {
                     method: 'POST', path: '/api/ontime/config',
-                    desc: 'Update Ontime URL, auth token, fieldMap, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
-                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "fieldMap": { "system": "System_Original", "systemTech": "System_Tech", "extraFields": ["Incentive"] }, "filters": [{ "field": "System_Original", "contains": "Break, Tech" }], "overlayDelaySeconds": 0 }'
+                    desc: 'Update Ontime URL, auth token, fieldMap (including tags), soonLabel/soonThresholdMin, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
+                    body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "soonLabel": "SOON", "soonThresholdMin": 0, "fieldMap": { "system": "System_Original", "tags": "Tags", "extraFields": ["Incentive"] }, "filters": [{ "field": "System_Original", "contains": "Break, Tech" }] }'
                 },
                 {
                     method: 'POST', path: '/api/ontime/catalog-links',
-                    desc: 'Save or upsert Variable Set catalog linkers (People, Systems, Games, or Custom fields with logo/color auto-detection)',
-                    body: '{ "link": { "id": "systems", "name": "Systems", "kind": "systems", "setId": "systems", "ontimeFields": ["System_Original", "System_Tech"] } }'
+                    desc: 'Save or upsert Variable Set catalog linkers (People, Systems, Games, Tags, or Custom fields with multiValue splitting and logo/color auto-detection)',
+                    body: '{ "link": { "id": "tags", "name": "Tags", "kind": "tags", "setId": "tags", "ontimeFields": ["Tags"], "multiValue": true } }'
+                },
+                {
+                    method: 'POST', path: '/api/ontime/mappings',
+                    desc: 'Save Variable Set auto-fill mappings (linked Now/Next with ref_list/tags, group In-Group multi-match sync, or direct slots with multi-value spread)',
+                    body: '{ "mappings": [{ "name": "Active Tags", "targetMode": "group", "targetSetId": "tags", "fields": [{ "ontimeField": "Tags", "kind": "ref_list", "spread": true }] }] }'
                 },
                 {
                     method: 'DELETE', path: '/api/ontime/catalog-links/:linkId',

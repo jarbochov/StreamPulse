@@ -19,6 +19,7 @@ const DEFAULT_FIELD_MAP = Object.freeze({
     system: 'System_Original',
     systemTech: 'System_Tech',
     year: 'Release_Year',
+    tags: 'Tags',
     players: 'Player_1, Player_2, Player_3, Player_4, Player_5',
     hosts: 'Host_1, Host_2',
     commentators: 'Commentator_1, Commentator_2, Commentator_3',
@@ -27,6 +28,44 @@ const DEFAULT_FIELD_MAP = Object.freeze({
 
 function cleanStr(val, max = 200) {
     return String(val ?? '').trim().slice(0, max);
+}
+
+/**
+ * Splits a multi-value Ontime field into clean individual tokens.
+ * Supports:
+ *  - Space- or comma-separated hashtags: "#speedrun #any% #coop" -> ["#speedrun", "#any%", "#coop"]
+ *  - Comma / semicolon / pipe lists: "Speedrun, Any%, Co-op" -> ["Speedrun", "Any%", "Co-op"]
+ */
+function splitMultiValues(raw) {
+    if (Array.isArray(raw)) {
+        return raw.flatMap(item => splitMultiValues(item)).filter(Boolean).slice(0, 32);
+    }
+    const str = String(raw ?? '').trim();
+    if (!str) return [];
+    // If the value contains explicit delimiters (comma, semicolon, pipe, newline), split on those first
+    if (/[,;|\r\n]/.test(str)) {
+        const out = [];
+        for (const chunk of str.split(/[,;|\r\n]+/)) {
+            const trimmed = chunk.trim();
+            if (!trimmed) continue;
+            // Handle comma-less hashtag runs inside a chunk (e.g. "#speedrun #any%, Race")
+            const hashMatches = trimmed.match(/#[^\s#,;|]+/g);
+            if (hashMatches && hashMatches.length > 1 && trimmed.replace(/#[^\s#,;|]+/g, '').trim() === '') {
+                for (const h of hashMatches) out.push(cleanStr(h, 80));
+            } else {
+                out.push(cleanStr(trimmed, 80));
+            }
+        }
+        return out.filter(Boolean).slice(0, 32);
+    }
+    // Space-separated hashtags (e.g. "#speedrun #any% #100%")
+    if (str.includes('#')) {
+        const hashMatches = str.match(/#[^\s#]+/g);
+        if (hashMatches && hashMatches.length >= 1) {
+            return hashMatches.map(h => cleanStr(h, 80)).filter(Boolean).slice(0, 32);
+        }
+    }
+    return [cleanStr(str, 80)].filter(Boolean);
 }
 
 function parseFieldList(spec) {
@@ -49,6 +88,7 @@ function normalizeFieldMap(input = {}) {
         system: cleanStr(src.system, 80) || DEFAULT_FIELD_MAP.system,
         systemTech: cleanStr(src.systemTech, 80) || DEFAULT_FIELD_MAP.systemTech,
         year: cleanStr(src.year, 80) || DEFAULT_FIELD_MAP.year,
+        tags: cleanStr(src.tags, 80) || DEFAULT_FIELD_MAP.tags,
         players: cleanStr(src.players, 240) || DEFAULT_FIELD_MAP.players,
         hosts: cleanStr(src.hosts, 240) || DEFAULT_FIELD_MAP.hosts,
         commentators: cleanStr(src.commentators, 240) || DEFAULT_FIELD_MAP.commentators,
@@ -229,6 +269,9 @@ function normalizeOntimeEvent(event, { expectedStartMs = null, expectedEndMs = n
     const year = getCustomValue(event, fm.year) || (fm.year === DEFAULT_FIELD_MAP.year ? getCustomValue(event, 'Year') : '');
     const category = getCustomValue(event, fm.category)
         || (fm.category === DEFAULT_FIELD_MAP.category ? (getCustomValue(event, 'Category') || cleanStr(event.note, 120)) : '');
+    const tagsRaw = getCustomValue(event, fm.tags)
+        || (fm.tags === DEFAULT_FIELD_MAP.tags ? getCustomValue(event, 'Run_Tags') : '');
+    const tags = splitMultiValues(tagsRaw);
     const extra = {};
     for (const ef of fm.extraFields) {
         const val = getCustomValue(event, ef);
@@ -243,6 +286,7 @@ function normalizeOntimeEvent(event, { expectedStartMs = null, expectedEndMs = n
         system,
         systemTech,
         year,
+        tags,
         players: collectRoleNames(event, fm.players, 5),
         commentators: collectRoleNames(event, fm.commentators, 3),
         hosts: collectRoleNames(event, fm.hosts, 2),
@@ -438,6 +482,7 @@ function mapOntimeSchedule(rundown, runtime = {}, options = {}) {
 module.exports = {
     DAY_MS,
     DEFAULT_FIELD_MAP,
+    splitMultiValues,
     parseFieldList,
     normalizeFieldMap,
     getFieldListForRole,

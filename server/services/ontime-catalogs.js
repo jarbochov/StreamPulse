@@ -18,10 +18,11 @@ const {
     normalizeFieldMap,
     getFieldListForRole,
     getCustomValue,
-    parseFieldList
+    parseFieldList,
+    splitMultiValues
 } = require('./ontime-schedule');
 
-const VALID_KINDS = ['people', 'systems', 'games', 'custom'];
+const VALID_KINDS = ['people', 'systems', 'games', 'tags', 'custom'];
 
 function cleanStr(val, max = 200) {
     return String(val ?? '').trim().slice(0, max);
@@ -50,6 +51,9 @@ function defaultFieldsForKind(kind, fieldMap = DEFAULT_FIELD_MAP) {
     if (kind === 'games') {
         return [fm.title || 'title'];
     }
+    if (kind === 'tags') {
+        return [fm.tags || 'Tags'];
+    }
     return [];
 }
 
@@ -57,6 +61,7 @@ function defaultNameForKind(kind) {
     if (kind === 'people') return 'People';
     if (kind === 'systems') return 'Systems';
     if (kind === 'games') return 'Games';
+    if (kind === 'tags') return 'Tags';
     return 'Custom Catalog';
 }
 
@@ -68,12 +73,14 @@ function normalizeCatalogLink(raw = {}, idx = 0, fieldMap = DEFAULT_FIELD_MAP) {
     const setId = cleanStr(raw.setId, 80);
     const parsedFields = parseFieldList(raw.ontimeFields);
     const ontimeFields = parsedFields.length ? parsedFields : defaultFieldsForKind(kind, fieldMap);
+    const multiValue = raw.multiValue !== undefined ? Boolean(raw.multiValue) : kind === 'tags';
     return {
         id,
         name,
         kind,
         setId,
         ontimeFields,
+        multiValue,
         iconField: cleanStr(raw.iconField, 60),
         colorField: cleanStr(raw.colorField, 60),
         enabled: raw.enabled !== false
@@ -126,16 +133,24 @@ function matchEntryInSet(setObj, rawValue) {
     const str = cleanStr(rawValue, 160);
     if (!str) return null;
     const lower = str.toLowerCase();
-    const slug = slugifyId(str, 60);
+    const unhashed = lower.replace(/^#+/, '').trim();
+    const slug = slugifyId(unhashed || lower, 60);
     const enabled = setObj.roster.filter(e => e && e.enabled !== false);
-    // 1. Exact ID or slug
-    let hit = enabled.find(e => e.id === str || e.id.toLowerCase() === lower || (slug && e.id === slug));
+    // 1. Exact ID or slug (handling optional leading # for tags like #speedrun -> speedrun)
+    let hit = enabled.find(e => e.id === str || e.id.toLowerCase() === lower || (unhashed && e.id.toLowerCase() === unhashed) || (slug && e.id === slug));
     if (hit) return hit;
-    // 2. Exact label (case-insensitive)
-    hit = enabled.find(e => String(e.label || '').trim().toLowerCase() === lower);
+    // 2. Exact label (case-insensitive, with or without leading #)
+    hit = enabled.find(e => {
+        const lbl = String(e.label || '').trim().toLowerCase();
+        return lbl === lower || (unhashed && lbl.replace(/^#+/, '').trim() === unhashed);
+    });
     if (hit) return hit;
-    // 3. Any text field exact match (e.g. Display Name / Short Code / Alias)
-    hit = enabled.find(e => Object.values(e.values || {}).some(v => typeof v === 'string' && v.trim().toLowerCase() === lower));
+    // 3. Any text field exact match (e.g. Display Name / Short Code / Alias / Hashtag)
+    hit = enabled.find(e => Object.values(e.values || {}).some(v => {
+        if (typeof v !== 'string') return false;
+        const val = v.trim().toLowerCase();
+        return val === lower || (unhashed && val.replace(/^#+/, '').trim() === unhashed);
+    }));
     return hit || null;
 }
 
@@ -218,11 +233,33 @@ function matchValueAcrossSetAliases(rawValue, targetSet, catalogLinks = [], cata
     return { entry: null, via: '' };
 }
 
+function resolveMultiValuesInSet(rawValue, targetSet, catalogLinks = [], catalogAliases = {}, legacyPersonAliases = {}) {
+    const tokens = splitMultiValues(rawValue);
+    const matchedIds = [];
+    const matchedLabels = [];
+    const unmatched = [];
+    const seenIds = new Set();
+    for (const token of tokens) {
+        const { entry } = matchValueAcrossSetAliases(token, targetSet, catalogLinks, catalogAliases, legacyPersonAliases);
+        if (entry) {
+            if (!seenIds.has(entry.id)) {
+                seenIds.add(entry.id);
+                matchedIds.push(entry.id);
+                matchedLabels.push(entry.label || entry.id);
+            }
+        } else {
+            unmatched.push(token);
+        }
+    }
+    return { tokens, matchedIds, matchedLabels, unmatched };
+}
+
 function detectDefaultSetForKind(kind, sets) {
     const patterns = {
         people: /^(people|volunteers|runners|casters|hosts|talent|players)$/i,
         systems: /^(systems|consoles|platforms|hardware)$/i,
-        games: /^(games|titles|runs|library)$/i
+        games: /^(games|titles|runs|library)$/i,
+        tags: /^(tags|hashtags|categories|badges|labels)$/i
     };
     const re = patterns[kind];
     if (!re) return null;
@@ -255,32 +292,34 @@ function resolveEffectiveCatalogLinks(persisted, sets, setsById, resolveLegacyPe
     return result;
 }
 
-function extractFieldValuesFromEvent(event, fieldName, fm) {
+function extractFieldValuesFromEvent(event, fieldName, fm, { multiValue = false } = {}) {
     const cleanField = cleanStr(fieldName, 80);
     if (!cleanField || !event) return [];
     const lower = cleanField.toLowerCase();
+    const wrap = v => (v ? (multiValue ? splitMultiValues(v) : [v]) : []);
     if (lower === 'title' || lower === fm.title.toLowerCase()) {
-        const v = event.rawTitle || event.title || getCustomValue(event, cleanField);
-        return v ? [v] : [];
+        return wrap(event.rawTitle || event.title || getCustomValue(event, cleanField));
     }
     if (lower === 'system' || lower === fm.system.toLowerCase()) {
-        const v = event.rawSystem || event.system || getCustomValue(event, cleanField);
-        return v ? [v] : [];
+        return wrap(event.rawSystem || event.system || getCustomValue(event, cleanField));
     }
     if (lower === 'systemtech' || lower === 'system_tech' || lower === fm.systemTech.toLowerCase()) {
-        const v = event.rawSystemTech || event.systemTech || getCustomValue(event, cleanField);
-        return v ? [v] : [];
+        return wrap(event.rawSystemTech || event.systemTech || getCustomValue(event, cleanField));
     }
     if (lower === 'year' || lower === fm.year.toLowerCase()) {
-        const v = event.year || getCustomValue(event, cleanField);
-        return v ? [v] : [];
+        return wrap(event.year || getCustomValue(event, cleanField));
     }
     if (lower === 'category' || lower === 'subtitle' || lower === fm.category.toLowerCase()) {
-        const v = event.category || event.subtitle || getCustomValue(event, cleanField);
-        return v ? [v] : [];
+        return wrap(event.category || event.subtitle || getCustomValue(event, cleanField));
     }
-    const v = getCustomValue(event, cleanField);
-    return v ? [v] : [];
+    if (lower === 'tags' || lower === (fm.tags || 'tags').toLowerCase()) {
+        const raw = getCustomValue(event, cleanField);
+        if (raw) return wrap(raw);
+        if (Array.isArray(event.rawTags) && event.rawTags.length) return event.rawTags;
+        if (Array.isArray(event.tags) && event.tags.length) return event.tags;
+        return [];
+    }
+    return wrap(getCustomValue(event, cleanField));
 }
 
 function buildCatalogAuditForLink(events, link, targetSet, catalogAliases, legacyPersonAliases, fieldMap, extraRoleFields = []) {
@@ -307,7 +346,7 @@ function buildCatalogAuditForLink(events, link, targetSet, catalogAliases, legac
         };
 
         for (const fieldName of fieldList) {
-            for (const v of extractFieldValuesFromEvent(ev, fieldName, fm)) collectVal(v);
+            for (const v of extractFieldValuesFromEvent(ev, fieldName, fm, { multiValue: Boolean(link.multiValue) })) collectVal(v);
         }
         if (link.kind === 'people') {
             for (const name of (ev.rawPlayers || ev.players || [])) collectVal(name);
@@ -347,6 +386,7 @@ function buildCatalogAuditForLink(events, link, targetSet, catalogAliases, legac
         setId: targetSet?.id || link.setId || '',
         setName: targetSet ? (targetSet.name || targetSet.id) : '',
         ontimeFields: link.ontimeFields || [],
+        multiValue: Boolean(link.multiValue),
         iconField: fieldMeta.iconField,
         iconFieldType: fieldMeta.iconFieldType,
         colorField: fieldMeta.colorField,
@@ -435,6 +475,9 @@ function enrichEventWithCatalogs(event, {
     let systemMeta = null;
     let systemTechMeta = null;
     let gameMeta = null;
+    const rawTags = Array.isArray(event.tags) ? [...event.tags] : [];
+    let resolvedTags = [...rawTags];
+    let tagsMeta = [];
     const resolvedCatalogs = {};
 
     for (const link of effectiveLinks) {
@@ -486,19 +529,58 @@ function enrichEventWithCatalogs(event, {
                     if (gameMeta.coverArt) coverArt = gameMeta.coverArt;
                 }
             }
+        } else if (link.kind === 'tags') {
+            const vals = [];
+            for (const fName of (link.ontimeFields || [])) {
+                vals.push(...extractFieldValuesFromEvent(event, fName, fm, { multiValue: link.multiValue !== false }));
+            }
+            if (vals.length) {
+                const seenLabels = new Set();
+                const outLabels = [];
+                const outMeta = [];
+                for (const rawVal of vals) {
+                    const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
+                    if (entry) {
+                        const meta = extractEntryMeta(entry, targetSet, link);
+                        if (!seenLabels.has(meta.entryId)) {
+                            seenLabels.add(meta.entryId);
+                            outLabels.push(meta.label);
+                            outMeta.push({ ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' });
+                        }
+                    } else if (!seenLabels.has(rawVal.toLowerCase())) {
+                        seenLabels.add(rawVal.toLowerCase());
+                        outLabels.push(rawVal);
+                        outMeta.push({ entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' });
+                    }
+                }
+                resolvedTags = outLabels;
+                tagsMeta = outMeta;
+                resolvedCatalogs[link.id] = outMeta;
+            }
         } else {
-            // Custom catalog linker: resolve each configured Ontime field
+            // Custom catalog linker: resolve each configured Ontime field (single or multiValue!)
             const entries = {};
             for (const fName of (link.ontimeFields || [])) {
-                const vals = extractFieldValuesFromEvent(event, fName, fm);
-                const rawVal = vals[0] || '';
-                if (!rawVal) continue;
-                const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
-                if (entry) {
-                    const meta = extractEntryMeta(entry, targetSet, link);
-                    entries[fName] = { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                const vals = extractFieldValuesFromEvent(event, fName, fm, { multiValue: Boolean(link.multiValue) });
+                if (!vals.length) continue;
+                if (link.multiValue) {
+                    entries[fName] = vals.map(rawVal => {
+                        const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
+                        if (entry) {
+                            const meta = extractEntryMeta(entry, targetSet, link);
+                            return { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                        }
+                        return { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
+                    });
                 } else {
-                    entries[fName] = { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
+                    const rawVal = vals[0];
+                    const { entry, via } = matchCatalogValue(rawVal, link, targetSet, catalogAliases, legacyPersonAliases);
+                    if (entry) {
+                        const meta = extractEntryMeta(entry, targetSet, link);
+                        entries[fName] = { ...meta, raw: rawVal, status: via === 'alias' ? 'aliased' : 'matched' };
+                    } else {
+                        entries[fName] = { entryId: '', label: rawVal, icon: '', iconType: '', color: '', raw: rawVal, status: 'unmatched' };
+                    }
                 }
             }
             if (Object.keys(entries).length) resolvedCatalogs[link.id] = entries;
@@ -513,6 +595,9 @@ function enrichEventWithCatalogs(event, {
         system: resolvedSystem,
         rawSystemTech: event.systemTech || '',
         systemTech: resolvedSystemTech,
+        rawTags,
+        tags: resolvedTags,
+        ...(tagsMeta.length ? { tagsMeta } : {}),
         rawPlayers: [...(event.players || [])],
         rawCommentators: [...(event.commentators || [])],
         rawHosts: [...(event.hosts || [])],
@@ -540,6 +625,7 @@ module.exports = {
     extractEntryMeta,
     matchCatalogValue,
     matchValueAcrossSetAliases,
+    resolveMultiValuesInSet,
     detectDefaultSetForKind,
     resolveEffectiveCatalogLinks,
     buildCatalogAuditForLink,

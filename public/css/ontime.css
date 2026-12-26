@@ -9,6 +9,10 @@ body {
     color: var(--text);
 }
 
+#ot-sub-nav a.sub-nav-btn {
+    text-decoration: none;
+}
+
 .ot-wrap [hidden] {
     display: none !important;
 }

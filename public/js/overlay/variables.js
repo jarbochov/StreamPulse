@@ -278,6 +278,7 @@ function scheduleValues(status) {
         emit('now.players', Array.isArray(c.players) ? c.players.join(', ') : '');
         emit('now.hosts', Array.isArray(c.hosts) ? c.hosts.join(', ') : '');
         emit('now.commentators', Array.isArray(c.commentators) ? c.commentators.join(', ') : '');
+        emit('now.tags', Array.isArray(c.tags) ? c.tags.join(' ') : '');
         if (c.custom && typeof c.custom === 'object') {
             for (const [k, v] of Object.entries(c.custom).slice(0, 24)) {
                 const slug = String(k).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
@@ -296,6 +297,7 @@ function scheduleValues(status) {
         emit('next.year', n.year || '');
         emit('next.cover_art', n.coverArt || '');
         emit('next.players', Array.isArray(n.players) ? n.players.join(', ') : '');
+        emit('next.tags', Array.isArray(n.tags) ? n.tags.join(' ') : '');
         emit('next.in', n.inText || '');
         emit('next.in_prefix', n.inPrefixText || '');
         emit('next.time_iso', n.timeIso || '');
@@ -312,6 +314,7 @@ function scheduleValues(status) {
         emit(`upcoming.${n}.year`, u.year || '');
         emit(`upcoming.${n}.cover_art`, u.coverArt || '');
         emit(`upcoming.${n}.players`, Array.isArray(u.players) ? u.players.join(', ') : '');
+        emit(`upcoming.${n}.tags`, Array.isArray(u.tags) ? u.tags.join(' ') : '');
         emit(`upcoming.${n}.in`, u.inText || '');
         emit(`upcoming.${n}.in_prefix`, u.inPrefixText || '');
     });

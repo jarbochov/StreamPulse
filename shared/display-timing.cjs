@@ -92,7 +92,7 @@ const optCol = v => {
 
 const TIMELINE_FIELD_KEYS = [
     'system_full', 'system', 'system_tech', 'year', 'subtitle',
-    'players', 'hosts', 'commentators', 'duration', 'custom'
+    'tags', 'players', 'hosts', 'commentators', 'duration', 'custom'
 ];
 const TIMELINE_FIELD_ROLES = ['subtitle', 'badge', 'caption', 'title'];
 const TIMELINE_FIELD_SLOTS = ['header', 'title-row', 'main', 'trailing', 'footer'];

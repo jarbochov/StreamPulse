@@ -19,6 +19,7 @@ const WebSocket = require('ws');
 const {
     DEFAULT_FIELD_MAP,
     normalizeFieldMap,
+    splitMultiValues,
     mapOntimeSchedule,
     getCustomValue,
     normalizeFilterRules,
@@ -30,6 +31,7 @@ const {
     normalizeCatalogAliases,
     matchEntryInSet,
     matchValueAcrossSetAliases,
+    resolveMultiValuesInSet,
     resolveEffectiveCatalogLinks,
     buildCatalogAuditForLink,
     enrichEventWithCatalogs
@@ -69,7 +71,7 @@ function normalizeMappingRule(raw = {}, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const targetSetId = cleanStr(raw.targetSetId || raw.setId, 80);
     if (!targetSetId) return null;
-    const targetMode = raw.targetMode === 'slots' ? 'slots' : 'linked';
+    const targetMode = ['slots', 'group'].includes(raw.targetMode) ? raw.targetMode : 'linked';
     const fields = Array.isArray(raw.fields)
         ? raw.fields
             .filter(f => f && (f.ontimeField || f.roleKey))
@@ -77,8 +79,9 @@ function normalizeMappingRule(raw = {}, idx = 0) {
                 roleKey: cleanStr(f.roleKey || f.targetField || f.ontimeField, 60),
                 ontimeField: cleanStr(f.ontimeField || f.roleKey, 80),
                 targetField: cleanStr(f.targetField || f.roleKey, 60),
-                kind: f.kind === 'text' ? 'text' : 'ref',
-                slot: Number.isFinite(Number(f.slot)) ? Math.max(1, Math.min(24, Number(f.slot))) : 0
+                kind: ['text', 'ref', 'ref_list', 'tags'].includes(f.kind) ? f.kind : 'ref',
+                slot: Number.isFinite(Number(f.slot)) ? Math.max(0, Math.min(24, Number(f.slot))) : 0,
+                spread: Boolean(f.spread)
             }))
             .slice(0, 32)
         : [];
@@ -299,6 +302,24 @@ function createOntimeService({
             if (fieldDef.ontimeField === 'estimate') return { value: hasOverride ? rawText : (event.estimate || ''), raw: event.estimate || '', matched: true, overridden: hasOverride };
             return { value: rawText, raw: rawText, matched: true, overridden: hasOverride };
         }
+        if (fieldDef.kind === 'tags') {
+            const tokens = splitMultiValues(rawText);
+            return { value: tokens, raw: rawText, matched: true, overridden: hasOverride };
+        }
+        if (fieldDef.kind === 'ref_list') {
+            if (!rawText) return { value: [], raw: '', matched: true, overridden: hasOverride };
+            const targetSet = setsById.get(fieldDef._catalogSetId);
+            if (!targetSet) return { value: [], raw: rawText, matched: false, overridden: hasOverride, warning: `Target set "${fieldDef._catalogSetId}" not found` };
+            const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
+            return {
+                value: res.matchedIds,
+                labels: res.matchedLabels,
+                raw: rawText,
+                matched: res.unmatched.length === 0,
+                overridden: hasOverride,
+                ...(res.unmatched.length ? { warning: `Unmatched ${res.unmatched.join(', ')} for ${fieldDef.roleKey} in set "${targetSet.name || targetSet.id}"` } : {})
+            };
+        }
         // ref kind: resolve entry ID in target catalog (checking all catalogAliases for that set + direct match)
         if (!rawText) return { value: '', raw: '', matched: true, overridden: hasOverride };
         const targetSet = setsById.get(fieldDef._catalogSetId);
@@ -367,8 +388,11 @@ function createOntimeService({
                         const patch = {};
                         for (const f of rule.fields) {
                             const schemaField = (targetSet.fields || []).find(sf => sf.key === f.targetField);
+                            const effectiveKind = schemaField?.type === 'ref_list'
+                                ? 'ref_list'
+                                : (schemaField?.type === 'tags' ? 'tags' : (schemaField?.type === 'ref' ? 'ref' : f.kind));
                             const catalogSetId = schemaField?.targetSet || targetSet.id;
-                            const resolved = resolveEventFieldValue(eventObj, { ...f, _catalogSetId: catalogSetId }, setsById, effectiveLinks);
+                            const resolved = resolveEventFieldValue(eventObj, { ...f, kind: effectiveKind, _catalogSetId: catalogSetId }, setsById, effectiveLinks);
                             if (!resolved.matched && resolved.warning) warnings.push(`${eventObj.title || eventObj.id}: ${resolved.warning}`);
                             patch[f.targetField] = resolved.value;
                         }
@@ -396,8 +420,28 @@ function createOntimeService({
                     if (currentEvent) applyEntry(rule.nowEntryId || 'now', currentEvent, 1);
                     if (rule.syncNext && nextEvent) applyEntry(rule.nextEntryId || 'next', nextEvent, 2);
                 } else if (rule.targetMode === 'slots' && currentEvent) {
+                    const maxSlots = Number(targetSet.slotsCount) || 0;
                     for (const f of rule.fields) {
-                        if (!f.slot || f.slot > (targetSet.slotsCount || 0)) continue;
+                        if (f.spread || f.slot === 0) {
+                            // Spread all matched values from one Ontime field across Slots 1..maxSlots (clearing unused slots!)
+                            const rawText = getCustomValue(currentEvent, f.ontimeField);
+                            const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
+                            if (res.unmatched.length) {
+                                warnings.push(`${currentEvent.title || currentEvent.id}: Unmatched ${res.unmatched.join(', ')} in set "${targetSet.name || targetSet.id}"`);
+                            }
+                            for (let s = 1; s <= maxSlots; s++) {
+                                const entryId = res.matchedIds[s - 1] || '';
+                                try {
+                                    if (entryId) variablesStore.assignSetSlot(targetSet.id, s, entryId);
+                                    else variablesStore.clearSetSlot(targetSet.id, s);
+                                    appliedCount += 1;
+                                } catch (err) {
+                                    warnings.push(err.message);
+                                }
+                            }
+                            continue;
+                        }
+                        if (!f.slot || f.slot > maxSlots) continue;
                         const resolved = resolveEventFieldValue(currentEvent, { ...f, _catalogSetId: targetSet.id }, setsById, effectiveLinks);
                         if (!resolved.matched && resolved.warning) warnings.push(`${currentEvent.title || currentEvent.id}: ${resolved.warning}`);
                         try {
@@ -408,6 +452,24 @@ function createOntimeService({
                             warnings.push(err.message);
                         }
                     }
+                } else if (rule.targetMode === 'group' && currentEvent) {
+                    // Sync target Variable Set's `inGroup` membership across all matched tokens from configured Ontime field(s)
+                    const activeIds = new Set();
+                    for (const f of rule.fields) {
+                        const rawText = getCustomValue(currentEvent, f.ontimeField);
+                        if (!rawText) continue;
+                        const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
+                        for (const id of res.matchedIds) activeIds.add(id);
+                        if (res.unmatched.length) {
+                            warnings.push(`${currentEvent.title || currentEvent.id}: Unmatched ${res.unmatched.join(', ')} in set "${targetSet.name || targetSet.id}"`);
+                        }
+                    }
+                    const nextRoster = (targetSet.roster || []).map(entry => ({
+                        ...entry,
+                        inGroup: activeIds.has(entry.id)
+                    }));
+                    variablesStore.upsertSet(targetSet.id, { roster: nextRoster });
+                    appliedCount += 1;
                 }
             }
         } finally {
@@ -663,6 +725,7 @@ function createOntimeService({
                 kind: l.kind,
                 setId: l.setId,
                 ontimeFields: l.ontimeFields,
+                multiValue: Boolean(l.multiValue),
                 iconField: l.iconField,
                 colorField: l.colorField,
                 enabled: l.enabled !== false,

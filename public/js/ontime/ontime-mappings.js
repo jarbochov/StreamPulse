@@ -1,6 +1,6 @@
 /**
- * Ontime Studio — Unified Variable Set Catalog Linkers (People, Systems, Games & Custom),
- * Configurable Ontime Field Schema Map, Schedule Cue Filters & Variable Set Auto-Fill
+ * Ontime Studio — Variable Set Catalog Linkers (People, Systems, Games, Tags & Custom)
+ * and Multi-Value Variable Set Auto-Fill (#catalogs)
  */
 
 import { esc } from '../shared/client-core.js';
@@ -10,7 +10,7 @@ const DEFAULT_ONTIME_FIELDS = [
     'Player_1', 'Player_2', 'Player_3', 'Player_4', 'Player_5',
     'Commentator_1', 'Commentator_2', 'Commentator_3',
     'Host_1', 'Host_2',
-    'System_Original', 'System_Tech', 'Release_Year', 'Game_Type'
+    'System_Original', 'System_Tech', 'Release_Year', 'Game_Type', 'Tags'
 ];
 
 const DEFAULT_FIELD_MAP = {
@@ -19,6 +19,7 @@ const DEFAULT_FIELD_MAP = {
     system: 'System_Original',
     systemTech: 'System_Tech',
     year: 'Release_Year',
+    tags: 'Tags',
     players: 'Player_1, Player_2, Player_3, Player_4, Player_5',
     hosts: 'Host_1, Host_2',
     commentators: 'Commentator_1, Commentator_2, Commentator_3',
@@ -29,6 +30,7 @@ const KIND_ICONS = {
     people: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     systems: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="11" r="1"/><circle cx="17.5" cy="13" r="1"/></svg>',
     games: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+    tags: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
     custom: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
 };
 
@@ -36,7 +38,8 @@ const KIND_DESCRIPTIONS = {
     people: 'Replaces Ontime player, host, and commentator names across Schedule Overlays, Live Rundown, and linked Variable Sets.',
     systems: 'Matches Original & Hardware systems to your Systems Variable Set so Schedule Overlays show console logos, brand colors, and clean names, and Variable Sets sync automatically.',
     games: 'Links Ontime run titles to your Games Variable Set to supply curated cover art (falling back to IGDB/Twitch automatically) and drive game-specific overlays.',
-    custom: 'Matches any custom Ontime field(s) to a Variable Set catalog with persistent aliases and 1-click entry creation.'
+    tags: 'Splits multi-value Ontime tag fields (e.g. #speedrun #any% or Speedrun, Co-op) into individual entries, enriches Schedule Overlay tag pills with icons/colors, and syncs multi-entry Variable Sets.',
+    custom: 'Matches any custom Ontime field(s) to a Variable Set catalog with optional multi-value splitting, persistent aliases, and 1-click entry creation.'
 };
 
 export function getOntimeFieldChoices(ontimeState) {
@@ -55,7 +58,33 @@ function autoSuggestFieldRows(setObj, targetMode, ontimeFields) {
         return '';
     };
 
+    if (targetMode === 'group') {
+        const isTagsLike = /(tag|hash|badge|cat)/i.test(`${setObj.id} ${setObj.name || ''}`);
+        const guess = isTagsLike
+            ? (findOntime('Tags', 'Run_Tags', 'Game_Type', 'Category') || 'Tags')
+            : (findOntime('Player_1', 'Tags') || 'Tags');
+        return [{
+            roleKey: 'group_source',
+            ontimeField: guess,
+            targetField: '',
+            kind: 'ref_list',
+            slot: 0,
+            spread: true
+        }];
+    }
+
     if (targetMode === 'slots') {
+        const isTagsLike = /(tag|hash|badge)/i.test(`${setObj.id} ${setObj.name || ''}`);
+        if (isTagsLike) {
+            return [{
+                roleKey: 'tags_spread',
+                ontimeField: findOntime('Tags', 'Run_Tags', 'Game_Type') || 'Tags',
+                targetField: '',
+                kind: 'ref_list',
+                slot: 0,
+                spread: true
+            }];
+        }
         const count = Math.min(10, Number(setObj.slotsCount) || 0);
         const rows = [];
         for (let i = 0; i < count; i++) {
@@ -67,7 +96,8 @@ function autoSuggestFieldRows(setObj, targetMode, ontimeFields) {
                 ontimeField: guess,
                 targetField: '',
                 kind: 'ref',
-                slot: i + 1
+                slot: i + 1,
+                spread: false
             });
         }
         return rows;
@@ -75,24 +105,28 @@ function autoSuggestFieldRows(setObj, targetMode, ontimeFields) {
 
     const rows = [];
     for (const f of (setObj.fields || [])) {
-        const isRef = f.type === 'ref';
         const k = f.key.toLowerCase();
         let guess = findOntime(f.key, f.label);
         if (!guess) {
             if (k === 'game' || k === 'title') guess = 'title';
             else if (k === 'category' || k === 'game_type') guess = findOntime('Game_Type', 'Category');
+            else if (k === 'tags' || k === 'hashtags' || k === 'run_tags') guess = findOntime('Tags', 'Run_Tags');
             else if (k === 'system' || k === 'system_original') guess = findOntime('System_Original', 'System');
             else if (k === 'system_tech' || k === 'hardware') guess = findOntime('System_Tech');
             else if (k === 'year' || k === 'release_year') guess = findOntime('Release_Year', 'Year');
             else if (k === 'estimate' || k === 'est') guess = 'estimate';
         }
         if (guess) {
+            const kind = f.type === 'ref_list'
+                ? 'ref_list'
+                : (f.type === 'tags' ? 'tags' : (f.type === 'ref' ? 'ref' : 'text'));
             rows.push({
                 roleKey: f.key,
                 ontimeField: guess,
                 targetField: f.key,
-                kind: isRef ? 'ref' : 'text',
-                slot: 0
+                kind,
+                slot: 0,
+                spread: false
             });
         }
     }
@@ -106,7 +140,7 @@ export function createMappingsDraft(ontimeState, variableSets, existingRule = nu
             id: existingRule.id || '',
             name: existingRule.name || '',
             targetSetId: existingRule.targetSetId || '',
-            targetMode: existingRule.targetMode === 'slots' ? 'slots' : 'linked',
+            targetMode: ['slots', 'group'].includes(existingRule.targetMode) ? existingRule.targetMode : 'linked',
             nowEntryId: existingRule.nowEntryId || 'now',
             nextEntryId: existingRule.nextEntryId || 'next',
             syncNext: existingRule.syncNext !== false,
@@ -114,8 +148,8 @@ export function createMappingsDraft(ontimeState, variableSets, existingRule = nu
         };
     }
     const firstSet = variableSets[0] || null;
-    const hasRefs = Boolean(firstSet?.fields?.some(f => f.type === 'ref'));
-    const mode = hasRefs ? 'linked' : ((Number(firstSet?.slotsCount) || 0) > 0 ? 'slots' : 'linked');
+    const hasRefs = Boolean(firstSet?.fields?.some(f => f.type === 'ref' || f.type === 'ref_list'));
+    const mode = hasRefs ? 'linked' : ((Number(firstSet?.slotsCount) || 0) > 0 ? 'slots' : 'group');
     return {
         id: '',
         name: firstSet ? `${firstSet.name || firstSet.id} Sync` : '',
@@ -150,20 +184,24 @@ function statusPillHtml(item) {
     return '<span class="ot-pill">Pick Variable Set</span>';
 }
 
+function ruleModeBadge(mode) {
+    if (mode === 'group') return 'In-Group Multi-Sync';
+    if (mode === 'slots') return 'Direct Slots';
+    return 'Linked Set (Now & Next)';
+}
+
 export function renderMappingsTab({
     host,
     ontimeState,
     variableSets,
     variableSetsEnabled,
     activeCatalogLinkId,
-    filterDraft,
     ruleDraft,
     onlyUnmatchedCatalog,
     showCustomBuilder
 }) {
     if (!host) return;
     const cfg = ontimeState?.config || {};
-    const fm = { ...DEFAULT_FIELD_MAP, ...(cfg.fieldMap || {}) };
     const mappings = ontimeState?.mappings || [];
     const catalogLinks = Array.isArray(ontimeState?.catalogLinks) ? ontimeState.catalogLinks : [];
     const catalogAudits = Array.isArray(ontimeState?.catalogAudits) ? ontimeState.catalogAudits : [];
@@ -187,9 +225,6 @@ export function renderMappingsTab({
     const linkedSystemsSetId = catalogLinks.find(l => l.kind === 'systems' && l.setId)?.setId || '';
 
     const ontimeFields = getOntimeFieldChoices(ontimeState);
-    const detectedCustom = ontimeState?.availableFields?.custom || [];
-    const filters = Array.isArray(filterDraft) ? filterDraft : (cfg.filters || []);
-
     const selectedSet = variableSets.find(s => s.id === ruleDraft?.targetSetId) || null;
     const slotCount = Number(selectedSet?.slotsCount) || 0;
     const setFields = selectedSet?.fields || [];
@@ -201,23 +236,17 @@ export function renderMappingsTab({
         for (const f of (rule.fields || []).slice(0, 6)) {
             const val = f.ontimeField === 'title' ? curEvent.title
                 : (f.ontimeField === 'estimate' ? curEvent.estimate : (curEvent.custom?.[f.ontimeField] || ''));
-            if (val) bits.push(`${f.targetField || `Slot ${f.slot}`}: ${val}`);
+            if (val) {
+                const targetDesc = rule.targetMode === 'group'
+                    ? 'In Group'
+                    : (rule.targetMode === 'slots' ? (f.spread || !f.slot ? 'Slots 1–N' : `Slot ${f.slot}`) : f.targetField);
+                bits.push(`${targetDesc}: ${val}`);
+            }
         }
         return bits.length ? `Active cue "${curEvent.title}" → ${bits.join(' · ')}` : '';
     };
 
     const builderVisible = Boolean(showCustomBuilder || ruleDraft?.id || mappings.length > 0);
-    const hasCustomFieldMap = Boolean(
-        fm.title !== DEFAULT_FIELD_MAP.title
-        || fm.category !== DEFAULT_FIELD_MAP.category
-        || fm.system !== DEFAULT_FIELD_MAP.system
-        || fm.systemTech !== DEFAULT_FIELD_MAP.systemTech
-        || fm.year !== DEFAULT_FIELD_MAP.year
-        || fm.players !== DEFAULT_FIELD_MAP.players
-        || fm.hosts !== DEFAULT_FIELD_MAP.hosts
-        || fm.commentators !== DEFAULT_FIELD_MAP.commentators
-        || (Array.isArray(fm.extraFields) && fm.extraFields.length > 0)
-    );
 
     host.innerHTML = `
         <datalist id="ot-detected-fields-list">
@@ -227,15 +256,16 @@ export function renderMappingsTab({
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong class="ot-card-title">1. Variable Set Catalog Linkers (People, Systems, Games &amp; Custom)</strong>
+                    <strong class="ot-card-title">1. Variable Set Catalog Linkers (People, Systems, Games, Tags &amp; Custom)</strong>
                     <div class="ot-subtext">
-                        Bind any Ontime field group to a Variable Set. Matched entries automatically enrich <strong>Schedule Overlays</strong> (clean names, System logos &amp; brand colors, Game cover art) and stay synchronized with linked Variable Sets.
+                        Bind any Ontime field group to a Variable Set. Matched entries automatically enrich <strong>Schedule Overlays</strong> (clean names, System logos &amp; colors, Game cover art, multi-value <code>#tags</code> pills) and stay synced with linked Variable Sets.
                     </div>
                 </div>
                 <div class="ot-toolbar">
                     ${variableSetsEnabled ? `
                         <button type="button" class="btn btn-sm" data-ot-add-preset="systems">${KIND_ICONS.systems} ${hasKind('systems') ? 'Systems' : '+ Link Systems'}</button>
                         <button type="button" class="btn btn-sm" data-ot-add-preset="games">${KIND_ICONS.games} ${hasKind('games') ? 'Games' : '+ Link Games'}</button>
+                        <button type="button" class="btn btn-sm" data-ot-add-preset="tags">${KIND_ICONS.tags} ${hasKind('tags') ? 'Tags' : '+ Link Tags'}</button>
                         <button type="button" class="btn btn-sm" data-ot-add-preset="custom">${KIND_ICONS.custom} + Custom Linker</button>
                     ` : ''}
                     <a class="btn btn-sm" href="/placeholders.html#sets" target="_blank" rel="noopener">Manage Variable Sets</a>
@@ -243,9 +273,9 @@ export function renderMappingsTab({
             </div>
 
             ${!variableSetsEnabled ? `
-                <div class="ot-subtext">Variable Sets are disabled. Enable <strong>Variable Sets</strong> in <a href="/config-editor.html">Config Editor</a> to link Ontime People, Systems, Games, or custom fields to your Variable Set catalogs.</div>
+                <div class="ot-subtext">Variable Sets are disabled. Enable <strong>Variable Sets</strong> in <a href="/config-editor.html">Config Editor</a> to link Ontime People, Systems, Games, Tags, or custom fields to your Variable Set catalogs.</div>
             ` : (!variableSets.length ? `
-                <div class="ot-subtext">No Variable Sets exist yet. Create your <strong>People</strong>, <strong>Systems</strong>, or <strong>Games</strong> sets in <a href="/placeholders.html#sets">Placeholders &amp; Variables → Sets</a>, then link them here.</div>
+                <div class="ot-subtext">No Variable Sets exist yet. Create your <strong>People</strong>, <strong>Systems</strong>, <strong>Games</strong>, or <strong>Tags</strong> sets in <a href="/placeholders.html#sets">Placeholders &amp; Variables → Sets</a>, then link them here.</div>
             ` : `
                 <div class="ot-seg-bar" role="tablist" aria-label="Linked Variable Set Catalogs">
                     ${catalogLinks.map(link => {
@@ -286,7 +316,7 @@ export function renderMappingsTab({
                         </label>
                         <label class="ot-field">
                             <span>Ontime Fields Bound (comma-separated)</span>
-                            <input type="text" id="ot-cat-fields" list="ot-detected-fields-list" value="${esc((activeLink.ontimeFields || []).join(', '))}" placeholder="e.g. System_Original, System_Tech">
+                            <input type="text" id="ot-cat-fields" list="ot-detected-fields-list" value="${esc((activeLink.ontimeFields || []).join(', '))}" placeholder="e.g. Tags or System_Original, System_Tech">
                         </label>
                         ${activeSet && activeSetMediaFields.length ? `
                             <label class="ot-field">
@@ -306,6 +336,10 @@ export function renderMappingsTab({
                                 </select>
                             </label>
                         ` : ''}
+                        <label class="ot-check" style="padding-bottom:0.45rem;" title="Split one Ontime cell containing multiple values like #speedrun #any% or Speedrun, Co-op into individual matched entries">
+                            <input type="checkbox" id="ot-cat-multi"${activeLink.multiValue ? ' checked' : ''}>
+                            <span>Split Multiple Values (<code>#tags</code> / comma list)</span>
+                        </label>
                         <div class="ot-toolbar" style="justify-content:flex-end;">
                             <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-catalog-link">Save Linker</button>
                             ${activeLink.kind !== 'people' ? `<button type="button" class="btn btn-sm" data-ot-del-catalog="${esc(activeLink.id)}">Remove</button>` : ''}
@@ -316,6 +350,7 @@ export function renderMappingsTab({
                         <div class="ot-toolbar">
                             ${activeAudit?.totalValues ? `<span class="ot-pill is-live">${activeAudit.matchedCount + activeAudit.aliasedCount} / ${activeAudit.totalValues} matched</span>` : ''}
                             ${activeAudit?.unmatchedCount > 0 ? `<span class="ot-pill is-danger">${activeAudit.unmatchedCount} need match</span>` : ''}
+                            ${activeLink.multiValue ? '<span class="ot-pill is-accent">Multi-Value Split</span>' : ''}
                             ${activeAudit?.iconField ? `<span class="ot-pill is-accent">Media: ${esc(activeAudit.iconField)}</span>` : ''}
                             ${activeAudit?.colorField ? `<span class="ot-pill is-accent">Color: ${esc(activeAudit.colorField)}</span>` : ''}
                         </div>
@@ -388,124 +423,12 @@ export function renderMappingsTab({
             `)}
         </div>
 
-        <details class="ot-details"${hasCustomFieldMap ? ' open' : ''}>
-            <summary>
-                2. Ontime Field Schema Map
-                <span class="ot-pill" style="margin-left:0.45rem;">${detectedCustom.length ? `${detectedCustom.length} custom fields detected` : 'Standard marathon defaults'}</span>
-                ${hasCustomFieldMap ? '<span class="ot-pill is-accent" style="margin-left:0.25rem;">Customized</span>' : ''}
-            </summary>
-            <div style="display:grid;gap:0.9rem;padding-top:0.85rem;">
-                <div class="ot-subtext">
-                    Configure which Ontime fields drive Game Title, Category, System (Original &amp; Tech), Release Year, Players, Hosts, Commentators, and any extra custom fields (accessible in overlays as <code>{{schedule.now.custom.&lt;field&gt;}}</code>).
-                </div>
-
-                ${detectedCustom.length ? `
-                    <div class="ot-chip-row">
-                        <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);margin-right:0.2rem;">Detected Ontime Fields:</span>
-                        ${detectedCustom.map(f => `<span class="ot-chip"><code>${esc(f)}</code></span>`).join('')}
-                    </div>
-                ` : ''}
-
-                <div class="ot-form-grid">
-                    <label class="ot-field">
-                        <span>Title Field</span>
-                        <input type="text" id="ot-fm-title" list="ot-detected-fields-list" value="${esc(fm.title)}" placeholder="title">
-                    </label>
-                    <label class="ot-field">
-                        <span>Category / Subtitle Field</span>
-                        <input type="text" id="ot-fm-category" list="ot-detected-fields-list" value="${esc(fm.category)}" placeholder="Game_Type">
-                    </label>
-                    <label class="ot-field">
-                        <span>System (Original) Field</span>
-                        <input type="text" id="ot-fm-system" list="ot-detected-fields-list" value="${esc(fm.system)}" placeholder="System_Original">
-                    </label>
-                    <label class="ot-field">
-                        <span>System (Tech / Hardware) Field</span>
-                        <input type="text" id="ot-fm-system-tech" list="ot-detected-fields-list" value="${esc(fm.systemTech)}" placeholder="System_Tech">
-                    </label>
-                    <label class="ot-field">
-                        <span>Release Year Field</span>
-                        <input type="text" id="ot-fm-year" list="ot-detected-fields-list" value="${esc(fm.year)}" placeholder="Release_Year">
-                    </label>
-                    <label class="ot-field">
-                        <span>Players Fields (prefix or comma list)</span>
-                        <input type="text" id="ot-fm-players" list="ot-detected-fields-list" value="${esc(fm.players)}" placeholder="Player_1, Player_2, Player_3, Player_4, Player_5">
-                    </label>
-                    <label class="ot-field">
-                        <span>Hosts Fields</span>
-                        <input type="text" id="ot-fm-hosts" list="ot-detected-fields-list" value="${esc(fm.hosts)}" placeholder="Host_1, Host_2">
-                    </label>
-                    <label class="ot-field">
-                        <span>Commentators Fields</span>
-                        <input type="text" id="ot-fm-commentators" list="ot-detected-fields-list" value="${esc(fm.commentators)}" placeholder="Commentator_1, Commentator_2, Commentator_3">
-                    </label>
-                    <label class="ot-field" style="grid-column:1 / -1;">
-                        <span>Extra Custom Pass-Through Fields (comma-separated)</span>
-                        <input type="text" id="ot-fm-extra" list="ot-detected-fields-list" value="${esc((fm.extraFields || []).join(', '))}" placeholder="e.g. Incentive, Tech_Notes, Donation_Goal">
-                    </label>
-                </div>
-
-                <div class="ot-toolbar" style="justify-content:flex-end;">
-                    <button type="button" class="btn btn-sm" data-ot-act="reset-field-map">Reset Defaults</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-field-map">Save Field Map</button>
-                </div>
-            </div>
-        </details>
-
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong class="ot-card-title">3. Schedule Cue Filters &amp; Timing Rules</strong>
-                    <div class="ot-subtext">Hide non-game cues (breaks, tech checks, sponsors, setup blocks) from Schedule Overlays and Twitch auto-sync while keeping timing &amp; linked delays accurate.</div>
-                </div>
-                <div class="ot-toolbar">
-                    <button type="button" class="btn btn-sm" data-ot-act="add-filter">+ Add Filter Rule</button>
-                    <button type="button" class="btn btn-primary btn-sm" data-ot-act="save-schedule-rules">Save Filters &amp; Timing</button>
-                </div>
-            </div>
-
-            <div class="ot-filter-list" id="ot-filter-list">
-                ${filters.length ? filters.map((rule, idx) => `
-                    <div class="ot-filter-row" data-ot-filter-idx="${idx}">
-                        <label class="ot-field">
-                            <span>Ontime Field</span>
-                            <input type="text" list="ot-detected-fields-list" data-ot-flt-field="${idx}" value="${esc(rule.field)}" placeholder="System_Original or title">
-                        </label>
-                        <label class="ot-field">
-                            <span>Hide When Value Contains (comma-separated)</span>
-                            <input type="text" data-ot-flt-contains="${idx}" value="${esc(rule.contains)}" placeholder="Break, Tech, Setup, Intermission">
-                        </label>
-                        <button type="button" class="btn btn-sm" data-ot-del-filter="${idx}" style="align-self:end;">Remove</button>
-                    </div>
-                `).join('') : '<div style="font-size:0.8rem;color:var(--text-muted);">No cue filters active — all non-skipped Ontime events appear in schedule overlays.</div>'}
-            </div>
-
-            <div class="ot-form-grid" style="padding-top:0.4rem;border-top:1px solid var(--border);">
-                <label class="ot-field">
-                    <span>Overlay Sync Delay (seconds)</span>
-                    <input type="number" id="ot-overlay-delay" min="0" max="120" value="${Number(cfg.overlayDelaySeconds) || 0}">
-                </label>
-                <label class="ot-field">
-                    <span>Timezone (optional IANA)</span>
-                    <input type="text" id="ot-timezone" value="${esc(cfg.timeZone || '')}" placeholder="Local system time (e.g. America/New_York)">
-                </label>
-                <label class="ot-field">
-                    <span>Imminent / &ldquo;Soon&rdquo; Text</span>
-                    <input type="text" id="ot-soon-label" value="${esc(cfg.soonLabel || 'SOON')}" placeholder="SOON">
-                </label>
-                <label class="ot-field">
-                    <span>Show &ldquo;Soon&rdquo; Under (minutes)</span>
-                    <input type="number" id="ot-soon-min" min="0" max="120" value="${Number(cfg.soonThresholdMin) || 0}">
-                </label>
-            </div>
-        </div>
-
-        <div class="ot-card">
-            <div class="ot-card-head">
-                <div>
-                    <strong class="ot-card-title">4. Auto-Fill Variable Sets on Cue Change</strong>
+                    <strong class="ot-card-title">2. Auto-Fill Variable Sets on Cue Change</strong>
                     <div class="ot-subtext">
-                        Automatically push the active run's Players, Hosts, Commentators, Systems, and Game metadata into Variable Sets so Badges, Lower-Thirds, Custom Overlays, and Versus update live.
+                        Push active run data into Variable Sets automatically: fill <strong>Now / Next fields</strong> (including multi-entry <code>ref_list</code> &amp; <code>tags</code> fields), spread multi-value fields across <strong>Direct Slots</strong>, or sync <strong>In-Group</strong> membership for Badge / Tag displays.
                     </div>
                 </div>
                 ${variableSetsEnabled && variableSets.length ? `
@@ -561,7 +484,7 @@ export function renderMappingsTab({
                                     <div class="ot-card-head">
                                         <div>
                                             <strong>${esc(rule.name || rule.targetSetId)}</strong>
-                                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${rule.targetMode === 'linked' ? 'Linked Set (Now & Next)' : 'Direct Slots'}</span>
+                                            <span class="ot-pill is-accent" style="margin-left:0.35rem;">${esc(ruleModeBadge(rule.targetMode))}</span>
                                             <span class="ot-pill" style="margin-left:0.25rem;">Set: ${esc(rule.targetSetId)}</span>
                                         </div>
                                         <div class="ot-toolbar">
@@ -570,7 +493,12 @@ export function renderMappingsTab({
                                         </div>
                                     </div>
                                     <div class="ot-chip-row">
-                                        ${(rule.fields || []).map(f => `<span class="ot-chip"><code>${esc(f.ontimeField)}</code> → <code>${esc(rule.targetMode === 'slots' ? `Slot ${f.slot}` : f.targetField)}</code></span>`).join('')}
+                                        ${(rule.fields || []).map(f => {
+                                            const dest = rule.targetMode === 'group'
+                                                ? 'In Group (multi-match)'
+                                                : (rule.targetMode === 'slots' ? (f.spread || !f.slot ? 'Spread Slots 1–N' : `Slot ${f.slot}`) : f.targetField);
+                                            return `<span class="ot-chip"><code>${esc(f.ontimeField)}</code> → <code>${esc(dest)}</code></span>`;
+                                        }).join('')}
                                     </div>
                                     ${previewLine ? `<div style="font-size:0.76rem;color:var(--text-muted);">${esc(previewLine)}</div>` : ''}
                                 </div>
@@ -601,13 +529,14 @@ export function renderMappingsTab({
                             <label class="ot-field">
                                 <span>How Ontime Updates This Set</span>
                                 <select id="ot-rule-mode">
-                                    <option value="linked"${ruleDraft?.targetMode === 'linked' ? ' selected' : ''}>Fill Fields on Now / Next Entries</option>
-                                    <option value="slots"${ruleDraft?.targetMode === 'slots' ? ' selected' : ''}${slotCount === 0 ? ' disabled' : ''}>Assign Directly to Set Slots${slotCount > 0 ? ` (1–${slotCount})` : ' (set has 0 slots)'}</option>
+                                    <option value="linked"${ruleDraft?.targetMode === 'linked' ? ' selected' : ''}>Fill Fields on Now / Next Entries (single, ref_list, tags)</option>
+                                    <option value="group"${ruleDraft?.targetMode === 'group' ? ' selected' : ''}>Sync Active &ldquo;In Group&rdquo; Members (ideal for #tags / badges)</option>
+                                    <option value="slots"${ruleDraft?.targetMode === 'slots' ? ' selected' : ''}${slotCount === 0 ? ' disabled' : ''}>Assign Directly to Set Slots${slotCount > 0 ? ` (1–${slotCount} or spread)` : ' (set has 0 slots)'}</option>
                                 </select>
                             </label>
                             <label class="ot-field">
                                 <span>Rule Label</span>
-                                <input type="text" id="ot-rule-name" value="${esc(ruleDraft?.name || '')}" placeholder="e.g. Active System or Run Roles">
+                                <input type="text" id="ot-rule-name" value="${esc(ruleDraft?.name || '')}" placeholder="e.g. Active Tags or Run Roles">
                             </label>
                         </div>
 
@@ -617,21 +546,30 @@ export function renderMappingsTab({
                             </div>
                         ` : ''}
 
+                        ${ruleDraft?.targetMode === 'group' ? `
+                            <div class="ot-subtext">
+                                Every token found in the Ontime field(s) below (e.g. <code>#speedrun #any%</code> or <code>Speedrun, Co-op</code>) is matched against <strong>${esc(selectedSet?.name || ruleDraft.targetSetId)}</strong> and marked <strong>In Group</strong>; all other entries are marked out-of-group automatically.
+                            </div>
+                        ` : ''}
+
                         ${ruleDraft?.targetMode === 'linked' && !setFields.length ? `
-                            <div class="ot-warn-note">This Variable Set has no custom fields to fill yet. Switch to <strong>Assign Directly to Set Slots</strong>, add fields in <a href="/placeholders.html#sets" style="color:var(--accent);">Placeholders &amp; Variables</a>, or use the 1-click Marathon Lineup setup.</div>
+                            <div class="ot-warn-note">This Variable Set has no custom fields to fill yet. Switch to <strong>Sync Active &ldquo;In Group&rdquo; Members</strong> or <strong>Assign Directly to Set Slots</strong>, or add fields in <a href="/placeholders.html#sets" style="color:var(--accent);">Placeholders &amp; Variables</a>.</div>
                         ` : ''}
 
                         <div class="ot-map-list">
                             ${(ruleDraft?.fields || []).length ? ruleDraft.fields.map((row, idx) => `
                                 <div class="ot-map-row">
-                                    <input type="text" list="ot-detected-fields-list" data-ot-mf-src="${idx}" value="${esc(row.ontimeField)}" placeholder="Ontime field (e.g. Player_1, System_Original, title)" aria-label="Ontime field">
+                                    <input type="text" list="ot-detected-fields-list" data-ot-mf-src="${idx}" value="${esc(row.ontimeField)}" placeholder="Ontime field (e.g. Tags, Player_1, System_Original)" aria-label="Ontime field">
                                     <span style="color:var(--text-muted);text-align:center;" aria-hidden="true">→</span>
-                                    ${ruleDraft.targetMode === 'slots' ? `
+                                    ${ruleDraft.targetMode === 'group' ? `
+                                        <span class="ot-pill is-accent" style="justify-self:start;">All Matched Entries → In Group</span>
+                                    ` : (ruleDraft.targetMode === 'slots' ? `
                                         <select data-ot-mf-slot="${idx}" aria-label="Target slot">
+                                            <option value="0"${row.spread || Number(row.slot) === 0 ? ' selected' : ''}>Spread Multi-Value Across Slots 1–${slotCount}</option>
                                             ${Array.from({ length: Math.max(1, slotCount) }, (_, i) => {
                                                 const n = i + 1;
                                                 const sName = selectedSet?.slotNames?.[i] ? `Slot ${n} — ${selectedSet.slotNames[i]}` : `Slot ${n}`;
-                                                return `<option value="${n}"${Number(row.slot) === n ? ' selected' : ''}>${esc(sName)}</option>`;
+                                                return `<option value="${n}"${!row.spread && Number(row.slot) === n ? ' selected' : ''}>${esc(sName)}</option>`;
                                             }).join('')}
                                         </select>
                                     ` : `
@@ -639,7 +577,7 @@ export function renderMappingsTab({
                                             <option value="">— Choose set field —</option>
                                             ${setFields.map(sf => `<option value="${esc(sf.key)}"${row.targetField === sf.key ? ' selected' : ''}>${esc(sf.label || sf.key)} (${esc(sf.type)}${sf.targetSet ? ` → ${esc(sf.targetSet)}` : ''})</option>`).join('')}
                                         </select>
-                                    `}
+                                    `)}
                                     <button type="button" class="btn btn-sm" data-ot-mf-del="${idx}">Remove</button>
                                 </div>
                             `).join('') : '<div style="font-size:0.78rem;color:var(--text-muted);">No field rows yet. Click "Auto-Map Fields" or "+ Add Field" above.</div>'}

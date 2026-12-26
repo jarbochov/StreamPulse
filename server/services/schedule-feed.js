@@ -77,6 +77,12 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
     const hosts = Array.isArray(raw.hosts)
         ? raw.hosts.map(p => cleanStr(p, 80)).filter(Boolean).slice(0, 8)
         : [];
+    const tags = Array.isArray(raw.tags)
+        ? raw.tags.map(t => cleanStr(t, 80)).filter(Boolean).slice(0, 24)
+        : [];
+    const tagsMeta = Array.isArray(raw.tagsMeta)
+        ? raw.tagsMeta.map(normalizeCatalogMeta).filter(Boolean).slice(0, 24)
+        : [];
     const systemMeta = normalizeCatalogMeta(raw.systemMeta);
     const systemTechMeta = normalizeCatalogMeta(raw.systemTechMeta);
     const gameMeta = normalizeCatalogMeta(raw.gameMeta);
@@ -89,6 +95,8 @@ function normalizeScheduleItem(raw = {}, idx = 0) {
         system: cleanStr(raw.system || raw.systemOriginal, 80),
         systemTech: cleanStr(raw.systemTech, 80),
         year: cleanStr(raw.year || raw.releaseYear, 20),
+        tags,
+        ...(tagsMeta.length ? { tagsMeta } : {}),
         players,
         commentators,
         hosts,
@@ -145,6 +153,7 @@ function computeBroadcastSig(snap) {
             players: snap.current.players,
             hosts: snap.current.hosts,
             commentators: snap.current.commentators,
+            tags: snap.current.tags || [],
             coverArt: snap.current.coverArt || '',
             systemIcon: snap.current.systemMeta?.icon || '',
             systemColor: snap.current.systemMeta?.color || '',
@@ -163,6 +172,7 @@ function computeBroadcastSig(snap) {
             players: u.players,
             hosts: u.hosts,
             commentators: u.commentators,
+            tags: u.tags || [],
             coverArt: u.coverArt || '',
             systemIcon: u.systemMeta?.icon || '',
             systemColor: u.systemMeta?.color || '',
