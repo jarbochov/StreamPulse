@@ -260,6 +260,7 @@ const staticRouter = createStaticRouter({
 
 let obsBordersService = null;
 let obsPatternsService = null;
+let matchupService = null;
 const variablesStore = require('./server/services/variables')({
     dataDir: DATA_DIR,
     getDependencies: (id, entryId, fieldKey) => fieldKey
@@ -268,6 +269,7 @@ const variablesStore = require('./server/services/variables')({
         broadcastToOverlays('variables-update', data);
         obsBordersService?.syncResolvedManifest();
         obsPatternsService?.syncResolvedManifest();
+        matchupService?.syncFromVariableSets({ reason: 'variables-change' });
     }
 });
 const isVariableSetsEnabled = (cfg = config) => (typeof cfg?.variable_sets_enabled === 'boolean'
@@ -1194,6 +1196,14 @@ function applyRuntimeConfig(nextConfig) {
     variablesStore.setVariableSettingsEnabled(isVariableSettingsEnabled(config));
     obsBordersService?.syncResolvedManifest();
     obsPatternsService?.syncResolvedManifest();
+    if (matchupService) {
+        if (isVariableSetsEnabled(config)) {
+            const res = matchupService.syncFromVariableSets({ reason: 'config-change' });
+            if (!res?.synced) broadcastToOverlays('matchup-update', matchupService.getMatchup());
+        } else {
+            broadcastToOverlays('matchup-update', matchupService.getMatchup());
+        }
+    }
     if (config.credit_suite_enabled !== true) {
         try { creditSuiteExporter?.cancelAll?.(); } catch {}
         try { creditSuiteService?.pauseIfDisabled?.(); } catch {}
@@ -1342,10 +1352,12 @@ const pollService = createPollService({
     chatbotAnnouncer: chatbot
 });
 
-const matchupService = createMatchupService({
+matchupService = createMatchupService({
     dataDir: DATA_DIR,
     broadcastToOverlays,
-    onAlert: (event) => alertEngine.evaluate(event, { isTest: false })
+    onAlert: (event) => alertEngine.evaluate(event, { isTest: false }),
+    getVariableSets: () => (isVariableSetsEnabled(config) ? variablesStore.listSets() : []),
+    isVariableSetsEnabled: () => isVariableSetsEnabled(config)
 });
 
 const tierListService = createTierListService({

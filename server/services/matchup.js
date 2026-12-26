@@ -9,6 +9,11 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+    DEFAULT_VARIABLE_SOURCE,
+    normalizeVariableSource,
+    resolveMatchupFromVariableSets
+} = require('./matchup-variable-sync');
 
 const DEFAULT_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'];
 
@@ -126,6 +131,7 @@ function createDefaultMatchup() {
             }
         ],
         activeQueueIndex: -1,
+        variableSource: { ...DEFAULT_VARIABLE_SOURCE },
         updatedAt: new Date().toISOString()
     };
 }
@@ -134,6 +140,8 @@ function createMatchupService({
     dataDir,
     broadcastToOverlays = () => {},
     onAlert = () => {},
+    getVariableSets = () => [],
+    isVariableSetsEnabled = () => false,
     log = console.log,
     error = console.error
 } = {}) {
@@ -141,6 +149,8 @@ function createMatchupService({
     let activeMatchup = null;
     let clockTimer = null;
     let lastTickAt = Date.now();
+    let lastVariableSyncSig = '';
+    let lastVariableLineupSig = '';
 
     // Clocks never survive a restart in a running state (the ticker is gone).
     function settleClocksAfterLoad(data) {
@@ -164,9 +174,11 @@ function createMatchupService({
                     if (!Array.isArray(data.presets)) data.presets = createDefaultMatchup().presets;
                     if (!Array.isArray(data.history)) data.history = [];
                     if (!data.clock) data.clock = createDefaultMatchup().clock;
+                    data.variableSource = normalizeVariableSource(data.variableSource);
                     settleClocksAfterLoad(data);
                     normalizeScoring(data);
                     activeMatchup = data;
+                    primeVariableSyncSignature();
                     return;
                 }
             }
@@ -175,6 +187,25 @@ function createMatchupService({
         }
         activeMatchup = createDefaultMatchup();
         save();
+    }
+
+    function primeVariableSyncSignature() {
+        if (!activeMatchup) return;
+        const source = normalizeVariableSource(activeMatchup.variableSource);
+        activeMatchup.variableSource = source;
+        if (!isVariableSetsEnabled() || !source.setId) {
+            lastVariableSyncSig = '';
+            lastVariableLineupSig = '';
+            return;
+        }
+        try {
+            const resolved = resolveMatchupFromVariableSets(getVariableSets(), source);
+            lastVariableSyncSig = resolved.snapshotSignature || '';
+            lastVariableLineupSig = resolved.lineupSignature || '';
+        } catch {
+            lastVariableSyncSig = '';
+            lastVariableLineupSig = '';
+        }
     }
 
     function save() {
@@ -300,6 +331,8 @@ function createMatchupService({
         const leader = target > 0 ? activeMatchup.competitors.find(c => Number(c.score) >= target) : null;
         activeMatchup.pendingWinner = leader ? leader.name : (activeMatchup.winner || null);
         activeMatchup.winReady = Boolean(target > 0 && activeMatchup.competitors.some(c => Number(c.score) >= target - 1));
+        activeMatchup.variableSource = normalizeVariableSource(activeMatchup.variableSource);
+        activeMatchup.variableSetsEnabled = Boolean(isVariableSetsEnabled());
         return activeMatchup;
     }
 
@@ -319,6 +352,8 @@ function createMatchupService({
         if (f === 'clock_precise') return m.clock.formattedPrecise || '';
         if (f === 'clock_running') return m.clock.isRunning ? 'true' : 'false';
         if (f === 'clock_mode') return m.clock.mode || '';
+        if (f === 'variable_follow') return (m.variableSetsEnabled && m.variableSource?.enabled) ? 'true' : 'false';
+        if (f === 'variable_set') return m.variableSetsEnabled ? (m.variableSource?.setId || '') : '';
         const compMatch = f.match(/^c([1-4])_(name|score|rounds|tag|color|time|delta|place|finished)$/);
         if (compMatch) {
             const idx = parseInt(compMatch[1], 10) - 1;
@@ -1274,6 +1309,177 @@ function createMatchupService({
         return activeMatchup.clock;
     }
 
+    function getVariableSource() {
+        if (!activeMatchup) load();
+        const enabled = Boolean(isVariableSetsEnabled());
+        const variableSource = normalizeVariableSource(activeMatchup.variableSource);
+        activeMatchup.variableSource = variableSource;
+        if (!enabled) {
+            return {
+                variableSetsEnabled: false,
+                variableSource,
+                preview: null
+            };
+        }
+        const resolved = resolveMatchupFromVariableSets(getVariableSets(), variableSource);
+        return {
+            variableSetsEnabled: true,
+            variableSource,
+            preview: {
+                ok: resolved.ok,
+                reason: resolved.reason,
+                setName: resolved.set ? (resolved.set.name || resolved.set.id) : '',
+                targetSetName: resolved.targetSet ? (resolved.targetSet.name || resolved.targetSet.id) : '',
+                sourceEntryLabel: resolved.sourceEntry ? (resolved.sourceEntry.label || resolved.sourceEntry.id) : '',
+                competitors: resolved.competitors,
+                title: resolved.title,
+                phase: resolved.phase,
+                details: resolved.details,
+                estimate: resolved.estimate
+            }
+        };
+    }
+
+    function setVariableSource(patch = {}, { applyNow = false } = {}) {
+        if (!isVariableSetsEnabled()) {
+            throw new Error('Variable Sets module is disabled');
+        }
+        if (!activeMatchup) load();
+        const prev = normalizeVariableSource(activeMatchup.variableSource);
+        const next = normalizeVariableSource(patch, prev);
+        activeMatchup.variableSource = next;
+        const turnedOn = !prev.enabled && next.enabled;
+        const configChanged = JSON.stringify({ ...prev, enabled: false }) !== JSON.stringify({ ...next, enabled: false });
+        if (configChanged) {
+            lastVariableSyncSig = '';
+            lastVariableLineupSig = '';
+        }
+        save();
+        let sync = { synced: false };
+        if (applyNow || (turnedOn && next.setId)) {
+            sync = syncFromVariableSets({ force: true, reason: applyNow ? 'config-apply' : 'follow-enabled' });
+        } else {
+            primeVariableSyncSignature();
+            broadcastUpdate();
+        }
+        return {
+            variableSource: activeMatchup.variableSource,
+            matchup: getMatchup(),
+            sync
+        };
+    }
+
+    function syncFromVariableSets({ force = false, reset = false, reason = 'auto' } = {}) {
+        if (!activeMatchup) load();
+        if (!isVariableSetsEnabled()) {
+            return { synced: false, disabled: true, matchup: getMatchup() };
+        }
+        const source = normalizeVariableSource(activeMatchup.variableSource);
+        activeMatchup.variableSource = source;
+        if (!force && !source.enabled) {
+            return { synced: false, skipped: 'follow-disabled', matchup: getMatchup() };
+        }
+        if (!source.setId) {
+            return { synced: false, skipped: 'no-set', reason: 'No Variable Set selected.', matchup: getMatchup() };
+        }
+
+        const resolved = resolveMatchupFromVariableSets(getVariableSets(), source);
+        if (!force && resolved.snapshotSignature && resolved.snapshotSignature === lastVariableSyncSig) {
+            return { synced: false, unchanged: true, matchup: getMatchup() };
+        }
+
+        const prevLineupSig = lastVariableLineupSig;
+        lastVariableSyncSig = resolved.snapshotSignature || '';
+        if (resolved.lineupSignature) lastVariableLineupSig = resolved.lineupSignature;
+
+        if (!resolved.ok) {
+            return { synced: false, reason: resolved.reason, matchup: getMatchup() };
+        }
+
+        const lineupChanged = Boolean(prevLineupSig && resolved.lineupSignature && prevLineupSig !== resolved.lineupSignature);
+        const shouldReset = Boolean(reset || (source.resetOnLineupChange && lineupChanged));
+
+        if (source.autoCount && resolved.competitors.length >= 2) {
+            const nextCount = Math.max(2, Math.min(4, resolved.competitors.length));
+            activeMatchup.competitorCount = nextCount;
+            while (activeMatchup.competitors.length < nextCount) {
+                const idx = activeMatchup.competitors.length;
+                activeMatchup.competitors.push({
+                    id: `c${idx + 1}`,
+                    name: `Player ${idx + 1}`,
+                    tag: '',
+                    color: DEFAULT_COLORS[idx % DEFAULT_COLORS.length],
+                    score: 0
+                });
+            }
+            if (activeMatchup.competitors.length > nextCount) {
+                activeMatchup.competitors = activeMatchup.competitors.slice(0, nextCount);
+            }
+        }
+
+        for (let i = 0; i < resolved.competitors.length && i < activeMatchup.competitors.length; i++) {
+            const incoming = resolved.competitors[i];
+            const comp = activeMatchup.competitors[i];
+            if (incoming.name) comp.name = incoming.name;
+            if (source.tagField) comp.tag = incoming.tag || '';
+            if (source.colorField && incoming.color) comp.color = incoming.color;
+            comp.sourceEntryId = incoming.entryId;
+        }
+
+        if (source.titleField && resolved.title) {
+            activeMatchup.title = resolved.title;
+        }
+        if (source.phaseField) {
+            activeMatchup.phase = resolved.phase;
+        }
+        if (source.detailsField) {
+            activeMatchup.details = resolved.details;
+        }
+        if (source.estimateField) {
+            ensureClock();
+            activeMatchup.clock.estimate = resolved.estimate;
+        }
+
+        if (shouldReset) {
+            activeMatchup.competitors.forEach(c => {
+                c.score = 0;
+                c.rounds = 0;
+            });
+            activeMatchup.winner = null;
+            activeMatchup.status = 'ACTIVE';
+            ensureClock();
+            if (activeMatchup.clock.mode === 'race') {
+                ensureCompetitorTimers();
+                activeMatchup.clock.isRunning = false;
+                activeMatchup.clock.elapsed = 0;
+                activeMatchup.clock.startedAt = null;
+                for (const c of activeMatchup.competitors) {
+                    c.timer.elapsed = 0;
+                    c.timer.isRunning = false;
+                    c.timer.finished = false;
+                    c.timer.finishTime = null;
+                    c.timer.finishSeconds = null;
+                    c.timer.place = null;
+                    c.timer.deltaSeconds = null;
+                    c.timer.delta = null;
+                }
+                stopTicker();
+            }
+        }
+
+        checkWinnerCondition();
+        logEvent('variable-sync', `Synced ${resolved.competitors.length} competitor${resolved.competitors.length === 1 ? '' : 's'} from Variable Set "${source.setId}" (${reason})`);
+        save();
+        broadcastUpdate();
+        return {
+            synced: true,
+            lineupChanged,
+            resetApplied: shouldReset,
+            count: resolved.competitors.length,
+            matchup: getMatchup()
+        };
+    }
+
     load();
 
     return {
@@ -1318,6 +1524,10 @@ function createMatchupService({
         toggleCompetitorRace,
         resetCompetitorRace,
         setTargetEstimate,
+        // Variable Set integration
+        getVariableSource,
+        setVariableSource,
+        syncFromVariableSets,
         getField,
         reload: () => {
             activeMatchup = null;

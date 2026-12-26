@@ -58,6 +58,9 @@ function matchupStructureSig(m) {
         clockEnabled: m.clock?.enabled !== false,
         clockMode: m.clock?.mode,
         clockDuration: m.clock?.duration,
+        variableSetsEnabled: Boolean(m.variableSetsEnabled),
+        variableSourceSet: m.variableSource?.setId || '',
+        variableSourceFollow: Boolean(m.variableSource?.enabled),
         competitors: (m.competitors || []).map(c => [c.id, c.name, c.tag, c.color, c.score, c.rounds])
     });
 }
@@ -272,6 +275,16 @@ function mountVersusWidget(el, { fullView = false } = {}) {
                         <button type="button" class="op-btn sm" data-vs-m-act="reset-scores">Reset Scores</button>
                     </div>`}
                 </div>
+                ${(m.variableSetsEnabled && m.variableSource?.setId) ? `
+                <div class="op-panel-row" style="flex-wrap:wrap;gap:.4rem;padding-top:.35rem;border-top:1px solid var(--border);">
+                    <div style="display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;font-size:.74rem;color:var(--text-muted);">
+                        <span class="op-pill ${m.variableSource.enabled ? 'is-live' : ''}">Set: ${esc(m.variableSource.setId)}</span>
+                    </div>
+                    ${readOnly ? '' : `<div class="op-btn-row">
+                        <button type="button" class="op-btn sm ${m.variableSource.enabled ? 'primary' : ''}" data-vs-m-act="var-follow">Follow: ${m.variableSource.enabled ? 'ON' : 'OFF'}</button>
+                        <button type="button" class="op-btn sm" data-vs-m-act="var-sync">Sync Set</button>
+                    </div>`}
+                </div>` : ''}
             </div>`;
         syncTicker();
     };
@@ -418,6 +431,16 @@ function mountVersusWidget(el, { fullView = false } = {}) {
                     }
                     if (res?.matchup) { latestState.matchup = res.matchup; drawFromState(); }
                     else refresh();
+                } else if (act === 'var-follow') {
+                    const res = await api('/api/matchup/variable-source/follow', 'POST', { enabled: 'toggle' });
+                    if (res?.matchup) { latestState.matchup = res.matchup; drawFromState(); }
+                    else refresh();
+                } else if (act === 'var-sync') {
+                    const res = await api('/api/matchup/variable-source/sync', 'POST', {});
+                    if (res?.matchup) { latestState.matchup = res.matchup; drawFromState(); }
+                    else refresh();
+                    if (res?.sync?.synced) toast(`Synced ${res.sync.count} competitor${res.sync.count === 1 ? '' : 's'} from Variable Set`, 'success');
+                    else if (res?.sync?.reason) toast(res.sync.reason, 'info');
                 }
             } catch (err) { toast(err.message, 'error'); }
         }

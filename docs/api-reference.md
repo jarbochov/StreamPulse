@@ -483,6 +483,12 @@ Dedicated scoreboard system for fighting games, speedrun races, multi-player sho
 
 ### Reset Matchup
 - **Endpoint**: `POST /api/matchup/reset`
+
+### Variable Set Sync & Live Follow (Requires `variable_sets_enabled`)
+- **Get Source & Live Preview**: `GET /api/matchup/variable-source` — Returns `{ variableSetsEnabled, variableSource, preview }` showing the configured Variable Set binding and the resolved competitors/metadata preview.
+- **Configure Source**: `POST /api/matchup/variable-source` (or `PUT`) — Saves the Variable Set link and optionally applies it immediately (`syncNow: true`). Supports `mode`: `"linked"` (follow `ref` / `ref_list` role fields on a parent set like `lineup` → `people`), `"slots"`, `"group"`, or `"all"`, plus `selector` (`"active"`, `"slot:1"`, `"entry:<id>"`), `roleFields`, `nameField`, `tagField`, `colorField`, optional `titleField` / `phaseField` / `detailsField` / `estimateField`, `autoCount` (2–4), and `resetOnLineupChange` (resets scores and race clocks only when resolved competitor IDs change). Returns HTTP `403` when Variable Sets are disabled.
+- **Sync Competitors Now**: `GET` or `POST /api/matchup/variable-source/sync` — Pulls the latest competitors and mapped match metadata immediately (optional `?reset=1` or `{ "reset": true }`).
+- **Toggle Live Follow**: `GET` or `POST /api/matchup/variable-source/follow?enabled=toggle|1|0` — Enables, pauses, or toggles automatic syncing whenever the linked Variable Set changes (manual Versus tweaks and side swaps remain intact until the Variable Set data actually changes).
 - **Description**: Resets the entire matchup scoreboard back to initial default state.
 
 ### Matchup Fight Card / Exhibition Queue

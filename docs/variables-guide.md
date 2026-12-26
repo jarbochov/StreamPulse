@@ -178,6 +178,16 @@ An empty or deleted source entry shows no linked entries, rather than falling ba
 
 The same model works for a production rundown's presenters, a team's roster, or a project's assigned equipment.
 
+#### Driving Versus Scoreboards & Tournaments from Variable Sets
+
+When **Variable Sets** (`variable_sets_enabled`) is enabled, **Versus Studio** (`/versus.html`) automatically reveals three Variable Set tools (completely hidden when the module is disabled):
+
+1. **Matchup Variable Set Sync**: Open the **Variable Set Sync** drawer on the Matchup tab to bind Versus either to **Linked Role Fields** (for example, `Lineup` Slot 1 → `player_1..player_4` → `People`) or directly to a set's **Live Slots**, **In Group**, or **All Enabled** entries. Map **Name**, **Tag**, **Color**, and optional **Match Title / Phase / Details / Race Estimate**, choose whether to auto-adjust competitors (2–4), and either click **Sync Now** or enable **Live Follow**. Manual edits and `Swap P1 ↔ P2` stay untouched until the Variable Set actually changes, and scores/race clocks stay intact unless you opt into **Reset scores & race clocks when lineup changes** (which only triggers when the player IDs change, never on typo/pronoun/color edits).
+2. **Per-Competitor Quick Picker**: Click the compact **Set** button on any exhibition competitor card to search and load a single entry's Name, Tag, and Color directly from any Variable Set.
+3. **Tournament Bracket Import**: Click **From Variable Set…** in the Tournament Entrants toolbar to populate up to 32 entrants (All Enabled, In Group, or Live Slots) with optional tags.
+
+Operator Mode's Versus card and Bitfocus Companion (`matchup_general` + `matchup_variable_follow` feedback + `$(streampulse:matchup_variable_set)` / `$(streampulse:matchup_variable_follow)`) also expose live Sync and Follow controls.
+
 #### Example: reusable equipment, achievements or badges
 
 1. Create an **Equipment** set with Name and Image. Add Sword, Shield and Badge entries. In Sword's entry editor, add Wood / Steel / Legendary upgrade levels with their own images.

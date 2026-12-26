@@ -395,6 +395,10 @@
                                             Import CSV/JSON
                                             <input type="file" id="tourney-import-file" accept=".csv,.json,.txt" hidden onchange="importTourneyEntrantsFile(this)">
                                         </label>
+                                        <button type="button" id="btn-tourney-import-varset" class="btn-secondary btn-sm" hidden onclick="openTourneyVariableSetModal()" title="Import entrants from a StreamPulse Variable Set">
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                                            From Variable Set…
+                                        </button>
                                     </div>
                                 </div>
 
@@ -589,6 +593,23 @@
                             <div class="mini-preview-stage">
                                 <iframe id="matchup-mini-preview-frame" title="Live Scoreboard Mini-Preview" loading="lazy"></iframe>
                             </div>
+                        </details>
+
+                        <!-- Variable Set Sync Drawer (Strictly hidden when Variable Sets module is disabled) -->
+                        <details class="card-section vs-var-panel" id="matchup-varset-panel" hidden>
+                            <summary class="vs-var-summary">
+                                <span class="vs-var-summary-left">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                                    <span>Variable Set Sync</span>
+                                    <span id="vs-varset-status-pill" class="vs-var-pill">Off</span>
+                                </span>
+                                <span class="vs-var-summary-right">
+                                    <button type="button" id="vs-varset-header-sync" class="btn-secondary btn-sm" hidden onclick="syncMatchupFromVariableSetNow(event)" title="Sync competitors now from the linked Variable Set">
+                                        Sync Now
+                                    </button>
+                                </span>
+                            </summary>
+                            <div id="matchup-varset-body" class="vs-var-body"></div>
                         </details>
 
                         <details class="card-section" id="matchup-setup" style="margin-bottom: 1rem;">

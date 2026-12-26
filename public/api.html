@@ -3043,13 +3043,36 @@
                 {
                     method: 'GET', path: '/api/matchup',
                     desc: 'Get current matchup state, clock, and scores',
-                    details: 'Returns full matchup state: { title, phase, bestOf, targetScore, competitors, clock, history, queue }.'
+                    details: 'Returns full matchup state: { title, phase, bestOf, targetScore, competitors, clock, history, queue, variableSource, variableSetsEnabled }.'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/variable-source',
+                    desc: 'Get Versus Variable Set sync config and live preview',
+                    details: 'Returns { variableSetsEnabled, variableSource, preview } including the resolved competitor list (up to 4) and mapped match metadata when Variable Sets are enabled.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/variable-source',
+                    desc: 'Configure Variable Set sync for Versus (requires variable_sets_enabled)',
+                    details: 'Updates the matchup Variable Set link ({ enabled, setId, mode: "linked"|"slots"|"group"|"all", selector, roleFields, nameField, tagField, colorField, titleField, phaseField, detailsField, estimateField, autoCount, resetOnLineupChange, syncNow }). Returns HTTP 403 when Variable Sets are disabled.',
+                    body: '{ "enabled": true, "setId": "lineup", "mode": "linked", "selector": "slot:1", "roleFields": ["player_1", "player_2"], "tagField": "pronouns", "colorField": "accent", "syncNow": true }'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/variable-source/sync',
+                    desc: 'Companion trigger to sync Versus competitors from linked Variable Set',
+                    companion: true,
+                    details: 'Immediately pulls competitors and mapped match metadata from the configured Variable Set (also accepts POST). Optional ?reset=1 resets scores and race clocks. Returns HTTP 403 when Variable Sets are disabled.'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/variable-source/follow',
+                    desc: 'Companion trigger to toggle Versus live Variable Set follow',
+                    companion: true,
+                    details: 'Enables, pauses, or toggles Live Variable Set Follow (also accepts POST). Parameters: ?enabled=1|0|toggle. Returns HTTP 403 when Variable Sets are disabled.'
                 },
                 {
                     method: 'GET', path: '/api/matchup/field/:field',
                     desc: 'Get single plain-text matchup field for Stream Deck display',
                     companion: true,
-                    details: 'Returns raw plain-text value of a specific field (e.g. title, phase, clock, c1_name, c1_score, c1_time, c1_delta, c2_score, winner, winReady). Query parameter: ?format=text.'
+                    details: 'Returns raw plain-text value of a specific field (e.g. title, phase, clock, c1_name, c1_score, c1_time, c1_delta, c2_score, winner, winReady, variable_follow, variable_set). Query parameter: ?format=text.'
                 },
                 {
                     method: 'PUT', path: '/api/matchup',

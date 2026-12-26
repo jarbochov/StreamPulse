@@ -850,6 +850,82 @@ function createTwitchRoutes({
             return true;
         }
 
+        if (pathname === '/api/matchup/variable-source' && req.method === 'GET') {
+            if (!matchupService) {
+                sendError(res, 501, 'Matchup service not available');
+                return true;
+            }
+            const info = matchupService.getVariableSource();
+            sendJson(res, { status: 'ok', ...info });
+            return true;
+        }
+
+        if (pathname === '/api/matchup/variable-source' && (req.method === 'POST' || req.method === 'PUT')) {
+            if (!matchupService) {
+                sendError(res, 501, 'Matchup service not available');
+                return true;
+            }
+            try {
+                const raw = await readRequestBody(req);
+                const body = raw ? JSON.parse(raw) : {};
+                const applyNow = body.syncNow === true || body.applyNow === true;
+                const result = matchupService.setVariableSource(body, { applyNow });
+                sendJson(res, { status: 'ok', ...result, ...matchupService.getVariableSource() });
+            } catch (err) {
+                const status = /disabled/i.test(err.message) ? 403 : 400;
+                sendError(res, status, err.message);
+            }
+            return true;
+        }
+
+        if (pathname === '/api/matchup/variable-source/sync' && (req.method === 'POST' || req.method === 'GET')) {
+            if (!matchupService) {
+                sendError(res, 501, 'Matchup service not available');
+                return true;
+            }
+            try {
+                const body = await parseJsonOrQuery(req, url);
+                const reset = body.reset === true || body.reset === '1' || body.reset === 'true';
+                const sync = matchupService.syncFromVariableSets({ force: true, reset, reason: 'api' });
+                if (sync.disabled) {
+                    sendError(res, 403, 'Variable Sets module is disabled');
+                    return true;
+                }
+                sendJson(res, { status: 'ok', sync, matchup: sync.matchup, ...matchupService.getVariableSource() });
+            } catch (err) {
+                sendError(res, 400, err.message);
+            }
+            return true;
+        }
+
+        if (pathname === '/api/matchup/variable-source/follow' && (req.method === 'POST' || req.method === 'GET')) {
+            if (!matchupService) {
+                sendError(res, 501, 'Matchup service not available');
+                return true;
+            }
+            try {
+                const body = await parseJsonOrQuery(req, url);
+                const current = matchupService.getVariableSource();
+                if (!current.variableSetsEnabled) {
+                    sendError(res, 403, 'Variable Sets module is disabled');
+                    return true;
+                }
+                const rawEnabled = body.enabled;
+                let nextEnabled;
+                if (rawEnabled === undefined || String(rawEnabled).toLowerCase() === 'toggle') {
+                    nextEnabled = !current.variableSource.enabled;
+                } else {
+                    nextEnabled = rawEnabled === true || rawEnabled === 1 || String(rawEnabled).toLowerCase() === 'true' || String(rawEnabled) === '1';
+                }
+                const result = matchupService.setVariableSource({ enabled: nextEnabled }, { applyNow: nextEnabled });
+                sendJson(res, { status: 'ok', ...result, ...matchupService.getVariableSource() });
+            } catch (err) {
+                const status = /disabled/i.test(err.message) ? 403 : 400;
+                sendError(res, status, err.message);
+            }
+            return true;
+        }
+
         if (pathname === '/api/matchup' && req.method === 'POST') {
             if (!matchupService) {
                 sendError(res, 501, 'Matchup service not available');

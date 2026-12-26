@@ -1722,6 +1722,9 @@
                         <tr><td><code>/api/matchup/score</code></td><td>POST</td><td>Increment, decrement, or set competitor score.</td></tr>
                         <tr><td><code>/api/matchup/swap</code></td><td>POST</td><td>Swap Player 1 and Player 2 sides and metadata.</td></tr>
                         <tr><td><code>/api/matchup/reset-scores</code></td><td>POST</td><td>Reset scores to 0 for next set while preserving names.</td></tr>
+                        <tr><td><code>/api/matchup/variable-source</code></td><td>GET / POST</td><td>Read or configure Versus Variable Set sync (linked roles, slots, group, or all enabled; requires <code>variable_sets_enabled</code>).</td></tr>
+                        <tr><td><code>/api/matchup/variable-source/sync</code></td><td>GET / POST</td><td>Immediately pull competitors and mapped match info from the linked Variable Set.</td></tr>
+                        <tr><td><code>/api/matchup/variable-source/follow</code></td><td>GET / POST</td><td>Enable, pause, or toggle Live Variable Set Follow (<code>?enabled=1|0|toggle</code>).</td></tr>
                         <tr><td><code>/api/matchup/presets</code></td><td>GET / POST</td><td>List or save matchup configuration presets.</td></tr>
                         <tr><td><code>/api/matchup/presets/load</code></td><td>POST</td><td>Load a matchup preset directly to live scoreboard: <code>{ id }</code>.</td></tr>
                         <tr><td><code>/api/matchup/queue</code></td><td>GET / POST</td><td>List fight card queue or add new match with persisted competitor names.</td></tr>
