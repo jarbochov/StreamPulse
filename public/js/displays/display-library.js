@@ -471,8 +471,19 @@ function cardIllustration(kind) {
     }
 }
 
-function obsUrlFor(id) {
-    return `${location.origin}/overlays/display.html?id=${encodeURIComponent(id)}`;
+function obsUrlFor(id, binding = null) {
+    const params = new URLSearchParams();
+    params.set('id', id);
+    if (binding && typeof binding === 'object') {
+        if (binding.setId) params.set('set', binding.setId);
+        if (binding.selector && binding.selector !== 'active') params.set('selector', binding.selector);
+        if (Array.isArray(binding.path) && binding.path.length) params.set('path', binding.path.join(','));
+        if (Array.isArray(binding.fields) && binding.fields.length) params.set('fields', binding.fields.join(','));
+        if (binding.tracker) params.set('tracker', binding.tracker);
+        if (binding.rows) params.set('rows', binding.rows);
+        if (binding.variableName) params.set('var', binding.variableName);
+    }
+    return `${location.origin}/overlays/display.html?${params.toString()}`;
 }
 
 function operatorUrlFor(id) {
@@ -2334,7 +2345,7 @@ function installEvents() {
     $('#copy-obs-url')?.addEventListener('click', () => {
         if (state.draft?.id) {
             const autostart = state.draft.kind === 'countdown' && $('#countdown-autostart').checked;
-            copyToClipboard(obsUrlFor(state.draft.id) + (autostart ? '&autostart=true' : ''), 'OBS URL');
+            copyToClipboard(obsUrlFor(state.draft.id, state.previewBinding) + (autostart ? '&autostart=true' : ''), 'OBS URL');
         }
     });
     $('#open-operator')?.addEventListener('click', event => {
