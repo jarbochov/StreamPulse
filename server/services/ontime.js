@@ -34,7 +34,8 @@ const {
     resolveMultiValuesInSet,
     resolveEffectiveCatalogLinks,
     buildCatalogAuditForLink,
-    enrichEventWithCatalogs
+    enrichEventWithCatalogs,
+    getCatalogOverrideForOntimeField
 } = require('./ontime-catalogs');
 
 const DEFAULT_CONFIG = Object.freeze({
@@ -116,8 +117,21 @@ function normalizePersistedState(input = {}) {
                     if (k) roles[k] = cleanStr(val, 120);
                 }
             }
+            const catalogs = {};
+            if (ov.catalogs && typeof ov.catalogs === 'object') {
+                for (const [ck, val] of Object.entries(ov.catalogs)) {
+                    const k = cleanStr(ck, 100);
+                    if (!k) continue;
+                    if (Array.isArray(val)) {
+                        catalogs[k] = val.map(v => cleanStr(v, 120)).filter(Boolean).slice(0, 32);
+                    } else {
+                        catalogs[k] = cleanStr(val, 120);
+                    }
+                }
+            }
             cueOverrides[id] = {
                 roles,
+                catalogs,
                 notes: cleanStr(ov.notes, 200),
                 updatedAt: Number(ov.updatedAt) || Date.now()
             };
@@ -295,18 +309,29 @@ function createOntimeService({
     function resolveEventFieldValue(event, fieldDef, setsById, effectiveLinks = []) {
         if (!event) return { value: '', raw: '', matched: true, overridden: false };
         const override = persisted.cueOverrides[event.id];
-        const hasOverride = Boolean(override?.roles && Object.prototype.hasOwnProperty.call(override.roles, fieldDef.roleKey));
-        const rawText = hasOverride ? override.roles[fieldDef.roleKey] : getCustomValue(event, fieldDef.ontimeField);
+        const hasRoleOverride = Boolean(override?.roles && Object.prototype.hasOwnProperty.call(override.roles, fieldDef.roleKey));
+        const catOv = !hasRoleOverride
+            ? getCatalogOverrideForOntimeField(event, fieldDef.ontimeField, effectiveLinks, persisted.cueOverrides, persisted.config.fieldMap)
+            : { hasOverride: false, value: '' };
+        const hasOverride = hasRoleOverride || catOv.hasOverride;
+        const rawText = hasRoleOverride
+            ? override.roles[fieldDef.roleKey]
+            : (catOv.hasOverride
+                ? (Array.isArray(catOv.value) ? catOv.value.join(', ') : catOv.value)
+                : getCustomValue(event, fieldDef.ontimeField));
         if (fieldDef.kind === 'text') {
-            if (fieldDef.ontimeField === 'title') return { value: hasOverride ? rawText : (event.title || ''), raw: event.title || '', matched: true, overridden: hasOverride };
+            if (fieldDef.ontimeField === 'title') return { value: hasOverride ? (event.title || rawText) : (event.title || ''), raw: event.title || '', matched: true, overridden: hasOverride };
             if (fieldDef.ontimeField === 'estimate') return { value: hasOverride ? rawText : (event.estimate || ''), raw: event.estimate || '', matched: true, overridden: hasOverride };
             return { value: rawText, raw: rawText, matched: true, overridden: hasOverride };
         }
         if (fieldDef.kind === 'tags') {
-            const tokens = splitMultiValues(rawText);
+            const tokens = catOv.hasOverride && Array.isArray(catOv.value) ? catOv.value : splitMultiValues(rawText);
             return { value: tokens, raw: rawText, matched: true, overridden: hasOverride };
         }
         if (fieldDef.kind === 'ref_list') {
+            if (catOv.hasOverride && Array.isArray(catOv.value)) {
+                return { value: catOv.value, raw: rawText, matched: true, overridden: true };
+            }
             if (!rawText) return { value: [], raw: '', matched: true, overridden: hasOverride };
             const targetSet = setsById.get(fieldDef._catalogSetId);
             if (!targetSet) return { value: [], raw: rawText, matched: false, overridden: hasOverride, warning: `Target set "${fieldDef._catalogSetId}" not found` };
@@ -423,14 +448,20 @@ function createOntimeService({
                     const maxSlots = Number(targetSet.slotsCount) || 0;
                     for (const f of rule.fields) {
                         if (f.spread || f.slot === 0) {
-                            // Spread all matched values from one Ontime field across Slots 1..maxSlots (clearing unused slots!)
-                            const rawText = getCustomValue(currentEvent, f.ontimeField);
-                            const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
-                            if (res.unmatched.length) {
-                                warnings.push(`${currentEvent.title || currentEvent.id}: Unmatched ${res.unmatched.join(', ')} in set "${targetSet.name || targetSet.id}"`);
-                            }
+                            // Spread all matched values from one Ontime field across Slots 1..maxSlots (honoring per-cue catalog overrides!)
+                            const catOv = getCatalogOverrideForOntimeField(currentEvent, f.ontimeField, effectiveLinks, persisted.cueOverrides, persisted.config.fieldMap);
+                            const matchedIds = catOv.hasOverride
+                                ? (Array.isArray(catOv.value) ? catOv.value : (catOv.value ? [catOv.value] : []))
+                                : (() => {
+                                    const rawText = getCustomValue(currentEvent, f.ontimeField);
+                                    const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
+                                    if (res.unmatched.length) {
+                                        warnings.push(`${currentEvent.title || currentEvent.id}: Unmatched ${res.unmatched.join(', ')} in set "${targetSet.name || targetSet.id}"`);
+                                    }
+                                    return res.matchedIds;
+                                })();
                             for (let s = 1; s <= maxSlots; s++) {
-                                const entryId = res.matchedIds[s - 1] || '';
+                                const entryId = matchedIds[s - 1] || '';
                                 try {
                                     if (entryId) variablesStore.assignSetSlot(targetSet.id, s, entryId);
                                     else variablesStore.clearSetSlot(targetSet.id, s);
@@ -453,9 +484,15 @@ function createOntimeService({
                         }
                     }
                 } else if (rule.targetMode === 'group' && currentEvent) {
-                    // Sync target Variable Set's `inGroup` membership across all matched tokens from configured Ontime field(s)
+                    // Sync target Variable Set's `inGroup` membership across all matched tokens (honoring per-cue catalog overrides!)
                     const activeIds = new Set();
                     for (const f of rule.fields) {
+                        const catOv = getCatalogOverrideForOntimeField(currentEvent, f.ontimeField, effectiveLinks, persisted.cueOverrides, persisted.config.fieldMap);
+                        if (catOv.hasOverride) {
+                            const vals = Array.isArray(catOv.value) ? catOv.value : (catOv.value ? [catOv.value] : []);
+                            for (const id of vals) activeIds.add(id);
+                            continue;
+                        }
                         const rawText = getCustomValue(currentEvent, f.ontimeField);
                         if (!rawText) continue;
                         const res = resolveMultiValuesInSet(rawText, targetSet, effectiveLinks, persisted.catalogAliases, persisted.personAliases);
@@ -789,8 +826,9 @@ function createOntimeService({
     function setCueOverride(cueId, override = {}) {
         const id = cleanStr(cueId, 80);
         if (!id) throw new Error('Cue ID is required');
-        const prev = persisted.cueOverrides[id] || { roles: {}, notes: '' };
-        const roles = { ...prev.roles };
+        const prev = persisted.cueOverrides[id] || { roles: {}, catalogs: {}, notes: '' };
+        const roles = { ...(prev.roles || {}) };
+        const catalogs = { ...(prev.catalogs || {}) };
         if (override.roles && typeof override.roles === 'object') {
             for (const [k, v] of Object.entries(override.roles)) {
                 const ck = cleanStr(k, 60);
@@ -800,11 +838,25 @@ function createOntimeService({
                 else roles[ck] = cv;
             }
         }
-        if (Object.keys(roles).length === 0 && !cleanStr(override.notes ?? prev.notes, 200)) {
+        if (override.catalogs && typeof override.catalogs === 'object') {
+            for (const [k, v] of Object.entries(override.catalogs)) {
+                const ck = cleanStr(k, 100);
+                if (!ck) continue;
+                if (v === '__reset__' || v === null) {
+                    delete catalogs[ck];
+                } else if (Array.isArray(v)) {
+                    catalogs[ck] = v.map(x => cleanStr(x, 120)).filter(Boolean).slice(0, 32);
+                } else {
+                    catalogs[ck] = cleanStr(v, 120);
+                }
+            }
+        }
+        if (Object.keys(roles).length === 0 && Object.keys(catalogs).length === 0 && !cleanStr(override.notes ?? prev.notes, 200)) {
             delete persisted.cueOverrides[id];
         } else {
             persisted.cueOverrides[id] = {
                 roles,
+                catalogs,
                 notes: override.notes !== undefined ? cleanStr(override.notes, 200) : (prev.notes || ''),
                 updatedAt: Date.now()
             };

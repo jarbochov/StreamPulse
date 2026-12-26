@@ -509,6 +509,15 @@ test('Ontime service drives Marathon Lineup set -> Versus Live Follow, respects 
         const inGroupIds = syncedTagsSet.roster.filter(e => e.inGroup).map(e => e.id);
         assert.deepEqual(inGroupIds, ['speedrun', 'any_percent', 'race'], 'targetMode=group must mark only matched tags In Group');
         assert.deepEqual(syncedTagsSet.slots, ['speedrun', 'any_percent', 'race'], 'slots spread must fill Slots 1..N with all matched tags');
+
+        // Per-cue catalog overrides (Systems + Tags) propagate to Schedule Feed & synced Variable Sets without touching Ontime!
+        ontime.setCueOverride('cue_1', { catalogs: { system_tech: 'snes', tags: ['casual'] } });
+        assert.equal(scheduleFeed.getSnapshot().current.systemTech, 'Super Nintendo');
+        assert.deepEqual(scheduleFeed.getSnapshot().current.tags, ['#casual']);
+        const tagsAfterOverride = store.listSets().find(s => s.id === 'tags');
+        assert.deepEqual(tagsAfterOverride.roster.filter(e => e.inGroup).map(e => e.id), ['casual'], 'Per-cue tag override must update synced In-Group set');
+        assert.deepEqual(tagsAfterOverride.slots, ['casual', '', ''], 'Per-cue tag override must update spread slots and clear extras');
+        ontime.deleteCueOverride('cue_1');
     } finally {
         ontime.destroy();
         matchup.destroy();
@@ -783,6 +792,12 @@ test('Decoupled Schedule Display (stacked & rotating) and Ontime Studio render c
         ]);
         await page.waitForFunction(() => document.querySelectorAll('[data-ot-filter-idx]').length === 2);
         await page.waitForSelector('#ot-fm-tags');
+
+        // Verify Live Rundown (#rundown) exposes per-cue Linked Catalog dropdowns (System / System Tech) once Systems is linked!
+        await page.goto(`${origin}/tools/ontime.html#rundown`);
+        await page.waitForSelector('select[data-ot-cat-ov-cue="cue_1"][data-ot-cat-ov-key="system_tech"]');
+        await page.select('select[data-ot-cat-ov-cue="cue_1"][data-ot-cat-ov-key="system_tech"]', 'snes');
+        await page.waitForFunction(() => document.querySelector('select[data-ot-cat-ov-cue="cue_1"][data-ot-cat-ov-key="system_tech"]')?.classList.contains('is-overridden'));
 
         // 4. Twitch Category Sync tab: PlaceholderPicker on Stream Title Template + smart Best Guess + 1-click Accept + manual rule
         await page.click('[data-ot-tab="twitch"]');

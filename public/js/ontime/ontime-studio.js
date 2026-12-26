@@ -228,10 +228,127 @@ function renderRundownPanel() {
     const overrides = ontimeState.cueOverrides || {};
     const peopleSet = getActivePeopleSet();
     const roster = (peopleSet?.roster || []).filter(e => e && e.enabled !== false);
+    const catalogLinks = Array.isArray(ontimeState.catalogLinks) ? ontimeState.catalogLinks : [];
+    const setsById = new Map(variableSets.map(s => [s.id, s]));
+    const extraCatalogLinks = catalogLinks
+        .filter(l => l && l.kind !== 'people' && l.enabled !== false && l.setId && setsById.has(l.setId))
+        .map(l => ({ link: l, set: setsById.get(l.setId), roster: (setsById.get(l.setId).roster || []).filter(e => e && e.enabled !== false) }));
+    const hasExtraCatalogs = extraCatalogLinks.length > 0;
     const catalogAudits = Array.isArray(ontimeState.catalogAudits) ? ontimeState.catalogAudits : [];
     const totalUnmatchedCatalogs = catalogAudits.reduce((sum, a) => sum + (Number(a.unmatchedCount) || 0), 0);
     const nowRef = st.countdownActive ? Date.now() : (cur?.expectedStartMs || Date.now());
     const needsSetup = !st.connected && !allEvents.length;
+
+    const renderCueCatalogControls = (ev, ov) => {
+        if (ev.isBreak || !hasExtraCatalogs) return '<span style="font-size:0.74rem;color:var(--text-muted);">—</span>';
+        const ovCats = ov?.catalogs || {};
+        const cells = [];
+
+        const renderSelectCell = ({ label, key, rawVal, matchedMeta, setRoster }) => {
+            const isOver = Object.prototype.hasOwnProperty.call(ovCats, key);
+            const ovVal = isOver ? ovCats[key] : undefined;
+            const currentVal = isOver ? String(ovVal || '') : (matchedMeta?.entryId || '');
+            const isUnmatched = !isOver && Boolean(rawVal) && !matchedMeta?.entryId;
+            const cls = isOver ? ' is-overridden' : (isUnmatched ? ' is-unmatched' : '');
+            const badge = isUnmatched
+                ? ' · <span style="color:var(--warn);">Unmatched</span>'
+                : (matchedMeta?.status === 'aliased' && !isOver ? ' · <span style="color:var(--accent);">Linked</span>' : '');
+            return `
+                <label class="ot-role-cell">
+                    <span class="ot-role-label">${esc(label)}${badge}</span>
+                    <select class="ot-role-select${cls}" data-ot-cat-ov-cue="${esc(ev.id)}" data-ot-cat-ov-key="${esc(key)}">
+                        <option value="__reset__">— Ontime (${esc(rawVal || 'Empty')}) —</option>
+                        <option value=""${isOver && ovVal === '' ? ' selected' : ''}>(Clear / None)</option>
+                        ${setRoster.map(entry => `<option value="${esc(entry.id)}"${currentVal === entry.id ? ' selected' : ''}>${esc(entry.label || entry.id)}</option>`).join('')}
+                    </select>
+                </label>
+            `;
+        };
+
+        const renderMultiTagCell = ({ label, key, activeIds, isOver, setRoster }) => {
+            const activeSetIds = new Set(activeIds);
+            return `
+                <div class="ot-role-cell" style="grid-column:1 / -1;">
+                    <span class="ot-role-label">${esc(label)}${isOver ? ' · <span style="color:var(--accent);">Overridden</span>' : ''}</span>
+                    <div class="ot-tag-toggle-grid" data-ot-tag-group-cue="${esc(ev.id)}" data-ot-tag-group-key="${esc(key)}" data-ot-tag-active="${esc(activeIds.join(','))}">
+                        ${setRoster.map(entry => {
+                            const isOn = activeSetIds.has(entry.id);
+                            return `<button type="button" class="ot-tag-toggle${isOn ? ' is-on' : ''}${isOn && isOver ? ' is-overridden' : ''}" data-ot-cat-tag-cue="${esc(ev.id)}" data-ot-cat-tag-key="${esc(key)}" data-ot-cat-tag-id="${esc(entry.id)}" aria-pressed="${isOn}">${esc(entry.label || entry.id)}</button>`;
+                        }).join('')}
+                        ${isOver ? `<button type="button" class="ot-tag-toggle" data-ot-cat-tag-reset="${esc(ev.id)}" data-ot-cat-tag-key="${esc(key)}" title="Restore from Ontime">Reset</button>` : ''}
+                    </div>
+                </div>
+            `;
+        };
+
+        for (const { link, roster: catRoster } of extraCatalogLinks) {
+            if (link.kind === 'systems') {
+                cells.push(renderSelectCell({
+                    label: 'System',
+                    key: 'system',
+                    rawVal: ev.rawSystem || ev.system || '',
+                    matchedMeta: ev.systemMeta,
+                    setRoster: catRoster
+                }));
+                cells.push(renderSelectCell({
+                    label: 'System Tech',
+                    key: 'system_tech',
+                    rawVal: ev.rawSystemTech || ev.systemTech || '',
+                    matchedMeta: ev.systemTechMeta,
+                    setRoster: catRoster
+                }));
+            } else if (link.kind === 'games') {
+                cells.push(renderSelectCell({
+                    label: 'Game',
+                    key: 'game',
+                    rawVal: ev.rawTitle || ev.title || '',
+                    matchedMeta: ev.gameMeta,
+                    setRoster: catRoster
+                }));
+            } else if (link.kind === 'tags') {
+                const isOver = Object.prototype.hasOwnProperty.call(ovCats, 'tags');
+                const activeIds = isOver
+                    ? (Array.isArray(ovCats.tags) ? ovCats.tags : [])
+                    : (ev.tagsMeta || []).map(t => t.entryId).filter(Boolean);
+                cells.push(renderMultiTagCell({
+                    label: link.name || 'Tags',
+                    key: 'tags',
+                    activeIds,
+                    isOver,
+                    setRoster: catRoster
+                }));
+            } else {
+                const resolvedMap = ev.resolvedCatalogs?.[link.id] || {};
+                for (const fName of (link.ontimeFields || [])) {
+                    const key = `${link.id}:${fName}`;
+                    if (link.multiValue) {
+                        const isOver = Object.prototype.hasOwnProperty.call(ovCats, key);
+                        const resolvedArr = Array.isArray(resolvedMap[fName]) ? resolvedMap[fName] : [];
+                        const activeIds = isOver
+                            ? (Array.isArray(ovCats[key]) ? ovCats[key] : [])
+                            : resolvedArr.map(r => r.entryId).filter(Boolean);
+                        cells.push(renderMultiTagCell({
+                            label: `${link.name} (${fName})`,
+                            key,
+                            activeIds,
+                            isOver,
+                            setRoster: catRoster
+                        }));
+                    } else {
+                        const meta = resolvedMap[fName] || null;
+                        cells.push(renderSelectCell({
+                            label: (link.ontimeFields || []).length > 1 ? `${link.name}: ${fName}` : link.name,
+                            key,
+                            rawVal: meta?.raw || ev.custom?.[fName] || '',
+                            matchedMeta: meta,
+                            setRoster: catRoster
+                        }));
+                    }
+                }
+            }
+        }
+        return cells.length ? `<div class="ot-role-grid">${cells.join('')}</div>` : '<span style="font-size:0.74rem;color:var(--text-muted);">—</span>';
+    };
 
     const renderSystemBadge = ev => {
         if (!ev?.system) return '';
@@ -299,9 +416,9 @@ function renderRundownPanel() {
         <div class="ot-card">
             <div class="ot-card-head">
                 <div>
-                    <strong class="ot-card-title">Live Rundown &amp; People Assignments</strong>
+                    <strong class="ot-card-title">Live Rundown &amp; Per-Cue Overrides</strong>
                     <div class="ot-subtext">
-                        Swapping a person on a run replaces them immediately on your <strong>Schedule Overlays</strong> and synced Variable Sets without writing back to Ontime.
+                        Swapping a person, system, game, tag, or custom catalog entry on any run updates your <strong>Schedule Overlays</strong> and synced Variable Sets immediately without writing back to Ontime.
                         ${totalUnmatchedCatalogs > 0 ? `<button type="button" class="btn btn-sm" style="margin-left:0.4rem;" data-ot-tab="catalogs">Fix ${totalUnmatchedCatalogs} Unmatched Catalog Item${totalUnmatchedCatalogs === 1 ? '' : 's'}</button>` : ''}
                     </div>
                 </div>
@@ -338,6 +455,7 @@ function renderRundownPanel() {
                             <th>Title &amp; System</th>
                             <th>In</th>
                             <th>${peopleSet ? `People (${esc(peopleSet.name || peopleSet.id)} Set)` : 'Ontime People'}</th>
+                            ${hasExtraCatalogs ? '<th>Linked Catalogs (Systems / Games / Tags)</th>' : ''}
                             <th></th>
                         </tr>
                     </thead>
@@ -345,7 +463,7 @@ function renderRundownPanel() {
                         ${allEvents.length ? allEvents.map(ev => {
                             const isCurrent = cur?.id === ev.id;
                             const ov = overrides[ev.id];
-                            const hasOv = Boolean(ov && Object.keys(ov.roles || {}).length);
+                            const hasOv = Boolean(ov && (Object.keys(ov.roles || {}).length || Object.keys(ov.catalogs || {}).length));
                             const relText = ev.expectedStartMs && !isCurrent ? formatRel(ev.expectedStartMs - nowRef) : (isCurrent ? 'NOW' : '—');
                             const slots = peopleSet && !ev.isBreak ? getCueRoleSlots(ev, peopleSet) : [];
                             return `
@@ -389,12 +507,13 @@ function renderRundownPanel() {
                                             </div>
                                         ` : `<span style="font-size:0.76rem;color:var(--text-muted);">${esc([...(ev.players || []), ...(ev.hosts || []), ...(ev.commentators || [])].join(', ') || '—')}</span>`}
                                     </td>
+                                    ${hasExtraCatalogs ? `<td>${renderCueCatalogControls(ev, ov)}</td>` : ''}
                                     <td style="white-space:nowrap;">
                                         ${hasOv ? `<button type="button" class="btn btn-sm" data-ot-clear-ov="${esc(ev.id)}">Reset</button>` : ''}
                                     </td>
                                 </tr>
                             `;
-                        }).join('') : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:1.25rem;">No rundown cues loaded yet. Enter your Ontime URL above and click Save &amp; Connect.</td></tr>'}
+                        }).join('') : `<tr><td colspan="${hasExtraCatalogs ? 6 : 5}" style="text-align:center;color:var(--text-muted);padding:1.25rem;">No rundown cues loaded yet. Enter your Ontime URL above and click Save &amp; Connect.</td></tr>`}
                     </tbody>
                 </table>
             </div>
@@ -937,6 +1056,40 @@ document.addEventListener('click', async e => {
         return;
     }
 
+    const tagResetBtn = e.target.closest('[data-ot-cat-tag-reset]');
+    if (tagResetBtn) {
+        const cueId = tagResetBtn.dataset.otCatTagReset;
+        const key = tagResetBtn.dataset.otCatTagKey;
+        try {
+            ontimeState = await api(`/api/ontime/overrides/${encodeURIComponent(cueId)}`, 'POST', {
+                catalogs: { [key]: '__reset__' }
+            });
+            renderAll();
+            toast('Tag override reset to Ontime');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
+    const tagToggleBtn = e.target.closest('[data-ot-cat-tag-cue]');
+    if (tagToggleBtn) {
+        const cueId = tagToggleBtn.dataset.otCatTagCue;
+        const key = tagToggleBtn.dataset.otCatTagKey;
+        const entryId = tagToggleBtn.dataset.otCatTagId;
+        const groupEl = tagToggleBtn.closest('[data-ot-tag-active]');
+        const currentIds = (groupEl?.dataset.otTagActive || '').split(',').filter(Boolean);
+        const nextIds = currentIds.includes(entryId)
+            ? currentIds.filter(id => id !== entryId)
+            : [...currentIds, entryId];
+        try {
+            ontimeState = await api(`/api/ontime/overrides/${encodeURIComponent(cueId)}`, 'POST', {
+                catalogs: { [key]: nextIds }
+            });
+            renderAll();
+            toast('Updated run tags across schedule & Variable Sets');
+        } catch (err) { showError(err.message); }
+        return;
+    }
+
     const clearOv = e.target.closest('[data-ot-clear-ov]');
     if (clearOv) {
         try {
@@ -1306,6 +1459,21 @@ document.addEventListener('change', async e => {
         if (ruleDraft.fields[idx]) {
             ruleDraft.fields[idx].slot = val;
             ruleDraft.fields[idx].spread = val === 0;
+        }
+        return;
+    }
+    const catSel = t.closest('select[data-ot-cat-ov-cue]');
+    if (catSel) {
+        const cueId = catSel.dataset.otCatOvCue;
+        const key = catSel.dataset.otCatOvKey;
+        try {
+            ontimeState = await api(`/api/ontime/overrides/${encodeURIComponent(cueId)}`, 'POST', {
+                catalogs: { [key]: catSel.value }
+            });
+            renderAll();
+            toast('Updated cue mapping across schedule & overlays');
+        } catch (err) {
+            showError(err.message);
         }
         return;
     }
