@@ -676,7 +676,12 @@ export function summary(r, whenOnly) {
         if (verb) return `When someone ${verb}${m ? ' ' + m : ''}${unit && m ? ' ' + unit : ''}${r.trigger === 'redeem' && c.rewardName ? ` "${c.rewardName}"` : ''}${c.cooldownSeconds ? ` (${c.cooldownSeconds}s cooldown)` : ''}`;
         return when;
     }
-    const extras = [r.actions.timer.enabled ? 'trigger a timer' : '', r.actions.http.enabled ? `send a webhook${r.actions.http.delay > 0 ? ` (after ${r.actions.http.delay}s)` : ''}` : ''].filter(Boolean);
+    const extras = [
+        r.actions.timer.enabled ? 'trigger a timer' : '',
+        r.actions.chat.enabled ? (r.actions.chat.random ? 'send a random chat message' : 'send a chat message') : '',
+        r.actions.companion.enabled ? 'press a Companion button' : '',
+        r.actions.http.enabled ? `send a webhook${r.actions.http.delay > 0 ? ` (after ${r.actions.http.delay}s)` : ''}` : ''
+    ].filter(Boolean);
     if (r.webhookOnly) {
         const actStr = extras.length ? extras.join(' and ') : 'run its actions only';
         return `${when}, ${actStr} silently without on-screen overlay or page takeovers.${r.enabled ? '' : ' (This rule is currently disabled.)'}`;
