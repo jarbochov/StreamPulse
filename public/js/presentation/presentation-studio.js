@@ -805,6 +805,12 @@ async function init() {
         getContext: () => ({ project, slide, slideCue, slideReplacesLegacy }),
         onPreviewModeChange: active => {
             document.querySelector('.presentation-studio')?.classList.toggle('is-timeline-preview', active);
+        },
+        onMotionChange: () => {
+            renderMotion();
+            renderSlideCue();
+            renderSlides();
+            syncDirty();
         }
     });
     $('delete').onclick = remove;

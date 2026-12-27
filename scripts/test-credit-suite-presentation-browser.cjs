@@ -1346,12 +1346,17 @@ describe('Presentation Studio and live output', () => {
         assert.equal(convertedSlide.nativeCanvas.replacesLegacy, true);
         assert.ok(convertedSlide.nativeCanvas.elements.length >= 2);
 
-        // Verify Slide Timeline renders converted layer tracks and toggles Play / Edit Layout
+        // Verify Slide Timeline renders converted layer tracks, assigns 1-by-1 reveals, steps through reveals, and clears reveals
         await p.waitForFunction(() => document.querySelectorAll('#presentation-timeline [data-tl-item]').length >= 2);
+        await p.click('[data-tl-stagger-builds]');
+        await p.waitForFunction(() => !document.querySelector('[data-tl-build-next]')?.disabled);
         await p.click('[data-tl-play]');
         await p.waitForFunction(() => document.querySelector('.presentation-studio')?.classList.contains('is-timeline-preview'));
+        await p.click('[data-tl-build-next]');
         await p.click('[data-tl-edit]');
         await p.waitForFunction(() => !document.querySelector('.presentation-studio')?.classList.contains('is-timeline-preview'));
+        await p.click('[data-tl-clear-builds]');
+        await p.waitForFunction(() => document.querySelector('[data-tl-build-next]')?.disabled === true);
 
         // Verify left-rail slide creation and duplication
         await p.click('#new-slide');

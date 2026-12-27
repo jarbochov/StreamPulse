@@ -4,7 +4,7 @@ import { createCreditSuiteRenderer } from '../credit-suite/credit-suite-renderer
 const OPEN_KEY = 'streampulse.presentation-studio.timeline-open';
 const ZOOM_KEY = 'streampulse.presentation-studio.timeline-zoom';
 
-export function createPresentationTimeline({ root, previewHost, getContext, onPreviewModeChange }) {
+export function createPresentationTimeline({ root, previewHost, getContext, onPreviewModeChange, onMotionChange }) {
     const engine = window.StreamPulseCreditSuiteEngine;
     let renderer = null;
     let previewActive = false;
@@ -292,6 +292,94 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         el.motion = engine.normalizeLayerMotion(motion);
         changed(true);
         if (previewActive) syncPreviewProject(true);
+        onMotionChange?.();
+        refresh();
+    }
+
+    function syncExportBuildTimes(ctx) {
+        if (!ctx?.slideCue) return;
+        const builds = [...new Set((state.overlay?.elements || [])
+            .filter(el => el.visible !== false && el.motion?.startMode === 'build')
+            .map(el => Number(el.motion?.buildIndex) || 1))].sort((a, b) => a - b);
+        if (!builds.length) {
+            ctx.slideCue.exportBuildTimes = [];
+            return;
+        }
+        const existing = Array.isArray(ctx.slideCue.exportBuildTimes) ? ctx.slideCue.exportBuildTimes.slice() : [];
+        const dur = Math.max(builds.length + 1, Number(ctx.slideCue.exportDurationSec) || 8);
+        ctx.slideCue.exportDurationSec = dur;
+        const step = dur / (builds.length + 1);
+        ctx.slideCue.exportBuildTimes = builds.map((_, i) => {
+            const prev = Number(existing[i]);
+            if (Number.isFinite(prev) && prev > (i > 0 ? Number(existing[i - 1]) || 0 : 0) && prev < dur) return prev;
+            return Math.round((step * (i + 1)) * 100) / 100;
+        });
+    }
+
+    function setLayerReveal(elId, value) {
+        const el = (state.overlay?.elements || []).find(item => item.id === elId);
+        if (!el) return;
+        const motion = engine.normalizeLayerMotion(el.motion);
+        if (value === 'slide') {
+            motion.startMode = 'at';
+            motion.atSec = 0;
+            motion.delaySec = 0;
+            motion.enter.delaySec = 0;
+        } else if (value.startsWith('step:')) {
+            motion.startMode = 'build';
+            motion.buildIndex = Math.max(1, Number(value.slice(5)) || 1);
+            motion.atSec = 0;
+            motion.delaySec = 0;
+            motion.enter.delaySec = 0;
+            const ctx = getContext();
+            if (ctx?.slideCue && ctx.slideCue.advance === 'auto') {
+                ctx.slideCue.advance = 'hold';
+            }
+        }
+        el.motion = engine.normalizeLayerMotion(motion);
+        syncExportBuildTimes(getContext());
+        changed(true);
+        if (previewActive) syncPreviewProject(true);
+        onMotionChange?.();
+        refresh();
+    }
+
+    function applySequentialReveals() {
+        const elements = (state.overlay?.elements || []).filter(el => el.visible !== false);
+        if (!elements.length) return;
+        elements.forEach((el, idx) => {
+            const motion = engine.normalizeLayerMotion(el.motion);
+            motion.startMode = 'build';
+            motion.buildIndex = idx + 1;
+            motion.atSec = 0;
+            motion.delaySec = 0;
+            motion.enter.delaySec = 0;
+            el.motion = engine.normalizeLayerMotion(motion);
+        });
+        const ctx = getContext();
+        if (ctx?.slideCue && ctx.slideCue.advance === 'auto') ctx.slideCue.advance = 'hold';
+        syncExportBuildTimes(ctx);
+        changed(true);
+        if (previewActive) syncPreviewProject(true);
+        onMotionChange?.();
+        refresh();
+    }
+
+    function clearAllReveals() {
+        const elements = state.overlay?.elements || [];
+        if (!elements.length) return;
+        elements.forEach(el => {
+            const motion = engine.normalizeLayerMotion(el.motion);
+            motion.startMode = 'at';
+            motion.atSec = 0;
+            motion.delaySec = 0;
+            motion.enter.delaySec = 0;
+            el.motion = engine.normalizeLayerMotion(motion);
+        });
+        syncExportBuildTimes(getContext());
+        changed(true);
+        if (previewActive) syncPreviewProject(true);
+        onMotionChange?.();
         refresh();
     }
 
@@ -404,13 +492,14 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         const scrollTop = prevScroll?.scrollTop || 0;
         const scrollLeft = prevScroll?.scrollLeft || 0;
 
+        const maxBuild = Math.min(64, Math.max(4, ...(info.builds || []).map(b => b + 1), tracks.length));
         root.classList.toggle('is-collapsed', !open);
         root.innerHTML = `
             <div class="ps-tl-head">
                 <button type="button" class="ps-tl-toggle" data-tl-toggle aria-expanded="${open}" title="${open ? 'Collapse timeline' : 'Expand timeline'}">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="${open ? '6 9 12 15 18 9' : '9 6 15 12 9 18'}"/></svg>
-                    <strong>Timeline</strong>
-                    <span class="ps-tl-count">${tracks.length} layer${tracks.length === 1 ? '' : 's'}</span>
+                    <strong>Timeline &amp; Reveals</strong>
+                    <span class="ps-tl-count">${tracks.length} layer${tracks.length === 1 ? '' : 's'}${info.builds.length ? ` · ${info.builds.length} reveal${info.builds.length === 1 ? '' : 's'}` : ''}</span>
                 </button>
                 <span class="ps-tl-clock" data-tl-clock></span>
                 <span class="spacer"></span>
@@ -419,9 +508,13 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
                     <button type="button" data-tl-edit title="Return to interactive layout editing">Edit Layout</button>
                     <button type="button" data-tl-play title="Play or pause slide preview">Play</button>
                     <button type="button" data-tl-replay title="Replay slide from 0.0s">Replay</button>
-                    ${info.builds.length ? `<button type="button" data-tl-build-prev title="Undo last reveal">Prev Reveal</button><button type="button" data-tl-build-next title="Trigger next reveal">Next Reveal</button>` : ''}
-                    <label class="ps-tl-time-wrap">t<input type="number" min="0" max="3600" step="0.1" value="0.0" data-tl-time aria-label="Preview time in seconds">s</label>
                     <span class="divider"></span>
+                    <button type="button" data-tl-build-prev title="${info.builds.length ? 'Undo last reveal in preview' : 'Assign a Reveal step below first'}"${info.builds.length ? '' : ' disabled'}>Prev Reveal</button>
+                    <button type="button" data-tl-build-next title="${info.builds.length ? 'Trigger next reveal in preview' : 'Assign a Reveal step below first'}"${info.builds.length ? '' : ' disabled'}>Next Reveal</button>
+                    ${tracks.length ? `<button type="button" data-tl-stagger-builds title="Reveal one layer per click (Reveal 1, 2, 3...)">1-by-1 Reveals</button>` : ''}
+                    ${info.builds.length ? `<button type="button" data-tl-clear-builds title="Show all layers with slide entrance">Clear Reveals</button>` : ''}
+                    <span class="divider"></span>
+                    <label class="ps-tl-time-wrap">t<input type="number" min="0" max="3600" step="0.1" value="0.0" data-tl-time aria-label="Preview time in seconds">s</label>
                     <button type="button" data-tl-zoom-fit title="Fit slide duration">Fit</button>
                     <button type="button" data-tl-zoom-out aria-label="Zoom out">-</button>
                     <input type="range" min="25" max="800" step="5" value="${zoom}" data-tl-zoom aria-label="Timeline zoom">
@@ -434,6 +527,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
                 <div class="ps-tl-grid">
                     <div class="ps-tl-row ps-tl-ruler-row">
                         <span class="ps-tl-label-head">Layer</span>
+                        <span class="ps-tl-label-head">Reveal</span>
                         <div class="ps-tl-ruler" data-tl-ruler role="slider" tabindex="0" aria-label="Slide playhead" aria-valuemin="0" aria-valuemax="${duration}" aria-valuenow="0">
                             <i class="ps-tl-playhead" data-build="0" hidden></i>
                         </div>
@@ -446,11 +540,17 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
                         const start = tr.startSec + tr.motion.enter.delaySec;
                         const dur = Math.max(0.08, tr.motion.enter.durationSec);
                         const enterLabel = tr.motion.enter.type === 'none' ? 'Appear' : tr.motion.enter.type;
+                        const revealVal = tr.buildIndex ? `step:${tr.buildIndex}` : 'slide';
                         return `<div class="ps-tl-row${selected ? ' selected' : ''}">
                             <button type="button" class="ps-tl-name" data-tl-select="${esc(tr.elId)}">
                                 <span class="ps-tl-name-text">${esc(name)}</span>
-                                <small>${tr.buildIndex ? `Reveal #${tr.buildIndex}` : 'On enter'}</small>
                             </button>
+                            <div class="ps-tl-reveal-cell">
+                                <select class="ps-tl-reveal" data-tl-reveal="${esc(tr.elId)}" aria-label="Reveal step for ${esc(name)}">
+                                    <option value="slide"${revealVal === 'slide' ? ' selected' : ''}>With slide</option>
+                                    ${Array.from({ length: maxBuild }, (_, i) => `<option value="step:${i + 1}"${revealVal === `step:${i + 1}` ? ' selected' : ''}>Reveal ${i + 1}</option>`).join('')}
+                                </select>
+                            </div>
                             <div class="ps-tl-lane">
                                 <div class="ps-tl-bar${tr.buildIndex ? ' is-build' : ''}" data-tl-item="${esc(tr.id)}" style="left:${(start / duration) * 100}%;width:${(dur / duration) * 100}%">
                                     <span class="ps-tl-bar-label" tabindex="0" role="slider" aria-label="${esc(name)} start time" aria-valuemin="0" aria-valuemax="3600" aria-valuenow="${start.toFixed(2)}">${esc(enterLabel)}</span>
@@ -479,6 +579,11 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
             root.querySelector('[data-tl-replay]')?.addEventListener('click', () => enterPreview(true));
             root.querySelector('[data-tl-build-prev]')?.addEventListener('click', () => stepBuild(true));
             root.querySelector('[data-tl-build-next]')?.addEventListener('click', () => stepBuild(false));
+            root.querySelector('[data-tl-stagger-builds]')?.addEventListener('click', applySequentialReveals);
+            root.querySelector('[data-tl-clear-builds]')?.addEventListener('click', clearAllReveals);
+            root.querySelectorAll('[data-tl-reveal]').forEach(sel => {
+                sel.addEventListener('change', () => setLayerReveal(sel.dataset.tlReveal, sel.value));
+            });
             root.querySelector('[data-tl-time]')?.addEventListener('change', e => seekTo(e.target.value));
             root.querySelector('[data-tl-zoom-fit]')?.addEventListener('click', () => setZoom(100, true));
             root.querySelector('[data-tl-zoom-out]')?.addEventListener('click', () => setZoom(zoom <= 100 ? Math.max(25, zoom - 25) : zoom - 50));

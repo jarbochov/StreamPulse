@@ -51,7 +51,9 @@
 .ps-tl-time-wrap input { width: 52px; padding: .18rem .3rem; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
 .ps-tl-scroll { overflow: auto; flex: 1; min-height: 92px; max-height: 192px; }
 .ps-tl-grid { min-width: 100%; display: grid; }
-.ps-tl-row { display: grid; grid-template-columns: 150px minmax(240px, 1fr) 86px; align-items: center; border-bottom: 1px solid var(--border-soft); min-height: 28px; }
+.ps-tl-row { display: grid; grid-template-columns: 140px 104px minmax(200px, 1fr) 86px; align-items: center; border-bottom: 1px solid var(--border-soft); min-height: 30px; }
+.ps-tl-reveal-cell { padding: 0 .3rem; }
+.ps-tl-reveal { padding: .16rem .3rem; font-size: 11px; height: 24px; }
 .ps-tl-row.selected { background: color-mix(in srgb, var(--accent-strong) 10%, transparent); }
 .ps-tl-ruler-row { position: sticky; top: 0; z-index: 4; background: var(--panel-2); font-size: 10.5px; color: var(--muted); min-height: 24px; }
 .ps-tl-label-head, .ps-tl-val-head { padding: 0 .5rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; font-size: 10px; }
