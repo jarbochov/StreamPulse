@@ -163,17 +163,18 @@ describe('Presentation Studio and live output', () => {
         await p.click('#add-menu [data-add="data-display"]');
         await p.waitForSelector('#properties [data-inspector-panel]');
         await p.click('[data-act="preset"]');
-        await p.type('dialog [name="name"]', 'Fictional Preset');
-        await p.click('dialog button[type="submit"]');
-        await p.waitForFunction(() => !document.querySelector('dialog'));
+        await p.waitForSelector('dialog[open] [name="name"]');
+        await p.type('dialog[open] [name="name"]', 'Fictional Preset');
+        await p.click('dialog[open] button[type="submit"]');
+        await p.waitForFunction(() => !document.querySelector('dialog[open]'));
         await p.waitForFunction(async () => (await (await fetch('/api/overlay-presets')).json()).length > 0);
         await p.click('#add-element');
         await p.waitForSelector('#add-menu.open #add-preset');
         await p.click('#add-preset');
-        await p.waitForSelector('dialog [name="id"]');
-        await p.select('dialog [name="id"]', presets[0].id);
-        await p.click('dialog button[type="submit"]');
-        await p.waitForFunction(() => !document.querySelector('dialog'));
+        await p.waitForSelector('dialog[open] [name="id"]');
+        await p.select('dialog[open] [name="id"]', presets[0].id);
+        await p.click('dialog[open] button[type="submit"]');
+        await p.waitForFunction(() => !document.querySelector('dialog[open]'));
         await p.click('#save');
         await p.waitForFunction(() => document.querySelector('#dirty')?.hidden);
         const saved = service.getProject(demo.id).blocks.find(block => block.id === 'opening');
@@ -1358,9 +1359,41 @@ describe('Presentation Studio and live output', () => {
         await p.click('[data-tl-clear-builds]');
         await p.waitForFunction(() => document.querySelector('[data-tl-build-next]')?.disabled === true);
 
-        // Verify left-rail slide creation and duplication
+        // Verify left-rail slide creation, duplication, and reveals on a non-first slide
         await p.click('#new-slide');
         await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 3);
+        await p.click('#add-element');
+        await p.waitForSelector('#add-menu.open [data-add="text"]');
+        await p.click('#add-menu [data-add="text"]');
+        await p.click('#add-element');
+        await p.waitForSelector('#add-menu.open [data-add="shape"]');
+        await p.click('#add-menu [data-add="shape"]');
+        await p.click('[data-tl-stagger-builds]');
+        await p.click('[data-tl-play]');
+        await p.waitForFunction(() => {
+            const nodes = [...document.querySelectorAll('#timeline-preview .cs-presentation-native [data-element-id]')];
+            return nodes.length === 2 && nodes.every(n => n.style.visibility === 'hidden');
+        });
+        await p.click('[data-tl-build-next]');
+        await p.waitForFunction(() => {
+            const nodes = [...document.querySelectorAll('#timeline-preview .cs-presentation-native [data-element-id]')];
+            return nodes.length === 2 && nodes[0].style.visibility !== 'hidden' && nodes[1].style.visibility === 'hidden';
+        });
+        await p.click('[data-tl-edit]');
+        await p.click('#add-element');
+        await p.waitForSelector('#add-menu.open [data-add="image"]');
+        await p.click('#add-menu [data-add="image"]');
+        await p.waitForSelector('#properties #open-assets');
+        await p.click('#properties #open-assets');
+        await p.waitForFunction(() => Boolean(document.querySelector('#asset-dialog')?.open));
+        const hasStandardPicker = await p.evaluate(() => Boolean(
+            document.querySelector('#asset-dialog #asset-search')
+            && document.querySelector('#asset-dialog #asset-grid')
+            && document.querySelector('#asset-dialog #asset-upload')
+            && document.querySelector('#asset-dialog #asset-igdb-btn')
+        ));
+        assert.equal(hasStandardPicker, true, 'Presentation Studio should use the standard visual asset picker dialog');
+        await p.click('#asset-close');
         await p.click('#presentation-slides .ps-slide-item.selected .ps-slide-dup');
         await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 4);
         await p.close();

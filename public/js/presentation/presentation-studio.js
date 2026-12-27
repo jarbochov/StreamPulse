@@ -1,5 +1,5 @@
 import {
-    $, esc, ICON, TYPE_META, state, prefs, normalizeLoaded, ensureCurPage, createElementData,
+    $, esc, ICON, TYPE_META, state, prefs, toast, byId, normalizeLoaded, ensureCurPage, createElementData,
     setSelection, selectedElements, primary, normalizeZ, changed, snapshot, pushHistory,
     updateHistoryUI, undo, redo, registerRenderAll, registerFitView, registerSelectionChange,
     groupSelection, ungroupSelection, boundsOf, visualBoxOf, scaleSnapshot, applyScale,
@@ -8,6 +8,7 @@ import {
 import { syncCanvasUI, renderCanvas, renderSelectionUI, fitView, zoomAt, initCanvasGestures } from '../editor/editor-canvas.js';
 import { renderLayers, updateLayerSelection, registerLayerCallbacks, initLayersAndPages } from '../editor/editor-layers.js';
 import { renderProperties, syncGeometryInputs, initInspectorEvents, registerInspectorCallbacks, loadAssetTags } from '../editor/editor-inspector.js';
+import { initEditorAssetPicker } from '../editor/editor-asset-picker.js';
 import { alignmentOffset, distributionOffsets } from '../editor-geometry.js';
 import { itemMotionHtml, bindMotionControls } from '../motion-controls.js';
 import { openStudioDialog } from '../studio-dialog.js';
@@ -15,6 +16,7 @@ import { createCreditSuiteRenderer } from '../credit-suite/credit-suite-renderer
 import { createPresentationTimeline } from './presentation-timeline.js';
 
 const engine = window.StreamPulseCreditSuiteEngine;
+const shared = window.OverlayShared || {};
 const params = new URLSearchParams(location.search);
 const clone = value => JSON.parse(JSON.stringify(value));
 let projects = [], project = null, slide = null, saving = false;
@@ -411,22 +413,6 @@ function fitToMedia(element, url, type) {
         timeout = setTimeout(done, 4000);
     });
 }
-async function pickAsset(id, onPick) {
-    const target = state.overlay.elements.find(item => item.id === id) || primary();
-    if (!target) return;
-    try {
-        const assets = await request('/api/custom-overlays/assets');
-        const kind = target.type === 'video' ? 'video' : ['text', 'markdown', 'random-text'].includes(target.type) ? 'text' : 'image';
-        const choices = (Array.isArray(assets) ? assets : assets.assets || []).filter(asset => asset.kind === kind);
-        const values = await openStudioDialog({ title: 'Choose Asset', accept: 'Select',
-            content: `<label>Asset<select name="url" required><option value="">Choose an asset</option>${choices.map(asset => `<option value="${esc(asset.url)}">${esc(asset.label || asset.name)}</option>`).join('')}</select></label>` });
-        if (!values?.url || !state.overlay.elements.includes(target)) return;
-        if (onPick) onPick(values.url);
-        else if (kind === 'text') target.source = { ...target.source, mode: 'file', path: values.url };
-        else target.src = values.url;
-        renderAll(); changed(true);
-    } catch (problem) { error(problem.message); }
-}
 function showLegacy() {
     if (!project || !slide) return;
     legacyRenderer ||= createCreditSuiteRenderer($('legacy-slide'), { interactive: false, muteOutput: true });
@@ -781,12 +767,39 @@ async function command(name) {
 async function init() {
     registerRenderAll(renderAll); registerFitView(fitView); registerSelectionChange(selectChanged);
     registerLayerCallbacks({ onRenderCanvas: renderCanvas, onRenderProperties: renderProperties, onRenderAll: renderAll });
+    const assetPicker = initEditorAssetPicker({
+        state,
+        shared,
+        primary,
+        byId,
+        selectedElements,
+        uploadAsset: upload,
+        fitToMedia,
+        toast,
+        onAddImageElement: async asset => {
+            timeline?.exitPreview();
+            if (state.overlay.elements.length >= 100) return error('A slide can contain at most 100 native layers.');
+            const element = createElementData('image', { src: asset.url, name: asset.label || asset.name || 'Image' });
+            element.motion = engine.normalizeLayerMotion();
+            state.overlay.elements.push(element);
+            await fitToMedia(element, asset.url, 'image');
+            normalizeZ();
+            renderAll();
+            setSelection([element.id]);
+            changed(true);
+            toast(`Imported artwork: ${asset.label || asset.name}`, 'success');
+        },
+        onApplied: () => {
+            renderAll();
+            changed(true);
+        }
+    });
     registerInspectorCallbacks({
         onRunAction: action, onAlignSelection: align, onDistributeSelection: distribute, onUploadAsset: upload, onFitToMedia: fitToMedia,
         onOpenObsModal: () => error('OBS source linking is not available in Presentation Studio yet.'),
         onRefreshObsSources: async () => error('OBS source linking is not available in Presentation Studio yet.'),
         onSnapObsLayer: async () => error('OBS source linking is not available in Presentation Studio yet.'),
-        onOpenAssetDialog: pickAsset,
+        onOpenAssetDialog: (targetId, onPick) => assetPicker.openAssetPicker(targetId, onPick),
         onScaleSelectionBy: percent => {
             const items = selectedElements(), snaps = scaleSnapshot(items), bounds = boundsOf(items);
             if (!snaps.length || !(percent > 0)) return;

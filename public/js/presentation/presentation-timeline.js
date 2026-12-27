@@ -64,6 +64,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         const r = ensureRenderer();
         const prev = keepTime ? r.getPreviewState?.() : null;
         r.setProject(virtual.project);
+        r.previewCue?.(virtual.slide.id, { allBuilds: false });
         if (prev && prev.cueId === virtual.slide.id && !prev.layout) {
             r.seek?.(prev.timeSec || 0);
         }
@@ -87,11 +88,13 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         if (!virtual) return;
         setPreviewActive(true);
         if (restart) {
-            renderer.restartPreview?.();
+            renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+            renderer.play?.();
         } else {
             const st = renderer.getPreviewState?.();
             if (!st || st.layout || st.cueId !== virtual.slide.id) {
-                renderer.restartPreview?.();
+                renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+                renderer.play?.();
             } else {
                 renderer.play?.();
             }
@@ -127,7 +130,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
             const virtual = syncPreviewProject(false);
             if (!virtual) return;
             setPreviewActive(true);
-            renderer.restartPreview?.();
+            renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
             renderer.pause?.();
         } else {
             renderer?.pause?.();
@@ -141,7 +144,8 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
             const virtual = syncPreviewProject(false);
             if (!virtual) return;
             setPreviewActive(true);
-            renderer.restartPreview?.();
+            renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+            renderer.seek?.(0);
         }
         renderer?.previewBuild?.(back);
         if (!back) renderer?.play?.();
