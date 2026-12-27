@@ -6,14 +6,15 @@ const path = require('path');
 const os = require('os');
 const { createAlertEngine, normalizeConfig } = require('../server/services/alerts.js');
 
-function createTempEngine(initialConfig = {}) {
+function createTempEngine(initialConfig = {}, extra = {}) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-alert-test-'));
     const dispatched = [];
     const engine = createAlertEngine({
         dataDir: tempDir,
         broadcast: (type, payload) => dispatched.push({ type, payload }),
         runTimerAction: () => {},
-        log: () => {}
+        log: () => {},
+        ...extra
     });
     if (Object.keys(initialConfig).length) {
         engine.setConfig(initialConfig);
@@ -1422,6 +1423,64 @@ test('replayLast replays the last 1..N shown alerts in chronological order', () 
         engine.control('skip');
         const alertsAfterSkip = dispatched.filter(d => d.type === 'alert').map(d => d.payload.user);
         assert.deepEqual(alertsAfterSkip.slice(-2), ['Second', 'Third']);
+    } finally {
+        cleanup();
+    }
+});
+
+test('alert chat action supports multi-line random responses without immediate repeats', () => {
+    const sent = [];
+    const { engine, cleanup } = createTempEngine({
+        settings: { enabled: true, gapSeconds: 0 },
+        rules: [
+            {
+                id: 'chat-random-rule',
+                trigger: 'follow',
+                conditions: { cooldownSeconds: 0 },
+                variants: [{ id: 'v1', title: 'Hi {{alert.user}}', duration: 2 }],
+                actions: {
+                    chat: {
+                        enabled: true,
+                        random: true,
+                        cooldownSeconds: 0,
+                        template: 'Welcome {{alert.user}}!\nGlad to have you, {{alert.user}}!\n\nThanks for following, {{alert.user}}!'
+                    }
+                }
+            },
+            {
+                id: 'chat-single-rule',
+                trigger: 'bits',
+                conditions: { cooldownSeconds: 0 },
+                variants: [{ id: 'v2', title: 'Bits', duration: 2 }],
+                actions: {
+                    chat: {
+                        enabled: true,
+                        random: false,
+                        cooldownSeconds: 0,
+                        template: 'Line A {{alert.user}}\nLine B'
+                    }
+                }
+            }
+        ]
+    }, { sendChat: msg => sent.push(msg) });
+    try {
+        const expected = new Set([
+            'Welcome Alice!',
+            'Glad to have you, Alice!',
+            'Thanks for following, Alice!'
+        ]);
+        for (let i = 0; i < 6; i++) {
+            engine.handleEvent({ type: 'follow', user: 'Alice', dedupeMs: 0 });
+            engine.control('skip');
+        }
+        assert.equal(sent.length, 6);
+        for (let i = 0; i < sent.length; i++) {
+            assert.ok(expected.has(sent[i]), `unexpected chat line: ${sent[i]}`);
+            if (i > 0) assert.notEqual(sent[i], sent[i - 1], 'consecutive alerts must not repeat the same random chat line');
+        }
+        sent.length = 0;
+        engine.handleEvent({ type: 'bits', user: 'Bob', amount: 100, dedupeMs: 0 });
+        assert.deepEqual(sent, ['Line A Bob Line B']);
     } finally {
         cleanup();
     }

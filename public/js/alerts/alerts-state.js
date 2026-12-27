@@ -287,7 +287,7 @@ export const blankRule = (trigger, id) => ({
     enabled: true,
     priority: 'normal',
     conditions: { minAmount: 0, maxAmount: 0, exactAmount: 0, amountMode: 'min', tier: '', tiers: [], rewardName: '', rewardIds: [], source: 'any', cooldownSeconds: 0, command: '', permission: 'everyone' },
-    actions: { timer: { enabled: false, action: 'start', timerId: '' }, http: { enabled: false, url: '', method: 'POST', delaySeconds: 0 }, chat: { enabled: false, message: '', cooldownSeconds: 30 }, companion: { enabled: false, page: 1, row: 0, col: 0 } },
+    actions: { timer: { enabled: false, action: 'start', timerId: '' }, http: { enabled: false, url: '', method: 'POST', delaySeconds: 0 }, chat: { enabled: false, template: '', random: false, cooldownSeconds: 30 }, companion: { enabled: false, page: 1, row: 0, col: 0 } },
     variants: [newVariant(trigger)]
 });
 

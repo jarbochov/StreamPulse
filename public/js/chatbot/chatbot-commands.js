@@ -123,12 +123,119 @@ export function commandHtml(c, i) {
     </details>`;
 }
 
+const CMD_FILTER_KEY = 'streampulse:chatbot:cmdFilters';
+
+function readCmdFilterPrefs() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(CMD_FILTER_KEY) || '{}') || {};
+        return {
+            q: String(parsed.q || ''),
+            status: ['all', 'enabled', 'disabled'].includes(parsed.status) ? parsed.status : 'all',
+            access: ['all', 'everyone', 'subs', 'mods'].includes(parsed.access) ? parsed.access : 'all',
+            feature: ['all', 'reply', 'silent', 'random', 'http', 'counter', 'limited'].includes(parsed.feature) ? parsed.feature : 'all',
+            sort: ['default', 'name-asc', 'name-desc', 'enabled-first', 'disabled-first'].includes(parsed.sort) ? parsed.sort : 'default'
+        };
+    } catch {
+        return { q: '', status: 'all', access: 'all', feature: 'all', sort: 'default' };
+    }
+}
+
+function saveCmdFilterPrefs(prefs) {
+    try { localStorage.setItem(CMD_FILTER_KEY, JSON.stringify(prefs)); } catch { /* optional */ }
+}
+
+export function applyCommandFilters() {
+    const commandsEl = $('commands');
+    if (!commandsEl) return;
+    const q = ($('cmd-filter')?.value || '').trim().toLowerCase();
+    const status = $('cmd-filter-status')?.value || 'all';
+    const access = $('cmd-filter-access')?.value || 'all';
+    const feature = $('cmd-filter-feature')?.value || 'all';
+    const sort = $('cmd-sort')?.value || 'default';
+    saveCmdFilterPrefs({ q: $('cmd-filter')?.value || '', status, access, feature, sort });
+
+    const items = [...commandsEl.querySelectorAll('.item')];
+    commandsEl.style.display = 'flex';
+    commandsEl.style.flexDirection = 'column';
+
+    const meta = items.map((item, idx) => {
+        const name = item.querySelector('[data-k="name"]')?.value || '';
+        const aliases = item.querySelector('[data-k="aliases"]')?.value || '';
+        const response = item.querySelector('[data-k="response"]')?.value || '';
+        const httpUrl = item.querySelector('[data-k="httpUrl"]')?.value || '';
+        const enabled = item.querySelector('[data-k="enabled"]')?.checked !== false;
+        const acc = item.querySelector('[data-k="access"]')?.value || 'everyone';
+        const silent = item.querySelector('[data-k="silent"]')?.checked === true;
+        const random = item.querySelector('[data-k="random"]')?.checked === true;
+        const useHttp = item.querySelector('[data-k="useHttp"]')?.checked === true;
+        const useCounter = item.querySelector('[data-k="useCounter"]')?.checked === true;
+        const hasLimit = Boolean(
+            (item.querySelector('[data-k="cooldown"]')?.value || '').trim()
+            || (item.querySelector('[data-k="userCooldown"]')?.value || '').trim()
+            || (item.querySelector('[data-k="limit"]')?.value || '').trim()
+        );
+        return { item, idx, name, aliases, response, httpUrl, enabled, acc, silent, random, useHttp, useCounter, hasLimit };
+    });
+
+    let visible = 0;
+    for (const m of meta) {
+        const matchQ = !q
+            || m.name.toLowerCase().includes(q)
+            || m.aliases.toLowerCase().includes(q)
+            || m.response.toLowerCase().includes(q)
+            || m.httpUrl.toLowerCase().includes(q);
+        const matchStatus = status === 'all' || (status === 'enabled' ? m.enabled : !m.enabled);
+        const matchAccess = access === 'all' || m.acc === access;
+        const matchFeature = feature === 'all'
+            || (feature === 'reply' && !m.silent)
+            || (feature === 'silent' && m.silent)
+            || (feature === 'random' && m.random)
+            || (feature === 'http' && m.useHttp)
+            || (feature === 'counter' && m.useCounter)
+            || (feature === 'limited' && m.hasLimit);
+        const show = matchQ && matchStatus && matchAccess && matchFeature;
+        m.item.style.display = show ? '' : 'none';
+        if (show) visible += 1;
+    }
+
+    const sorted = [...meta];
+    if (sort === 'name-asc') sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.idx - b.idx);
+    else if (sort === 'name-desc') sorted.sort((a, b) => b.name.localeCompare(a.name, undefined, { sensitivity: 'base' }) || a.idx - b.idx);
+    else if (sort === 'enabled-first') sorted.sort((a, b) => (Number(b.enabled) - Number(a.enabled)) || a.idx - b.idx);
+    else if (sort === 'disabled-first') sorted.sort((a, b) => (Number(a.enabled) - Number(b.enabled)) || a.idx - b.idx);
+    sorted.forEach((m, orderIdx) => { m.item.style.order = sort === 'default' ? '' : String(orderIdx); });
+
+    const isFiltered = Boolean(q || status !== 'all' || access !== 'all' || feature !== 'all' || sort !== 'default');
+    const countEl = $('cmd-filter-count');
+    if (countEl) {
+        countEl.textContent = items.length
+            ? (isFiltered ? `Showing ${visible} of ${items.length}` : `${items.length} command${items.length === 1 ? '' : 's'}`)
+            : '';
+    }
+    const resetBtn = $('cmd-filter-reset');
+    if (resetBtn) resetBtn.hidden = !isFiltered;
+
+    let emptyNotice = commandsEl.querySelector('.cmd-filter-empty');
+    if (items.length > 0 && visible === 0) {
+        if (!emptyNotice) {
+            emptyNotice = document.createElement('div');
+            emptyNotice.className = 'empty cmd-filter-empty';
+            emptyNotice.textContent = 'No commands match the current filters.';
+            commandsEl.appendChild(emptyNotice);
+        }
+        emptyNotice.style.order = '999999';
+    } else if (emptyNotice) {
+        emptyNotice.remove();
+    }
+}
+
 export function renderCommands() {
     const commandsEl = $('commands');
     if (!commandsEl) return;
     commandsEl.innerHTML = state.commands.length
         ? state.commands.map(commandHtml).join('')
         : '<div class="empty">No commands yet. Click "+ Add command" to create one.</div>';
+    applyCommandFilters();
 }
 
 export function readCommands() {
@@ -271,6 +378,9 @@ export function setupCommandsEvents(applyState) {
                 event.target.value = '';
             }
         }
+        if (['enabled', 'access', 'silent', 'random', 'useHttp', 'useCounter', 'cooldown', 'userCooldown', 'limit'].includes(event.target.dataset.k)) {
+            applyCommandFilters();
+        }
     });
 
     commandsEl.addEventListener('click', async event => {
@@ -338,11 +448,10 @@ export function setupCommandsEvents(applyState) {
     }
 
     $('add-command')?.addEventListener('click', () => {
-        const cmdFilter = $('cmd-filter');
-        if (cmdFilter) {
-            cmdFilter.value = '';
-            cmdFilter.dispatchEvent(new Event('input'));
-        }
+        if ($('cmd-filter')) $('cmd-filter').value = '';
+        if ($('cmd-filter-status')?.value === 'disabled') $('cmd-filter-status').value = 'all';
+        if ($('cmd-filter-access')?.value !== 'all') $('cmd-filter-access').value = 'all';
+        if ($('cmd-filter-feature')?.value !== 'all') $('cmd-filter-feature').value = 'all';
         state.commands = readCommands();
         state.commands.push({ _open: true, name: '', aliases: [], response: '', enabled: true, access: 'everyone', cooldown: null });
         renderCommands();
@@ -391,14 +500,24 @@ export function setupCommandsEvents(applyState) {
         reader.readAsText(file);
     });
 
-    $('cmd-filter')?.addEventListener('input', e => {
-        const q = e.target.value.trim().toLowerCase();
-        document.querySelectorAll('#commands .item').forEach(item => {
-            const name = item.querySelector('[data-k="name"]')?.value || '';
-            const aliases = item.querySelector('[data-k="aliases"]')?.value || '';
-            const response = item.querySelector('[data-k="response"]')?.value || '';
-            const match = !q || name.toLowerCase().includes(q) || aliases.toLowerCase().includes(q) || response.toLowerCase().includes(q);
-            item.style.display = match ? '' : 'none';
-        });
+    const savedFilters = readCmdFilterPrefs();
+    if ($('cmd-filter')) $('cmd-filter').value = savedFilters.q;
+    if ($('cmd-filter-status')) $('cmd-filter-status').value = savedFilters.status;
+    if ($('cmd-filter-access')) $('cmd-filter-access').value = savedFilters.access;
+    if ($('cmd-filter-feature')) $('cmd-filter-feature').value = savedFilters.feature;
+    if ($('cmd-sort')) $('cmd-sort').value = savedFilters.sort;
+
+    $('cmd-filter')?.addEventListener('input', applyCommandFilters);
+    for (const id of ['cmd-filter-status', 'cmd-filter-access', 'cmd-filter-feature', 'cmd-sort']) {
+        $(id)?.addEventListener('change', applyCommandFilters);
+    }
+    $('cmd-filter-reset')?.addEventListener('click', () => {
+        if ($('cmd-filter')) $('cmd-filter').value = '';
+        if ($('cmd-filter-status')) $('cmd-filter-status').value = 'all';
+        if ($('cmd-filter-access')) $('cmd-filter-access').value = 'all';
+        if ($('cmd-filter-feature')) $('cmd-filter-feature').value = 'all';
+        if ($('cmd-sort')) $('cmd-sort').value = 'default';
+        applyCommandFilters();
     });
+    applyCommandFilters();
 }

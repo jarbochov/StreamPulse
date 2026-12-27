@@ -965,10 +965,17 @@ export function renderEditor() {
                         <input type="checkbox" data-f="actions.chat.enabled" data-type="check" ${a.chat.enabled ? 'checked' : ''}>
                         <span>Send Chat Message</span>
                     </label>
-                    ${a.chat.enabled ? `
-                        ${field('Message', inp('actions.chat.template', a.chat.template, 'text', 'maxlength="1000" placeholder="Thanks {{alert.user}}!"'), 'Supports {{alert.*}} placeholders. Sent via SocialStream, trimmed to 400 characters.')}
+                    ${a.chat.enabled ? (() => {
+                        const chatLines = String(a.chat.template || '').split(/\r?\n|\\n/).map(l => l.trim()).filter(Boolean);
+                        return `
+                        <label class="check-row" style="margin-bottom:0.35rem;">
+                            <input type="checkbox" data-f="actions.chat.random" data-type="check" ${a.chat.random ? 'checked' : ''}>
+                            <span>Random line (one message per line)${a.chat.random && chatLines.length ? ` <span class="al-pill" style="margin-left:4px;">${chatLines.length} ${chatLines.length === 1 ? 'line' : 'lines'}</span>` : ''}</span>
+                        </label>
+                        ${field(a.chat.random ? 'Messages (one per line)' : 'Message', `<textarea data-f="actions.chat.template" rows="${a.chat.random ? 4 : 2}" maxlength="4000" placeholder="${a.chat.random ? 'Thanks {{alert.user}}!&#10;Welcome in {{alert.user}}!&#10;Appreciate the support, {{alert.user}}!' : 'Thanks {{alert.user}}!'}">${esc(a.chat.template || '')}</textarea>`, a.chat.random ? 'Picks one random non-empty line per alert (avoids repeating the last line). Supports {{alert.*}} placeholders, trimmed to 400 characters.' : 'Supports {{alert.*}} placeholders. Sent via SocialStream, trimmed to 400 characters.')}
                         ${field('Chat cooldown (seconds)', inp('actions.chat.cooldownSeconds', a.chat.cooldownSeconds, 'number', 'min="0"'), 'Spam guard: minimum seconds between chat messages from this rule.')}
-                    ` : ''}
+                    `;
+                    })() : ''}
                 </div>
 
                 <div class="al-s47">
@@ -1145,7 +1152,7 @@ export function setupEditorEvents(renderAll) {
             if (el.value !== 'range') c.maxAmount = 0;
             renderEditor();
             renderRules();
-        } else if (el.dataset.f === 'pick' || ['priority', 'actions.chat.enabled', 'actions.companion.enabled', 'actions.timer.enabled', 'actions.http.enabled', 'actions.timer.action', 'webhookOnly'].includes(el.dataset.f)) {
+        } else if (el.dataset.f === 'pick' || ['priority', 'actions.chat.enabled', 'actions.chat.random', 'actions.companion.enabled', 'actions.timer.enabled', 'actions.http.enabled', 'actions.timer.action', 'webhookOnly'].includes(el.dataset.f)) {
             renderEditor();
         } else if (el.dataset.soundPreset !== undefined) {
             const idx = el.dataset.soundPreset;
