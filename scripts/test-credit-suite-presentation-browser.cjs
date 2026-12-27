@@ -1380,8 +1380,10 @@ describe('Presentation Studio and live output', () => {
             const hostRect = host?.getBoundingClientRect();
             const nodes = [...document.querySelectorAll('#timeline-preview .cs-presentation-native [data-element-id]')];
             const firstRect = nodes[0]?.getBoundingClientRect();
+            const firstPos = nodes[0] ? getComputedStyle(nodes[0]).position : '';
             return hostRect && hostRect.width > 100 && hostRect.height > 100
                 && nodes.length === 2
+                && firstPos === 'absolute'
                 && nodes[0].style.visibility !== 'hidden'
                 && firstRect && firstRect.width > 10 && firstRect.height > 10
                 && nodes[1].style.visibility === 'hidden';

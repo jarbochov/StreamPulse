@@ -246,9 +246,15 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         const current = info();
         if (!playing || !current || endHold || mediaDone || program.id !== projectId || cueId !== reportedCue || revision !== Number(programRevision) ||
             current.block.cue.advance !== 'media' || current.block.cue.mediaClipId !== clipId) return snapshot();
-        const clip = program.tracks.filter(track => track.visible !== false).flatMap(track => track.clips)
-            .find(item => item.id === clipId && item.anchorBlockId === cueId && item.enabled !== false && item.elementType === 'video');
-        if (!clip || clip.videoLoop !== false || clip.videoAutoplay === false) return snapshot();
+        if (String(clipId).startsWith('native:')) {
+            const nativeEl = (current.block.nativeCanvas?.elements || [])
+                .find(el => el && el.visible !== false && el.type === 'video' && `native:${el.id}` === clipId);
+            if (!nativeEl || nativeEl.video?.loop !== false || nativeEl.video?.autoplay === false) return snapshot();
+        } else {
+            const clip = program.tracks.filter(track => track.visible !== false).flatMap(track => track.clips)
+                .find(item => item.id === clipId && item.anchorBlockId === cueId && item.enabled !== false && item.elementType === 'video');
+            if (!clip || clip.videoLoop !== false || clip.videoAutoplay === false) return snapshot();
+        }
         mediaDone = true;
         advance(); emit(); scheduleNext();
         return snapshot();

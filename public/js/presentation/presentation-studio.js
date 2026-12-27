@@ -62,6 +62,12 @@ function connectLive() {
             const message = JSON.parse(event.data);
             if (message.type === 'credit-suite-transport' && message.data?.mode !== 'presentation-layers') {
                 liveVersion++; liveTransport = message.data; showLiveStatus();
+            } else if (message.type === 'variable-displays-update' && message.data) {
+                shared.setDisplayLibrary?.(message.data);
+                state.liveStatus.variableDisplays = message.data.displays;
+                state.liveStatus.variableDisplaysRevision = message.data.revision;
+                renderCanvas();
+                renderProperties();
             }
         } catch {}
     };
@@ -154,6 +160,13 @@ function renderSlideCue() {
                 if (slideCue.advance === 'media' && !slideCue.mediaClipId && videoOptions.length) {
                     slideCue.mediaClipId = videoOptions[0].id;
                 }
+                if (slideCue.advance === 'media' && String(slideCue.mediaClipId || '').startsWith('native:')) {
+                    const targetEl = (state.overlay?.elements || []).find(el => `native:${el.id}` === slideCue.mediaClipId);
+                    if (targetEl && targetEl.video?.loop !== false) {
+                        targetEl.video = { ...(targetEl.video || {}), loop: false, autoplay: true };
+                        renderProperties();
+                    }
+                }
                 renderSlideCue();
                 renderSlides();
             } else if (key === 'dwellSec') {
@@ -163,6 +176,13 @@ function renderSlideCue() {
                 slideCue.exportDurationSec = Math.max(0.5, Number(input.value) || 8);
             } else if (key === 'mediaClipId') {
                 slideCue.mediaClipId = input.value;
+                if (String(slideCue.mediaClipId || '').startsWith('native:')) {
+                    const targetEl = (state.overlay?.elements || []).find(el => `native:${el.id}` === slideCue.mediaClipId);
+                    if (targetEl && targetEl.video?.loop !== false) {
+                        targetEl.video = { ...(targetEl.video || {}), loop: false, autoplay: true };
+                        renderProperties();
+                    }
+                }
             } else if (key === 'transitionType') {
                 if (!input.value) slideCue.transition = null;
                 else slideCue.transition = { ...(slideCue.transition || {}), type: input.value, duration: slideCue.transition?.duration ?? 0.6 };
@@ -233,6 +253,15 @@ function selectChanged() {
     timeline?.refresh();
     $('status-info').textContent = primary() ? `${selectedElements().length} layer(s) selected` : 'Select a layer to edit';
 }
+async function refreshLiveStatus() {
+    try {
+        const status = await request('/api/status');
+        state.liveStatus = { ...state.liveStatus, ...status };
+        await shared.loadLiveExtras?.(state.liveStatus, state.overlay?.elements || []);
+        renderCanvas();
+        renderProperties();
+    } catch {}
+}
 function add(type) {
     timeline?.exitPreview();
     if (state.overlay.elements.length >= 100) return error('A slide can contain at most 100 native layers.');
@@ -243,6 +272,9 @@ function add(type) {
     renderAll();
     setSelection([element.id]);
     changed(true);
+    if (['data-display', 'poll', 'game-list', 'alert'].includes(type)) {
+        refreshLiveStatus();
+    }
 }
 function remove() {
     timeline?.exitPreview();
@@ -445,6 +477,9 @@ function setSlide(id) {
     savedSlideMeta = slideMetaKey();
     pushHistory(); state.dirty = false;
     renderAll(); showLegacy(); fitView(true);
+    if ((state.overlay?.elements || []).some(el => ['data-display', 'poll', 'game-list', 'alert'].includes(el.type))) {
+        refreshLiveStatus();
+    }
     $('open-output').href = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}`;
     history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}`);
 }
@@ -881,11 +916,7 @@ async function init() {
     }
     setProject(projects.find(item => item.id === params.get('project'))?.id || projects[0].id, params.get('slide'));
     connectLive();
-    try {
-        state.liveStatus = await request('/api/status');
-        await window.OverlayShared?.loadLiveExtras?.(state.liveStatus, state.overlay.elements);
-        renderCanvas(); renderProperties();
-    } catch {}
+    await refreshLiveStatus();
     loadAssetTags().catch(() => {});
 }
 init().catch(problem => error(problem.message));
