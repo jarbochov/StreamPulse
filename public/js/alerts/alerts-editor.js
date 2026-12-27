@@ -927,18 +927,28 @@ export function renderEditor() {
             })()}
         </div>`}
 
-        <details class="card adv-card" id="adv-actions"${localStorage.getItem('alerts.advOpen') === '1' ? ' open' : ''}>
+        ${(() => {
+            const activeActionCount = (a.timer.enabled ? 1 : 0) + (a.chat.enabled ? 1 : 0) + (a.companion.enabled ? 1 : 0) + (a.http.enabled ? 1 : 0);
+            const actionSummary = [
+                a.timer.enabled ? 'Timer control' : '',
+                a.chat.enabled ? (a.chat.random ? 'Chat message (random)' : 'Chat message') : '',
+                a.companion.enabled ? 'Companion button' : '',
+                a.http.enabled ? `Webhook ${a.http.method} ${a.http.url || '(no URL)'}` : ''
+            ].filter(Boolean).join(' · ') || 'No actions';
+            const advOpen = localStorage.getItem('alerts.advOpen') === '1' || (localStorage.getItem('alerts.advOpen') === null && (r.webhookOnly || activeActionCount > 0));
+            return `<details class="card adv-card" id="adv-actions" data-persist="alerts.advOpen"${advOpen ? ' open' : ''}>
             <summary class="adv-toggle">
                 <h2 class="al-s43">
                     <span class="al-s1">
                         ${ICONS.clock}
                         <span>Then</span>
                     </span>
-                    <span class="badge${(a.timer.enabled || a.http.enabled) ? ' accent' : ''}">${(a.timer.enabled ? 1 : 0) + (a.http.enabled ? 1 : 0)} active</span>
+                    <span class="badge${activeActionCount > 0 ? ' accent' : ''}">${activeActionCount} active</span>
                 </h2>
-                <span class="hint act-line" title="${esc(a.http.enabled ? a.http.url : '')}">${[a.http.enabled ? `Webhook ${a.http.method} ${a.http.url || '(no URL)'}` : '', a.timer.enabled ? 'Timer control' : ''].filter(Boolean).join(' · ') || 'No actions'}</span>
+                <span class="hint act-line" title="${esc(a.http.enabled ? a.http.url : '')}">${esc(actionSummary)}</span>
                 <span class="adv-chev">${ICONS.chevronDown}</span>
-            </summary>
+            </summary>`;
+        })()}
 
             <div class="cgrid">
                 <!-- Timer Action -->
