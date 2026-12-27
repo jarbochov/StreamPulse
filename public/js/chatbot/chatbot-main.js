@@ -145,7 +145,9 @@ function syncRefFrameHeight(frame) {
     try {
         const doc = frame.contentDocument;
         if (!doc) return;
-        const height = Math.max(240, doc.documentElement?.scrollHeight || doc.body?.scrollHeight || 0);
+        const wrap = doc.querySelector('.wrap');
+        const measured = wrap ? Math.ceil(wrap.getBoundingClientRect().height) : (doc.body?.scrollHeight || doc.documentElement?.scrollHeight || 0);
+        const height = Math.max(240, measured + 8);
         frame.style.height = `${height}px`;
     } catch {
         // ignore cross-origin or detached frame errors
@@ -165,8 +167,9 @@ function attachRefFrameAutoResize(frame) {
             const doc = frame.contentDocument;
             if (doc && typeof ResizeObserver !== 'undefined') {
                 refResizeObserver = new ResizeObserver(() => syncRefFrameHeight(frame));
-                if (doc.body) refResizeObserver.observe(doc.body);
-                if (doc.documentElement) refResizeObserver.observe(doc.documentElement);
+                const wrap = doc.querySelector('.wrap');
+                if (wrap) refResizeObserver.observe(wrap);
+                else if (doc.body) refResizeObserver.observe(doc.body);
             }
         } catch {
             // ignore
