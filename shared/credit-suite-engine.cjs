@@ -459,13 +459,14 @@ function normalizeBlock(raw = {}, idx = 0) {
             : [],
         // Data source binding for roster / role-split blocks
         dataSource: {
-            type: ['manual', 'variable-set', 'list-variable', 'session-credits'].includes(b.dataSource?.type)
+            type: ['manual', 'variable-set', 'list-variable', 'session-credits', 'placeholder'].includes(b.dataSource?.type)
                 ? b.dataSource.type
                 : 'manual',
             sourceId: String(b.dataSource?.sourceId || '').slice(0, 128),
             field: String(b.dataSource?.field || '').slice(0, 64),
             roleField: String(b.dataSource?.roleField || '').slice(0, 64),
-            sessionCategory: String(b.dataSource?.sessionCategory || 'all').slice(0, 40)
+            sessionCategory: String(b.dataSource?.sessionCategory || 'all').slice(0, 40),
+            expression: String(b.dataSource?.expression || '').slice(0, 500)
         },
         // Inline media / split-row fields
         mediaKind: ['image', 'video', 'icon'].includes(b.mediaKind) ? b.mediaKind : 'image',

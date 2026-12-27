@@ -1100,15 +1100,19 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             grid.className = `cs-roster-grid cs-roster-cols-${cols}`;
             const names = (block.names || []).filter(n => n.checked !== false);
             for (const item of names) {
-                const txt = resolvePlaceholders(item.editedName || item.name, variables);
-                const cell = document.createElement('div');
-                cell.className = block.autoFitNames !== false && cols > 1 ? 'cs-name-fit' : 'cs-roster-cell';
-                if (block.autoFitNames !== false && cols > 1) {
-                    cell.innerHTML = `<span class="cs-name-fit-sizer"><span class="cs-name-fit-text">${escHtml(txt)}</span></span>`;
-                } else {
-                    cell.textContent = txt;
+                const resolved = resolvePlaceholders(item.editedName || item.name, variables);
+                const lines = resolved.includes('\n') ? resolved.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [resolved];
+                for (const txt of lines) {
+                    if (!txt) continue;
+                    const cell = document.createElement('div');
+                    cell.className = block.autoFitNames !== false && cols > 1 ? 'cs-name-fit' : 'cs-roster-cell';
+                    if (block.autoFitNames !== false && cols > 1) {
+                        cell.innerHTML = `<span class="cs-name-fit-sizer"><span class="cs-name-fit-text">${escHtml(txt)}</span></span>`;
+                    } else {
+                        cell.textContent = txt;
+                    }
+                    grid.appendChild(cell);
                 }
-                grid.appendChild(cell);
             }
             inner.appendChild(grid);
         } else if (block.type === 'section') {

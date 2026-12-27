@@ -742,6 +742,17 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             </select>
                         </div>
                     `;
+                } else if (dsrc.type === 'placeholder') {
+                    sourceSelectHtml = `
+                        <div class="cs-field">
+                            <label>Live Placeholder</label>
+                            <div style="display:flex;gap:6px;align-items:center;">
+                                <input type="text" data-b-ds="expression" id="cs-roster-ds-expr" value="${esc(dsrc.expression || '')}" placeholder="e.g. {{rep.streampulse.donors.text|days:3}}" style="flex:1;min-width:0;">
+                                <button type="button" class="cs-btn cs-btn-sm" id="cs-pick-ds-placeholder" title="Insert placeholder">Pick…</button>
+                            </div>
+                            <p class="cs-audio-help" style="margin:4px 0 0;">Automatically splits lines (or comma-separated names) across columns live at render time.</p>
+                        </div>
+                    `;
                 }
                 contentHtml += `
                     <div class="cs-section">
@@ -750,15 +761,16 @@ export function mountCreditSuiteInspector({ state, stage }) {
                             <label>Source</label>
                             <select data-b-ds="type">
                                 <option value="manual" ${dsrc.type === 'manual' ? 'selected' : ''}>Manual List</option>
+                                <option value="placeholder" ${dsrc.type === 'placeholder' ? 'selected' : ''}>Live Placeholder (Donors / Chatters / Lists)</option>
                                 <option value="variable-set" ${dsrc.type === 'variable-set' ? 'selected' : ''}>StreamPulse Variable Set</option>
                                 <option value="list-variable" ${dsrc.type === 'list-variable' ? 'selected' : ''}>StreamPulse List Variable</option>
                                 <option value="session-credits" ${dsrc.type === 'session-credits' ? 'selected' : ''}>Live Stream Session Contributors</option>
                             </select>
                         </div>
                         ${sourceSelectHtml}
-                        ${dsrc.type !== 'manual' ? `<button type="button" class="cs-btn cs-btn-primary cs-btn-sm" id="cs-pull-ds">Pull / Refresh Names</button>` : ''}
+                        ${dsrc.type !== 'manual' && dsrc.type !== 'placeholder' ? `<button type="button" class="cs-btn cs-btn-primary cs-btn-sm" id="cs-pull-ds">Pull / Refresh Names</button>` : ''}
                     </div>
-                    <div class="cs-section">
+                    ${dsrc.type !== 'placeholder' ? `<div class="cs-section">
                         <div class="cs-section-head">
                             <span>Names (${names.filter(n => n.checked !== false).length} / ${names.length})</span>
                             <div style="display:flex;gap:4px;">
@@ -776,7 +788,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                                 </div>
                             `).join('')}
                         </div>
-                    </div>
+                    </div>` : ''}
                 `;
             }
 
@@ -1487,8 +1499,21 @@ export function mountCreditSuiteInspector({ state, stage }) {
 
         // Roster names & Data Source
         bodyEl.querySelectorAll('[data-b-ds]').forEach(el => {
-            el.addEventListener('change', () => {
-                updateBlock(b => { b.dataSource = b.dataSource || {}; b.dataSource[el.dataset.bDs] = el.value; }, { reason: 'project-structure' });
+            const evt = el.tagName === 'INPUT' ? 'input' : 'change';
+            el.addEventListener(evt, () => {
+                updateBlock(b => { b.dataSource = b.dataSource || {}; b.dataSource[el.dataset.bDs] = el.value; },
+                    el.tagName === 'INPUT' ? { undoGroup: `ds:${block.id}:${el.dataset.bDs}` } : { reason: 'project-structure' });
+            });
+        });
+        bodyEl.querySelector('#cs-pick-ds-placeholder')?.addEventListener('click', () => {
+            const input = bodyEl.querySelector('#cs-roster-ds-expr');
+            if (!input || !window.PlaceholderPicker?.open) return;
+            window.PlaceholderPicker.open({
+                getStatus: () => state.variableFeed?.getStatus?.() || {},
+                onPick: token => {
+                    input.value = `{{${token}}}`;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
             });
         });
         bodyEl.querySelector('#cs-pull-ds')?.addEventListener('click', async () => {

@@ -251,10 +251,26 @@ var StreamPulseCreditSuiteEngine = (() => {
         }
         return String(value);
       }
+      function splitPlaceholderRoster(text) {
+        const raw = String(text ?? "").trim();
+        if (!raw) return [];
+        const parts = raw.includes("\n") ? raw.split(/\r?\n/) : raw.split(",");
+        return parts.map((s) => s.trim()).filter(Boolean).slice(0, 1e3);
+      }
       function resolveProjectVariables(raw, resolve, normalize) {
         const project = JSON.parse(JSON.stringify(raw));
         function visit(object) {
           if (!object || typeof object !== "object") return;
+          if (object.type === "roster" && object.dataSource?.type === "placeholder" && isVariableValue(object.dataSource.expression)) {
+            const names = splitPlaceholderRoster(resolve(object.dataSource.expression));
+            object.names = names.map((name, i) => ({
+              id: `ph-${i + 1}`,
+              name,
+              editedName: "",
+              checked: true,
+              sourceKey: "placeholder"
+            }));
+          }
           for (const [key, value] of Object.entries(object)) {
             if (BLOCKED.has(key)) continue;
             if (isVariableValue(value)) object[key] = resolve(value);
@@ -272,6 +288,9 @@ var StreamPulseCreditSuiteEngine = (() => {
         const found = /* @__PURE__ */ new Set();
         function visit(object) {
           if (!object || typeof object !== "object") return;
+          if (object.type === "roster" && object.dataSource?.type === "placeholder" && isVariableValue(object.dataSource.expression)) {
+            found.add(object.dataSource.expression);
+          }
           for (const [key, value] of Object.entries(object)) {
             if (key !== "variableBindings" && BLOCKED.has(key)) continue;
             if (isVariableValue(value)) found.add(value);
@@ -1705,11 +1724,12 @@ var StreamPulseCreditSuiteEngine = (() => {
           })) : [],
           // Data source binding for roster / role-split blocks
           dataSource: {
-            type: ["manual", "variable-set", "list-variable", "session-credits"].includes(b.dataSource?.type) ? b.dataSource.type : "manual",
+            type: ["manual", "variable-set", "list-variable", "session-credits", "placeholder"].includes(b.dataSource?.type) ? b.dataSource.type : "manual",
             sourceId: String(b.dataSource?.sourceId || "").slice(0, 128),
             field: String(b.dataSource?.field || "").slice(0, 64),
             roleField: String(b.dataSource?.roleField || "").slice(0, 64),
-            sessionCategory: String(b.dataSource?.sessionCategory || "all").slice(0, 40)
+            sessionCategory: String(b.dataSource?.sessionCategory || "all").slice(0, 40),
+            expression: String(b.dataSource?.expression || "").slice(0, 500)
           },
           // Inline media / split-row fields
           mediaKind: ["image", "video", "icon"].includes(b.mediaKind) ? b.mediaKind : "image",
