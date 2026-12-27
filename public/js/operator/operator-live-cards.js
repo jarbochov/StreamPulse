@@ -1434,10 +1434,29 @@ registerCardType({
         const viewStates = new Map();
         let projectCatalog = null, drawVersion = 0, destroyed = false, renderedHtml = '', liveStatus = null, clockTimer = 0;
         const cardElement = el.closest('.op-board-card');
+        const formatCreditsClock = (st, now = Date.now()) => {
+            const dur = Math.max(0, Number(st.durationSec) || 0);
+            const rate = Number(st.speedRate) || 1;
+            const delta = st.playing ? Math.max(0, (now - (st.capturedAt || now)) / 1000) * rate : 0;
+            const raw = Math.max(0, (Number(st.timeSec) || 0) + delta);
+            const cur = dur > 0 ? Math.min(dur, raw) : raw;
+            return { text: `${Math.floor(cur)}s / ${Math.round(dur)}s`, ended: st.playing && dur > 0 && cur >= dur };
+        };
         const updateClock = () => {
             clearTimeout(clockTimer); clockTimer = 0;
             const node = el.querySelector('[data-cs-clock]');
             if (destroyed || !node || !liveStatus || document.hidden || cardElement?.classList.contains('is-collapsed')) return;
+            if (liveStatus.mode === 'credits') {
+                const { text, ended } = formatCreditsClock(liveStatus);
+                if (node.textContent !== text) node.textContent = text;
+                if (ended) {
+                    liveStatus = { ...liveStatus, playing: false, timeSec: liveStatus.durationSec };
+                    void draw();
+                    return;
+                }
+                if (liveStatus.playing) clockTimer = setTimeout(updateClock, 250);
+                return;
+            }
             const text = creditPresentationClock(liveStatus);
             if (node.textContent !== text) node.textContent = text;
             if (liveStatus.playing) clockTimer = setTimeout(updateClock, 1000);
@@ -1501,16 +1520,23 @@ registerCardType({
                     updateClock();
                     return;
                 }
-                liveStatus = null; updateClock();
                 captureUi();
                 renderedHtml = '';
                 const markers = Array.isArray(status.markers) ? status.markers : [];
                 const isPlaying = Boolean(status.playing);
                 const readOnly = isEditLocked();
+                liveStatus = {
+                    mode: 'credits',
+                    playing: isPlaying,
+                    timeSec: Number(status.timeSec) || 0,
+                    durationSec: Number(status.durationSec) || 0,
+                    speedRate: Number(status.speedRate) || 1,
+                    capturedAt: Date.now()
+                };
                 el.innerHTML = `
                     <div class="op-panel-row" style="margin-bottom:.45rem;">
                         <span class="op-pill ${isPlaying ? 'is-live' : ''}">${isPlaying ? 'Rolling' : 'Paused'}</span>
-                        <span style="font-size:11px;color:var(--text-muted);">${Math.round(status.timeSec || 0)}s / ${Math.round(status.durationSec || 0)}s</span>
+                        <span data-cs-clock style="font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums;">${formatCreditsClock(liveStatus).text}</span>
                     </div>
                     <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:${markers.length ? '.45rem' : '0'};">
                         <button type="button" class="op-btn sm primary" data-cs-act="${isPlaying ? 'pause' : 'play'}" ${readOnly ? 'disabled' : ''}>${isPlaying ? 'Pause' : 'Play'}</button>
@@ -1520,6 +1546,7 @@ registerCardType({
                     </div>
                     ${markers.length ? `<div style="display:flex;gap:.3rem;flex-wrap:wrap;">${markers.map(m => `<button type="button" class="op-btn sm" data-cs-jump="${esc(m.name || '')}" ${readOnly ? 'disabled' : ''}>${esc(m.name || '')}</button>`).join('')}</div>` : ''}
                 `;
+                updateClock();
             } catch {
                 if (destroyed || version !== drawVersion) return;
                 liveStatus = null; updateClock();
