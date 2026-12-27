@@ -193,6 +193,18 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
                 } catch { return; }
             }
             if (!destroyed) { notify(); configure(); }
+        } else if (message.type === 'external-update' && message.data?.key) {
+            const external = { ...(status.external || {}) };
+            if (message.data.value === null) delete external[message.data.key];
+            else external[message.data.key] = message.data.value;
+            status = { ...status, external };
+            resolved.clear();
+            if (!destroyed) notify();
+        } else if (message.type === 'update' && hasBuiltin) {
+            const hay = liveExpressions || expressions.join(' ');
+            if (/\b(chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\./i.test(hay)) {
+                await refresh();
+            }
         } else if (/(?:-update|-snapshot)$/.test(message.type || '') && hasBuiltin) {
             // Status fetches are coalesced; never poll unreferenced live domains.
             const base = String(message.type).replace(/(?:-update|-snapshot)$/, '');

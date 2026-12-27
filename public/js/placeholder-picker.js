@@ -624,6 +624,15 @@
                 render();
             }).catch(() => {});
         }
+        if (!isColor && !isImage && options.filter !== 'number' && !status.communityLists) {
+            fetch('/api/community/lists', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(data => {
+                if (!data?.lists || requestOptions !== options || !dialog.open) return;
+                const current = options.getStatus();
+                if (!current) return;
+                current.communityLists = { ...(current.communityLists || {}), ...data.lists };
+                render();
+            }).catch(() => {});
+        }
     }
 
     // Inserts {{token}} at the cursor of a text field and fires an input event so listeners pick it up.

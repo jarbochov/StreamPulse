@@ -911,13 +911,56 @@ export const effectiveLiveStatus = () => {
     return engine ? engine.effectiveStatus(state.liveStatus) : state.liveStatus;
 };
 
+const COMMUNITY_SPEC_RE = /\b(chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\.(session|today|all|lifetime|\d{1,4}[mhdw])\b/gi;
+const COMMUNITY_ALIASES = { donations: 'donors', cheerers: 'bits', gift_subs: 'gifters', subs: 'subscribers', raids: 'raiders' };
+const pendingCommunitySpecs = new Set();
+let communityFetchTimer = 0;
+
+function ensureCommunitySpecsLoaded(value) {
+    if (typeof value !== 'string' || !value.includes('{{')) return;
+    const loaded = state.liveStatus?.communityLists || {};
+    const missing = [];
+    COMMUNITY_SPEC_RE.lastIndex = 0;
+    let m;
+    while ((m = COMMUNITY_SPEC_RE.exec(value)) !== null) {
+        const k = COMMUNITY_ALIASES[m[1].toLowerCase()] || m[1].toLowerCase();
+        const w = m[2].toLowerCase() === 'lifetime' ? 'all' : m[2].toLowerCase();
+        const spec = `${k}.${w}`;
+        if (!loaded[spec] && !pendingCommunitySpecs.has(spec)) {
+            pendingCommunitySpecs.add(spec);
+            missing.push(spec);
+        }
+    }
+    if (!missing.length || communityFetchTimer) return;
+    communityFetchTimer = setTimeout(async () => {
+        communityFetchTimer = 0;
+        const specs = [...pendingCommunitySpecs].slice(0, 40);
+        if (!specs.length) return;
+        try {
+            const res = await fetch(`/api/community/lists?specs=${encodeURIComponent(specs.join(','))}`, { cache: 'no-store' });
+            if (res.ok) {
+                const data = await res.json();
+                if (data?.lists && state.liveStatus) {
+                    state.liveStatus.communityLists = { ...(state.liveStatus.communityLists || {}), ...data.lists };
+                    window.dispatchEvent(new CustomEvent('sp-editor-live-refresh'));
+                }
+            }
+        } catch { /* optional live preview */ }
+        finally {
+            for (const s of specs) pendingCommunitySpecs.delete(s);
+        }
+    }, 80);
+}
+
 export const variableContext = () => ({ overlayName: state.overlay.name });
 export const expand = value => {
     const sh = window.OverlayShared;
+    if (prefs.live) ensureCommunitySpecsLoaded(value);
     return prefs.live && sh ? sh.expandVariables(value, effectiveLiveStatus(), variableContext(), true) : String(value ?? '');
 };
 export const expandInlineText = value => {
     const sh = window.OverlayShared;
+    if (prefs.live) ensureCommunitySpecsLoaded(value);
     return prefs.live && sh ? sh.expandVariables(value, effectiveLiveStatus(), { ...variableContext(), inlineIcons: true }, true) : String(value ?? '');
 };
 export const liveSignature = () => {

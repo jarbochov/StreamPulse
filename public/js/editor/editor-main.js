@@ -983,6 +983,12 @@ let hiddenIdleTimer = 0;
 
 function setupEditorVisibilityIdle() {
     if (typeof document === 'undefined') return;
+    window.addEventListener('sp-editor-live-refresh', () => {
+        if (prefs.live && !document.hidden) {
+            renderCanvas();
+            refreshLiveInspector();
+        }
+    });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
             shared.setEffectsPaused?.(true);
