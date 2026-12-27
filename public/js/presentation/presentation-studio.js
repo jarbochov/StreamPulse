@@ -211,6 +211,10 @@ function renderSlides() {
 }
 function renderAll() {
     syncCanvasUI();
+    const { width, height } = state.overlay.canvas;
+    for (const host of [$('legacy-slide'), $('timeline-preview')]) {
+        if (host) { host.style.width = `${width}px`; host.style.height = `${height}px`; }
+    }
     renderCanvas();
     renderLayers();
     renderProperties();

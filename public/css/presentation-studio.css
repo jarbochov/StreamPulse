@@ -29,6 +29,11 @@
 .presentation-motion label, .presentation-slide-cue label { display: grid; gap: .25rem; color: var(--muted); font-size: 11px; }
 .presentation-legacy-banner { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem .75rem; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border-bottom: 1px solid var(--border); font-size: 12px; }
 .presentation-legacy-banner[hidden] { display: none; }
+.presentation-studio .stage-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.presentation-studio #stage { flex: 1 1 0; min-height: 160px; min-width: 0; }
+.presentation-studio .stage-toolbar,
+.presentation-studio .statusbar,
+.presentation-studio .presentation-live-controls { flex: 0 0 auto; min-width: 0; }
 .presentation-studio #legacy-slide, .presentation-studio #timeline-preview { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .presentation-studio #canvas-underlayer { background: transparent !important; }
 .presentation-studio.is-timeline-preview #canvas,
@@ -36,7 +41,7 @@
 .presentation-studio.is-timeline-preview #ui { visibility: hidden; pointer-events: none; }
 
 /* Slide Timeline Dock */
-.ps-timeline { border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; max-height: 240px; min-height: 0; }
+.ps-timeline { flex: 0 0 auto; min-width: 0; width: 100%; overflow: hidden; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; max-height: 240px; min-height: 0; }
 .ps-timeline.is-collapsed { max-height: none; }
 .ps-tl-head { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .35rem .65rem; border-bottom: 1px solid var(--border-soft); font-size: 11.5px; }
 .ps-timeline.is-collapsed .ps-tl-head { border-bottom: 0; }
@@ -49,7 +54,7 @@
 .ps-tl-zoom-val { font-size: 10.5px; color: var(--muted); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .ps-tl-time-wrap { display: inline-flex; align-items: center; gap: .2rem; font-size: 11px; color: var(--muted); }
 .ps-tl-time-wrap input { width: 52px; padding: .18rem .3rem; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
-.ps-tl-scroll { overflow: auto; flex: 1; min-height: 92px; max-height: 192px; }
+.ps-tl-scroll { overflow: auto; flex: 1 1 auto; min-width: 0; width: 100%; min-height: 92px; max-height: 192px; }
 .ps-tl-grid { min-width: 100%; display: grid; }
 .ps-tl-row { display: grid; grid-template-columns: 140px 104px minmax(200px, 1fr) 86px; align-items: center; border-bottom: 1px solid var(--border-soft); min-height: 30px; }
 .ps-tl-reveal-cell { padding: 0 .3rem; }

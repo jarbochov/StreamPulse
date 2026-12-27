@@ -61,6 +61,8 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     function syncPreviewProject(keepTime = false) {
         const virtual = buildVirtualSlide();
         if (!virtual) return null;
+        previewHost.style.width = `${virtual.project.canvas.width}px`;
+        previewHost.style.height = `${virtual.project.canvas.height}px`;
         const r = ensureRenderer();
         const prev = keepTime ? r.getPreviewState?.() : null;
         r.setProject(virtual.project);
@@ -219,9 +221,10 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         if (!viewport || !grid || !ruler || !viewport.clientWidth) return;
         const anchor = preserveAnchor && plotWidth ? (viewport.scrollLeft / plotWidth) * axisDuration : 0;
         axisDuration = zoom < 100 ? Math.max(duration, Math.min(3600, (duration * 100) / zoom)) : duration;
-        const fixed = ruler.parentElement.clientWidth - ruler.clientWidth;
-        const fitted = Math.max(parseFloat(getComputedStyle(grid).minWidth) || 0, viewport.clientWidth);
-        const width = Math.round(fixed + (fitted - fixed) * (Math.max(100, zoom) / 100));
+        const fixed = 330; // 140px layer + 104px reveal + 86px timing columns
+        const viewportWidth = viewport.clientWidth;
+        const basePlot = Math.max(200, viewportWidth - fixed);
+        const width = Math.round(fixed + basePlot * (Math.max(100, zoom) / 100));
         if (grid.style.width !== `${width}px`) grid.style.width = `${width}px`;
         plotWidth = ruler.clientWidth;
         if (preserveAnchor && axisDuration > 0) viewport.scrollLeft = (anchor / axisDuration) * plotWidth;

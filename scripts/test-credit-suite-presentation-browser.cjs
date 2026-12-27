@@ -1376,9 +1376,25 @@ describe('Presentation Studio and live output', () => {
         });
         await p.click('[data-tl-build-next]');
         await p.waitForFunction(() => {
+            const host = document.querySelector('#timeline-preview');
+            const hostRect = host?.getBoundingClientRect();
             const nodes = [...document.querySelectorAll('#timeline-preview .cs-presentation-native [data-element-id]')];
-            return nodes.length === 2 && nodes[0].style.visibility !== 'hidden' && nodes[1].style.visibility === 'hidden';
+            const firstRect = nodes[0]?.getBoundingClientRect();
+            return hostRect && hostRect.width > 100 && hostRect.height > 100
+                && nodes.length === 2
+                && nodes[0].style.visibility !== 'hidden'
+                && firstRect && firstRect.width > 10 && firstRect.height > 10
+                && nodes[1].style.visibility === 'hidden';
         });
+        await p.click('[data-tl-zoom-in]');
+        await p.click('[data-tl-zoom-in]');
+        await p.click('[data-tl-zoom-in]');
+        const tlBounded = await p.evaluate(() => {
+            const tl = document.querySelector('#presentation-timeline')?.getBoundingClientRect();
+            return Boolean(tl && tl.height >= 80 && tl.width <= window.innerWidth && tl.bottom <= window.innerHeight + 2);
+        });
+        assert.equal(tlBounded, true, 'Timeline zoom must stay bounded inside viewport');
+        await p.click('[data-tl-zoom-fit]');
         await p.click('[data-tl-edit]');
         await p.click('#add-element');
         await p.waitForSelector('#add-menu.open [data-add="image"]');
