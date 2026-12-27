@@ -79,6 +79,16 @@ Display full-session or time-windowed lists of chatters and supporters in any Cu
 - **Suffixes:** `.list` (names), `.amounts` (names with amounts/counts, e.g. `Alex ($25)` or `Jordan (500 bits)`), `.count` (unique people count), `.total` (numeric sum), `.total_text` (formatted sum, e.g. `$125.50`), `.top`, `.top.amount`, `.random`.
 - **List Formatting:** Works with all built-in list formatters—for example `{{chatters.session.list|lines}}`, `{{donors.3d.amounts|bullets}}`, `{{bits.7d.list|10}}`, or `{{donors.session.list|sep:\s•\s}}`.
 
+#### Embedded Tiltify Donor-Name Day Ranges (`{{rep.streampulse.donors.*}}`)
+
+When running embedded inside NodeCG with the Tiltify donor bridge (`streampulse.donors` with `byDay` and configured event `timezone`), each placeholder in the **Placeholder Picker** includes an inline **Day range** chooser so separate overlays or text elements can show different event-calendar day ranges (unique alphabetical donor names, with no amounts):
+
+- `{{rep.streampulse.donors.names}}` / `{{rep.streampulse.donors.text}}` — uses the bridge's default calendar-day setting.
+- `{{rep.streampulse.donors.names|days:3}}` / `{{rep.streampulse.donors.text|days:3}}` — last 3 event-calendar days in the configured timezone.
+- `{{rep.streampulse.donors.names|days:0}}` (or `|days:all`) — all-time unique alphabetical donor names.
+- `{{rep.streampulse.donors.count|days:3}}` — unique donor count for that day range.
+- Combine with list formatters after the range, e.g. `{{rep.streampulse.donors.names|days:3|bullets}}` or `{{rep.streampulse.donors.names|days:0|lines}}`.
+
 ---
 
 ## 2. Multi-Field Variable Sets

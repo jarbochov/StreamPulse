@@ -473,3 +473,49 @@ test('Community list placeholders support full session, arbitrary windows, stric
     assert.equal(OverlayShared.expandVariables('{{chatters.session.list|3}}', status), 'User25, User24, User23');
     assert.ok(OverlayShared.variableGroups({}).some(g => g.label === 'Community Lists (Any Window)'));
 });
+
+test('Embedded Tiltify donor-name placeholders support per-placeholder calendar-day ranges, timezone, alphabetical dedupe, and no amounts', () => {
+    const status = {
+        external: {
+            'streampulse.donors': {
+                days: 3,
+                timezone: 'America/New_York',
+                startDay: '2026-03-06',
+                endDay: '2026-03-08',
+                count: 3,
+                entries: ['alice', 'Anonymous', 'Zoe'],
+                names: 'alice, Anonymous, Zoe',
+                text: 'alice\nAnonymous\nZoe',
+                byDay: {
+                    '2026-03-05': ['Too early'],
+                    '2026-03-06': ['alice'],
+                    '2026-03-07': ['Anonymous'],
+                    '2026-03-08': ['ALICE', 'Zoe'],
+                    _undated: ['Undated']
+                }
+            }
+        }
+    };
+    // Default (no modifier) matches bridge default (3 days)
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names}}', status), 'alice, Anonymous, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.text}}', status), 'alice\nAnonymous\nZoe');
+    // Per-placeholder day ranges
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:1}}', status), 'ALICE, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.count|days:1}}', status), '2');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:3}}', status), 'alice, Anonymous, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:4}}', status), 'alice, Anonymous, Too early, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:0}}', status), 'alice, Anonymous, Too early, Undated, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:all}}', status), 'alice, Anonymous, Too early, Undated, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.count|days:0}}', status), '5');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.text|days:1}}', status), 'ALICE\nZoe');
+    // Composable with list formatters
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:3|bullets}}', status), '• alice\n• Anonymous\n• Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:1|sep:\\s/\\s}}', status), 'ALICE / Zoe');
+    // Picker groups expose donorRange metadata and do NOT pollute with raw byDay.* keys
+    const hostGroup = OverlayShared.variableGroups(status).find(g => g.label === 'Host: streampulse.donors');
+    assert.ok(hostGroup, 'Host: streampulse.donors group must exist');
+    assert.ok(!hostGroup.items.some(([key]) => key.includes('.byDay.')), 'raw byDay keys must not clutter placeholder picker');
+    const namesItem = hostGroup.items.find(([key]) => key === 'rep.streampulse.donors.names');
+    assert.equal(namesItem[2]?.donorRange, true);
+    assert.equal(namesItem[2]?.donorTimezone, 'America/New_York');
+});

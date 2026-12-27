@@ -132,6 +132,46 @@ try {
     }, raw);
     await page.waitForSelector('#sp-list [data-token="var.people_2_items"]');
     assert.equal(variableRequests, 2, 'picker loads sets on demand');
+    await page.click('#sp-close');
+
+    // Embedded Tiltify donor-name placeholder day-range chooser
+    const pickedDonorTokens = [];
+    await page.evaluate(() => {
+        window.pickedDonorTokens = [];
+        window.donorStatus = {
+            external: {
+                'streampulse.donors': {
+                    days: 3,
+                    timezone: 'America/New_York',
+                    startDay: '2026-03-06',
+                    endDay: '2026-03-08',
+                    count: 3,
+                    entries: ['alice', 'Anonymous', 'Zoe'],
+                    names: 'alice, Anonymous, Zoe',
+                    text: 'alice\nAnonymous\nZoe',
+                    byDay: {
+                        '2026-03-05': ['Too early'],
+                        '2026-03-06': ['alice'],
+                        '2026-03-07': ['Anonymous'],
+                        '2026-03-08': ['ALICE', 'Zoe'],
+                        _undated: ['Undated']
+                    }
+                }
+            }
+        };
+        window.PlaceholderPicker.open({
+            getStatus: () => window.donorStatus,
+            onPick: token => window.pickedDonorTokens.push(token)
+        });
+    });
+    await page.waitForSelector('[data-sp-donor-box="rep.streampulse.donors.names"]');
+    assert.equal(await page.$('#sp-list [data-token*="byDay"]'), null, 'raw byDay keys must not render in picker');
+    await page.click('[data-sp-donor-key="rep.streampulse.donors.names"][data-sp-donor-days="0"]');
+    await page.select('[data-sp-donor-fmt="rep.streampulse.donors.names"]', 'bullets');
+    assert.match(await page.$eval('[data-sp-donor-box="rep.streampulse.donors.names"] .sp-donor-meta', el => el.textContent), /All time · America\/New_York · 5 unique/);
+    await page.click('[data-sp-donor-box="rep.streampulse.donors.names"] .sp-donor-insert');
+    pickedDonorTokens.push(...await page.evaluate(() => window.pickedDonorTokens));
+    assert.deepEqual(pickedDonorTokens, ['rep.streampulse.donors.names|days:0|bullets']);
     console.log('Placeholder picker browser checks passed');
 } finally {
     if (browser) await browser.close();

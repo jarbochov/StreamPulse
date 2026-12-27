@@ -16,6 +16,18 @@
 #sp-list .sep-input { width: 11rem; padding: .15rem .4rem; font-size: .7rem; }
 #sp-list .chips { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin: -.1rem 0 .4rem .5rem; font-size: .7rem; color: var(--muted, var(--text-muted)); }
 #sp-list .chip { width: auto; margin: 0; padding: .15rem .5rem; font-size: .7rem; display: inline-block; }
+#sp-list .chip.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg-card, var(--panel))); }
+.sp-donor-range { margin: -.05rem 0 .55rem .5rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset, var(--panel)); display: grid; gap: .45rem; }
+.sp-donor-range-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .45rem; }
+.sp-donor-range-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, var(--text-muted)); }
+.sp-donor-range-chips { display: flex; flex-wrap: wrap; gap: .25rem; }
+.sp-donor-custom { display: inline-flex; align-items: center; gap: .3rem; margin-left: auto; font-size: .72rem; color: var(--muted, var(--text-muted)); }
+#sp-picker .sp-donor-custom input { width: 4.5rem; padding: .18rem .35rem; font-size: .74rem; }
+.sp-donor-range-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.sp-donor-fmt { display: inline-flex; align-items: center; gap: .3rem; font-size: .72rem; color: var(--muted, var(--text-muted)); }
+.sp-donor-fmt select { padding: .2rem .4rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card, var(--panel)); color: var(--text); font: inherit; font-size: .74rem; }
+.sp-donor-meta { font-size: .72rem; color: var(--muted, var(--text-muted)); }
+#sp-list .sp-donor-insert { margin-left: auto; border-color: var(--accent); color: var(--accent); font-weight: 600; }
 #sp-list .sp-number-format { margin: 0 0 .6rem .5rem; font-size: .75rem; }
 #sp-list .sp-number-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .4rem; }
 #sp-list .sp-number-fields label { display: grid; gap: .2rem; min-width: 0; }

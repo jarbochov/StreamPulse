@@ -20434,7 +20434,50 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  function flattenExternal(value, prefix, out, depth = 0) {
+  function donorTodayInTimezone(timezone, now = Date.now(), fallbackEndDay = "") {
+    if (fallbackEndDay && /^\d{4}-\d{2}-\d{2}$/.test(fallbackEndDay)) return fallbackEndDay;
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map((p) => [p.type, p.value])
+      );
+      if (parts.year && parts.month && parts.day) return `${parts.year}-${parts.month}-${parts.day}`;
+    } catch {
+    }
+    const d = new Date(now);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function filterExternalDonorList(donorObj, daysSpec, now = Date.now()) {
+    if (!isExternalDonorList(donorObj)) return null;
+    const rawSpec = String(daysSpec ?? "").trim().toLowerCase();
+    const days = rawSpec === "all" ? 0 : Number(rawSpec);
+    if (!Number.isInteger(days) || days < 0 || days > 3650) return null;
+    const today = donorTodayInTimezone(donorObj.timezone, now, donorObj.endDay);
+    let startDay = "";
+    if (days > 0) {
+      const startDate = /* @__PURE__ */ new Date(`${today}T00:00:00Z`);
+      startDate.setUTCDate(startDate.getUTCDate() - Math.max(0, days - 1));
+      startDay = startDate.toISOString().slice(0, 10);
+    }
+    const grouped = /* @__PURE__ */ new Map();
+    const dayKeys = Object.keys(donorObj.byDay).sort((a, b) => a === "_undated" ? 1 : b === "_undated" ? -1 : a.localeCompare(b));
+    for (const day of dayKeys) {
+      if (days > 0) {
+        if (day === "_undated" || day < startDay || day > today) continue;
+      } else if (day !== "_undated" && today && day > today) {
+        continue;
+      }
+      const names = Array.isArray(donorObj.byDay[day]) ? donorObj.byDay[day] : [];
+      for (const rawName of names) {
+        const name = String(rawName || "").replace(/\s+/g, " ").trim();
+        if (!name) continue;
+        const key = name.toLocaleLowerCase("en-US");
+        if (!grouped.has(key)) grouped.set(key, name);
+      }
+    }
+    const entries = [...grouped.values()].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true }));
+    return { days, timezone: donorObj.timezone, startDay, endDay: today, count: entries.length, entries };
+  }
+  function flattenExternal(value, prefix, out, depth = 0, meta = null) {
     if (value === null || value === void 0) {
       out[prefix] = "";
       return out;
@@ -20446,10 +20489,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (depth >= 6) return out;
     if (Array.isArray(value)) {
       out[`${prefix}.length`] = value.length;
-      value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1));
+      value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1, meta));
       return out;
     }
-    for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
+    const donor = isExternalDonorList(value);
+    if (donor && meta) {
+      const entries = Array.isArray(value.entries) ? value.entries : [];
+      meta.donorLists[`${prefix}.names`] = { donor: value, field: "names" };
+      meta.donorLists[`${prefix}.text`] = { donor: value, field: "text" };
+      meta.donorLists[`${prefix}.count`] = { donor: value, field: "count" };
+      meta.lists[`${prefix}.names`] = entries;
+      meta.lists[`${prefix}.text`] = entries;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      if (donor && key === "byDay") continue;
+      flattenExternal(item, `${prefix}.${key}`, out, depth + 1, meta);
+    }
     return out;
   }
   function scheduleValues(status) {
@@ -20526,8 +20581,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function externalValues(status) {
     const out = {};
-    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
-    return out;
+    const meta = { donorLists: {}, lists: {} };
+    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out, 0, meta);
+    return { values: out, lists: meta.lists, donorLists: meta.donorLists };
   }
   function planListValues(status) {
     const out = {};
@@ -20627,7 +20683,26 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     for (const [key, value] of Object.entries(status.external || {})) {
-      const items = Object.keys(flattenExternal(value, `rep.${key}`, {})).slice(0, 200).map((name) => [name, name.slice(`rep.${key}.`.length) || key]);
+      const meta = { donorLists: {}, lists: {} };
+      const flat = flattenExternal(value, `rep.${key}`, {}, 0, meta);
+      const items = Object.keys(flat).slice(0, 200).map((name) => {
+        const label = name.slice(`rep.${key}.`.length) || key;
+        const donorInfo = meta.donorLists[name];
+        if (donorInfo) {
+          const defaultDays = Number(donorInfo.donor.days) || 0;
+          const rangeDesc = defaultDays > 0 ? `default ${defaultDays}d` : "default all time";
+          const friendly = donorInfo.field === "names" ? `Tiltify donor names \u2014 comma list (${rangeDesc}; pick any day range below)` : donorInfo.field === "text" ? `Tiltify donor names \u2014 one per line (${rangeDesc}; pick any day range below)` : `Tiltify unique donor count (${rangeDesc}; pick any day range below)`;
+          return [name, friendly, {
+            donorRange: true,
+            donorField: donorInfo.field,
+            donorDefaultDays: defaultDays,
+            donorTimezone: donorInfo.donor.timezone,
+            list: donorInfo.field === "names" || donorInfo.field === "text",
+            search: `tiltify donor donors embedded ${key}`
+          }];
+        }
+        return [name, label];
+      });
       if (items.length) groups.push({ label: `Host: ${key}`, items });
     }
     groups.push({ label: "Game (IGDB)", items: GAME_ITEMS });
@@ -20923,6 +20998,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function variableTable(status = {}, context = {}, now = Date.now()) {
     const linked = linkedPlaceholders(status);
     const community = communityListValues(status);
+    const external = externalValues(status);
     const table = {
       ...clockValues(status, now),
       ...eventValues(status),
@@ -20932,7 +21008,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ...musicValues(status, now),
       ...planListValues(status),
       ...weatherValues(status),
-      ...externalValues(status),
+      ...external.values,
       ...pollValues(status, now),
       ...milestoneValues(status),
       ...matchupValues(status),
@@ -21007,8 +21083,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       "game.platforms": status.stream?.game?.platforms || []
     };
     for (const list of status.gamePlan?.lists || []) lists[`plan.list.${list.id}`] = planItems.filter((item) => inPlanList(item, list.id)).map((item) => item.name);
-    Object.assign(lists, linked.lists, community.lists);
+    Object.assign(lists, linked.lists, community.lists, external.lists);
     Object.defineProperty(table, "__lists", { value: lists, enumerable: false });
+    Object.defineProperty(table, "__donorLists", { value: external.donorLists, enumerable: false });
     const types = Object.fromEntries((status.customVars || []).filter((v) => !v.setId).map((v) => [`var.${variableKey2(v)}`, v.type]));
     Object.defineProperty(table, "__types", { value: { ...types, ...linked.types }, enumerable: false });
     return table;
@@ -21066,6 +21143,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
     if (table.__types?.[name] === "color" || table.__types?.[name] === "font") return value;
+    const donorInfo = table.__donorLists?.[name];
+    if (donorInfo) {
+      const rangeMatch = /^days:(all|\d{1,4})(?:\|(.*))?$/i.exec(String(format).trim());
+      if (rangeMatch) {
+        const filtered = filterExternalDonorList(donorInfo.donor, rangeMatch[1], now);
+        if (!filtered) return value;
+        if (donorInfo.field === "count") return filtered.count;
+        const subFmt = rangeMatch[2] !== void 0 ? rangeMatch[2].replace(/^\s+/, "") : "";
+        if (subFmt) {
+          return applyFormat(name, filtered.entries.join(", "), subFmt, now, { __lists: { [name]: filtered.entries } });
+        }
+        return donorInfo.field === "text" ? filtered.entries.join("\n") : filtered.entries.join(", ");
+      }
+    }
     const money = format.match(/^money(?::([a-z]{3}))?$/i);
     if (money) {
       const n = Number(String(value ?? "").replace(/[^0-9.-]/g, ""));
@@ -21294,6 +21385,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     for (const key of Object.keys(table)) if (key.startsWith("timer.") && !/\.(label|state)$/.test(key)) delete table[key];
     table.__plan = (status.gamePlan?.items || []).map((item) => [item.name, item.status, item.period, item.cover, item.playingNow, item.note, item.finished, (item.played || []).join(","), (item.extraLists || []).join(",")]);
+    if (table.__donorLists && Object.keys(table.__donorLists).length) {
+      table.__donorDays = Object.fromEntries(
+        Object.entries(table.__donorLists).filter(([k]) => k.endsWith(".names")).map(([k, v]) => [k, [v.donor.endDay, v.donor.timezone, v.donor.byDay]])
+      );
+    }
     if (status.variableDisplays) table.__displays = [status.variableDisplaysRevision, status.variableSets];
     else if (status.modules?.variableSets !== false && Array.isArray(status.variableSets) && status.variableSets.length) table.__sets = status.variableSets;
     return JSON.stringify(table);
@@ -21467,7 +21563,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items3, import_color_contrast2, import_community_lists, variableKey2, resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, COMMUNITY_KIND_REVERSE_ALIASES, DEFAULT_COMMUNITY_LIST_SPECS, extractCommunityListSpecs, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, COMMUNITY_LIST_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
+  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items3, import_color_contrast2, import_community_lists, variableKey2, resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, COMMUNITY_KIND_REVERSE_ALIASES, DEFAULT_COMMUNITY_LIST_SPECS, extractCommunityListSpecs, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, COMMUNITY_LIST_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, isExternalDonorList, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
   var init_variables = __esm({
     "public/js/overlay/variables.js"() {
       import_numeric_bindings2 = __toESM(require_numeric_bindings());
@@ -21665,6 +21761,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       TICKING = /^(now$|time|date|weekday|month|year|uptime|session\.duration|timer\.|music\.(position|remaining|percent)$|category\.|viewers?\.|chatters$|messages$|poll\.|tier_list\.vote_timer|trivia\.timer|matchup\.clock)/;
       isTicking = (name) => TICKING.test(name);
       hasTicking = (value) => /\{\{\s*(now|time|date|weekday|month|year|uptime|session\.duration|timer\.|music\.(position|remaining|percent)|category\.|viewers?\.|chatters|messages|poll\.|tier_list\.vote_timer|trivia\.timer|matchup\.clock)/.test(String(value ?? ""));
+      isExternalDonorList = (value) => Boolean(
+        value && typeof value === "object" && !Array.isArray(value) && value.byDay && typeof value.byDay === "object" && !Array.isArray(value.byDay) && typeof value.timezone === "string" && value.timezone.trim()
+      );
       inPlanList = (item, id) => item.status === id || (item.extraLists || []).includes(id);
       LIST_FORMAT_PRESETS = [["lines", "One per line"], ["bullets", "\u2022 One per line"], ["numbered", "1. One per line"], ["3", "First 3 only"], ["sep:\\s/\\s", "Separated by /"], ["sep:\\s\u2022\\s", "Separated by \u2022"]];
       FORMAT_PRESETS = [["short", "4d 3h 22m 2s (timers)"], ["long", "4 days, 3 hours\u2026 (timers)"], ["clock", "4d 3:22:02 (timers)"], ["d[d] h[h] m[m]", "4d 3h 22m (timers)"], ["MMMM D, YYYY", "October 2, 2026"], ["MMM D", "Oct 2"], ["ddd, MMM D", "Fri, Oct 2"], ["dddd, MMMM Do", "Friday, October 2nd"], ["YYYY-MM-DD", "2026-10-02"], ["MM/DD/YYYY", "10/02/2026"], ["h:mm A", "1:34 PM"], ["HH:mm", "13:34"], ["MMM D, h:mm A", "Oct 2, 1:34 PM"], ["dddd [at] h A", "Friday at 1 PM"]];

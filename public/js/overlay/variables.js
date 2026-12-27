@@ -263,16 +263,80 @@ function weatherValues(status) {
 }
 
 // External host data (host variables): {{rep.<bundle>.<name>.<path>}}, arrays by index.
-function flattenExternal(value, prefix, out, depth = 0) {
+const isExternalDonorList = value => Boolean(
+    value && typeof value === 'object' && !Array.isArray(value)
+    && value.byDay && typeof value.byDay === 'object' && !Array.isArray(value.byDay)
+    && typeof value.timezone === 'string' && value.timezone.trim()
+);
+
+function donorTodayInTimezone(timezone, now = Date.now(), fallbackEndDay = '') {
+    if (fallbackEndDay && /^\d{4}-\d{2}-\d{2}$/.test(fallbackEndDay)) return fallbackEndDay;
+    try {
+        const parts = Object.fromEntries(
+            new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' })
+                .formatToParts(now)
+                .map(p => [p.type, p.value])
+        );
+        if (parts.year && parts.month && parts.day) return `${parts.year}-${parts.month}-${parts.day}`;
+    } catch { /* fall back to local date */ }
+    const d = new Date(now);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function filterExternalDonorList(donorObj, daysSpec, now = Date.now()) {
+    if (!isExternalDonorList(donorObj)) return null;
+    const rawSpec = String(daysSpec ?? '').trim().toLowerCase();
+    const days = rawSpec === 'all' ? 0 : Number(rawSpec);
+    if (!Number.isInteger(days) || days < 0 || days > 3650) return null;
+    const today = donorTodayInTimezone(donorObj.timezone, now, donorObj.endDay);
+    let startDay = '';
+    if (days > 0) {
+        const startDate = new Date(`${today}T00:00:00Z`);
+        startDate.setUTCDate(startDate.getUTCDate() - Math.max(0, days - 1));
+        startDay = startDate.toISOString().slice(0, 10);
+    }
+    const grouped = new Map();
+    const dayKeys = Object.keys(donorObj.byDay).sort((a, b) => (a === '_undated' ? 1 : b === '_undated' ? -1 : a.localeCompare(b)));
+    for (const day of dayKeys) {
+        if (days > 0) {
+            if (day === '_undated' || day < startDay || day > today) continue;
+        } else if (day !== '_undated' && today && day > today) {
+            continue;
+        }
+        const names = Array.isArray(donorObj.byDay[day]) ? donorObj.byDay[day] : [];
+        for (const rawName of names) {
+            const name = String(rawName || '').replace(/\s+/g, ' ').trim();
+            if (!name) continue;
+            const key = name.toLocaleLowerCase('en-US');
+            if (!grouped.has(key)) grouped.set(key, name);
+        }
+    }
+    const entries = [...grouped.values()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
+    return { days, timezone: donorObj.timezone, startDay, endDay: today, count: entries.length, entries };
+}
+
+function flattenExternal(value, prefix, out, depth = 0, meta = null) {
     if (value === null || value === undefined) { out[prefix] = ''; return out; }
     if (typeof value !== 'object') { out[prefix] = value; return out; }
     if (depth >= 6) return out;
     if (Array.isArray(value)) {
         out[`${prefix}.length`] = value.length;
-        value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1));
+        value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1, meta));
         return out;
     }
-    for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
+    const donor = isExternalDonorList(value);
+    if (donor && meta) {
+        const entries = Array.isArray(value.entries) ? value.entries : [];
+        meta.donorLists[`${prefix}.names`] = { donor: value, field: 'names' };
+        meta.donorLists[`${prefix}.text`] = { donor: value, field: 'text' };
+        meta.donorLists[`${prefix}.count`] = { donor: value, field: 'count' };
+        meta.lists[`${prefix}.names`] = entries;
+        meta.lists[`${prefix}.text`] = entries;
+    }
+    for (const [key, item] of Object.entries(value)) {
+        if (donor && key === 'byDay') continue;
+        flattenExternal(item, `${prefix}.${key}`, out, depth + 1, meta);
+    }
     return out;
 }
 function scheduleValues(status) {
@@ -350,8 +414,9 @@ function scheduleValues(status) {
 
 function externalValues(status) {
     const out = {};
-    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
-    return out;
+    const meta = { donorLists: {}, lists: {} };
+    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out, 0, meta);
+    return { values: out, lists: meta.lists, donorLists: meta.donorLists };
 }
 
 const inPlanList = (item, id) => item.status === id || (item.extraLists || []).includes(id);
@@ -445,7 +510,30 @@ function variableGroups(status = {}) {
         }
     }
     for (const [key, value] of Object.entries(status.external || {})) {
-        const items = Object.keys(flattenExternal(value, `rep.${key}`, {})).slice(0, 200).map(name => [name, name.slice(`rep.${key}.`.length) || key]);
+        const meta = { donorLists: {}, lists: {} };
+        const flat = flattenExternal(value, `rep.${key}`, {}, 0, meta);
+        const items = Object.keys(flat).slice(0, 200).map(name => {
+            const label = name.slice(`rep.${key}.`.length) || key;
+            const donorInfo = meta.donorLists[name];
+            if (donorInfo) {
+                const defaultDays = Number(donorInfo.donor.days) || 0;
+                const rangeDesc = defaultDays > 0 ? `default ${defaultDays}d` : 'default all time';
+                const friendly = donorInfo.field === 'names'
+                    ? `Tiltify donor names — comma list (${rangeDesc}; pick any day range below)`
+                    : donorInfo.field === 'text'
+                        ? `Tiltify donor names — one per line (${rangeDesc}; pick any day range below)`
+                        : `Tiltify unique donor count (${rangeDesc}; pick any day range below)`;
+                return [name, friendly, {
+                    donorRange: true,
+                    donorField: donorInfo.field,
+                    donorDefaultDays: defaultDays,
+                    donorTimezone: donorInfo.donor.timezone,
+                    list: donorInfo.field === 'names' || donorInfo.field === 'text',
+                    search: `tiltify donor donors embedded ${key}`
+                }];
+            }
+            return [name, label];
+        });
         if (items.length) groups.push({ label: `Host: ${key}`, items });
     }
     groups.push({ label: 'Game (IGDB)', items: GAME_ITEMS });
@@ -769,6 +857,7 @@ function communityListValues(status) {
 function variableTable(status = {}, context = {}, now = Date.now()) {
     const linked = linkedPlaceholders(status);
     const community = communityListValues(status);
+    const external = externalValues(status);
     const table = {
         ...clockValues(status, now),
         ...eventValues(status),
@@ -778,7 +867,7 @@ function variableTable(status = {}, context = {}, now = Date.now()) {
         ...musicValues(status, now),
         ...planListValues(status),
         ...weatherValues(status),
-        ...externalValues(status),
+        ...external.values,
         ...pollValues(status, now),
         ...milestoneValues(status),
         ...matchupValues(status),
@@ -854,8 +943,9 @@ function variableTable(status = {}, context = {}, now = Date.now()) {
         'game.platforms': status.stream?.game?.platforms || []
     };
     for (const list of status.gamePlan?.lists || []) lists[`plan.list.${list.id}`] = planItems.filter(item => inPlanList(item, list.id)).map(item => item.name);
-    Object.assign(lists, linked.lists, community.lists);
+    Object.assign(lists, linked.lists, community.lists, external.lists);
     Object.defineProperty(table, '__lists', { value: lists, enumerable: false });
+    Object.defineProperty(table, '__donorLists', { value: external.donorLists, enumerable: false });
     const types = Object.fromEntries((status.customVars || []).filter(v => !v.setId).map(v => [`var.${variableKey(v)}`, v.type]));
     Object.defineProperty(table, '__types', { value: { ...types, ...linked.types }, enumerable: false });
     return table;
@@ -919,6 +1009,20 @@ const isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name)
 function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
     if (table.__types?.[name] === 'color' || table.__types?.[name] === 'font') return value;
+    const donorInfo = table.__donorLists?.[name];
+    if (donorInfo) {
+        const rangeMatch = /^days:(all|\d{1,4})(?:\|(.*))?$/i.exec(String(format).trim());
+        if (rangeMatch) {
+            const filtered = filterExternalDonorList(donorInfo.donor, rangeMatch[1], now);
+            if (!filtered) return value;
+            if (donorInfo.field === 'count') return filtered.count;
+            const subFmt = rangeMatch[2] !== undefined ? rangeMatch[2].replace(/^\s+/, '') : '';
+            if (subFmt) {
+                return applyFormat(name, filtered.entries.join(', '), subFmt, now, { __lists: { [name]: filtered.entries } });
+            }
+            return donorInfo.field === 'text' ? filtered.entries.join('\n') : filtered.entries.join(', ');
+        }
+    }
     const money = format.match(/^money(?::([a-z]{3}))?$/i);
     if (money) {
         const n = Number(String(value ?? '').replace(/[^0-9.-]/g, ''));
@@ -1144,6 +1248,13 @@ function variableSnapshot(status, context) {
     // Timer clocks tick on their own, so only structural timer values count as changes.
     for (const key of Object.keys(table)) if (key.startsWith('timer.') && !/\.(label|state)$/.test(key)) delete table[key];
     table.__plan = (status.gamePlan?.items || []).map(item => [item.name, item.status, item.period, item.cover, item.playingNow, item.note, item.finished, (item.played || []).join(','), (item.extraLists || []).join(',')]);
+    if (table.__donorLists && Object.keys(table.__donorLists).length) {
+        table.__donorDays = Object.fromEntries(
+            Object.entries(table.__donorLists)
+                .filter(([k]) => k.endsWith('.names'))
+                .map(([k, v]) => [k, [v.donor.endDay, v.donor.timezone, v.donor.byDay]])
+        );
+    }
     if (status.variableDisplays) table.__displays = [status.variableDisplaysRevision, status.variableSets];
     else if (status.modules?.variableSets !== false && Array.isArray(status.variableSets) && status.variableSets.length) table.__sets = status.variableSets;
     return JSON.stringify(table);
