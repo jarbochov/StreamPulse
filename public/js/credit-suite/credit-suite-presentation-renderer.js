@@ -15,8 +15,16 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
     const engine = window.StreamPulseCreditSuiteEngine;
     const viewport = document.createElement('div');
     viewport.className = 'cs-presentation-viewport';
+    const sharedUnderHost = document.createElement('div');
+    sharedUnderHost.className = 'cs-presentation-shared-under';
+    sharedUnderHost.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:1;';
+    const sharedOverHost = document.createElement('div');
+    sharedOverHost.className = 'cs-presentation-shared-over';
+    sharedOverHost.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:40;';
+    viewport.append(sharedUnderHost, sharedOverHost);
     mount.replaceChildren(viewport);
     let project, solved, current = null, outgoing = null, bed = null, snapshot = null;
+    const sharedMounts = new Map();
     let variables = options.variables || {}, raf = 0, wake = 0, destroyed = false, anchor = 0, speed = 1;
     let playing = false, exportTime = 0, previewId = '', exportIndex = -1, exportSolved = null;
     let layoutPreview = true;
@@ -31,7 +39,8 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         const cue = source.blocks.find(block => block.id === cueId)?.cue;
         const host = document.createElement('div');
         host.className = 'cs-presentation-scene';
-        viewport.append(host);
+        host.style.zIndex = '10';
+        viewport.insertBefore(host, sharedOverHost);
         const sceneProject = {
             ...source,
             blocks: beds ? [] : source.blocks.filter(block => block.id === cueId),
@@ -117,6 +126,67 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         entry?.host.remove();
     }
 
+    function dropSharedAll() {
+        sharedMounts.forEach(entry => {
+            entry.runtime?.destroy();
+            entry.host?.remove();
+        });
+        sharedMounts.clear();
+    }
+
+    function syncSharedLayers(source, cueId) {
+        const active = (source && cueId && typeof engine.activeSharedLayers === 'function')
+            ? engine.activeSharedLayers(source, cueId)
+            : [];
+        const activeIds = new Set(active.map(item => item.id));
+        for (const [id, mounted] of sharedMounts.entries()) {
+            if (!activeIds.has(id)) {
+                mounted.runtime?.destroy();
+                mounted.host?.remove();
+                sharedMounts.delete(id);
+            }
+        }
+        if (!active.length || !window.StreamPulseOverlayRuntime) return;
+        const muted = Boolean(options.muteOutput || options.deterministic);
+        for (const layer of active) {
+            const placement = layer.shared?.placement === 'over' ? 'over' : 'under';
+            const cleanLayer = { ...layer };
+            delete cleanLayer.shared;
+            const signature = JSON.stringify({ layer: cleanLayer, canvas: source.canvas, muted });
+            const existing = sharedMounts.get(layer.id);
+            if (existing && existing.signature === signature && existing.placement === placement) {
+                existing.runtime?.refreshVisibility();
+                continue;
+            }
+            if (existing) {
+                existing.runtime?.destroy();
+                existing.host?.remove();
+                sharedMounts.delete(layer.id);
+            }
+            const host = document.createElement('div');
+            host.className = 'cs-presentation-shared-layer';
+            host.dataset.sharedLayerId = layer.id;
+            host.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
+            (placement === 'over' ? sharedOverHost : sharedUnderHost).append(host);
+            const runtime = window.StreamPulseOverlayRuntime.create({
+                root: host, managed: true, deterministic: Boolean(options.deterministic), muteOutput: muted,
+                isHidden: () => !playing && !options.deterministic
+            });
+            runtime.setStatus(options.getNativeStatus?.() || {});
+            const prepared = muted
+                ? { ...cleanLayer, video: { ...cleanLayer.video, sound: false, muted: true } }
+                : cleanLayer;
+            const overlayId = `${source.id}-shared-${layer.id}`;
+            runtime.setOverlay({
+                id: overlayId,
+                name: `${source.name} (Shared)`,
+                canvas: { ...source.canvas, background: 'transparent' },
+                elements: [prepared]
+            });
+            sharedMounts.set(layer.id, { runtime, host, signature, placement, overlayId });
+        }
+    }
+
     function setBed(source) {
         const signature = JSON.stringify(source.tracks.map(track => ({ ...track, clips: track.clips.filter(clip => clip.cueMedia?.scope === 'bed') })));
         if (bed?.signature === signature) return;
@@ -136,6 +206,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         anchor = now();
         if (!next.cueId) {
             drop(current); drop(outgoing); drop(bed); current = outgoing = bed = null;
+            dropSharedAll();
             viewport.style.visibility = 'hidden';
             options.onStateChange?.(false);
             return;
@@ -149,6 +220,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         }
         if (next.outgoingCueId && !outgoing && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId);
         if (!next.outgoingCueId) { drop(outgoing); outgoing = null; }
+        syncSharedLayers(source, next.cueId);
         setBed(source);
         scenes().forEach(entry => entry.native?.refreshVisibility());
         options.onStateChange?.(playing);
@@ -325,6 +397,10 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             entry.items = new Map([...entry.host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node]));
             refreshTextMotions(entry);
         });
+        sharedMounts.forEach(entry => {
+            entry.runtime?.setStatus(options.getNativeStatus?.() || {});
+            entry.runtime?.tick();
+        });
         cancel(); draw();
     }
     function visibility() {
@@ -338,6 +414,13 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         handleNativeEvent(type, data) {
             if (type === 'alert' && current?.host.style.visibility === 'hidden') return;
             current?.native?.handleEvent(type, data);
+            sharedMounts.forEach(entry => {
+                if (type === 'custom-overlay-video' && data && entry.overlayId) {
+                    entry.runtime?.handleEvent(type, { ...data, id: entry.overlayId });
+                } else {
+                    entry.runtime?.handleEvent(type, data);
+                }
+            });
         },
         previewCue,
         restartPreview() { previewCue(previewId || project.blocks[0]?.id, { allBuilds: false }); play(); },
@@ -412,6 +495,6 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         },
         async prepareStaticSheet() { throw new Error('Choose individual presentation slides for still export.'); },
         getDiagnostics: () => ({ scenes: scenes().length, rafActive: Boolean(raf), wakeScheduled: Boolean(wake), cueId: snapshot?.cueId }),
-        destroy() { destroyed = true; cancel(); document.removeEventListener('visibilitychange', visibility); scenes().forEach(drop); viewport.remove(); }
+        destroy() { destroyed = true; cancel(); document.removeEventListener('visibilitychange', visibility); scenes().forEach(drop); dropSharedAll(); viewport.remove(); }
     };
 }

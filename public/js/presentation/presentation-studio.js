@@ -21,7 +21,9 @@ const shared = window.OverlayShared || {};
 const params = new URLSearchParams(location.search);
 const clone = value => JSON.parse(JSON.stringify(value));
 let projects = [], project = null, slide = null, saving = false;
-let slideReplacesLegacy = false, slideCue = null, savedSlideMeta = '';
+let slideReplacesLegacy = false, slideCue = null, savedSlideMeta = '', deckSharedDraft = [];
+const CLIPBOARD_KEY = 'streampulse.overlayEditor.clipboard';
+let lastCopySlideId = '';
 let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, studioMode = 'edit';
 let liveTransport = null, liveSocket = null, reconnectTimer = 0, liveClosed = false, liveVersion = 0;
 const CANVAS_PRESETS = {
@@ -30,7 +32,33 @@ const CANVAS_PRESETS = {
     '1280x720': { width: 1280, height: 720 },
     '1080x1920': { width: 1080, height: 1920 }
 };
-const slideMetaKey = () => JSON.stringify({ replacesLegacy: slideReplacesLegacy, title: state.overlay?.name || '', cue: slideCue || null });
+const isSharedActiveOnSlide = (layer, slideId) => {
+    if (!layer?.shared || !slideId) return false;
+    return layer.shared.scope !== 'slides' || (Array.isArray(layer.shared.slideIds) && layer.shared.slideIds.includes(slideId));
+};
+const buildMergedSharedLayers = canvasElements => {
+    const currentSlideId = slide?.id || '';
+    const activeEdited = (canvasElements || []).filter(el => el && el.shared);
+    const editedById = new Map(activeEdited.map(el => [el.id, el]));
+    const result = [];
+    for (const existing of deckSharedDraft) {
+        if (!existing?.id) continue;
+        if (editedById.has(existing.id)) {
+            result.push(clone(editedById.get(existing.id)));
+            editedById.delete(existing.id);
+        } else if (!isSharedActiveOnSlide(existing, currentSlideId)) {
+            result.push(clone(existing));
+        }
+    }
+    for (const added of editedById.values()) result.push(clone(added));
+    return result;
+};
+const slideMetaKey = () => JSON.stringify({
+    replacesLegacy: slideReplacesLegacy,
+    title: state.overlay?.name || '',
+    cue: slideCue || null,
+    sharedLayers: buildMergedSharedLayers(state.overlay?.elements || [])
+});
 const syncDirty = () => {
     state.dirty = snapshot() !== state.savedSnapshot || slideMetaKey() !== savedSlideMeta;
     updateHistoryUI();
@@ -97,16 +125,139 @@ async function request(url, options) {
 function renderMotion() {
     const root = $('presentation-motion'), element = primary();
     if (!element || selectedElements().length !== 1) {
-        root.innerHTML = '<span class="hint">Select one layer to edit its reveal and motion.</span>';
+        root.innerHTML = '<span class="hint">Select one layer to edit its sharing, reveal, and motion.</span>';
         return;
     }
-    const motion = engine.normalizeLayerMotion(element.motion);
-    root.innerHTML = `<strong>Layer Timing &amp; Reveal</strong><div id="presentation-motion-fields">${itemMotionHtml(motion, { layerDefaults: true })}</div>`;
-    bindMotionControls(root.querySelector('#presentation-motion-fields'), motion, value => {
-        element.motion = engine.normalizeLayerMotion(value);
+    const slides = (project?.blocks || []).filter(b => b.type !== 'spacer');
+    const isShared = Boolean(element.shared);
+    const scope = !isShared ? 'this' : (element.shared.scope === 'slides' ? 'slides' : 'all');
+    const placement = element.shared?.placement === 'over' ? 'over' : 'under';
+    const selectedSlideIds = new Set(isShared ? (element.shared.slideIds || []) : (slide ? [slide.id] : []));
+    const shareHtml = `
+        <div class="ps-share-card">
+            <strong>Slide Persistence</strong>
+            <label>Applies to
+                <select id="ps-share-scope">
+                    <option value="this"${scope === 'this' ? ' selected' : ''}>This slide only</option>
+                    <option value="all"${scope === 'all' ? ' selected' : ''}>All slides (persistent)</option>
+                    <option value="slides"${scope === 'slides' ? ' selected' : ''}>Selected slides (persistent)</option>
+                </select>
+            </label>
+            ${scope === 'slides' ? `
+                <div class="ps-share-slides" role="group" aria-label="Slides sharing this layer">
+                    ${slides.map((s, idx) => {
+                        const checked = selectedSlideIds.has(s.id);
+                        return `<label class="ps-share-slide-pill${checked ? ' is-on' : ''}">
+                            <input type="checkbox" data-share-slide="${esc(s.id)}"${checked ? ' checked' : ''}>
+                            <span>${idx + 1}. ${esc(s.title || s.id)}</span>
+                        </label>`;
+                    }).join('')}
+                </div>
+            ` : ''}
+            ${isShared ? `
+                <label>Layering
+                    <select id="ps-share-placement">
+                        <option value="under"${placement === 'under' ? ' selected' : ''}>Behind slide layers</option>
+                        <option value="over"${placement === 'over' ? ' selected' : ''}>Above slide layers</option>
+                    </select>
+                </label>
+                <p class="hint" style="margin:0;">Persistent layers stay continuously on screen across assigned slides without restarting video or re-entering.</p>
+            ` : ''}
+        </div>
+    `;
+    if (isShared) {
+        root.innerHTML = shareHtml;
+    } else {
+        const motion = engine.normalizeLayerMotion(element.motion);
+        root.innerHTML = `${shareHtml}<strong>Layer Timing &amp; Reveal</strong><div id="presentation-motion-fields">${itemMotionHtml(motion, { layerDefaults: true })}</div>`;
+        bindMotionControls(root.querySelector('#presentation-motion-fields'), motion, value => {
+            element.motion = engine.normalizeLayerMotion(value);
+            changed(true);
+            renderMotion();
+            timeline?.refresh(true);
+        });
+    }
+    const reorderSharedZ = () => {
+        const under = state.overlay.elements.filter(el => el.shared && el.shared.placement !== 'over');
+        const mid = state.overlay.elements.filter(el => !el.shared);
+        const over = state.overlay.elements.filter(el => el.shared && el.shared.placement === 'over');
+        state.overlay.elements = [...under, ...mid, ...over];
+        normalizeZ();
+    };
+    root.querySelector('#ps-share-scope')?.addEventListener('change', e => {
+        const nextScope = e.target.value;
+        if (nextScope === 'this') {
+            delete element.shared;
+            deckSharedDraft = deckSharedDraft.filter(item => item.id !== element.id);
+        } else if (nextScope === 'all') {
+            element.shared = { scope: 'all', slideIds: [], placement: element.shared?.placement || 'under' };
+        } else {
+            const ids = element.shared?.slideIds?.length ? [...element.shared.slideIds] : (slide ? [slide.id] : []);
+            if (slide && !ids.includes(slide.id)) ids.push(slide.id);
+            element.shared = { scope: 'slides', slideIds: ids, placement: element.shared?.placement || 'under' };
+        }
+        reorderSharedZ();
+        renderAll();
         changed(true);
-        renderMotion();
         timeline?.refresh(true);
+    });
+    root.querySelector('#ps-share-placement')?.addEventListener('change', e => {
+        if (!element.shared) return;
+        element.shared.placement = e.target.value === 'over' ? 'over' : 'under';
+        reorderSharedZ();
+        renderAll();
+        changed(true);
+        timeline?.refresh(true);
+    });
+    root.querySelectorAll('[data-share-slide]').forEach(cb => {
+        cb.addEventListener('change', () => {
+            if (!element.shared) return;
+            const ids = Array.from(root.querySelectorAll('[data-share-slide]:checked')).map(node => node.dataset.shareSlide);
+            if (!ids.length) {
+                cb.checked = true;
+                toast('Keep at least one slide selected, or switch to "This slide only".', 'info');
+                return;
+            }
+            element.shared.slideIds = ids;
+            if (slide && !ids.includes(slide.id)) {
+                // Keep layer in deckSharedDraft for the other slides, remove from current slide canvas
+                deckSharedDraft = [
+                    ...deckSharedDraft.filter(item => item.id !== element.id),
+                    clone(element)
+                ];
+                state.overlay.elements = state.overlay.elements.filter(el => el.id !== element.id);
+                state.selectedIds.delete(element.id);
+                renderAll();
+                changed(true);
+                timeline?.refresh(true);
+                return;
+            }
+            cb.closest('.ps-share-slide-pill')?.classList.toggle('is-on', cb.checked);
+            renderLayersWithSharedBadges();
+            changed(true);
+            timeline?.refresh(true);
+        });
+    });
+}
+function renderLayersWithSharedBadges() {
+    renderLayers();
+    const host = $('layers');
+    if (!host) return;
+    const byElId = new Map((state.overlay?.elements || []).map(el => [el.id, el]));
+    host.querySelectorAll('[data-id]').forEach(row => {
+        const el = byElId.get(row.dataset.id);
+        if (!el?.shared) return;
+        const nameNode = row.querySelector('.name, .layer-name') || row;
+        if (nameNode.querySelector('.ps-layer-shared-badge')) return;
+        const badge = document.createElement('span');
+        badge.className = 'ps-layer-shared-badge';
+        badge.textContent = el.shared.scope === 'slides'
+            ? `Shared · ${(el.shared.slideIds || []).length}`
+            : 'Shared · All';
+        badge.title = el.shared.scope === 'slides'
+            ? `Persistent across ${(el.shared.slideIds || []).length} selected slide(s)`
+            : 'Persistent across all slides';
+        nameNode.appendChild(badge);
     });
 }
 function renderSlideCue() {
@@ -245,7 +396,7 @@ function renderAll() {
         if (host) { host.style.width = `${width}px`; host.style.height = `${height}px`; }
     }
     renderCanvas();
-    renderLayers();
+    renderLayersWithSharedBadges();
     renderProperties();
     renderMotion();
     renderSlideCue();
@@ -342,9 +493,62 @@ async function addPreset() {
         state.overlay.elements.push(...elements); normalizeZ(); renderAll(); setSelection(elements.map(item => item.id)); changed(true);
     } catch (problem) { error(problem.message); }
 }
-function action(name) {
+function copySelection() {
     const items = selectedElements();
     if (!items.length) return;
+    const payload = items.map(item => {
+        const copy = clone(item);
+        delete copy.shared;
+        return copy;
+    });
+    try {
+        localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(payload));
+        lastCopySlideId = slide?.id || '';
+        toast(`Copied ${payload.length} layer${payload.length === 1 ? '' : 's'}`, 'info');
+    } catch {}
+}
+function pasteSelection(inPlace = false) {
+    let raw = [];
+    try { raw = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) || '[]'); } catch {}
+    if (!Array.isArray(raw) || !raw.length) return;
+    timeline?.exitPreview();
+    if (state.overlay.elements.length + raw.length > 100) return error('A slide can contain at most 100 native layers.');
+    const sameSlide = !inPlace && lastCopySlideId && lastCopySlideId === (slide?.id || '');
+    const offset = sameSlide ? 24 : 0;
+    const groups = new Map();
+    const pasted = raw.filter(item => item && typeof item === 'object').map(item => {
+        const base = createElementData(item.type || 'text');
+        const copy = {
+            ...base,
+            ...clone(item),
+            style: { ...base.style, ...(item.style || {}) },
+            id: uid(item.type || 'el'),
+            x: Math.round((Number(item.x) || 0) + offset),
+            y: Math.round((Number(item.y) || 0) + offset),
+            locked: false
+        };
+        delete copy.page;
+        delete copy.shared;
+        copy.motion = engine.normalizeLayerMotion(copy.motion);
+        if (item.group) {
+            if (!groups.has(item.group)) groups.set(item.group, uid('group'));
+            copy.group = groups.get(item.group);
+        }
+        return copy;
+    });
+    if (!pasted.length) return;
+    state.overlay.elements.push(...pasted);
+    normalizeZ();
+    renderAll();
+    setSelection(pasted.map(item => item.id));
+    changed(true);
+    toast(`Pasted ${pasted.length} layer${pasted.length === 1 ? '' : 's'}${sameSlide ? '' : ' in place'}`, 'success');
+}
+function action(name) {
+    if (name === 'paste') return pasteSelection(false);
+    const items = selectedElements();
+    if (!items.length) return;
+    if (name === 'copy') return copySelection();
     if (name === 'delete') return remove();
     if (name === 'group') return groupSelection();
     if (name === 'ungroup') return ungroupSelection();
@@ -369,6 +573,7 @@ function action(name) {
         const groups = new Map();
         const copies = items.map(item => {
             const copy = { ...clone(item), id: uid(item.type), x: item.x + 24, y: item.y + 24, locked: false };
+            delete copy.shared;
             if (item.group) {
                 if (!groups.has(item.group)) groups.set(item.group, uid('group'));
                 copy.group = groups.get(item.group);
@@ -485,9 +690,20 @@ function setSlide(id) {
     if (!slide) return;
     slideReplacesLegacy = Boolean(slide.nativeCanvas?.replacesLegacy);
     slideCue = clone(slide.cue || { advance: 'hold', dwellSec: 8, exportDurationSec: 8, transition: null });
+    deckSharedDraft = clone(project.sharedLayers || []);
+    const activeShared = deckSharedDraft.filter(layer => isSharedActiveOnSlide(layer, slide.id));
+    const sharedUnder = activeShared.filter(layer => layer.shared?.placement !== 'over');
+    const sharedOver = activeShared.filter(layer => layer.shared?.placement === 'over');
+    const slideElements = clone(slide.nativeCanvas?.elements || []);
+    const combinedElements = [...sharedUnder, ...slideElements, ...sharedOver];
     state.overlay = normalizeLoaded({
         id: `slide-${slide.id}`, name: slide.title || 'Slide', canvas: { ...project.canvas, background: 'transparent' },
-        elements: slide.nativeCanvas?.elements || []
+        elements: combinedElements
+    });
+    // Preserve shared metadata across normalizeLoaded
+    const sharedMetaById = new Map(activeShared.map(layer => [layer.id, clone(layer.shared)]));
+    state.overlay.elements.forEach(el => {
+        if (sharedMetaById.has(el.id)) el.shared = sharedMetaById.get(el.id);
     });
     state.selectedIds.clear();
     ensureCurPage();
@@ -525,11 +741,15 @@ async function save() {
     error('');
     const before = snapshot(), beforeMeta = slideMetaKey();
     const targetProject = project.id, targetSlide = slide.id;
+    const parsedElements = JSON.parse(before).elements;
+    const slideOnlyElements = parsedElements.filter(el => !el.shared);
+    const mergedSharedLayers = buildMergedSharedLayers(parsedElements);
     try {
         const data = await request(`/api/credit-suite/projects/${encodeURIComponent(targetProject)}/slides/${encodeURIComponent(targetSlide)}/canvas`, {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                elements: JSON.parse(before).elements,
+                elements: slideOnlyElements,
+                sharedLayers: mergedSharedLayers,
                 replacesLegacy: slideReplacesLegacy,
                 title: (state.overlay.name || '').trim() || slide.title || 'Slide',
                 cue: slideCue
@@ -538,8 +758,9 @@ async function save() {
         project = data.project;
         projects = projects.map(item => item.id === project.id ? project : item);
         slide = project.blocks.find(item => item.id === targetSlide);
+        deckSharedDraft = clone(project.sharedLayers || []);
         state.savedSnapshot = before;
-        savedSlideMeta = beforeMeta;
+        savedSlideMeta = slideMetaKey();
         syncDirty();
         renderSlides();
         return !state.dirty;
@@ -1018,7 +1239,11 @@ async function init() {
         if (studioMode === 'live') return;
         if (event.target.matches('input, textarea, select, [contenteditable="true"]')) return;
         if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(); }
-        else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') {
+            event.preventDefault(); copySelection();
+        } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'v') {
+            event.preventDefault(); pasteSelection(event.shiftKey);
+        } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
             event.preventDefault();
             if (event.shiftKey) redo(); else undo();
         } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {

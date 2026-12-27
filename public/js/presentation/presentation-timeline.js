@@ -34,6 +34,8 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
         const ctx = getContext();
         if (!ctx?.project || !ctx?.slide || !state.overlay) return null;
         const elements = state.overlay.elements || [];
+        const slideElements = elements.filter(el => !el.shared);
+        const activeShared = elements.filter(el => el.shared);
         const slideCopy = {
             ...JSON.parse(JSON.stringify(ctx.slide)),
             title: (state.overlay.name || '').trim() || ctx.slide.title || 'Slide',
@@ -41,11 +43,12 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
             nativeCanvas: {
                 version: 1,
                 replacesLegacy: Boolean(ctx.slideReplacesLegacy),
-                elements: JSON.parse(JSON.stringify(elements))
+                elements: JSON.parse(JSON.stringify(slideElements))
             }
         };
         const projectCopy = JSON.parse(JSON.stringify(ctx.project));
         projectCopy.blocks = projectCopy.blocks.map(b => (b.id === ctx.slide.id ? slideCopy : b));
+        projectCopy.sharedLayers = JSON.parse(JSON.stringify(activeShared));
         const normalized = engine.normalizeProject(projectCopy);
         const normalizedSlide = normalized.blocks.find(b => b.id === ctx.slide.id) || slideCopy;
         return { project: normalized, slide: normalizedSlide };
@@ -352,7 +355,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     }
 
     function applySequentialReveals() {
-        const elements = (state.overlay?.elements || []).filter(el => el.visible !== false);
+        const elements = (state.overlay?.elements || []).filter(el => el.visible !== false && !el.shared);
         if (!elements.length) return;
         elements.forEach((el, idx) => {
             const motion = engine.normalizeLayerMotion(el.motion);
@@ -373,7 +376,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     }
 
     function clearAllReveals() {
-        const elements = state.overlay?.elements || [];
+        const elements = (state.overlay?.elements || []).filter(el => !el.shared);
         if (!elements.length) return;
         elements.forEach(el => {
             const motion = engine.normalizeLayerMotion(el.motion);

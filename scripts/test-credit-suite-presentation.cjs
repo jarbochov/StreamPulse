@@ -660,4 +660,36 @@ describe('Credit Suite Presentation', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('persists deck-wide sharedLayers for all slides or specific slideIds and resolves activeSharedLayers per cue', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-shared-layers-'));
+        const service = createCreditSuiteService({ dataDir: dir });
+        try {
+            const created = service.upsertProject({
+                ...deck(),
+                blocks: [
+                    { id: 's1', type: 'composite', title: 'Slide 1', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } },
+                    { id: 's2', type: 'composite', title: 'Slide 2', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } },
+                    { id: 's3', type: 'composite', title: 'Slide 3', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } },
+                    { id: 's6', type: 'composite', title: 'Slide 6', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } }
+                ]
+            });
+            const saved = service.savePresentationCanvas(created.id, 's1', {
+                elements: [{ id: 'local-1', type: 'text', content: 'Local' }],
+                sharedLayers: [
+                    { id: 'shared-bg', type: 'shape', shared: { scope: 'all', slideIds: [], placement: 'under' } },
+                    { id: 'shared-bug', type: 'text', content: 'LIVE', shared: { scope: 'slides', slideIds: ['s1', 's2', 's6'], placement: 'over' } }
+                ],
+                replacesLegacy: true
+            });
+            assert.equal(saved.sharedLayers.length, 2);
+            assert.deepEqual(engine.activeSharedLayers(saved, 's1').map(l => l.id), ['shared-bg', 'shared-bug']);
+            assert.deepEqual(engine.activeSharedLayers(saved, 's2').map(l => l.id), ['shared-bg', 'shared-bug']);
+            assert.deepEqual(engine.activeSharedLayers(saved, 's3').map(l => l.id), ['shared-bg']);
+            assert.deepEqual(engine.activeSharedLayers(saved, 's6').map(l => l.id), ['shared-bg', 'shared-bug']);
+        } finally {
+            service.dispose();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

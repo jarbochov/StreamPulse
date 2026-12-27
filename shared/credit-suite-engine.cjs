@@ -712,6 +712,31 @@ function buildDefaultThemes() {
     return Object.values(STARTER_THEMES).map((t, i) => normalizeThemePreset({ ...t, builtin: true }, i));
 }
 
+function normalizeSharedLayer(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const copy = JSON.parse(JSON.stringify(raw));
+    const rawShared = copy.shared && typeof copy.shared === 'object' ? copy.shared : {};
+    const scope = rawShared.scope === 'slides' ? 'slides' : 'all';
+    const slideIds = Array.isArray(rawShared.slideIds)
+        ? [...new Set(rawShared.slideIds.map(id => String(id || '').trim()).filter(Boolean))].slice(0, 200)
+        : [];
+    const placement = rawShared.placement === 'over' ? 'over' : 'under';
+    delete copy._sharedDeck;
+    copy.shared = { scope, slideIds, placement };
+    copy.motion = presentationMode.normalizeLayerMotion(copy.motion);
+    return copy;
+}
+
+function activeSharedLayers(project, cueId) {
+    if (!project || !cueId || !Array.isArray(project.sharedLayers) || !project.sharedLayers.length) return [];
+    return project.sharedLayers.filter(layer => {
+        if (!layer || layer.visible === false) return false;
+        const scope = layer.shared?.scope || 'all';
+        if (scope === 'all') return true;
+        return Array.isArray(layer.shared?.slideIds) && layer.shared.slideIds.includes(cueId);
+    });
+}
+
 function normalizeProject(raw = {}, fallbackIndex = 0) {
     const p = raw && typeof raw === 'object' ? raw : {};
     const rawPreset = String(p.theme?.preset || '').trim();
@@ -825,6 +850,11 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
             }
             return block;
         }) : [],
+        ...(p.mode === 'presentation' ? {
+            sharedLayers: (Array.isArray(p.sharedLayers) ? p.sharedLayers.slice(0, 100) : [])
+                .map(normalizeSharedLayer)
+                .filter(Boolean)
+        } : {}),
         tracks
     });
 }
@@ -2194,6 +2224,8 @@ module.exports = {
     normalizeTrack,
     normalizeThemePreset,
     buildDefaultThemes,
+    normalizeSharedLayer,
+    activeSharedLayers,
     normalizeProject,
     estimateBlockHeight,
     solveTimeline,

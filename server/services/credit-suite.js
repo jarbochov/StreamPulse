@@ -409,6 +409,15 @@ function createCreditSuiteService(options = {}) {
         if (canvas.cue && typeof canvas.cue === 'object' && !Array.isArray(canvas.cue)) {
             block.cue = engine.normalizeCue({ ...block.cue, ...canvas.cue }, block);
         }
+        if (canvas.sharedLayers !== undefined) {
+            if (!Array.isArray(canvas.sharedLayers) || canvas.sharedLayers.length > 100 ||
+                canvas.sharedLayers.some(element => !element || typeof element !== 'object' || Array.isArray(element))) {
+                const error = new Error('Shared layers must be an array of at most 100 layer objects');
+                error.statusCode = 400;
+                throw error;
+            }
+            project.sharedLayers = canvas.sharedLayers;
+        }
         return upsertProject(project);
     }
 
