@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StreamPulse — Graphics &amp; Credits Studio</title>
+    <title>StreamPulse - Credits Studio</title>
     <link rel="stylesheet" href="/admin.css">
     <script src="/appearance.js"></script>
     <link rel="stylesheet" href="/css/studio-common.css">
@@ -22,28 +22,11 @@
     </div>
 
     <div id="cs-disabled-banner" class="cs-disabled-banner" hidden>
-        <strong>Graphics &amp; Credits Studio is disabled.</strong>
+        <strong>Credits Studio is disabled.</strong>
         Enable it in <a href="/config-editor.html#modules">System Config &rarr; Modules</a> to use the studio and live overlay.
     </div>
 
     <div class="cs-app">
-        <div class="cs-mode-bar">
-            <div class="tabs-nav" role="tablist" aria-label="Graphics and Credits Studio project type">
-                <a href="#credit-design" class="tab-btn" role="tab" data-cs-project-mode="credits" aria-selected="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/></svg> Scrolling Credits</a>
-                <a href="#slide-design" class="tab-btn" role="tab" data-cs-project-mode="presentation" aria-selected="false"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="14" rx="2"/><path d="m8 22 4-5 4 5M8 8h8M8 12h5"/></svg> Presentation / Graphics</a>
-            </div>
-            <span id="cs-mode-description"></span>
-            <a id="cs-open-presentation-studio" class="cs-btn" href="/tools/presentation-studio.html" hidden>Open Presentation Studio</a>
-            <div class="cs-workspace-panels" role="group" aria-label="Show or hide workspace panels" hidden>
-                <button type="button" class="cs-btn cs-btn-sm" data-cs-panel="deck" aria-controls="cs-slide-deck-panel" aria-expanded="true" title="Show or hide the slide deck">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>Slides
-                </button>
-                <button type="button" class="cs-btn cs-btn-sm" data-cs-panel="inspector" aria-controls="cs-inspector-panel" aria-expanded="true" title="Show or hide the inspector">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>Inspector
-                </button>
-            </div>
-            <button type="button" class="cs-btn cs-btn-sm" id="cs-btn-presentation-copy">Make Presentation Copy</button>
-        </div>
         <!-- Calm, Uncluttered Studio Sub-Bar -->
         <div class="cs-topbar">
             <div class="cs-topbar-group">
@@ -87,10 +70,10 @@
         </div>
 
         <div class="sub-nav-bar cs-workspace-nav">
-            <div class="sub-nav-inner"><div class="sub-nav-group" role="tablist" aria-label="Graphics and Credits Studio workspace view">
+            <div class="sub-nav-inner"><div class="sub-nav-group" role="tablist" aria-label="Credits Studio workspace view">
                 <a href="#credit-design" class="sub-nav-btn active" data-cs-main-view="studio" role="tab">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-                    <span data-cs-view-label>Studio &amp; Timeline</span>
+                    <span data-cs-view-label>Credit Design</span>
                 </a>
                 <a href="#credits-content" class="sub-nav-btn" data-cs-main-view="content" role="tab">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
@@ -98,11 +81,7 @@
                 </a>
                 <a href="#timing-timeline" class="sub-nav-btn" data-cs-main-view="timing" role="tab" hidden>
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                    <span data-cs-timing-label>Timing &amp; Builds</span>
-                </a>
-                <a href="#live-operation" class="sub-nav-btn" data-cs-main-view="live" role="tab" hidden>
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
-                    Live Operation
+                    <span data-cs-timing-label>Timing &amp; Timeline</span>
                 </a>
             </div></div>
         </div>
@@ -128,7 +107,6 @@
             <main class="cs-stage-col">
                 <div class="cs-preview-monitors">
                 <div class="cs-selected-monitor">
-                <div class="cs-monitor-label">Selected Slide <span>Preview only - not on air</span></div>
                 <div class="cs-stage-canvas-area" id="cs-stage-canvas-area">
                     <div class="cs-stage-frame backdrop-checker" id="cs-stage-frame">
                         <div class="cs-stage-scaler" id="cs-stage-scaler"></div>
@@ -136,10 +114,6 @@
                     </div>
                 </div>
                 </div>
-                <section class="cs-program-monitor" aria-label="Combined live output" hidden>
-                    <div class="cs-monitor-label">Presentation Live Output <span>Muted; advances video slides if no designated output is active</span></div>
-                    <div class="cs-program-monitor-screen"><iframe title="Combined live output monitor" loading="eager"></iframe><p class="cs-program-monitor-status" role="status">Connecting to live output...</p></div>
-                </section>
                 </div>
 
                 <div class="cs-transport-bar">

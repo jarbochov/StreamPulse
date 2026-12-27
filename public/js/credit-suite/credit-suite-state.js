@@ -349,6 +349,8 @@ export function createCreditSuiteState() {
         store.assetFonts = fonts;
     }
 
+    const creditsOnly = list => (list || []).filter(p => p && p.mode !== 'presentation');
+
     async function loadInitial() {
         const [suiteRes, dsRes, varRes, assetsRes] = await Promise.all([
             fetch('/api/credit-suite'),
@@ -357,7 +359,7 @@ export function createCreditSuiteState() {
             fetch('/api/custom-overlays/assets').catch(() => null)
         ]);
         const suiteData = await suiteRes.json();
-        store.projects = suiteData.projects || [];
+        store.projects = creditsOnly(suiteData.projects);
         store.compositePresets = Array.isArray(suiteData.compositePresets) ? suiteData.compositePresets : [];
         store.compositePresetRevision = suiteData.revision || 0;
         store.themes = Array.isArray(suiteData.themes)
@@ -368,7 +370,7 @@ export function createCreditSuiteState() {
         store.graphicLayersOnAir = Boolean(suiteData.graphicLayers?.layers?.length);
         const preferred = prefs.activeProjectId && store.projects.some(p => p.id === prefs.activeProjectId)
             ? prefs.activeProjectId
-            : (suiteData.activeProjectId || store.projects[0]?.id || '');
+            : (store.projects.some(p => p.id === suiteData.activeProjectId) ? suiteData.activeProjectId : (store.projects[0]?.id || ''));
         store.activeProjectId = preferred;
         const active = store.projects.find(p => p.id === preferred) || store.projects[0];
         store.project = active ? clone(active) : null;
@@ -436,7 +438,7 @@ export function createCreditSuiteState() {
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Save failed');
-                store.projects = data.state?.projects || store.projects;
+                store.projects = data.state?.projects ? creditsOnly(data.state.projects) : store.projects;
                 if (localMutationSeq === seqAtStart && store.project?.id === data.project?.id) {
                     store.project = clone(data.project);
                     store.dirty = false;
@@ -473,7 +475,7 @@ export function createCreditSuiteState() {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Create failed');
         lastUndoGroup = '';
-        store.projects = data.state.projects;
+        store.projects = creditsOnly(data.state.projects);
         store.activeProjectId = data.project.id;
         store.project = clone(data.project);
         store.dirty = false;
@@ -496,7 +498,7 @@ export function createCreditSuiteState() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Duplicate failed');
-        store.projects = data.state.projects;
+        store.projects = creditsOnly(data.state.projects);
         await selectProject(data.project.id);
         return data.project;
     }
@@ -508,8 +510,10 @@ export function createCreditSuiteState() {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Delete failed');
-        store.projects = data.state.projects;
-        await selectProject(data.state.activeProjectId || store.projects[0]?.id);
+        store.projects = creditsOnly(data.state.projects);
+        await selectProject(
+            store.projects.some(p => p.id === data.state.activeProjectId) ? data.state.activeProjectId : store.projects[0]?.id
+        );
         return data.state;
     }
 

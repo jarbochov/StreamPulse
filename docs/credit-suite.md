@@ -29,9 +29,11 @@
 
 ---
 
-## Presentation / Graphics workflow
+## Presentation Studio workflow
 
-The separate **Presentation Studio** (`/tools/presentation-studio.html`, also under **Tools → Production & Exports → Presentation Studio**) is a standalone slide editor powered by StreamPulse's native overlay layer engine (including Display Library items, Variables, Text/Markdown, Images, Videos, YouTube embeds, Cutouts, Alerts, Polls, Timers, Patterns, and Presets). Create decks (`+ Deck`) and slides (`+ Slide`, `Duplicate`, `Delete Slide`), edit Slide Timing & Cue (title, manual hold / auto advance / when-video-finishes including native `native:<id>` video layers, dwell/export duration, and transitions), assign per-layer reveal & motion timing, or convert any legacy slide into editable native layers with one click (**Convert to Editable Layers**, setting `replacesLegacy: true`). Native layers, cutout masks, and native text render in live output, deterministic PNG/video exports, and SRT exports. Its live status distinguishes the selected presentation from another on-air project, and reveal/slide controls require this presentation to be on air.
+Presentations are managed exclusively in the standalone **Presentation Studio** (`/tools/presentation-studio.html`, under **Tools → Production & Exports → Presentation Studio**); **Credits Studio** (`/tools/credit-suite.html`) is dedicated to scrolling credits and timed credit cards, and legacy presentation hash links on `/tools/credit-suite.html` redirect to Presentation Studio.
+
+Presentation Studio is powered by StreamPulse's native overlay layer engine (including Display Library items, Variables, Text/Markdown, Images, Videos, YouTube embeds, Cutouts, Alerts, Polls, Timers, Patterns, and Presets). Create decks (`+ Deck`) and slides (`+ Slide`, `Duplicate`, `Delete Slide`), edit Slide Timing & Cue (title, manual hold / auto advance / when-video-finishes including native `native:<id>` video layers, dwell/export duration, and transitions), assign per-layer reveal & motion timing, or convert any legacy slide into editable native layers with one click (**Convert to Editable Layers**, setting `replacesLegacy: true`). Native layers, cutout masks, and native text render in live output, deterministic PNG/video exports, and SRT exports. Its live status distinguishes the selected presentation from another on-air project, and reveal/slide controls require this presentation to be on air.
 
 Use the workspace tabs: **Slide Design** for layout and styling, **Content & Proofread** for copy, **Timing & Builds** for cue/item motion and transitions, and **Live Operation** for on-air controls. Switching views does not take a slide live. The active view is remembered.
 

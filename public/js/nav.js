@@ -268,7 +268,7 @@
             { label: 'Hashtag Tools', href: '/manage-hashtags.html', module: 'hashtags' },
             { heading: 'Production & Exports' },
             { label: 'Promo Creator', href: '/promo-creator.html', module: 'promoCreator' },
-            { label: 'Graphics & Credits Studio', href: '/tools/credit-suite.html', module: 'creditSuite' },
+            { label: 'Credits Studio', href: '/tools/credit-suite.html', module: 'creditSuite' },
             { label: 'Presentation Studio', href: '/tools/presentation-studio.html', module: 'creditSuite' },
             { heading: 'OBS Studios' },
             { label: 'OBS Border Studio', href: '/tools/obs-borders.html', module: 'obsBorders' },

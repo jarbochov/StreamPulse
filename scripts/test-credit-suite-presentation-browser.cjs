@@ -1377,6 +1377,21 @@ describe('Presentation Studio and live output', () => {
         await exp.close();
         assert.deepEqual(errors, []);
     });
+    it('excludes presentation mode from Credits Studio and redirects legacy presentation hashes to Presentation Studio', { timeout: 30000 }, async () => {
+        service.upsertProject({ id: 'credits-only-qa', name: 'Fictional Credits Only', mode: 'credits' });
+        const p = await page('/tools/credit-suite.html', { width: 1280, height: 800 });
+        assert.equal(await p.$('[data-cs-project-mode="presentation"]'), null);
+        assert.equal(await p.$('#cs-btn-presentation-copy'), null);
+        assert.equal(await p.$('[data-cs-main-view="live"]'), null);
+        const options = await p.$$eval('#cs-project-select option', nodes => nodes.map(n => n.value));
+        assert.ok(options.includes('credits-only-qa'));
+        assert.equal(options.includes(project.id), false, 'Credits Studio must not list presentation projects');
+        await p.goto(`${base}/tools/credit-suite.html#presentation`);
+        await p.waitForFunction(() => location.pathname === '/tools/presentation-studio.html');
+        assert.equal(new URL(p.url()).pathname, '/tools/presentation-studio.html');
+        await p.close();
+        assert.deepEqual(errors, []);
+    });
     it('renders a short actual MP4 with a looped project music bed and decodable non-silent audio', { timeout: 45000 }, async context => {
         const caps = exporter.getCapabilities().ffmpeg;
         if (!caps.available || !caps.encoders.libx264) { context.skip('FFmpeg H.264 unavailable'); return; }
