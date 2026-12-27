@@ -22,29 +22,220 @@
             <label class="sr-only" for="presentation-project">Presentation</label>
             <select id="presentation-project" aria-label="Presentation"></select>
             <button type="button" id="new-presentation" title="Create new presentation">+ Deck</button>
-            <label class="sr-only" for="presentation-slide">Slide</label>
-            <select id="presentation-slide" aria-label="Slide"></select>
-            <button type="button" id="new-slide" title="Add new native slide">+ Slide</button>
-            <button type="button" id="dup-slide" title="Duplicate current slide">Duplicate</button>
-            <button type="button" id="del-slide" title="Delete current slide">Delete Slide</button>
             <span id="dirty" class="dirty-badge" hidden>Unsaved changes</span>
             <span class="spacer"></span>
             <button type="button" id="undo">Undo</button>
             <button type="button" id="redo">Redo</button>
             <button type="button" id="save" class="primary">Save Slide</button>
         </header>
-        <aside class="rail left" aria-label="Slide layers">
-            <div class="presentation-rail-head"><strong>Layers</strong><span id="layer-count"></span></div>
-            <div id="layers"></div>
-            <section id="presentation-motion" class="presentation-motion"></section>
-            <section id="presentation-slide-cue" class="presentation-slide-cue"></section>
+        <aside class="rail left" aria-label="Slides and layers">
+            <div class="rail-tabs" role="tablist" aria-label="Left panel views">
+                <button type="button" role="tab" id="tab-slides" data-ps-tab="slides" aria-selected="true">Slides <small id="slide-count"></small></button>
+                <button type="button" role="tab" id="tab-layers" data-ps-tab="layers" aria-selected="false">Layers <small id="layer-count"></small></button>
+            </div>
+            <section class="ps-slides-panel" id="slides-panel" aria-label="Slides">
+                <div class="ps-panel-head">
+                    <strong>Deck Slides</strong>
+                    <button type="button" id="new-slide" class="ps-rail-btn" title="Add new native slide">+ Slide</button>
+                </div>
+                <div id="presentation-slides" class="ps-slides-list" role="listbox" aria-label="Slides"></div>
+                <section id="presentation-slide-cue" class="presentation-slide-cue"></section>
+            </section>
+            <section class="layers-section ps-layers-panel" id="layers-panel" aria-label="Layers" hidden>
+                <div id="layers"></div>
+                <section id="presentation-motion" class="presentation-motion"></section>
+            </section>
         </aside>
         <main class="stage-col">
             <div class="stage-toolbar">
-                <label for="add-kind">Add element</label>
-                <select id="add-kind" aria-label="Element type"></select>
-                <button type="button" id="add">Add</button>
-                <button type="button" id="add-preset">Add Preset</button>
+                <div class="add-menu" id="add-menu">
+                    <button type="button" id="add-element" class="primary" aria-haspopup="true" aria-expanded="false">+ Add</button>
+                    <div class="menu-panel" role="menu">
+                        <div class="menu-panel-head">
+                            <div class="menu-search-wrap">
+                                <span class="menu-search-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                                </span>
+                                <input type="text" id="add-element-search" class="menu-search-input" placeholder="Search elements... (text, camera, alert, goal)" autocomplete="off" spellcheck="false" aria-label="Search elements">
+                                <button type="button" id="add-element-search-clear" class="menu-search-clear" title="Clear search" aria-label="Clear search" hidden>
+                                    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="menu-panel-body" id="add-element-body">
+                            <div class="menu-panel-col">
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Text &amp; Copy</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="text" data-keywords="copy label typography font dynamic token string heading subtitle">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M8 4v9M5.5 13h5"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Text</span>
+                                            <span class="menu-item-desc">Static labels or dynamic {tokens}</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="random-text" data-keywords="quote message reminder tip cycle shuffle rotate copy text">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5A5.5 5.5 0 0112.5 4M13.5 8.5A5.5 5.5 0 013.5 12"/><path d="M10 4h2.5V1.5M6 12H3.5v2.5"/><path d="M6.5 7h3M8 7v4"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Random Text</span>
+                                            <span class="menu-item-desc">Rotating quotes, tips &amp; messages</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="markdown" data-keywords="rich text md formatted bold list bullets rules notes guide">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M4.5 9.5V6.5l1.5 2 1.5-2v3M10 6.5v3M8.7 8.2l1.3 1.3 1.3-1.3"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Markdown</span>
+                                            <span class="menu-item-desc">Formatted copy, lists &amp; rules</span>
+                                        </span>
+                                    </button>
+                                </div>
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Media &amp; Artwork</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="image" data-keywords="photo picture logo png jpg svg webp graphic art file artwork">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><circle cx="5.5" cy="5.5" r="1.2" fill="currentColor"/><path d="M14 11l-3.5-3.5-5 5M8.5 8.5l1.5-1.5 3 3"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Image</span>
+                                            <span class="menu-item-desc">Logos, photos, PNG &amp; SVG assets</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="video" data-keywords="clip mp4 webm movie loop youtube player video media stream">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><polygon points="6.5 5.5 10.5 8 6.5 10.5" fill="currentColor"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Video</span>
+                                            <span class="menu-item-desc">MP4/WebM clip or YouTube embed</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="slideshow" data-keywords="carousel gallery rotating images rotating photos cycle asset album">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2" width="9.5" height="9.5" rx="1.5"/><path d="M2 5.5v7A1.5 1.5 0 003.5 14h7"/><path d="M7 7.5l2 2 1.5-1.5 2 2"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Slideshow</span>
+                                            <span class="menu-item-desc">Cycling gallery of artwork or photos</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="igdb-artwork" data-keywords="game art igdb cover boxart banner screenshot poster search logo">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M4.5 8h2m-1-1v2m5-1a1 1 0 100 2 1 1 0 000-2zm2 1.5a.75.75 0 100 1.5.75.75 0 000-1.5z"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Game Artwork</span>
+                                            <span class="menu-item-desc">Search covers, logos &amp; screenshots</span>
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="menu-panel-col">
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Framing &amp; Cutouts</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="cutout" data-keywords="camera webcam aperture hole punchout punchthrough window crop mask frame border">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="2"/><rect x="5" y="5" width="6" height="6" rx="1" stroke-dasharray="2 1.5"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Camera Cutout</span>
+                                            <span class="menu-item-desc">Punchout window for webcam or game</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="shape" data-keywords="box rectangle card pill circle divider border background container geometry">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5.5" width="7" height="7" rx="1"/><circle cx="10" cy="6" r="3.5"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Shape &amp; Container</span>
+                                            <span class="menu-item-desc">Cards, panels, pills &amp; dividers</span>
+                                        </span>
+                                    </button>
+                                </div>
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Graphics &amp; Patterns</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="icon" data-keywords="vector symbol svg icon star heart glyph badge library">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="8 2 9.8 5.8 14 6.4 11 9.3 11.7 13.5 8 11.5 4.3 13.5 5 9.3 2 6.4 6.2 5.8"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Icon</span>
+                                            <span class="menu-item-desc">Vector symbol from built-in library</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="pattern" data-keywords="tile mosaic repeat grid texture seamless pattern image icon">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Pattern Tile</span>
+                                            <span class="menu-item-desc">Tiled repeating graphic or icon grid</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="procedural-pattern" data-keywords="background motion generative animated backdrop promo waves grid abstract">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5l3-2.5 3 2.5 3-2.5 3 2.5"/><path d="M2 10.5l3-2.5 3 2.5 3-2.5 3 2.5"/><circle cx="5" cy="8" r="1" fill="currentColor"/><circle cx="11" cy="8" r="1" fill="currentColor"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Background Pattern</span>
+                                            <span class="menu-item-desc">Generative animated backdrops</span>
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="menu-panel-col">
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Stream Widgets</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" id="menu-add-data-display" data-add="data-display" data-keywords="inventory equipment grid table schedule badge speaker mic audio voice strip variable set display saved player tracker counter pips hearts meter gauge ticker bingo checklist carousel countdown lower-third chyron quote status bug leaderboard standings score match kpi stats splits speedrun timeline rundown comparison versus clock time date analog digital">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg></span>
+                                        <span class="menu-item-text"><span class="menu-item-title">Saved Display</span><span class="menu-item-desc">All 21 Display Library widgets &amp; graphics</span></span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="alert" data-keywords="alerts notification follow sub subscription resub cheer bit raid host tip donation">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2a3 3 0 00-3 3v2.5L3.5 10v1h9v-1L11 7.5V5a3 3 0 00-3-3zM6.5 12.5a1.5 1.5 0 003 0"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Alert Box</span>
+                                            <span class="menu-item-desc">Follows, subs, cheers, tips &amp; raids</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="poll" data-keywords="voting audience chat vote twitch timer results choices contest">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h10M4 19h6"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Poll</span>
+                                            <span class="menu-item-desc">Native or Twitch votes, timer &amp; results</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="game-list" data-keywords="game plan schedule tonight backlog lineup queue games playing">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8a3 3 0 013 3v3a2 2 0 01-2 2h-1l-2-2H6l-2 2H3a2 2 0 01-2-2V8a3 3 0 013-3z"/><path d="M4 8.5h3M5.5 7v3"/><circle cx="11.5" cy="8" r=".7" fill="currentColor"/><circle cx="13" cy="9.5" r=".7" fill="currentColor"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Game Plan</span>
+                                            <span class="menu-item-desc">Schedule, tonight's pick &amp; backlog</span>
+                                        </span>
+                                    </button>
+                                </div>
+                                <div class="menu-section">
+                                    <div class="menu-section-title">Interactive &amp; Web</div>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="progress" data-keywords="bar goal meter ring countdown timer donation sub subathon time progress">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="12" height="4" rx="2"/><path d="M2 8h6" stroke-width="2.5"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Progress Goal</span>
+                                            <span class="menu-item-desc">Meters for tips, goals &amp; timers</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="qr" data-keywords="qr code scan barcode link tips socials donation discord twitch website">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".5"/><rect x="9.5" y="9.5" width="1.5" height="1.5" fill="currentColor"/><rect x="12" y="12" width="1.5" height="1.5" fill="currentColor"/><rect x="12" y="9.5" width="1.5" height="1.5" fill="currentColor"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">QR Code</span>
+                                            <span class="menu-item-desc">Scan links, tip jar &amp; socials</span>
+                                        </span>
+                                    </button>
+                                    <button type="button" class="menu-item-btn" role="menuitem" data-add="embed" data-keywords="webpage browser html iframe widget chat url external web">
+                                        <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M4.5 4.25h.01M6.5 4.25h.01"/></svg></span>
+                                        <span class="menu-item-text">
+                                            <span class="menu-item-title">Web Embed</span>
+                                            <span class="menu-item-desc">Live web dashboard or browser frame</span>
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="menu-search-empty" id="add-element-empty" hidden>
+                                <p>No elements found matching “<span id="add-element-empty-query"></span>”</p>
+                                <button type="button" id="add-element-empty-clear">Clear search</button>
+                            </div>
+                        </div>
+                        <div class="menu-panel-footer">
+                            <button type="button" class="menu-preset-btn" role="menuitem" id="add-preset">
+                                <span class="menu-item-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13.5l7-7M9 3l.8 1.7L11.5 5.5l-1.7.8L9 8l-.8-1.7-1.7-.8 1.7-.8L9 3zM13 10l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5.5-1z"/></svg></span>
+                                <span class="menu-item-text">
+                                    <span class="menu-item-title">Browse Element Presets &amp; Templates…</span>
+                                    <span class="menu-item-desc">Pre-designed frames, alerts, widgets, and badges</span>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
                 <button type="button" id="delete">Delete</button>
                 <span class="spacer"></span>
                 <button type="button" id="fit-view">Fit</button>
@@ -61,11 +252,13 @@
                     <div id="backdrop" class="bd-checker"></div>
                     <div id="legacy-slide" aria-hidden="true"></div>
                     <div id="canvas"><div id="canvas-underlayer"></div><div id="canvas-toplayer"></div></div>
+                    <div id="timeline-preview" hidden aria-hidden="true"></div>
                     <div id="grid"></div><div id="guides"></div><div id="ui"></div>
                 </div>
                 <div id="bounds-label"></div><div id="marquee"></div>
             </div>
             <div class="statusbar"><span id="status-info">Select a layer to edit</span></div>
+            <section id="presentation-timeline" class="ps-timeline" aria-label="Slide timeline"></section>
             <div class="presentation-live-controls">
                 <span id="presentation-on-air" role="status">Connecting to live output...</span>
                 <button type="button" id="take" class="primary">Take Slide</button>
@@ -90,6 +283,7 @@
     <script src="/js/patterns-shared.js"></script>
     <script src="/js/palette-library.js"></script>
     <script src="/js/overlay-shared.js"></script>
+    <script src="/js/overlay-runtime.js"></script>
     <script src="/overlay-presets.js"></script>
     <script src="/js/poll-widget.js"></script>
     <script src="/overlay-retro.js"></script>

@@ -151,21 +151,24 @@ describe('Presentation Studio and live output', () => {
         const demo = service.upsertProject({ ...project, id: 'native-studio-qa', name: 'Fictional Native Studio' });
         await request('cues/take', { projectId: project.id, cueId: 'opening' });
         const p = await page(`/tools/presentation-studio.html?project=${demo.id}&slide=opening`);
-        await p.waitForFunction(() => document.querySelector('#presentation-slide')?.value === 'opening');
+        await p.waitForFunction(() => document.querySelector('#presentation-slides .ps-slide-item.selected')?.dataset.slideId === 'opening');
         await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.includes('Other presentation on air'));
         await p.click('[data-command="next"]');
         await p.waitForFunction(() => document.querySelector('#presentation-error')?.textContent.includes('not on air'));
         assert.equal(service.getTransportSnapshot().projectId, project.id);
         await request('cues/take', { projectId: demo.id, cueId: 'opening' });
         await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.startsWith('On air:'));
-        await p.select('#add-kind', 'data-display');
-        await p.click('#add');
+        await p.click('#add-element');
+        await p.waitForSelector('#add-menu.open [data-add="data-display"]');
+        await p.click('#add-menu [data-add="data-display"]');
         await p.waitForSelector('#properties [data-inspector-panel]');
         await p.click('[data-act="preset"]');
         await p.type('dialog [name="name"]', 'Fictional Preset');
         await p.click('dialog button[type="submit"]');
         await p.waitForFunction(() => !document.querySelector('dialog'));
         await p.waitForFunction(async () => (await (await fetch('/api/overlay-presets')).json()).length > 0);
+        await p.click('#add-element');
+        await p.waitForSelector('#add-menu.open #add-preset');
         await p.click('#add-preset');
         await p.waitForSelector('dialog [name="id"]');
         await p.select('dialog [name="id"]', presets[0].id);
@@ -1343,10 +1346,18 @@ describe('Presentation Studio and live output', () => {
         assert.equal(convertedSlide.nativeCanvas.replacesLegacy, true);
         assert.ok(convertedSlide.nativeCanvas.elements.length >= 2);
 
+        // Verify Slide Timeline renders converted layer tracks and toggles Play / Edit Layout
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-timeline [data-tl-item]').length >= 2);
+        await p.click('[data-tl-play]');
+        await p.waitForFunction(() => document.querySelector('.presentation-studio')?.classList.contains('is-timeline-preview'));
+        await p.click('[data-tl-edit]');
+        await p.waitForFunction(() => !document.querySelector('.presentation-studio')?.classList.contains('is-timeline-preview'));
+
+        // Verify left-rail slide creation and duplication
         await p.click('#new-slide');
-        await p.waitForFunction(() => document.querySelectorAll('#presentation-slide option').length === 3);
-        await p.click('#dup-slide');
-        await p.waitForFunction(() => document.querySelectorAll('#presentation-slide option').length === 4);
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 3);
+        await p.click('#presentation-slides .ps-slide-item.selected .ps-slide-dup');
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 4);
         await p.close();
 
         // Add a native cutout layer to verify cutout masking + deterministic export rendering
