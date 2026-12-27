@@ -31,9 +31,14 @@
         ul { margin-left: 1.2rem; font-size: .88rem; }
         .num { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
         .meta { font-size: .72rem; color: var(--text-muted); margin-top: .1rem; }
-        .filter-bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
-        .filter-bar input[type="search"] { flex: 1 1 200px; min-width: 160px; width: auto; padding: .45rem .65rem; font-size: .84rem; }
-        .filter-bar select.b { padding: .42rem .6rem; font-size: .82rem; }
+        .ref-toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+        .ref-toolbar label.muted { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+        .ref-toolbar select.b { width: auto; padding: .38rem .55rem; font-size: .82rem; background: var(--bg-inset); }
+        .ref-toolbar .b { padding: .38rem .68rem; font-size: .8rem; }
+        .cmd-filter-bar { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; padding: .55rem .7rem; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 8px; }
+        .cmd-filter-bar input[type="search"] { flex: 1 1 180px; min-width: 150px; width: auto; padding: .42rem .7rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: .82rem; }
+        .cmd-filter-bar select { width: auto; flex: 0 0 auto; padding: .38rem .55rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; font-size: .82rem; cursor: pointer; }
+        .cmd-filter-bar .b { width: auto; flex: 0 0 auto; padding: .32rem .6rem; font-size: .78rem; }
     </style>
 </head>
 <body>
@@ -46,39 +51,39 @@
 <div class="wrap">
     <h1>StreamPulse <span>Chat Commands</span></h1>
     <div class="card" style="display:grid;gap:.65rem;">
-        <div class="filter-bar">
+        <div class="ref-toolbar">
             <label class="muted">Show commands for <select id="audience" class="b"><option value="viewers">Viewers</option><option value="subscribers">Subscribers</option><option value="mods">Mods (everything)</option></select></label>
             <button class="b" id="copy" type="button">Copy Markdown</button>
             <button class="b" id="md" type="button">Download Markdown</button>
-            <span style="display:flex;gap:.9rem;align-items:center;"><label class="muted"><input type="checkbox" id="inc-quotes" style="width:auto"> Include all quotes</label><label class="muted" id="details-wrap" hidden><input type="checkbox" id="inc-details" style="width:auto"> with details</label></span>
-            <span class="muted" style="flex:1;text-align:right">Generated live. Read only.</span>
+            <span style="display:inline-flex;gap:.85rem;align-items:center;"><label class="muted"><input type="checkbox" id="inc-quotes" style="width:auto"> Include all quotes</label><label class="muted" id="details-wrap" hidden><input type="checkbox" id="inc-details" style="width:auto"> with details</label></span>
+            <span class="muted" style="margin-left:auto;">Generated live. Read only.</span>
         </div>
-        <div class="filter-bar" role="region" aria-label="Filter reference commands">
+        <div class="cmd-filter-bar" role="region" aria-label="Filter reference commands">
             <input type="search" id="ref-search" placeholder="Search commands, aliases, triggers, replies…" aria-label="Search commands">
-            <select id="ref-status" class="b" aria-label="Filter by enabled status">
+            <select id="ref-status" aria-label="Filter by enabled status">
                 <option value="enabled">Enabled only</option>
                 <option value="all">All statuses</option>
                 <option value="disabled">Disabled only</option>
             </select>
-            <select id="ref-section" class="b" aria-label="Filter by section">
+            <select id="ref-section" aria-label="Filter by section">
                 <option value="all">All sections</option>
                 <option value="builtin">Built-in only</option>
                 <option value="commands">Custom commands only</option>
                 <option value="triggers">Word triggers only</option>
             </select>
-            <select id="ref-type" class="b" aria-label="Filter by reply type">
+            <select id="ref-type" aria-label="Filter by reply type">
                 <option value="all">All types</option>
                 <option value="reply">Chat reply</option>
                 <option value="silent">Silent only</option>
                 <option value="random">Random multi-line</option>
                 <option value="http">Has API / Webhook</option>
             </select>
-            <select id="ref-sort" class="b" aria-label="Sort commands">
+            <select id="ref-sort" aria-label="Sort commands">
                 <option value="default">Saved order</option>
                 <option value="name-asc">Name (A–Z)</option>
                 <option value="name-desc">Name (Z–A)</option>
             </select>
-            <span id="ref-count" class="muted" style="white-space:nowrap;"></span>
+            <span id="ref-count" class="muted" style="font-size:.78rem;white-space:nowrap;"></span>
             <button class="b" id="ref-reset" type="button" hidden>Reset filters</button>
         </div>
     </div>
