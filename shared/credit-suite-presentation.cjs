@@ -54,9 +54,15 @@ function cueTransitionTiming(info, previous) {
 function validateCue(project, block, { exporting = false } = {}) {
     const info = cueInfo(project, block);
     const errors = [];
-    if (block.cue.advance === 'media' && !cueClips(project, block.id).some(clip =>
-        clip.id === block.cue.mediaClipId && clip.elementType === 'video')) {
-        errors.push(`"${block.title || block.id}" needs a video selected for When Video Finishes.`);
+    if (block.cue.advance === 'media') {
+        const hasClip = cueClips(project, block.id).some(clip =>
+            clip.id === block.cue.mediaClipId && clip.elementType === 'video');
+        const hasNativeVideo = block.cue.mediaClipId.startsWith('native:') &&
+            (block.nativeCanvas?.elements || []).some(el =>
+                el && el.visible !== false && el.type === 'video' && `native:${el.id}` === block.cue.mediaClipId);
+        if (!hasClip && !hasNativeVideo) {
+            errors.push(`"${block.title || block.id}" needs a video selected for When Video Finishes.`);
+        }
     }
     const duration = block.cue.advance === 'auto' ? block.cue.dwellSec : block.cue.exportDurationSec;
     if ((exporting || block.cue.advance === 'auto') && duration == null) errors.push(`"${block.title || block.id}" needs an export duration for its manual hold.`);

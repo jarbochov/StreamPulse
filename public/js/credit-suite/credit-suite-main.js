@@ -155,6 +155,12 @@ function initCreditSuiteStudio() {
         document.getElementById('cs-mode-description').textContent = mode === 'presentation'
             ? 'Slides and item builds. Preview locally, then Take to OBS.'
             : 'Continuous rolls and timed credit cards. Use a copy to create presentation slides.';
+        const presentationStudio = document.getElementById('cs-open-presentation-studio');
+        if (presentationStudio) {
+            presentationStudio.hidden = mode !== 'presentation';
+            const slide = s.selection.kind === 'block' ? `&slide=${encodeURIComponent(s.selection.id)}` : '';
+            presentationStudio.href = `/tools/presentation-studio.html?project=${encodeURIComponent(s.project?.id || '')}${slide}`;
+        }
         document.getElementById('cs-btn-presentation-copy').hidden = mode === 'presentation';
         newBtn.textContent = mode === 'presentation' ? '+ New Presentation' : '+ New Credits';
         document.title = `StreamPulse - Graphics & Credits Studio - ${mode === 'presentation' ? 'Presentation' : 'Scrolling Credits'}`;

@@ -31,6 +31,8 @@
 
 ## Presentation / Graphics workflow
 
+The separate **Presentation Studio** (`/tools/presentation-studio.html`, also under **Tools → Production & Exports → Presentation Studio**) is a standalone slide editor powered by StreamPulse's native overlay layer engine (including Display Library items, Variables, Text/Markdown, Images, Videos, YouTube embeds, Cutouts, Alerts, Polls, Timers, Patterns, and Presets). Create decks (`+ Deck`) and slides (`+ Slide`, `Duplicate`, `Delete Slide`), edit Slide Timing & Cue (title, manual hold / auto advance / when-video-finishes including native `native:<id>` video layers, dwell/export duration, and transitions), assign per-layer reveal & motion timing, or convert any legacy slide into editable native layers with one click (**Convert to Editable Layers**, setting `replacesLegacy: true`). Native layers, cutout masks, and native text render in live output, deterministic PNG/video exports, and SRT exports. Its live status distinguishes the selected presentation from another on-air project, and reveal/slide controls require this presentation to be on air.
+
 Use the workspace tabs: **Slide Design** for layout and styling, **Content & Proofread** for copy, **Timing & Builds** for cue/item motion and transitions, and **Live Operation** for on-air controls. Switching views does not take a slide live. The active view is remembered.
 
 Use **Preview background → Checker, Dark or Light** below the stage to inspect transparency. This changes only the local preview, not the saved project background or OBS output; the choice is remembered.
@@ -119,6 +121,7 @@ All paths below are relative to `/api/credit-suite`. Module-off requests return 
 | POST `/cues/rehearsal/save` | `{projectId}` or omit for live project; finish recording first | `{ok:true,project,state}` with `useRecordedTake:true` |
 | GET `/projects/:id/presentation-copy` | Source project ID | `{ok:true,issues:[{trackId,clipId,name,startSec,canUseBed}],cues:[{id,name}]}` |
 | POST `/projects/:id/presentation-copy` | `{choices:{"clip-id":{mode:"cue",cueId:"slide-id",offsetSec:0}}}`; alternatives `{mode:"bed"}` (audio only), `{mode:"omit"}` | HTTP 201 `{ok:true,project,state}`; new unique ID, original unchanged |
+| PUT `/projects/:id/slides/:slideId/canvas` | `{elements:[...], replacesLegacy?:boolean, title?:string, cue?:object}` or `{canvas:{elements:[...]}}`; up to 100 native overlay elements, each optionally containing `motion` | `{ok:true,project}`; 400 for invalid/missing elements, 404 for a missing presentation or slide. Updates the slide's native layers, optional `replacesLegacy` flag, title, and cue timing; saved changes reach an on-air cue only after Update Live Cue. Native layers render in live output and deterministic PNG/video/SRT exports. |
 
 Existing GET/POST `/play`, `/pause`, `/toggle`, `/restart`, `/stop`, `/seek`, `/jump`, `/speed` dispatch by project mode. In presentation mode Play resumes/takes; Stop clears; Seek uses cue-local `t`/`timeSec` (0–3600) and requires a live cue; Speed uses `rate`/`speed` (0.25–4); Jump takes the block matching `marker`/`name`. Explicit `project`/`projectId` selects a project, otherwise the captured presentation has priority.
 

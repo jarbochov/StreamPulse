@@ -1,0 +1,683 @@
+import {
+    $, esc, TYPE_META, state, prefs, normalizeLoaded, ensureCurPage, createElementData,
+    setSelection, selectedElements, primary, normalizeZ, changed, snapshot, pushHistory,
+    updateHistoryUI, undo, redo, registerRenderAll, registerFitView, registerSelectionChange,
+    groupSelection, ungroupSelection, boundsOf, visualBoxOf, scaleSnapshot, applyScale,
+    setStyleClipboard, getStyleClipboard, uid, MIN_SIZE
+} from '../editor/editor-state.js';
+import { syncCanvasUI, renderCanvas, renderSelectionUI, fitView, zoomAt, initCanvasGestures } from '../editor/editor-canvas.js';
+import { renderLayers, updateLayerSelection, registerLayerCallbacks, initLayersAndPages } from '../editor/editor-layers.js';
+import { renderProperties, syncGeometryInputs, initInspectorEvents, registerInspectorCallbacks, loadAssetTags } from '../editor/editor-inspector.js';
+import { alignmentOffset, distributionOffsets } from '../editor-geometry.js';
+import { itemMotionHtml, bindMotionControls } from '../motion-controls.js';
+import { openStudioDialog } from '../studio-dialog.js';
+import { createCreditSuiteRenderer } from '../credit-suite/credit-suite-renderer.js';
+
+const engine = window.StreamPulseCreditSuiteEngine;
+const params = new URLSearchParams(location.search);
+const clone = value => JSON.parse(JSON.stringify(value));
+let projects = [], project = null, slide = null, saving = false;
+let slideReplacesLegacy = false, slideCue = null, savedSlideMeta = '';
+let legacyRenderer = null;
+let liveTransport = null, liveSocket = null, reconnectTimer = 0, liveClosed = false, liveVersion = 0;
+const CANVAS_PRESETS = {
+    '1920x1080': { width: 1920, height: 1080 },
+    '3840x2160': { width: 3840, height: 2160 },
+    '1280x720': { width: 1280, height: 720 },
+    '1080x1920': { width: 1080, height: 1920 }
+};
+const slideMetaKey = () => JSON.stringify({ replacesLegacy: slideReplacesLegacy, title: state.overlay?.name || '', cue: slideCue || null });
+const syncDirty = () => {
+    state.dirty = snapshot() !== state.savedSnapshot || slideMetaKey() !== savedSlideMeta;
+    updateHistoryUI();
+};
+const updateLegacyBanner = () => {
+    const banner = $('legacy-banner');
+    if (banner) banner.hidden = !slide || slideReplacesLegacy;
+};
+function showLiveStatus() {
+    const node = $('presentation-on-air');
+    if (!liveTransport) { node.textContent = 'Live output disconnected'; return; }
+    if (!liveTransport.cueId || liveTransport.mode !== 'presentation') node.textContent = 'No presentation on air';
+    else if (liveTransport.projectId !== project?.id) node.textContent = `Other presentation on air: ${liveTransport.projectName || liveTransport.projectId}`;
+    else node.textContent = `On air: ${liveTransport.cueName || liveTransport.cueId}${liveTransport.playing ? '' : ' (paused)'}`;
+}
+function connectLive() {
+    if (liveClosed || document.hidden || liveSocket) return;
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${location.host}`);
+    liveSocket = socket;
+    socket.onopen = async () => {
+        const version = liveVersion;
+        try {
+            const data = await request('/api/credit-suite/cues/status');
+            if (liveSocket === socket && version === liveVersion) { liveTransport = data.transport; showLiveStatus(); }
+        } catch { if (liveSocket === socket) { liveTransport = null; showLiveStatus(); } }
+    };
+    socket.onmessage = event => {
+        try {
+            const message = JSON.parse(event.data);
+            if (message.type === 'credit-suite-transport' && message.data?.mode !== 'presentation-layers') {
+                liveVersion++; liveTransport = message.data; showLiveStatus();
+            }
+        } catch {}
+    };
+    socket.onclose = () => {
+        if (liveSocket !== socket) return;
+        liveSocket = null; liveTransport = null; showLiveStatus();
+        if (!liveClosed && !document.hidden) reconnectTimer = setTimeout(connectLive, 2000);
+    };
+}
+const error = message => {
+    const node = $('presentation-error');
+    node.textContent = message || '';
+    node.hidden = !message;
+};
+async function request(url, options) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    return data;
+}
+function renderMotion() {
+    const root = $('presentation-motion'), element = primary();
+    if (!element || selectedElements().length !== 1) {
+        root.innerHTML = '<span class="hint">Select one layer to edit its reveal and motion.</span>';
+        return;
+    }
+    const motion = engine.normalizeLayerMotion(element.motion);
+    root.innerHTML = `<strong>Layer Timing &amp; Reveal</strong><div id="presentation-motion-fields">${itemMotionHtml(motion, { layerDefaults: true })}</div>`;
+    bindMotionControls(root.querySelector('#presentation-motion-fields'), motion, value => {
+        element.motion = engine.normalizeLayerMotion(value);
+        changed(true);
+        renderMotion();
+    });
+}
+function renderSlideCue() {
+    const root = $('presentation-slide-cue');
+    if (!root) return;
+    if (!slide || !slideCue) { root.innerHTML = ''; return; }
+    const videoOptions = [];
+    (state.overlay?.elements || []).forEach(el => {
+        if (el.type === 'video' && el.visible !== false) {
+            videoOptions.push({ id: `native:${el.id}`, label: `Layer: ${el.name || el.id}` });
+        }
+    });
+    const clips = (project?.audio?.clips || []).filter(clip => clip.kind === 'video' && clip.url);
+    clips.forEach(clip => videoOptions.push({ id: clip.id, label: `Clip: ${clip.name || clip.id}` }));
+    const advance = slideCue.advance || 'hold';
+    const transType = slideCue.transition?.type || '';
+    root.innerHTML = `
+        <strong>Slide Timing &amp; Cue</strong>
+        <label>Slide Title<input type="text" data-cue="title" value="${esc(state.overlay?.name || slide.title || '')}" maxlength="80"></label>
+        <label>Advance Mode
+            <select data-cue="advance">
+                <option value="hold"${advance === 'hold' ? ' selected' : ''}>Manual hold</option>
+                <option value="auto"${advance === 'auto' ? ' selected' : ''}>Auto advance</option>
+                <option value="media"${advance === 'media' ? ' selected' : ''}>When video finishes</option>
+            </select>
+        </label>
+        ${advance === 'auto' ? `<label>Dwell (s)<input type="number" data-cue="dwellSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.dwellSec) || 8}"></label>` : ''}
+        ${advance === 'hold' ? `<label>Export Duration (s)<input type="number" data-cue="exportDurationSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.exportDurationSec) || 8}"></label>` : ''}
+        ${advance === 'media' ? `<label>Video Trigger
+            <select data-cue="mediaClipId">
+                <option value="">Choose a video layer or clip</option>
+                ${videoOptions.map(opt => `<option value="${esc(opt.id)}"${slideCue.mediaClipId === opt.id ? ' selected' : ''}>${esc(opt.label)}</option>`).join('')}
+            </select>
+        </label>` : ''}
+        <label>Transition
+            <select data-cue="transitionType">
+                <option value=""${!transType ? ' selected' : ''}>Inherit project default</option>
+                <option value="fade"${transType === 'fade' ? ' selected' : ''}>Fade</option>
+                <option value="slide"${transType === 'slide' ? ' selected' : ''}>Slide</option>
+                <option value="zoom"${transType === 'zoom' ? ' selected' : ''}>Zoom</option>
+                <option value="blur"${transType === 'blur' ? ' selected' : ''}>Blur</option>
+                <option value="wipe"${transType === 'wipe' ? ' selected' : ''}>Wipe</option>
+                <option value="none"${transType === 'none' ? ' selected' : ''}>None</option>
+            </select>
+        </label>
+        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0" max="6" step="0.1" value="${slideCue.transition?.duration ?? 0.6}"></label>` : ''}
+    `;
+    root.querySelectorAll('[data-cue]').forEach(input => {
+        const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
+        input.addEventListener(eventName, () => {
+            const key = input.dataset.cue;
+            if (key === 'title') {
+                state.overlay.name = input.value;
+                const opt = $('presentation-slide')?.querySelector(`option[value="${CSS.escape(slide.id)}"]`);
+                if (opt) opt.textContent = input.value.trim() || slide.id;
+            } else if (key === 'advance') {
+                slideCue.advance = input.value;
+                if (slideCue.advance === 'media' && !slideCue.mediaClipId && videoOptions.length) {
+                    slideCue.mediaClipId = videoOptions[0].id;
+                }
+                renderSlideCue();
+            } else if (key === 'dwellSec') {
+                slideCue.dwellSec = Math.max(0.5, Number(input.value) || 8);
+            } else if (key === 'exportDurationSec') {
+                slideCue.exportDurationSec = Math.max(0.5, Number(input.value) || 8);
+            } else if (key === 'mediaClipId') {
+                slideCue.mediaClipId = input.value;
+            } else if (key === 'transitionType') {
+                if (!input.value) slideCue.transition = null;
+                else slideCue.transition = { ...(slideCue.transition || {}), type: input.value, duration: slideCue.transition?.duration ?? 0.6 };
+                renderSlideCue();
+            } else if (key === 'transitionDuration') {
+                slideCue.transition = { ...(slideCue.transition || { type: 'fade' }), duration: Math.max(0, Number(input.value) || 0) };
+            }
+            syncDirty();
+        });
+    });
+}
+function renderAll() {
+    syncCanvasUI();
+    renderCanvas();
+    renderLayers();
+    renderProperties();
+    renderMotion();
+    renderSlideCue();
+    updateLegacyBanner();
+    syncDirty();
+}
+function selectChanged() {
+    renderSelectionUI();
+    updateLayerSelection();
+    renderProperties();
+    renderMotion();
+    $('status-info').textContent = primary() ? `${selectedElements().length} layer(s) selected` : 'Select a layer to edit';
+}
+function add(type) {
+    if (state.overlay.elements.length >= 100) return error('A slide can contain at most 100 native layers.');
+    const element = createElementData(type);
+    element.motion = engine.normalizeLayerMotion();
+    state.overlay.elements.push(element);
+    normalizeZ();
+    renderAll();
+    setSelection([element.id]);
+    changed(true);
+}
+function remove() {
+    const targets = new Set(selectedElements().filter(item => !item.locked).map(item => item.id));
+    if (!targets.size) return;
+    state.overlay.elements = state.overlay.elements.filter(item => !targets.has(item.id));
+    state.selectedIds = new Set([...state.selectedIds].filter(id => !targets.has(id)));
+    normalizeZ();
+    renderAll();
+    changed(true);
+}
+async function savePreset(items) {
+    if (items.length > 40) return error('A preset can contain at most 40 layers.');
+    const values = await openStudioDialog({ title: 'Save Layer Preset', accept: 'Save',
+        content: '<label>Name<input name="name" required maxlength="60"></label><label>Category<input name="category" value="My presets"></label>' });
+    if (!values?.name?.trim()) return;
+    const box = boundsOf(items);
+    const elements = items.map(item => {
+        const copy = clone(item);
+        delete copy.page; delete copy.zIndex;
+        copy.x = Math.round(item.x - box.x); copy.y = Math.round(item.y - box.y); copy.locked = false;
+        return copy;
+    });
+    try {
+        await request('/api/overlay-presets', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: uid('preset'), name: values.name.trim(),
+                category: values.category?.trim() || 'My presets', width: Math.round(box.w), height: Math.round(box.h), elements }) });
+        error('');
+    } catch (problem) { error(problem.message); }
+}
+async function addPreset() {
+    try {
+        const data = await request('/api/overlay-presets');
+        const presets = [...(window.OverlayPresets?.list() || []), ...(Array.isArray(data) ? data : data.presets || [])]
+            .filter(item => !item.requires || item.requires !== 'weather' || state.liveStatus.weather?.enabled);
+        const values = await openStudioDialog({ title: 'Add Layer Preset', accept: 'Add',
+            content: `<label>Preset<select name="id" required><option value="">Choose a preset</option>${presets.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')}</select></label>` });
+        const preset = presets.find(item => item.id === values?.id);
+        if (!preset) return;
+        if (state.overlay.elements.length + preset.elements.length > 100) return error('A slide can contain at most 100 native layers.');
+        const x = (state.overlay.canvas.width - preset.width) / 2, y = (state.overlay.canvas.height - preset.height) / 2;
+        const groupMap = new Map(), sharedGroup = uid('group');
+        const elements = preset.elements.map(item => {
+            const base = createElementData(item.type), copy = { ...base, ...clone(item), style: { ...base.style, ...item.style } };
+            copy.id = uid(copy.type); delete copy.page;
+            if (preset.builtin || !item.group) copy.group = preset.elements.length > 1 ? sharedGroup : '';
+            else {
+                if (!groupMap.has(item.group)) groupMap.set(item.group, uid('group'));
+                copy.group = groupMap.get(item.group);
+            }
+            if (copy.group) copy.groupName = item.groupName || preset.name;
+            copy.x = Math.round(x + (Number(item.x) || 0)); copy.y = Math.round(y + (Number(item.y) || 0));
+            copy.locked = false; copy.visible = true;
+            return copy;
+        });
+        state.overlay.elements.push(...elements); normalizeZ(); renderAll(); setSelection(elements.map(item => item.id)); changed(true);
+    } catch (problem) { error(problem.message); }
+}
+function action(name) {
+    const items = selectedElements();
+    if (!items.length) return;
+    if (name === 'delete') return remove();
+    if (name === 'group') return groupSelection();
+    if (name === 'ungroup') return ungroupSelection();
+    if (name === 'preset') return savePreset(items);
+    if (name === 'copy-style') {
+        setStyleClipboard({ style: clone(items[0].style || {}), mediaFilter: clone(items[0].mediaFilter || null) });
+        error('');
+        return;
+    }
+    if (name === 'paste-style') {
+        const clip = getStyleClipboard();
+        if (!clip) return error('Copy a layer style before pasting.');
+        items.filter(item => !item.locked).forEach(item => {
+            item.style = { ...item.style, ...clone(clip.style) };
+            if (clip.mediaFilter) item.mediaFilter = clone(clip.mediaFilter);
+        });
+        renderAll(); changed(true); error('');
+        return;
+    }
+    if (name === 'duplicate') {
+        if (state.overlay.elements.length + items.length > 100) return error('A slide can contain at most 100 native layers.');
+        const groups = new Map();
+        const copies = items.map(item => {
+            const copy = { ...clone(item), id: uid(item.type), x: item.x + 24, y: item.y + 24, locked: false };
+            if (item.group) {
+                if (!groups.has(item.group)) groups.set(item.group, uid('group'));
+                copy.group = groups.get(item.group);
+            }
+            return copy;
+        });
+        state.overlay.elements.push(...copies);
+        normalizeZ();
+        renderAll();
+        setSelection(copies.map(item => item.id));
+    } else if (name === 'lock') {
+        const lock = !items.every(item => item.locked);
+        items.forEach(item => { item.locked = lock; });
+        renderAll();
+    } else if (name === 'hide') {
+        const show = items.every(item => item.visible === false);
+        items.forEach(item => { item.visible = show; });
+        renderAll();
+    } else if (['front', 'back', 'forward', 'backward'].includes(name)) {
+        const ids = new Set(items.map(item => item.id)), elements = state.overlay.elements;
+        if (name === 'front') state.overlay.elements = [...elements.filter(item => !ids.has(item.id)), ...elements.filter(item => ids.has(item.id))];
+        if (name === 'back') state.overlay.elements = [...elements.filter(item => ids.has(item.id)), ...elements.filter(item => !ids.has(item.id))];
+        if (name === 'forward') for (let i = elements.length - 2; i >= 0; i--) {
+            if (ids.has(elements[i].id) && !ids.has(elements[i + 1].id)) [elements[i], elements[i + 1]] = [elements[i + 1], elements[i]];
+        }
+        if (name === 'backward') for (let i = 1; i < elements.length; i++) {
+            if (ids.has(elements[i].id) && !ids.has(elements[i - 1].id)) [elements[i], elements[i - 1]] = [elements[i - 1], elements[i]];
+        }
+        normalizeZ();
+        renderAll();
+    } else {
+        error('This action is not available in Presentation Studio yet.');
+        return;
+    }
+    changed(true);
+}
+function align(mode) {
+    const items = selectedElements().filter(item => !item.locked);
+    const target = items.length > 1 && prefs.alignTo === 'selection' ? boundsOf(items) : { x: 0, y: 0, w: state.overlay.canvas.width, h: state.overlay.canvas.height };
+    items.forEach(item => {
+        const offset = alignmentOffset(visualBoxOf(item), target, mode);
+        item.x = Math.round(item.x + offset.x);
+        item.y = Math.round(item.y + offset.y);
+    });
+    renderCanvas(); syncGeometryInputs(); changed(true);
+}
+function distribute(axis) {
+    const items = selectedElements().filter(item => !item.locked);
+    if (items.length < 3) return;
+    const offsets = distributionOffsets(items.map(visualBoxOf), axis);
+    items.forEach((item, index) => { item.x += Math.round(offsets[index].x); item.y += Math.round(offsets[index].y); });
+    renderCanvas(); syncGeometryInputs(); changed(true);
+}
+async function upload(file) {
+    const response = await request('/api/custom-overlays/assets', {
+        method: 'POST', headers: { 'Content-Type': file.type, 'X-Asset-Name': file.name.replace(/[^\x20-\x7e]+/g, '-') }, body: file
+    });
+    return response.url;
+}
+function fitToMedia(element, url, type) {
+    return new Promise(resolve => {
+        const probe = document.createElement(type === 'video' ? 'video' : 'img');
+        let settled = false, timeout;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            if (type === 'video') { probe.pause(); probe.removeAttribute('src'); probe.load(); }
+            resolve();
+        };
+        const size = (width, height) => {
+            if (width && height && state.overlay.elements.includes(element)) {
+                const scale = Math.min(1, 960 / width, 540 / height);
+                element.width = Math.max(MIN_SIZE, Math.round(width * scale));
+                element.height = Math.max(MIN_SIZE, Math.round(height * scale));
+                element.x = Math.round((state.overlay.canvas.width - element.width) / 2);
+                element.y = Math.round((state.overlay.canvas.height - element.height) / 2);
+            }
+            done();
+        };
+        probe.onerror = done;
+        if (type === 'video') {
+            probe.preload = 'metadata';
+            probe.onloadedmetadata = () => size(probe.videoWidth, probe.videoHeight);
+        } else probe.onload = () => size(probe.naturalWidth, probe.naturalHeight);
+        probe.src = url;
+        timeout = setTimeout(done, 4000);
+    });
+}
+async function pickAsset(id, onPick) {
+    const target = state.overlay.elements.find(item => item.id === id) || primary();
+    if (!target) return;
+    try {
+        const assets = await request('/api/custom-overlays/assets');
+        const kind = target.type === 'video' ? 'video' : ['text', 'markdown', 'random-text'].includes(target.type) ? 'text' : 'image';
+        const choices = (Array.isArray(assets) ? assets : assets.assets || []).filter(asset => asset.kind === kind);
+        const values = await openStudioDialog({ title: 'Choose Asset', accept: 'Select',
+            content: `<label>Asset<select name="url" required><option value="">Choose an asset</option>${choices.map(asset => `<option value="${esc(asset.url)}">${esc(asset.label || asset.name)}</option>`).join('')}</select></label>` });
+        if (!values?.url || !state.overlay.elements.includes(target)) return;
+        if (onPick) onPick(values.url);
+        else if (kind === 'text') target.source = { ...target.source, mode: 'file', path: values.url };
+        else target.src = values.url;
+        renderAll(); changed(true);
+    } catch (problem) { error(problem.message); }
+}
+function showLegacy() {
+    if (!project || !slide) return;
+    legacyRenderer ||= createCreditSuiteRenderer($('legacy-slide'), { interactive: false, muteOutput: true });
+    const preview = clone(project);
+    preview.blocks = preview.blocks.filter(block => block.id === slide.id);
+    preview.blocks.forEach(block => {
+        block.nativeCanvas = slideReplacesLegacy ? { version: 1, replacesLegacy: true, elements: [] } : null;
+    });
+    legacyRenderer.setProject(preview);
+    legacyRenderer.previewCue(slide.id);
+}
+function setSlide(id) {
+    slide = project?.blocks.find(block => block.id === id && block.type !== 'spacer');
+    if (!slide) return;
+    $('presentation-slide').value = slide.id;
+    slideReplacesLegacy = Boolean(slide.nativeCanvas?.replacesLegacy);
+    slideCue = clone(slide.cue || { advance: 'hold', dwellSec: 8, exportDurationSec: 8, transition: null });
+    state.overlay = normalizeLoaded({
+        id: `slide-${slide.id}`, name: slide.title || 'Slide', canvas: { ...project.canvas, background: 'transparent' },
+        elements: slide.nativeCanvas?.elements || []
+    });
+    state.selectedIds.clear();
+    ensureCurPage();
+    state.hist.stack = []; state.hist.index = -1;
+    state.savedSnapshot = snapshot();
+    savedSlideMeta = slideMetaKey();
+    pushHistory(); state.dirty = false;
+    const slides = project.blocks.filter(block => block.type !== 'spacer');
+    $('del-slide').disabled = slides.length <= 1;
+    renderAll(); showLegacy(); fitView(true);
+    $('open-output').href = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}`;
+    history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}`);
+}
+function setProject(id, preferredSlide) {
+    project = projects.find(item => item.id === id);
+    if (!project) return;
+    showLiveStatus();
+    $('presentation-project').innerHTML = projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
+    $('presentation-project').value = project.id;
+    const slides = project.blocks.filter(block => block.type !== 'spacer');
+    $('presentation-slide').innerHTML = slides.map(block => `<option value="${esc(block.id)}">${esc(block.title || block.id)}</option>`).join('');
+    setSlide(slides.find(block => block.id === preferredSlide)?.id || slides[0]?.id);
+}
+async function discardChanges() {
+    if (!state.dirty) return true;
+    const result = await openStudioDialog({ title: 'Discard unsaved slide changes?', accept: 'Discard',
+        content: '<p>Changes to this slide have not been saved.</p>' });
+    return Boolean(result);
+}
+async function save() {
+    if (saving || !project || !slide) return false;
+    saving = true; $('save').disabled = true;
+    $('presentation-project').disabled = true; $('presentation-slide').disabled = true;
+    error('');
+    const before = snapshot(), beforeMeta = slideMetaKey();
+    const targetProject = project.id, targetSlide = slide.id;
+    try {
+        const data = await request(`/api/credit-suite/projects/${encodeURIComponent(targetProject)}/slides/${encodeURIComponent(targetSlide)}/canvas`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                elements: JSON.parse(before).elements,
+                replacesLegacy: slideReplacesLegacy,
+                title: (state.overlay.name || '').trim() || slide.title || 'Slide',
+                cue: slideCue
+            })
+        });
+        project = data.project;
+        projects = projects.map(item => item.id === project.id ? project : item);
+        slide = project.blocks.find(item => item.id === targetSlide);
+        state.savedSnapshot = before;
+        savedSlideMeta = beforeMeta;
+        syncDirty();
+        return !state.dirty;
+    } catch (problem) { error(problem.message); return false; }
+    finally {
+        saving = false; $('save').disabled = false;
+        $('presentation-project').disabled = false; $('presentation-slide').disabled = false;
+    }
+}
+async function saveProjectBlocks(nextProject, preferredSlideId) {
+    const data = await request(`/api/credit-suite/projects/${encodeURIComponent(nextProject.id)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextProject)
+    });
+    project = data.project;
+    projects = projects.map(item => item.id === project.id ? project : item);
+    setProject(project.id, preferredSlideId);
+    error('');
+}
+async function createPresentation() {
+    if (!await discardChanges()) return;
+    const values = await openStudioDialog({
+        title: 'New Presentation',
+        accept: 'Create',
+        content: `<label>Name<input name="name" required maxlength="80" value="New Presentation"></label>
+            <label>Canvas<select name="canvas">
+                <option value="1920x1080">1080p (1920 x 1080)</option>
+                <option value="3840x2160">4K (3840 x 2160)</option>
+                <option value="1280x720">720p (1280 x 720)</option>
+                <option value="1080x1920">Vertical 9:16 (1080 x 1920)</option>
+            </select></label>`
+    });
+    if (!values?.name?.trim()) return;
+    const size = CANVAS_PRESETS[values.canvas] || CANVAS_PRESETS['1920x1080'];
+    const slideId = uid('slide');
+    const titleEl = createElementData('text');
+    titleEl.name = 'Slide Title';
+    titleEl.content = values.name.trim();
+    titleEl.x = Math.round(size.width * 0.1);
+    titleEl.y = Math.round(size.height * 0.4);
+    titleEl.width = Math.round(size.width * 0.8);
+    titleEl.height = Math.round(size.height * 0.18);
+    titleEl.style = { ...titleEl.style, fontSize: 72, textAlign: 'center', color: '#ffffff' };
+    titleEl.motion = engine.normalizeLayerMotion();
+    try {
+        const data = await request('/api/credit-suite/projects', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: values.name.trim(),
+                mode: 'presentation',
+                canvas: { width: size.width, height: size.height, background: '#0b0e18' },
+                blocks: [{
+                    id: slideId,
+                    type: 'composite',
+                    title: 'Slide 1',
+                    cue: { advance: 'hold', dwellSec: 8, exportDurationSec: 8 },
+                    nativeCanvas: { version: 1, replacesLegacy: true, elements: [titleEl] }
+                }]
+            })
+        });
+        projects.push(data.project);
+        setProject(data.project.id, slideId);
+        error('');
+    } catch (problem) { error(problem.message); }
+}
+async function createSlide() {
+    if (!project) return;
+    if (state.dirty && !await save()) return;
+    const next = clone(project);
+    const slides = next.blocks.filter(block => block.type !== 'spacer');
+    const newId = uid('slide');
+    next.blocks.push({
+        id: newId,
+        type: 'composite',
+        title: `Slide ${slides.length + 1}`,
+        cue: { advance: 'hold', dwellSec: 8, exportDurationSec: 8 },
+        nativeCanvas: { version: 1, replacesLegacy: true, elements: [] }
+    });
+    try { await saveProjectBlocks(next, newId); } catch (problem) { error(problem.message); }
+}
+async function duplicateSlide() {
+    if (!project || !slide) return;
+    if (state.dirty && !await save()) return;
+    const next = clone(project);
+    const idx = next.blocks.findIndex(block => block.id === slide.id);
+    if (idx < 0) return;
+    const copy = clone(next.blocks[idx]);
+    copy.id = uid('slide');
+    copy.title = `${copy.title || 'Slide'} (Copy)`;
+    if (copy.nativeCanvas?.elements) {
+        copy.nativeCanvas.elements.forEach(el => { el.id = uid(el.type || 'el'); });
+    }
+    next.blocks.splice(idx + 1, 0, copy);
+    try { await saveProjectBlocks(next, copy.id); } catch (problem) { error(problem.message); }
+}
+async function deleteSlide() {
+    if (!project || !slide) return;
+    const slides = project.blocks.filter(block => block.type !== 'spacer');
+    if (slides.length <= 1) return error('A presentation must have at least one slide.');
+    const confirmed = await openStudioDialog({
+        title: 'Delete slide?',
+        accept: 'Delete',
+        content: `<p>Delete "${esc(slide.title || slide.id)}" from this presentation?</p>`
+    });
+    if (!confirmed) return;
+    const next = clone(project);
+    const idx = next.blocks.findIndex(block => block.id === slide.id);
+    next.blocks = next.blocks.filter(block => block.id !== slide.id);
+    const fallback = next.blocks.filter(block => block.type !== 'spacer')[Math.max(0, idx - 1)]?.id;
+    try { await saveProjectBlocks(next, fallback); } catch (problem) { error(problem.message); }
+}
+function convertLegacyToNative() {
+    if (!project || !slide || slideReplacesLegacy) return;
+    const sourceSlide = {
+        ...clone(slide),
+        nativeCanvas: { version: 1, replacesLegacy: false, elements: clone(state.overlay.elements) }
+    };
+    const converted = engine.migrateSlideToNative(project, sourceSlide);
+    if (converted.length > 100) return error('Converted slide exceeds the 100-layer limit.');
+    slideReplacesLegacy = true;
+    const normalized = normalizeLoaded({
+        id: state.overlay.id,
+        name: state.overlay.name,
+        canvas: state.overlay.canvas,
+        elements: converted
+    });
+    state.overlay.elements = normalized.elements;
+    normalizeZ();
+    state.selectedIds.clear();
+    renderAll();
+    showLegacy();
+    changed(true);
+    syncDirty();
+    error('');
+}
+async function command(name) {
+    if (!project || !slide) return;
+    if (['take', 'update'].includes(name) && state.dirty && !await save()) return;
+    try {
+        await request(`/api/credit-suite/cues/${name}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectId: project.id, ...(name === 'take' ? { cueId: slide.id } : { requireLive: true }) })
+        });
+        error('');
+    } catch (problem) { error(problem.message); }
+}
+async function init() {
+    registerRenderAll(renderAll); registerFitView(fitView); registerSelectionChange(selectChanged);
+    registerLayerCallbacks({ onRenderCanvas: renderCanvas, onRenderProperties: renderProperties, onRenderAll: renderAll });
+    registerInspectorCallbacks({
+        onRunAction: action, onAlignSelection: align, onDistributeSelection: distribute, onUploadAsset: upload, onFitToMedia: fitToMedia,
+        onOpenObsModal: () => error('OBS source linking is not available in Presentation Studio yet.'),
+        onRefreshObsSources: async () => error('OBS source linking is not available in Presentation Studio yet.'),
+        onSnapObsLayer: async () => error('OBS source linking is not available in Presentation Studio yet.'),
+        onOpenAssetDialog: pickAsset,
+        onScaleSelectionBy: percent => {
+            const items = selectedElements(), snaps = scaleSnapshot(items), bounds = boundsOf(items);
+            if (!snaps.length || !(percent > 0)) return;
+            applyScale(snaps, { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }, percent / 100, percent / 100);
+            renderAll(); changed(true);
+        }
+    });
+    initCanvasGestures({ onSyncGeometry: syncGeometryInputs, onUpdateStatusBar: selectChanged, onRenderProperties: renderProperties, onHideContextMenu: () => {} });
+    initLayersAndPages(); initInspectorEvents();
+    $('add-kind').innerHTML = Object.entries(TYPE_META).map(([id, meta]) => `<option value="${esc(id)}">${esc(meta.label)}</option>`).join('');
+    $('add').onclick = () => add($('add-kind').value);
+    $('add-preset').onclick = addPreset;
+    $('delete').onclick = remove;
+    $('undo').onclick = undo; $('redo').onclick = redo;
+    $('save').onclick = save;
+    $('new-presentation').onclick = createPresentation;
+    $('new-slide').onclick = createSlide;
+    $('dup-slide').onclick = duplicateSlide;
+    $('del-slide').onclick = deleteSlide;
+    $('convert-legacy').onclick = convertLegacyToNative;
+    $('fit-view').onclick = () => fitView(true);
+    $('zoom-in').onclick = () => zoomAt(state.zoom * 1.2);
+    $('zoom-out').onclick = () => zoomAt(state.zoom / 1.2);
+    $('take').onclick = () => command('take');
+    document.querySelectorAll('[data-command]').forEach(button => { button.onclick = () => command(button.dataset.command); });
+    $('presentation-project').onchange = async event => {
+        const next = event.target.value;
+        if (!await discardChanges()) { event.target.value = project.id; return; }
+        setProject(next);
+    };
+    $('presentation-slide').onchange = async event => {
+        const next = event.target.value;
+        if (!await discardChanges()) { event.target.value = slide.id; return; }
+        setSlide(next);
+    };
+    window.addEventListener('beforeunload', event => { if (state.dirty) { event.preventDefault(); event.returnValue = ''; } });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            clearTimeout(reconnectTimer);
+            liveSocket?.close();
+        } else connectLive();
+    });
+    window.addEventListener('pagehide', () => { liveClosed = true; clearTimeout(reconnectTimer); liveSocket?.close(); });
+    window.addEventListener('pageshow', event => { if (event.persisted) { liveClosed = false; connectLive(); } });
+    document.addEventListener('keydown', event => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+        if (event.target.matches('input, textarea, select, [contenteditable="true"]')) return;
+        if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(); }
+        else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+            event.preventDefault();
+            if (event.shiftKey) redo(); else undo();
+        } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
+            event.preventDefault(); action('duplicate');
+        }
+    });
+    const data = await request('/api/credit-suite');
+    projects = (data.projects || []).filter(item => item.mode === 'presentation');
+    $('presentation-project').innerHTML = projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
+    if (!projects.length) {
+        error('No presentations yet. Click "+ Deck" to create your first presentation.');
+        return;
+    }
+    setProject(projects.find(item => item.id === params.get('project'))?.id || projects[0].id, params.get('slide'));
+    connectLive();
+    try {
+        state.liveStatus = await request('/api/status');
+        await window.OverlayShared?.loadLiveExtras?.(state.liveStatus, state.overlay.elements);
+        renderCanvas(); renderProperties();
+    } catch {}
+    loadAssetTags().catch(() => {});
+}
+init().catch(problem => error(problem.message));

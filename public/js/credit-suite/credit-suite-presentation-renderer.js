@@ -52,12 +52,42 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         });
         scene.setProject(sceneProject, { variables });
         const composite = source.blocks.find(block => block.id === cueId)?.composite;
-        const entry = { scene, host, cueId, source, setFrame: frame => { lastFrame = frame; },
-            textMotions: new Map(), info: cueId ? engine.cueInfo(source, source.blocks.find(block => block.id === cueId)) : null,
+        const block = source.blocks.find(item => item.id === cueId);
+        const nativeCanvas = block?.nativeCanvas;
+        const legacyStage = host.firstElementChild;
+        if (!beds && nativeCanvas?.replacesLegacy === true) {
+            host.querySelectorAll('.cs-card-layer').forEach(node => { node.style.display = 'none'; });
+        }
+        const entry = { scene, host, cueId, source, legacyStage, lastCutoutMask: '', setFrame: frame => { lastFrame = frame; },
+            textMotions: new Map(), info: cueId ? engine.cueInfo(source, block) : null,
             ratio: composite ? (host.querySelector('.cs-composite-canvas')?.clientWidth || composite.canvasWidth) / composite.canvasWidth : 1,
             items: new Map([...host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node])) };
+        if (!beds && nativeCanvas?.elements.length) {
+            if (!window.StreamPulseOverlayRuntime) throw new Error('Native presentation renderer is unavailable.');
+            const root = document.createElement('div');
+            root.className = 'cs-presentation-native';
+            root.style.cssText = 'position:absolute;inset:0;pointer-events:none;';
+            host.append(root);
+            const muted = Boolean(options.muteOutput || options.deterministic);
+            entry.native = window.StreamPulseOverlayRuntime.create({
+                root, managed: true, deterministic: Boolean(options.deterministic), muteOutput: muted,
+                isHidden: () => !playing && !options.deterministic
+            });
+            entry.native.setStatus(options.getNativeStatus?.() || {});
+            entry.native.setOverlay({
+                id: `${source.id}-${cueId}`, name: source.name,
+                canvas: { ...source.canvas, background: 'transparent' },
+                elements: muted ? nativeCanvas.elements.map(element => ({
+                    ...element,
+                    video: { ...element.video, sound: false, muted: true },
+                    alert: element.alert
+                })) : nativeCanvas.elements
+            });
+        }
         if (options.onMediaEnded && cue?.advance === 'media' && cue.mediaClipId) {
-            const video = host.querySelector(`[data-clip-id="${CSS.escape(cue.mediaClipId)}"] video.cs-clip-media-el`);
+            const video = cue.mediaClipId.startsWith('native:')
+                ? entry.native?.getNode(cue.mediaClipId.slice(7))?.querySelector('video')
+                : host.querySelector(`[data-clip-id="${CSS.escape(cue.mediaClipId)}"] video.cs-clip-media-el`);
             entry.reportEnded = () => {
                 if (current !== entry || !playing || video.loop || !snapshot?.programRevision) return;
                 options.onMediaEnded({ projectId: source.id, cueId, clipId: cue.mediaClipId, programRevision: snapshot.programRevision });
@@ -82,6 +112,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
 
     function drop(entry) {
         entry?.textMotions?.forEach(motion => motion.destroy());
+        entry?.native?.destroy();
         entry?.scene.destroy();
         entry?.host.remove();
     }
@@ -119,6 +150,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         if (next.outgoingCueId && !outgoing && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId);
         if (!next.outgoingCueId) { drop(outgoing); outgoing = null; }
         setBed(source);
+        scenes().forEach(entry => entry.native?.refreshVisibility());
         options.onStateChange?.(playing);
         draw();
         if (seekVideo && current.video) {
@@ -136,7 +168,24 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         entry.setFrame(frame);
         if (entry.speed !== speed) { entry.speed = speed; entry.scene.setSpeedRate(speed); }
         entry.scene.renderExternal(frame, playing && !document.hidden);
+        const cutoutEntries = [];
         for (const item of frame.items) {
+            if (item.id.startsWith('native:')) {
+                const element = entry.source.blocks.find(block => block.id === entry.cueId)?.nativeCanvas?.elements.find(element => `native:${element.id}` === item.id);
+                const node = element && entry.native?.getNode(element.id);
+                if (element?.type === 'cutout') cutoutEntries.push([element.id, item.pose.visible !== false]);
+                if (!node) continue;
+                const pose = item.pose;
+                node.style.translate = `${pose.x.toFixed(3)}px ${pose.y.toFixed(3)}px`;
+                node.style.rotate = `${pose.rotation || 0}deg`;
+                node.style.scale = String(pose.scale);
+                node.style.opacity = String(pose.opacity * (node._presentationBaseOpacity ?? 1));
+                node.style.visibility = pose.visible === false ? 'hidden' : '';
+                const wipe = pose.clipPath && !/^inset\(0(?:\.0+)?(?:%|px)? 0(?:\.0+)?(?:%|px)? 0(?:\.0+)?(?:%|px)? 0(?:\.0+)?(?:%|px)?\)$/.test(pose.clipPath);
+                node.style.clipPath = wipe ? pose.clipPath : node._presentationBaseClip || '';
+                node.style.filter = [node._presentationBaseFilter, pose.blur ? `blur(${pose.blur}px)` : ''].filter(Boolean).join(' ');
+                continue;
+            }
             const node = entry.items.get(item.id);
             if (!node) continue;
             const element = entry.scene.getProject().blocks[0]?.composite?.elements.find(element => element.id === item.id);
@@ -151,6 +200,23 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
                 if (item.pose.visible && t < (element.textAnimation.delay || 0)) {
                     const at = cueTime + element.textAnimation.delay - t;
                     frame.nextWakeSec = frame.nextWakeSec === null ? at : Math.min(frame.nextWakeSec, at);
+                }
+            }
+        }
+        if (entry.native && cutoutEntries.length) {
+            const maskUrl = entry.native.setCutoutStates(cutoutEntries);
+            if (entry.legacyStage && entry.lastCutoutMask !== maskUrl) {
+                entry.lastCutoutMask = maskUrl;
+                if (maskUrl) {
+                    entry.legacyStage.style.setProperty('-webkit-mask-image', maskUrl);
+                    entry.legacyStage.style.setProperty('-webkit-mask-size', '100% 100%');
+                    entry.legacyStage.style.setProperty('-webkit-mask-repeat', 'no-repeat');
+                    entry.legacyStage.style.setProperty('mask-image', maskUrl);
+                    entry.legacyStage.style.setProperty('mask-size', '100% 100%');
+                    entry.legacyStage.style.setProperty('mask-repeat', 'no-repeat');
+                } else {
+                    entry.legacyStage.style.removeProperty('-webkit-mask-image');
+                    entry.legacyStage.style.removeProperty('mask-image');
                 }
             }
         }
@@ -220,12 +286,13 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         const elapsed = time();
         snapshot.programTimeSec += elapsed - snapshot.cueElapsedSec; snapshot.cueElapsedSec = elapsed;
         anchor = now(); playing = true;
+        scenes().forEach(entry => entry.native?.refreshVisibility());
         options.onStateChange?.(true); cancel(); draw();
     }
     function pause() {
         if (snapshot) { const elapsed = time(); snapshot.programTimeSec += elapsed - snapshot.cueElapsedSec; snapshot.cueElapsedSec = elapsed; }
         playing = false; cancel();
-        scenes().forEach(entry => entry.scene.pause());
+        scenes().forEach(entry => { entry.scene.pause(); entry.native?.refreshVisibility(); });
         options.onStateChange?.(false);
     }
     function seek(value) {
@@ -251,6 +318,8 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
     function setVariables(values) {
         variables = values;
         scenes().forEach(entry => {
+            entry.native?.setStatus(options.getNativeStatus?.() || {});
+            entry.native?.tick();
             entry.textMotions.forEach(motion => motion.destroy());
             entry.scene.setVariables(values);
             entry.items = new Map([...entry.host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node]));
@@ -266,6 +335,10 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
     document.addEventListener('visibilitychange', visibility);
     return {
         viewport, setProject, setVariables, play, pause, seek,
+        handleNativeEvent(type, data) {
+            if (type === 'alert' && current?.host.style.visibility === 'hidden') return;
+            current?.native?.handleEvent(type, data);
+        },
         previewCue,
         restartPreview() { previewCue(previewId || project.blocks[0]?.id, { allBuilds: false }); play(); },
         getPreviewState: () => ({ cueId: snapshot?.cueId || '', layout: layoutPreview, playing, timeSec: Math.max(0, time() - (snapshot?.entranceSec || 0)), buildTimes: snapshot?.buildTimes || {} }),
@@ -317,19 +390,26 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
                 outgoingBuildTimes: previous ? buildTimes(previous, previous.dwellSec) : {},
                 programTimeSec: exportTime, playing: false,
                 direction: previous && project.blocks.indexOf(block) < project.blocks.indexOf(previous.block) ? 'backward' : 'forward' }, project, project);
-            await Promise.all(scenes().map(entry => entry.scene.ensureFontsReady()));
+            await Promise.all(scenes().map(entry => Promise.all([entry.scene.ensureFontsReady(), entry.native?.waitForMediaReady()])));
             draw();
-            await Promise.all(scenes().filter(entry => entry.lastFrame).map(entry => entry.scene.seekAsync(entry.lastFrame.timeSec, entry.lastFrame)));
+            await Promise.all(scenes().filter(entry => entry.lastFrame).map(entry => Promise.all([
+                entry.scene.seekAsync(entry.lastFrame.timeSec, entry.lastFrame),
+                entry.native?.seekMedia(entry.lastFrame.timeSec)
+            ])));
             return { timeSec: exportTime, durationSec: timeline.totalDurationSec };
         },
-        ensureFontsReady: () => Promise.all(scenes().map(entry => entry.scene.ensureFontsReady())),
+        ensureFontsReady: () => Promise.all(scenes().map(entry => Promise.all([entry.scene.ensureFontsReady(), entry.native?.waitForMediaReady()]))),
         preloadAudioReady: opts => Promise.all(scenes().map(entry => entry.scene.preloadAudioReady(opts))),
         preloadAllMedia: opts => Promise.all(scenes().map(entry => entry.scene.preloadAllMedia(opts))),
         refit: () => scenes().forEach(entry => entry.scene.refit()),
         remeasureAndResolve: () => scenes().forEach(entry => entry.scene.remeasureAndResolve()),
         updateAudioMix: (...args) => scenes().forEach(entry => entry.scene.updateAudioMix(...args)),
         listStaticBlocks: () => project.blocks.filter(block => block.enabled && block.type !== 'spacer').map(block => ({ id: block.id, title: block.title })),
-        async prepareStaticBlock(id) { previewCue(id); await Promise.all(scenes().map(entry => entry.scene.ensureFontsReady())); return project.canvas; },
+        async prepareStaticBlock(id) {
+            previewCue(id);
+            await Promise.all(scenes().map(entry => Promise.all([entry.scene.ensureFontsReady(), entry.native?.waitForMediaReady()])));
+            return project.canvas;
+        },
         async prepareStaticSheet() { throw new Error('Choose individual presentation slides for still export.'); },
         getDiagnostics: () => ({ scenes: scenes().length, rafActive: Boolean(raf), wakeScheduled: Boolean(wake), cueId: snapshot?.cueId }),
         destroy() { destroyed = true; cancel(); document.removeEventListener('visibilitychange', visibility); scenes().forEach(drop); viewport.remove(); }

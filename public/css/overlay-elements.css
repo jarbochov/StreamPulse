@@ -1,0 +1,74 @@
+@keyframes pg-fade-in { from { opacity: 0; } }
+@keyframes pg-fade-out { to { opacity: 0; } }
+@keyframes pg-slide-in { from { opacity: 0; transform: translate(var(--pg-x, 120px), var(--pg-y, 0)); } }
+@keyframes pg-slide-out { to { opacity: 0; transform: translate(calc(var(--pg-x, 120px) * -1), calc(var(--pg-y, 0px) * -1)); } }
+@keyframes pg-zoom-in { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+@keyframes pg-zoom-out { to { opacity: 0; transform: scale(0.85); } }
+.sp-overlay-scene { position: relative; overflow: hidden; }
+.overlay-element { position: absolute; overflow: hidden; box-sizing: border-box; white-space: pre-wrap; word-break: break-word; }
+.overlay-element.overlay-icon { overflow: visible; }
+.overlay-markdown { white-space: normal; }
+.overlay-markdown > :first-child, .overlay-markdown > .md-col-group:first-child > :first-child > :first-child { margin-top: 0 !important; }
+.overlay-markdown li, .overlay-markdown h1, .overlay-markdown h2, .overlay-markdown h3 { break-inside: avoid; } .overlay-markdown h1, .overlay-markdown h2, .overlay-markdown h3, .overlay-markdown h4 { break-after: avoid; }
+.overlay-markdown.md-cols > *, .overlay-markdown .md-col-group > * > * { margin-top: 0; margin-bottom: .6em; } .overlay-markdown.md-cols h1, .overlay-markdown.md-cols h2, .overlay-markdown.md-cols h3, .overlay-markdown.md-cols h4, .overlay-markdown.md-cols h5, .overlay-markdown.md-cols h6 { margin-bottom: .25em; }
+.overlay-markdown.md-cols[data-span="1"] > h1 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="1"] > h1:not(:first-child) { margin-top: .5em; }
+.overlay-markdown.md-cols[data-span="2"] > h1, .overlay-markdown.md-cols[data-span="2"] > h2 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="2"] > h1:not(:first-child), .overlay-markdown.md-cols[data-span="2"] > h2:not(:first-child) { margin-top: .5em; }
+.overlay-markdown.md-cols[data-span="3"] > h1, .overlay-markdown.md-cols[data-span="3"] > h2, .overlay-markdown.md-cols[data-span="3"] > h3 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="3"] > h1:not(:first-child), .overlay-markdown.md-cols[data-span="3"] > h2:not(:first-child), .overlay-markdown.md-cols[data-span="3"] > h3:not(:first-child) { margin-top: .5em; }
+.overlay-markdown.md-cols[data-span="4"] > h1, .overlay-markdown.md-cols[data-span="4"] > h2, .overlay-markdown.md-cols[data-span="4"] > h3, .overlay-markdown.md-cols[data-span="4"] > h4 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="4"] > h1:not(:first-child), .overlay-markdown.md-cols[data-span="4"] > h2:not(:first-child), .overlay-markdown.md-cols[data-span="4"] > h3:not(:first-child), .overlay-markdown.md-cols[data-span="4"] > h4:not(:first-child) { margin-top: .5em; }
+.overlay-markdown.md-cols[data-span="5"] > h1, .overlay-markdown.md-cols[data-span="5"] > h2, .overlay-markdown.md-cols[data-span="5"] > h3, .overlay-markdown.md-cols[data-span="5"] > h4, .overlay-markdown.md-cols[data-span="5"] > h5 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="5"] > h1:not(:first-child), .overlay-markdown.md-cols[data-span="5"] > h2:not(:first-child), .overlay-markdown.md-cols[data-span="5"] > h3:not(:first-child), .overlay-markdown.md-cols[data-span="5"] > h4:not(:first-child), .overlay-markdown.md-cols[data-span="5"] > h5:not(:first-child) { margin-top: .5em; }
+.overlay-markdown.md-cols[data-span="6"] > h1, .overlay-markdown.md-cols[data-span="6"] > h2, .overlay-markdown.md-cols[data-span="6"] > h3, .overlay-markdown.md-cols[data-span="6"] > h4, .overlay-markdown.md-cols[data-span="6"] > h5, .overlay-markdown.md-cols[data-span="6"] > h6 { column-span: all; margin-bottom: .4em; }
+.overlay-markdown.md-cols[data-span="6"] > h1:not(:first-child), .overlay-markdown.md-cols[data-span="6"] > h2:not(:first-child), .overlay-markdown.md-cols[data-span="6"] > h3:not(:first-child), .overlay-markdown.md-cols[data-span="6"] > h4:not(:first-child), .overlay-markdown.md-cols[data-span="6"] > h5:not(:first-child), .overlay-markdown.md-cols[data-span="6"] > h6:not(:first-child) { margin-top: .5em; }
+.overlay-markdown h1, .overlay-markdown h2, .overlay-markdown h3, .overlay-markdown h4, .overlay-markdown h5, .overlay-markdown h6 { font-weight: inherit; }
+.overlay-markdown h1 { font-size: calc(2em * var(--hs, 1)); }
+.overlay-markdown h2 { font-size: calc(1.5em * var(--hs, 1)); }
+.overlay-markdown h3 { font-size: calc(1.17em * var(--hs, 1)); }
+.overlay-markdown h4 { font-size: calc(1em * var(--hs, 1)); }
+.overlay-markdown h5 { font-size: calc(.83em * var(--hs, 1)); }
+.overlay-markdown h6 { font-size: calc(.67em * var(--hs, 1)); }
+.overlay-markdown ul, .overlay-markdown ol { padding-inline-start: 1.5em; }
+.overlay-markdown.md-right ul, .overlay-markdown.md-right ol { direction: ltr; list-style: none; padding: 0 1.5em 0 0; margin-right: 0; }
+.overlay-markdown.md-right ol { counter-reset: mdn; }
+.overlay-markdown.md-right li { position: relative; text-align: right; }
+.overlay-markdown.md-right li::after { position: absolute; right: -1.5em; top: 0; width: 1.5em; text-align: left; padding-left: .35em; box-sizing: border-box; content: '\2022'; }
+.overlay-markdown.md-right ul ul > li::after { content: '\25E6'; }
+.overlay-markdown.md-right ul ul ul > li::after { content: '\25AA'; }
+.overlay-markdown.md-right ol > li { counter-increment: mdn; }
+.overlay-markdown.md-right ol > li::after { content: counter(mdn) '.'; }
+.overlay-markdown.md-right .li-t, .overlay-markdown.md-right li > p { text-align: right; }
+.overlay-markdown .li-t { display: block; }
+.overlay-markdown p { margin: 0 0 0.5em; }
+.overlay-markdown p:last-child, .overlay-markdown > :last-child { margin-bottom: 0; }
+.overlay-markdown img { max-width: 100%; max-height: 100%; }
+.overlay-markdown a { color: inherit; }
+.overlay-markdown pre, .overlay-markdown code { white-space: pre-wrap; }
+.overlay-markdown table { border-collapse: collapse; margin: 0 0 .5em; }
+.overlay-markdown th, .overlay-markdown td { border: 1px solid currentColor; padding: .25em .6em; }
+.overlay-markdown th { font-weight: 700; }
+.overlay-markdown hr { border: 0; border-top: 1px solid currentColor; opacity: .5; margin: .6em 0; }
+.overlay-markdown li::marker { -webkit-text-fill-color: currentColor; }
+.overlay-image, .overlay-video { overflow: hidden; }
+.overlay-element.sp-empty-media { visibility: hidden !important; pointer-events: none !important; }
+.sp-image-group { width: 100%; height: 100%; box-sizing: border-box; overflow: visible; }
+.sp-image-group-item { flex: 0 0 auto; max-width: 100%; }
+.sp-image-group-avatar-slot { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.sp-image-group-meta { min-width: 0; max-width: 100%; }
+.sp-image-group-field, .sp-image-group-label, .sp-image-group-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; max-width: 100%; }
+.sp-image-group-item.is-wrap .sp-image-group-field,
+.sp-image-group-item.is-wrap .sp-image-group-label,
+.sp-image-group-item.is-wrap .sp-image-group-sub { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.sp-image-group-item.is-fit .sp-image-group-field,
+.sp-image-group-item.is-fit .sp-image-group-label,
+.sp-image-group-item.is-fit .sp-image-group-sub { white-space: nowrap; overflow: visible; text-overflow: clip; }
+.sp-image-group-delim { flex: 0 0 auto; opacity: 0.7; user-select: none; }
+.sp-image-group-overflow { flex: 0 0 auto; user-select: none; }
+.overlay-embed iframe { width: 100%; height: 100%; border: 0; }
+.overlay-marquee { white-space: nowrap; overflow: hidden; text-align: left !important; }
+.overlay-marquee-track { display: block; flex: none; width: 100%; animation: overlay-marquee var(--marquee-duration, 60s) linear infinite; }
+@keyframes overlay-marquee { from { text-indent: 100%; } to { text-indent: var(--mq-end, -100%); } }
+.overlay-caret { display: inline-block; max-width: 100%; vertical-align: top; overflow: hidden; white-space: nowrap; border-right: .15em solid currentColor; animation: overlay-blink-caret .5s step-end infinite; }
+@keyframes overlay-blink-caret { from, to { border-right-color: transparent; } 50% { border-right-color: currentColor; } }

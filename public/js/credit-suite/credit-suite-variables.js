@@ -91,6 +91,8 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
     let liveExpressions = '';
     let hasBuiltin = false;
     let builtinLoaded = false;
+    let nativeElements = [];
+    let nativeKey = '';
     const resolved = new Map();
 
     const resolve = value => {
@@ -98,9 +100,9 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
         if (!resolved.has(value)) resolved.set(value, resolveCreditVariable(value, status, values));
         return resolved.get(value);
     };
-    function notify() {
+    function notify(force = false) {
         const next = JSON.stringify(expressions.map(resolve));
-        if (signature === next) return;
+        if (!force && signature === next) return;
         signature = next;
         onChange();
     }
@@ -135,10 +137,10 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
                 if (destroyed) return;
                 status = { ...status, ...next };
                 const raw = liveExpressions || expressions.join(' ');
-                await window.OverlayShared?.loadLiveExtras?.(status, [{ content: raw }]);
+                await window.OverlayShared?.loadLiveExtras?.(status, [{ content: raw }, ...nativeElements]);
                 builtinLoaded = true;
                 resolved.clear();
-                if (!destroyed) notify();
+                if (!destroyed) notify(nativeElements.length > 0);
             } catch { /* Optional data sources retain their last good values. */ }
         })().finally(() => { pending = null; });
         return pending;
@@ -161,7 +163,13 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
         }, nextIntervalMs);
     }
     function configure() {
-        expressions = window.StreamPulseCreditSuiteEngine.variableExpressions(getProject() || {});
+        const project = getProject() || {};
+        const projects = Array.isArray(project.projects) ? project.projects : [project];
+        nativeElements = projects.flatMap(item => (item?.blocks || []).flatMap(block => block.nativeCanvas?.elements || []));
+        const nextNativeKey = JSON.stringify(nativeElements);
+        const nativeChanged = nextNativeKey !== nativeKey;
+        nativeKey = nextNativeKey;
+        expressions = window.StreamPulseCreditSuiteEngine.variableExpressions(project);
         const key = JSON.stringify(expressions);
         const keyChanged = key !== expressionKey;
         if (keyChanged) { resolved.clear(); expressionKey = key; }
@@ -173,8 +181,10 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
         liveExpressions = nextLive;
         tickingExpressions = referenced.filter(([, text]) => shared?.hasTicking(text)).map(([value]) => value);
         const nextBuiltin = referenced.some(([, text]) => /\{\{\s*(?!var[.:])[a-z]/i.test(text));
-        const needsRefresh = nextBuiltin && (!builtinLoaded || liveChanged);
-        hasBuiltin = nextBuiltin;
+        const nativeNeedsPolling = nativeElements.some(element =>
+            ['data-display', 'game-list', 'poll', 'alert', 'speaker-badge'].includes(element.type));
+        const needsRefresh = (nextBuiltin || nativeNeedsPolling) && (!builtinLoaded || liveChanged || nativeChanged);
+        hasBuiltin = nextBuiltin || nativeNeedsPolling;
         if (hasBuiltin && live && !document.hidden) {
             syncTimer(tickingExpressions.length ? 1000 : 5000);
             if (needsRefresh) refresh();
@@ -192,13 +202,15 @@ export function createCreditSuiteVariableFeed({ getProject, onChange = () => {},
                     if (response.ok && !destroyed) setPayload(await response.json());
                 } catch { return; }
             }
-            if (!destroyed) { notify(); configure(); }
+            if (!destroyed) { notify(nativeElements.length > 0); configure(); }
         } else if (/(?:-update|-snapshot)$/.test(message.type || '') && hasBuiltin) {
-            // Status fetches are coalesced; never poll unreferenced live domains.
             const base = String(message.type).replace(/(?:-update|-snapshot)$/, '');
             const prefixes = WS_DOMAIN_PREFIXES[base] || [`${base.split('-')[0]}.`];
             const hay = liveExpressions || expressions.join(' ');
-            if (prefixes.some(prefix => hay.includes(prefix))) await refresh();
+            const displayEvent = nativeElements.some(element => element.type === 'data-display') &&
+                ['variable-displays', 'multiplayer-bingo', 'schedule-feed', 'poll-tournament'].includes(base);
+            const planEvent = base === 'game-plan' && nativeElements.some(element => element.type === 'game-list');
+            if (displayEvent || planEvent || prefixes.some(prefix => hay.includes(prefix))) await refresh();
         }
     }
     const onVisible = () => {

@@ -1,9 +1,19 @@
 (function() {
-    const params = new URLSearchParams(location.search);
-    const overlayId = params.get('id');
-    const root = document.getElementById('overlay-root');
-    if (!overlayId || !root) return;
-    const isHidden = () => Boolean(window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden);
+    const activeElements = new Map();
+    const mountedRoots = new WeakSet();
+    function createOverlayRuntime(options = {}) {
+    const managed = options.managed === true;
+    const deterministic = options.deterministic === true;
+    const params = new URLSearchParams(managed ? '' : location.search);
+    const overlayId = managed ? String(options.id || '') : params.get('id');
+    const root = managed ? options.root : options.root || document.getElementById('overlay-root');
+    if ((!managed && !overlayId) || !root) return null;
+    if (mountedRoots.has(root)) throw new Error('Overlay runtime root is already mounted');
+    mountedRoots.add(root);
+    const runtimeId = Symbol('overlay-runtime');
+    const addedSceneClass = managed && !root.classList.contains('sp-overlay-scene');
+    if (addedSceneClass) root.classList.add('sp-overlay-scene');
+    const isHidden = () => Boolean(options.isHidden?.() || (window.StreamPulseIdle?.isHidden ? window.StreamPulseIdle.isHidden() : document.hidden));
     let liveStatus = {};
     let rundownStale = false;
     const randomTimers = new Map();
@@ -316,6 +326,7 @@
             alignItems: style.verticalAlign === 'middle' ? 'center' : style.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start',
             justifyContent: style.textAlign === 'center' ? 'center' : style.textAlign === 'right' ? 'flex-end' : 'flex-start'
         });
+        if (managed) node._presentationBaseOpacity = Number(node.style.opacity);
         if (element.type === 'alert' || element.type === 'speaker-badge') {
             node.style.border = '0';
             node.style.outline = 'none';
@@ -430,10 +441,12 @@
     }
 
     function showAlert(payload) {
+        if (managed && isHidden()) return;
         if (payload) {
             lastAlert = { payload, expiresAt: Date.now() + Math.max(5000, Number(payload.durationMs) || 10000) };
         }
         for (const { node, element } of alertNodes) {
+            if (managed && node.style.visibility === 'hidden') continue;
             if (!alertMatches(element, payload)) continue;
             if (node._alertPreviewHandle) {
                 node._alertPreviewHandle.stop();
@@ -443,6 +456,7 @@
             const entry = { node, handle: null, stopping: false };
             activeAlerts.add(entry);
             entry.handle = shared.playAlert(node, element, expandAlertText(payload), {
+                sound: !options.muteOutput,
                 onEnd: () => {
                     activeAlerts.delete(entry);
                     if (!entry.stopping) showAlertPreview(node, element);
@@ -557,7 +571,7 @@
             shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(element, effectiveStatus()) : element, probe);
         }
     }
-    if (document.fonts) document.fonts.addEventListener('loadingdone', () => refit());
+    if (document.fonts) document.fonts.addEventListener('loadingdone', refit);
 
     // A re-render mid-transition replaces every node and makes the animation jump, so it waits until the switch finishes.
     let transitioning = false, pendingRender = null;
@@ -616,12 +630,12 @@
 
     function unlockMediaAudio() {
         removeAudioUnlockNotice();
-        document.querySelectorAll('video[data-audio-pending="true"]').forEach(video => {
+        root.querySelectorAll('video[data-audio-pending="true"]').forEach(video => {
             video.muted = false;
             delete video.dataset.audioPending;
             if (video.paused && video._playbackWanted) playVideoElement(video);
         });
-        document.querySelectorAll('iframe[data-audio-pending="true"]').forEach(frame => {
+        root.querySelectorAll('iframe[data-audio-pending="true"]').forEach(frame => {
             delete frame.dataset.audioPending;
             try {
                 const vol = Number(frame.dataset.targetVolume);
@@ -636,17 +650,19 @@
     });
 
     function ensureLayers() {
-        let masked = document.getElementById('overlay-masked-layer');
-        let top = document.getElementById('overlay-top-layer');
+        let masked = root.querySelector(':scope > [data-overlay-layer="masked"]');
+        let top = root.querySelector(':scope > [data-overlay-layer="top"]');
         if (!masked) {
             masked = document.createElement('div');
-            masked.id = 'overlay-masked-layer';
+            masked.dataset.overlayLayer = 'masked';
+            if (!managed) masked.id = 'overlay-masked-layer';
             masked.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
             root.appendChild(masked);
         }
         if (!top) {
             top = document.createElement('div');
-            top.id = 'overlay-top-layer';
+            top.dataset.overlayLayer = 'top';
+            if (!managed) top.id = 'overlay-top-layer';
             top.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
             root.appendChild(top);
         }
@@ -659,7 +675,7 @@
         const canH = Number(currentOverlay.canvas?.height) || 1080;
         const cutouts = overrideCutouts || pageElements(currentOverlay).filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
         const { masked } = ensureLayers();
-        const svg = document.getElementById('overlay-cutout-svg');
+        const svg = root.querySelector('#overlay-cutout-svg');
         if (svg) svg.remove();
         if (!cutouts.length) {
             masked._lastMaskUrl = '';
@@ -749,7 +765,9 @@
     }
 
     function render(overlay) {
-        shared.pruneSourceCaches(overlay.elements);
+        if (closing) return;
+        activeElements.set(runtimeId, overlay.elements);
+        shared.pruneSourceCaches([...activeElements.values()].flat());
         if (transitioning) { pendingRender = overlay; return; }
         fitNodes.length = 0;
         currentOverlay = overlay;
@@ -764,7 +782,7 @@
         elementNodesKept = new Set();
         tickingNodes.length = 0;
         alertNodes.length = 0;
-        document.title = `StreamPulse — ${overlay.name}`;
+        if (!managed) document.title = `StreamPulse — ${overlay.name}`;
         root.style.width = `${overlay.canvas.width}px`;
         root.style.height = `${overlay.canvas.height}px`;
         root.style.background = 'transparent';
@@ -783,7 +801,19 @@
         const activeCutouts = pageElements(overlay).filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
         const maxCutoutZ = activeCutouts.length ? Math.max(...activeCutouts.map(c => Number(c.zIndex) || 0)) : -Infinity;
 
-        const built = pageElements(overlay).map(buildNode);
+        const built = pageElements(overlay).map(element => {
+            const existing = managed && (elementNodes.get(element.id) || embeds.get(element.id)?.node || slideshows.get(element.id)?.node);
+            if (existing) {
+                existing.style.filter = existing._presentationBaseFilter || '';
+                existing.style.clipPath = existing._presentationBaseClip || '';
+            }
+            const node = buildNode(element);
+            if (managed) {
+                node._presentationBaseFilter = node.style.filter;
+                node._presentationBaseClip = node.style.clipPath;
+            }
+            return node;
+        });
         built.forEach(node => {
             node._layer = (node._isTopLayer || Number(node.style.zIndex || 0) > maxCutoutZ) ? 'top' : 'masked';
         });
@@ -827,7 +857,7 @@
         }
         updateCutoutMask();
         refit();
-        checkViewportFit(overlay);
+        if (!managed) checkViewportFit(overlay);
     }
 
     function buildNode(element) {
@@ -1637,7 +1667,7 @@
         });
     }
 
-    window.addEventListener('message', event => {
+    const handlePlayerMessage = event => {
         try {
             const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
             if (data?.event === 'onStateChange' || data?.info?.playerState !== undefined) {
@@ -1661,7 +1691,8 @@
                 }
             }
         } catch {}
-    });
+    };
+    window.addEventListener('message', handlePlayerMessage);
 
     function handleCutoutControl(act, targetId) {
         for (const element of currentOverlay?.elements || []) {
@@ -1860,17 +1891,17 @@
     }
 
     let reconnectTimer = 0;
-    load().catch(error => {
+    if (!managed) load().catch(error => {
         root.textContent = error.message;
         root.style.color = '#f85149';
     });
-    const textSourceTimer = setInterval(async () => {
+    const textSourceTimer = managed ? null : setInterval(async () => {
         if (isHidden()) return;
         if (currentOverlay && await shared.refreshTextSources(currentOverlay.elements)) render(currentOverlay);
         if (currentOverlay && await shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements)) render(currentOverlay);
     }, 3000);
-    const statusPollTimer = setInterval(refreshStatus, 5000);
-    const placeholderTickTimer = setInterval(tickPlaceholders, 1000);
+    const statusPollTimer = managed ? null : setInterval(refreshStatus, 5000);
+    const placeholderTickTimer = managed ? null : setInterval(tickPlaceholders, 1000);
 
     const handleVisibilityChange = () => {
         if (isHidden()) {
@@ -1882,8 +1913,8 @@
                 }
             });
         } else {
-            refreshStatus();
-            if (rundownStale && currentOverlay) {
+            if (!managed) refreshStatus();
+            if (!managed && rundownStale && currentOverlay) {
                 rundownStale = false;
                 const targetStatus = liveStatus;
                 shared.loadScheduleRundown?.(targetStatus, currentOverlay.elements, true).then(() => {
@@ -1899,20 +1930,21 @@
                     playVideoElement(v);
                 }
             });
-            if (currentOverlay && shared.refreshTextSources) {
+            if (!managed && currentOverlay && shared.refreshTextSources) {
                 shared.refreshTextSources(currentOverlay.elements).then(changed => {
                     if (changed && currentOverlay) render(currentOverlay);
                 });
             }
-            if (currentOverlay) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
+            if (!managed && currentOverlay) shared.refreshCsvTables(liveStatus, pageElements(currentOverlay), currentOverlay.elements).then(changed => {
                 if (changed && currentOverlay) render(currentOverlay);
             });
         }
     };
-    if (window.StreamPulseIdle) window.StreamPulseIdle.onChange(handleVisibilityChange);
+    let unsubscribeVisibility;
+    if (window.StreamPulseIdle) unsubscribeVisibility = window.StreamPulseIdle.onChange(handleVisibilityChange);
     else document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    connect();
+    if (!managed) connect();
 
     let fitInitialized = false;
     let fitMode = false;
@@ -2078,23 +2110,149 @@
     }
 
     // Tear everything down on close so Safari doesn't unload live videos, iframes and timers all at once.
-    addEventListener('pagehide', () => {
+    function destroy() {
+        if (closing) return;
         closing = true;
         clearTimeout(reconnectTimer);
         clearInterval(textSourceTimer);
         clearInterval(statusPollTimer);
         clearInterval(placeholderTickTimer);
         clearTimeout(pageSwitchTimer);
+        if (pageSwitchRaf) cancelAnimationFrame(pageSwitchRaf);
+        if (cutoutMorphRaf) cancelAnimationFrame(cutoutMorphRaf);
         for (const timer of randomTimers.values()) clearInterval(timer);
         randomTimers.clear();
+        for (const state of speakerStates.values()) clearTimeout(state.timer);
+        speakerStates.clear();
         clearVarRotTimers();
         stopSlideshows();
         stopAlerts();
+        activeElements.delete(runtimeId);
+        shared.pruneSourceCaches([...activeElements.values()].flat());
+        removeAudioUnlockNotice();
+        document.fonts?.removeEventListener('loadingdone', refit);
+        unsubscribeVisibility?.();
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('message', handlePlayerMessage);
+        ['click', 'touchstart', 'keydown'].forEach(evt => window.removeEventListener(evt, unlockMediaAudio, true));
+        window.removeEventListener('pagehide', destroy);
         for (const node of elementNodes.values()) shared.cleanupNode(node);
         try { liveSocket?.close(); } catch {}
         root.querySelectorAll('video, audio').forEach(media => { try { media.pause(); media.removeAttribute('src'); media.load(); } catch {} });
         root.querySelectorAll('iframe').forEach(frame => { frame.src = 'about:blank'; });
         root.replaceChildren();
+        if (addedSceneClass) root.classList.remove('sp-overlay-scene');
         elementNodes.clear();
-    });
+        embeds.clear();
+        cutoutStates.clear();
+        randomIndexes.clear();
+        fitNodes.length = 0;
+        tickingNodes.length = 0;
+        alertNodes.length = 0;
+        currentOverlay = pendingRender = null;
+        liveStatus = {};
+        mountedRoots.delete(root);
+    }
+    window.addEventListener('pagehide', destroy);
+
+    return {
+        setOverlay(overlay) {
+            if (!managed || closing) return;
+            if (!overlay?.canvas || !Array.isArray(overlay.elements)) throw new TypeError('Overlay canvas and elements are required');
+            currentOverlay = overlay;
+            liveStatus = { ...liveStatus, overlayName: overlay.name || '' };
+            if (!deterministic) setupVarRotations(overlay);
+            render(overlay);
+        },
+        setStatus(status) {
+            if (!managed || closing) return;
+            liveStatus = { ...status, overlayName: currentOverlay?.name || '' };
+            if (!deterministic) varRotEngine.recompute();
+            if (currentOverlay) render(currentOverlay);
+        },
+        tick() {
+            if (!closing) {
+                tickPlaceholders();
+                refreshTimerDisplays();
+            }
+        },
+        getNode(id) {
+            return closing ? null : elementNodes.get(id) || embeds.get(id)?.node || slideshows.get(id)?.node || null;
+        },
+        setCutoutStates(entries) {
+            if (!managed || closing || !currentOverlay) return '';
+            let dirty = false;
+            for (const [id, visible] of entries) {
+                const next = Boolean(visible);
+                if (cutoutStates.get(id) !== next) {
+                    cutoutStates.set(id, next);
+                    dirty = true;
+                }
+            }
+            if (dirty) updateCutoutMask();
+            return ensureLayers().masked._lastMaskUrl || '';
+        },
+        getCutoutMaskUrl() {
+            if (!managed || closing) return '';
+            return ensureLayers().masked._lastMaskUrl || '';
+        },
+        async waitForMediaReady() {
+            if (closing) return;
+            try { await document.fonts?.ready; } catch {}
+            const imgs = [...root.querySelectorAll('img')].filter(img => img.src && !img.complete);
+            if (!imgs.length) return;
+            await Promise.race([
+                Promise.all(imgs.map(img => new Promise(done => {
+                    img.addEventListener('load', done, { once: true });
+                    img.addEventListener('error', done, { once: true });
+                }))),
+                new Promise(done => setTimeout(done, 2500))
+            ]);
+        },
+        async seekMedia(timeSec) {
+            if (closing) return;
+            const videos = [...root.querySelectorAll('video')];
+            await Promise.all(videos.map(video => new Promise(done => {
+                try {
+                    video.pause();
+                    if (!Number.isFinite(video.duration) || video.duration <= 0) return done();
+                    const t = video.loop ? (Math.max(0, timeSec) % video.duration) : Math.min(video.duration, Math.max(0, timeSec));
+                    if (Math.abs(video.currentTime - t) < 0.02) return done();
+                    const timer = setTimeout(done, 800);
+                    video.addEventListener('seeked', () => { clearTimeout(timer); done(); }, { once: true });
+                    video.currentTime = t;
+                } catch { done(); }
+            })));
+        },
+        refreshVisibility() {
+            if (!closing) handleVisibilityChange();
+        },
+        handleEvent(type, data) {
+            if (!managed || closing) return;
+            if (type === 'alert') showAlert(data);
+            else if (type === 'alert-skip' || type === 'alert-clear') stopAlerts();
+            else if (type === 'obs-audio-meter' && data?.input) handleObsAudioMeter(data);
+            else if (type === 'custom-overlay-video' && (!data?.id || data.id === currentOverlay?.id)) handleVideoControl(data.action, data.element);
+            else if (type === 'custom-overlay-cutout' && (!data?.id || data.id === currentOverlay?.id)) handleCutoutControl(data.action, data.element);
+            else if (type === 'poll-update') { liveStatus.poll = data; tickPlaceholders(); }
+            else if (type === 'timers-snapshot' && data?.timers) {
+                liveStatus = { ...liveStatus, timerData: { fetchedAt: Date.now(), timers: data.timers } };
+                refreshTimerDisplays();
+            } else if (type === 'timer-update' && data?.timer?.id) {
+                const now = Date.now();
+                liveStatus = { ...liveStatus, timerData: { fetchedAt: now, timers: { ...currentTimerSnapshots(now), [data.timer.id]: data.timer } } };
+                refreshTimerDisplays();
+            } else if (type === 'timer-delete' && data?.id) {
+                const now = Date.now(), timers = currentTimerSnapshots(now);
+                delete timers[data.id];
+                liveStatus = { ...liveStatus, timerData: { fetchedAt: now, timers } };
+                refreshTimerDisplays();
+            }
+        },
+        destroy
+    };
+    }
+
+    window.StreamPulseOverlayRuntime = { create: createOverlayRuntime };
+    createOverlayRuntime();
 })();

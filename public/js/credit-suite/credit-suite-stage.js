@@ -54,6 +54,7 @@ export function mountCreditSuiteStage({ state, onTimeTick }) {
         interactive: true,
         deterministic: false,
         resolveVariable: value => state.variableFeed.resolve(value),
+        getNativeStatus: () => state.variableFeed.getStatus(),
         onSolved: solved => {
             state.setSolved(solved);
             fitStage();

@@ -44,6 +44,8 @@ Edit `public/js/overlay/`, not the generated `public/js/overlay-shared.js`. The 
 
 The bundle remains a synchronous classic script exposing `window.OverlayShared`. Both legacy and `/js/` URLs remain supported, and filter extensions still augment that same object. Production `npm start` serves the committed bundle without requiring esbuild or development dependencies.
 
+`public/js/overlay-runtime.js` also exposes `StreamPulseOverlayRuntime.create({ root, managed: true })` for hosts that already own live state. Load `public/css/overlay-elements.css` and the usual overlay dependencies first. The host supplies a normalized overlay with `setOverlay()`, supplies live data with `setStatus()`, calls `tick()` when time-dependent content needs updating, and calls `destroy()` when the scene is removed. Managed scenes do not open sockets or start status polling; the host is responsible for data refresh, timing, media controls, and captured-design semantics. A root can have only one mounted runtime.
+
 `npm test` first checks that the bundle matches its sources and runs `npm run test:overlay-rendering`. Those browser fixtures cover shared API compatibility, animation cleanup, dense tile coverage, cached seasonal stroke settings, seamless loop output, and bounded drawing work. Work-count assertions are not universal FPS, CPU, GPU, or Safari/OBS guarantees.
 
 `StreamPulsePatterns.drawProceduralPattern(..., { detail: 'exact' })` bypasses dense procedural sampling for fidelity checks; the default samples selected motifs at zoom <=20% on canvases of at least 768×768 equivalent area. Browser loop exports use two scratch surfaces for a forward-motion seam crossfade. Canvas-less test contexts retain the vector fallback rather than that raster transition.

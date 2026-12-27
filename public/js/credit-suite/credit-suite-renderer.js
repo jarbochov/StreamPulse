@@ -393,7 +393,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
     };
     for (const name of ['updateAudioMix', 'setVariables', 'play', 'pause', 'seek', 'seekAsync', 'setSpeedRate', 'isPlaying', 'getTime', 'getSolved', 'getProject',
         'refit', 'remeasureAndResolve', 'ensureFontsReady', 'preloadAudioReady', 'preloadAllMedia', 'prepareStaticSheet', 'listStaticBlocks', 'prepareStaticBlock',
-        'destroy', 'previewCue', 'previewBuild', 'restartPreview', 'getPreviewState', 'applyCueSnapshot', 'reportMediaEnded', 'getDiagnostics']) api[name] = (...args) => implementation?.[name]?.(...args);
+        'destroy', 'previewCue', 'previewBuild', 'restartPreview', 'getPreviewState', 'applyCueSnapshot', 'reportMediaEnded', 'getDiagnostics', 'handleNativeEvent']) api[name] = (...args) => implementation?.[name]?.(...args);
     Object.defineProperty(api, 'viewport', { get: () => implementation?.viewport });
     return api;
 }

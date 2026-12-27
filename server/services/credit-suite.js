@@ -7,6 +7,24 @@ const { createCreditVariableResolver } = require('./credit-suite-variables');
 const { createCreditCueTransport } = require('./credit-suite-cues');
 const { createCreditMediaAuthority } = require('./credit-suite-media-authority');
 const { createCreditGraphicLayers } = require('./credit-suite-layers');
+const { normalizeOverlayElement } = require('./overlays');
+
+function normalizeProject(raw, index) {
+    const project = engine.normalizeProject(raw, index);
+    for (const block of project.blocks) {
+        if (!block.nativeCanvas) continue;
+        const ids = new Set();
+        block.nativeCanvas.elements = block.nativeCanvas.elements.map((element, elementIndex) => {
+            const normalized = normalizeOverlayElement(element, elementIndex);
+            const base = normalized.id;
+            let suffix = 2;
+            while (ids.has(normalized.id)) normalized.id = `${base.slice(0, 110)}-${suffix++}`;
+            ids.add(normalized.id);
+            return { ...normalized, motion: engine.normalizeLayerMotion(element.motion) };
+        });
+    }
+    return project;
+}
 
 function createCreditSuiteService(options = {}) {
     const dataDir = options.dataDir || path.resolve(__dirname, '../../data');
@@ -155,7 +173,7 @@ function createCreditSuiteService(options = {}) {
                 const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
                 const rawProjects = Array.isArray(parsed?.projects) ? parsed.projects : [];
                 const projects = rawProjects.length
-                    ? rawProjects.map((p, i) => engine.normalizeProject(p, i))
+                    ? rawProjects.map((p, i) => normalizeProject(p, i))
                     : engine.buildDefaultProjects();
                 const rawThemes = Array.isArray(parsed?.themes) ? parsed.themes : null;
                 const themes = rawThemes
@@ -333,7 +351,7 @@ function createCreditSuiteService(options = {}) {
             ? existing.id
             : uniqueProjectId(rawProject?.id || rawProject?.name || `credits-${state.projects.length + 1}`);
 
-        const normalized = engine.normalizeProject({
+        const normalized = normalizeProject({
             ...rawProject,
             id,
             createdAt: existing?.createdAt || now,
@@ -357,7 +375,7 @@ function createCreditSuiteService(options = {}) {
         const orig = getProject(id);
         if (!orig) throw makeNotFoundError(`Credit project "${id}" not found`);
         const copyId = uniqueProjectId(`${orig.id}-copy`);
-        const copy = engine.normalizeProject({
+        const copy = normalizeProject({
             ...JSON.parse(JSON.stringify(orig)),
             id: copyId,
             name: `${orig.name} (Copy)`,
@@ -367,6 +385,31 @@ function createCreditSuiteService(options = {}) {
         state.projects.push(copy);
         bumpRevision('project-duplicated', { projectId: copy.id });
         return copy;
+    }
+
+    function savePresentationCanvas(projectId, cueId, canvas) {
+        if (!canvas || !Array.isArray(canvas.elements) || canvas.elements.length > 100 ||
+            canvas.elements.some(element => !element || typeof element !== 'object' || Array.isArray(element))) {
+            const error = new Error('Canvas elements must be an array of at most 100 layer objects');
+            error.statusCode = 400;
+            throw error;
+        }
+        const existing = getProject(projectId);
+        if (!existing || existing.mode !== 'presentation') throw makeNotFoundError('Presentation not found');
+        const project = JSON.parse(JSON.stringify(existing));
+        const block = project.blocks.find(item => item.id === cueId);
+        if (!block || block.type === 'spacer') throw makeNotFoundError('Slide not found');
+        block.nativeCanvas = {
+            ...(canvas.replacesLegacy === true ? { replacesLegacy: true } : {}),
+            elements: canvas.elements
+        };
+        if (typeof canvas.title === 'string' && canvas.title.trim()) {
+            block.title = canvas.title.trim().slice(0, 200);
+        }
+        if (canvas.cue && typeof canvas.cue === 'object' && !Array.isArray(canvas.cue)) {
+            block.cue = engine.normalizeCue({ ...block.cue, ...canvas.cue }, block);
+        }
+        return upsertProject(project);
     }
 
     function deleteProject(id) {
@@ -871,6 +914,7 @@ function createCreditSuiteService(options = {}) {
         getProject,
         resolveProject,
         upsertProject,
+        savePresentationCanvas,
         duplicateProject,
         deleteProject,
         setActiveProject,

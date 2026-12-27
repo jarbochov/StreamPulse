@@ -6,6 +6,7 @@ const { normalizeNumberAnim } = require('./number-anim.cjs');
 const composite = require('./credit-suite-composite.cjs');
 const textEffects = require('./credit-suite-text-effects.cjs');
 const presentationMode = require('./credit-suite-presentation.cjs');
+const presentationMigration = require('./presentation-migration.cjs');
 
 /**
  * StreamPulse Credit Suite — Shared Deterministic Timeline, Auto-Reflow & Normalization Engine
@@ -811,7 +812,17 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
         },
         blocks: Array.isArray(p.blocks) ? p.blocks.slice(0, 200).map((b, bi) => {
             const block = normalizeBlock(b, bi);
-            if (p.mode === 'presentation') block.cue = presentationMode.normalizeCue(b.cue, b);
+            if (p.mode === 'presentation') {
+                block.cue = presentationMode.normalizeCue(b.cue, b);
+                if (b.nativeCanvas && typeof b.nativeCanvas === 'object' && !Array.isArray(b.nativeCanvas)) {
+                    const elements = Array.isArray(b.nativeCanvas.elements) ? b.nativeCanvas.elements.slice(0, 100) : [];
+                    block.nativeCanvas = {
+                        ...(b.nativeCanvas.replacesLegacy === true ? { replacesLegacy: true } : {}),
+                        elements: elements.filter(element => element && typeof element === 'object' && !Array.isArray(element))
+                            .map(element => ({ ...JSON.parse(JSON.stringify(element)), motion: presentationMode.normalizeLayerMotion(element.motion) }))
+                    };
+                }
+            }
             return block;
         }) : [],
         tracks
@@ -1795,9 +1806,19 @@ function formatSrtTimestamp(sec) {
 
 function getBlockPlainText(block) {
     if (!block || !block.enabled) return '';
-    if (block.type === 'spacer' || block.type === 'divider') return '';
+    if (block.type === 'spacer' || block.type === 'divider') {
+        if (!block.nativeCanvas?.elements?.length) return '';
+    }
+    const nativeLines = (block.nativeCanvas?.elements || [])
+        .filter(e => e && e.visible !== false && ['text', 'markdown', 'random-text'].includes(e.type) && e.content)
+        .map(e => String(e.content).trim())
+        .filter(Boolean);
+    if (block.nativeCanvas?.replacesLegacy === true) return nativeLines.join('\n');
     const lines = [];
-    if (block.type === 'composite') return block.composite.elements.filter(e => e.enabled && ['text', 'number', 'shape'].includes(e.type)).map(e => e.text).filter(Boolean).join('\n');
+    if (block.type === 'composite') {
+        const compText = block.composite.elements.filter(e => e.enabled && ['text', 'number', 'shape'].includes(e.type)).map(e => e.text).filter(Boolean).join('\n');
+        return [compText, ...nativeLines].filter(Boolean).join('\n');
+    }
     if (block.title) lines.push(block.title.toUpperCase());
     if (block.subtitle) lines.push(block.subtitle);
     if (block.type === 'role-split') {
@@ -1814,7 +1835,7 @@ function getBlockPlainText(block) {
     } else if (block.content) {
         lines.push(block.content.trim());
     }
-    return lines.filter(Boolean).join('\n');
+    return [...lines, ...nativeLines].filter(Boolean).join('\n');
 }
 
 function generateSrt(project, solvedInput) {
@@ -2139,6 +2160,7 @@ function computeVideoSyncAction({
 
 module.exports = {
     ...presentationMode,
+    migrateSlideToNative: presentationMigration.migrateSlideToNative,
     evaluateCueFrame: (...args) => require('./credit-suite-cue-frame.cjs').evaluateCueFrame(module.exports, ...args),
     COMPOSITE_TYPES: composite.COMPOSITE_TYPES,
     defaultComposite: composite.defaultComposite,

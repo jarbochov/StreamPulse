@@ -1,6 +1,6 @@
 import { createCreditSuiteRenderer } from './credit-suite-renderer.js';
 
-export function createCreditGraphicLayers({ mount, getProjectId, getCanvas, getVariables, resolveVariable, transformProject, onProjectsChange, onError, muteOutput = false }) {
+export function createCreditGraphicLayers({ mount, getProjectId, getCanvas, getVariables, getNativeStatus, resolveVariable, transformProject, onProjectsChange, onError, muteOutput = false }) {
     const entries = new Map();
     let sequence = -1, destroyed = false;
 
@@ -30,7 +30,7 @@ export function createCreditGraphicLayers({ mount, getProjectId, getCanvas, getV
             host.className = 'cs-output-layer';
             mount.append(host);
             const renderer = createCreditSuiteRenderer(host, {
-                interactive: false, variables: getVariables(), resolveVariable, muteOutput,
+                interactive: false, variables: getVariables(), getNativeStatus, resolveVariable, muteOutput,
                 bgOverride: layer.background === 'transparent' ? 'transparent' : ''
             });
             entry = { host, renderer, generation: layer.generation, project: null, revision: -1, request: 0, latest: null };
@@ -77,6 +77,7 @@ export function createCreditGraphicLayers({ mount, getProjectId, getCanvas, getV
         },
         projects: () => [...entries.values()].map(entry => entry.project).filter(Boolean),
         setVariables(values) { entries.forEach(entry => entry.renderer.setVariables(values)); },
+        handleNativeEvent(type, data) { entries.forEach(entry => entry.renderer.handleNativeEvent(type, data)); },
         resize() { entries.forEach(resize); },
         pause() { entries.forEach(entry => entry.renderer.pause()); },
         destroy() { destroyed = true; [...entries.keys()].forEach(remove); }

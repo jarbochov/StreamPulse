@@ -54,6 +54,49 @@ function transportFixture(project = deck()) {
 }
 
 describe('Credit Suite Presentation', () => {
+    it('preserves native reveal timing in shared layer presets', () => {
+        const { normalizeOverlayPresets } = require('../server/services/overlays');
+        const [preset] = normalizeOverlayPresets([{ id: 'show', name: 'Show', elements: [
+            { id: 'text', type: 'text', content: 'Hello', motion: { startMode: 'build', buildIndex: 2 } }
+        ] }]);
+        assert.equal(preset.elements[0].motion.startMode, 'build');
+        assert.equal(preset.elements[0].motion.buildIndex, 2);
+    });
+    it('persists native slide layers and captures their reveal timing independently of legacy slides', () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-native-slide-'));
+        const service = createCreditSuiteService({ dataDir: directory });
+        try {
+            const project = service.upsertProject({
+                id: 'native-show', name: 'Native show', mode: 'presentation',
+                blocks: [{ id: 'slide', type: 'featured', title: 'Legacy title', nativeCanvas: { elements: [
+                    { id: 'ticker', type: 'data-display', display: { displayId: 'fictional' }, x: 50, y: 80, width: 400, height: 100,
+                        motion: { startMode: 'build', buildIndex: 2, enter: { type: 'fade', durationSec: 0.5 } } },
+                    { id: 'ticker', type: 'embed', src: 'https://example.com' }
+                ] } }]
+            });
+            const block = project.blocks[0], layers = block.nativeCanvas.elements;
+            assert.throws(() => service.savePresentationCanvas(project.id, block.id, {}), /Canvas elements/);
+            assert.throws(() => service.savePresentationCanvas(project.id, block.id, { elements: Array(101).fill({}) }), /Canvas elements/);
+            assert.throws(() => service.savePresentationCanvas(project.id, block.id, { elements: [null] }), /Canvas elements/);
+            assert.equal(service.getProject(project.id).blocks[0].nativeCanvas.elements.length, 2);
+            assert.equal(block.title, 'Legacy title');
+            assert.deepEqual(layers.map(item => item.id), ['ticker', 'ticker-2']);
+            assert.equal(layers[0].display.displayId, 'fictional');
+            assert.equal(layers[1].type, 'embed');
+            assert.deepEqual(engine.cueInfo(project, block).builds, [2]);
+            assert.equal(engine.evaluateCueFrame(project, block.id, 0).items.find(item => item.id === 'native:ticker').pose.visible, false);
+            service.controlCue('take', { projectId: project.id, cueId: block.id });
+            layers[0].display.displayId = 'changed-after-take';
+            assert.equal(service.getCueProgram().project.blocks[0].nativeCanvas.elements[0].display.displayId, 'fictional');
+            const reloaded = createCreditSuiteService({ dataDir: directory });
+            try {
+                assert.equal(reloaded.getProject(project.id).blocks[0].nativeCanvas.elements[0].display.displayId, 'fictional');
+            } finally { reloaded.dispose(); }
+        } finally {
+            service.dispose();
+            fs.rmSync(directory, { recursive: true, force: true });
+        }
+    });
     it('rejects guarded transport controls after the live project changes', () => {
         const first = deck(), second = deck({ id: 'other-presentation' });
         const projects = new Map([[first.id, first], [second.id, second]]);
@@ -510,5 +553,63 @@ describe('Credit Suite Presentation', () => {
         const native = engine.evaluateCueFrame(constant, 'opening', 2);
         assert.equal(native.needsAnimation, false);
         assert.equal(native.nextWakeSec, null);
+    });
+
+    it('migrates legacy slides to native layers, persists replacesLegacy, validates native video cues, and extracts native SRT text', () => {
+        const project = deck();
+        const migratedComposite = engine.migrateSlideToNative(project, project.blocks[0]);
+        assert.ok(migratedComposite.length >= 2);
+        assert.equal(migratedComposite[0].type, 'text');
+        assert.equal(migratedComposite[0].content, 'FICTIONAL');
+        assert.ok(migratedComposite.some(el => el.motion?.startMode === 'build' && el.motion?.buildIndex === 1));
+
+        const legacyTypes = [
+            engine.normalizeBlock({ id: 'feat', type: 'featured', title: 'Host', subtitle: 'Alex', body: 'Welcome' }),
+            engine.normalizeBlock({ id: 'roles', type: 'role-split', title: 'Crew', items: [{ role: 'Director', name: 'Jordan' }] }),
+            engine.normalizeBlock({ id: 'ros', type: 'roster', title: 'Cast', names: ['Sam', 'Taylor'] }),
+            engine.normalizeBlock({ id: 'med', type: 'media', title: 'Showcase', mediaUrl: '/fictional.png' }),
+            engine.normalizeBlock({ id: 'div', type: 'divider', title: 'Break' })
+        ];
+        legacyTypes.forEach(block => {
+            const converted = engine.migrateSlideToNative(project, block);
+            assert.ok(converted.length >= 1, `expected layers for ${block.type}`);
+        });
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-native-migration-'));
+        const service = createCreditSuiteService({ dataDir: dir });
+        try {
+            const created = service.upsertProject(deck());
+            const videoEl = {
+                id: 'vid-1', type: 'video', name: 'Intro Video', src: '/fictional.mp4',
+                x: 0, y: 0, width: 1920, height: 1080, visible: true
+            };
+            const textEl = {
+                id: 'txt-1', type: 'text', name: 'Headline', content: 'Native Headline Text',
+                x: 100, y: 100, width: 800, height: 120, visible: true,
+                motion: { startMode: 'build', buildIndex: 1 }
+            };
+            const saved = service.savePresentationCanvas(created.id, 'opening', {
+                elements: [videoEl, textEl],
+                replacesLegacy: true,
+                title: 'Converted Slide',
+                cue: { advance: 'media', mediaClipId: 'native:vid-1', exportDurationSec: 4, exportBuildTimes: [1] }
+            });
+            const updatedSlide = saved.blocks.find(b => b.id === 'opening');
+            assert.equal(updatedSlide.title, 'Converted Slide');
+            assert.equal(updatedSlide.nativeCanvas.replacesLegacy, true);
+            assert.equal(updatedSlide.cue.advance, 'media');
+            assert.equal(updatedSlide.cue.mediaClipId, 'native:vid-1');
+
+            const tracks = engine.cueInfo(saved, updatedSlide).tracks;
+            assert.ok(tracks.every(t => t.id.startsWith('native:')), 'replacesLegacy must skip legacy composite tracks');
+            assert.equal(engine.getBlockPlainText(updatedSlide), 'Native Headline Text');
+            assert.deepEqual(engine.validateCue(saved, updatedSlide), []);
+
+            const invalidSlide = { ...updatedSlide, cue: { ...updatedSlide.cue, mediaClipId: 'native:missing' } };
+            assert.ok(engine.validateCue(saved, invalidSlide).some(msg => /video/i.test(msg)));
+        } finally {
+            service.dispose();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

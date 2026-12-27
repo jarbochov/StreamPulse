@@ -9,6 +9,7 @@ const { execFileSync } = require('node:child_process');
 const WebSocket = require('ws');
 const { createOverlayWsServer } = require('../server/ws');
 const engine = require('../shared/credit-suite-engine.cjs');
+const { normalizeDisplay } = require('../shared/variable-displays.cjs');
 const { createCreditSuiteService } = require('../server/services/credit-suite');
 const { createCreditSuiteRoutes } = require('../server/routes/credit-suite');
 const { createCreditSuiteExporter } = require('../server/services/credit-suite-exporter');
@@ -16,6 +17,9 @@ const { createStaticRouter } = require('../server/static-router');
 
 describe('Presentation Studio and live output', () => {
     let browser, server, sockets, service, exporter, dir, base, project;
+    const presets = [];
+    const display = normalizeDisplay({ id: 'fixture-countdown', name: 'Fictional Countdown', kind: 'countdown',
+        countdown: { previewDurationSec: 600 } });
     const errors = [];
     const send = (type, data) => sockets?.clients.forEach(socket => { if (socket.readyState === 1) socket.send(JSON.stringify({ type, data })); });
     const request = async (endpoint, body) => {
@@ -71,6 +75,23 @@ describe('Presentation Studio and live output', () => {
                 res.setHeader('Content-Type', 'application/json');
                 res.end(JSON.stringify(url.pathname.endsWith('assets') ? { assets: [] } : { variables: [], sets: [] })); return;
             }
+            if (url.pathname === '/api/status' || url.pathname === '/api/variable-displays') {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify(url.pathname === '/api/status'
+                    ? { modules: { variableSets: false }, variableDisplaysRevision: 1 }
+                    : { displays: [display], revision: 1 }));
+                return;
+            }
+            if (url.pathname === '/api/overlay-presets') {
+                res.setHeader('Content-Type', 'application/json');
+                if (req.method === 'POST') {
+                    let body = '';
+                    for await (const chunk of req) body += chunk;
+                    const preset = JSON.parse(body); presets.push(preset);
+                    res.end(JSON.stringify(preset));
+                } else res.end(JSON.stringify(presets));
+                return;
+            }
             if (staticRouter.handleRequest(req, res)) return;
             res.writeHead(404); res.end();
         });
@@ -95,6 +116,93 @@ describe('Presentation Studio and live output', () => {
         await new Promise(resolve => sockets ? sockets.close(resolve) : resolve());
         await new Promise(resolve => server ? server.close(resolve) : resolve());
         if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    });
+    it('renders captured native slide layers and reveals them on the live cue', { timeout: 30000 }, async () => {
+        const demo = service.upsertProject({
+            id: 'native-live-qa', name: 'Fictional Native', mode: 'presentation',
+            canvas: { width: 1280, height: 720 },
+            presentation: { transition: { type: 'none' } },
+            blocks: [{ id: 'slide', type: 'featured', title: 'Legacy', nativeCanvas: { elements: [
+                { id: 'label', type: 'text', content: 'Native first', x: 50, y: 50, width: 400, height: 100,
+                    mediaFilter: { brightness: 70 },
+                    motion: { startMode: 'build', buildIndex: 1, enter: { type: 'none' } } },
+                { id: 'display', type: 'data-display', x: 50, y: 180, width: 400, height: 120,
+                    display: { displayId: 'fixture-countdown' } }
+            ] } }]
+        });
+        await request('cues/clear-all', { projectId: demo.id });
+        const p = await page(`/overlays/credit-suite.html?project=${demo.id}`);
+        await request('cues/take', { projectId: demo.id, cueId: 'slide' });
+        await p.waitForSelector('[data-element-id="label"]');
+        await p.waitForSelector('[data-element-id="display"] .sp-variable-display');
+        assert.equal(await p.$eval('[data-element-id="label"]', el => getComputedStyle(el).visibility), 'hidden');
+        await request('cues/builds/next', { projectId: demo.id });
+        await p.waitForFunction(() => getComputedStyle(document.querySelector('[data-element-id="label"]')).visibility === 'visible');
+        assert.match(await p.$eval('[data-element-id="label"]', el => el.style.filter), /brightness\(70%\)/);
+        demo.blocks[0].nativeCanvas.elements[0].content = 'Edited while on air';
+        service.upsertProject(demo);
+        assert.match(await p.$eval('[data-element-id="label"]', el => el.textContent), /Native first/);
+        await request('cues/update', { projectId: demo.id });
+        await p.waitForFunction(() => document.querySelector('[data-element-id="label"]')?.textContent.includes('Edited while on air'));
+        await request('cues/clear-all', { projectId: demo.id });
+        await p.close(); assert.deepEqual(errors, []);
+    });
+    it('edits and saves native layers from the separate presentation workspace', { timeout: 30000 }, async () => {
+        const demo = service.upsertProject({ ...project, id: 'native-studio-qa', name: 'Fictional Native Studio' });
+        await request('cues/take', { projectId: project.id, cueId: 'opening' });
+        const p = await page(`/tools/presentation-studio.html?project=${demo.id}&slide=opening`);
+        await p.waitForFunction(() => document.querySelector('#presentation-slide')?.value === 'opening');
+        await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.includes('Other presentation on air'));
+        await p.click('[data-command="next"]');
+        await p.waitForFunction(() => document.querySelector('#presentation-error')?.textContent.includes('not on air'));
+        assert.equal(service.getTransportSnapshot().projectId, project.id);
+        await request('cues/take', { projectId: demo.id, cueId: 'opening' });
+        await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.startsWith('On air:'));
+        await p.select('#add-kind', 'data-display');
+        await p.click('#add');
+        await p.waitForSelector('#properties [data-inspector-panel]');
+        await p.click('[data-act="preset"]');
+        await p.type('dialog [name="name"]', 'Fictional Preset');
+        await p.click('dialog button[type="submit"]');
+        await p.waitForFunction(() => !document.querySelector('dialog'));
+        await p.waitForFunction(async () => (await (await fetch('/api/overlay-presets')).json()).length > 0);
+        await p.click('#add-preset');
+        await p.waitForSelector('dialog [name="id"]');
+        await p.select('dialog [name="id"]', presets[0].id);
+        await p.click('dialog button[type="submit"]');
+        await p.waitForFunction(() => !document.querySelector('dialog'));
+        await p.click('#save');
+        await p.waitForFunction(() => document.querySelector('#dirty')?.hidden);
+        const saved = service.getProject(demo.id).blocks.find(block => block.id === 'opening');
+        assert.equal(saved.composite.elements[0].text, 'FICTIONAL BROADCAST');
+        assert.equal(saved.nativeCanvas.elements[0].type, 'data-display');
+        assert.equal(saved.nativeCanvas.elements.length, 2);
+        const timerCounts = await p.evaluate(async () => {
+            const { createCreditSuiteVariableFeed } = await import('/js/credit-suite/credit-suite-variables.js');
+            const original = window.setInterval, originalFetch = window.fetch, originalExtras = window.OverlayShared.loadLiveExtras;
+            let count = 0, requests = 0;
+            window.setInterval = (...args) => { count++; return original(...args); };
+            try {
+                const test = element => {
+                    count = 0;
+                    const feed = createCreditSuiteVariableFeed({ getProject: () => ({ blocks: [{ nativeCanvas: { elements: [element] } }] }) });
+                    feed.configure(); feed.destroy();
+                    return count;
+                };
+                const intervals = [test({ type: 'text', content: 'Static' }), test({ type: 'data-display', display: { displayId: 'live' } })];
+                window.fetch = async () => { requests++; return { ok: true, json: async () => ({}) }; };
+                window.OverlayShared.loadLiveExtras = async () => {};
+                const feed = createCreditSuiteVariableFeed({ getProject: () => ({ blocks: [{ nativeCanvas: { elements: [{ type: 'data-display' }] } }] }) });
+                feed.configure();
+                await feed.refresh();
+                requests = 0;
+                await feed.handleMessage({ type: 'variable-displays-update', data: {} });
+                feed.destroy();
+                return [...intervals, requests];
+            } finally { window.setInterval = original; window.fetch = originalFetch; window.OverlayShared.loadLiveExtras = originalExtras; }
+        });
+        assert.deepEqual(timerCounts, [0, 1, 1]);
+        await p.close(); assert.deepEqual(errors, []);
     });
     it('keeps Operator presentation selection stable and guards off-air controls', { timeout: 45000 }, async () => {
         const demo = service.upsertProject({ ...project, id: 'operator-deck-qa', name: 'Fictional Operator Deck' });
@@ -1205,6 +1313,68 @@ describe('Presentation Studio and live output', () => {
         assert.ok(result.count > 10);
         assert.deepEqual(result.failures, []);
         await p.close();
+        assert.deepEqual(errors, []);
+    });
+    it('converts legacy slides in Presentation Studio, manages decks/slides/cues, and renders native layers + cutouts in export mode', { timeout: 60000 }, async () => {
+        const studioProject = service.upsertProject({
+            ...project,
+            id: 'presentation-studio-qa',
+            name: 'Fictional Studio Deck',
+            background: { type: 'solid', color: '#112233' },
+            blocks: [
+                { ...project.blocks[0], cue: { advance: 'hold', dwellSec: 6, exportDurationSec: 4, exportBuildTimes: [1] } },
+                { ...project.blocks[1], cue: { advance: 'hold', dwellSec: 6, exportDurationSec: 4 } }
+            ]
+        });
+        const p = await page(`/tools/presentation-studio.html?project=${studioProject.id}&slide=opening`, { width: 1440, height: 900 }, false);
+        await p.waitForSelector('#legacy-banner:not([hidden])');
+        await p.click('#convert-legacy');
+        await p.waitForFunction(() => document.querySelector('#legacy-banner').hidden === true);
+        await p.$eval('[data-cue="title"]', node => {
+            node.value = 'Converted Opening';
+            node.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await p.click('#save');
+        await p.waitForFunction(() => document.querySelector('#dirty').hidden === true);
+
+        const afterConvert = (await request(`projects/${studioProject.id}`)).project;
+        const convertedSlide = afterConvert.blocks.find(b => b.id === 'opening');
+        assert.equal(convertedSlide.title, 'Converted Opening');
+        assert.equal(convertedSlide.nativeCanvas.replacesLegacy, true);
+        assert.ok(convertedSlide.nativeCanvas.elements.length >= 2);
+
+        await p.click('#new-slide');
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-slide option').length === 3);
+        await p.click('#dup-slide');
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-slide option').length === 4);
+        await p.close();
+
+        // Add a native cutout layer to verify cutout masking + deterministic export rendering
+        const withCutout = (await request(`projects/${studioProject.id}`)).project;
+        const slide0 = withCutout.blocks.find(b => b.id === 'opening');
+        slide0.nativeCanvas.elements.push({
+            id: 'cut-1', type: 'cutout', name: 'Camera Hole', x: 100, y: 100, width: 320, height: 180,
+            visible: true, style: { borderRadius: 16 }
+        });
+        service.upsertProject(withCutout);
+
+        const exp = await page(`/overlays/credit-suite.html?project=${studioProject.id}&export=1`);
+        await exp.waitForFunction(() => window.__creditSuiteReady);
+        await exp.evaluate(() => window.__creditSuiteSeek(1.5));
+        const exportCheck = await exp.evaluate(() => {
+            const legacy = document.querySelector('.cs-presentation-scene .cs-card-layer');
+            const nativeNodes = document.querySelectorAll('.cs-presentation-native [data-element-id]');
+            const stage = document.querySelector('.cs-presentation-scene > div');
+            return {
+                legacyHidden: !legacy || legacy.style.display === 'none',
+                nativeCount: nativeNodes.length,
+                hasMask: Boolean(stage && (stage.style.maskImage || stage.style.webkitMaskImage))
+            };
+        });
+        assert.equal(exportCheck.legacyHidden, true, 'replacesLegacy must hide legacy card DOM');
+        assert.ok(exportCheck.nativeCount >= 2, 'deterministic export must render native layers');
+        assert.equal(exportCheck.hasMask, true, 'native cutout must mask slide background');
+        await exp.close();
         assert.deepEqual(errors, []);
     });
     it('renders a short actual MP4 with a looped project music bed and decodable non-silent audio', { timeout: 45000 }, async context => {

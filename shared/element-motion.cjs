@@ -105,7 +105,10 @@ function evaluateEmphasis(config, timeSec, width, height) {
 }
 
 function solveItemTracks(block, clips = [], layerDefaults = {}) {
-    const items = [...(block.composite?.elements || []).filter(item => item.enabled !== false), ...clips.filter(item => item.enabled !== false)];
+    const native = (block.nativeCanvas?.elements || []).filter(item => item.visible !== false)
+        .map(item => ({ ...item, id: `native:${item.id}`, native: true }));
+    const legacyComposite = block.nativeCanvas?.replacesLegacy === true ? [] : (block.composite?.elements || []).filter(item => item.enabled !== false);
+    const items = [...legacyComposite, ...native, ...clips.filter(item => item.enabled !== false)];
     let previous = { startSec: 0, endSec: 0, buildIndex: 0 };
     return items.map(item => {
         const isClip = clips.includes(item);
@@ -124,7 +127,7 @@ function solveItemTracks(block, clips = [], layerDefaults = {}) {
         else buildIndex = motion.buildIndex;
         startSec += motion.delaySec;
         const endSec = startSec + motion.enter.delaySec + motion.enter.durationSec;
-        const track = { id: item.id, motion, buildIndex, startSec, endSec, isClip };
+        const track = { id: item.id, motion, buildIndex, startSec, endSec, isClip, isNative: item.native === true };
         previous = track;
         return track;
     });

@@ -28,8 +28,8 @@ function evaluateCueFrame(engine, project, cueId, timeSec, buildTimes = {}, { ex
             if (track.motion.emphasis.type !== 'none') wake(anchor + track.endSec + track.motion.emphasis.delaySec);
         }
         const pose = motion.evaluateItemTrack(track, timeSec, buildTimes, {
-            width: block.composite?.canvasWidth || project.canvas.width,
-            height: block.composite?.canvasHeight || project.canvas.height, exitTime
+            width: track.isNative ? project.canvas.width : block.composite?.canvasWidth || project.canvas.width,
+            height: track.isNative ? project.canvas.height : block.composite?.canvasHeight || project.canvas.height, exitTime
         });
         frame.needsAnimation ||= pose.animating;
         if (!track.isClip) frame.items.push({ id: track.id, pose });

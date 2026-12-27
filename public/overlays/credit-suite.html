@@ -6,6 +6,8 @@
     <title>Credit Suite Overlay — StreamPulse</title>
     <link rel="stylesheet" href="/css/credit-suite-stage.css">
     <link rel="stylesheet" href="/css/credit-suite-composite.css">
+    <link rel="stylesheet" href="/alert-box.css">
+    <link rel="stylesheet" href="/css/overlay-elements.css">
     <style>
         html, body {
             margin: 0;
@@ -50,10 +52,17 @@
         <div id="cs-stage-scaler"><div id="cs-main-layer"></div></div>
     </div>
 
+    <script src="/vendor/marked.umd.js"></script>
+    <script src="/vendor/purify.min.js"></script>
+    <script src="/js/motion-easing.js"></script>
     <script src="/js/border-catalog.js"></script>
     <script src="/js/pattern-catalog.js"></script>
     <script src="/js/patterns-shared.js"></script>
     <script src="/js/overlay-shared.js"></script>
+    <script src="/js/poll-widget.js"></script>
+    <script src="/overlay-retro.js"></script>
+    <script src="/overlay-filters.js"></script>
+    <script src="/js/overlay-runtime.js"></script>
     <script src="/js/overlay-theme.js"></script>
     <script src="/js/credit-suite-engine.js"></script>
     <script type="module">
@@ -273,6 +282,7 @@
                         } catch (error) { console.error('[Credit Suite Live]', error); }
                     } : null,
                     resolveVariable: variableFeed.resolve,
+                    getNativeStatus: variableFeed.getStatus,
                     variables: variablesMap,
                     bgOverride,
                     chromaOverride
@@ -289,6 +299,7 @@
                 getProjectId: () => requestedProjectId,
                 getCanvas: () => renderer?.getProject()?.canvas || currentProject?.canvas,
                 getVariables: () => variablesMap,
+                getNativeStatus: variableFeed.getStatus,
                 resolveVariable: variableFeed.resolve,
                 muteOutput,
                 transformProject: applyProjectOverrides,
@@ -398,6 +409,8 @@
                     if (msg.type === 'variables-update' && msg.data?.variables) {
                         variablesMap = flattenVariables(msg.data);
                     }
+                    renderer?.handleNativeEvent(msg.type, msg.data);
+                    graphicLayers?.handleNativeEvent(msg.type, msg.data);
                     variableFeed.handleMessage(msg);
                     if (msg.type === 'credit-suite-update') {
                         if (presentationOnly) return;

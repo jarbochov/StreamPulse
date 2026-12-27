@@ -5,6 +5,7 @@ const { normalizeDisplayBinding } = require('../../shared/variable-displays.cjs'
 const { normalizeRowScope, normalizeMemberSource, normalizeMemberFilters } = require('../../shared/display-source.cjs');
 const { normalizeNumberAnim } = require('../../shared/number-anim.cjs');
 const { normalizeBadgeTransition } = require('../../shared/badge-transitions.cjs');
+const { normalizeLayerMotion } = require('../../shared/element-motion.cjs');
 const { sanitizeOverlayId } = require('./game-plan');
 const { safeWriteFileSync: defaultSafeWrite } = require('../routes/helpers');
 const { settings: normalizePollSettings } = require('../../public/js/poll-widget');
@@ -1532,7 +1533,10 @@ function normalizeCustomOverlay(input = {}, idOverride = '', alertTriggers = {})
 
 function normalizeOverlayPresets(list, alertTriggers = {}) {
     return (Array.isArray(list) ? list : []).slice(0, 100).map(preset => {
-        const elements = (Array.isArray(preset?.elements) ? preset.elements : []).slice(0, 40).map((el, idx) => normalizeOverlayElement(el, idx, alertTriggers));
+        const elements = (Array.isArray(preset?.elements) ? preset.elements : []).slice(0, 40).map((el, idx) => ({
+            ...normalizeOverlayElement(el, idx, alertTriggers),
+            ...(el?.motion ? { motion: normalizeLayerMotion(el.motion) } : {})
+        }));
         const id = sanitizeOverlayId(preset?.id);
         if (!id || !elements.length) return null;
         return {

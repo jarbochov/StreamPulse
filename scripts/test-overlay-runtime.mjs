@@ -80,6 +80,7 @@ for (const name of ['displays/badge-model.js', 'editor/editor-state.js', 'editor
     sources.set(`/js/${name}`, await readFile(new URL(`../public/js/${name}`, import.meta.url), 'utf8'));
 }
 sources.set('/css/custom-overlay-editor.css', await readFile(new URL('../public/css/custom-overlay-editor.css', import.meta.url), 'utf8'));
+sources.set('/css/overlay-elements.css', await readFile(new URL('../public/css/overlay-elements.css', import.meta.url), 'utf8'));
 for (const name of ['overlay-filters.js', 'overlay-retro.js']) {
     sources.set(`/${name}`, await readFile(new URL(`../public/js/${name}`, import.meta.url), 'utf8'));
 }
@@ -129,6 +130,7 @@ try {
         else request.respond({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Fictional player</title>' });
     });
     await page.goto(`${origin}/?id=fixture&fit=1`);
+    await page.addStyleTag({ url: `${origin}/css/overlay-elements.css` });
     await page.evaluate(() => {
         window.testState = { intervals: new Map(), alerts: [], hidden: false, syncEnd: false };
         const state = window.testState;
@@ -180,6 +182,109 @@ try {
     });
     await page.addScriptTag({ url: `${origin}/js/overlay-runtime.js` });
     await page.waitForFunction(() => document.querySelector('.overlay-text')?.textContent === 'Fictional title 1');
+    const managedScenes = await page.evaluate((displayFixture, countdownDefinition, fixtureTimer) => {
+        const title = document.title;
+        const roots = [document.createElement('div'), document.createElement('div')];
+        roots.forEach(root => document.body.append(root));
+        const scenes = roots.map(root => window.StreamPulseOverlayRuntime.create({ root, managed: true }));
+        const status = title => ({
+            stream: { title }, variableDisplays: [countdownDefinition],
+            timerData: { fetchedAt: Date.now(), timers: { 'fixture-timer': fixtureTimer } }
+        });
+        const overlay = name => ({
+            name, canvas: { width: 640, height: 360, background: 'transparent' },
+            elements: [
+                { id: 'label', type: 'text', content: '{{stream.title}}', x: 0, y: 0, width: 300, height: 50 },
+                ...displayFixture.elements
+            ]
+        });
+        scenes[0].setStatus(status('First scene'));
+        scenes[1].setStatus(status('Second scene'));
+        scenes[0].setOverlay(overlay('First'));
+        scenes[1].setOverlay(overlay('Second'));
+        let duplicateRejected = false;
+        try { window.StreamPulseOverlayRuntime.create({ root: roots[0], managed: true }); } catch { duplicateRejected = true; }
+        const before = roots.map(root => root.querySelector('.overlay-text')?.textContent);
+        const displays = roots.map(root => Boolean(root.querySelector('.sp-variable-display')));
+        scenes[0].setStatus(status('Updated first scene'));
+        const after = roots.map(root => root.querySelector('.overlay-text')?.textContent);
+        scenes[0].destroy();
+        scenes[0].setOverlay(overlay('Destroyed'));
+        scenes[0].destroy();
+        const result = {
+            before, after, displays, duplicateRejected, position: getComputedStyle(roots[1].querySelector('.overlay-text')).position,
+            rootPosition: getComputedStyle(roots[1]).position,
+            destroyed: roots[0].childElementCount,
+            destroyedClassRemoved: !roots[0].classList.contains('sp-overlay-scene'),
+            secondIntact: roots[1].querySelector('.overlay-text')?.textContent,
+            standaloneIntact: document.querySelector('#overlay-root .overlay-text')?.textContent,
+            titleUnchanged: document.title === title
+        };
+        const replacement = window.StreamPulseOverlayRuntime.create({ root: roots[0], managed: true });
+        replacement.setOverlay(overlay('Replacement'));
+        result.remounted = Boolean(roots[0].querySelector('.overlay-text'));
+        replacement.destroy();
+        scenes[1].destroy();
+        roots.forEach(root => root.remove());
+        return result;
+    }, displayFixture, countdownDefinition, fixtureTimer);
+    assert.deepEqual(managedScenes.before, ['First scene', 'Second scene']);
+    assert.deepEqual(managedScenes.displays, [true, true], 'each managed scene must render its own saved display');
+    assert.equal(managedScenes.duplicateRejected, true, 'a root cannot host two competing runtimes');
+    assert.equal(managedScenes.remounted, true, 'a destroyed scene root can be reused');
+    assert.equal(managedScenes.position, 'absolute', 'shared element styles must position native scene layers');
+    assert.equal(managedScenes.rootPosition, 'relative', 'each managed scene must contain its own positioned layers');
+    assert.deepEqual(managedScenes.after, ['Updated first scene', 'Second scene']);
+    assert.equal(managedScenes.destroyed, 0, 'destroyed managed scenes must stay empty');
+    assert.equal(managedScenes.destroyedClassRemoved, true, 'destroy must remove runtime-owned styling');
+    assert.equal(managedScenes.secondIntact, 'Second scene', 'destroying one scene must not affect another');
+    assert.equal(managedScenes.standaloneIntact, 'Fictional title 1', 'managed scenes must not affect the standalone overlay');
+    assert.equal(managedScenes.titleUnchanged, true, 'managed scenes must not change the page title');
+    const managedPage = await browser.newPage();
+    await managedPage.goto(origin);
+    await managedPage.addScriptTag({ url: `${origin}/js/motion-easing.js` });
+    await managedPage.addScriptTag({ url: `${origin}/js/overlay-shared.js` });
+    await managedPage.addScriptTag({ url: `${origin}/js/overlay-runtime.js` });
+    const managedResources = await managedPage.evaluate(() => {
+        let intervals = 0, requests = 0, sockets = 0;
+        const oldInterval = window.setInterval, oldFetch = window.fetch, OldSocket = window.WebSocket;
+        window.setInterval = (...args) => { intervals++; return oldInterval(...args); };
+        window.fetch = (...args) => { requests++; return oldFetch(...args); };
+        window.WebSocket = class extends OldSocket {
+            constructor(...args) { super(...args); sockets++; }
+        };
+        const root = document.createElement('div');
+        document.body.append(root);
+        const scene = window.StreamPulseOverlayRuntime.create({ root, managed: true });
+        scene.setOverlay({ name: 'Fictional', canvas: { width: 640, height: 360 }, elements: [] });
+        document.dispatchEvent(new Event('visibilitychange'));
+        scene.destroy();
+        window.setInterval = oldInterval;
+        window.fetch = oldFetch;
+        window.WebSocket = OldSocket;
+        root.remove();
+        return { intervals, requests, sockets };
+    });
+    assert.deepEqual(managedResources, { intervals: 0, requests: 0, sockets: 0 }, 'managed scenes must not start independent polling or network connections');
+    const managedAlertSound = await managedPage.evaluate(() => {
+        const root = document.createElement('div'), shared = window.OverlayShared, original = shared.playAlert;
+        const calls = [];
+        document.body.append(root);
+        shared.playAlert = (_node, _element, _payload, options) => { calls.push(options.sound); return { stop() {} }; };
+        try {
+            let paused = false;
+            const scene = window.StreamPulseOverlayRuntime.create({ root, managed: true, muteOutput: true, isHidden: () => paused });
+            scene.setOverlay({ name: 'Muted', canvas: { width: 640, height: 360 },
+                elements: [{ id: 'alert', type: 'alert', alert: { triggers: ['follow'] } }] });
+            scene.handleEvent('alert', { trigger: 'follow' });
+            paused = true;
+            scene.handleEvent('alert', { trigger: 'follow' });
+            scene.destroy();
+        } finally { shared.playAlert = original; root.remove(); }
+        return calls;
+    });
+    assert.deepEqual(managedAlertSound, [false], 'muted presentation monitors must not play alert audio');
+    await managedPage.close();
     const state = id => page.$eval(`[data-element-id="${id}"]`, node => {
         const video = node.querySelector('video');
         const frame = node.querySelector('iframe');

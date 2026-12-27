@@ -244,6 +244,15 @@ function createCreditSuiteRoutes({
                 return true;
             }
 
+            const canvasMatch = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/slides\/([^/]+)\/canvas$/);
+            if (canvasMatch && req.method === 'PUT') {
+                const body = await parseOptionalJson(req);
+                const canvas = assertPlainObject(body.canvas || body, 'Slide canvas');
+                const project = creditSuiteService.savePresentationCanvas(decodeURIComponent(canvasMatch[1]), decodeURIComponent(canvasMatch[2]), canvas);
+                sendJson(res, { ok: true, project });
+                return true;
+            }
+
             // Duplicate project
             const dupMatch = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/duplicate$/);
             if (dupMatch && req.method === 'POST') {

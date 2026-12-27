@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Presentation Studio - StreamPulse</title>
+    <link rel="stylesheet" href="/admin.css">
+    <script src="/appearance.js"></script>
+    <link rel="stylesheet" href="/css/custom-overlay-editor.css">
+    <link rel="stylesheet" href="/css/presentation-studio.css">
+    <link rel="stylesheet" href="/css/credit-suite-stage.css">
+    <link rel="stylesheet" href="/css/credit-suite-composite.css">
+    <link rel="stylesheet" href="/css/credit-suite-presentation.css">
+    <link rel="stylesheet" href="/css/palette-library.css">
+    <link rel="stylesheet" href="/alert-box.css">
+</head>
+<body>
+    <div class="app presentation-studio">
+        <header class="topbar">
+            <a class="back" href="/tools/credit-suite.html#presentation">Presentations</a>
+            <strong>Presentation Studio</strong>
+            <label class="sr-only" for="presentation-project">Presentation</label>
+            <select id="presentation-project" aria-label="Presentation"></select>
+            <button type="button" id="new-presentation" title="Create new presentation">+ Deck</button>
+            <label class="sr-only" for="presentation-slide">Slide</label>
+            <select id="presentation-slide" aria-label="Slide"></select>
+            <button type="button" id="new-slide" title="Add new native slide">+ Slide</button>
+            <button type="button" id="dup-slide" title="Duplicate current slide">Duplicate</button>
+            <button type="button" id="del-slide" title="Delete current slide">Delete Slide</button>
+            <span id="dirty" class="dirty-badge" hidden>Unsaved changes</span>
+            <span class="spacer"></span>
+            <button type="button" id="undo">Undo</button>
+            <button type="button" id="redo">Redo</button>
+            <button type="button" id="save" class="primary">Save Slide</button>
+        </header>
+        <aside class="rail left" aria-label="Slide layers">
+            <div class="presentation-rail-head"><strong>Layers</strong><span id="layer-count"></span></div>
+            <div id="layers"></div>
+            <section id="presentation-motion" class="presentation-motion"></section>
+            <section id="presentation-slide-cue" class="presentation-slide-cue"></section>
+        </aside>
+        <main class="stage-col">
+            <div class="stage-toolbar">
+                <label for="add-kind">Add element</label>
+                <select id="add-kind" aria-label="Element type"></select>
+                <button type="button" id="add">Add</button>
+                <button type="button" id="add-preset">Add Preset</button>
+                <button type="button" id="delete">Delete</button>
+                <span class="spacer"></span>
+                <button type="button" id="fit-view">Fit</button>
+                <button type="button" id="zoom-out" aria-label="Zoom out">-</button>
+                <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            </div>
+            <div id="presentation-error" role="alert" hidden></div>
+            <div id="legacy-banner" class="presentation-legacy-banner" hidden>
+                <span>Legacy slide content is rendered behind native layers.</span>
+                <button type="button" id="convert-legacy" class="primary">Convert to Editable Layers</button>
+            </div>
+            <div id="stage" tabindex="-1" aria-label="Presentation slide canvas">
+                <div id="world">
+                    <div id="backdrop" class="bd-checker"></div>
+                    <div id="legacy-slide" aria-hidden="true"></div>
+                    <div id="canvas"><div id="canvas-underlayer"></div><div id="canvas-toplayer"></div></div>
+                    <div id="grid"></div><div id="guides"></div><div id="ui"></div>
+                </div>
+                <div id="bounds-label"></div><div id="marquee"></div>
+            </div>
+            <div class="statusbar"><span id="status-info">Select a layer to edit</span></div>
+            <div class="presentation-live-controls">
+                <span id="presentation-on-air" role="status">Connecting to live output...</span>
+                <button type="button" id="take" class="primary">Take Slide</button>
+                <button type="button" data-command="builds/previous">Previous Reveal</button>
+                <button type="button" data-command="builds/next">Next Reveal</button>
+                <button type="button" data-command="next">Next Slide</button>
+                <button type="button" data-command="update">Update Live Cue</button>
+                <button type="button" data-command="clear">Clear</button>
+                <a id="open-output" href="/overlays/credit-suite.html" target="_blank" rel="noopener">Open Output</a>
+            </div>
+        </main>
+        <aside class="rail right" aria-label="Layer properties"><div id="properties"></div></aside>
+    </div>
+    <div id="toasts" aria-live="polite"></div>
+    <div id="placeholder-ac" role="listbox"></div>
+    <script src="/vendor/Sortable.min.js"></script>
+    <script src="/vendor/marked.umd.js"></script>
+    <script src="/vendor/purify.min.js"></script>
+    <script src="/js/motion-easing.js"></script>
+    <script src="/js/border-catalog.js"></script>
+    <script src="/js/pattern-catalog.js"></script>
+    <script src="/js/patterns-shared.js"></script>
+    <script src="/js/palette-library.js"></script>
+    <script src="/js/overlay-shared.js"></script>
+    <script src="/overlay-presets.js"></script>
+    <script src="/js/poll-widget.js"></script>
+    <script src="/overlay-retro.js"></script>
+    <script src="/overlay-filters.js"></script>
+    <script src="/placeholder-picker.js"></script>
+    <script src="/tag-chips.js"></script>
+    <script src="/icon-picker.js"></script>
+    <script src="/js/credit-suite-engine.js"></script>
+    <script type="module" src="/js/presentation/presentation-studio.js"></script>
+</body>
+</html>
